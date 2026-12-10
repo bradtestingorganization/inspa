@@ -1,11 +1,11 @@
 ---
 name: port-module
-description: Move or split an inspa module into its target package from docs/architecture.md, tests first, with no behaviour change. Use for any ticket that says port, move, split or extract.
+description: Move or split an inspa module into its target package from the master doc's ARCH-Target and ARCH-Today pages, tests first, with no behaviour change. Use for any ticket that says port, move, split or extract.
 ---
 
 # Port a module
 
-The code already lives in this repo. "Porting" means moving it to its target package and shape from `docs/architecture.md`.
+The code already lives in this repo. "Porting" means moving it to its target package and shape from the master doc's ARCH-Target and ARCH-Today pages.
 
 **PR 1: the move (this ticket, unless it says otherwise)**
 1. List the files and their tests (`*.test.ts` next to them, specs in `e2e/` that cover them).

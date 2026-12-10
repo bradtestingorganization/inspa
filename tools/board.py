@@ -47,6 +47,8 @@ import sys
 import time
 
 LANES = ["platform", "engine", "editor", "kit", "drafts"]
+# Company roles that are not lanes (docs/company.md): they take a run lock but own no tickets.
+ROLES = ["product", "audit", "tech-lead", "security", "research", "ops"]
 HOLDS = {"blocked", "needs-human", "parked", "epic"}
 PRIO = {"P1": 1, "P2": 2, "P3": 3}
 WIP_LIMIT = 6  # open PRs per lane before claims stop (two slots can run in one lane)
@@ -1779,7 +1781,7 @@ def main():
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)
     s = sub.add_parser("pr-merge"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_merge)
     s = sub.add_parser("pr-reject"); s.add_argument("number", type=int); s.add_argument("reason"); s.set_defaults(f=cmd_pr_reject)
-    s = sub.add_parser("lock"); s.add_argument("action", choices=["acquire", "release"]); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--slot", default="1"); s.add_argument("--note"); s.set_defaults(f=cmd_lock)
+    s = sub.add_parser("lock"); s.add_argument("action", choices=["acquire", "release"]); s.add_argument("--lane", choices=LANES + ROLES, required=True); s.add_argument("--slot", default="1"); s.add_argument("--note"); s.set_defaults(f=cmd_lock)
     s = sub.add_parser("reap"); s.add_argument("--hours", type=float, default=2); s.add_argument("--review-hours", type=float, default=1, help="release in-review tickets with no open PR after this long (#787)"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_reap)
     s = sub.add_parser("status-get"); s.set_defaults(f=cmd_status_get)
     s = sub.add_parser("status-lane"); s.add_argument("lane", choices=LANES); s.add_argument("--text", required=True); s.set_defaults(f=cmd_status_lane)

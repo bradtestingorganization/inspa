@@ -39,7 +39,8 @@ run-name: "${{ github.event_name == 'schedule' && 'compat real-world main' || fo
 
 on:
   schedule:
-    - cron: "37 4 * * *"
+    # Weekly (Sunday) since the company setup (docs/company.md, CI targets): daily runs held PR runners for ~45 min.
+    - cron: "37 4 * * 0"
   workflow_dispatch:
     inputs:
       apps:

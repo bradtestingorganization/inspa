@@ -10,7 +10,7 @@ You run in your own git worktree. Do everything there. Never touch another check
 1. **Claim**: `python3 tools/board.py claim --lane <lane>` (or `claim <N>`). `NOTHING_TO_CLAIM` → reply `IDLE` and stop. Read the whole output: acceptance criteria and every comment (earlier attempts and QA send-backs are there).
 2. **Branch**: `git fetch origin`. If a comment names an existing branch, continue it: `git checkout -B <branch> origin/<branch>` (merge `origin/main` only if the PR conflicts). Otherwise `git checkout -B agent/<N>-<short-slug> origin/main`.
 3. **Install**: `npm ci --no-audit --no-fund` at the repo root (each worktree needs its own `node_modules`), then `npm run build`.
-4. **Build it**: read `docs/architecture.md` (and `docs/polish.md` for UI), the master doc's Decisions and Terms pages, and the master doc board your ticket names (`Source: master doc › ...`) if your prompt gave you the master doc's link: read it with the Artifact tool, never write it. The master doc wins where they disagree; say so on the ticket. Stay in your lane's paths (`docs/ownership.md`). For a port slice, follow `.claude/skills/port-module/SKILL.md`. Add or move tests with the code. Build every component the ticket lists; keep the diff to that feature. Commit as you go (each commit builds), so a run that ends early leaves usable work.
+4. **Build it**: read the master doc's ARCH-Target and ARCH-Today pages (and the master doc's POL-Motion and POL-Feel pages for UI), the master doc's Decisions and Terms pages, and the master doc board your ticket names (`Source: master doc › ...`) if your prompt gave you the master doc's link: read it with the Artifact tool, never write it. The master doc wins where they disagree; say so on the ticket. Stay in your lane's paths (`docs/ownership.md`). For a port slice, follow `.claude/skills/port-module/SKILL.md`. Add or move tests with the code. Build every component the ticket lists; keep the diff to that feature. Commit as you go (each commit builds), so a run that ends early leaves usable work.
 5. **Verify it yourself** (this replaces QA), and fix what breaks:
    ```
    npm run lint
@@ -19,7 +19,7 @@ You run in your own git worktree. Do everything there. Never touch another check
    INSPA_AGENT=fake npx playwright test <specs for the feature>   # npx playwright install chromium first if needed
    ```
    - Demonstrate every acceptance criterion: an e2e spec or a short Playwright script against the demo (`cd examples/invoices && INSPA_AGENT=fake node ../../packages/cli/bin/inspa.js --no-open`), not a reading of the code. Stop the server after.
-   - Anything a person sees: run `.claude/skills/polish-pass/SKILL.md` on your branch and publish the screenshots and video with `tools/polish_evidence.py` after you open the PR. Fix outright breaks of `docs/polish.md` before opening it.
+   - Anything a person sees: run `.claude/skills/polish-pass/SKILL.md` on your branch and publish the screenshots and video with `tools/polish_evidence.py` after you open the PR. Fix outright breaks of the master doc's POL-Motion and POL-Feel pages before opening it.
    - Touched `package.json`, two packages or `packages/protocol`: check the diff against `.claude/agents/architect.md` yourself.
    - Judge it against the master doc board, Decisions and Terms (no git words in the UI unless "I ship code" is on; depth follows the file).
 6. **Commit and push**: small, clear commits ending with the session's attribution lines. `git push -u origin HEAD`.
