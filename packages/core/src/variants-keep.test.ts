@@ -91,7 +91,10 @@ describe("rejectedOptionsInput (#258)", () => {
   });
 
   it("a mix of every option still keeps them all (C06, #1073)", () => {
-    const c = opt("c", { combinedFrom: ["a", "b"], direction: { name: "Combined from A + B", changes: ["A: src/Header.tsx: lines 1", "B: src/Table.tsx: lines 2"] } });
+    const c = opt("c", {
+      combinedFrom: ["a", "b"],
+      direction: { name: "Combined from A + B", changes: ["A: src/Header.tsx: lines 1", "B: src/Table.tsx: lines 2"] },
+    });
     const keep = rejectedOptionsInput(c, [opt("a"), opt("b"), c], input)!;
     expect(keep.options.map((o) => o.letter)).toEqual(["a", "b"]);
     expect(keep.picked).toEqual({

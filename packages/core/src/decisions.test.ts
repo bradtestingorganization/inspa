@@ -285,7 +285,9 @@ describe("listDecisions (#657)", () => {
         { letter: "C", summary: "grouped" },
       ],
     });
-    expect(mix!.losers).toEqual([{ letter: "B", summary: "tinted row", reasons: ["too loud"], lives: { kind: "explore-draft", id: "overdue-b", session: "s1" } }]);
+    expect(mix!.losers).toEqual([
+      { letter: "B", summary: "tinted row", reasons: ["too loud"], lives: { kind: "explore-draft", id: "overdue-b", session: "s1" } },
+    ]);
   });
 
   it("narrows flow-level picks to one session", async () => {
