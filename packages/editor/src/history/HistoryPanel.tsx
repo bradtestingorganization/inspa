@@ -275,7 +275,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       setRestoring(true);
       view.getState().viewStep(null);
       pendingRestoreToast.current = { undoneCount: plan.undoneCount, prevStepCount: steps.length };
-      revertSteps(plan.stepsToRevert).then(
+      revertSteps(plan.stepsToRevert, { quiet: true }).then(
         () => {
           setRestoring(false);
           setOpened(null);
@@ -302,7 +302,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     setOpened(null);
     closeCompare();
     pendingRestoreToast.current = { undoneCount: 1, prevStepCount: steps.length, text: undoTurnLabel(plan) };
-    revertSteps(plan.steps).then(
+    revertSteps(plan.steps, { quiet: true }).then(
       () => setRestoring(false),
       (err: unknown) => {
         pendingRestoreToast.current = null;

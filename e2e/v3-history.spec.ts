@@ -241,6 +241,7 @@ test("V3-10 ⌘Z in History: undoes the last turn as a new Undo turn, even while
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(original);
   const undidOne = page.getByTestId("editor-toast").filter({ hasText: 'Undid "Turn one change"' });
   await expect(undidOne).toBeVisible({ timeout: 5000 });
+  await page.screenshot({ path: test.info().outputPath("history-cmd-z-undid.png") });
 
   // The toast's Undo takes that Undo turn back as one more turn.
   const undoBtn = undidOne.getByTestId("editor-toast-action");
