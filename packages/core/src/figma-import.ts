@@ -40,19 +40,25 @@ export interface FigmaNode {
   characters?: string;
   layoutMode?: "NONE" | "HORIZONTAL" | "VERTICAL";
   itemSpacing?: number;
+  /** Size on the canvas; the nearest match reads its shape (a 1 px rule, a 40 px tall control). */
+  absoluteBoundingBox?: { x?: number; y?: number; width: number; height: number };
+  /** Paints; an IMAGE fill makes a rectangle a picture. */
+  fills?: Array<{ type: string }>;
 }
 
 interface FigmaComponentMeta {
   key?: string;
   name?: string;
   componentSetId?: string;
+  /** True when the component comes from a published library file, not this file. */
+  remote?: boolean;
 }
 
 /** `GET /v1/files/:key/nodes` (one entry of `nodes`). */
 export interface FigmaNodesEntry {
   document: FigmaNode;
   components?: Record<string, FigmaComponentMeta>;
-  componentSets?: Record<string, { key?: string; name?: string }>;
+  componentSets?: Record<string, { key?: string; name?: string; remote?: boolean }>;
 }
 
 export interface FigmaFrame {
@@ -143,6 +149,8 @@ export interface FigmaMappedLayer extends FigmaLayerRef {
   component: string;
   file: string;
   via: "code-connect" | "component" | "component-set" | "layer-name";
+  /** Not an exact name: the nearest repo component by name and structure (shown as a name match). */
+  nearest?: true;
 }
 
 export interface FigmaMapping {
@@ -164,13 +172,139 @@ export function figmaNameKey(name: string): string {
   return head.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+// ---- nearest match: name and structure ------------------------------------
+
+/** What a part is, read from its structure: a repo component's root element, or a Figma layer's shape. */
+export type PartRole = "button" | "link" | "field" | "image" | "divider" | "list" | "table" | "heading";
+
+/** Repo component name → the role of the element it renders at its root, when that element says one. */
+export type ComponentRoles = Readonly<Record<string, PartRole>>;
+
+const TAG_ROLES: Record<string, PartRole> = {
+  button: "button",
+  a: "link",
+  input: "field",
+  textarea: "field",
+  select: "field",
+  img: "image",
+  picture: "image",
+  svg: "image",
+  hr: "divider",
+  ul: "list",
+  ol: "list",
+  table: "table",
+  h1: "heading",
+  h2: "heading",
+  h3: "heading",
+  h4: "heading",
+  h5: "heading",
+  h6: "heading",
+};
+
+/** Words that name a variant, not a part: "Button/Primary/Large" is a button. */
+const NOISE = new Set(
+  "primary secondary tertiary ghost outline solid small medium large default size state type variant style the and of with item frame group layer copy instance on off true false hover pressed active disabled focus".split(
+    " ",
+  ),
+);
+/** Same part, other word. Each word maps to the group's first word. */
+const SYNONYMS = new Map<string, string>(
+  [
+    ["button", "btn", "cta"],
+    ["divider", "separator", "rule", "hr"],
+    ["field", "input", "textfield", "textbox"],
+    ["image", "img", "photo", "picture", "thumbnail"],
+    ["badge", "pill", "tag", "chip", "lozenge"],
+    ["link", "anchor", "hyperlink"],
+    ["avatar", "profile"],
+    ["icon", "glyph"],
+    ["modal", "dialog"],
+    ["dropdown", "select", "picker"],
+    ["toggle", "switch"],
+  ].flatMap((group) => group.map((w) => [w, group[0]!] as [string, string])),
+);
+
+/** "StatusPill", "Status badge", "Button/Primary", "Tone=Red" → ["status", "badge"], ["button"], ["red"]. */
+export function nameWords(name: string): string[] {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !NOISE.has(w) && !/^\d+$/.test(w));
+  return [...new Set(words.map((w) => SYNONYMS.get(w) ?? w))];
+}
+
+/**
+ * A Figma layer's role from its structure alone: a 1–2 px rule is a divider, an image fill or a vector is an image, a
+ * short box holding one line of text (and at most one icon) is a control. Undefined when the shape says nothing.
+ */
+export function figmaLayerRole(node: FigmaNode): PartRole | "control" | undefined {
+  const box = node.absoluteBoundingBox;
+  if (node.type === "LINE") return "divider";
+  if ((node.type === "RECTANGLE" || node.type === "ELLIPSE") && node.fills?.some((f) => f.type === "IMAGE")) return "image";
+  if (node.type === "RECTANGLE" && box && Math.min(box.width, box.height) <= 2 && Math.max(box.width, box.height) >= 16) return "divider";
+  if (node.type === "VECTOR" || node.type === "BOOLEAN_OPERATION") return "image";
+  const kids = node.children ?? [];
+  if (kids.length && box && box.height <= 56) {
+    const texts = kids.filter((k) => k.type === "TEXT").length;
+    const icons = kids.filter((k) => k.type === "VECTOR" || k.type === "INSTANCE" || k.type === "BOOLEAN_OPERATION").length;
+    if (texts === 1 && icons <= 1 && texts + icons === kids.length) return "control";
+  }
+  if (kids.length >= 3 && node.layoutMode === "VERTICAL" && new Set(kids.map((k) => k.name)).size === 1) return "list";
+  return undefined;
+}
+
+const CONTROL_ROLES = new Set<PartRole>(["button", "link", "field"]);
+
+/** true: the shapes agree; false: they say different things; undefined: one of them says nothing. */
+function rolesAgree(layer: PartRole | "control" | undefined, component: PartRole | undefined): boolean | undefined {
+  if (!layer || !component) return undefined;
+  if (layer === "control") return CONTROL_ROLES.has(component);
+  if (layer === "list") return component === "list" || component === "table";
+  return layer === component;
+}
+
+/** The repo component's root element: the first intrinsic JSX tag it returns, read from its source near `line`. */
+export function componentRoles(root: string, components: readonly DesignSystemComponent[]): Record<string, PartRole> {
+  const out: Record<string, PartRole> = {};
+  const files = new Map<string, string[]>();
+  for (const c of components) {
+    let lines = files.get(c.file);
+    if (!lines) {
+      try {
+        lines = readFileSync(path.join(root, c.file), "utf8").split(/\r?\n/);
+      } catch {
+        lines = [];
+      }
+      files.set(c.file, lines);
+    }
+    const body = lines.slice(Math.max(0, c.line - 1), c.line + 59).join("\n");
+    const tag = /(?:return|=>)\s*\(?\s*<([a-z][a-z0-9]*)\b/.exec(body)?.[1];
+    const role = tag ? TAG_ROLES[tag] : undefined;
+    if (role) out[c.name] = role;
+  }
+  return out;
+}
+
 /**
  * Which layers count, and what each maps to. A layer counts when it is an INSTANCE (its children are the
  * component's own and are not walked), a leaf that isn't text (rectangles, vectors, images), or a container whose
  * name is a repo component. Text is content and plain containers are structure: neither counts, so the score says
  * how much of the frame's parts are the repo's components.
+ *
+ * Matching, in order: Code Connect; the exact component name (the instance's main component, its set, the layer);
+ * then the nearest component by name and structure (`nearest: true`): the repo component sharing the most name words
+ * with the layer (synonyms count: btn and Button, pill and Badge), whose root element doesn't contradict the layer's
+ * shape ({@link figmaLayerRole} against {@link componentRoles}; a shape that agrees breaks ties). Two equally near
+ * components are a guess, so the layer is listed instead.
  */
-export function mapFigmaFrame(entry: FigmaNodesEntry, components: readonly DesignSystemComponent[], codeConnect: CodeConnectMap = {}): FigmaMapping {
+export function mapFigmaFrame(
+  entry: FigmaNodesEntry,
+  components: readonly DesignSystemComponent[],
+  codeConnect: CodeConnectMap = {},
+  roles: ComponentRoles = {},
+): FigmaMapping {
   const byKey = new Map<string, DesignSystemComponent>();
   for (const c of components) if (!byKey.has(figmaNameKey(c.name))) byKey.set(figmaNameKey(c.name), c);
   const byName = new Map(components.map((c) => [c.name, c]));
@@ -198,12 +332,34 @@ export function mapFigmaFrame(entry: FigmaNodesEntry, components: readonly Desig
     return null;
   };
 
+  const nearest = (node: FigmaNode): Omit<FigmaMappedLayer, keyof FigmaLayerRef> | null => {
+    const meta = node.componentId ? entry.components?.[node.componentId] : undefined;
+    const set = meta?.componentSetId ? entry.componentSets?.[meta.componentSetId]?.name : undefined;
+    const words = new Set([node.name, meta?.name, set].flatMap((n) => (n ? nameWords(n) : [])));
+    if (!words.size) return null;
+    const role = figmaLayerRole(node);
+    let best: { c: DesignSystemComponent; score: number } | null = null;
+    let tie = false;
+    for (const c of components) {
+      const overlap = nameWords(c.name).filter((w) => words.has(w)).length;
+      if (!overlap) continue;
+      const agree = rolesAgree(role, roles[c.name]);
+      if (agree === false) continue;
+      const score = overlap * 2 + (agree ? 1 : 0);
+      if (!best || score > best.score) [best, tie] = [{ c, score }, false];
+      else if (score === best.score && best.c.name !== c.name) tie = true;
+    }
+    // Two components equally near is a guess: the layer is listed instead.
+    return best && !tie ? { component: best.c.name, file: best.c.file, via: "layer-name", nearest: true } : null;
+  };
+
   const walk = (node: FigmaNode, top: boolean) => {
     const layer = { id: node.id, name: node.name, type: node.type };
     if (node.type === "TEXT") return;
     const isInstance = node.type === "INSTANCE";
     const isContainer = CONTAINERS.has(node.type) && !isInstance;
-    const hit = top ? null : resolve(node);
+    // Exact matches first; the nearest match only for the parts that count (instances and leaves), never containers.
+    const hit = top ? null : (resolve(node) ?? (isInstance || (!isContainer && !node.children?.length) ? nearest(node) : null));
     if (isInstance || (!isContainer && !node.children?.length) || hit) {
       if (hit) mapped.push({ ...layer, ...hit });
       else unmapped.push(layer);
@@ -220,16 +376,16 @@ const CODE_CONNECT_FILE = /\.figma\.(t|j)sx?$/;
 const CODE_CONNECT_CALL = /figma\.connect\(\s*([A-Za-z_$][\w$]*)\s*,\s*(["'`])(https?:\/\/[^"'`\s]+)\2/g;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".inspa", "dist", "build", ".next", "coverage"]);
 
-/**
- * The repo's Code Connect mappings: every `figma.connect(Button, "https://figma.com/design/…?node-id=1-2")` in a
- * `*.figma.tsx` file, as Figma node id → component name (`1:2` → `Button`). Read from disk only.
- *
- * Node ids are only unique within one Figma file, so with `fileKey` only links into that file count: a mapping for
- * `1:2` in a library file must never label layer `1:2` of another file. (A file that uses a published library's
- * components therefore falls back to name matching for them.)
- */
-export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2000): Record<string, string> {
-  const out: Record<string, string> = {};
+/** One `figma.connect(Component, url)` in the repo: the Figma file and node it points at. */
+export interface CodeConnectLink {
+  fileKey: string;
+  nodeId: string;
+  component: string;
+}
+
+/** Every `figma.connect(Button, "https://figma.com/design/…?node-id=1-2")` in the repo's `*.figma.tsx` files. Read from disk only. */
+export function discoverCodeConnectLinks(root: string, maxFiles = 2000): CodeConnectLink[] {
+  const out: CodeConnectLink[] = [];
   let seen = 0;
   const walk = (dir: string, depth: number) => {
     if (depth > 12 || seen >= maxFiles) return;
@@ -253,13 +409,81 @@ export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2
         }
         for (const m of text.matchAll(CODE_CONNECT_CALL)) {
           const ref = parseFigmaUrl(m[3]!);
-          if (!ref?.nodeId || (fileKey !== undefined && ref.fileKey !== fileKey)) continue;
-          if (!(ref.nodeId in out)) out[ref.nodeId] = m[1]!;
+          if (ref?.nodeId) out.push({ fileKey: ref.fileKey, nodeId: ref.nodeId, component: m[1]! });
         }
       }
     }
   };
   walk(root, 0);
+  return out;
+}
+
+/**
+ * The repo's Code Connect mappings into one Figma file, as node id → component name (`1:2` → `Button`).
+ *
+ * Node ids are only unique within one Figma file, so with `fileKey` only links into that file count: a mapping for
+ * `1:2` in a library file must never label layer `1:2` of another file. A published library's components are matched
+ * by {@link libraryCodeConnect} instead, through their component keys.
+ */
+export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2000): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const l of discoverCodeConnectLinks(root, maxFiles)) {
+    if (fileKey !== undefined && l.fileKey !== fileKey) continue;
+    if (!(l.nodeId in out)) out[l.nodeId] = l.component;
+  }
+  return out;
+}
+
+/** At most this many library components are looked up per import: one GET each. */
+export const LIBRARY_LOOKUP_LIMIT = 40;
+
+/**
+ * Code Connect across files. A frame that uses a published library's components holds them as `remote` components
+ * whose node ids belong to the library file, so the repo's `figma.connect` links point into that library, not into
+ * the frame's file. For each remote component set and component in the frame, Figma's `GET /v1/component_sets/:key`
+ * (`/v1/components/:key`) names the library file and node it lives at; when the repo has a Code Connect link to
+ * exactly that file and node, the key maps to that repo component. Returns component key → component name, which
+ * {@link mapFigmaFrame} already looks up (an instance's `meta.key` and its set's `setMeta.key`).
+ *
+ * Only GETs, only when the repo has links into another file, at most {@link LIBRARY_LOOKUP_LIMIT} of them. A lookup
+ * Figma refuses (a library the token can't read) is skipped: that layer falls back to name matching, and is listed
+ * if nothing matches.
+ */
+export async function libraryCodeConnect(
+  entry: FigmaNodesEntry,
+  fileKey: string,
+  links: readonly CodeConnectLink[],
+  opts: Pick<FigmaReadOptions, "token" | "fetch">,
+): Promise<Record<string, string>> {
+  const byNode = new Map<string, string>();
+  for (const l of links) {
+    const at = `${l.fileKey} ${l.nodeId}`;
+    if (l.fileKey !== fileKey && !byNode.has(at)) byNode.set(at, l.component);
+  }
+  const out: Record<string, string> = {};
+  if (!byNode.size) return out;
+  const wanted: Array<[key: string, kind: "components" | "component_sets"]> = [];
+  const seen = new Set<string>();
+  const want = (key: string | undefined, kind: "components" | "component_sets") => {
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      wanted.push([key, kind]);
+    }
+  };
+  // Sets first: Code Connect links usually point at the component set, and one set covers all its variants.
+  for (const set of Object.values(entry.componentSets ?? {})) if (set.remote) want(set.key, "component_sets");
+  for (const c of Object.values(entry.components ?? {})) if (c.remote) want(c.key, "components");
+  const fetchFn = opts.fetch ?? (globalThis.fetch as unknown as FigmaFetch);
+  for (const [key, kind] of wanted.slice(0, LIBRARY_LOOKUP_LIMIT)) {
+    try {
+      const res = await figmaGet(fetchFn, `${FIGMA_API}/v1/${kind}/${encodeURIComponent(key)}`, opts.token, "a library component");
+      const meta = ((await res.json()) as { meta?: { file_key?: string; node_id?: string } }).meta;
+      const component = meta?.file_key && meta.node_id ? byNode.get(`${meta.file_key} ${meta.node_id}`) : undefined;
+      if (component) out[key] = component;
+    } catch {
+      // Not readable with this token: name matching still applies.
+    }
+  }
   return out;
 }
 
@@ -346,7 +570,14 @@ export async function importFigmaFrame(root: string, sessionId: string, link: st
   } catch {
     // No inventory: every layer comes in as plain markup, and is listed.
   }
-  const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect ?? discoverCodeConnect(root, frame.ref.fileKey));
+  let codeConnect = opts.codeConnect;
+  if (!codeConnect) {
+    const links = discoverCodeConnectLinks(root);
+    const local: Record<string, string> = {};
+    for (const l of links) if (l.fileKey === frame.ref.fileKey && !(l.nodeId in local)) local[l.nodeId] = l.component;
+    codeConnect = { ...(await libraryCodeConnect(frame.entry, frame.ref.fileKey, links, opts)), ...local };
+  }
+  const mapping = mapFigmaFrame(frame.entry, components, codeConnect, componentRoles(root, components));
   const files: Record<string, string | Uint8Array> = {
     "A.tsx": figmaFrameToTsx(frame.entry, mapping),
   };
