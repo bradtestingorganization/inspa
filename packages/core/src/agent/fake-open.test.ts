@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeOpenPlan, planOpenRun, OpenPlanMissing, type OpenRunContext } from "@inspa/agents";
+import { ClaudeAgent, type SdkMessage } from "./claude.js";
 import { FakeAgent, FAKE_WIDER_HINT } from "./fake.js";
 import { FAKE_OPEN_LINE, fakeOpenPlan } from "./fake-open.js";
 import type { EditTask } from "./types.js";
@@ -115,5 +116,25 @@ describe("FakeAgent open run", () => {
     const agent = new FakeAgent();
     const t = task("x", { screens: [] });
     await expect(planOpenRun(t, (p) => agent.planOpen(t, p, { cwd: root }))).rejects.toBeInstanceOf(OpenPlanMissing);
+  });
+});
+
+describe("ClaudeAgent.planOpen", () => {
+  it("asks the plan prompt with read-only tools, and its PLAN lines become the run's plan", async () => {
+    let seen: { prompt: string; options: Record<string, unknown> } | undefined;
+    const agent = new ClaudeAgent({
+      query: (params) => {
+        seen = params as { prompt: string; options: Record<string, unknown> };
+        return (async function* (): AsyncGenerator<SdkMessage> {
+          yield { type: "result", subtype: "success", result: "PLAN: src/billing/InvoicesPage.tsx | /invoices | bold header" };
+        })();
+      },
+    });
+    const t = task("make the invoices table header bold", LEDGERLY);
+    const planned = await planOpenRun(t, (p) => agent.planOpen(t, p, { cwd: root }));
+    expect(seen!.prompt).toContain("- /invoices (Invoices): src/billing/InvoicesPage.tsx [on the canvas]");
+    const canUse = seen!.options["canUseTool"] as (tool: string, i: Record<string, unknown>) => Promise<{ behavior: string }>;
+    expect((await canUse("Edit", { file_path: "src/App.tsx" })).behavior).toBe("deny");
+    expect(planned.openRun?.plan?.items).toEqual([{ file: "src/billing/InvoicesPage.tsx", screen: "/invoices", why: "bold header" }]);
   });
 });
