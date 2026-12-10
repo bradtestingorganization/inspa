@@ -18,6 +18,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { AgentEvent, AgentMode, EditResult, EditTask } from "./adapter.js";
+import { openPlanScope } from "./open-run.js";
 import { isInside, resolveInside } from "./paths.js";
 import type { AgentUsage } from "./types.js";
 import { sumUsage } from "./usage.js";
@@ -94,6 +95,9 @@ export function importedStylesheets(cwd: string, file: string): string[] {
  * elements, however many files that is: the other parts are editing the rest of the selection.
  */
 export function scopedFiles(task: EditTask, cwd?: string): string[] | undefined {
+  // An open run with a plan (#1133) is scoped to the plan's files, before any rule below: it was sent with no selection.
+  if (task.openRun?.plan?.items.length && task.mode !== "open") return openPlanScope(task.openRun.plan, cwd);
+  if (task.openRun) return undefined;
   if (task.mode === "open") return undefined;
   if (task.variant !== undefined || task.figma || task.components?.length || task.plan || task.images?.length || task.context.marks?.length) {
     return undefined;

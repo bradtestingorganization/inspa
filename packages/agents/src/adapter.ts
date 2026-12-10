@@ -9,6 +9,7 @@ import type { PlanRequest } from "./plan-requests.js";
 import type { ApprovedPlan, EditPlanRequest } from "./plan-requests.js";
 import type { AgentUsage, WriteExpectation } from "./types.js";
 import type { RunSandbox } from "./guest-sandbox.js";
+import type { OpenRunContext } from "./open-run.js";
 
 // moved to @inspa/agents
 export type { AgentUsage, WriteExpectation } from "./types.js";
@@ -220,6 +221,12 @@ export interface EditTask {
    * that can't sandbox it refuses the run instead of running it unsandboxed. Omitted: the host's own run.
    */
   sandbox?: RunSandbox;
+  /**
+   * Open run (#1133): the prompt was sent with nothing selected (`target: { kind: "open" }`). The run is told the
+   * project's screens (open-run.ts) and states a plan first; with `openRun.plan` set it runs scoped to the plan's
+   * files and their stylesheets. Not `mode: "open"`, which lifts every limit.
+   */
+  openRun?: OpenRunContext;
 }
 
 /** One of the agent calls a multi-select change runs as at once (#1367). */

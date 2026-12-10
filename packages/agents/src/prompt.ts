@@ -6,6 +6,7 @@
 import { formatSourceLabel } from "@inspa/protocol";
 import type { EditContext, EditTask, SessionPrimer } from "./adapter.js";
 import { scopedInstructions, widerInstructions, type WiderRetry } from "./mode.js";
+import { describeOpenPlan, describeOpenRun } from "./open-run.js";
 import { describeApprovedPlan, describeContextFiles, describeDirection, describeElementContext, describeHouseRules } from "./prompt-parts.js";
 
 function withoutTokens(context: EditContext): EditContext {
@@ -239,6 +240,21 @@ function describePrimer(primer: SessionPrimer | undefined, task: EditTask): stri
   return lines;
 }
 
+/** The selected element's lines: its label, scope, source, tokens and the other selected elements. */
+function describeElementBlock(context: EditContext): string[] {
+  const [label, ...rest] = describeElementContext(context);
+  // Scope goes right under the element, before the source and tokens (as before #188).
+  const sourceAt = rest.findIndex((l) => l === "");
+  const head = sourceAt < 0 ? rest : rest.slice(0, sourceAt);
+  const tail = sourceAt < 0 ? [] : rest.slice(sourceAt);
+  return [label!, ...head, ...describeScope(context.scope), ...describeElementSource(context), ...tail, ...describeAlso(context.also)];
+}
+
+/** An open run's context without an element (#1133): only the mentions and the tokens. */
+function pickDefined(context: EditContext): Pick<EditContext, "mentions" | "tokens"> {
+  return { ...(context.mentions ? { mentions: context.mentions } : {}), ...(context.tokens ? { tokens: context.tokens } : {}) };
+}
+
 /**
  * The edit prompt every adapter sends (Claude, OpenAI, Cursor): the designer's request plus
  * the element context, history, scope, other selected elements, direction, images, asset and
@@ -260,14 +276,15 @@ export function buildEditPrompt(task: EditTask, opts: EditPromptOptions = {}): s
     parts.push("The design tokens changed since they were first listed in this conversation; the list below is the current one.", "");
   }
   parts.push(...describeHistory(task.history));
-  const [label, ...rest] = describeElementContext(context);
-  parts.push(label!);
-  // Scope goes right under the element, before the source and tokens (as before #188).
-  const sourceAt = rest.findIndex((l) => l === "");
-  const head = sourceAt < 0 ? rest : rest.slice(0, sourceAt);
-  const tail = sourceAt < 0 ? [] : rest.slice(sourceAt);
-  parts.push(...head, ...describeScope(context.scope), ...describeElementSource(context), ...tail);
-  parts.push(...describeAlso(context.also));
+  if (task.openRun) {
+    // Open run (#1133): nothing was selected, so there is no element: the screens, then the plan it stated.
+    parts.push(...describeOpenRun(task.openRun));
+    if (task.openRun.plan) parts.push("Your plan, which the designer sees: carry it out.", ...describeOpenPlan(task.openRun.plan).map((l) => `- ${l}`));
+    // Its mentions and tokens only: the label line is dropped (the target is just the plan's first file).
+    parts.push(...describeElementContext({ target: { file: context.target.file || "-", line: 1 }, ...pickDefined(context) }).slice(1));
+  } else {
+    parts.push(...describeElementBlock(context));
+  }
   parts.push(...describeMarks(context.marks));
   parts.push(...describeApprovedPlan(task.plan));
   parts.push(...describeDirection(task));
