@@ -118,7 +118,30 @@ type Pending = Omit<PromptDetail, "prompt"> & {
    * { fromHeldStep }`). Sent once: a Retry of the fix starts from the last good step.
    */
   fromHeldStep?: string;
+  /**
+   * RN-7: what the designer picked on the run's clash card (Keep yours, Combine), for the agent. Sent once, with the run
+   * started again from the element as it is now; a later Resume or Retry sends the plain prompt.
+   */
+  clash?: string;
 };
+
+/** A run's clash (RN-7): the element as the run found it (`ours`) and as it is now, after the other change (`theirs`). */
+type Clash = NonNullable<Run["merge"]>;
+
+/**
+ * RN-7: what the agent is told when the run starts again after a clash. Every pick stops the run on the server (it never
+ * goes on over the element changed under it); the editor starts it again from the element as it is now, with this note.
+ * Keep yours: the run's change wins where the two disagree. Combine: an agent keeps both. Send back and Keep the other
+ * change have no note (the run goes again as asked, or not at all).
+ */
+export function clashNote(choice: "keep-ours" | "keep-theirs" | "combine" | "send-back", m: Clash): string | undefined {
+  const versions = `Before the other change:\n${m.ours.source}\n\nNow (${m.theirs.who}):\n${m.theirs.source}`;
+  if (choice === "keep-ours")
+    return `While this waited, the element (${m.element}) was changed by ${m.theirs.who}. The designer keeps this run's change: make it on the element as it is now, and where the other change disagrees with it, this change wins.\n\n${versions}`;
+  if (choice === "combine")
+    return `While this waited, the element (${m.element}) was changed by ${m.theirs.who}. The designer wants both: keep the other change and make this one too, combined in one result.\n\n${versions}`;
+  return undefined;
+}
 
 /**
  * A refused start from a held step: 409 `not-fixed` (no fix pick), or `invalid-request` (a 400 before the job, or the
@@ -302,6 +325,11 @@ export function createRunsController(
       const { fromHeldStep: _h, ...rest } = p;
       pending.set(run.id, rest);
     }
+    // RN-7: the clash note goes with this start only.
+    if (p.clash) {
+      const { clash: _c, ...rest } = pending.get(run.id) ?? p;
+      pending.set(run.id, rest);
+    }
     heldSteps.delete(run.id);
     going.add(run.id);
     patch(run.id, {
@@ -368,7 +396,7 @@ export function createRunsController(
       }
       await api.edit(
         {
-          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
+          prompt: [run.prompt, p.clash, p.context].filter(Boolean).join("\n\n"),
           selection: p.selection,
           ...(p.route ? { route: p.route } : {}),
           ...(p.view ? { view: p.view } : {}),
@@ -664,7 +692,14 @@ ${p.context}`
       });
     },
     resolve: (id, choice) => {
-      if (choice === "combine" || choice === "send-back") again.add(id);
+      // Every pick but Keep the other change starts the run again once the server stops it; Keep yours and Combine tell
+      // the agent what was picked and give it both versions.
+      const m = store.getState().runs.find((x) => x.id === id)?.merge;
+      const p = pending.get(id);
+      if (p) pending.set(id, { ...p, clash: m ? clashNote(choice, m) : undefined });
+      if (choice !== "keep-theirs") again.add(id);
+      // A refusal of this pick shows anew (the card takes one pick at a time and opens again on a new reason).
+      patch(id, { needsError: undefined });
       void postJson("/api/runs/resolve", {
         kind: "merge",
         runId: serverIds.get(id) ?? id,
@@ -673,6 +708,8 @@ ${p.context}`
         () => patch(id, { merge: undefined, ...(choice === "keep-theirs" ? { state: "running" as const } : {}) }),
         (err) => {
           again.delete(id);
+          const q = pending.get(id);
+          if (q?.clash) pending.set(id, { ...q, clash: undefined });
           patch(id, { needsError: (err as Error).message });
         },
       );
