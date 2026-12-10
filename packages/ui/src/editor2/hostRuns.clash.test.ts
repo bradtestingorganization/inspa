@@ -140,6 +140,11 @@ describe("RN-7 picks on the clash card", () => {
     await settle();
     expect(c.store.getState().runs[0]).toMatchObject({ state: "conflict", needsError: "That run has no clash to pick on." });
     expect(reqs).toHaveLength(1);
+    // Picked again: the old reason goes at once, so the card opens again on the new answer even when it is the same.
+    c.commands.resolve!(id, "combine");
+    expect(c.store.getState().runs[0]!.needsError).toBeUndefined();
+    await until(c.store, () => !!c.store.getState().runs[0]?.needsError);
+    expect(bodies).toHaveLength(2);
     c.dispose();
   });
 });

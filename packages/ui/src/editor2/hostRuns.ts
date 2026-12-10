@@ -698,6 +698,8 @@ ${p.context}`
       const p = pending.get(id);
       if (p) pending.set(id, { ...p, clash: m ? clashNote(choice, m) : undefined });
       if (choice !== "keep-theirs") again.add(id);
+      // A refusal of this pick shows anew (the card takes one pick at a time and opens again on a new reason).
+      patch(id, { needsError: undefined });
       void postJson("/api/runs/resolve", {
         kind: "merge",
         runId: serverIds.get(id) ?? id,
