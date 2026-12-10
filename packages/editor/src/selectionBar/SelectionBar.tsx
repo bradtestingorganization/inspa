@@ -33,6 +33,7 @@ import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
+import { MakeThisButton } from "../drafts/MakeThisButton.js";
 import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
@@ -1053,6 +1054,7 @@ export function SelectionBar(props: SelectionBarProps) {
               {control(id)}
             </span>
           ))}
+          {scn && !typing && <MakeThisButton scene={scene} layers={t.layers} frames={frames} />}
         </Roving>
         {notice && (
           <span className="ed-sbar-note" role="status">
