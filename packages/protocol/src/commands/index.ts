@@ -42,6 +42,7 @@ import { homeCommands } from "./home.js";
 import { connectorsCommands } from "./connectors.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
+import { draftSceneCommands } from "./draft-scene.js";
 
 export * from "./command.js";
 export * from "./data.js";
@@ -82,6 +83,7 @@ export * from "./static-export.js";
 export * from "./home.js";
 export * from "./blank-drafts.js";
 export * from "./explore-drafts.js";
+export * from "./draft-scene.js";
 export * from "./decisions.js";
 export * from "./connectors.js";
 export * from "./fixtures.js";
@@ -123,6 +125,7 @@ export const COMMANDS: readonly Command[] = [
   ...connectorsCommands,
   ...blankDraftsCommands,
   ...exploreDraftsCommands,
+  ...draftSceneCommands,
   ...decisionsCommands,
   ...fixturesCommands,
   ...dataCommands,
