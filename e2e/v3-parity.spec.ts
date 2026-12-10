@@ -168,7 +168,7 @@ async function shot(page: Page, scheme: "light" | "dark", state: string, testInf
     const counts = page.locator('.v-count, [data-testid="editor-steps-count"], [data-testid="editor-handoff-count"]');
     await expect(page).toHaveScreenshot(name, { mask: [counts], animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.01 });
   } finally {
-    await hideApps.evaluate((el) => el.remove());
+    await hideApps.evaluate((el) => (el as Element).remove());
   }
   const buf = await page.screenshot({ animations: "disabled", caret: "hide" });
   expect(buf.byteLength, `${name} PNG non-empty`).toBeGreaterThan(5000);
