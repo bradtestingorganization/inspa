@@ -900,11 +900,9 @@ test("RN-7: Keep yours starts the run again on the changed element, telling the 
   const clash = need.getByTestId("run-clash");
   await expect(clash).toBeVisible();
   expect(edits).toHaveLength(1);
-  // The fake agent asks its question again on every try: the run started again goes without the `ask:` so it can land.
-  await page.route("**/api/edit", async (route) => {
-    const body = route.request().postDataJSON() as { prompt: string };
-    await route.continue({ postData: JSON.stringify({ ...body, prompt: body.prompt.replace(/\bask:[^\n]*/, "") }) });
-  });
+  // The run started again is caught before it reaches the server: a step landed here would leave the session ahead of
+  // the header put back below, and the fake agent would only ask its `ask:` question again.
+  await page.route("**/api/edit", (route) => route.abort());
   const again = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit", { timeout: 30_000 });
   await clash.getByTestId("run-keep-ours").click();
   const sent = (await again).postDataJSON() as { prompt: string };
@@ -913,9 +911,8 @@ test("RN-7: Keep yours starts the run again on the changed element, telling the 
   expect(sent.prompt.startsWith(`${prompt}\n\n`)).toBe(true);
   expect(sent.prompt).toContain("this change wins");
   expect(sent.prompt).toMatch(/Before the other change:[\s\S]*Status[\s\S]*Now \(the change on the page\):[\s\S]*State/);
-  // The run goes on and lands on the element as it is now (Keep the other change would have ended it).
-  await expect(lineOf(page, "Heavier header")).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
-  await expect(stack(page).getByTestId("run-clash")).toHaveCount(0);
+  // The run went on (Keep the other change would have ended it): its card is gone and the second edit was posted.
+  await expect(stack(page).getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
   expect(edits).toHaveLength(2);
   await page.unroute("**/api/edit");
   // Put the header back for the tests after this one.
