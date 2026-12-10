@@ -62,6 +62,7 @@ describe("route → page resolution (SR-1, #1136)", () => {
     expect(r["/customers"]!.page).toEqual({ file: "src/pages/Customers.tsx", line: 2, component: "Customers" });
     expect(r["/settings"]!.page).toEqual({ file: "src/pages/settings/Settings.tsx", line: 1, component: "Settings" });
     expect(r["/404"]!.page).toEqual({ file: "src/App.tsx", line: 7, component: "NotFound" });
+    expect(r["/invoices"]!.line).toBe(11);
     expect(r["/404"]!.layouts).toBeUndefined();
     expect(r["/dynamic"]!.page).toBeUndefined();
     expect(r["/invoices"]!.file).toBe("src/App.tsx"); // the declaration is unchanged
@@ -89,7 +90,10 @@ describe("route → page resolution (SR-1, #1136)", () => {
       "src/pages/Reports.tsx": `export async function loader() {}\nexport function Component() { return null; }`,
     });
     const r = byPath(root);
-    expect(r["/"]!.page?.file).toBe("src/Root.tsx");
+    // `/` is the layout route and its index child: the page is Home, never the shell.
+    expect(r["/"]!.page).toEqual({ file: "src/pages/Home.tsx", line: 1, component: "Home" });
+    expect(r["/"]!.layouts).toEqual(["src/Root.tsx"]);
+    expect(r["/"]!.line).toBe(6); // declaration: the first route with that path
     expect(r["/about"]!.page).toEqual({ file: "src/pages/About.tsx", line: 1, component: "About" });
     expect(r["/about"]!.layouts).toEqual(["src/Root.tsx"]);
     expect(r["/reports"]!.page?.file).toBe("src/pages/Reports.tsx");
@@ -159,7 +163,7 @@ describe("route → page resolution (SR-1, #1136)", () => {
         `  index("routes/home.tsx"),`,
         `  route("about", "routes/about.tsx"),`,
         `  layout("routes/shell.tsx", [`,
-        `    route("invoices", "routes/invoices.tsx", [route(":id", "routes/invoice.tsx")]),`,
+        `    route("invoices", "routes/invoices.tsx", [index("routes/invoices-list.tsx"), route(":id", "routes/invoice.tsx")]),`,
         `    ...prefix("admin", [route("users", "routes/admin/users.tsx")]),`,
         `  ]),`,
         `] satisfies RouteConfig;`,
@@ -171,10 +175,13 @@ describe("route → page resolution (SR-1, #1136)", () => {
     expect(found.router).toBe("react-router");
     const r = byPath(root);
     expect(r["/"]!.page).toEqual({ file: "app/routes/home.tsx", line: 1 });
+    expect(r["/"]!.layouts).toEqual(["app/root.tsx"]);
     expect(r["/about"]!.page?.file).toBe("app/routes/about.tsx");
-    expect(r["/invoices"]!.layouts).toEqual(["app/routes/shell.tsx"]);
+    // `/invoices` is a layout route with an index child: the index is the page.
+    expect(r["/invoices"]!.page?.file).toBe("app/routes/invoices-list.tsx");
+    expect(r["/invoices"]!.layouts).toEqual(["app/root.tsx", "app/routes/shell.tsx", "app/routes/invoices.tsx"]);
     expect(r["/invoices/:id"]!.page?.file).toBe("app/routes/invoice.tsx");
-    expect(r["/invoices/:id"]!.layouts).toEqual(["app/routes/shell.tsx", "app/routes/invoices.tsx"]);
+    expect(r["/invoices/:id"]!.layouts).toEqual(["app/root.tsx", "app/routes/shell.tsx", "app/routes/invoices.tsx"]);
     expect(r["/admin/users"]!.page?.file).toBe("app/routes/admin/users.tsx");
     expect(r["/admin/users"]!.file).toBe("app/routes.ts");
   });

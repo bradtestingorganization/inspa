@@ -289,7 +289,7 @@ const TANSTACK_IMPORT = /from\s+["']@tanstack\/(?:react|solid)-router["']/;
  * `prefix(path, [children])`. Files are relative to the config's folder; each route's
  * page is its file, and the `layout` / parent `route` files around it are its layouts.
  */
-export function extractRouteConfig(text: string, file = "app/routes.ts"): Found[] {
+export function extractRouteConfig(text: string, file = "app/routes.ts", rootLayout?: string): Found[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const out: Found[] = [];
   const dir = path.posix.dirname(file);
@@ -333,7 +333,8 @@ export function extractRouteConfig(text: string, file = "app/routes.ts"): Found[
     }
     node.forEachChild((c) => visit(c, base, layouts));
   };
-  visit(sf, "/", []);
+  // `root.tsx` beside the config wraps every route in framework mode.
+  visit(sf, "/", rootLayout ? [rootLayout] : []);
   return out;
 }
 
@@ -611,7 +612,13 @@ export function discoverRoutes(root: string): RouteDiscovery {
     }
     try {
       if (ROUTER_IMPORT.test(text)) router.push(...extractRouterRoutes(text, rel));
-      else if (RR_DEV_IMPORT.test(text)) router.push(...extractRouteConfig(text, rel));
+      else if (RR_DEV_IMPORT.test(text)) {
+        const dir = path.posix.dirname(rel);
+        const rootLayout = ["tsx", "jsx", "ts", "js"]
+          .map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`))
+          .find((f) => existsSync(path.join(abs, f)));
+        router.push(...extractRouteConfig(text, rel, rootLayout));
+      }
       else if (TANSTACK_IMPORT.test(text) && text.includes("createRoute")) router.push(...extractTanStackRoutes(text, rel));
       links.push(...extractLinks(text, rel));
     } catch {
@@ -641,6 +648,24 @@ export function discoverRoutes(root: string): RouteDiscovery {
     r.page = { file: r.file, line: 1 };
     const layouts = fileRouteLayouts(abs, r.file, next);
     if (layouts.length) r.layouts = layouts;
+  }
+
+  // A layout route and its index child share a path (`/` with `<Root>` and `index <Home>`):
+  // the page is the deepest one's, so the shell is never a screen's page. The first
+  // entry keeps its declaration line.
+  const deepest = new Map<string, Found>();
+  const depth = (r: Found) => (r.parents?.length ?? 0) + (r.layouts?.length ?? 0);
+  for (const r of router) {
+    const d = deepest.get(r.path);
+    if (!d || depth(r) > depth(d)) deepest.set(r.path, r);
+  }
+  for (const r of router) {
+    const d = deepest.get(r.path)!;
+    if (d === r) continue;
+    if (d.page) r.page = d.page;
+    else delete r.page;
+    if (d.layouts) r.layouts = d.layouts;
+    else delete r.layouts;
   }
 
   const primary = router.length ? router : files;
