@@ -52,9 +52,13 @@ function whoOf(by: string | undefined): Decision["who"] {
   return { by, ...(m[1]?.trim() ? { person: m[1].trim() } : {}), agent: m[2]!.trim() };
 }
 
-/** `picked, 3 votes to 1` → `3 votes to 1`; `picked: header from A, table from B, calmer` keeps all after the colon. */
+/**
+ * `picked, 3 votes to 1` → `3 votes to 1`; `picked: header from A, table from B, calmer` keeps all after the colon,
+ * less the explore draft a mixed take links to (`· explore/onboarding-a`, #1073).
+ */
 function pickWhy(note: string | undefined): string | undefined {
-  const m = /^picked\s*[,:]\s*(.+)$/i.exec(note?.trim() ?? "");
+  const n = (note ?? "").trim().replace(/\s*·\s*(?:explore\/[a-z0-9-]+|no changes to keep)\s*$/i, "");
+  const m = /^picked\s*[,:]\s*(.+)$/i.exec(n);
   return m?.[1]?.trim() || undefined;
 }
 

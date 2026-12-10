@@ -178,7 +178,7 @@ describe("keepRejectedOptions", () => {
     expect(readFileSync(path.join(root, "src/flow/Done.tsx"), "utf8")).toContain('data-look="original"');
   });
 
-  it("a mix of header from A and table from B keeps only C, the unused option", async () => {
+  it("a mix of header from A and table from B keeps every option, A and B included, as a Rejected explore draft (C06)", async () => {
     const res = await keepRejectedOptions(root, {
       session: SESSION,
       name: "onboarding",
@@ -191,20 +191,57 @@ describe("keepRejectedOptions", () => {
         ],
       },
     });
-    expect(res.takes.map((t) => [t.letter, t.verdict, t.files.length])).toEqual([
-      ["A", "picked", 0],
-      ["B", "picked", 0],
-      ["C", "rejected", 4],
+    expect(res.takes.map((t) => [t.letter, t.verdict, t.explore, t.files.length])).toEqual([
+      ["A", "picked", "onboarding-a", 4],
+      ["B", "picked", "onboarding-b", 4],
+      ["C", "rejected", "onboarding-c", 4],
     ]);
     expect(git("status", "--porcelain")).toBe("");
     const listed = await listExploreDrafts(root, SESSION);
-    expect(listed.map((r) => [r.id, r.rejected?.won])).toEqual([["onboarding-c", "header from A, table from B"]]);
+    const won = "header from A, table from B";
+    expect(listed.map((r) => [r.id, r.rejected?.pick, r.rejected?.option, r.rejected?.won])).toEqual([
+      ["onboarding-a", "onboarding", "A", won],
+      ["onboarding-b", "onboarding", "B", won],
+      ["onboarding-c", "onboarding", "C", won],
+    ]);
+    expect((await rejectedOf(root, SESSION, "onboarding")).map((r) => r.id)).toEqual(["onboarding-a", "onboarding-b", "onboarding-c"]);
+    // Each kept option is its own files, read from its branch, with its reasons and metrics.
+    const a = (await readExploreDraft(root, SESSION, "onboarding-a"))!;
+    expect(a.files.get("src/flow/Done.tsx")!.toString("utf8")).toContain('data-look="stat-first"');
+    expect(a.record.rejected?.reasons).toEqual(["too busy"]);
+    expect(a.record.rejected?.metrics).toEqual({ onSystem: 0.82, contrastIssues: 2, bundleDeltaKb: 3.5, lcpDeltaMs: 40 });
+    expect((await readExploreDraft(root, SESSION, "onboarding-b"))!.files.get("src/flow/Done.tsx")!.toString("utf8")).toContain('data-look="big-preview"');
     const intent = (await readPickIntent(root, SESSION, "onboarding"))!;
     expect(intent.status).toBe("picked mix");
     expect(intent.takes).toEqual([
-      { letter: "A", summary: "Stat-first, two cards", note: "picked: header from A, table from B" },
-      { letter: "B", summary: "Big preview, one button", note: "picked: header from A, table from B" },
+      { letter: "A", summary: "Stat-first, two cards", note: "picked: header from A, table from B · explore/onboarding-a" },
+      { letter: "B", summary: "Big preview, one button", note: "picked: header from A, table from B · explore/onboarding-b" },
       { letter: "C", summary: "Split layout", note: "rejected: weak on phone · explore/onboarding-c" },
+    ]);
+  });
+
+  it("a mix of every option still keeps them all, and the why goes before the link", async () => {
+    const res = await keepRejectedOptions(root, {
+      session: SESSION,
+      name: "onboarding",
+      prompt: "Make onboarding calmer",
+      options: opts().slice(0, 2),
+      picked: {
+        mixed: [
+          { letter: "a", section: "header" },
+          { letter: "b", section: "table" },
+        ],
+      },
+      why: "calmer",
+    });
+    expect(res.takes.map((t) => [t.letter, t.verdict, t.explore])).toEqual([
+      ["A", "picked", "onboarding-a"],
+      ["B", "picked", "onboarding-b"],
+    ]);
+    const intent = (await readPickIntent(root, SESSION, "onboarding"))!;
+    expect(intent.takes.map((t) => t.note)).toEqual([
+      "picked: header from A, table from B, calmer · explore/onboarding-a",
+      "picked: header from A, table from B, calmer · explore/onboarding-b",
     ]);
   });
 

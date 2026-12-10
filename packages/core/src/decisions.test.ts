@@ -244,6 +244,50 @@ describe("listDecisions (#657)", () => {
     expect(sh(root, "for-each-ref")).toBe(refs);
   });
 
+  it("reads a mix whose takes all link to explore drafts (#1073): the why leaves the link out, the unused option loses", async () => {
+    const files = { "src/InvoiceTable.tsx": "export const X = 1;\n" };
+    const won = "header from A, table from C";
+    for (const l of ["a", "b", "c"]) {
+      await createExploreDraft(root, "s1", {
+        name: `overdue-${l}`,
+        fidelity: "real",
+        intent: { asked: "Make overdue rows louder" },
+        files,
+        rejected: { pick: "overdue", option: l.toUpperCase(), won, reasons: l === "b" ? ["too loud"] : [] },
+      });
+    }
+    await writePickIntent(
+      root,
+      "s1",
+      "overdue",
+      parseIntent(
+        [
+          "---",
+          "draft: overdue",
+          "status: picked mix",
+          "---",
+          "## Asked",
+          '"Make overdue rows louder"',
+          "## Takes",
+          `A  pill only     # picked: ${won}, calmer · explore/overdue-a`,
+          "B  tinted row    # rejected: too loud · explore/overdue-b",
+          `C  grouped       # picked: ${won}, calmer · explore/overdue-c`,
+          "",
+        ].join("\n"),
+      ),
+    );
+    const [mix] = await listDecisions(root, { session: "s1" });
+    expect(() => DecisionSchema.parse(mix)).not.toThrow();
+    expect(mix).toMatchObject({
+      chosen: { letter: "mix", summary: "pill only + grouped", why: `${won}, calmer` },
+      mixed: [
+        { letter: "A", summary: "pill only" },
+        { letter: "C", summary: "grouped" },
+      ],
+    });
+    expect(mix!.losers).toEqual([{ letter: "B", summary: "tinted row", reasons: ["too loud"], lives: { kind: "explore-draft", id: "overdue-b", session: "s1" } }]);
+  });
+
   it("narrows flow-level picks to one session", async () => {
     await flowPick(ago(1));
     expect((await listDecisions(root, { session: "s1" })).map((d) => d.id)).toEqual(["pick:s1:overdue"]);

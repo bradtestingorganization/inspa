@@ -110,8 +110,9 @@ function flowOption(v: KeepableVariant, input?: Pick<KeepInput, "votes" | "rejec
 /**
  * The `keepRejectedOptions` input for picking `picked` out of `variants`. A single pick lists every
  * option (the picked one is recorded, not copied). A combined option lists every option but itself
- * (its code is the session's step) and picks the mix of sections it was built from. Undefined when
- * there is nothing to keep: no other option, or options without a letter, branch or base commit.
+ * (its code is the session's step) and picks the mix of sections it was built from; every listed
+ * option is then kept, the ones the mix used included (C06, #1073). Undefined when there is nothing
+ * to keep: no other option, or options without a letter, branch or base commit.
  */
 export function rejectedOptionsInput(picked: KeepableVariant, variants: KeepableVariant[], input: KeepInput): KeepRejectedOptionsInput | undefined {
   const mixed = picked.combinedFrom?.length ? mixParts(picked) : [];
@@ -130,10 +131,8 @@ export function rejectedOptionsInput(picked: KeepableVariant, variants: Keepable
     if (!picked.letter || !options.some((o) => o.letter.toLowerCase() === picked.letter!.toLowerCase())) return undefined;
     pick = picked.letter;
   }
-  const lost = options.filter((o) =>
-    typeof pick === "string" ? o.letter.toLowerCase() !== pick.toLowerCase() : !pick.mixed.some((p) => p.letter === o.letter.toLowerCase()),
-  );
-  if (lost.length === 0) return undefined;
+  // A single pick keeps the others; a mix keeps every option it was built from too (C06, #1073), so it always has some.
+  if (typeof pick === "string" && !options.some((o) => o.letter.toLowerCase() !== pick.toLowerCase())) return undefined;
   return {
     session: input.session,
     name: input.name,

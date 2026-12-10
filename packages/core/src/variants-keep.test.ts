@@ -90,6 +90,18 @@ describe("rejectedOptionsInput (#258)", () => {
     });
   });
 
+  it("a mix of every option still keeps them all (C06, #1073)", () => {
+    const c = opt("c", { combinedFrom: ["a", "b"], direction: { name: "Combined from A + B", changes: ["A: src/Header.tsx: lines 1", "B: src/Table.tsx: lines 2"] } });
+    const keep = rejectedOptionsInput(c, [opt("a"), opt("b"), c], input)!;
+    expect(keep.options.map((o) => o.letter)).toEqual(["a", "b"]);
+    expect(keep.picked).toEqual({
+      mixed: [
+        { letter: "a", section: "Header" },
+        { letter: "b", section: "Table" },
+      ],
+    });
+  });
+
   it("nothing to keep: a lone option, or options without a branch's base commit", () => {
     expect(rejectedOptionsInput(opt("a"), [opt("a")], input)).toBeUndefined();
     const { baseCommit: _a, ...noBase } = opt("b");
@@ -205,7 +217,10 @@ describe("continueWithVariant keepRejected (#258)", () => {
       keepRejected: { name: "summary", done: (k) => (kept = k) },
     });
     expect(kept!.takes.find((t) => t.letter === "B")).toMatchObject({ verdict: "rejected", explore: "summary-b" });
-    expect((await rejectedOf(repo, s.id, "summary")).map((r) => r.id)).toContain("summary-b");
+    // C06: every option is kept, the ones the mix took sections from too (#1073).
+    expect(kept!.takes.find((t) => t.letter === "A")).toMatchObject({ verdict: "picked", explore: "summary-a" });
+    expect(kept!.takes.find((t) => t.letter === "C")).toMatchObject({ verdict: "picked", explore: "summary-c" });
+    expect((await rejectedOf(repo, s.id, "summary")).map((r) => r.id).sort()).toEqual(["summary-a", "summary-b", "summary-c"]);
     const intent = (await readPickIntent(repo, s.id, "summary"))!;
     expect(intent.status).toMatch(/picked mix/i);
     expect(intent.takes.map((t) => t.letter)).toEqual(["A", "B", "C"]);
