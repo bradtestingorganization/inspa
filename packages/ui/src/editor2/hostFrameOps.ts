@@ -226,8 +226,8 @@ export function useHostFrameOps(
         // once while the document has none; the first save then puts it in the document.
         loadScene: async () => {
           if (api.getDraftScene) {
-            const got = await api.getDraftScene();
-            if (got.scene) return got.scene;
+            const got = await api.getDraftScene().catch(() => null); // refused (no design open): the old key still opens
+            if (got?.scene) return got.scene;
           }
           return (await api.getWorkspace!()).workspace.scene ?? null;
         },

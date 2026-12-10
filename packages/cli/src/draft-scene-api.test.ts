@@ -4,7 +4,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -63,6 +63,28 @@ describe("/api/draft-scene", () => {
     expect(await (await fetch(base + DRAFT_SCENE_PATH)).json()).toEqual({ scene: drawing, where: "folder" });
     expect((await put({ scene: drawing, frame: "draft-a" })).status).toBe(200);
     expect((await (await fetch(`${base}${DRAFT_SCENE_PATH}?frame=draft-a`)).json()).scene).toEqual(drawing);
+  });
+
+  it("keeps a started-from-zero draft in the projects folder (local git, no remote) in inspa/canvas.json", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-draft-scene-api-"));
+    const project = path.join(dir, "habit-tracker");
+    await mkdir(project);
+    await writeFile(path.join(project, "package.json"), JSON.stringify({ name: "app" }));
+    git(project, "init", "-q", "-b", "main");
+    git(project, "config", "user.email", "t@example.com");
+    git(project, "config", "user.name", "Maya");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "init");
+    const before = process.env.INSPA_PROJECTS_DIR;
+    process.env.INSPA_PROJECTS_DIR = dir;
+    try {
+      await start(project, true);
+      expect(await (await put({ scene: drawing })).json()).toEqual({ ok: true, where: "folder" });
+      expect(JSON.parse(readFileSync(path.join(project, "inspa", "canvas.json"), "utf8")).scene).toEqual(drawing);
+    } finally {
+      if (before === undefined) delete process.env.INSPA_PROJECTS_DIR;
+      else process.env.INSPA_PROJECTS_DIR = before;
+    }
   });
 
   it("keeps a repo design's drawing on the explore ref, git status clean", async () => {
