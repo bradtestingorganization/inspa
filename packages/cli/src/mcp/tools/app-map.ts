@@ -9,14 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import {
-  discoverComponents,
-  discoverRoutes,
-  discoverTokens,
-  findTokenRefs,
-  loadConfig,
-  walkProjectFiles,
-} from "@inspa/core";
+import { discoverComponents, discoverRoutes, discoverTokens, findTokenRefs, loadConfig, walkProjectFiles } from "@inspa/core";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, QUOTE_MAX } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -62,7 +55,11 @@ const SOURCE_FILE = /\.(tsx|jsx|ts|js)$/;
 const SKIP_FILE = /\.d\.ts$|\.(test|spec|stories)\.[jt]sx?$/;
 const COMPONENT_NAME = /^[A-Z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$/;
 
-export interface CallSite { file: string; line: number; text: string }
+export interface CallSite {
+  file: string;
+  line: number;
+  text: string;
+}
 
 /**
  * JSX call sites of `<component` under `root`: the same text scan and file filter as
@@ -146,7 +143,7 @@ export const findUsages: McpTool = {
   name: "find_usages",
   description:
     "Where a shared component or design token is used, to judge the blast radius of changing it. Pass exactly one of " +
-    "`component` (e.g. \"Button\": lists each JSX call site file:line) or `token` (e.g. \"--color-accent\": lists " +
+    '`component` (e.g. "Button": lists each JSX call site file:line) or `token` (e.g. "--color-accent": lists ' +
     `each referencing file:line, declarations last). At most ${USAGE_CAP} entries are listed.`,
   inputSchema: {
     type: "object",

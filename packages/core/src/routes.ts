@@ -76,9 +76,7 @@ export function joinRoute(parent: string, child: string): string {
 export function labelFromPath(p: string): string {
   const parts = p.split("/").filter(Boolean);
   if (!parts.length) return "Home";
-  return parts
-    .map((s) => (s.startsWith(":") || s === "*" ? s : s.replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase())))
-    .join(" / ");
+  return parts.map((s) => (s.startsWith(":") || s === "*" ? s : s.replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase()))).join(" / ");
 }
 
 const isDynamic = (p: string) => /(^|\/)(:|\*)/.test(p);
@@ -614,12 +612,9 @@ export function discoverRoutes(root: string): RouteDiscovery {
       if (ROUTER_IMPORT.test(text)) router.push(...extractRouterRoutes(text, rel));
       else if (RR_DEV_IMPORT.test(text)) {
         const dir = path.posix.dirname(rel);
-        const rootLayout = ["tsx", "jsx", "ts", "js"]
-          .map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`))
-          .find((f) => existsSync(path.join(abs, f)));
+        const rootLayout = ["tsx", "jsx", "ts", "js"].map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`)).find((f) => existsSync(path.join(abs, f)));
         router.push(...extractRouteConfig(text, rel, rootLayout));
-      }
-      else if (TANSTACK_IMPORT.test(text) && text.includes("createRoute")) router.push(...extractTanStackRoutes(text, rel));
+      } else if (TANSTACK_IMPORT.test(text) && text.includes("createRoute")) router.push(...extractTanStackRoutes(text, rel));
       links.push(...extractLinks(text, rel));
     } catch {
       /* unparsable file: skip */

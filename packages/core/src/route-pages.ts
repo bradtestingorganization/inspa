@@ -85,8 +85,7 @@ export class PageResolver {
         if (c.name) imports.set(c.name.text, { spec, imported: "default" });
         const nb = c.namedBindings;
         if (nb && ts.isNamespaceImport(nb)) imports.set(nb.name.text, { spec, imported: "*" });
-        if (nb && ts.isNamedImports(nb))
-          for (const el of nb.elements) imports.set(el.name.text, { spec, imported: (el.propertyName ?? el.name).text });
+        if (nb && ts.isNamedImports(nb)) for (const el of nb.elements) imports.set(el.name.text, { spec, imported: (el.propertyName ?? el.name).text });
       }
       out = { sf, imports };
     } catch {
@@ -195,9 +194,7 @@ export class PageResolver {
     for (const name of ["tsconfig.json", "tsconfig.app.json", "jsconfig.json"]) {
       const abs = path.join(this.root, name);
       if (!existsSync(abs)) continue;
-      const cfg = ts.readConfigFile(abs, ts.sys.readFile).config as
-        | { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } }
-        | undefined;
+      const cfg = ts.readConfigFile(abs, ts.sys.readFile).config as { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } } | undefined;
       const opts = cfg?.compilerOptions;
       if (!opts?.paths) continue;
       const baseUrl = opts.baseUrl ?? ".";
