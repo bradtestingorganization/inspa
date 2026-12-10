@@ -5,7 +5,7 @@
 //   3. picking Empty changes only that frame (its neighbour is unchanged), and it survives a reload;
 //   4. → then ← cycle the selected frame's states;
 //   5. ⌘⇧S pins the selected frame's state (FR-10): a Pinned frame that survives a reload, and a replay that breaks
-//      says "Couldn't reach this state" with Re-record;
+//      says "Couldn't reach this state" with Re-record, which records the same pin again (no new pin);
 //   6. the pin is listed under Pinned in the screen's state menu, after the fixtures; picking it restores it in that
 //      frame only (not saved), and picking a fixture again drops it.
 import type { ChildProcess } from "node:child_process";
@@ -233,7 +233,7 @@ async function listenForRestores(page: Page) {
   return () => page.evaluate(() => (window as unknown as { __restores: Array<{ id?: string; ok: boolean; reason?: string; step?: number }> }).__restores);
 }
 
-test("⌘⇧S pins the selected frame's current state: a Pinned frame that survives a reload; a broken replay says so", async ({ page }) => {
+test("⌘⇧S pins the selected frame's current state: a Pinned frame that survives a reload; a broken replay says so, and Re-record fixes the same pin", async ({ page }) => {
   const restores = await listenForRestores(page);
   try {
     await open(page);
@@ -290,8 +290,36 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     await expect(lost).toBeVisible();
     await expect(lost).toContainText("Couldn't reach this state");
     await expect(lost.getByRole("button", { name: "Re-record" })).toBeVisible();
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-unreachable.png") });
+
+    // Re-record: the card goes, the pinned frame is selected and in Interact, and the toast says what to do next.
+    const before = savedPins("s2")[0]!;
+    await lost.getByRole("button", { name: "Re-record" }).click();
+    await expect(lost).toHaveCount(0);
+    await expect(pinnedFrame(page)).toHaveAttribute("data-selected", "");
+    await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+    await expect(page.getByText("Open the state in this frame, then press ⌘⇧S to record it again")).toBeVisible();
+    // The designer opens the state again in that frame (Export, as before) and presses ⌘⇧S: no name dialog, the same pin
+    // gets the new recipe, and no pin is added.
+    await pinnedFrame(page).frameLocator("iframe").getByRole("button", { name: "Export" }).click();
+    await page.keyboard.press("ControlOrMeta+Shift+S");
+    await expect(page.getByText(/^Re-recorded /)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("editor-pin-dialog")).toHaveCount(0);
+    await expect.poll(() => savedPins("s2")[0]?.recipe.steps[0]?.target?.selector, { timeout: 10_000 }).not.toBe("#gone-from-this-screen");
+    const after = savedPins("s2");
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ id: before.id, name: before.name });
+    expect(after[0]!.recipe.steps.map((s) => s.action)).toEqual(["click"]);
+    await expect(pinnedFrame(page)).toHaveCount(1);
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-rerecorded.png") });
+
+    // After a reload the pin replays again, and the frame no longer says it couldn't reach the state.
+    await page.reload();
+    await expect(pinnedFrame(page)).toHaveCount(1, { timeout: 30_000 });
+    await zoomTo(page, pinnedFrame(page));
+    await expect.poll(restores, { timeout: 30_000 }).toContainEqual(expect.objectContaining({ ok: true }));
+    await expect(pinnedFrame(page).getByTestId("editor-frame-unreachable")).toHaveCount(0);
     if (process.env.INSPA_SHOTS) {
-      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-unreachable.png") });
       // The pinned header at fit zoom (⇧1): its name and its screen's name both still read.
       await page.keyboard.press("Escape");
       await page.keyboard.press("Shift+!");

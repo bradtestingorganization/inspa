@@ -10,7 +10,7 @@
 import { chromeCheckFor, openCompare, toast, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
-import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, rerecordPinnedState, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { addDraft, removeItem } from "../scratchModel.js";
 import { captureState, type StateRecipe } from "../stateRecipe.js";
 import { docOf, frameSrc } from "./EditorHost.js";
@@ -23,6 +23,12 @@ import { readAxes, readSpread, setAxes, setSpread } from "./hostSpread.js";
 
 /** The screen a frame id stands for: a spread or pinned state frame is its screen's (`<screen>~state-x`, `~pin-p1`). */
 export const screenOf = (id: string) => id.split("~")[0]!;
+/** The pin a pinned state's frame shows (`<screen>~pin-<pin id>`, as `factsOf` names it), or null for any other frame. */
+export function pinOfFrame(id: string): string | null {
+  const part = id.split("~")[1];
+  const pin = part?.startsWith("pin-") ? part.slice(4) : null;
+  return pin && isPinId(pin) ? pin : null;
+}
 
 /** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
 const DRAFT_FRAME = /^(?:explore|bd|proposal):/;
@@ -89,6 +95,8 @@ export function useHostFrameOps(
         .filter(Boolean) ?? [];
 
     let captured: { id: string; recipe: StateRecipe; route: string } | null = null;
+    // FR-10: the pinned frame whose Re-record was pressed; its next ⌘⇧S replaces that pin instead of adding one.
+    let rerecording: string | null = null;
     const commands: FrameCommands = {
       // Drafts aren't in the layout's screens: an explore draft, a blank draft or a proposal goes through the drafts'
       // own Remove (hostDrafts.ts), which this one used to shadow, so Remove from canvas did nothing on them.
@@ -203,9 +211,25 @@ export function useHostFrameOps(
           if (doc.getState().pin?.frameId !== id) return;
           if (!r.ok) return fail(r.reason);
           const f = doc.getState().frames.find((x) => x.id === id);
-          captured = { id, recipe: r.recipe, route: r.url ? new URL(r.url, "http://x").pathname + new URL(r.url, "http://x").search : (f?.route ?? "/") };
+          const route = r.url ? new URL(r.url, "http://x").pathname + new URL(r.url, "http://x").search : (f?.route ?? "/");
+          const pin = rerecording === id ? pinOfFrame(id) : null;
+          if (pin) {
+            // Re-record: the same pin, its name kept, with what was just captured. No dialog: there is nothing to name.
+            rerecording = null;
+            doc.getState().mirror({ pin: null });
+            void save((ws) => rerecordPinnedState(ws, screenOf(id), pin, { route, recipe: r.recipe })).then((ok) => {
+              if (ok) toast(`Re-recorded ${f?.name ?? "this state"}`);
+            });
+            return;
+          }
+          captured = { id, recipe: r.recipe, route };
           doc.getState().mirror({ pin: { frameId: id, status: "ready", name: `${f?.name ?? "Screen"} · ${r.title ?? "Pinned state"}`.slice(0, 120) } });
         });
+      },
+      rerecordState: (id) => {
+        if (!pinOfFrame(id)) return;
+        rerecording = id;
+        toast("Open the state in this frame, then press ⌘⇧S to record it again");
       },
       pinConfirm: (name) => {
         const c = captured;

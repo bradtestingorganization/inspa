@@ -1705,6 +1705,27 @@ export function pinState(
   return { doc: withRoomFor({ ...doc, screens }, id), id: added.id };
 }
 
+/**
+ * Re-record a pinned state (FR-10, "Couldn't reach this state" › Re-record): the same pin, keeping its id, name, kind
+ * and place in the row, with the route and recipe just captured. Never adds a pin. Null when there is no such pin or
+ * the capture isn't a route and recipe a pin can hold.
+ */
+export function rerecordPinnedState(
+  doc: WorkspaceDoc,
+  id: string,
+  pinId: string,
+  next: { route: string; recipe: StateRecipe },
+): WorkspaceDoc | null {
+  const s = doc.screens.find((x) => x.id === id);
+  if (!s?.pinned?.some((p) => p.id === pinId) || !isPinRoute(next.route) || !isStateRecipe(next.recipe)) return null;
+  return {
+    ...doc,
+    screens: doc.screens.map((x) =>
+      x.id === id ? { ...x, pinned: (x.pinned ?? []).map((p) => (p.id === pinId ? { ...p, route: next.route, recipe: next.recipe } : p)) } : x,
+    ),
+  };
+}
+
 /** Rename a pinned state (#234); an empty name keeps the old one. */
 export function renamePinnedState(doc: WorkspaceDoc, id: string, pinId: string, name: string): WorkspaceDoc {
   const label = pinnedName(name);

@@ -34,6 +34,11 @@ export interface FrameCommands {
   spreadThemes?: (id: string) => void;
   /** FR-10: pin the app's current state as a frame. */
   pinState?: (id: string) => void;
+  /**
+   * FR-10: Re-record on a pinned frame that says "Couldn't reach this state". The next ⌘⇧S on that frame replaces the
+   * pin's route and recipe (same pin, same name), instead of adding a pin.
+   */
+  rerecordState?: (id: string) => void;
   /** FR-10: the pin dialog's Pin (with the name) and Cancel. */
   pinConfirm?: (name: string) => void;
   pinCancel?: () => void;

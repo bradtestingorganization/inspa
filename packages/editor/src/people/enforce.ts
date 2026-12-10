@@ -31,6 +31,7 @@ const EDITS = [
   "spreadThemes",
   "addFixtureState",
   "pinState",
+  "rerecordState",
   "makeReal",
   "remove",
   "blank",

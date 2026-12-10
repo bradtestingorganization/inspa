@@ -21,6 +21,9 @@ import { CROSSFADE_MS, showSkeleton, SKELETON_MS, tierChange, zoomTier, type Det
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { EditorContext, useView } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
+import { COMING_SOON } from "./frames/commands.js";
+import { useFrameCommands } from "./frames/facts.js";
+import { OverlayContext } from "./overlay/selection.js";
 import { useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
 
 interface LodContextValue {
@@ -245,6 +248,18 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
   const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
+  // Re-record: select this frame and turn Interact on, so the designer opens the state again in it; the host's next
+  // ⌘⇧S on this frame then replaces the pin's recipe (FR-10), never adding a pin.
+  const rerecord = useFrameCommands().rerecordState;
+  const overlay = useContext(OverlayContext);
+  const select = useView((s) => s.select);
+  const startRerecord = () => {
+    if (!rerecord) return;
+    setLost(false);
+    select(f.id);
+    overlay?.getState().setInteract(true);
+    rerecord(f.id);
+  };
   return (
     <>
       {skeleton && (
@@ -273,7 +288,14 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
           <b>Couldn't reach this state</b>
           <span>The screen changed since it was pinned. Open the state again in this frame, then pin it.</span>
           <div className="a">
-            <button type="button" className="p" onPointerDown={(e) => e.stopPropagation()} onClick={() => setLost(false)}>
+            <button
+              type="button"
+              className="p"
+              aria-disabled={rerecord ? undefined : true}
+              title={rerecord ? undefined : COMING_SOON}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={startRerecord}
+            >
               Re-record
             </button>
           </div>
