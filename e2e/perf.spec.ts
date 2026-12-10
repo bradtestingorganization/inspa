@@ -75,10 +75,32 @@ test.beforeAll(async () => {
   baseUrl = started.url;
 });
 
+// T-MO-08's own demo copy and daemon (#1131), started by its first test. T-MO-08 reads motion, so it must not read
+// what the budgets test leaves behind: in this file's order that test runs first and records ~130 fake-agent edit
+// turns in the shared daemon, and History then mounts all of them on each open (one 75-90 ms keydown task on a fit
+// runner, #1178). Before `mode: "default"` the T-MO-08 tests ran in another worker, on a fresh copy.
+let motionApp = "";
+let motionInspa: ChildProcess | undefined;
+let motionUrl = "";
+const motionBaseUrl = async () => {
+  if (!motionUrl) {
+    motionApp = makeDemoCopy(".e2e-perf-motion-");
+    seedWorkspace(motionApp);
+    const started = await startInspa(motionApp);
+    motionInspa = started.child;
+    motionUrl = started.url;
+    console.log(`T-MO-08 runs on its own demo copy ${motionApp} at ${motionUrl}`);
+  }
+  return motionUrl;
+};
+
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
+  if (motionInspa) await killTree(motionInspa);
   if (app) await removeDir(app);
+  if (motionApp) await removeDir(motionApp);
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+  expect(motionApp && existsSync(motionApp), `demo copy ${motionApp} should be removed`).toBeFalsy();
 });
 
 type Doc = Page | Frame;
@@ -1228,7 +1250,7 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
   });
   const page = await context.newPage();
   try {
-    await page.goto(new URL("/", baseUrl).toString());
+    await page.goto(new URL("/", await motionBaseUrl()).toString());
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({
       timeout: 30_000,
     });
@@ -1341,7 +1363,7 @@ test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread
   });
   const page = await context.newPage();
   try {
-    await page.goto(new URL("/", baseUrl).toString());
+    await page.goto(new URL("/", await motionBaseUrl()).toString());
     const pill = page.frameLocator("iframe.ed-app").first().locator(".pill").first();
     await expect(pill).toBeVisible({ timeout: 30_000 });
     const ring = page.locator('[data-glide="sel-ring"]');
@@ -1389,7 +1411,7 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
   });
   const page = await context.newPage();
   try {
-    await page.goto(new URL("/", baseUrl).toString());
+    await page.goto(new URL("/", await motionBaseUrl()).toString());
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({
       timeout: 30_000,
     });
