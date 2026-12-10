@@ -1,7 +1,9 @@
 /**
  * The canvas's one scene (E16 "Draw anywhere", DR-1): a single Yjs doc and undo stack for everything drawn on the canvas,
- * in canvas coordinates. It is kept in the canvas document (the workspace's `scene`, written through the host's
- * workspace save, so a reload keeps it); without a host that can write it, in this browser's localStorage.
+ * in canvas coordinates. It is kept in the draft's canvas document (`inspa/canvas.json`, or the explore ref in a repo
+ * design: E16 › DR-7, #1150), written through the host; without a host that can write it, in this browser's
+ * localStorage. A drawing left in localStorage before the host could write it is read once while the document has none,
+ * saved there, and then removed from localStorage, so nobody loses a drawing on upgrade.
  */
 import * as Y from "yjs";
 import { loadScene, saveScene, sceneUndo } from "./yscene.js";
@@ -17,7 +19,7 @@ export interface CanvasScene {
 /** Where the scene is kept: the host's workspace, when it has one. */
 export interface SceneStorage {
   load?: () => Promise<unknown | null>;
-  save?: (scene: unknown) => void;
+  save?: (scene: unknown) => void | Promise<void>;
 }
 
 const KEY = "inspa:canvas-scene";
@@ -49,9 +51,21 @@ export function bindSceneStorage(scene: CanvasScene, storage: SceneStorage): () 
   let ready = false;
   let live = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Set while a localStorage drawing is being moved into the host's document: removed once a save lands. */
+  let migrating = false;
   const put = (json: unknown) => {
-    if (storage.save) storage.save(json);
-    else
+    if (storage.save) {
+      const done = storage.save(json);
+      if (migrating)
+        void Promise.resolve(done).then(() => {
+          migrating = false;
+          try {
+            local()?.removeItem(KEY);
+          } catch {
+            // storage blocked: the copy stays, and is never read again while the document has a scene
+          }
+        }, () => undefined);
+    } else
       try {
         local()?.setItem(KEY, JSON.stringify(json));
       } catch {
@@ -64,7 +78,23 @@ export function bindSceneStorage(scene: CanvasScene, storage: SceneStorage): () 
     timer = setTimeout(() => put(saveScene(doc)), SAVE_AFTER_MS);
   };
   doc.on("update", onUpdate);
-  const read = storage.load ?? (async () => (local()?.getItem(KEY) ? JSON.parse(local()!.getItem(KEY)!) : null));
+  const fromLocal = (): unknown | null => {
+    try {
+      const text = local()?.getItem(KEY);
+      return text ? JSON.parse(text) : null;
+    } catch {
+      return null;
+    }
+  };
+  const read = storage.load
+    ? async () => {
+        const json = await storage.load!();
+        if (json || !storage.save) return json;
+        const old = fromLocal(); // once: an upgrade from the localStorage shortcut
+        migrating = !!old;
+        return old;
+      }
+    : async () => fromLocal();
   void read().then(
     (json) => {
       if (!live) return;

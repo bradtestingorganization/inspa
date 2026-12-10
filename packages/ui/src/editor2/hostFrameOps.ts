@@ -221,9 +221,17 @@ export function useHostFrameOps(
     return {
       frames: { ...frames, commands: { ...frames.commands, ...commands } },
       commands: {
-        // What is drawn on the canvas (E16) is the canvas document's `scene`, written with the layout.
-        loadScene: async () => (await api.getWorkspace!()).workspace.scene ?? null,
-        saveScene: (scene) => void save((ws) => ({ ...ws, scene })),
+        // What is drawn on the canvas (E16 › DR-7, #1150) is kept in the draft's canvas document (`inspa/canvas.json`,
+        // or the explore ref in a repo design). A drawing from before that, in `.inspa/workspace.json`'s `scene`, is read
+        // once while the document has none; the first save then puts it in the document.
+        loadScene: async () => {
+          if (api.getDraftScene) {
+            const got = await api.getDraftScene();
+            if (got.scene) return got.scene;
+          }
+          return (await api.getWorkspace!()).workspace.scene ?? null;
+        },
+        saveScene: (scene) => (api.saveDraftScene ? api.saveDraftScene(scene) : void save((ws) => ({ ...ws, scene }))),
       },
     };
   }, [frames, api, doc, session, appUrl, refresh]);
