@@ -45,7 +45,11 @@ function useSrcs(): Srcs {
   return useStore(store, (s) => s.srcs);
 }
 
-export function RunBlast({ files, testId = "run-blast" }: { files: readonly string[] | undefined; testId?: string }) {
+/**
+ * `section`: drawn as an inspector section (the run inspector), headed "Screens" with its count, as IN-11's "Used on ·
+ * 2 screens"; else a plain block inside a card.
+ */
+export function RunBlast({ files, testId = "run-blast", section = false }: { files: readonly string[] | undefined; testId?: string; section?: boolean }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const srcs = useSrcs();
@@ -60,8 +64,15 @@ export function RunBlast({ files, testId = "run-blast" }: { files: readonly stri
     const canvas = el.closest('[data-testid="editor"]')?.querySelector<HTMLElement>(".ed-canvas");
     if (canvas?.clientWidth && canvas.clientHeight) flyTo(view, f, canvas.clientWidth, canvas.clientHeight, slotWidth(el));
   };
+  const Box = section ? "section" : "div";
   return (
-    <div className="ed-run-blast" data-testid={testId} data-count={hit.length} role="group" aria-label={words}>
+    <Box className={section ? "v-sec ed-run-blast" : "ed-run-blast"} data-testid={testId} data-count={hit.length} role={section ? undefined : "group"} aria-label={words}>
+      {section && (
+        <span className="v-sh">
+          Screens
+          <span className="n">{hit.length}</span>
+        </span>
+      )}
       <div className="v-blast">
         {shown.map((f) => (
           <RunBlastTile key={f.id} frame={f} onGo={go} />
@@ -75,7 +86,7 @@ export function RunBlast({ files, testId = "run-blast" }: { files: readonly stri
       <p className="ed-run-blast-words" data-testid={`${testId}-changes`}>
         {words}
       </p>
-    </div>
+    </Box>
   );
 }
 

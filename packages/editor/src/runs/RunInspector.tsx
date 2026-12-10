@@ -103,8 +103,6 @@ export function RunInspectorBody({ host, onClose }: { host: RunsHost; onClose?: 
                 </li>
               ))}
             </ol>
-            {/* P0-8: while the plan or a held step waits, the screens it would change. */}
-            {(run.plan || run.needs) && <RunBlast files={run.plan?.files ?? run.needs?.files} testId="run-inspector-blast" />}
             {m.changed && (
               <div className="e ed-run-insp-changed" data-testid="run-inspector-changed">
                 Changed {m.changed.join(", ")}
@@ -112,6 +110,8 @@ export function RunInspectorBody({ host, onClose }: { host: RunsHost; onClose?: 
             )}
           </section>
         )}
+        {/* P0-8: while the plan or a held step waits, the screens it would change (its own section: a held step may have no plan). */}
+        {(run.plan || run.needs) && <RunBlast files={run.plan?.files ?? run.needs?.files} testId="run-inspector-blast" section />}
         {check && (
           <section className="v-sec" data-testid="run-inspector-check" aria-label="Check pass">
             <span className="v-sh">
