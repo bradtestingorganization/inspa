@@ -94,7 +94,13 @@ describe("plan → scope", () => {
   });
 
   it("names the screens a plan changes, every screen first", () => {
-    const plan = { items: [{ file: "a.tsx", screen: "/invoices" }, { file: "b.tsx", screen: "*" }, { file: "c.tsx", screen: "/invoices" }] };
+    const plan = {
+      items: [
+        { file: "a.tsx", screen: "/invoices" },
+        { file: "b.tsx", screen: "*" },
+        { file: "c.tsx", screen: "/invoices" },
+      ],
+    };
     expect(planScreens(plan)).toEqual(["*", "/invoices"]);
     expect(describeOpenPlan(plan)).toEqual(["a.tsx (/invoices)", "b.tsx (every screen)", "c.tsx (/invoices)"]);
   });
@@ -140,9 +146,12 @@ describe("planOpenRun", () => {
 describe("an open run's edit", () => {
   it("is told its screens and plan instead of a selected element", () => {
     const plan = { items: [{ file: "src/billing/InvoicesPage.tsx", screen: "/invoices", why: "bold header" }] };
-    const text = buildEditPrompt(openTask({ ...SCREENS, plan }, { context: { target: { file: "src/billing/InvoicesPage.tsx", line: 1 }, tokens: [{ name: "--ink", value: "#111" }] } }), {
-      scopedFiles: ["src/billing/InvoicesPage.tsx"],
-    });
+    const text = buildEditPrompt(
+      openTask({ ...SCREENS, plan }, { context: { target: { file: "src/billing/InvoicesPage.tsx", line: 1 }, tokens: [{ name: "--ink", value: "#111" }] } }),
+      {
+        scopedFiles: ["src/billing/InvoicesPage.tsx"],
+      },
+    );
     expect(text).toContain("Nothing is selected: find what to change yourself.");
     expect(text).toContain("- src/billing/InvoicesPage.tsx (/invoices): bold header");
     expect(text).toContain("- --ink: #111");

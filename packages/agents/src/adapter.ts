@@ -403,6 +403,12 @@ export interface AgentAdapter {
    */
   planEdit?(req: EditPlanRequest, opts: RunOptions): Promise<string>;
   /**
+   * Open run (#1133): answer `prompt` (open-run.ts `buildOpenPlanPrompt`, for `task`) with the plan's `PLAN:` lines,
+   * reading the project as needed and editing nothing. `planOpenRun` reads the answer. Optional: an adapter without it
+   * cannot take an open run.
+   */
+  planOpen?(task: EditTask, prompt: string, opts: RunOptions): Promise<string>;
+  /**
    * Warm agent (#1371): the designer selected something in `cwd`, so an edit is likely. An adapter
    * that can keep its agent warm starts it now (no model call) and reuses it for the next edits
    * there; it shuts it down itself when idle. Never throws; adapters without it leave it out.

@@ -175,11 +175,7 @@ export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun">):
  * scoped to the plan's files, and its target the plan's first file. A task that already has a plan is
  * given back as it is (and still handed to `onPlan`). Throws `OpenPlanMissing` when the answer has no plan line.
  */
-export async function planOpenRun(
-  task: EditTask,
-  ask: (prompt: string) => Promise<string>,
-  onPlan?: (plan: OpenPlan) => void,
-): Promise<EditTask> {
+export async function planOpenRun(task: EditTask, ask: (prompt: string) => Promise<string>, onPlan?: (plan: OpenPlan) => void): Promise<EditTask> {
   if (!task.openRun) return task;
   let plan = task.openRun.plan;
   if (!plan) {
