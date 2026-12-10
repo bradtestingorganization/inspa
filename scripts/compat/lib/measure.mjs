@@ -252,6 +252,7 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     // The screen to measure on: the manifest's route (else the start page), live on the canvas (openScreen).
     const route = manifest.route ?? "/";
     let opened = await openScreen(page, route, { deadline });
+    log(`screen ${opened.matched ? route : `${route} not on the canvas; the first one`} open after ${((Date.now() - t0) / 1000).toFixed(1)}s (${opened.screens} on the canvas)`);
     let appSel = opened.selector;
     let app = page.frameLocator(appSel).first();
     const target = (el) => app.locator(el.selector).first();
