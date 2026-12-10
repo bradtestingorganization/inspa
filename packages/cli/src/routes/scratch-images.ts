@@ -20,7 +20,10 @@ const dataOf = (body: unknown): unknown => (body && typeof body === "object" ? (
  * the route, which decodes it leniently and lets core say what is wrong with the image, as it always has.
  */
 export const SCRATCH_IMAGE_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: { error: string } } | undefined> = new Map([
-  [addScratchImageCommand.name, (body: unknown) => (typeof dataOf(body) === "string" ? undefined : { status: 400 as const, body: { error: SCRATCH_IMAGE_DATA_REFUSAL } })],
+  [
+    addScratchImageCommand.name,
+    (body: unknown) => (typeof dataOf(body) === "string" ? undefined : { status: 400 as const, body: { error: SCRATCH_IMAGE_DATA_REFUSAL } }),
+  ],
 ]);
 
 /**
@@ -35,7 +38,12 @@ export const createScratchImageRoutes: RouteFactory = (ctx) => (req, res, path) 
   if (isRead(req) && path.startsWith("/api/scratch/images/")) {
     void readScratchImage(root, decodeURIComponent(path.slice(PREFIX.length + 1))).then((img) => {
       if (!img) return reply(res, { error: "no such image" }, 404);
-      res.writeHead(200, { "content-type": img.type, "content-length": String(img.bytes.byteLength), "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" });
+      res.writeHead(200, {
+        "content-type": img.type,
+        "content-length": String(img.bytes.byteLength),
+        "cache-control": "private, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+      });
       res.end(req.method === "HEAD" ? undefined : img.bytes);
     });
     return true;

@@ -15,7 +15,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FakeAgent } from "@inspa/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKED_BODY_LIMITS, CHECKED_WRITES, EMPTY_AS_OBJECT, HELD_ID_REQUIRED, MAX_CHECKED_BODY, ROUTE_REFUSALS, RUN_BODY_NOT_OBJECT } from "./command-check.js";
+import {
+  CHECKED_BODY_LIMITS,
+  CHECKED_WRITES,
+  EMPTY_AS_OBJECT,
+  HELD_ID_REQUIRED,
+  MAX_CHECKED_BODY,
+  ROUTE_REFUSALS,
+  RUN_BODY_NOT_OBJECT,
+} from "./command-check.js";
 import { createEditApi } from "./edit-api.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { startInspaServer, type InspaServer } from "./server.js";
