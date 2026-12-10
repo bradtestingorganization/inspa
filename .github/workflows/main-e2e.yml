@@ -335,7 +335,8 @@ jobs:
             --jq '.jobs[] | select((.name | startswith("e2e")) or .name == "unit" or .name == "perf") | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "\(.id)\t\(.name)"' 2>"$ERR") \
             || { unreadable "the run's job list" "$ERR"; RED=; }
           # The list reporter ends a failing shard with one line per failed test: `  1) [project] › e2e/x.spec.ts:12:3 › title`.
-          # A job's log can be missing for a short while after the job ends, so each log gets 4 tries, 10 s apart.
+          # Each log gets 4 tries, 10 s apart. Timing is not the known cause (run 48669574731's old notify could not read
+          # perf's log 4 min after perf ended); the refusal's text, now in the ticket, is what will say why.
           while IFS=$'\t' read -r id name; do
             [ -n "$id" ] || continue
             LOG="$RUNNER_TEMP/job-$id.log"
