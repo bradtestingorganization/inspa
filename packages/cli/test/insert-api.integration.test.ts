@@ -85,12 +85,12 @@ describe("insert API (#339)", () => {
 
   it("adds the import when the file lacks it, wrapping a ternary branch in a fragment; undo removes both", async () => {
     const original = read(APP);
-    const res = await post("/api/insert", { target: loc(APP, "<PageHeader"), where: "after", component: BUTTON, children: "Button" });
+    const res = await post("/api/insert", { target: loc(APP, "<DashboardPage"), where: "after", component: BUTTON, children: "Button" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ imported: true });
     const code = read(APP);
     expect(code).toContain('import { Button } from "./components/Button.js";');
-    expect(code).toContain(': <><PageHeader title={label} subtitle="Nothing here yet." /><Button>Button</Button></>}');
+    expect(code).toContain('path === "/dashboard" ? (\n          <>\n          <DashboardPage />\n          <Button>Button</Button>\n          </>\n        ) :');
     expect((await post("/api/undo")).status).toBe(200);
     expect(read(APP)).toBe(original);
   });
