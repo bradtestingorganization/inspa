@@ -851,6 +851,12 @@ test("RN-7: the element changed while the run waited, so its card shows both ver
   // No git words: "Two changes clashed", never "merge".
   expect(await clash.innerText()).not.toMatch(GIT_WORDS);
   await page.screenshot({ path: test.info().outputPath("clash-card.png") });
+  if (process.env.INSPA_SHOTS) {
+    await stack(page).screenshot({ path: `${process.env.INSPA_SHOTS}/rn7-clash-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await stack(page).screenshot({ path: `${process.env.INSPA_SHOTS}/rn7-clash-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
   // Keep the change on the page: the run stops and the hand edit stays.
   await clash.getByTestId("run-keep-theirs").click();
   await expect(stack(page).getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
