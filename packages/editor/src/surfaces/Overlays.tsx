@@ -39,6 +39,11 @@ export interface ConfirmOptions {
   /** The action's word ("Reset"), never "OK"; Cancel is always there. */
   action: string;
   danger?: boolean;
+  /**
+   * Where focus goes back to, and what the dialog rises from, when the control that asked is gone by then (a popover
+   * row that closed its popover). Defaults to the focused element.
+   */
+  opener?: HTMLElement | null;
 }
 
 interface Pending extends ConfirmOptions {
@@ -54,7 +59,7 @@ const emit = () => listeners.forEach((l) => l());
 /** Asks the person; one at a time (a second ask answers the first with no). */
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
   const active = typeof document === "undefined" ? null : document.activeElement;
-  const opener = pending?.opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+  const opener = pending?.opener ?? opts.opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
   pending?.resolve(false);
   return new Promise<boolean>((resolve) => {
     pending = { ...opts, resolve, opener };

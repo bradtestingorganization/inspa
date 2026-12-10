@@ -841,16 +841,80 @@ test("RN-7: the element changed while the run waited, so its card shows both ver
   expect(versions).toHaveLength(2);
   expect(versions[0]).toContain("Status");
   expect(versions[1]).toContain("State");
-  await expect(clash.getByTestId("run-keep-ours")).toBeVisible();
+  // E11 RN-7: "Yours" beside the other version; Keep yours, Keep the other change (a hand edit has no name), Combine, Send back.
+  await expect(clash.getByTestId("run-clash-ours").locator("b")).toHaveText("Yours");
+  await expect(clash.getByTestId("run-clash-theirs").locator("b")).toHaveText("On the page now");
+  await expect(clash.getByTestId("run-keep-ours")).toHaveText("Keep yours");
+  await expect(clash.getByTestId("run-keep-theirs")).toHaveText("Keep the other change");
   await expect(clash.getByTestId("run-combine-clash")).toHaveText("Combine");
+  await expect(clash.getByTestId("run-send-back-clash")).toHaveText("Send back");
   // No git words: "Two changes clashed", never "merge".
   expect(await clash.innerText()).not.toMatch(GIT_WORDS);
   await page.screenshot({ path: test.info().outputPath("clash-card.png") });
+  if (process.env.INSPA_SHOTS) {
+    await stack(page).screenshot({ path: `${process.env.INSPA_SHOTS}/rn7-clash-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await stack(page).screenshot({ path: `${process.env.INSPA_SHOTS}/rn7-clash-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
   // Keep the change on the page: the run stops and the hand edit stays.
   await clash.getByTestId("run-keep-theirs").click();
   await expect(stack(page).getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
   await page.waitForTimeout(1000);
   expect(readFileSync(join(app, REL), "utf8")).toBe(byHand);
+  // Put the header back for the tests after this one.
+  writeFileSync(join(app, REL), before);
+});
+
+test("RN-7: Keep yours starts the run again on the changed element, telling the agent its change wins, with both versions", async ({ page }) => {
+  test.setTimeout(180_000);
+  hold!.release();
+  await open(page);
+  await selectHeader(page);
+  const edits: Array<{ prompt: string }> = [];
+  const picks: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "POST") return;
+    const path = new URL(r.url()).pathname;
+    if (path === "/api/edit") edits.push(r.postDataJSON());
+    if (path === "/api/runs/resolve") picks.push(r.postDataJSON());
+  });
+  const prompt = "Heavier header ask: Bold or caps?";
+  await send(page, prompt);
+  const need = lineOf(page, "Heavier header");
+  await expect(need).toHaveAttribute("data-status", "need", { timeout: 60_000 });
+  await need.getByTestId("run-line-open").click();
+  const pin = need.getByTestId("run-question");
+  await expect(pin).toBeVisible();
+  const [line] = selection.src
+    .slice(REL.length + 1)
+    .split(":")
+    .map(Number);
+  const before = readFileSync(join(app, REL), "utf8");
+  const lines = before.split("\n");
+  lines[line! - 1] = lines[line! - 1]!.replace("Status", "State");
+  writeFileSync(join(app, REL), lines.join("\n"));
+  await pin.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
+  await expect(need.getByTestId("run-line-open")).toHaveText("Resolve", { timeout: 30_000 });
+  await need.getByTestId("run-line-open").click();
+  const clash = need.getByTestId("run-clash");
+  await expect(clash).toBeVisible();
+  expect(edits).toHaveLength(1);
+  // The run started again is caught before it reaches the server: a step landed here would leave the session ahead of
+  // the header put back below, and the fake agent would only ask its `ask:` question again.
+  await page.route("**/api/edit", (route) => route.abort());
+  const again = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit", { timeout: 30_000 });
+  await clash.getByTestId("run-keep-ours").click();
+  const sent = (await again).postDataJSON() as { prompt: string };
+  expect(picks).toEqual([{ kind: "merge", runId: expect.any(String), choice: "keep-ours" }]);
+  // The same prompt again, now telling the agent the designer kept this run's change, with both versions.
+  expect(sent.prompt.startsWith(`${prompt}\n\n`)).toBe(true);
+  expect(sent.prompt).toContain("this change wins");
+  expect(sent.prompt).toMatch(/Before the other change:[\s\S]*Status[\s\S]*Now \(the change on the page\):[\s\S]*State/);
+  // The run went on (Keep the other change would have ended it): its card is gone and the second edit was posted.
+  await expect(stack(page).getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
+  expect(edits).toHaveLength(2);
+  await page.unroute("**/api/edit");
   // Put the header back for the tests after this one.
   writeFileSync(join(app, REL), before);
 });
