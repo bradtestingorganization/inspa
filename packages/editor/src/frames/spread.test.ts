@@ -62,11 +62,13 @@ describe("Spread's bracket (FR-7)", () => {
 });
 
 describe("Spread states × sizes (FR-7)", () => {
-  it("counts the screen's own state and each grid state at every width, and asks first over 12 frames", () => {
+  it("counts every frame it makes (the states row, the size row and the grid) and asks first over 12", () => {
     expect(SPREAD_CONFIRM_OVER).toBe(12);
-    expect(gridFrameCount(2, 4)).toBe(12);
-    expect(gridNeedsConfirm(gridFrameCount(2, 4))).toBe(false);
-    expect(gridFrameCount(3, 4)).toBe(16);
+    expect(gridFrameCount(2, 3)).toBe(11);
+    expect(gridNeedsConfirm(gridFrameCount(2, 3))).toBe(false);
+    expect(gridFrameCount(2, 4)).toBe(14);
+    expect(gridNeedsConfirm(gridFrameCount(2, 4))).toBe(true);
+    expect(gridFrameCount(3, 4)).toBe(19);
     expect(gridNeedsConfirm(gridFrameCount(3, 4))).toBe(true);
   });
 

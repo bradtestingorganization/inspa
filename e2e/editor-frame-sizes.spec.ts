@@ -403,14 +403,15 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await open(page, baseUrl);
     const bps = (await viewports(page)).breakpoints.map((b) => b.width).sort((a, b) => a - b);
 
-    // Invoices has five data states; at Ledgerly's three breakpoints that is 15 frames, over 12, so it asks first.
+    // Invoices has four data states besides Data; at Ledgerly's three breakpoints that makes 4 + 3 + 12 = 19 frames
+    // (the states row, the size row and the grid), over 12, so it asks first.
     await showChips(page, "s2");
     await sizeChip(page, "s2").click();
     const menu = page.getByTestId("editor-frame-size-menu");
     const grid = menu.locator('[data-item="spread-grid"]');
     await expect(grid).toContainText("Spread states × sizes");
     const n = Number(await grid.locator(".r").textContent());
-    expect(n).toBe(5 * bps.length);
+    expect(n).toBe(4 + bps.length + 4 * bps.length);
     expect(n).toBeGreaterThan(12);
     await grid.click();
     await expect(grid).toContainText(`Make ${n} frames?`);
@@ -422,7 +423,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
 
     // One row per state under the size row: each cell in its width's column, rows the same distance apart.
     const cells = page.locator('[data-frame^="s2~state-"][data-frame*="~size-"]');
-    await expect(cells).toHaveCount(n - bps.length, { timeout: 15_000 });
+    await expect(cells).toHaveCount(4 * bps.length, { timeout: 15_000 });
     await expect(page.locator('[data-frame^="s2~size-"]')).toHaveCount(bps.length);
     const boxes = await page.locator('[data-frame^="s2~"][data-frame*="size-"]').evaluateAll((els) =>
       els.map((el) => {

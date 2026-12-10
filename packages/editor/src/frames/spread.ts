@@ -106,8 +106,11 @@ export function gridStates(facts: Pick<FrameFacts, "states" | "current"> | null)
   return [...new Set(facts.states.filter((s) => s.kind === "fixture" && s.id && s.id !== facts.current).map((s) => s.id))].slice(0, 8);
 }
 
-/** How many frames a states × sizes Spread shows: the screen's own state and each grid state, at every width. */
-export const gridFrameCount = (states: number, sizes: number) => (states + 1) * sizes;
+/**
+ * How many frames a states × sizes Spread makes: the states row (each grid state), the size row (the screen's own
+ * state at every width), and each grid state at every width under it.
+ */
+export const gridFrameCount = (states: number, sizes: number) => states + sizes + states * sizes;
 
 /** Whether that Spread asks first. */
 export const gridNeedsConfirm = (frames: number) => frames > SPREAD_CONFIRM_OVER;
