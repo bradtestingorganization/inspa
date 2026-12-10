@@ -120,14 +120,30 @@ import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
-import { createFixtureStore, fixturesFilePath, recordResponse, sendFixture, type FixtureControl, type FixtureStore, type ProxyFixturesOptions } from "./fixtures.js";
+import {
+  createFixtureStore,
+  fixturesFilePath,
+  recordResponse,
+  sendFixture,
+  type FixtureControl,
+  type FixtureStore,
+  type ProxyFixturesOptions,
+} from "./fixtures.js";
 import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
 import { type AppSignalListener, redirectRoute, safeSignal } from "./app-signals.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
-export { createFixtureStore, FIXTURE_HEADER, fixturesFilePath, importHarFile, type FixtureControl, type FixtureStore, type ProxyFixturesOptions } from "./fixtures.js";
+export {
+  createFixtureStore,
+  FIXTURE_HEADER,
+  fixturesFilePath,
+  importHarFile,
+  type FixtureControl,
+  type FixtureStore,
+  type ProxyFixturesOptions,
+} from "./fixtures.js";
 export { STATE_HEADER, STATE_PARAM, stateIdOf, stripStateParam } from "./states.js";
 export type { AppSignal, AppSignalListener, HmrKind } from "./app-signals.js";
 
