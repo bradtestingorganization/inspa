@@ -25,7 +25,7 @@ Research note, 10 Dec 2026. Question from the founder: "what harnesses can we ad
 | Conformance suite | `packages/core/src/agent/conformance.ts:158` `describeAgentConformance` | The same vitest cases run for every adapter through a scripted stub transport (`ConformanceScript` `:41`: writes, reply, hang, pause). |
 | Replay fixtures | `packages/core/src/agent/replay.test.ts`, `fixtures/` | **Both fixtures are synthetic** (`fixtures/README.md`): they were built from docs and types, not recorded, and there is none for Claude. |
 | inspa as an MCP server | `packages/cli/src/mcp/server.ts`, `tools/` | Lets outside agents (Claude Code, Cursor, Codex) use inspa's tools: `screenshot`, `check`, `page-errors`, `design-system`, `variants`, `claim_scope`… |
-| Harness pack for outside agents | `packages/cli/src/init-agent.ts`, `agent-hooks.ts` | `inspa init --agent claude\|cursor\|codex` writes hooks (pre-edit, pre-shell, format, check, post-edit) and skills `inspa-ui-edit` and `inspa-a11y-review` (`HARNESS_SKILLS`, `init-agent.ts:131`). `agent-hooks.ts:16-17` says the vendor protocols were "not re-verified". |
+| Harness pack for outside agents | `packages/cli/src/init-agent.ts`, `agent-hooks.ts` | `inspa init --agent claude\|cursor\|codex` writes hooks (pre-edit, pre-shell, format, check, post-edit) and skills `inspa-ui-edit` and `inspa-a11y-review` (`HARNESS_SKILLS`, `init-agent.ts:131`). `agent-hooks.ts:17-18` says the vendor protocols were written "without network access to re-verify them". |
 
 ### 1.2 Quality harnesses already built
 - **Check pass** (`packages/core/src/edit/check-pass.ts`, wired in `edit/run.ts:928`). It covers off-token values and the WCAG contrast of the diff. It has two hooks: `CheckRenderer` (`:52`) and `CheckCritic` (`:57`). A blocking finding sends the agent back **once** with findings and screenshots (`EditTask.check`). It never loops.
@@ -61,8 +61,8 @@ Research note, 10 Dec 2026. Question from the founder: "what harnesses can we ad
 | Harness | Programmatic surface | Pre-write gate? | Fit for inspa |
 | --- | --- | --- | --- |
 | **Claude Agent SDK (TS)** | `query()` and `startup()`/`prewarm()`; hooks (Pre/PostToolUse and others); `canUseTool`; `agents` (subagents); `outputFormat` json_schema; `resume`/`forkSession`; `enableFileCheckpointing` and `rewindFiles`; `maxBudgetUsd`; `sandbox`; `plugins`; filesystem skills under `.claude/skills` [SDK-TS] | **Yes**: `canUseTool` plus PreToolUse | Primary. Already deep. |
-| **Codex SDK** | `new Codex().startThread({workingDirectory})`, then `run`/`runStreamed`, with per-turn `outputSchema` and `resumeThread` [Codex-SDK] | **Now yes, via hooks.** PreToolUse fires for `apply_patch`/`Edit`/`Write`, Bash and MCP, and denies with exit 2 or `permissionDecision:"deny"`. Project hooks need trust; `--dangerously-bypass-hook-trust` covers vetted one-off runs [Codex hooks] | Keep the SDK. Add the hook gate (ticket H4). |
-| **Cursor CLI** | `cursor-agent -p --output-format stream-json`. Cursor 2.0/3 run up to 8 agents in worktrees, and `/best-of-n` runs one task across models [Cursor] | Hooks (`beforeShellExecution`, `beforeReadFile`), named in `cursor.ts:26` | Keep as is. |
+| **Codex SDK** | `new Codex().startThread({workingDirectory})`, then `run`/`runStreamed`, with per-turn `outputSchema` and `resumeThread` [Codex-SDK] | **Yes in the CLI; headless/SDK unverified (H4).** PreToolUse fires for `apply_patch`/`Edit`/`Write`, Bash and MCP, and denies with exit 2 or `permissionDecision:"deny"`. Project hooks need trust; `--dangerously-bypass-hook-trust` covers vetted one-off runs [Codex hooks] | Keep the SDK. Add the hook gate (ticket H4). |
+| **Cursor CLI** | `cursor-agent -p --output-format stream-json`. Cursor 2.0/3 run up to 8 agents in worktrees, and `/best-of-n` runs one task across models [Cursor] | Hooks (`beforeShellExecution`, `beforeReadFile`), named in `cursor.ts:28` | Keep as is. |
 | **Gemini CLI** | `gemini -p --output-format stream-json` (events: init, message, tool_use, tool_result, error, result) [Gemini] | Via ACP permission requests (MAY) | Through ACP, not a bespoke adapter. *Unverified:* one Gemini page says the CLI is being replaced by "Antigravity CLI" for free tiers. |
 | **ACP (Agent Client Protocol, Zed)** | JSON-RPC 2.0 over a subprocess's stdio. Agent methods: `initialize`, `session/new` (cwd, `mcpServers`), `session/prompt`, `session/cancel`, `session/set_mode`… Client methods: `session/request_permission`, `fs/read_text_file`, `fs/write_text_file`, `terminal/*`. `session/update` streams chunks, tool calls (kinds read/edit/execute…, `diff` content with oldText/newText), plans and usage [ACP] | **Only MAY.** "An Agent MAY call `session/request_permission` before executing a tool call" [ACP-tools] | One adapter reaches 25–50 agents via the ACP Registry (launched 28 Jan 2026): Claude Code, Codex, Copilot CLI, OpenCode, Gemini… [ACP-registry]. Claude and Codex come through adapters (`@agentclientprotocol/claude-agent-acp`, `codex-acp`; package names *unverified*). |
 | OpenAI Agents SDK | A general agent framework with no coding tools built in | n/a | Skip. inspa wants coding agents that already have file tools, not a framework to build one. |
@@ -116,7 +116,7 @@ Impact: H/M/L on designer-visible quality. Cost: S (≤1 day agent-time), M (a f
 | 6 | **Agent self-check tools mid-run**: give inspa's own runs the `screenshot`, `page-errors` and `check` MCP tools (read-only) | M | M | The Lovable pattern: the agent looks before it finishes, so the one post-run retry is used less. It costs turns and latency, so measure it with #2 first and start on open-mode runs only. |
 | 7 | **Cross-model options**: option A on Claude, B on Codex, C on Cursor (best-of-N) | M | S–M | `createVariants` takes one `agent` (`variants.ts`, `CreateVariantsOptions.agent`). Per-option adapters reuse worktrees and metrics as they are. Real diversity, and side-by-side data for #2. |
 | 8 | **`AcpAgent`** (generic ACP client) | M (breadth) | M | Gemini, Copilot and OpenCode users in one go. Lower than #1–#7 because it adds choice, not quality. |
-| 9 | **File checkpointing for stopped runs** (`enableFileCheckpointing` + `rewindFiles`) | L–M | S | A precise undo of a stopped or failed Claude run. It is also the "restore of the files when a guest's run is stopped" that `openai.ts:21` and `cursor.ts:27` name as a precondition for guest runs elsewhere. |
+| 9 | **File checkpointing for stopped runs** (`enableFileCheckpointing` + `rewindFiles`) | L–M | S | A precise, Claude-only undo of a stopped or failed run. It only tracks writes made by Claude's own tools, so it is not the adapter-neutral restore that `openai.ts:22` and `cursor.ts:29` require before guest runs (see H4). |
 | 10 | **Promote layout shift and a pixel diff outside the selection to blocking** | M | S once #2 exists | `check-render.ts:22` keeps it as advice "until it is measured across real apps". #2 is that measurement. |
 | 11 | **Verifier subagent** (SDK `agents`): a read-only "visual reviewer" with the screenshot tools | L–M | M | Only if #6 shows the main agent misjudges its own shots. Otherwise it just costs tokens. |
 
@@ -168,15 +168,16 @@ A runnable harness that answers "did this change make edits better?" for any ada
 - [ ] Add a script that re-records with a login on a dev machine. Recording needs a human login, so label `needs-human` for the recording step only.
 
 ### H4: Codex gates every write before it runs (engine)
+- [ ] First, design the callback path and write it on the ticket. A Codex hook is a separate process, so it has to reach the running run's guard and `beforeWrite`. One option is `inspa hook pre-edit --agent codex` plus a local channel, such as a per-run socket or token in the run's env.
 - [ ] `OpenAIAgent` passes a PreToolUse hook (`apply_patch|Edit|Write`, `Bash`) through Codex config. The hook calls back into inspa: `EditGuard`-style path checks, `beforeWrite` with the patch's target files. It denies with exit 2 or `permissionDecision:"deny"`.
 - [ ] Verify, with a recorded run, that hooks fire under the SDK's `codex exec` and how trust applies (`--dangerously-bypass-hook-trust` for inspa's own vetted hook). Record the finding on the ticket. If hooks can't be made to run headless, close as won't-do with evidence.
 - [ ] When the gate is proven: `EditResult.announced = true` for Codex, and scoped mode refuses out-of-scope writes before they happen. Conformance cases for "refused before write" pass for `openai`.
-- [ ] Guest runs on Codex stay refused until H9's restore exists for Codex. Say so in `openai.ts`.
+- [ ] Guest runs on Codex stay refused until a stopped guest run's files can be restored. Restoring is adapter-neutral: build it on `snapshot()`/`restore()` (`packages/core/src/snapshot.ts:146`) or the scheduler's "back to its last good step" (`agent/scheduler.ts:20`), not on H9, which is Claude-only. Say so in `openai.ts:22`.
 
 ### H5: `inspa init --agent codex` hooks actually run (engine)
 - [ ] Write `[features] hooks = true` (the canonical key), not `codex_hooks`.
 - [ ] Tell the user to trust the project's hooks in Codex (`/hooks`), and say they are skipped until trusted and after every change.
-- [ ] Re-check the Claude and Cursor hook protocols against current docs, update `agent-hooks.ts:16-17`, and add one fixture test per agent's stdin/stdout shape.
+- [ ] Re-check the Claude and Cursor hook protocols against current docs, update `agent-hooks.ts:17-18`, and add one fixture test per agent's stdin/stdout shape.
 
 ### H6: Structured plans and in-process budgets (engine)
 - [ ] Claude `plan()`/`planEdit()` pass `outputFormat: {type:"json_schema", schema}`, a JSON Schema written for the shapes `parsePlan` (`plan.ts:114`) and `parseEditPlan` (`edit-plan.ts:55`) read today. Those parsers are hand-written, not zod; `@inspa/protocol` has zod for `VariantDirection` and `ApprovedEditPlanSchema`, which can be the source. Codex passes the same as `outputSchema`. Cursor keeps text parsing.
@@ -202,11 +203,12 @@ A runnable harness that answers "did this change make edits better?" for any ada
 - [ ] Editor follow-up: Settings lists the ACP agent with its registry name.
 
 ### H9: Undo a stopped Claude run exactly (engine)
+This is Claude-only: checkpoints track only writes made by Claude's own tools. It is not the guest-run restore for other adapters (see H4).
 - [ ] Claude runs set `enableFileCheckpointing`. On stop or failure, `rewindFiles` to the run's first message restores the files. This replaces or augments the current restore, and is checked against the landing check so other people's edits survive.
 - [ ] Unit tests with a stubbed `rewindFiles`, plus an e2e stop-mid-write with the fake agent's hold mode (the fake keeps today's path).
 
 ### H10: The agent can look at its work before it finishes (engine), depends on H2
-- [ ] Open-mode Claude runs get inspa's read-only MCP tools `screenshot`, `page-errors` and `check`, in-process like `ask_designer`. Guest runs never get them.
+- [ ] Open-mode Claude runs get inspa's read-only MCP tools `screenshot`, `page-errors` and `check`. Those tools live in `packages/cli/src/mcp/tools`, and core can't import cli. So the caller (cli) injects them through a new `RunOptions` field, the way `ask` is injected, and `ClaudeAgent` mounts them as an in-process MCP server. Guest runs never get them.
 - [ ] Prompt: "after writing, look once; fix only blocking problems".
 - [ ] Ships behind a setting. Turn it on by default only if H2 shows the check-pass blocking rate falls without wall-time rising more than an agreed bound. Put the numbers on the ticket.
 
