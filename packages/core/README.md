@@ -199,6 +199,14 @@ That retry writes the same style entries (or the background colour) with every v
 With `fake:stubborn` in the prompt it ignores the findings and writes the same values again, so the step lands marked.
 The summary adds ` (after the check, N findings)` (`, ignored` with `fake:stubborn`).
 
+**Open runs (#1133, `agent/fake-open.ts`).**
+A prompt with nothing selected (`task.openRun`) is planned first by `planOpen`, then edited. The plan:
+a request about every screen ("every screen", "all pages", "everywhere", "whole app") plans the first shell file (`openRun.shell`; with no router, the entry's first imported component) for `*`;
+otherwise the screen whose route or name the prompt names (singular or plural), else the screen in focus, else the first on the canvas, else the first with a page file;
+with no router, the entry's file the prompt names by its base name, else the first component the entry imports, else the entry. No file at all → no plan line, and the run fails with nothing changed.
+The edit appends `// FakeAgent open run: <prompt>` to each planned file (never its stylesheets) and the summary reads `FakeAgent open run changed <files> for <screens> (plan: …)`.
+With `fake:wider` in the prompt the scoped attempt asks for a wider search, so the open retry makes the edit (`widened`).
+
 Notes: apart from those style lines the prompt text is ignored.
 Attributes go right after the tag name, so a later `{...spread}` containing `style` wins over the fake style.
 `new FakeAgent({ delayMs })` adds an artificial delay for demos; with `getAgent()`, set `INSPA_FAKE_DELAY_MS=<ms>` (#256).

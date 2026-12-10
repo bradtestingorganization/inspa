@@ -1416,6 +1416,8 @@ async function execute(
         const planOpen = opts.agent.planOpen?.bind(opts.agent);
         if (!planOpen)
           throw new EditFailure("invalid-request", `The ${opts.agent.name} agent can't take a prompt with nothing selected yet. Select what to change first.`);
+        // A guest's run is sandboxed (#240); its planning turn is not yet, so a guest selects what to change.
+        if (task.sandbox) throw new EditFailure("invalid-request", "A guest's prompt needs something selected. Select what to change first.");
         const planning = task;
         try {
           task = await withAbort(
