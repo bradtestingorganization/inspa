@@ -140,7 +140,7 @@ describe("componentCatalog on examples/ledgerly (#210)", () => {
     expect(catalog.filter((c) => c.shared).map((c) => c.name)).toEqual(["Button", "Card", "StateMessage", "StatusPill", "DownloadIcon", "HelpIcon", "InfoIcon"]);
     expect(catalog.slice(0, 4).every((c) => c.shared)).toBe(true);
     expect(byName.get("Button")).toMatchObject({ file: "src/components/Button.tsx", folder: "src/components", line: 8, uses: 4 });
-    expect(byName.get("Card")).toMatchObject({ uses: 1, extends: ["HTMLAttributes<HTMLElement>"], props: [] });
+    expect(byName.get("Card")).toMatchObject({ uses: 4, extends: ["HTMLAttributes<HTMLElement>"], props: [] });
     expect(byName.get("PageHeader")).toMatchObject({ folder: "src/layout", shared: false });
   });
 

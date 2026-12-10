@@ -214,7 +214,7 @@
       "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
       "target": {
         "file": "src/App.tsx",
-        "element": "src/App.tsx:42:7",
+        "element": "src/App.tsx:43:7",
         "name": "the main area"
       },
       "agent": "fake",
