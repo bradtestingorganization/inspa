@@ -58,7 +58,8 @@ const DEV_STARTS = 5;
 // readings ran beside the budgets test (its dev servers, 40-frame canvas and start-ups) and read that load, not the
 // editor (main-e2e's perf job went red on them in 5 of 6 runs while the budgets test, judged on the same machine,
 // called it busy). In `default` mode this file's tests run in order in one worker, so each measures alone.
-test.describe.configure({ mode: "default", retries: 0 });
+test.describe.configure({ retries: 0 });
+test.describe.configure({ mode: "default" });
 
 let app = "";
 let inspa: ChildProcess | undefined;
