@@ -16,7 +16,7 @@ import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
 import { liquid } from "@inspa/kit/motion";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 import { tokensOf } from "../inspector/designModel.js";
@@ -1052,11 +1052,14 @@ export function SelectionBar(props: SelectionBarProps) {
       >
         <Roving>
           {ids.map((id) => (
-            <span className="ed-sbar-slot" data-control={id} key={id}>
-              {control(id)}
-            </span>
+            <Fragment key={id}>
+              {/* Make this sits before the bar's fixed tail (ask, comment, lock, more), so More stays last. */}
+              {id === "ask" && scn && !typing && <MakeThisButton scene={scene} layers={t.layers} frames={frames} />}
+              <span className="ed-sbar-slot" data-control={id}>
+                {control(id)}
+              </span>
+            </Fragment>
           ))}
-          {scn && !typing && <MakeThisButton scene={scene} layers={t.layers} frames={frames} />}
         </Roving>
         {notice && (
           <span className="ed-sbar-note" role="status">
