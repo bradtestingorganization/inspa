@@ -24,6 +24,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "./surfaces/Popover.js";
 import { toast } from "./surfaces/toasts.js";
+import { confirm } from "./surfaces/Overlays.js";
+import { resetAsk } from "./sessions/resetAsk.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
@@ -444,7 +446,15 @@ function SessionPop({ animate }: { animate: boolean }) {
   const view = useViewApi();
   const ship = useView((s) => s.shipCode);
   const orig = ship ? "main" : "the original";
-  const [confirming, setConfirming] = useState(false);
+  // SF-7: Reset can't be undone, so it asks in the confirm dialog. The popover closes first (one surface asks at a
+  // time); the dialog rises from the session chip that opened it, and focus goes back there.
+  const { resetToMain } = c;
+  const askReset = resetToMain
+    ? () => {
+        const chip = document.querySelector<HTMLElement>('[data-testid="editor-session"]');
+        void confirm({ ...resetAsk(ship), opener: chip }).then((ok) => ok && resetToMain());
+      }
+    : undefined;
   const facts = [
     branch.from ? `Started from ${branch.from}.` : null,
     `${cur === 1 ? "1 step" : `${Math.max(0, cur)} steps`}, ${ready} ready to hand off.`,
@@ -479,25 +489,9 @@ function SessionPop({ animate }: { animate: boolean }) {
             Switch session
           </Item>
         )}
-        {confirming ? (
-          <div className="ed-confirm" role="group" aria-label={ship ? "Reset to main?" : "Start over?"}>
-            <span>
-              {ship ? "Reset this session to main?" : "Start this session over from the original?"} Every file this session changed goes back to how it was when
-              the session started, including edits that were never recorded as a step. A copy of what is discarded is kept in .inspa/recovered, and the steps
-              stay in History. Drawings on the canvas are kept.
-            </span>
-            <div className="ed-row">
-              <Btn cmd={c.resetToMain}>Reset</Btn>
-              <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" data-autofocus onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <Item role={undefined} danger keepOpen cmd={c.resetToMain ? () => setConfirming(true) : undefined} testId="editor-session-reset">
-            {ship ? "Reset to main…" : "Start over from the original…"}
-          </Item>
-        )}
+        <Item role={undefined} danger cmd={askReset} testId="editor-session-reset">
+          {ship ? "Reset to main…" : "Start over from the original…"}
+        </Item>
       </div>
     </Pop>
   );

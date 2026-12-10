@@ -40,6 +40,7 @@ import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
+import { SCRATCH_IMAGE_BODY_MAX, SCRATCH_IMAGE_REFUSALS } from "./routes/scratch-images.js";
 import { SELECTION_REFUSALS } from "./selection-api.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
@@ -66,8 +67,9 @@ const SESSION_WRITES = [
  * The writes whose bodies are checked. Each one's body reaches its handler's readBody as the stashed copy: either
  * directly (the project routes use http.ts `readJsonBody`), or through the edit routes' stand-in (source-rev.ts
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
- * its schema accepts every body its tests send. Not yet here: bodies over the cap (assets, fonts, images, scratch
- * images, the agent edit), areas whose schema is stricter than the route's own reply, which need a decision per
+ * its schema accepts every body its tests send. A write whose route reads more than the cap is read up to that route's
+ * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: the other bodies over the cap (assets, fonts, images, the
+ * agent edit), areas whose schema is stricter than the route's own reply, which need a decision per
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
@@ -172,6 +174,12 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // route's own limit ({@link CHECKED_BODY_LIMITS}) (#12). Not here: `runs.guestHostLeft`, whose route reads no body
   // (checking it would only refuse bodies it ignores), and `runs.followUp`, which has no route yet (not in COMMANDS).
   "runs.guestCommand",
+  // Storing a Scratch reference image (routes/scratch-images.ts reads with http.ts `readJsonBody`, up to
+  // SCRATCH_IMAGE_BODY_MAX for an 8 MB image in base64, an empty body as `{}`). Its body is read up to the route's own
+  // limit ({@link CHECKED_BODY_LIMITS}). A refusal is the route's own, through ROUTE_REFUSALS (`SCRATCH_IMAGE_REFUSALS`):
+  // no `data` string is its 400 `{ error }`; a `data` string the schema refuses (not plain base64, over 8 MB) is still
+  // the route's to judge, so core keeps saying what is wrong with the image (#12).
+  "canvas.addScratchImage",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -228,7 +236,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`) and sharing a selection (selection-api.ts
  * `SELECTION_REFUSALS`: 400 `{ ok: false, error: <the route's sentence> }`) and the run cards' verbs ({@link RUN_REFUSALS}:
  * 400 `{ ok: false, error, reason: "invalid-request" }` in edit-api.ts's words) and a guest's command (guest-runs.ts
- * `GUEST_REFUSALS`: 400 `{ ok: false, code: "bad-envelope", error: "Not a guest command: …", reason: "invalid-request" }`).
+ * `GUEST_REFUSALS`: 400 `{ ok: false, code: "bad-envelope", error: "Not a guest command: …", reason: "invalid-request" }`)
+ * and storing a Scratch image (routes/scratch-images.ts `SCRATCH_IMAGE_REFUSALS`: 400 `{ error: <the route's sentence> }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -237,6 +246,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...SELECTION_REFUSALS,
   ...RUN_REFUSALS,
   ...GUEST_REFUSALS,
+  ...SCRATCH_IMAGE_REFUSALS,
 ]);
 
 /**
@@ -267,6 +277,8 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "runs.ask",
   // guest-runs.ts reads the envelope as `JSON.parse(raw || "{}")`.
   "runs.guestCommand",
+  // routes/scratch-images.ts reads with `readJsonBody(…, { empty: {} })`.
+  "canvas.addScratchImage",
 ]);
 
 /**
@@ -279,13 +291,18 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
 /**
  * The checked writes whose route reads more than {@link MAX_CHECKED_BODY}: the check reads their body up to the
  * route's own limit, so a body the route takes is never cut short by the check. A guest envelope carries an
- * `/api/edit` body, reference images included (MAX_EDIT_BODY); edit-api.ts reads a run's question with the same limit.
- * Not yet here: the run cards' verbs (approve, reject, answer, resolve), whose route also reads up to MAX_EDIT_BODY
- * (part of #12's over-cap item).
+ * `/api/edit` body, reference images included (MAX_EDIT_BODY); edit-api.ts reads a run's question and the run cards'
+ * verbs (approve, reject, answer, resolve) with the same limit; a Scratch reference image is up to 8 MB in base64.
+ * A checked write whose route reads more than the cap joins this map in the same change.
  */
 export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["runs.guestCommand", MAX_EDIT_BODY],
   ["runs.ask", MAX_EDIT_BODY],
+  ["runs.approve", MAX_EDIT_BODY],
+  ["runs.reject", MAX_EDIT_BODY],
+  ["runs.answer", MAX_EDIT_BODY],
+  ["runs.resolve", MAX_EDIT_BODY],
+  ["canvas.addScratchImage", SCRATCH_IMAGE_BODY_MAX],
 ]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */
