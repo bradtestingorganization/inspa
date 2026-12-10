@@ -1,0 +1,135 @@
+/**
+ * Where a draft's drawing is kept (#1150; master doc › E16 › DR-1 and DR-7 "Stored", Terms › Draft): the scene lives
+ * in the draft's canvas document, `inspa/canvas.json`, never in one browser's localStorage or in the git-ignored
+ * `.inspa/workspace.json` cache.
+ *
+ * - **A draft with no repo** ({@link SceneHome} `folder`): `<draft folder>/inspa/canvas.json` on this computer
+ *   (`~/Inspa/<name>/`, `projectsRoot()`), written atomically.
+ * - **Drawn frames in a repo design** (`explore`): the same document on `refs/inspa/explore/<session>` at
+ *   `_canvas/canvas.json`, through explore-drafts' one ref writer, so the working tree and `git status` stay clean.
+ *
+ * The document is readable JSON that diffs in git: `scene` is the canvas-level scene and `frames.<id>` each draft
+ * frame's own scene, both in `@inspa/protocol`'s `SceneJson` format (`sceneToJson`). Each scene is checked
+ * (`sceneFromJson`) and then stored exactly as given, so a format change upstream (WF-1, #1144) only rebases. Keys this
+ * module doesn't know are kept as they are.
+ *
+ * A document that doesn't parse opens as an empty drawing with a warning, never a crash: on disk it is moved aside to
+ * `canvas.json.corrupt-<time>` (as `workspace.ts` does); on the ref the bad version stays in the ref's history.
+ */
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rename } from "node:fs/promises";
+import path from "node:path";
+import { type SceneJson, sceneFromJson } from "@inspa/protocol";
+import { writeFileAtomic } from "./atomic-write.js";
+import { readExploreCanvas, writeExploreCanvas } from "./explore-drafts.js";
+
+/** The canvas document, relative to a draft's folder. */
+export const CANVAS_DOC_PATH = "inspa/canvas.json";
+
+/** Where one draft's canvas document lives. */
+export type SceneHome = { kind: "folder"; dir: string } | { kind: "explore"; root: string; sessionId: string };
+
+export interface LoadedDraftScene {
+  /** The stored scene, or null when nothing was drawn yet (or the document was unreadable). */
+  scene: SceneJson | null;
+  /** Set when the stored document could not be read; says where the bad copy is. */
+  warning?: string;
+}
+
+export class DraftSceneError extends Error {}
+
+/** A draft frame's key in `frames`: the editor's frame id. */
+const FRAME_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+
+type CanvasDoc = Record<string, unknown> & { scene?: unknown; frames?: Record<string, unknown> };
+
+/** Check a scene and return it as given (throws {@link DraftSceneError} in plain words for one that can't be loaded). */
+export function checkSceneJson(json: unknown): SceneJson {
+  try {
+    sceneFromJson(json);
+  } catch (e) {
+    throw new DraftSceneError(`That drawing can't be saved: ${(e as Error).message.replace(/^bad scene: /, "")}.`);
+  }
+  return json as SceneJson;
+}
+
+function checkFrame(frame: string | undefined): void {
+  if (frame !== undefined && !FRAME_ID.test(frame)) throw new DraftSceneError(`There is no draft frame called ${JSON.stringify(frame)}.`);
+}
+
+function parseDoc(text: string): CanvasDoc {
+  const v: unknown = JSON.parse(text);
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not a JSON object");
+  const doc = v as CanvasDoc;
+  if (doc.frames !== undefined && (!doc.frames || typeof doc.frames !== "object" || Array.isArray(doc.frames))) throw new Error("frames is not an object");
+  return doc;
+}
+
+const docFile = (dir: string): string => path.join(dir, CANVAS_DOC_PATH);
+
+/** Read the document; a bad one is set aside (folder) or skipped (ref), with a warning. */
+async function readDoc(home: SceneHome): Promise<{ doc: CanvasDoc; warning?: string }> {
+  if (home.kind === "folder") {
+    const file = docFile(home.dir);
+    if (!existsSync(file)) return { doc: {} };
+    const text = await readFile(file, "utf8");
+    try {
+      return { doc: parseDoc(text) };
+    } catch (e) {
+      const aside = `${file}.corrupt-${Date.now()}`;
+      await rename(file, aside).catch(() => undefined);
+      return {
+        doc: {},
+        warning: `${CANVAS_DOC_PATH} could not be read (${(e as Error).message}); moved it to ${path.basename(aside)} and opened an empty drawing.`,
+      };
+    }
+  }
+  const text = await readExploreCanvas(home.root, home.sessionId);
+  if (text === undefined) return { doc: {} };
+  try {
+    return { doc: parseDoc(text) };
+  } catch (e) {
+    return {
+      doc: {},
+      warning: `The saved drawing could not be read (${(e as Error).message}); opened an empty drawing. The old copy is kept in the explore history.`,
+    };
+  }
+}
+
+/** Pick one scene out of the document; a scene that doesn't check out is a warning, not a crash. */
+function sceneOf(doc: CanvasDoc, frame: string | undefined): LoadedDraftScene {
+  const raw = frame === undefined ? doc.scene : doc.frames?.[frame];
+  if (raw === undefined || raw === null) return { scene: null };
+  try {
+    return { scene: checkSceneJson(raw) };
+  } catch (e) {
+    return { scene: null, warning: `${(e as Error).message.replace("can't be saved", "couldn't be opened")} Opened an empty drawing.` };
+  }
+}
+
+/** The canvas-level scene (no `frame`) or one draft frame's scene. */
+export async function readDraftScene(home: SceneHome, frame?: string): Promise<LoadedDraftScene> {
+  checkFrame(frame);
+  const { doc, warning } = await readDoc(home);
+  const got = sceneOf(doc, frame);
+  return warning ? { scene: got.scene, warning } : got;
+}
+
+/** Save the canvas-level scene (no `frame`) or one draft frame's scene, keeping the rest of the document. */
+export async function writeDraftScene(home: SceneHome, scene: unknown, frame?: string): Promise<SceneJson> {
+  checkFrame(frame);
+  const json = checkSceneJson(scene);
+  const { doc } = await readDoc(home);
+  const next: CanvasDoc = { ...doc };
+  if (frame === undefined) next.scene = json;
+  else next.frames = { ...(doc.frames ?? {}), [frame]: json };
+  const text = `${JSON.stringify(next, null, 2)}\n`;
+  if (home.kind === "folder") {
+    const file = docFile(home.dir);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFileAtomic(file, text, "utf8");
+  } else {
+    await writeExploreCanvas(home.root, home.sessionId, text);
+  }
+  return json;
+}
