@@ -35,7 +35,6 @@ export const RENDER_DIFF_SCHEMA_VERSION = 1;
 export const VIEWPORT = { width: 1280, height: 800 };
 const BASE_BROWSER = "chromium";
 const MODE = "zero-config";
-const APP_FRAME = 'iframe[title="Your app"]';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function parseArgs(argv, env = process.env) {
@@ -71,13 +70,14 @@ async function proxiedAppUrl(playwright, inspaUrl, timeoutMs) {
     await page.goto(new URL("/?view=editor", inspaUrl).toString(), { waitUntil: "domcontentloaded", timeout: timeoutMs });
     const deadline = Date.now() + timeoutMs;
     for (; Date.now() < deadline; await sleep(200)) {
+      // Any frame that shows the app: editor 2 (#1007) loads each screen in a frame of its own, live or for its snapshot.
       const frame = page.frames().find((f) => f !== page.mainFrame() && /^https?:/.test(f.url()));
       if (frame) {
         const href = await frame.evaluate(() => (document.readyState === "complete" ? window.location.href : "")).catch(() => "");
         if (href) return new URL(href).origin + new URL(href).pathname.replace(/\/[^/]*$/, "/");
       }
     }
-    throw new Error(`the editor's app frame (${APP_FRAME}) did not load the app in ${Math.round(timeoutMs / 1000)}s`);
+    throw new Error(`the editor did not load the app in any of its frames in ${Math.round(timeoutMs / 1000)}s`);
   } finally {
     await browser.close().catch(() => {});
   }
