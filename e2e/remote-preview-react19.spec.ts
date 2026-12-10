@@ -158,9 +158,15 @@ test("inspa --url https://… of a React 19 dev build, in a clone: a selection r
   // The overlay's root is the clone, and the page runs React 19 (no `_debugSource` to read).
   expect(await app.locator("body").evaluate(() => (window as unknown as { __INSPA__: { root: string } }).__INSPA__.root)).toBe(clone);
   expect(await app.locator("body").evaluate(() => typeof (window as unknown as { __INSPA_R19__?: unknown }).__INSPA_R19__)).toBe("object");
-  const versions = await app.locator("body").evaluate(() =>
-    [...((window as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: { renderers?: Map<number, { version?: string }> } }).__REACT_DEVTOOLS_GLOBAL_HOOK__?.renderers?.values() ?? [])].map((r) => r.version),
-  );
+  const versions = await app
+    .locator("body")
+    .evaluate(() =>
+      [
+        ...((
+          window as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: { renderers?: Map<number, { version?: string }> } }
+        ).__REACT_DEVTOOLS_GLOBAL_HOOK__?.renderers?.values() ?? []),
+      ].map((r) => r.version),
+    );
   expect(versions, "the preview runs React 19").toEqual([expect.stringMatching(/^19\./)]);
 
   const h1 = place("src/App.tsx", "<h1>");
