@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addDraftContext } from "./context-store.js";
 import { findDraft, frameCount, listDrafts } from "./drafts-home.js";
+import { createProject } from "./launcher/starter.js";
 
 let root: string;
 beforeEach(() => {
@@ -66,5 +67,10 @@ describe("Home's drafts listing (#1182)", () => {
     expect(listDrafts(root).map((d) => d.id)).toEqual(["new", "old"]);
     expect(listDrafts(root).find((d) => d.id === "old")?.lastOpened).toBe(t.toISOString());
     expect(listDrafts(path.join(root, "missing"))).toEqual([]);
+  });
+
+  it("lists a Blank draft the launcher's Start something new made (committed locally, no remote) on the next Home open", () => {
+    const made = createProject(root, "Blank idea", "0.0.0", "blank");
+    expect(findDraft(path.basename(made.path), root)).toMatchObject({ name: path.basename(made.path), path: made.path });
   });
 });
