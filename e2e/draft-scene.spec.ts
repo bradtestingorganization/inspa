@@ -102,6 +102,10 @@ test("AC1: a no-repo draft's frame with a rectangle and text reopens in a fresh 
   await first.close();
 
   drawn = onDisk()!.scene as typeof drawn;
+  // The rectangle and the text are inside the frame, in the file and on the reopened canvas.
+  const saved = drawn!.layers as unknown as { id: string; kind: string; parent: string | null }[];
+  const frame = saved.find((l) => l.kind === "frame")!;
+  expect(saved.filter((l) => l.kind !== "frame").map((l) => l.parent)).toEqual([frame.id, frame.id]);
   const again = await fresh(browser);
   await expect(layers(again.page)).toHaveCount(3, { timeout: 15_000 });
   expect((await again.page.locator("[data-layer]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.kind))).sort()).toEqual([
@@ -109,6 +113,12 @@ test("AC1: a no-repo draft's frame with a rectangle and text reopens in a fresh 
     "rect",
     "text",
   ]);
+  const inside = await again.page
+    .locator("[data-layer]")
+    .evaluateAll((els) =>
+      els.filter((e) => (e as HTMLElement).dataset.kind !== "frame").map((e) => !!e.parentElement?.closest('[data-layer][data-kind="frame"]')),
+    );
+  expect(inside).toEqual([true, true]);
   await again.close();
 });
 
@@ -172,7 +182,8 @@ test("AC5: no write per pointer move; one burst of changes is one save", async (
   await page.mouse.move(620, 610, { steps: 40 });
   await page.mouse.up();
   await expect(layers(page)).toHaveCount(1);
-  await page.waitForTimeout(1500);
+  await expect.poll(() => puts.length, { timeout: 10_000 }).toBe(1);
+  await page.waitForTimeout(1500); // nothing more lands after the debounced save
   expect(puts, "one debounced save for the gesture, none per move").toHaveLength(1);
   await draft.close();
 });
