@@ -5,7 +5,8 @@
  * mode (mode.ts), then the marks of a Claude run's start (claude-marks.ts) with the SDK shapes it reads (claude-sdk.ts), and the
  * `ask_designer` MCP server a Claude run is given (claude-ask.ts), then the provider-neutral edit prompt (prompt.ts) with the
  * prompt lines it builds on (prompt-parts.ts), then what a Claude run may touch (claude-tools.ts) with the Figma
- * server's read-only tools (figma-tools.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
+ * server's read-only tools (figma-tools.ts), then chain editing's history steps (history.ts), what a follow-up of a run
+ * inherits (follow-up.ts) and the fake agent's sample-data fixtures (fake-fixtures.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
 export * from "./claude-ask.js";
@@ -13,9 +14,12 @@ export * from "./claude-marks.js";
 export * from "./claude-sdk.js";
 export * from "./claude-tools.js";
 export * from "./errors.js";
+export * from "./fake-fixtures.js";
 export * from "./figma-tools.js";
+export * from "./follow-up.js";
 export * from "./guest-sandbox.js";
 export * from "./headline.js";
+export * from "./history.js";
 export * from "./leases.js";
 export * from "./mode.js";
 export * from "./paths.js";
