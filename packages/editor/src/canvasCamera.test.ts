@@ -4,11 +4,7 @@
 // marquee selects several frames, F flies to the first); a WebKit pinch (gesture events).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boundCamera, toCanvas, type Box } from "./camera.js";
-import {
-  createCameraMotion,
-  listenPinch,
-  WHEEL_IDLE_MS,
-} from "./canvasCamera.js";
+import { createCameraMotion, listenPinch, WHEEL_IDLE_MS } from "./canvasCamera.js";
 import { zoomAt } from "./doc.js";
 import { createViewStore } from "./view.js";
 
@@ -185,11 +181,7 @@ describe("the camera spring after a frame (#1447)", () => {
   it("stops on input before its first move", () => {
     const { view, motion } = setup();
     const start = view.getState().camera;
-    motion.glideTo(
-      { x: start.x - 300, y: start.y, zoom: start.zoom },
-      "glide",
-      { afterFrame: true },
-    );
+    motion.glideTo({ x: start.x - 300, y: start.y, zoom: start.zoom }, "glide", { afterFrame: true });
     motion.stop();
     frames();
     expect(view.getState().camera).toBe(start);
@@ -230,15 +222,8 @@ describe("the selection", () => {
 
 describe("a WebKit pinch (gesture events, SH-2)", () => {
   /** A synthetic GestureEvent: jsdom has no such class, and Chromium can't make a real one. */
-  function gesture(
-    el: Element,
-    type: string,
-    props: { scale?: number; clientX?: number; clientY?: number },
-  ) {
-    const e = Object.assign(
-      new Event(type, { cancelable: true, bubbles: true }),
-      props,
-    );
+  function gesture(el: Element, type: string, props: { scale?: number; clientX?: number; clientY?: number }) {
+    const e = Object.assign(new Event(type, { cancelable: true, bubbles: true }), props);
     el.dispatchEvent(e);
     return e;
   }
@@ -248,10 +233,7 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
     const el = document.createElement("div");
     document.body.append(el);
     const pinch = listenPinch(el, {
-      zoomBy: (factor, x, y) =>
-        view
-          .getState()
-          .setCamera(zoomAt(view.getState().camera, factor, x, y), "user"),
+      zoomBy: (factor, x, y) => view.getState().setCamera(zoomAt(view.getState().camera, factor, x, y), "user"),
       stop: motion.stop,
       settleSoon: motion.settleSoon,
     });
@@ -261,15 +243,9 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
   it("zooms by each change's ratio to the last, about the pointer, and never lets WebKit magnify the page", () => {
     const { view, el, pinch } = pinchSetup();
     const under = toCanvas(view.getState().camera, 300, 200);
-    expect(
-      gesture(el, "gesturestart", { scale: 1, clientX: 300, clientY: 200 })
-        .defaultPrevented,
-    ).toBe(true);
+    expect(gesture(el, "gesturestart", { scale: 1, clientX: 300, clientY: 200 }).defaultPrevented).toBe(true);
     expect(pinch.active()).toBe(true);
-    expect(
-      gesture(el, "gesturechange", { scale: 2, clientX: 300, clientY: 200 })
-        .defaultPrevented,
-    ).toBe(true);
+    expect(gesture(el, "gesturechange", { scale: 2, clientX: 300, clientY: 200 }).defaultPrevented).toBe(true);
     expect(view.getState().camera.zoom).toBeCloseTo(2, 9);
     gesture(el, "gesturechange", { scale: 3, clientX: 300, clientY: 200 });
     expect(view.getState().camera.zoom).toBeCloseTo(3, 9);
@@ -277,16 +253,9 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
     expect(view.getState().camera.zoom).toBeCloseTo(1.5, 9);
     // The canvas point under the pointer stays under it (< 1 px drift on screen).
     const now = toCanvas(view.getState().camera, 300, 200);
-    expect(
-      Math.abs(now.x - under.x) * view.getState().camera.zoom,
-    ).toBeLessThan(1);
-    expect(
-      Math.abs(now.y - under.y) * view.getState().camera.zoom,
-    ).toBeLessThan(1);
-    expect(
-      gesture(el, "gestureend", { scale: 1.5, clientX: 300, clientY: 200 })
-        .defaultPrevented,
-    ).toBe(true);
+    expect(Math.abs(now.x - under.x) * view.getState().camera.zoom).toBeLessThan(1);
+    expect(Math.abs(now.y - under.y) * view.getState().camera.zoom).toBeLessThan(1);
+    expect(gesture(el, "gestureend", { scale: 1.5, clientX: 300, clientY: 200 }).defaultPrevented).toBe(true);
     expect(pinch.active()).toBe(false);
     pinch.detach();
   });
@@ -303,9 +272,7 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
 
   it("anchors at the last pointer when the event has none", () => {
     const { view, el, pinch } = pinchSetup();
-    el.dispatchEvent(
-      Object.assign(new Event("pointermove"), { clientX: 400, clientY: 100 }),
-    );
+    el.dispatchEvent(Object.assign(new Event("pointermove"), { clientX: 400, clientY: 100 }));
     gesture(el, "gesturestart", { scale: 1 });
     gesture(el, "gesturechange", { scale: 2 });
     expect(view.getState().camera).toEqual({ x: -400, y: -100, zoom: 2 });

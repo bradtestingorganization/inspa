@@ -7,28 +7,12 @@
 // - reload puts the camera back where it was, and nothing moves it after.
 import type { ChildProcess } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
-const screen = (
-  id: string,
-  route: string,
-  label: string,
-  x: number,
-  y: number,
-) => ({ id, route, label, viewport: "desktop", x, y, w: 1280, h: 800 });
+const screen = (id: string, route: string, label: string, x: number, y: number) => ({ id, route, label, viewport: "desktop", x, y, w: 1280, h: 800 });
 const WORKSPACE = {
   schemaVersion: 2,
-  screens: [
-    screen("s1", "/dashboard", "Dashboard", 0, 0),
-    screen("s2", "/invoices", "Invoices", 1440, 0),
-    screen("s3", "/customers", "Customers", 0, 1000),
-  ],
+  screens: [screen("s1", "/dashboard", "Dashboard", 0, 0), screen("s2", "/invoices", "Invoices", 1440, 0), screen("s3", "/customers", "Customers", 0, 1000)],
 };
 
 // The camera's motion is the subject: full motion (the config's default is reduced, where every move is a jump by design).
@@ -104,46 +88,28 @@ const VH = 900;
 function jump(m: Move): number {
   const px = (VW / 2 - m.from.x) / m.from.zoom;
   const py = (VH / 2 - m.from.y) / m.from.zoom;
-  return Math.hypot(
-    px * m.to.zoom + m.to.x - VW / 2,
-    py * m.to.zoom + m.to.y - VH / 2,
-  );
+  return Math.hypot(px * m.to.zoom + m.to.x - VW / 2, py * m.to.zoom + m.to.y - VH / 2);
 }
 
 function checkRules(step: string, moves: Move[], allowed: readonly string[]) {
   for (const m of moves) {
-    expect(
-      allowed,
-      `${step}: a ${m.kind} move nobody asked for (${JSON.stringify(m)})`,
-    ).toContain(m.kind);
+    expect(allowed, `${step}: a ${m.kind} move nobody asked for (${JSON.stringify(m)})`).toContain(m.kind);
     if (PAN_ONLY.has(m.kind)) {
-      expect(
-        Math.abs(m.to.zoom - m.from.zoom),
-        `${step}: a ${m.kind} move zoomed`,
-      ).toBeLessThan(1e-6);
+      expect(Math.abs(m.to.zoom - m.from.zoom), `${step}: a ${m.kind} move zoomed`).toBeLessThan(1e-6);
       // Over 24 px in one write is a jump unless it is a frame of the spring the request started (under a 4x throttle
       // the spring's frames are ~100 ms apart, so a frame of it can cover more): a lone write is a teleport.
       const animated = moves.filter((o) => o.kind === m.kind).length > 1;
-      if (!animated)
-        expect(
-          jump(m),
-          `${step}: a ${m.kind} move jumped in one write`,
-        ).toBeLessThanOrEqual(24);
+      if (!animated) expect(jump(m), `${step}: a ${m.kind} move jumped in one write`).toBeLessThanOrEqual(24);
     }
   }
 }
 
-test("camera solidity: panels, ⌘\\, a selection and reload move the camera only as asked", async ({
-  page,
-}) => {
+test("camera solidity: panels, ⌘\\, a selection and reload move the camera only as asked", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: VW, height: VH });
   // CS-1 acceptance: under CPU throttle 4x (CS_THROTTLE=0 turns it off).
   const rate = Number(process.env.CS_THROTTLE ?? 4);
-  if (rate > 1)
-    await (
-      await page.context().newCDPSession(page)
-    ).send("Emulation.setCPUThrottlingRate", { rate });
+  if (rate > 1) await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
@@ -155,11 +121,7 @@ test("camera solidity: panels, ⌘\\, a selection and reload move the camera onl
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("editor-canvas")).toHaveAttribute(
-    "data-placed",
-    "",
-    { timeout: 15_000 },
-  );
+  await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
   const opening = await drain(page);
   expect(opening.length, "the first open placed the camera").toBeGreaterThan(0);
@@ -167,15 +129,11 @@ test("camera solidity: panels, ⌘\\, a selection and reload move the camera onl
 
   // A panel opens and closes (⌘1, Screens): the room it needs is a pan, and the close goes back.
   await page.keyboard.press("ControlOrMeta+1");
-  await expect(
-    page.getByRole("button", { name: "Screens", exact: true }),
-  ).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
   await cameraStill(page);
   checkRules("panel open", await drain(page), ["panel"]);
   await page.keyboard.press("ControlOrMeta+1");
-  await expect(
-    page.getByRole("button", { name: "Screens", exact: true }),
-  ).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "false");
   await cameraStill(page);
   checkRules("panel close", await drain(page), ["panel"]);
 
@@ -184,10 +142,7 @@ test("camera solidity: panels, ⌘\\, a selection and reload move the camera onl
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
     .click({ position: { x: 24, y: 10 } });
-  await expect(page.locator('[data-frame="s2"]')).toHaveAttribute(
-    "data-selected",
-    "",
-  );
+  await expect(page.locator('[data-frame="s2"]')).toHaveAttribute("data-selected", "");
   await cameraStill(page);
   checkRules("select", await drain(page), ["panel", "chrome"]);
 
@@ -207,31 +162,20 @@ test("camera solidity: panels, ⌘\\, a selection and reload move the camera onl
   await page.keyboard.press("Escape");
   await cameraStill(page);
   await drain(page);
-  const before = await page
-    .locator("[data-world]")
-    .evaluate((w) => (w as HTMLElement).style.transform);
+  const before = await page.locator("[data-world]").evaluate((w) => (w as HTMLElement).style.transform);
   // The camera is saved once it has been still a moment (SAVE_IDLE_MS).
   await page.waitForTimeout(1500);
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("editor-canvas")).toHaveAttribute(
-    "data-placed",
-    "",
-    { timeout: 15_000 },
-  );
+  await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
   await page.waitForTimeout(1500);
   await cameraStill(page);
   const reload = await drain(page);
-  const after = await page
-    .locator("[data-world]")
-    .evaluate((w) => (w as HTMLElement).style.transform);
-  expect(
-    after,
-    `reload moved the camera (trace: ${JSON.stringify(reload.map((m) => m.kind))})`,
-  ).toBe(before);
+  const after = await page.locator("[data-world]").evaluate((w) => (w as HTMLElement).style.transform);
+  expect(after, `reload moved the camera (trace: ${JSON.stringify(reload.map((m) => m.kind))})`).toBe(before);
   // At most the one placement that puts the saved camera back; no fit over it.
   const kinds = reload.map((m) => m.kind);
   expect(

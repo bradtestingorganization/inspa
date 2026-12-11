@@ -24,12 +24,7 @@ import {
 import { arrangeByFlow } from "@inspa/editor/pure";
 import { useEffect, useMemo } from "react";
 import { resolveAppUrl, type InspaApi } from "../api.js";
-import {
-  newId,
-  SCREEN_VIEWPORTS,
-  type Screen,
-  type WorkspaceDoc,
-} from "../canvasModel.js";
+import { newId, SCREEN_VIEWPORTS, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
 import { withAddedScreens } from "../modes/screenPages.js";
@@ -39,17 +34,11 @@ export const SCAN_PAGE_TIMEOUT_MS = 6000;
 export const SCAN_SETTLE_MS = 300;
 
 /** The layout with a desktop screen per path (skipping paths already shown), on a grid (`reset`: from the origin, else below what is there). */
-export function withPages(
-  ws: WorkspaceDoc,
-  paths: readonly string[],
-  reset = false,
-): WorkspaceDoc {
+export function withPages(ws: WorkspaceDoc, paths: readonly string[], reset = false): WorkspaceDoc {
   const { w, h } = SCREEN_VIEWPORTS[0]!;
   const have = new Set(ws.screens.map((s) => routePath(s.route)));
   let screens = [...ws.screens];
-  const below = screens.length
-    ? Math.max(...screens.map((s) => s.y + s.h)) + 120
-    : 0;
+  const below = screens.length ? Math.max(...screens.map((s) => s.y + s.h)) + 120 : 0;
   let n = 0;
   for (const raw of paths) {
     const path = routePath(raw);
@@ -79,8 +68,7 @@ export function withChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
     const first = ws.screens.find((s) => s.id === screens[0]);
     const base = first ? nameForRoute(first.route) : "Flow";
     let name = base;
-    for (let n = 2; flows.some((f) => f.name === name); n++)
-      name = `${base} ${n}`;
+    for (let n = 2; flows.some((f) => f.name === name); n++) name = `${base} ${n}`;
     let n = flows.length + 1;
     while (flows.some((f) => f.id === `flow${n}`)) n++;
     flows.push({ id: `flow${n}`, name, screens });
@@ -89,14 +77,9 @@ export function withChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
 }
 
 /** First open (FR-15): the screens left to right in navigation order, one column per depth, so the arrows read left to right. */
-export function arrangedByChains(
-  ws: WorkspaceDoc,
-  chains: string[][],
-): WorkspaceDoc {
+export function arrangedByChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
   if (!chains.length) return ws;
-  const links = chains.flatMap((c) =>
-    c.slice(1).map((to, i) => ({ from: c[i]!, to })),
-  );
+  const links = chains.flatMap((c) => c.slice(1).map((to, i) => ({ from: c[i]!, to })));
   const place = arrangeByFlow(
     ws.screens.map((s) => ({
       id: s.id,
@@ -116,12 +99,7 @@ export function arrangedByChains(
 }
 
 /** Asks each page for its links, one at a time, in one hidden frame. A page that does not answer is skipped. */
-export function scanLinks(
-  appUrl: string,
-  paths: string[],
-  follow: (pages: PageLinks) => string[],
-  max = 48,
-): Promise<PageLinks> {
+export function scanLinks(appUrl: string, paths: string[], follow: (pages: PageLinks) => string[], max = 48): Promise<PageLinks> {
   return new Promise((done) => {
     const pages: PageLinks = {};
     const queue = [...new Set(paths)].slice(0, max);
@@ -129,8 +107,7 @@ export function scanLinks(
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
     frame.tabIndex = -1;
-    frame.style.cssText =
-      "position:fixed;left:-9999px;top:0;width:1280px;height:800px;border:0;visibility:hidden";
+    frame.style.cssText = "position:fixed;left:-9999px;top:0;width:1280px;height:800px;border:0;visibility:hidden";
     const run = () => {
       const path = queue[at];
       if (path === undefined) {
@@ -144,17 +121,13 @@ export function scanLinks(
         clearTimeout(giveUp);
         clearTimeout(again);
         window.removeEventListener("message", onMessage);
-        for (const p of follow(pages))
-          if (!queue.includes(p) && queue.length < max) queue.push(p);
+        for (const p of follow(pages)) if (!queue.includes(p) && queue.length < max) queue.push(p);
         at++;
         run();
       };
       const ask = () => {
         asks++;
-        frame.contentWindow?.postMessage(
-          { type: "inspa:get-links", version: PROTOCOL_VERSION },
-          "*",
-        );
+        frame.contentWindow?.postMessage({ type: "inspa:get-links", version: PROTOCOL_VERSION }, "*");
       };
       const giveUp = setTimeout(stop, SCAN_PAGE_TIMEOUT_MS);
       const onMessage = (e: MessageEvent) => {
@@ -164,13 +137,7 @@ export function scanLinks(
           links?: unknown;
           nav?: unknown;
         } | null;
-        if (
-          !msg ||
-          typeof msg !== "object" ||
-          msg.version !== PROTOCOL_VERSION ||
-          e.source !== frame.contentWindow
-        )
-          return;
+        if (!msg || typeof msg !== "object" || msg.version !== PROTOCOL_VERSION || e.source !== frame.contentWindow) return;
         if (msg.type === "inspa:ready") {
           if (!asks) ask();
         } else if (msg.type === "inspa:links") {
@@ -199,20 +166,11 @@ export function scanLinks(
   });
 }
 
-export function usePagesHost(
-  api: InspaApi,
-  doc: DocStore,
-  query: string,
-): Pick<EditorCommands, "addPages"> {
+export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<EditorCommands, "addPages"> {
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
-    return (
-      change: (ws: WorkspaceDoc) => WorkspaceDoc,
-      appUrl: string | null,
-      routes: Array<RouteRef & { layouts?: string[] }>,
-      refit = false,
-    ) => {
+    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, appUrl: string | null, routes: Array<RouteRef & { layouts?: string[] }>, refit = false) => {
       queue = queue.then(async () => {
         const { workspace } = await api.getWorkspace!();
         const next = change(workspace);
@@ -239,27 +197,16 @@ export function usePagesHost(
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     let live = true;
     void (async () => {
-      const [{ fresh }, list, appUrl] = await Promise.all([
-        api.getWorkspace!(),
-        api.getRoutes!(),
-        resolveAppUrl(api, query),
-      ]);
+      const [{ fresh }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!(), resolveAppUrl(api, query)]);
       if (!live) return;
       const routes = list.routes;
       const pages = pagesOf(routes);
       const first = fresh === true && pages.length > 0;
       const cap = pages.slice(0, AUTO_LAYOUT_CAP);
       // The default layout's lone screen gives way to the app's pages.
-      await save(
-        (ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws),
-        appUrl,
-        routes,
-        first,
-      );
+      await save((ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws), appUrl, routes, first);
       if (!first || !appUrl || !live) return;
-      const scanned = await scanLinks(appUrl, cap, (p) =>
-        examplesFromLinks(doc.getState().frames, routes, p).map((e) => e.path),
-      );
+      const scanned = await scanLinks(appUrl, cap, (p) => examplesFromLinks(doc.getState().frames, routes, p).map((e) => e.path));
       if (!live) return;
       await save(
         (ws) => {
@@ -267,11 +214,7 @@ export function usePagesHost(
             ws,
             examplesFromLinks(ws.screens, routes, scanned).map((e) => e.path),
           );
-          const joined = new Set(
-            (withEx.flows ?? []).flatMap((f) =>
-              f.screens.slice(1).map((s, i) => `${f.screens[i]}>${s}`),
-            ),
-          );
+          const joined = new Set((withEx.flows ?? []).flatMap((f) => f.screens.slice(1).map((s, i) => `${f.screens[i]}>${s}`)));
           const chains = chainsFromLinks(withEx.screens, scanned, joined);
           return arrangedByChains(withChains(withEx, chains), chains);
         },
@@ -291,16 +234,10 @@ export function usePagesHost(
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     const on = (e: Event) => {
       const added = (e as CustomEvent<{ routes?: unknown }>).detail?.routes;
-      const routes = Array.isArray(added)
-        ? added.filter(
-            (r): r is string => typeof r === "string" && r.startsWith("/"),
-          )
-        : [];
+      const routes = Array.isArray(added) ? added.filter((r): r is string => typeof r === "string" && r.startsWith("/")) : [];
       if (!routes.length) return;
       void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-        .then(([list, url]) =>
-          save((ws) => withAddedScreens(ws, routes), url, list.routes),
-        )
+        .then(([list, url]) => save((ws) => withAddedScreens(ws, routes), url, list.routes))
         .catch(() => undefined);
     };
     window.addEventListener(ROUTES_ADDED_EVENT, on);
@@ -312,12 +249,7 @@ export function usePagesHost(
       api.getRoutes && api.getWorkspace && api.saveWorkspace
         ? {
             addPages: (paths: readonly string[]) => {
-              void Promise.all([
-                api.getRoutes!(),
-                resolveAppUrl(api, query),
-              ]).then(([list, url]) =>
-                save((ws) => withPages(ws, paths), url, list.routes),
-              );
+              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) => save((ws) => withPages(ws, paths), url, list.routes));
             },
           }
         : {},
