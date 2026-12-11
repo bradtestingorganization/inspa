@@ -138,6 +138,8 @@ export interface EditorCommands {
   listContext?: () => Promise<ContextItem[]>;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
   addPages?: (paths: readonly string[]) => void;
+  /** SH-6 (#1543): close the no-routes card over a first open's one screen, for good (the layout is saved). */
+  dismissNoRoutes?: () => void;
   /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
   loadConnections?: () => Promise<ConnectionsInfo>;
   /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */

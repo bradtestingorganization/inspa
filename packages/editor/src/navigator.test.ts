@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { ZOOM_PRESETS } from "./camera.js";
 import { HEADER_ROOM, type Camera } from "./doc.js";
-import { canvasState, emptyWords, riseDelay, riseTotal, RISE_MS } from "./EmptyCanvas.js";
+import { canvasCard, canvasState, emptyWords, riseDelay, riseTotal, RISE_MS } from "./EmptyCanvas.js";
 import { centreOn, clipToMap, fromMap, isMinimapKey, MAP_H, MAP_INNER, MAP_W, mapFit, panByMap, toMap, viewBoxOf } from "./map-geometry.js";
 import { navigatorStep, pressMinimapKey } from "./Navigator.js";
 import { createViewStore } from "./view.js";
@@ -152,6 +152,32 @@ describe("empty and first-load canvas (SH-6)", () => {
     expect(emptyWords(null, "repo").title).toBe("No screens found in this project");
     expect(emptyWords("Ledgerly", "draft").title).toBe("No pages found yet");
     expect(emptyWords("Ledgerly", "draft").body).not.toMatch(/route/i);
+  });
+
+  it("puts the no-routes card over a first open's one screen until it is closed or a second screen arrives (#1543)", () => {
+    // No screen at all: the empty card, whatever the first run said.
+    expect(canvasCard(true, 0, "running", false)).toBe("empty");
+    expect(canvasCard(true, 0, "running", true)).toBe("empty");
+    // An app with no routes, first open: its one screen, with the card over it.
+    expect(canvasCard(true, 1, "running", true)).toBe("no-routes");
+    expect(canvasCard(true, 1, "stopped", true)).toBe("no-routes");
+    // Closed, a reopen (not a first run), or a second screen on the canvas: no card.
+    expect(canvasCard(true, 1, "running", false)).toBeNull();
+    expect(canvasCard(true, 2, "running", true)).toBeNull();
+    // Still loading: nothing yet.
+    expect(canvasCard(false, 1, "running", true)).toBeNull();
+    expect(canvasCard(false, 0, "running", true)).toBeNull();
+  });
+
+  it("words the no-routes card for the screen under it, without routes in a draft", () => {
+    const repo = emptyWords("Tally", "repo", "no-routes");
+    expect(repo.title).toBe("No routes found in Tally");
+    expect(repo.body).toMatch(/one screen/);
+    // It never says it found nothing to open: the app is right there under it.
+    expect(repo.body).not.toMatch(/found none/);
+    expect(emptyWords(null, "repo", "no-routes").title).toBe("No routes found in this app");
+    const draft = emptyWords("Tally", "draft", "no-routes");
+    expect(`${draft.title} ${draft.body}`).not.toMatch(/route/i);
   });
 
   it("staggers the first open: 220 ms each, 40 ms apart", () => {

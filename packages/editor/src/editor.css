@@ -835,6 +835,11 @@
   color: var(--ink-2);
 }
 .ed-empty-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
+/* The no-routes card over a first open's one screen (#1543): its title row carries Close. */
+.ed-empty-h { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.ed-empty-h > .ed-empty-t { flex: 1; min-width: 0; }
+.ed-empty-x { width: 24px; height: 24px; margin: -4px -6px -4px 0; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
+.ed-empty-x:hover { color: var(--ink); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then

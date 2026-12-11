@@ -1,0 +1,62 @@
+// The first open of an app with no routes (#1543, master doc › E03 Canvas SH-6): the pages host keeps the default
+// layout's one `/` screen and says so (doc.pages.noRoutes), saving nothing; closing the card saves the layout as it is,
+// so the next open is not a first run and the card stays closed. An app with pages, or a saved layout, never says so.
+import { renderHook, waitFor } from "@testing-library/react";
+import { createDocStore } from "@inspa/editor";
+import { describe, expect, it, vi } from "vitest";
+import type { InspaApi } from "../api.js";
+import type { WorkspaceDoc } from "../canvasModel.js";
+import { docOf } from "./EditorHost.js";
+import { usePagesHost } from "./hostPages.js";
+
+const DEFAULT: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
+
+function host(opts: { fresh: boolean; router: string; routes: { path: string }[] }) {
+  const doc = createDocStore();
+  doc.getState().mirror({ ...docOf(DEFAULT, "http://localhost:5175"), loaded: true });
+  let saved: WorkspaceDoc | null = null;
+  const saveWorkspace = vi.fn(async (ws: WorkspaceDoc) => (saved = ws));
+  const api = {
+    getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5175" })),
+    getWorkspace: vi.fn(async () => ({ workspace: saved ?? DEFAULT, ...(saved || !opts.fresh ? {} : { fresh: true }) })),
+    saveWorkspace,
+    getRoutes: vi.fn(async () => ({ router: opts.router, routes: opts.routes })),
+  } as unknown as InspaApi;
+  const { result } = renderHook(() => usePagesHost(api, doc, ""));
+  return { doc, saveWorkspace, result };
+}
+
+describe("usePagesHost on the first open of an app with no routes (#1543)", () => {
+  it("keeps the one / screen, says there are no routes, and saves nothing", async () => {
+    const { doc, saveWorkspace } = host({ fresh: true, router: "none", routes: [] });
+    await waitFor(() => expect(doc.getState().pages.noRoutes).toBe(true));
+    expect(doc.getState().frames.map((f) => f.route)).toEqual(["/"]);
+    expect(saveWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("closing the card hides it at once and saves the layout as it is, so a reopen is not a first run", async () => {
+    const { doc, saveWorkspace, result } = host({ fresh: true, router: "none", routes: [] });
+    await waitFor(() => expect(doc.getState().pages.noRoutes).toBe(true));
+    result.current.dismissNoRoutes!();
+    expect(doc.getState().pages.noRoutes).toBe(false);
+    await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(1));
+    expect(saveWorkspace.mock.calls[0]![0]).toEqual(DEFAULT);
+    // The save does not bring the card back, nor move the frame.
+    await waitFor(() => expect(doc.getState().pages.noRoutes).toBeFalsy());
+    expect(doc.getState().frames.map((f) => [f.route, f.x, f.y])).toEqual([["/", 0, 0]]);
+  });
+
+  it("an app with pages lays them out and never says there are no routes", async () => {
+    const { doc, saveWorkspace } = host({ fresh: true, router: "react-router", routes: [{ path: "/" }, { path: "/projects" }] });
+    await waitFor(() => expect(saveWorkspace).toHaveBeenCalled());
+    await waitFor(() => expect(doc.getState().frames.map((f) => f.route).sort()).toEqual(["/", "/projects"]));
+    expect(doc.getState().pages.noRoutes).toBeFalsy();
+  });
+
+  it("a reopen of a saved layout with no routes shows no card", async () => {
+    const { doc } = host({ fresh: false, router: "none", routes: [] });
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual([]));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(doc.getState().pages.noRoutes).toBeFalsy();
+  });
+});

@@ -5,6 +5,10 @@
  * at most AUTO_LAYOUT_CAP), laid out on a grid, saved to `.inspa/workspace.json` through `/api/workspace`. Then every
  * screen is asked for its links in one hidden frame: a real URL found for a route with parameters becomes a frame, and
  * links between screens become flows (arrows). Pages left out are offered as "Add N more" (doc.pages.missing).
+ *
+ * A first run that finds no pages (an app with no router, #1543) keeps the default layout's one `/` screen and says so:
+ * doc.pages.noRoutes puts the no-routes card over it. Closing the card (dismissNoRoutes) saves the layout, so the
+ * next open is no longer a first run and the card stays closed.
  */
 import {
   AUTO_LAYOUT_CAP,
@@ -138,18 +142,32 @@ export function scanLinks(appUrl: string, paths: string[], follow: (pages: PageL
   });
 }
 
-export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<EditorCommands, "addPages"> {
+/** What a `save` also does: say whether this is a first open with no routes (#1543), save even an unchanged layout. */
+interface SaveOptions {
+  noRoutes?: boolean;
+  /** Write the layout read even when `change` keeps it, so the project is no longer on its first run. */
+  keep?: boolean;
+}
+
+export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<EditorCommands, "addPages" | "dismissNoRoutes"> {
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
-    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, appUrl: string | null, routes: Array<RouteRef & { layouts?: string[] }>, refit = false) => {
+    return (
+      change: (ws: WorkspaceDoc) => WorkspaceDoc,
+      appUrl: string | null,
+      routes: Array<RouteRef & { layouts?: string[] }>,
+      refit = false,
+      opts: SaveOptions = {},
+    ) => {
       queue = queue.then(async () => {
         const { workspace } = await api.getWorkspace!();
         const next = change(workspace);
         // Nothing to save (any open but the first): only the pages facts. The layout read here may already be stale,
         // a move or an arrange saving meanwhile, and mirroring its frames would put them back where they were.
         const changed = next !== workspace;
-        const saved = changed ? await api.saveWorkspace!(next) : workspace;
+        const saved = changed || opts.keep ? await api.saveWorkspace!(next) : workspace;
+        const noRoutes = opts.noRoutes ?? doc.getState().pages.noRoutes;
         doc.getState().mirror({
           ...(changed ? docOf(saved, appUrl) : {}),
           pages: {
@@ -158,6 +176,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
             fit: (doc.getState().pages.fit ?? 0) + (refit ? 1 : 0),
             // SR-4: the routes' shared layout files, the editor's shell until two frames report their page's sources.
             layouts: [...new Set(routes.flatMap((r) => r.layouts ?? []))],
+            ...(noRoutes ? { noRoutes: true } : {}),
           },
         });
       });
@@ -174,9 +193,11 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       const routes = list.routes;
       const pages = pagesOf(routes);
       const first = fresh === true && pages.length > 0;
+      // #1543: a first run with no pages to lay out keeps the default layout's `/` screen, with the no-routes card over it.
+      const noRoutes = fresh === true && pages.length === 0;
       const cap = pages.slice(0, AUTO_LAYOUT_CAP);
       // The default layout's lone screen gives way to the app's pages.
-      await save((ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws), appUrl, routes, first);
+      await save((ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws), appUrl, routes, first, { noRoutes });
       if (!first || !appUrl || !live) return;
       const scanned = await scanLinks(appUrl, cap, (p) => examplesFromLinks(doc.getState().frames, routes, p).map((e) => e.path));
       if (!live) return;
@@ -222,8 +243,16 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
             addPages: (paths: readonly string[]) => {
               void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) => save((ws) => withPages(ws, paths), url, list.routes));
             },
+            // #1543: the card goes at once; the layout is saved as it is, so the next open is not a first run.
+            dismissNoRoutes: () => {
+              const { pages } = doc.getState();
+              if (pages.noRoutes) doc.getState().mirror({ pages: { ...pages, noRoutes: false } });
+              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
+                .then(([list, url]) => save((ws) => ws, url, list.routes, false, { noRoutes: false, keep: true }))
+                .catch(() => undefined);
+            },
           }
         : {},
-    [api, query, save],
+    [api, doc, query, save],
   );
 }
