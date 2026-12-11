@@ -334,3 +334,16 @@ describe("a page's state branch (DX-11, #1539)", () => {
     expect(withStateBranch(PAGE, take, "request-error")).toBeUndefined();
   });
 });
+
+describe("a page's state branch on Ledgerly's Invoices page (DX-11, #1539)", () => {
+  const PAGE = readFileSync(new URL("../../../examples/ledgerly/src/billing/InvoicesPage.tsx", import.meta.url), "utf8");
+  it("finds the card body for empty and error, not the subtitle or the query parse", () => {
+    for (const [state, words] of [["empty", "No invoices yet"], ["error", "We couldn't load your invoices"]] as const) {
+      const b = stateBranchOf(PAGE, state)!;
+      expect(PAGE.slice(b.start, b.end), state).toContain(words);
+      expect(PAGE.slice(b.start, b.end).trim().startsWith("(")).toBe(true);
+      expect(b.subject).toBe("state");
+    }
+    expect(stateBranchOf(PAGE, "loading")).toBeUndefined();
+  });
+});
