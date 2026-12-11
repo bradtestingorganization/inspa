@@ -818,17 +818,25 @@ test("RN-6 + ⌘.: a run waiting on its question stops; the question closes and 
   await open(page);
   const before = readFileSync(join(app, REL), "utf8");
   await selectHeader(page);
+  const earlier = await page.evaluate(async () =>
+    ((await (await fetch("/api/runs/questions")).json()) as { questions: Array<{ questionId: string }> }).questions.map((q) => q.questionId),
+  );
   await send(page, "Quieter header ask: Grey or blue?");
   const line = lineOf(page, "Quieter header");
   await expect(line).toHaveAttribute("data-status", "need", { timeout: 60_000 });
-  const openQuestions = () => page.evaluate(async () => ((await (await fetch("/api/runs/questions")).json()) as { questions: unknown[] }).questions.length);
-  await expect.poll(openQuestions).toBeGreaterThan(0);
+  // Only this run's question: an earlier test's run may still be asking on the server.
+  const openQuestions = () =>
+    page.evaluate(async () =>
+      ((await (await fetch("/api/runs/questions")).json()) as { questions: Array<{ questionId: string }> }).questions.map((q) => q.questionId),
+    );
+  const mine = (ids: string[]) => ids.filter((q) => !earlier.includes(q));
+  await expect.poll(async () => mine(await openQuestions()).length).toBe(1);
   const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
   await page.keyboard.press("ControlOrMeta+Period");
   expect((await cancelled).status()).toBe(200);
   await expect(line).toHaveAttribute("data-status", "stopped", { timeout: 15_000 });
   await expect(line.getByTestId("run-resume")).toBeVisible();
-  await expect.poll(openQuestions).toBe(0);
+  await expect.poll(async () => mine(await openQuestions())).toEqual([]);
   expect(readFileSync(join(app, REL), "utf8")).toBe(before);
   expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
 });
