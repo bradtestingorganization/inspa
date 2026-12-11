@@ -114,15 +114,37 @@ describe("release workflow", () => {
     const secrets = [...new Set([...yml.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))].sort();
     expect(secrets).toEqual([
       "APPLE_API_ISSUER", "APPLE_API_KEY", "APPLE_API_KEY_ID", "MACOS_CERTIFICATE", "MACOS_CERTIFICATE_PASSWORD", "MACOS_SIGNING_IDENTITY",
+      "MCPB_SIGNING_CERT", "MCPB_SIGNING_KEY",
       "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "TAURI_UPDATER_PUBKEY", "WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD",
     ]);
     const header = yml.slice(0, yml.indexOf("name: release"));
     for (const s of secrets) expect(header).toContain(s);
-    for (const step of ["macOS signing certificate", "App Store Connect key", "Windows signing certificate", "Check the Windows signature"]) {
+    for (const step of ["macOS signing certificate", "App Store Connect key", "Windows signing certificate", "Check the Windows signature", "Sign the .mcpb"]) {
       const at = yml.indexOf(`- name: ${step}`);
       expect(at, step).toBeGreaterThan(0);
-      expect(yml.slice(at, yml.indexOf("\n", yml.indexOf("if:", at))), step).toMatch(/env\.(MAC_SIGN|WIN_SIGN) == 'true'/);
+      expect(yml.slice(at, yml.indexOf("\n", yml.indexOf("if:", at))), step).toMatch(/env\.(MAC_SIGN|WIN_SIGN|MCPB_SIGN) == 'true'/);
     }
+  });
+
+  it("signs inspa.mcpb only with both MCPB secrets, keeps the key in that step alone, and says when it is unsigned (#1479)", () => {
+    expect(yml).toContain("MCPB_SIGN: ${{ secrets.MCPB_SIGNING_CERT != '' && secrets.MCPB_SIGNING_KEY != '' }}");
+    const job = yml.slice(yml.indexOf("\n  claude:\n"), yml.indexOf("\n  release:\n"));
+    expect(job.length, "claude job").toBeGreaterThan(0);
+    const steps = job.split("\n      - ");
+    const named = (name: string) => {
+      const s = steps.find((x) => x.startsWith(`name: ${name}\n`));
+      expect(s, name).toBeDefined();
+      return s as string;
+    };
+    expect(named("mcpb unsigned")).toMatch(/if: env\.MCPB_SIGN != 'true'/);
+    expect(named("mcpb unsigned")).toContain('>> "$GITHUB_STEP_SUMMARY"');
+    expect(named("mcpb unsigned")).not.toContain("secrets.");
+    const keySteps = yml.split("\n      - ").filter((s) => s.includes("MCPB_SIGNING_KEY: ${{"));
+    expect(keySteps.map((s) => s.slice(s.indexOf("name: ") + 6, s.indexOf("\n")))).toEqual(["Sign the .mcpb"]);
+    // The release attaches both Claude assets.
+    expect(yml).toMatch(/needs: \[build, claude\]/);
+    expect(named("Collect")).toContain("inspa-claude-plugin.zip");
+    expect(named("Collect")).toContain("inspa.mcpb");
   });
 
   it("signs update bundles and writes latest.json only with the updater key, and says when it skipped (#129)", () => {

@@ -256,6 +256,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     timeout-minutes: 20
+    env:
+      MCPB_SIGN: ${{ secrets.MCPB_SIGNING_CERT != '' && secrets.MCPB_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -267,20 +269,21 @@ jobs:
       - run: node scripts/build-claude-plugin.mjs --check
       - run: node scripts/build-mcpb.mjs --check
       - name: Sign the .mcpb
+        if: env.MCPB_SIGN == 'true'
         env:
           MCPB_SIGNING_CERT: ${{ secrets.MCPB_SIGNING_CERT }}
           MCPB_SIGNING_KEY: ${{ secrets.MCPB_SIGNING_KEY }}
         run: |
-          if [ -n "$MCPB_SIGNING_CERT" ] && [ -n "$MCPB_SIGNING_KEY" ]; then
-            keys="$RUNNER_TEMP/mcpb-keys" && mkdir -p "$keys" && chmod 700 "$keys"
-            printf '%s\n' "$MCPB_SIGNING_CERT" > "$keys/cert.pem"
-            printf '%s\n' "$MCPB_SIGNING_KEY" > "$keys/key.pem"
-            npx -y "$(node --input-type=module -e 'import { MCPB } from "./scripts/build-mcpb.mjs"; console.log(MCPB)')" sign dist/claude-plugin/inspa.mcpb --cert "$keys/cert.pem" --key "$keys/key.pem"
-            rm -rf "$keys"
-          else
-            echo "::warning::No MCPB_SIGNING_CERT / MCPB_SIGNING_KEY: inspa.mcpb is unsigned (Claude Desktop shows it as unverified)"
-            echo "inspa.mcpb is unsigned: no MCPB_SIGNING_CERT / MCPB_SIGNING_KEY." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          keys="$RUNNER_TEMP/mcpb-keys" && mkdir -p "$keys" && chmod 700 "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$MCPB_SIGNING_CERT" > "$keys/cert.pem"
+          printf '%s\n' "$MCPB_SIGNING_KEY" > "$keys/key.pem"
+          npx -y "$(node --input-type=module -e 'import { MCPB } from "./scripts/build-mcpb.mjs"; console.log(MCPB)')" sign dist/claude-plugin/inspa.mcpb --cert "$keys/cert.pem" --key "$keys/key.pem"
+      - name: mcpb unsigned
+        if: env.MCPB_SIGN != 'true'
+        run: |
+          echo "::warning::No MCPB_SIGNING_CERT / MCPB_SIGNING_KEY: inspa.mcpb is unsigned (Claude Desktop shows it as unverified)"
+          echo "inspa.mcpb is unsigned: no MCPB_SIGNING_CERT / MCPB_SIGNING_KEY secret." >> "$GITHUB_STEP_SUMMARY"
       - name: Collect
         run: |
           mkdir -p out && cp dist/claude-plugin/inspa-claude-plugin.zip dist/claude-plugin/inspa.mcpb out/
