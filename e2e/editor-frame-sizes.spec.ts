@@ -92,9 +92,10 @@ async function open(page: Page, baseUrl: string) {
   await page.keyboard.press("Shift+!");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   // The chips read the frame facts (hostFrames.ts): wait until the app's viewports are in. Dashboard's chip: an earlier
-  // test may have left Invoices at 640 px, under the 260 px on screen that shows a size chip at the fit's zoom.
+  // test may have left Invoices at 640 px and added a frame, so at the fit's zoom Dashboard's header may be compact
+  // (AU-4: the state chip and ⋯ only); its state chip shows in every mode.
   await showChips(page, "s1");
-  await expect(sizeChip(page, "s1")).toBeVisible({ timeout: 30_000 });
+  await expect(frame(page, "s1").getByTestId("editor-frame-state")).toBeVisible({ timeout: 30_000 });
 }
 
 const viewports = (page: Page) => page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as Viewports);
@@ -179,7 +180,8 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
       .click();
     await expect(page.getByTestId("editor-frame-size-menu")).toHaveCount(0);
     await expect(sizeChip(page, "s2")).toBeFocused();
-    const label = `Phone · ${sm.width}`;
+    // The chip names the device for the width (AU-4): 640 is a Tablet width.
+    const label = `Tablet · ${sm.width}`;
     await expect(sizeChip(page, "s2")).toHaveAttribute("aria-label", `Size: ${label}`);
     await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText(`· ${sm.width}`);
     await expect.poll(() => frame(page, "s2").evaluate((el) => el.style.width)).toBe(`${sm.width}px`);
