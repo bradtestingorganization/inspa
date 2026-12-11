@@ -15,7 +15,7 @@ describe("MO-HI-8 Changed ring pulse", () => {
   it("marks only the changed frames and clears the mark when its animation ends", () => {
     const root = document.createElement("div");
     root.innerHTML = `<div class="ed-fr" data-frame="a"></div><div class="ed-fr" data-frame="b"></div>`;
-    const els = pulseChanged(["b", "zz"], root);
+    const els = pulseChanged(["b", "zz"], root, (cb) => cb());
     expect(els.map((e) => e.dataset.frame)).toEqual(["b"]);
     const b = root.querySelector<HTMLElement>('[data-frame="b"]')!;
     expect(b.hasAttribute("data-changed-pulse")).toBe(true);
