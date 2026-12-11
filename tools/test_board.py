@@ -464,6 +464,26 @@ class CheckVerdict(unittest.TestCase):
         self.assertIn("(failing job: check; check failed: shards stopped to free runners", out)
         self.assertEqual(merged, [])
 
+    def test_a_stopped_run_whose_check_reads_cancelled_is_red_on_its_failed_step(self):
+        # As on #1612: the cancel reaches check too, so every job reads cancelled; check's lint step still failed.
+        runs = all_green_runs()
+        for name in ("check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)"):
+            runs = with_run(runs, name, "completed", "cancelled")
+        check_id = max(r["id"] for r in runs if r["name"] == "check")
+        gh = self.board_with(runs)
+
+        def gh_jobs(method, path, body=None, ok404=False):
+            if path.endswith(f"/actions/jobs/{check_id}"):
+                return {"steps": [{"name": "npm run build", "conclusion": "success"},
+                                  {"name": "npm run lint", "conclusion": "failure"},
+                                  {"name": "stop the run (check failed)", "conclusion": "success"}]}
+            return gh(method, path, body, ok404)
+        self.board_with = lambda runs: gh_jobs
+        lines = self.pr_wait(runs)
+        self.assertEqual(lines[-1], "RED")
+        self.assertEqual(lines[-2], "failing job: check (step `npm run lint` failed); check failed: shards stopped to "
+                                    "free runners (e2e (1), e2e (2), e2e (3), e2e (4), perf cancelled)")
+
     def test_red_reason_names_the_failing_jobs(self):
         self.assertEqual(board.red_reason({"e2e (4)": "failure", "e2e (2)": "queued"}), "failing job: e2e (4)")
         self.assertEqual(board.red_reason({"perf": "skipped"}), "failing job: perf")

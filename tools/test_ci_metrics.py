@@ -161,7 +161,9 @@ class CheckStopped(unittest.TestCase):
     def test_check_cancelled_by_the_stop_but_with_a_failed_step_still_counts(self):
         # Should the cancel reach the check job before it reported, its failed step still says check went red.
         js = [step_job("check", "cancelled", T(0), T(5), [("npm run lint", "failure")])] + STOP_JOBS[1:]
-        self.assertTrue(cm.classify([STOP_E], {6: js})[0]["stopped_by_check"])
+        runs = cm.classify([STOP_E], {6: js})
+        self.assertTrue(runs[0]["stopped_by_check"])
+        self.assertEqual(cm.summarize(runs, {6: js})["red_runs_by_job"], {"check": 1})  # as seen on #1612
         self.assertFalse(cm.check_failed(PUSHED_JOBS))
 
     def test_red_job_is_check_and_saved_minutes(self):

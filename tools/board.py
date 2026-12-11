@@ -630,10 +630,28 @@ def verdict(c: dict) -> tuple[str, dict]:
 RED_JOB = {"failure", "timed_out", "action_required", "startup_failure", "stale"}
 
 
-def red_reason(bad: dict) -> str:
+def check_failed_step(sha: str) -> str | None:
+    """The failed step of `sha`'s newest `check` job, or None. A red check cancels its own run (#1606), and GitHub then
+    reports the check job `cancelled` as well; its failed step still says failure. An Actions job's id is its check
+    run's id. Two calls, made only when check reads cancelled on a RED head."""
+    runs = [r for r in gh("GET", R(f"commits/{sha}/check-runs?per_page=100")).get("check_runs", [])
+            if r["name"] == "check"]
+    if not runs:
+        return None
+    job = gh("GET", R(f"actions/jobs/{max(runs, key=lambda r: r['id'])['id']}"), ok404=True) or {}
+    return next((st.get("name") for st in job.get("steps") or [] if st.get("conclusion") == "failure"), None)
+
+
+def red_reason(bad: dict, sha: str | None = None) -> str:
     """Which jobs made a RED verdict red, from verdict's `bad`. A red `check` cancels the rest of its pull_request run
-    (#1606: ci.yml's last check step), so its shards and perf read `cancelled`: that is check's red, never a newer push
-    (a newer push makes a new head with its own runs) and never PENDING."""
+    (#1606: ci.yml's last check step), so its shards and perf read `cancelled` (and check itself may too: then, with
+    `sha`, its failed step tells): that is check's red, never a newer push (a newer push makes a new head with its
+    own runs) and never PENDING."""
+    if sha and bad.get("check") == "cancelled":
+        step = check_failed_step(sha)
+        if step:
+            bad = {**bad, "check": "failure"}
+            return red_reason(bad).replace("failing job: check;", f"failing job: check (step `{step}` failed);", 1)
     failing = [k for k, v in bad.items() if v in RED_JOB]
     stopped = [k for k, v in bad.items() if v == "cancelled"]
     if bad.get("check") in RED_JOB and stopped:
@@ -648,7 +666,7 @@ def summarize(pr) -> str:
     tags = sorted(labels_of(pr))
     why = f" ({', '.join(f'{k}={v}' for k, v in bad.items())})" if bad else ""
     if state == "RED":
-        why += f" [{red_reason(bad)}]"
+        why += f" [{red_reason(bad, pr['head']['sha'])}]"
     return f"#{pr['number']} lane:{lane_of(pr)} [{', '.join(tags)}] ci={state}{why} :: {pr['title']} ({pr['head']['ref']})"
 
 
@@ -674,12 +692,12 @@ def wait_checks(n: int, minutes: int) -> dict:
 
 
 def cmd_pr_wait(a):
-    c = wait_checks(a.number, a.minutes)
+    sha, c = wait_head(a.number, a.minutes)
     for k in sorted(set(c) | set(REQUIRED_CHECKS)):
         print(f"{k}: {c.get(k) or 'missing'}")
     state, bad = verdict(c)
     if state == "RED":
-        print(red_reason(bad))
+        print(red_reason(bad, sha))
     print(state)
 
 
@@ -704,7 +722,7 @@ def cmd_pr_merge(a):
     sha, c = wait_head(a.number, getattr(a, "minutes", 30))
     state, bad = verdict(c)
     if state != "GREEN":
-        print(f"{state}: {bad}" + (f" ({red_reason(bad)})" if state == "RED" else ""))
+        print(f"{state}: {bad}" + (f" ({red_reason(bad, sha)})" if state == "RED" else ""))
         return
     if merge_queue_required(base):
         how = enqueue(pr)

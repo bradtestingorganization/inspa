@@ -172,9 +172,10 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
                 waits.append(minutes(run.get("run_started_at") or run.get("created_at"), max(starts)))
             if run.get("conclusion") == "failure":
                 # A check-stopped run (#1606) is red on check: its cancelled shards and perf never got to a verdict.
-                for name in {j.get("name") for j in js
-                             if j.get("name") in board.REQUIRED_CHECKS and j.get("conclusion") not in RAN_OK
-                             and not (run.get("stopped_by_check") and j.get("conclusion") == "cancelled")}:
+                names = {"check"} if run.get("stopped_by_check") else {
+                    j.get("name") for j in js
+                    if j.get("name") in board.REQUIRED_CHECKS and j.get("conclusion") not in RAN_OK}
+                for name in names:
                     red[name] = red.get(name, 0) + 1
             if run.get("stopped_by_check"):
                 continue  # its shards never started or were cut short: no work to count

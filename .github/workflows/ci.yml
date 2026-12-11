@@ -98,8 +98,9 @@ jobs:
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
       # A red check ends its run (#1606): the head can't go green, and a new push cancels the run anyway, so the e2e
       # shards and perf would hold up to 5 runners for ~10 min for results nobody merges on. Cancelling the run stops
-      # them; this job stays `failure` (a job's own failure outranks the cancel), so tools/board.py and
-      # tools/ci_metrics.py read the run as RED on check, and ci_metrics counts the shard minutes saved. Pull requests
+      # them. GitHub then reports the whole run, this job included, `cancelled`
+      # (seen on #1612), but the failed step stays `failure`: tools/board.py and tools/ci_metrics.py read it and count
+      # the run as RED on check, never a newer push's cancel, and ci_metrics counts the shard minutes saved. Pull requests
       # only: a merge group (the queue's required checks) and the other workflows (main-e2e, merge-check) never stop.
       - name: stop the run (check failed)
         if: failure() && github.event_name == 'pull_request'
