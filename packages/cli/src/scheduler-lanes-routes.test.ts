@@ -178,6 +178,21 @@ describe("lanes in the daemon (#144)", () => {
     expect(laneEvents).toHaveLength(1);
   });
 
+  it("runs.enqueue on one file with lanes on: the daemon's agent works the second target in its lane, and both land", async () => {
+    await send("PUT", "/api/settings", { lanes: 3 });
+    const { scheduler } = server.runs!;
+    const res = await send("POST", "/api/runs/enqueue", { prompt: "make it bolder", targets: ["src/Both.tsx:2", "src/Both.tsx:10"] });
+    expect(res.status).toBe(200);
+    const ids = (res.json.runs as { id: string }[]).map((r) => r.id);
+    await until(() => ids.every((id) => ["landed", "conflict", "failed", "stopped"].includes(scheduler.get(id)!.state)), "both runs to end");
+    const [first, second] = ids.map((id) => scheduler.get(id)!);
+    expect([first!.state, second!.state]).toEqual(["landed", "landed"]);
+    expect(second!.lane).toBe(path.join(root, ".inspa", "worktrees", second!.id));
+    expect((await session.ensure()).checkpoints.length - 1).toBe(2);
+    // The lane closes just after its run lands.
+    await until(() => extraWorktrees().length === 0, "the lane removed");
+  });
+
   it("with lanes on, conflicting edits end the second run `conflict`: both refs kept, the project with only the first change", async () => {
     await send("PUT", "/api/settings", { lanes: 3 });
     const { scheduler } = server.runs!;
