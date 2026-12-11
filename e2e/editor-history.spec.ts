@@ -435,14 +435,38 @@ test("one change opened: Side by side, Code view, and interactive canvas compare
   await page.waitForTimeout(250);
   await page.screenshot({ path: info.outputPath("change-slider.png") });
 
-  // Code: what this one step changed (`/api/session/diff?step=n`), the file named and its added lines marked.
+  // Code: what this one step changed (`/api/session/diff?step=n`), editor 1's diff viewer (#880): the file named with
+  // its counts, old and new line numbers, added lines marked; Inline by default, Split puts old left and new right.
   await opened.getByTestId("history-view-code").click();
   const code = opened.getByTestId("history-code");
   await expect(code).toBeVisible({ timeout: 10_000 });
-  await expect(code).toContainText("# src/components/StateMessage");
-  await expect(code.locator("span.a").first()).toBeVisible();
+  await expect(code).toHaveAttribute("data-layout", "inline");
+  const file = code.getByTestId("history-code-file").first();
+  await expect(file).toHaveAttribute("data-file", /src\/components\/StateMessage/);
+  await expect(file.locator(".ed-cd-stat")).toHaveText(/^\+[1-9]\d* −\d+$/);
+  const added = file.locator('tr[data-kind="add"]').first();
+  await expect(added).toBeVisible();
+  // Inline: old number, new number, then the line with its + sign.
+  await expect(added.locator("td")).toHaveCount(3);
+  await expect(added.locator("td").nth(0)).toHaveText("");
+  await expect(added.locator("td").nth(1)).toHaveText(/^\d+$/);
+  await expect(added.locator(".ed-cd-sign")).toHaveText("+");
+  await expect(code.getByTestId("history-code-inline")).toHaveAttribute("aria-pressed", "true");
   await page.waitForTimeout(250);
   await page.screenshot({ path: info.outputPath("change-code.png") });
+  // Split, from the keyboard: four cells a row, old on the left, new on the right; a changed row's right side is added.
+  await code.getByTestId("history-code-split").focus();
+  await page.keyboard.press("Enter");
+  await expect(code).toHaveAttribute("data-layout", "split");
+  await expect(code.getByTestId("history-code-split")).toHaveAttribute("aria-pressed", "true");
+  const pair = file.locator('tr[data-kind="change"]').first();
+  await expect(pair.locator("td")).toHaveCount(4);
+  await expect(pair.locator("td.ed-cd-add")).toHaveCount(1);
+  await expect(pair.locator("td").nth(3)).toHaveClass(/ed-cd-add/);
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("change-code-split.png") });
+  await code.getByTestId("history-code-inline").click();
+  await expect(code).toHaveAttribute("data-layout", "inline");
 
   // Esc goes back one level, to the turn's changes; the sheet stays.
   await page.keyboard.press("Escape");
