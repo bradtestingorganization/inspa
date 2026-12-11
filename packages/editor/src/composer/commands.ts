@@ -34,6 +34,10 @@ export function registerCommand(cmd: ComposerCommand): () => void {
 }
 
 export const BUILT_IN_COMMANDS: readonly ComposerCommand[] = Object.freeze([
+  // V3-08 state C: the board's own commands (#1310). Without a `run` of their own, picking one sends it to the agent.
+  { name: "tidy", description: "spacing to tokens" },
+  { name: "states", description: "add loading, empty, error" },
+  { name: "a11y", description: "fix contrast and labels" },
   { name: "go-to", description: "a screen, layer or token", key: "⌘P" },
   { name: "compare", description: "this screen with the live version" },
 ]);

@@ -63,9 +63,9 @@ describe("the composer store", () => {
 describe("commands (CM-3b)", () => {
   it("lists the built-ins, then what other slices register, and takes them off again", () => {
     const off = registerCommand({ name: "make-component", description: "from the selection", key: "⌥⌘K" });
-    expect(commandList().map((c) => c.name)).toEqual(["go-to", "compare", "make-component"]);
+    expect(commandList().map((c) => c.name)).toEqual(["tidy", "states", "a11y", "go-to", "compare", "make-component"]);
     off();
-    expect(commandList().map((c) => c.name)).toEqual(["go-to", "compare"]);
+    expect(commandList().map((c) => c.name)).toEqual(["tidy", "states", "a11y", "go-to", "compare"]);
   });
 
   it("has no git words: /compare is with the live version (Decisions 29 Nov, No git words)", () => {
@@ -78,17 +78,37 @@ describe("commands (CM-3b)", () => {
 describe("suggestions (CM-11)", () => {
   const commands = [...BUILT_IN_COMMANDS, { name: "make-component", description: "from the selection", key: "⌥⌘K" }];
 
-  it("typing /make lists the command with its key first and the prompt last, highlighted", () => {
+  it("typing /make lists the command with its key, highlighted; no row repeats the prompt (#1310)", () => {
     const rows = suggestions({ text: "/make", goTo: false, commands, frames: FRAMES });
-    expect(rows[0]).toMatchObject({ kind: "command", command: { name: "make-component", key: "⌥⌘K" } });
-    expect(rows.at(-1)).toEqual({ kind: "prompt", text: "/make" });
-    expect(activeIndex(rows, -1, false)).toBe(rows.length - 1);
+    expect(rows).toEqual([{ kind: "command", command: commands.at(-1) }]);
+    expect(activeIndex(rows, -1, false, "/make")).toBe(0);
   });
 
-  it("a screen's name offers Go to before the prompt", () => {
+  it('"/st" narrows to /states: a name hit wins over a description that contains the word (V3-08 state C)', () => {
+    const rows = suggestions({ text: "/st", goTo: false, commands, frames: FRAMES });
+    expect(rows.map((r) => r.kind === "command" && r.command.name)).toEqual(["states"]);
+    // No name starts with "contrast": the description finds /a11y.
+    const desc = suggestions({ text: "/contrast", goTo: false, commands, frames: FRAMES });
+    expect(desc.map((r) => r.kind === "command" && r.command.name)).toEqual(["a11y"]);
+  });
+
+  it("a bare / lists the board's commands first, at most 6", () => {
+    const rows = suggestions({ text: "/", goTo: false, commands, frames: FRAMES });
+    expect(rows.slice(0, 3).map((r) => r.kind === "command" && r.command.name)).toEqual(["tidy", "states", "a11y"]);
+    expect(rows.length).toBeLessThanOrEqual(MAX_ROWS);
+    expect(MAX_ROWS).toBe(6);
+  });
+
+  it("a screen's name offers Go to, not highlighted, so ↵ still sends the words", () => {
     const rows = suggestions({ text: "invoices", goTo: false, commands, frames: FRAMES });
-    expect(rows.map((r) => r.kind)).toEqual(["place", "place", "prompt"]);
+    expect(rows.map((r) => r.kind)).toEqual(["place", "place"]);
     expect(rows[0]).toMatchObject({ frame: { id: "inv" } });
+    expect(activeIndex(rows, -1, false, "invoices")).toBe(-1);
+    expect(activeIndex(rows, 1, false, "invoices")).toBe(1);
+  });
+
+  it("plain words never list commands", () => {
+    expect(suggestions({ text: "states please", goTo: false, commands, frames: FRAMES })).toEqual([]);
   });
 
   it("go-to mode (⌘P) offers only places, the first highlighted", () => {
@@ -98,11 +118,10 @@ describe("suggestions (CM-11)", () => {
     expect(activeIndex(rows, -1, true)).toBe(0);
   });
 
-  it("never shows more than 8 rows, the prompt always among them", () => {
+  it("never shows more than 6 rows", () => {
     const many = Array.from({ length: 40 }, (_, i) => frame(`f${i}`, `Invoices ${i}`));
     const rows = suggestions({ text: "invoices", goTo: false, commands, frames: many });
     expect(rows).toHaveLength(MAX_ROWS);
-    expect(rows.at(-1)!.kind).toBe("prompt");
   });
 
   it("an empty input suggests nothing", () => {

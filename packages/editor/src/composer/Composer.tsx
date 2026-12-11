@@ -339,7 +339,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     () => (s.open && !mention && !menu ? suggestions({ text: s.text, goTo: s.goTo, commands: list, frames }) : []),
     [s.open, s.text, s.goTo, list, frames, mention, menu],
   );
-  const active = activeIndex(rows, s.active, s.goTo);
+  const active = activeIndex(rows, s.active, s.goTo, s.text);
   const mentionActive = mention ? Math.min(Math.max(s.active, 0), Math.max(mention.rows.length - 1, 0)) : -1;
 
   // A new selection brings its chip back.
@@ -565,7 +565,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     (row: Suggestion | undefined, x3 = false) => {
       if (!row) return;
       const st = store.getState();
-      if (row.kind === "prompt") return void send(x3);
       if (row.kind === "place") {
         st.clear();
         fly(row.frame);
@@ -576,8 +575,16 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         st.setGoTo(true);
         return;
       }
+      if (!row.command.run) {
+        // V3-08 state C (#1310): a command the composer doesn't run itself (/states) is words for the agent. The first
+        // ↵ completes a partial "/st" to "/states "; with the name typed in full, ↵ sends it.
+        const word = st.text.trim().slice(1).split(/\s+/)[0];
+        if (word === row.command.name) return void send(x3);
+        st.setText(`/${row.command.name} `);
+        return;
+      }
       st.clear();
-      row.command.run?.();
+      row.command.run();
     },
     [store, send, fly],
   );
@@ -756,12 +763,12 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       case "send":
       case "send-x3":
         e.preventDefault();
-        if (rows.length) pick(rows[active], k === "send-x3");
+        if (rows[active]) pick(rows[active], k === "send-x3");
         else if (k === "send-x3" || s.text.trim()) void send(k === "send-x3");
         return;
       case "accept": {
         const row = rows[active];
-        if (!row || row.kind === "prompt") return;
+        if (!row) return;
         e.preventDefault();
         if (row.kind === "command") st.setText(`/${row.command.name} `);
         else pick(row);
@@ -780,7 +787,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       case "down":
         if (!rows.length) return;
         e.preventDefault();
-        st.setActive((active + (k === "up" ? rows.length - 1 : 1)) % rows.length);
+        // Nothing highlighted yet (a screen offered for plain words): ↓ takes the first, ↑ the last.
+        st.setActive(active < 0 ? (k === "up" ? rows.length - 1 : 0) : (active + (k === "up" ? rows.length - 1 : 1)) % rows.length);
         return;
       case "leave":
         e.preventDefault();
@@ -995,15 +1003,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                       {groupOf(row)}
                     </div>
                   )}
-                  <SuggestionRow
-                    id={`composer-row-${i}`}
-                    row={row}
-                    on={i === active}
-                    canPrompt={canPrompt}
-                    reviewer={reviewer ? reviewerSendLabel(s.text, s.mentions) : null}
-                    agent={agent}
-                    onPick={() => pick(row)}
-                  />
+                  <SuggestionRow id={`composer-row-${i}`} row={row} on={i === active} onPick={() => pick(row)} />
                 </Fragment>
               ))}
             </ThumbsContext.Provider>
@@ -1324,30 +1324,13 @@ export function offlineNote(offline: boolean, queued: number): string {
 }
 
 function rowKey(row: Suggestion): string {
-  return row.kind === "command" ? `c:${row.command.name}` : row.kind === "place" ? `p:${row.frame.id}` : "prompt";
+  return row.kind === "command" ? `c:${row.command.name}` : `p:${row.frame.id}`;
 }
 
-/** The heading a suggestion sits under (CM-3b): Commands, Skills, Go to; the prompt row has none. */
-const groupOf = (row: Suggestion | undefined) =>
-  !row || row.kind === "prompt" ? null : row.kind === "place" ? "Go to" : row.command.skill ? "Skills" : "Commands";
+/** The heading a suggestion sits under (CM-3b): Commands, Skills, Go to. */
+const groupOf = (row: Suggestion | undefined) => (!row ? null : row.kind === "place" ? "Go to" : row.command.skill ? "Skills" : "Commands");
 
-function SuggestionRow({
-  id,
-  row,
-  on,
-  canPrompt,
-  reviewer = null,
-  agent,
-  onPick,
-}: {
-  id: string;
-  row: Suggestion;
-  on: boolean;
-  canPrompt: boolean;
-  reviewer?: string | null;
-  agent: string;
-  onPick: () => void;
-}) {
+function SuggestionRow({ id, row, on, onPick }: { id: string; row: Suggestion; on: boolean; onPick: () => void }) {
   const props = {
     id,
     role: "option" as const,
@@ -1366,27 +1349,11 @@ function SuggestionRow({
       </div>
     );
   }
-  if (row.kind === "place") {
-    return (
-      <div {...props} data-testid={`composer-row-place-${row.frame.id}`}>
-        <PlaceThumb frame={row.frame} />
-        <span>Go to {row.frame.name}</span>
-        <span className="r">{row.frame.route || "draft"}</span>
-      </div>
-    );
-  }
-  if (reviewer) {
-    return (
-      <div {...props} data-testid="composer-row-prompt">
-        <span className="ed-sprompt">{row.text}</span>
-        <span className="r">{reviewer} ↵</span>
-      </div>
-    );
-  }
   return (
-    <div {...props} data-testid="composer-row-prompt" aria-disabled={!canPrompt}>
-      <span className="ed-sprompt">{canPrompt ? row.text : "Connect an agent to send this"}</span>
-      <span className="r">{canPrompt ? `Ask ${agent} ↵` : "Settings › Connections"}</span>
+    <div {...props} data-testid={`composer-row-place-${row.frame.id}`}>
+      <PlaceThumb frame={row.frame} />
+      <span>Go to {row.frame.name}</span>
+      <span className="r">{row.frame.route || "draft"}</span>
     </div>
   );
 }
