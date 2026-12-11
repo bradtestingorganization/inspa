@@ -28,6 +28,7 @@ import {
   chipText,
   createOverlayStore,
   elementKey,
+  landedPath,
   markHandled,
   OverlayContext,
   useOverlay,
@@ -586,6 +587,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       bridge.onMessage((m) => {
         directRef.current.onFrameMessage(f.id, m);
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
+        // SR-3: the page the frame shows now (Interact followed a link, or the app redirected).
+        if (m.type === "inspa:route" || m.type === "inspa:ready") {
+          const path = landedPath(m.url);
+          if (path && store.getState().landed[f.id] !== path) store.setState((s) => ({ landed: { ...s.landed, [f.id]: path } }));
+        }
         if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
         if (m.type === "inspa:ready" || m.type === "inspa:hot-update") {
