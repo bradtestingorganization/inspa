@@ -3,7 +3,7 @@
  * all currently active steps newer than turn N into a single new Restore turn and lets Undo restore revert that
  * Restore step right back.
  */
-import type { HistoryEntry } from "./turns.js";
+import { quoteTitle, type HistoryEntry } from "./turns.js";
 
 export interface RestorePlan {
   targetId: number;
@@ -89,8 +89,7 @@ export function revertedSteps(steps: readonly Pick<HistoryEntry["steps"][number]
 
 /** The toast: the turn's first line, as the card shows it. */
 export function undoTurnLabel(plan: Pick<UndoTurnPlan, "title">): string {
-  const first = plan.title.split("\n")[0]!.trim();
-  return `Undid "${first.length > 60 ? `${first.slice(0, 59)}…` : first}"`;
+  return `Undid "${quoteTitle(plan.title)}"`;
 }
 
 /**

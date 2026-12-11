@@ -127,6 +127,15 @@ describe("V3-10: the restore and ⌘Z toasts read the new revert card's line", (
     expect(landedRevertLine(entries, 6)).toBe('Undid the restore to "Denser table"');
   });
 
+  it("a multi-line prompt is quoted by its first line, on the card and the toast alike", () => {
+    const multi = [p(1, "r1", "Turn one"), p(2, "r2", "Turn two change\n- font-weight: 700"), undid(3, [2])];
+    const entries = entriesOf(multi, 3);
+    expect(landedRevertLine(entries, 3)).toBe('Undid "Turn two change"');
+    expect(landedRevertLine(entries, 3)).toBe(undoTurnLabel({ title: "Turn two change\n- font-weight: 700" }));
+    const restore = entriesOf([p(1, "r1", "Start\nwith detail"), p(2, "r2", "A"), p(3, "r3", "B"), undid(4, [2, 3])], 4);
+    expect(landedRevertLine(restore, 4)).toBe('Restored to "Start" · Undid 2 turns · 2 changes');
+  });
+
   it("is null until the new step is a revert card", () => {
     expect(landedRevertLine(entriesOf(steps, 4), 4)).toBeNull();
     expect(landedRevertLine(entriesOf(steps, 4), 9)).toBeNull();

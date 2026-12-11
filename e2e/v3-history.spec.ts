@@ -206,6 +206,7 @@ test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Und
   expect(card).toContain('Undid "Turn two change"');
   await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Turn two change"' })).toBeVisible({ timeout: 5000 });
   await expect(page.getByTestId("editor-toast").filter({ hasText: /turns? undone/ })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("history-restore-toast.png") });
 
   const undoBtn = page.getByTestId("editor-toast-action");
   await expect(undoBtn).toBeVisible({ timeout: 5000 });
