@@ -53,7 +53,8 @@ describe("chipText and announceText", () => {
   it("names a component with ◇, an element by its tag, several with the count", () => {
     expect(chipText([el("s2")])).toBe("◇ StatusPill");
     // SR-4: a shell element reached by ⌘-click says it is drawn on every screen.
-    expect(chipText([{ ...el("s2"), shared: true }])).toBe("◇ StatusPill · on every screen");
+    expect(chipText([{ ...el("s2"), shared: true }])).toBe("StatusPill · on every screen");
+    expect(chipText([{ ...el("s2", 0, { name: "main", isComponent: false }), shared: true }])).toBe("main · on every screen");
     expect(chipText([el("s2", 0, { name: "td", isComponent: false })])).toBe("td");
     expect(chipText([el("s2", 0), el("s2", 1)])).toBe("2 layers");
     expect(chipText([el("s2")], true)).toBe("StatusPill");
