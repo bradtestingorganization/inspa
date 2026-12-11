@@ -50,7 +50,7 @@ import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc 
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
-import { launcherLink, nativeFolderPicker, type LauncherIntent } from "../shell/launcherLink.js";
+import { isFolderPath, launcherLink, nativeFolderPicker, type LauncherIntent } from "../shell/launcherLink.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
@@ -76,7 +76,7 @@ import { useHostFrameFix } from "./hostFrameFix.js";
 import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
-import { homeCommands } from "./homeHost.js";
+import { homeCommands, loadRecent } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
 import { clientCommands, clientOf } from "./clientHost.js";
@@ -335,7 +335,10 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       (c) => {
         // Another project's canvas state on this origin (a reused port) goes before this one's loads.
         if (c.project && claimProjectState(c.project)) return window.location.reload();
-        if (live) store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+        if (!live) return;
+        store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+        // The project popover's Switch to and Home's other projects: the launcher's recent projects (#1087).
+        void loadRecent(c.project ?? null).then((recent) => live && store.getState().mirror({ recent }));
       },
       () => undefined,
     );
@@ -470,14 +473,16 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       // "Start something new" and another project's design all go there. This project's own design opens in place.
       // Opening another project asks for a folder: the desktop shell's native dialog, else the launcher's folder field.
       // The chosen folder is opened by the launcher fresh (its own session for that folder); nothing remembered is reused.
-      switchProject: () => void chooseFolder(),
+      // A recent project (its id is its folder) opens through the launcher; no id asks for a folder.
+      switchProject: (id) => (id ? void toLauncher({ open: id }) : void chooseFolder()),
       openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
       // Start something new is a new project (its own folder and session): the launcher's New project screen.
       startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
       // A draft (#1182) is its own folder (HomeDraft.project is its path): the launcher opens that folder.
       openItem: (item) => {
         if (item.kind === "draft") void toLauncher({ open: item.project });
-        else if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
+        // Another project's design: a recent project's id is its folder, which the launcher opens.
+        else if (item.project !== store.getState().project) void toLauncher(isFolderPath(item.project) ? { open: item.project } : { focus: "recent" });
       },
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
       pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
