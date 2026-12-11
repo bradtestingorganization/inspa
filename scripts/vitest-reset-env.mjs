@@ -23,7 +23,7 @@ function snapshot() {
   return base;
 }
 
-const baseline = /** @type {Record<string, string>} */ (g[KEY] ??= snapshot());
+const baseline = /** @type {Record<string, string>} */ ((g[KEY] ??= snapshot()));
 
 for (const k of Object.keys(process.env)) {
   if (k.startsWith("INSPA_") && !(k in baseline)) delete process.env[k];
