@@ -393,6 +393,71 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     expect(layout()).toBe(fileBefore);
     expect(git(app, "status", "--porcelain", "--untracked-files=all")).toBe(status);
   });
+  test("Spread states × sizes asks first over 12 frames, then lays each state at each width in a grid; Collapse folds it; the layout never changes (FR-7)", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const layout = () => readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
+    const fileBefore = layout();
+    const status = git(app, "status", "--porcelain", "--untracked-files=all");
+    await open(page, baseUrl);
+    const bps = (await viewports(page)).breakpoints.map((b) => b.width).sort((a, b) => a - b);
+
+    // Invoices has four data states besides Data; at Ledgerly's three breakpoints that makes 4 + 3 + 12 = 19 frames
+    // (the states row, the size row and the grid), over 12, so it asks first.
+    await showChips(page, "s2");
+    await sizeChip(page, "s2").click();
+    const menu = page.getByTestId("editor-frame-size-menu");
+    const grid = menu.locator('[data-item="spread-grid"]');
+    await expect(grid).toContainText("Spread states × sizes");
+    const n = Number(await grid.locator(".r").textContent());
+    expect(n).toBe(4 + bps.length + 4 * bps.length);
+    expect(n).toBeGreaterThan(12);
+    await grid.click();
+    await expect(grid).toContainText(`Make ${n} frames?`);
+    await expect(menu).toBeVisible();
+    await expect(page.locator('[data-frame^="s2~"]')).toHaveCount(0);
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-grid-confirm.png") });
+    await grid.click();
+    await expect(menu).toHaveCount(0);
+
+    // One row per state under the size row: each cell in its width's column, rows the same distance apart.
+    const cells = page.locator('[data-frame^="s2~state-"][data-frame*="~size-"]');
+    await expect(cells).toHaveCount(4 * bps.length, { timeout: 15_000 });
+    await expect(page.locator('[data-frame^="s2~size-"]')).toHaveCount(bps.length);
+    const boxes = await page.locator('[data-frame^="s2~"][data-frame*="size-"]').evaluateAll((els) =>
+      els.map((el) => {
+        const h = el as HTMLElement;
+        const w = h.dataset.frame!.split("~size-")[1]!;
+        return { w, x: Number.parseFloat(h.style.left), y: Number.parseFloat(h.style.top), width: Number.parseFloat(h.style.width) };
+      }),
+    );
+    for (const w of bps) {
+      const col = boxes.filter((b) => b.w === String(w));
+      expect(col).toHaveLength(5);
+      expect(new Set(col.map((b) => b.x)).size).toBe(1);
+      expect(col.every((b) => b.width === w)).toBe(true);
+    }
+    const ys = [...new Set(boxes.map((b) => b.y))].sort((a, b) => a - b);
+    expect(ys).toHaveLength(5);
+    for (let i = 2; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBe(ys[1]! - ys[0]!);
+    // Fit everything (⇧1): the bracket spans the grid's top row.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+!");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    await expect(page.getByTestId("editor-spread").locator(".t")).toContainText(`${bps.length} sizes`);
+    if (process.env.INSPA_SHOTS) {
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-grid.png") });
+    }
+    expect(layout()).toBe(fileBefore);
+
+    // Collapse folds the whole grid back; the file and the working tree never changed.
+    await page.getByTestId("editor-spread").getByTestId("editor-spread-collapse").click();
+    await expect(page.locator('[data-frame^="s2~"]')).toHaveCount(0);
+    expect(layout()).toBe(fileBefore);
+    expect(git(app, "status", "--porcelain", "--untracked-files=all")).toBe(status);
+  });
 });
 
 test.describe("an app without a dark mode", () => {

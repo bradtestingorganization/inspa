@@ -23,13 +23,13 @@ export function git(cwd: string, ...args: string[]): string {
 }
 
 /**
- * Copy examples/ledgerly to examples/<prefix><random>/ (gitignored, so node_modules resolution
+ * Copy examples/ledgerly (or `source`, e.g. e2e/fixtures/react-router-app) to examples/<prefix><random>/ (gitignored, so node_modules resolution
  * keeps working) and make it its own git repo on `main` with a baseline commit, so edits and
  * variants have something to diff and branch from.
  */
-export function makeDemoCopy(prefix: string): string {
+export function makeDemoCopy(prefix: string, source: string = demo): string {
   const dir = mkdtempSync(join(product, "examples", prefix));
-  cpSync(demo, dir, { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
+  cpSync(source, dir, { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
   git(dir, "init", "-q", "-b", "main");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");

@@ -181,7 +181,18 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
     }
     // Spread sizes and themes (FR-7), right of the states and pins: the screen at each width, or in each theme.
     for (const r of axisFrames(s, axes[s.id]))
-      withRows.push({ id: r.id, name: r.label, route: s.route, x: r.x, y: r.y, w: r.w, h: r.h, src: f.src, stateOf: s.id });
+      withRows.push({
+        id: r.id,
+        name: r.label,
+        route: s.route,
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        // A states × sizes cell shows its state (FR-7); a size or theme frame shows the screen as it is.
+        src: r.state ? frameSrc(appUrl, screenRoute({ ...s, dataState: r.state }, null)) : f.src,
+        stateOf: s.id,
+      });
   }
   frames.splice(0, frames.length, ...withBoxes(withRows));
   for (const d of ws.scratch ?? []) {

@@ -1,0 +1,10 @@
+{
+  "name": "react-router-fixture",
+  "version": "0.0.0",
+  "description": "e2e fixture (SR-7, #1137): a react-router 7 app with JSX routes, one layout route and a lazy route. Run in a copy under examples/ (e2e/react-router-fixture.spec.ts), so the repo's node_modules resolve.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  }
+}

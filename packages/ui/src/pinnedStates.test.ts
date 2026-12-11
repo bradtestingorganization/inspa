@@ -16,6 +16,7 @@ import {
   pinState,
   removePinnedState,
   renamePinnedState,
+  rerecordPinnedState,
   type Screen,
   setScreenStates,
   STATE_GAP,
@@ -33,6 +34,24 @@ const PIN = { name: "Invoices · New invoice modal", route: "/invoices", recipe:
 const click = (selector: string) => ({ action: "click" as const, target: { selector, src: null } });
 
 describe("pinned states in the canvas model", () => {
+  it("rerecordPinnedState swaps the route and recipe of the same pin: same id, name, kind and place, never a new pin (FR-10 Re-record)", () => {
+    const first = pinState(DOC, "s1", PIN)!;
+    const doc = pinState(first.doc, "s1", { ...PIN, name: "Wizard step 3" })!.doc;
+    const recipe = { ...MOCK_RECIPE, route: "/invoices?tab=overdue", steps: [click("#export")] };
+    const next = rerecordPinnedState(doc, "s1", first.id, { route: "/invoices?tab=overdue", recipe })!;
+    const pins = next.screens[0]!.pinned!;
+    expect(pins).toHaveLength(2);
+    expect(pins[0]).toEqual({ id: first.id, name: PIN.name, kind: "modal", route: "/invoices?tab=overdue", recipe });
+    expect(pins[1]).toEqual(doc.screens[0]!.pinned![1]);
+    expect(pinnedFrames(next.screens[0]!).map((f) => f.x)).toEqual(pinnedFrames(doc.screens[0]!).map((f) => f.x));
+    expect(next.screens[1]).toBe(doc.screens[1]);
+    // No such pin, another screen's pin, a bad route or a recipe the overlay can't replay: nothing to save.
+    expect(rerecordPinnedState(doc, "s1", "pin-nope-000000", { route: "/invoices", recipe })).toBeNull();
+    expect(rerecordPinnedState(doc, "s2", first.id, { route: "/invoices", recipe })).toBeNull();
+    expect(rerecordPinnedState(doc, "s1", first.id, { route: "//evil.example/x", recipe })).toBeNull();
+    expect(rerecordPinnedState(doc, "s1", first.id, { route: "/invoices", recipe: { clicks: [] } as never })).toBeNull();
+  });
+
   it("pinState adds a named pin with a daemon-style id to the screen and makes room in the row", () => {
     const r = pinState(DOC, "s1", PIN)!;
     expect(r.id).toMatch(/^pin-invoices-new-invoice-modal-[0-9a-f]{6}$/);

@@ -13,7 +13,7 @@ import { overlayLink, onOverlayLink, type OverlayLink } from "../layers/overlayL
 import { useOverlayCommands } from "../overlay/commands.js";
 import { sameElement, type ElementRef } from "../overlay/selection.js";
 import { useLocks } from "../overlay/useLockKeys.js";
-import { useDocApi, useView, useViewApi } from "../stores.js";
+import { useDocApi, useSession, useView, useViewApi } from "../stores.js";
 import { DRAIN_MS, frameAuras, type FrameAuraTarget } from "./editing.js";
 import {
   resetFramesRunState,
@@ -29,7 +29,7 @@ import {
 import { newlyLanded, washTargets } from "./landed.js";
 import { MAX_RIPPLES_PER_FRAME, RIPPLE_MS, RIPPLE_REDUCED_MS, RIPPLE_STAGGER_MS, rippleBoxes } from "./ripple.js";
 import { openRun, type RunsHost } from "./Runs.js";
-import { type Run } from "./store.js";
+import { SOLO, type Run } from "./store.js";
 import { useStore } from "zustand";
 
 function runSources(r: Pick<Run, "src" | "file" | "changed">): string[] {
@@ -70,6 +70,8 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
   keyOfRef.current = commands.lockKeyOf;
   const simpleRef = useRef(simple);
   simpleRef.current = simple;
+  const youRef = useRef<string | null>(null);
+  youRef.current = useSession((s) => s.you?.id ?? SOLO);
 
   useEffect(() => {
     setOpenRunHandler((id) => openRun(host, id));
@@ -129,7 +131,7 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
     const selection: readonly ElementRef[] = link?.store.getState().selection ?? [];
     const srcs: Readonly<Record<string, readonly string[]>> = link?.store.getState().srcs ?? {};
 
-    const nextAuras: FrameAuraTarget[] = frameAuras(currentRuns, selection, frames, srcs, locksRef.current, keyOfRef.current);
+    const nextAuras: FrameAuraTarget[] = frameAuras(currentRuns, selection, frames, srcs, locksRef.current, keyOfRef.current, youRef.current);
     const nextByFrame = new Map<string, FrameAuraTarget>(nextAuras.map((a) => [a.frameId, a]));
 
     // Record active frame ids per run so when a run lands we know which frame(s) held it even after srcs update.

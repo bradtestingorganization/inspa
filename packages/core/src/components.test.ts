@@ -137,10 +137,18 @@ describe("componentCatalog on examples/ledgerly (#210)", () => {
   const byName = new Map(catalog.map((c) => [c.name, c]));
 
   it("lists the shared components first, with files and usage counts", () => {
-    expect(catalog.filter((c) => c.shared).map((c) => c.name)).toEqual(["Button", "Card", "StateMessage", "StatusPill", "DownloadIcon", "HelpIcon", "InfoIcon"]);
+    expect(catalog.filter((c) => c.shared).map((c) => c.name)).toEqual([
+      "Button",
+      "Card",
+      "StateMessage",
+      "StatusPill",
+      "DownloadIcon",
+      "HelpIcon",
+      "InfoIcon",
+    ]);
     expect(catalog.slice(0, 4).every((c) => c.shared)).toBe(true);
     expect(byName.get("Button")).toMatchObject({ file: "src/components/Button.tsx", folder: "src/components", line: 8, uses: 4 });
-    expect(byName.get("Card")).toMatchObject({ uses: 1, extends: ["HTMLAttributes<HTMLElement>"], props: [] });
+    expect(byName.get("Card")).toMatchObject({ uses: 4, extends: ["HTMLAttributes<HTMLElement>"], props: [] });
     expect(byName.get("PageHeader")).toMatchObject({ folder: "src/layout", shared: false });
   });
 
@@ -161,9 +169,7 @@ describe("componentCatalog on examples/ledgerly (#210)", () => {
       default: "neutral",
     });
     // The union alias lives in src/data/invoices.ts: followed through the relative import (#338).
-    expect(byName.get("StatusPill")!.props).toEqual([
-      { name: "status", type: "InvoiceStatus", optional: false, values: ["Paid", "Pending", "Overdue"] },
-    ]);
+    expect(byName.get("StatusPill")!.props).toEqual([{ name: "status", type: "InvoiceStatus", optional: false, values: ["Paid", "Pending", "Overdue"] }]);
   });
 
   it("returns call sites matching the overlay's usage stamps", () => {
@@ -208,9 +214,10 @@ describe("component library: imported unions and tokens (#338)", () => {
 
   it("finds var(--token) uses and local stylesheet imports", () => {
     expect(cssVarsIn(".a { color: var(--ink); background: var( --bg, var(--ink) ) }")).toEqual(["--ink", "--bg"]);
-    expect(
-      cssImportsIn(`import "./Button.css";\nimport s from "../x.module.css";\nimport "pkg/style.css";\nimport x from "./y.ts";`),
-    ).toEqual(["./Button.css", "../x.module.css"]);
+    expect(cssImportsIn(`import "./Button.css";\nimport s from "../x.module.css";\nimport "pkg/style.css";\nimport x from "./y.ts";`)).toEqual([
+      "./Button.css",
+      "../x.module.css",
+    ]);
   });
 
   it("collects the demo Button's tokens from Button.tsx and Button.css", () => {

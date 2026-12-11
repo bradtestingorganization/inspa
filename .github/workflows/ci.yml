@@ -105,10 +105,12 @@ jobs:
   # PR's critical path (#345's first version: one shared build job saved about 40 s per shard and cost a whole queue
   # wait). Planning takes a second, and the build restores the `check-*` Turborepo cache (main's entry from
   # main-e2e.yml's `warm` job, or this PR's own from an earlier `check`) instead of a shared artifact.
+  # timeout-minutes (#1135): the slowest green shard in 60 PR and 31 merge-group runs (1-10 Dec) took 8 min, while a
+  # red shard ran up to 24 min before failing; 15 min (about 2x the slowest green) ends a hung shard early.
   e2e:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -188,7 +190,9 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # A step limit (#1135) so an apt mirror that hangs fails this step in minutes, not at the job limit.
       - if: steps.plan.outputs.run == 'true'
+        timeout-minutes: 6
         run: npx playwright install --with-deps chromium
       # $E2E_PROJECTS is split into words unquoted on purpose (ciPlanOutput allows only [A-Za-z0-9_.-] names). It is
       # empty for the whole suite (one shared project, oneProjectRun in e2e/projects.mjs).
@@ -226,9 +230,10 @@ jobs:
   # shared file, a .github/ file or a source no project maps changed. Otherwise it skips its steps and succeeds in
   # seconds, like an unneeded shard, so the required check exists and passes; the job summary says why. A merge
   # group and any planning error run it. main runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
+  # timeout-minutes (#1135): the slowest green perf job in 60 PR and 33 merge-group runs (1-10 Dec) took 7 min.
   perf:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 12
     env:
       INSPA_AGENT: fake
     steps:
@@ -293,7 +298,9 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # A step limit (#1135) so an apt mirror that hangs fails this step in minutes, not at the job limit.
       - if: steps.plan.outputs.run == 'true'
+        timeout-minutes: 6
         run: npx playwright install --with-deps chromium
       - if: steps.plan.outputs.run == 'true'
         run: npx playwright test --project perf --reporter=list,./e2e/flaky-reporter.mjs

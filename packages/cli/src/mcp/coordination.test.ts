@@ -10,9 +10,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSession, readAgentControls, RunScheduler, type Session, writeAgentControls } from "@inspa/core";
-import { ClaimScopeOutputSchema, ListRunsOutputSchema, MCP_COORDINATION_TOOL_NAMES, mcpCoordinationJsonSchema } from "@inspa/protocol";
+import {
+  answerQuestionCommand,
+  ClaimScopeOutputSchema,
+  type CoordinationEvent,
+  CoordinationEventSchema,
+  ListRunsOutputSchema,
+  MCP_COORDINATION_TOOL_NAMES,
+  mcpCoordinationJsonSchema,
+} from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ScopeCoordinator } from "./coordination.js";
+import { answerQuestionCommandHandler, ScopeCoordinator } from "./coordination.js";
 import { createMcpServer } from "./server.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -79,9 +87,11 @@ describe("MCP coordination tools on the run scheduler (#199)", () => {
   it("lists the coordination tools, with their protocol input schemas, only when the server has a coordinator", async () => {
     const a = await agent("A");
     const { tools } = await a.client.listTools();
-    for (const name of ["claim_scope", "release_scope", "report_progress", "list_runs"]) {
-      expect(tools.find((t) => t.name === name)?.inputSchema).toEqual(mcpCoordinationJsonSchema(name as never));
+    for (const name of MCP_COORDINATION_TOOL_NAMES) {
+      expect(tools.find((t) => t.name === name)?.inputSchema).toEqual(mcpCoordinationJsonSchema(name));
     }
+    // One tool per name: the coordinator's ask_designer takes the runs desk's place.
+    expect(tools.filter((t) => t.name === "ask_designer")).toHaveLength(1);
     expect(MCP_COORDINATION_TOOL_NAMES).toEqual(["claim_scope", "release_scope", "report_progress", "ask_designer", "post_comment", "list_runs"]);
 
     const plain = createMcpServer({ root, version: "test" });
@@ -91,6 +101,10 @@ describe("MCP coordination tools on the run scheduler (#199)", () => {
     const names = (await c.listTools()).tools.map((t) => t.name);
     expect(names).not.toContain("claim_scope");
     expect(names).not.toContain("list_runs");
+    expect(names).not.toContain("post_comment");
+    // Without a coordinator, ask_designer is the runs desk's (text, quickAnswers, target).
+    const desk = (await c.listTools()).tools.find((t) => t.name === "ask_designer");
+    expect(Object.keys((desk?.inputSchema as { properties: object }).properties)).toEqual(["text", "quickAnswers", "target"]);
     await c.close();
     await plain.close();
   });
@@ -194,5 +208,85 @@ describe("MCP coordination tools on the run scheduler (#199)", () => {
     const r = await a.call("claim_scope", { files: [] });
     expect(r.isError).toBe(true);
     expect(text(r)).toMatch(/Invalid arguments for claim_scope: `files`/);
+  });
+
+  it("ask_designer sends question.asked and resolves when questions.answer is sent; the asker's lease is kept alive meanwhile", async () => {
+    const events: CoordinationEvent[] = [];
+    coordinator = new ScopeCoordinator({ root, scheduler, onEvent: (e) => events.push(CoordinationEventSchema.parse(e)), keepAliveMs: 10, now: () => now });
+    const a = await agent("agent-a");
+    const ca = await a.claim(["src/A.tsx"]);
+    if (ca.status !== "granted") throw new Error("unreachable");
+
+    const asking = a.call("ask_designer", { question: "Overdue first, or by date?", options: ["Overdue first", "By date"], elementId: "src/A.tsx:2:10" });
+    await until(() => events.length === 1, "question.asked");
+    const asked = events[0]!;
+    if (asked.type !== "question.asked") throw new Error(`unexpected ${asked.type}`);
+    expect(asked.question).toMatchObject({
+      agent: "agent-a",
+      runId: ca.leaseId,
+      question: "Overdue first, or by date?",
+      options: ["Overdue first", "By date"],
+      elementId: "src/A.tsx:2:10",
+    });
+    expect(coordinator.questions().map((q) => q.id)).toEqual([asked.question.id]);
+
+    // Waiting on the designer is not being dead: 40 s go by and the lease holds.
+    now += 40_000;
+    await new Promise((r) => setTimeout(r, 80));
+    expect(scheduler.get(ca.leaseId)?.state).toBe("running");
+
+    // The command, checked against its protocol schema: a blank answer and an unknown question are refused.
+    expect(answerQuestionCommand.request.safeParse({ questionId: asked.question.id, answer: "Overdue first" }).success).toBe(true);
+    expect(answerQuestionCommandHandler(coordinator, { questionId: asked.question.id, answer: "  " })).toMatchObject({ status: 400 });
+    expect(answerQuestionCommandHandler(coordinator, { questionId: "q-nope", answer: "x" })).toMatchObject({ status: 404, body: { reason: "not-found" } });
+    const ok = answerQuestionCommandHandler(coordinator, { questionId: asked.question.id, answer: "Overdue first" });
+    expect(ok).toEqual({ status: 200, body: { ok: true, questionId: asked.question.id } });
+    expect(answerQuestionCommand.response.parse(ok.body)).toEqual(ok.body);
+
+    const r = await asking;
+    expect(r.isError).toBeFalsy();
+    expect(JSON.parse(text(r))).toEqual({ answer: "Overdue first" });
+    expect(events[1]).toEqual({ type: "question.answered", questionId: asked.question.id, answer: "Overdue first" });
+    expect(coordinator.questions()).toEqual([]);
+    // Answered once: a second answer finds nothing waiting.
+    expect(answerQuestionCommandHandler(coordinator, { questionId: asked.question.id, answer: "By date" })).toMatchObject({ status: 404 });
+
+    await a.call("release_scope", { leaseId: ca.leaseId });
+    await until(() => scheduler.get(ca.leaseId)?.state === "landed", "A to land");
+  });
+
+  it("ask_designer stops waiting when the client cancels the call", async () => {
+    const events: CoordinationEvent[] = [];
+    coordinator = new ScopeCoordinator({ root, scheduler, onEvent: (e) => events.push(e) });
+    const a = await agent("agent-a");
+    const controller = new AbortController();
+    const asking = a.client.callTool({ name: "ask_designer", arguments: { question: "Which screen?" } }, undefined, { signal: controller.signal });
+    await until(() => events.length === 1, "question.asked");
+    controller.abort();
+    await expect(asking).rejects.toThrow();
+    await until(() => coordinator.questions().length === 0, "the question to be withdrawn");
+    const id = (events[0] as Extract<CoordinationEvent, { type: "question.asked" }>).question.id;
+    expect(answerQuestionCommandHandler(coordinator, { questionId: id, answer: "late" })).toMatchObject({ status: 404 });
+  });
+
+  it("post_comment sends one comment.created pinned to the element", async () => {
+    const events: CoordinationEvent[] = [];
+    coordinator = new ScopeCoordinator({ root, scheduler, onEvent: (e) => events.push(CoordinationEventSchema.parse(e)), now: () => now });
+    const critic = await agent("a11y-critic");
+    const r = await critic.call("post_comment", { elementId: "src/B.tsx:2:10", body: "This text is 3.1:1 on its background; needs 4.5:1." });
+    expect(r.isError).toBeFalsy();
+    const { commentId } = JSON.parse(text(r)) as { commentId: string };
+    expect(events).toEqual([
+      {
+        type: "comment.created",
+        comment: { id: commentId, agent: "a11y-critic", elementId: "src/B.tsx:2:10", body: "This text is 3.1:1 on its background; needs 4.5:1.", at: now },
+      },
+    ]);
+    expect(coordinator.listComments().map((c) => c.id)).toEqual([commentId]);
+
+    const bad = await critic.call("post_comment", { body: "no element" });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toMatch(/`elementId`/);
+    expect(events).toHaveLength(1);
   });
 });

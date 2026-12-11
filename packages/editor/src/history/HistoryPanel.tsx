@@ -421,8 +421,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       ) : (
         <div
           className="ed-hist-tl"
-          role="list"
-          aria-label="Timeline"
+          // A role=list must own listitems (axe aria-required-children), so the
+          // empty state renders in a plain container, not an empty list.
+          role={shown.length > 0 ? "list" : undefined}
+          aria-label={shown.length > 0 ? "Timeline" : undefined}
           ref={listRef}
           onKeyDown={onListKey}
           onPointerLeave={() => {
