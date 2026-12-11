@@ -292,3 +292,38 @@ describe("scenes from before WF-1", () => {
     expect(readScene(base).children).toEqual({ "": ["f1", "f2"], f2: ["l"] });
   });
 });
+
+describe("two people move two frames into each other", () => {
+  it("neither frame nor what is in them is lost, and both docs agree", () => {
+    const base = new Y.Doc();
+    base.clientID = 1;
+    for (const op of [
+      { op: "create", layer: frame("f1") },
+      { op: "create", layer: frame("f2") },
+      { op: "create", layer: rect("a", "f1") },
+      { op: "create", layer: rect("b", "f2") },
+    ] as SceneOp[])
+      applyOp(base, op);
+    const a = new Y.Doc();
+    a.clientID = 2;
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(base));
+    const b = new Y.Doc();
+    b.clientID = 3;
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(base));
+    applyOp(a, { op: "move", id: "f1", parent: "f2" });
+    applyOp(b, { op: "move", id: "f2", parent: "f1" });
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    expect(readScene(a)).toEqual(readScene(b));
+    expect(
+      saveScene(a)
+        .layers.map((l) => l.id)
+        .sort(),
+    ).toEqual(["a", "b", "f1", "f2"]);
+    expect(readScene(a).layers["f1"]!.parent).toBeNull();
+    expect(readScene(a).layers["f2"]!.parent).toBe("f1");
+    // And the scene keeps working: a move into either frame is checked and applied.
+    applyOp(a, { op: "move", id: "a", parent: "f2" });
+    expect(readScene(a).children["f2"]).toEqual(["b", "a"]);
+  });
+});

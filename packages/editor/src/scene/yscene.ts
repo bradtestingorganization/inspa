@@ -93,10 +93,35 @@ export function migrateScene(doc: Y.Doc): void {
   }, MIGRATE_ORIGIN);
 }
 
-/** A layer's place as the scene sees it: a parent that no longer exists means the canvas. */
-const placeOf = (layers: Y.Map<Y.Map<unknown>>, m: Y.Map<unknown>, legacy?: Map<string, Place>, id?: string): Place => {
-  const place = (m.get(PLACE) as Place | undefined) ?? (id !== undefined ? legacy?.get(id) : undefined) ?? { parent: null, order: "a0" };
-  return place.parent !== null && !layers.has(place.parent) ? { parent: null, order: place.order } : place;
+const rawPlace = (m: Y.Map<unknown>, id: string, legacy?: Map<string, Place>): Place =>
+  (m.get(PLACE) as Place | undefined) ?? legacy?.get(id) ?? { parent: null, order: "a0" };
+
+/**
+ * True when `id` (a frame) is in a parent cycle and has the smallest id in it. Two people can each move one frame into
+ * the other at once; each move was valid where it was made. The cycle's smallest id then reads as top level, so every
+ * peer breaks it the same way and nothing in it drops out of the scene.
+ */
+function breaksCycle(layers: Y.Map<Y.Map<unknown>>, id: string, parent: string, legacy?: Map<string, Place>): boolean {
+  let smallest = id;
+  let at: string | null = parent;
+  for (let steps = 0; at !== null && steps <= layers.size; steps++) {
+    if (at === id) return smallest === id;
+    if (at < smallest) smallest = at;
+    const m = layers.get(at);
+    if (!m) return false;
+    at = rawPlace(m, at, legacy).parent;
+  }
+  return false;
+}
+
+/** A layer's place as the scene sees it: a parent that no longer exists, or a cycle broken here, means the canvas. */
+const placeOf = (layers: Y.Map<Y.Map<unknown>>, id: string, m: Y.Map<unknown>, legacy?: Map<string, Place>): Place => {
+  const place = rawPlace(m, id, legacy);
+  if (place.parent === null) return place;
+  if (!layers.has(place.parent)) return { parent: null, order: place.order };
+  // Only a frame can be a parent, so only a frame can be in a cycle.
+  if (m.get("kind") === "frame" && breaksCycle(layers, id, place.parent, legacy)) return { parent: null, order: place.order };
+  return place;
 };
 
 const toLayer = (m: Y.Map<unknown>, place: Place): Layer => {
@@ -114,7 +139,7 @@ export function readScene(doc: Y.Doc): Scene {
   const legacy = legacyChildrenOf(doc).size ? legacyPlaces(doc) : undefined;
   const groups = new Map<string, { id: string; order: string }[]>();
   layers.forEach((m, id) => {
-    const place = placeOf(layers, m, legacy, id);
+    const place = placeOf(layers, id, m, legacy);
     scene.layers[id] = toLayer(m, place);
     const k = key(place.parent);
     let g = groups.get(k);
@@ -131,7 +156,7 @@ const siblings = (doc: Y.Doc, parent: string | null, except?: string) => {
   const out: { id: string; order: string; m: Y.Map<unknown> }[] = [];
   layers.forEach((m, id) => {
     if (id === except) return;
-    const place = placeOf(layers, m);
+    const place = placeOf(layers, id, m);
     if (place.parent === parent) out.push({ id, order: place.order, m });
   });
   return out;
@@ -167,7 +192,7 @@ const lazyScene = (doc: Y.Doc): Pick<Scene, "layers"> => {
   const layers = layersOf(doc);
   const read = (id: string) => {
     const m = layers.get(id);
-    return m ? toLayer(m, placeOf(layers, m)) : undefined;
+    return m ? toLayer(m, placeOf(layers, id, m)) : undefined;
   };
   return { layers: new Proxy({} as Record<string, Layer>, { get: (_, k) => (typeof k === "string" ? read(k) : undefined) }) };
 };
@@ -177,14 +202,15 @@ const childIndex = (doc: Y.Doc): Scene => ({ layers: {}, children: readChildren(
 const readChildren = (doc: Y.Doc): Record<string, string[]> => {
   const layers = layersOf(doc);
   const out: Record<string, string[]> = {};
-  layers.forEach((m, id) => (out[key(placeOf(layers, m).parent)] ??= []).push(id));
+  layers.forEach((m, id) => (out[key(placeOf(layers, id, m).parent)] ??= []).push(id));
   return out;
 };
 
 /**
  * Applies one op in one transaction, so one op is one undo step. Throws `SceneError` (from the protocol's check) before
  * anything changes. `origin` names who made it: the undo manager and observers tell people apart by it. A create,
- * update, move or reorder writes only the layer it names (a move or reorder reads its new siblings' order keys).
+ * update, move or reorder writes only the layer it names (it reads its new siblings' order keys; only an insert between
+ * two layers that landed on the same key also rewrites theirs).
  */
 export function applyOp(doc: Y.Doc, rawOp: SceneOp, origin?: unknown): void {
   migrateScene(doc);
@@ -212,7 +238,7 @@ export function applyOp(doc: Y.Doc, rawOp: SceneOp, origin?: unknown): void {
         break;
       }
       case "reorder": {
-        const parent = placeOf(layers, layers.get(op.id)!).parent;
+        const parent = placeOf(layers, op.id, layers.get(op.id)!).parent;
         layers.get(op.id)!.set(PLACE, { parent, order: orderAt(doc, parent, op.index, op.id) } satisfies Place);
         break;
       }
