@@ -83,7 +83,9 @@ describe("explore draft actions in editor 2 (FR-19)", () => {
   });
 
   it("SR-8: Make it a new screen names the draft's own route, so a draft made beside a screen doesn't go back onto it", async () => {
-    const calls = stubFetch([{ status: 200, body: { ok: true, made: { id: "invoices-b", to: "route", page: { file: "src/pages/InvoicesB.tsx", route: "/invoices-b" } } } }]);
+    const calls = stubFetch([
+      { status: 200, body: { ok: true, made: { id: "invoices-b", to: "route", page: { file: "src/pages/InvoicesB.tsx", route: "/invoices-b" } } } },
+    ]);
     const refresh = vi.fn();
     await makeExploreDraftReal("invoices-b", refresh, "new");
     expect(calls[0]).toEqual({ method: "POST", url: "/api/explore-drafts/invoices-b/make-real", body: { to: "route", route: "/invoices-b" } });
@@ -130,7 +132,10 @@ describe("SR-8: the screen an explore draft was made beside", () => {
   });
 
   it("says why it can't when the screen had no page of its own (links-only router, placeholder screen)", () => {
-    const rec = { parent: { route: "/ledger-entries" }, intent: { references: ["screen /ledger-entries has no file to start from, so this started from a blank page"] } };
+    const rec = {
+      parent: { route: "/ledger-entries" },
+      intent: { references: ["screen /ledger-entries has no file to start from, so this started from a blank page"] },
+    };
     expect(exploreOrigin(rec, screens)).toEqual({
       route: "/ledger-entries",
       name: "Ledger entries",

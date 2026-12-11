@@ -8,7 +8,17 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import { type DocStore, type ExploreOrigin, type Frame, type FrameCommands, type FrameFacts, type FramesStore, sketchDraftName, type SketchDraftMark, toast } from "@inspa/editor";
+import {
+  type DocStore,
+  type ExploreOrigin,
+  type Frame,
+  type FrameCommands,
+  type FrameFacts,
+  type FramesStore,
+  sketchDraftName,
+  type SketchDraftMark,
+  toast,
+} from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
@@ -213,7 +223,8 @@ export function goneDrafts(frames: readonly Frame[], prototypes: readonly Protot
  */
 export function exploreOrigin(
   rec: { parent: ExploreDraftRecord["parent"]; intent: { references?: readonly string[] } },
-  screens: readonly Pick<Frame, "route" | "name">[]): ExploreOrigin | undefined {
+  screens: readonly Pick<Frame, "route" | "name">[],
+): ExploreOrigin | undefined {
   const route = rec.parent?.route;
   if (!route || route.startsWith(PROTO_ROUTE)) return undefined;
   const name = screens.find((f) => f.route === route)?.name || screenNameOf(route);
@@ -221,12 +232,17 @@ export function exploreOrigin(
     const m = /^started from screen (\/\S*) \((.+), version [0-9a-f]{7,64}\)$/.exec(r);
     return !!m && m[1] === route && (!rec.parent?.file || m[2] === rec.parent.file);
   });
-  return seeded ? { route, name, page: true } : { route, name, page: false, why: `${name} has no page of its own to replace, so this can only be a new screen` };
+  return seeded
+    ? { route, name, page: true }
+    : { route, name, page: false, why: `${name} has no page of its own to replace, so this can only be a new screen` };
 }
 
 /** `/billing-overview` → `Billing overview`; `/` → `Home`. */
 function screenNameOf(route: string): string {
-  const last = route.split("/").filter((s) => s && !s.startsWith(":")).pop();
+  const last = route
+    .split("/")
+    .filter((s) => s && !s.startsWith(":"))
+    .pop();
   if (!last) return "Home";
   const words = last.replace(/[-_]+/g, " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : route;

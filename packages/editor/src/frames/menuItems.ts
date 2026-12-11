@@ -170,12 +170,12 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
                 : r.id === "makeRealPage" && ctx.origin
                   ? "Make it a new screen"
                   : r.id === "makeReal" && ctx.exploreDraft
-                ? "Make it real in Drafts"
-                : r.id === "remove" && ctx.exploreDraft
-                  ? "Throw away"
-                  : r.id === "throwAwaySet" && ctx.exploreSet
-                    ? `Throw away the set (${ctx.exploreSet.size})`
-                    : r.label;
+                    ? "Make it real in Drafts"
+                    : r.id === "remove" && ctx.exploreDraft
+                      ? "Throw away"
+                      : r.id === "throwAwaySet" && ctx.exploreSet
+                        ? `Throw away the set (${ctx.exploreSet.size})`
+                        : r.label;
     out.push({
       id: r.id,
       label,
@@ -188,12 +188,12 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
               r.id === "makeRealOnto" && ctx.origin && !ctx.origin.page
                 ? (ctx.origin.why ?? `${ctx.origin.name} has no page of its own to replace`)
                 : r.id === "critDeck" || r.id === "exportImage"
-                ? ctx.live
-                  ? "Needs the inspa CLI"
-                  : "This frame has no page yet"
-                : r.page && !ctx.live && commands[SLOT[r.id]!]
-                  ? "This frame has no page yet"
-                  : COMING_SOON,
+                  ? ctx.live
+                    ? "Needs the inspa CLI"
+                    : "This frame has no page yet"
+                  : r.page && !ctx.live && commands[SLOT[r.id]!]
+                    ? "This frame has no page yet"
+                    : COMING_SOON,
           }),
       ...(r.sep ? { sep: true } : {}),
       ...(r.danger ? { danger: true } : {}),
