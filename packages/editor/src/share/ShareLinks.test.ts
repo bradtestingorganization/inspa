@@ -155,8 +155,7 @@ describe("draft frames in a snapshot (DX-3, #1197)", () => {
       note(7, "src/Invoices.tsx:3:1", "/invoices"),
     ];
     // The overlay finds the button of note 4 (its second copy) on B; note 6's element is gone from the page.
-    const boxOf = (frameId: string, src: string, nth: number) =>
-      frameId === b.id && src.endsWith(":12:7") && nth === 1 ? { x: 212.6, y: 96.2 } : null;
+    const boxOf = (frameId: string, src: string, nth: number) => (frameId === b.id && src.endsWith(":12:7") && nth === 1 ? { x: 212.6, y: 96.2 } : null);
 
     it("takes only B's open notes: its button's note at the button, the frame's at its corner, a gone element's at the corner", () => {
       expect(draftNotesOf(b, frames, notes, boxOf)).toEqual([

@@ -515,7 +515,11 @@ describe("draft frames in a snapshot (DX-3, #1197)", () => {
     expect(res.status).toBe(200);
     expect(seen!.drafts![0]).not.toHaveProperty("notes");
     expect(seen!.drafts![1]).toMatchObject({ id: "explore-dense-b", notes });
-    for (const bad of [{ ...notes[0], n: 0 }, { ...notes[0], text: " " }, { ...notes[0], x: -1 }]) {
+    for (const bad of [
+      { ...notes[0], n: 0 },
+      { ...notes[0], text: " " },
+      { ...notes[0], x: -1 },
+    ]) {
       const r = await publishWith({ drafts: [{ ...exploreSet[0], notes: [bad] }] }, async () => png(1));
       expect(r.res.status).toBe(400);
       expect(r.seen).toBeUndefined();
