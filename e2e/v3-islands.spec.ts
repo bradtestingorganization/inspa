@@ -379,6 +379,10 @@ test("T-ISL-10: a draft file has no app status and no Send to dev, but Make it r
   await expect(page.getByTestId("editor-session")).toBeVisible();
 });
 
+// The baselines are what GitHub's ubuntu runner renders, and CI is the judge (main-e2e passes these on the first try).
+// Some cloud agent containers draw the project island 1 px wider (261 × 44 against 260 × 44) with the same Chromium
+// and the same bundled fonts: their text rasterises differently. Never regenerate the baselines there; take them
+// from a CI run's actual images (#1089).
 test.describe("visuals", () => {
   for (const scheme of ["light", "dark"] as const) {
     test(`T-ISL-11: the islands at rest, with the zoom menu and with the project menu (${scheme})`, async ({ page }) => {
