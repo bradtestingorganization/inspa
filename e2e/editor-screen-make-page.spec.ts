@@ -144,5 +144,33 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   await expect(page.getByTestId("editor-toast").filter({ hasText: /Undid/ })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 15_000 }).toBe(false);
   expect(readFileSync(join(app, "src/App.tsx"), "utf8")).toBe(appBefore);
+  // #1517: the canvas follows: no live /pricing frame is left showing the app's Not found, and the drawn draft is back
+  // at its x/y/w/h, in the layout too.
+  await expect(live).toHaveCount(0, { timeout: 15_000 });
+  await expect(draft).toHaveCount(1, { timeout: 15_000 });
+  const layout = () =>
+    JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+      screens: Array<{ route: string }>;
+      blankDrafts?: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+    };
+  expect(layout().screens.some((s) => s.route === "/pricing")).toBe(false);
+  expect(layout().blankDrafts?.find((d) => d.id === DRAFT.id)).toMatchObject({ x: DRAFT.x, y: DRAFT.y, w: DRAFT.w, h: DRAFT.h });
+  for (const f of page.frames().filter((x) => x !== page.mainFrame())) {
+    expect(await f.locator("body").innerText().catch(() => "")).not.toMatch(/Not found/i);
+  }
   await page.screenshot({ path: info.outputPath("undone.png") });
+
+  // The Undid toast's Undo (History's redo of an Undo turn) brings the page, the route and the live screen back where
+  // the draft was.
+  await page
+    .getByTestId("editor-toast")
+    .filter({ hasText: /Undid/ })
+    .getByRole("button", { name: "Undo", exact: true })
+    .click();
+  await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 15_000 }).toBe(true);
+  await expect(live).toHaveCount(1, { timeout: 15_000 });
+  await expect(draft).toHaveCount(0, { timeout: 15_000 });
+  expect(layout().screens.find((s) => s.route === "/pricing")).toMatchObject({ x: DRAFT.x, y: DRAFT.y, w: DRAFT.w, h: DRAFT.h });
+  await expect(live.locator("iframe").contentFrame().getByRole("heading", { level: 1, name: "Pricing" })).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath("redone.png") });
 });

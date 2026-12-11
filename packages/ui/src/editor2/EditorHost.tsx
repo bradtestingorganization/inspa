@@ -67,7 +67,7 @@ import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
 import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
-import { draftCommands, useHostDrafts } from "./hostDrafts.js";
+import { draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
@@ -587,6 +587,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   // RN-8: the options that lost a pick are on the canvas only while Screens › Drafts (or Explore) is on.
   const [showRejected, setShowRejected] = useState(false);
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
+  // SR-6 (#1517): Undo of a Make it real puts the draft back where the live screen was; Redo makes it live again.
+  useMadeRealUndo(api, doc, base.store, store, appUrl, refreshDrafts);
   const drafted = useMemo(
     () => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
     [base, refreshDrafts, api, doc, appUrl],

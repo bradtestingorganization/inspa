@@ -18,7 +18,9 @@ import {
   setExplorePiles,
   sketchDraftName,
   type SketchDraftMark,
+  type SessionStore,
   type SketchPage,
+  type Step,
   toast,
 } from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -689,7 +691,14 @@ export async function makeDraftReal(
     else toast(made.error);
     return made;
   }
-  if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));
+  if (api?.getWorkspace && api.saveWorkspace) {
+    const placed = await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));
+    // #1517: the layout swap is not in the step History takes back, so it is remembered with the step's number: Undo of
+    // that step puts the draft back, Redo makes it live again (`useMadeRealUndo`).
+    const step = (made as { step?: unknown }).step;
+    if (placed && typeof step === "number")
+      madeReal.set(placed.screen.id, { step, file: made.file, route: made.route, screen: placed.screen, draftId: at.id, draft: draftOf(placed.before, at.id), live: true });
+  }
   typedRoutes.delete(at.id);
   toast(made.message);
   refresh();
@@ -714,10 +723,10 @@ async function placeMadeReal(
   route: string,
   at: Frame,
   before: (ws: WorkspaceDoc) => WorkspaceDoc = (ws) => ws,
-): Promise<void> {
+): Promise<{ before: WorkspaceDoc; screen: Screen } | null> {
   const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
   const made = withMadeReal(before(workspace), route, at);
-  if (!made.screen) return;
+  if (!made.screen) return null;
   const saved = await api.saveWorkspace!(made.ws);
   // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
   // It goes after the layout's frames, where the refresh's `withDrafts` puts it: an iframe moved in the page reloads.
@@ -725,6 +734,189 @@ async function placeMadeReal(
   if (next) place.doc.getState().mirror({ frames: withLayoutFrame(place.doc.getState().frames, at.id, next) });
   const mine = factsOf(saved)[made.screen.id];
   if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [made.screen.id]: mine } });
+  return { before: workspace, screen: made.screen };
+}
+
+/**
+ * A Make it real on a new screen as the layout swap it made (#1517): the live screen it added and the draft it took
+ * away, with the session step that wrote the page. The page and the route are in that step, so History's Undo and Redo
+ * take them back and bring them again; the layout is not, so `useMadeRealUndo` swaps it to match.
+ */
+export interface MadeRealSwap {
+  /** The session step that wrote the page and the route (make-page's `step`). */
+  step: number;
+  /** The page file it wrote: that step's own, told apart from a later step with the same number. */
+  file: string;
+  route: string;
+  /** The live screen it put where the draft was. */
+  screen: Screen;
+  /** The draft's frame id: `bd:<id>`, or the layout screen that showed a one-take screen draft. */
+  draftId: string;
+  /** What the layout lost for it: the blank draft's entry or the draft's screen; null when it kept it. */
+  draft: { kind: "blank"; entry: BlankDraft } | { kind: "screen"; screen: Screen } | null;
+  /** The live screen is on the canvas (the step is in the files). */
+  live: boolean;
+}
+
+/** This editor's made-real swaps, by the live screen's id. Held for the editor session only, like `typedRoutes`. */
+const madeReal = new Map<string, MadeRealSwap>();
+
+/** The made-real swaps this editor remembers (tests). */
+export const madeRealSwaps = (): ReadonlyMap<string, MadeRealSwap> => madeReal;
+
+/** What `withoutDraftScreen(ws, frameId)` takes out of `ws`: the draft's entry or screen, null when it keeps it. */
+export function draftOf(ws: WorkspaceDoc, frameId: string): MadeRealSwap["draft"] {
+  if (frameId.startsWith("bd:")) {
+    const entry = blankDraftsOf(ws).find((d) => d.id === frameId.slice("bd:".length));
+    return entry && !entry.items.length ? { kind: "blank", entry } : null;
+  }
+  const screen = ws.screens.find((s) => s.id === frameId);
+  return screen ? { kind: "screen", screen } : null;
+}
+
+type Box = Pick<Screen, "x" | "y" | "w" | "h">;
+const boxOf = (b: Box): Box => ({ x: b.x, y: b.y, w: b.w, h: b.h });
+
+/**
+ * The layout with a made-real swap taken back (#1517): its live screen gone and the draft where that screen is now
+ * (so a move made while it was live is kept). The same layout when there is nothing to take back.
+ */
+export function withMadeRealUndone(ws: WorkspaceDoc, rec: Pick<MadeRealSwap, "screen" | "draft">): WorkspaceDoc {
+  const live = ws.screens.find((s) => s.id === rec.screen.id);
+  if (!live) return ws;
+  const box = boxOf(live);
+  const next: WorkspaceDoc = { ...ws, screens: ws.screens.filter((s) => s.id !== rec.screen.id) };
+  if (rec.draft?.kind === "blank") {
+    const drafts = blankDraftsOf(next);
+    const id = rec.draft.entry.id;
+    return drafts.some((d) => d.id === id) ? next : withBlankDrafts(next, [...drafts, { ...rec.draft.entry, ...box }]);
+  }
+  if (rec.draft?.kind === "screen") {
+    const id = rec.draft.screen.id;
+    return next.screens.some((s) => s.id === id) ? next : { ...next, screens: [...next.screens, { ...rec.draft.screen, ...box }] };
+  }
+  return next;
+}
+
+/**
+ * The layout with a made-real swap made again (#1517, Redo): the draft taken out and the live screen, with its own id,
+ * where the draft is now. The same layout when the screen is there already or a screen already shows its route.
+ */
+export function withMadeRealRedone(ws: WorkspaceDoc, rec: Pick<MadeRealSwap, "screen" | "draftId">): WorkspaceDoc {
+  if (ws.screens.some((s) => s.id === rec.screen.id || (s.route === rec.screen.route && !s.branch))) return ws;
+  const blank = rec.draftId.startsWith("bd:") ? blankDraftsOf(ws).find((d) => d.id === rec.draftId.slice("bd:".length)) : undefined;
+  const at = blank ?? ws.screens.find((s) => s.id === rec.draftId);
+  const without = withoutDraftScreen(ws, rec.draftId);
+  return { ...without, screens: [...without.screens, { ...rec.screen, ...(at ? boxOf(at) : {}) }] };
+}
+
+/**
+ * Whether a made-real swap's step is in the files (#1517): History is at or past it (a History move back takes it out),
+ * no step since has reverted it (History's ⌘Z is a new Undo step, and that step's own Undo brings it back), and the
+ * step there is still its own (a new change made after a move back replaces the steps that were undone). Undefined
+ * while the session doesn't list the step yet.
+ */
+export function madeRealLive(
+  rec: Pick<MadeRealSwap, "step" | "file">,
+  cur: number,
+  steps: readonly Pick<Step, "n" | "files" | "reverts">[],
+): boolean | undefined {
+  const step = steps.find((s) => s.n === rec.step);
+  if (!step) return undefined;
+  if (step.files && !step.files.includes(rec.file)) return false;
+  if (cur < rec.step) return false;
+  // Newest first: a step is in the files unless a later step that is in the files reverted it.
+  const reverted = new Set<number>();
+  for (const s of [...steps].filter((x) => x.n > rec.step && x.n <= cur).sort((a, b) => b.n - a.n)) {
+    if (!reverted.has(s.n)) for (const n of s.reverts ?? []) reverted.add(n);
+  }
+  return !reverted.has(rec.step);
+}
+
+/**
+ * Puts the canvas in line with History for each made-real swap (#1517): an Undo of its step swaps the live screen back
+ * for the draft, where the screen was; a Redo makes it live again. Each swap is one layout read and save, then the
+ * frame is swapped in the doc at once and the drafts are read again (a blank draft's frame comes from the layout).
+ */
+export async function reconcileMadeReal(
+  api: InspaApi,
+  doc: DocStore,
+  facts: FramesStore,
+  session: { cur: number; steps: readonly Pick<Step, "n" | "files" | "reverts">[] },
+  appUrl: () => Promise<string | null>,
+  refresh: () => void,
+): Promise<void> {
+  if (!api.getWorkspace || !api.saveWorkspace) return;
+  let changed = false;
+  for (const [id, rec] of [...madeReal]) {
+    const live = madeRealLive(rec, session.cur, session.steps);
+    if (live === undefined) continue;
+    // Another step has its number now (a new change after a move back): the draft stays, and nothing brings it back.
+    const step = session.steps.find((s) => s.n === rec.step);
+    if (step?.files && !step.files.includes(rec.file)) madeReal.delete(id);
+    if (live === rec.live) continue;
+    rec.live = live;
+    const [{ workspace }, url] = await Promise.all([api.getWorkspace(), appUrl()]);
+    const ws = live ? withMadeRealRedone(workspace, rec) : withMadeRealUndone(workspace, rec);
+    if (ws === workspace) continue;
+    const saved = await api.saveWorkspace(ws);
+    const drawn = docOf(saved, url).frames;
+    const now = factsOf(saved);
+    if (live) {
+      const next = drawn.find((f) => f.id === rec.screen.id);
+      if (next) doc.getState().mirror({ frames: withLayoutFrame(doc.getState().frames, rec.draftId, next) });
+      if (now[rec.screen.id]) facts.getState().mirror({ frames: { ...facts.getState().frames, [rec.screen.id]: now[rec.screen.id]! } });
+      typedRoutes.delete(rec.draftId);
+    } else {
+      // The live frame goes at once (it would show the app's Not found); a draft screen comes back as its layout frame.
+      const back = drawn.find((f) => f.id === rec.draftId);
+      const frames = doc.getState().frames;
+      doc.getState().mirror({ frames: back ? withLayoutFrame(frames, rec.screen.id, back) : frames.filter((f) => f.id !== rec.screen.id) });
+      const others = Object.fromEntries(Object.entries(facts.getState().frames).filter(([k]) => k !== rec.screen.id));
+      facts.getState().mirror({ frames: now[rec.draftId] ? { ...others, [rec.draftId]: now[rec.draftId]! } : others });
+      // Its header proposes the route it was made at again.
+      typedRoutes.set(rec.draftId, rec.route);
+    }
+    changed = true;
+  }
+  if (changed) refresh();
+}
+
+/**
+ * Keeps made-real swaps in line with History (#1517): whenever the session's position or steps change (⌘Z, Redo, a
+ * History move, the poll), `reconcileMadeReal` runs, one at a time.
+ */
+export function useMadeRealUndo(
+  api: InspaApi,
+  doc: DocStore,
+  facts: FramesStore,
+  session: Pick<SessionStore, "getState" | "subscribe">,
+  appUrl: () => Promise<string | null>,
+  refresh: () => void,
+): void {
+  useEffect(() => {
+    let busy = false;
+    let again = false;
+    const run = async () => {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      try {
+        do {
+          again = false;
+          const { cur, steps } = session.getState();
+          await reconcileMadeReal(api, doc, facts, { cur, steps }, appUrl, refresh).catch(() => undefined);
+        } while (again);
+      } finally {
+        busy = false;
+      }
+    };
+    return session.subscribe((s, prev) => {
+      if (madeReal.size && (s.cur !== prev.cur || s.steps !== prev.steps)) void run();
+    });
+  }, [api, doc, facts, session, appUrl, refresh]);
 }
 
 /**
