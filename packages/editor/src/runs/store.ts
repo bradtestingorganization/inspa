@@ -9,6 +9,7 @@
 import type { StepCheck } from "@inspa/protocol";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Approval } from "./approval.js";
+import type { RunWait } from "./waiting.js";
 
 /** The run states of `@inspa/protocol` (RunStateSchema); "needs you" is a flag on a live card, not a state. */
 export type RunState = "queued" | "waiting" | "running" | "landing" | "landed" | "conflict" | "failed" | "stopped";
@@ -69,6 +70,8 @@ export interface Run {
     quickAnswers?: string[];
     target?: string;
   };
+  /** RN-3: queued behind another run's lease, what it waits for (`RunWaitSchema`); absent when nothing said. */
+  waitingOn?: RunWait;
   /** RN-7: two changes clashed on one element, both versions side by side. */
   merge?: {
     element: string;
@@ -149,6 +152,8 @@ export type RunsFilter = "everyone" | "mine";
 /** What the tray's buttons ask the host to do. A command the host leaves out is drawn disabled. */
 export interface RunsCommands {
   stop?: (ids: readonly string[]) => void;
+  /** RN-3: a run waiting on another run's lease works in its own lane now. Absent: the Waiting card has no button. */
+  runInLane?: (id: string) => void;
   cancel?: (id: string) => void;
   resume?: (id: string) => void;
   retry?: (id: string) => void;

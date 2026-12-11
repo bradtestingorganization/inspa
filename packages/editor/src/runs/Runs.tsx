@@ -42,6 +42,7 @@ import { RunBlast } from "./RunBlast.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { clashLabels } from "./clash.js";
+import { isHeldWait, waitingLine } from "./waiting.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
 import { useLiquid } from "../useLiquid.js";
@@ -1156,7 +1157,9 @@ function PlainRunCard({ run, host, you, detail = false }: { run: Run; host: Runs
   const position = useStore(store, (s) => s.runs.filter((r) => r.state === "queued").findIndex((r) => r.id === run.id) + 1);
   const cost = simple ? null : runCost(run);
   const meta = runMeta(run, you, simple);
-  const dim = queued || run.state === "stopped" || run.state === "waiting";
+  // RN-3 Waiting: another run's lease holds what it needs (queued with waitingOn, or waiting on no person).
+  const held = isHeldWait(run);
+  const dim = queued || run.state === "stopped" || held;
 
   const drag =
     queued && !simple
@@ -1189,14 +1192,14 @@ function PlainRunCard({ run, host, you, detail = false }: { run: Run; host: Runs
           </button>
         </b>
         {queued && !simple && <span className="tag">#{position}</span>}
-        {run.state === "waiting" && <span className="tag">Waiting</span>}
+        {held && <span className="tag">Waiting</span>}
         {/* CM-9: landed flagged (Auto), or allowed; a held step shows the flag on its approval card. */}
         {run.behaviour && (
           <span className="tag" data-testid="run-behaviour-flag">
             Behaviour change
           </span>
         )}
-        {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
+        {!queued && !held && cost && <span className="v-cost">{cost}</span>}
         {run.check && <Score run={run} simple={simple} />}
       </div>
       <div className="s">
@@ -1204,7 +1207,11 @@ function PlainRunCard({ run, host, you, detail = false }: { run: Run; host: Runs
         {meta && ` · ${meta}`}
       </div>
       {run.state === "stopped" && <div className="s">Its steps are kept.</div>}
-      {run.state === "waiting" && <div className="s">Another run holds what it needs.</div>}
+      {held && (
+        <div className="s" data-testid="run-waiting">
+          {waitingLine(run, simple)}
+        </div>
+      )}
       {run.state === "landed" && run.needsError && (
         <div className="s ed-run-error" role="alert">
           {run.needsError}
@@ -1415,6 +1422,8 @@ function Actions({
       {label}
     </button>
   );
+  // RN-3: a run held by another run's lease can work in its own lane, when the host can open one.
+  const lane = commands.runInLane && isHeldWait(run) ? act("Run in a lane", () => commands.runInLane!(run.id), false, "run-in-lane") : null;
   switch (run.state) {
     case "queued":
       return (
@@ -1426,13 +1435,19 @@ function Actions({
           )}
           {/* A draft file's tray has no queue controls (SY-3). */}
           {!simple && act("Edit", () => onLine("edit"), false, "run-edit", line === "edit")}
+          {lane}
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
     case "running":
     case "waiting":
     case "landing":
-      return <div className="a">{act("Stop", commands.stop && (() => commands.stop!([run.id])), false, "run-stop")}</div>;
+      return (
+        <div className="a">
+          {lane}
+          {act("Stop", commands.stop && (() => commands.stop!([run.id])), false, "run-stop")}
+        </div>
+      );
     case "landed":
       // C11: See changes opens History and changes on the turn this run landed as.
       return (
