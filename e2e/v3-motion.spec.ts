@@ -267,15 +267,54 @@ test.describe("motion on", () => {
   // V3-06 (#1089 P4): the rail and its panel are one island, editor-side, which carries the DOM contract.
   test("T-MO-05: the rail panel opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
+    // Every state the panel takes, recorded as it is set (#1520): the samples below are one per animation frame, and
+    // on a loaded runner the frames come so far apart that the whole opening can fall between two of them, so a
+    // sample-only check of "it passes through opening" failed while the panel did pass through it.
+    await page.evaluate(() => {
+      const states: string[] = [];
+      // And, the moment it turns opening, what it animates and on which motion: so the compositor-only and glide
+      // checks below see the opening even when no animation frame fell inside it.
+      const atOpening: { motion: string; props: string[] }[] = [];
+      Object.assign(window, { __sideStates: states, __sideAtOpening: atOpening });
+      const watch = (el: HTMLElement) =>
+        new MutationObserver(() => {
+          states.push(el.dataset.state ?? "");
+          if (el.dataset.state !== "opening") return;
+          const props = new Set<string>();
+          for (const a of el.getAnimations({ subtree: true })) {
+            const target = (a.effect as KeyframeEffect | null)?.target;
+            if (target instanceof Element && target.closest(".ed-roll")) continue;
+            if (a instanceof CSSTransition) props.add(a.transitionProperty);
+            for (const k of (a.effect as KeyframeEffect | null)?.getKeyframes() ?? [])
+              for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
+          }
+          atOpening.push({ motion: el.dataset.motion ?? "", props: [...props] });
+        }).observe(el, { attributes: true, attributeFilter: ["data-state"] });
+      const side = document.querySelector<HTMLElement>('[data-testid="editor-side"]');
+      if (side) return watch(side);
+      // Not mounted yet: its first state is whatever it mounts with.
+      const mo = new MutationObserver(() => {
+        const el = document.querySelector<HTMLElement>('[data-testid="editor-side"]');
+        if (!el) return;
+        mo.disconnect();
+        states.push(el.dataset.state ?? "");
+        watch(el);
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    });
     const sampling = sampleOpening(page, '[data-testid="editor-side"]');
     await page.getByTestId("rail-screens").click();
     const samples = await sampling;
     expect(samples.length, "the panel was sampled").toBeGreaterThan(0);
     expect(samples.at(-1)?.state).toBe("open");
-    expect(
-      samples.some((s) => s.state === "opening"),
-      "it passes through opening",
-    ).toBe(true);
+    const states = await page.evaluate(() => (window as unknown as { __sideStates: string[] }).__sideStates);
+    expect(states, "it passes through opening, then open").toEqual(expect.arrayContaining(["opening", "open"]));
+    expect(states.indexOf("opening"), "opening comes before open").toBeLessThan(states.lastIndexOf("open"));
+    const atOpening = await page.evaluate(() => (window as unknown as { __sideAtOpening: { motion: string; props: string[] }[] }).__sideAtOpening);
+    for (const o of atOpening) {
+      expect(o.motion, "on glide as it turns opening").toBe("glide");
+      for (const p of o.props) expect(COMPOSITOR.has(p), `animated property ${p} as it turns opening`).toBe(true);
+    }
     // The panel grows out of the rail: a surface that changes shape, so glide (V3-01 › The springs).
     for (const s of samples) expect(s.motion).toBe("glide");
     const props = new Set(samples.flatMap((s) => s.props));
@@ -1381,8 +1420,25 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
             requestAnimationFrame(tick);
           }),
       );
+      // Fold it 100 ms into the open, counted in the page from the press and only once the open has visibly started
+      // (#1520): a 100 ms wait in the test process measured the runner's load instead, and on a loaded runner Esc
+      // landed before the page had drawn a single frame of the open, so the card never grew and there was no
+      // interruption to check.
+      await page.evaluate(() => {
+        const w = window as unknown as { __pressAt?: number };
+        delete w.__pressAt;
+        document.addEventListener("pointerdown", () => (w.__pressAt = performance.now()), { capture: true, once: true });
+      });
       await title.click();
-      await page.waitForTimeout(100);
+      await page.waitForFunction(
+        () => {
+          const at = (window as unknown as { __pressAt?: number }).__pressAt;
+          const c = document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
+          return at !== undefined && performance.now() - at >= 100 && !!c && c.getBoundingClientRect().height > 60;
+        },
+        undefined,
+        { polling: "raf", timeout: 10_000 },
+      );
       await page.keyboard.press("Escape");
       const res = await tracking;
       for (const p of res.props) expect(COMPOSITOR.has(p), `animated prop ${p}`).toBe(true);
