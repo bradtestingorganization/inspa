@@ -355,7 +355,11 @@ async function runTurn(
           }
           const { rel } = resolveInside(cwd, abs);
           changed.add(rel);
-          emit({ type: "file-changed", message: `${change.kind === "add" ? "Creating" : change.kind === "delete" ? "Deleting" : "Editing"} ${rel}`, file: rel });
+          emit({
+            type: "file-changed",
+            message: `${change.kind === "add" ? "Creating" : change.kind === "delete" ? "Deleting" : "Editing"} ${rel}`,
+            file: rel,
+          });
         }
       } else if (item.type === "error") {
         emit({ type: "status", message: `Codex: ${item.message}` });
@@ -457,12 +461,14 @@ export class OpenAIAgent implements AgentAdapter {
     const codex = await this.client(task.sandbox);
     const thread = codex.startThread(codexThreadOptions(opts.cwd, "edit", this.model));
     emit({ type: "status", message: `OpenAI Codex: working on ${formatSourceLabel(task.context.target)}` });
-    const { answer, changed, usage: raw } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run", task.sandbox)).catch(
-      (err: unknown) => {
-        if (scoped && err instanceof StepLimitError) throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} steps`, err.wrote);
-        throw err;
-      },
-    );
+    const {
+      answer,
+      changed,
+      usage: raw,
+    } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run", task.sandbox)).catch((err: unknown) => {
+      if (scoped && err instanceof StepLimitError) throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} steps`, err.wrote);
+      throw err;
+    });
     const reply = splitHeadline(answer);
     const usage: AgentUsage | undefined = codexUsage(raw, this.model);
     return {
