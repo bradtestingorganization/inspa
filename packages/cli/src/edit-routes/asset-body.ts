@@ -19,18 +19,17 @@ export const ADD_ASSET_BODY_MAX = MAX_EDIT_BODY;
  * name) is handed on, so the route answers it as it always has. What only `prepareAsset` judges (an empty file, an
  * unsafe SVG, a bad assets folder) needs the project, so it stays the route's.
  */
-export const ADD_ASSET_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: { ok: false; error: string } } | undefined> =
-  new Map([
-    [
-      addAssetCommand.name,
-      (body: unknown) => {
-        try {
-          parseAssetUpload(body);
-          return undefined;
-        } catch (e) {
-          // The route answers anything its reader throws with that message (AssetError's, in practice).
-          return { status: 400 as const, body: { ok: false as const, error: (e as Error).message } };
-        }
-      },
-    ],
-  ]);
+export const ADD_ASSET_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: { ok: false; error: string } } | undefined> = new Map([
+  [
+    addAssetCommand.name,
+    (body: unknown) => {
+      try {
+        parseAssetUpload(body);
+        return undefined;
+      } catch (e) {
+        // The route answers anything its reader throws with that message (AssetError's, in practice).
+        return { status: 400 as const, body: { ok: false as const, error: (e as Error).message } };
+      }
+    },
+  ],
+]);
