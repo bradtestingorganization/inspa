@@ -26,18 +26,18 @@ const APP: AppViewports = {
 const FRAME = { w: 1280 };
 
 describe("frameWords (SY-2: the frame's size and theme, as its header chips say them)", () => {
-  it("names the breakpoint the width is in, without the width", () => {
-    expect(frameWords(FRAME, facts(1280), APP, false)).toEqual(["md", "light"]);
-    expect(frameWords(FRAME, facts(700, "dark"), APP, false)).toEqual(["sm", "dark"]);
+  it("names the device the size chip names, without the width (AU-4 #1193)", () => {
+    expect(frameWords(FRAME, facts(1280), APP, false)).toEqual(["Desktop", "light"]);
+    expect(frameWords(FRAME, facts(700, "dark"), APP, false)).toEqual(["Tablet", "dark"]);
   });
 
   it("names a preset at its own width", () => {
     expect(frameWords(FRAME, facts(834), APP, false)).toEqual(["Tablet", "light"]);
   });
 
-  it("says the width in px when nothing names it", () => {
-    expect(frameWords(FRAME, facts(500), APP, false)).toEqual(["500 px", "light"]);
-    expect(frameWords(FRAME, facts(1280), DEFAULT_VIEWPORTS, false)).toEqual(["1280 px"]);
+  it("names a device for any width", () => {
+    expect(frameWords(FRAME, facts(500), APP, false)).toEqual(["Phone", "light"]);
+    expect(frameWords(FRAME, facts(1280), DEFAULT_VIEWPORTS, false)).toEqual(["Desktop"]);
   });
 
   it("says the device in Simple", () => {
@@ -46,13 +46,13 @@ describe("frameWords (SY-2: the frame's size and theme, as its header chips say 
   });
 
   it("says the theme only where the theme chip shows: the app has a dark mode and the frame is not a draft", () => {
-    expect(frameWords(FRAME, facts(1280), { ...APP, darkMode: { has: false } }, false)).toEqual(["md"]);
-    expect(frameWords({ w: 1280, draft: true }, facts(1280), APP, false)).toEqual(["md"]);
-    expect(frameWords(FRAME, facts(1280, "system"), APP, false)).toEqual(["md", "system theme"]);
+    expect(frameWords(FRAME, facts(1280), { ...APP, darkMode: { has: false } }, false)).toEqual(["Desktop"]);
+    expect(frameWords({ w: 1280, draft: true }, facts(1280), APP, false)).toEqual(["Desktop"]);
+    expect(frameWords(FRAME, facts(1280, "system"), APP, false)).toEqual(["Desktop", "system theme"]);
   });
 
   it("reads a frame the host has no facts about as its chips do: its width on the canvas, and System", () => {
-    expect(frameWords(FRAME, null, APP, false)).toEqual(["md", "system theme"]);
+    expect(frameWords(FRAME, null, APP, false)).toEqual(["Desktop", "system theme"]);
     expect(frameWords({ w: 834 }, null, { ...APP, darkMode: { has: false } }, false)).toEqual(["Tablet"]);
   });
 });

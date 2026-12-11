@@ -68,3 +68,5 @@ export {
   wordsIn,
 } from "./parts.js";
 export type { AppStatus, RailPanelId, ShellPart, ShellPartGroup, ShellPartId, ShellWords, SizePreset, StateKind } from "./parts.js";
+export { MAKE_PAGE_PATH, addedRoutes, makeScreenPage, proposedScreenRoute, routeLabel, withAddedScreens } from "./screenPages.js";
+export type { ListedRoute, MadePage } from "./screenPages.js";

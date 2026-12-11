@@ -190,6 +190,7 @@ import {
   shotConditions,
   shotSelector,
   shotUrl,
+  type OpenTarget,
 } from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
@@ -318,6 +319,15 @@ function selectionScreenTake(root: string, src: string): { slug: string; take: s
 }
 
 /** Creates the request handler for `/api/edit`, its cancel, `/api/prototypes` and the thread. Returns true when it handled the request. */
+/**
+ * An open run's context (#1133). With Plan first approved (#1308, OP-3), the approved plan's files are its plan: the
+ * run asks for no new plan and edits only those files.
+ */
+function openRunFor(root: string, target: OpenTarget, planFiles: string[] | undefined) {
+  const { openRun } = openRunContext(root, target);
+  return planFiles?.length ? { ...openRun, plan: { items: planFiles.map((file) => ({ file })) } } : openRun;
+}
+
 export function createEditApi(opts: EditApiOptions) {
   /** Busy flag, undo point and chain-editing history, shared with the routes in edit-routes/ (#957). */
   const st = editState(opts);
@@ -717,7 +727,7 @@ export function createEditApi(opts: EditApiOptions) {
       selection: input.selection,
       prompt: input.prompt,
       agent,
-      ...(input.target ? { openRun: openRunContext(opts.root, input.target).openRun } : {}),
+      ...(input.target ? { openRun: openRunFor(opts.root, input.target, input.planFiles) } : {}),
       ...(input.screenScope ? { screen: input.screenScope } : {}),
       ...(steps.length ? { history: steps } : {}),
       ...(input.images.length ? { images: input.images } : {}),

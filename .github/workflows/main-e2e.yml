@@ -217,6 +217,9 @@ jobs:
     timeout-minutes: 30
     env:
       INSPA_AGENT: fake
+      # perf.spec.ts's cold-start rows (#1454, `firstFrameCold`, `whiteBoxCold`): three whole first opens of a fresh demo
+      # copy, run here only, so a pull request's perf job pays nothing for them.
+      INSPA_PERF_COLD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

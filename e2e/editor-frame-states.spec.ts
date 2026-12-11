@@ -83,7 +83,7 @@ async function open(page: Page) {
   });
   // Fit both frames, and wait for the app to declare its fixture states (Ledgerly: ?state=empty|error) in inspa:ready.
   await page.keyboard.press("Shift+!");
-  await expect(chip(page, "s2").locator(".c")).toHaveText("5", {
+  await expect(chip(page, "s2").locator(".c")).toHaveText("· 1 of 5", {
     timeout: 30_000,
   });
 }
@@ -107,8 +107,9 @@ test("the chip shows the state and the count; the menu lists fixtures first and 
   const c = chip(page, "s2");
   await expect(c).toHaveAttribute("data-state", "");
   await expect(c).toContainText("Data");
-  await expect(c.locator(".c")).toHaveText("5");
-  await expect(c).toHaveAttribute("aria-label", "State: Data, 5 states");
+  // AU-4 (#1193): the state and its place, "Data · 1 of 5", never "Data 5".
+  await expect(c.locator(".c")).toHaveText("· 1 of 5");
+  await expect(c).toHaveAttribute("aria-label", "State: Data · 1 of 5");
 
   await showChips(page, "s2");
   await c.click();
@@ -358,7 +359,7 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     // Zoomed to Invoices so its app is live and declares its fixtures (inspa:ready).
     await zoomTo(page, frame(page, "s2"));
     const c = chip(page, "s2");
-    await expect(c.locator(".c")).toHaveText("6", { timeout: 30_000 });
+    await expect(c.locator(".c")).toHaveText("· 1 of 6", { timeout: 30_000 });
     await showChips(page, "s2");
     await c.click();
     const rows = await menuRows(page);

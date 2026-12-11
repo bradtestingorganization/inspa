@@ -41,8 +41,12 @@ export interface CameraMotion {
    * Fit, ⇧2, ⌘0, ⌘± and the zoom buttons (V3-02 MO-CV-1): the camera spring to `to`. A spring already running bends
    * toward the new target keeping its velocity (V3-01 M2); a flight running stops where it is first. `spring` "glide"
    * is the panel's spring, for the pan that follows a panel opening (MO-CV-3).
+   * `afterFrame` (#1447, T-MO-08): a new spring writes no camera in its first frame, so its first move lands in the
+   * frame after the one that asked for it. A panel's open makes room this way: the open's own frame holds the panel's
+   * mount, and a camera write re-renders the canvas (~13 ms on a CI runner), which put History's open over 50 ms.
+   * The spring is running all the same (`target`, `stop`, a retarget); a running one is retargeted as before.
    */
-  glideTo: (to: Camera, spring?: "camera" | "glide") => void;
+  glideTo: (to: Camera, spring?: "camera" | "glide", opts?: { afterFrame?: boolean }) => void;
   /** Pans by (dx, dy) screen px on `spring`: from the running spring's target if one runs (MO-CV-3), else from here. */
   panBy: (dx: number, dy: number, spring?: "camera" | "glide") => void;
   /** Esc mid-flight (MO-CV-2): back to the camera the flight left, on the camera spring. False when nothing was flying. */
@@ -110,7 +114,7 @@ export function createCameraMotion(
     s?.();
   };
 
-  const glideTo = (to: Camera, kind: "camera" | "glide" = "camera") => {
+  const glideTo = (to: Camera, kind: "camera" | "glide" = "camera", opts?: { afterFrame?: boolean }) => {
     // A flight or an ease back stops where it is; a spring already running is retargeted, keeping its velocity.
     if (idle) clearTimeout(idle);
     idle = null;
@@ -138,9 +142,16 @@ export function createCameraMotion(
     spring = slot;
     onFlying?.(true);
     let last = performance.now();
+    let wait = opts?.afterFrame === true;
     const tick = () => {
       if (spring !== slot) return;
       const now = performance.now();
+      if (wait) {
+        wait = false;
+        last = now;
+        slot.raf = requestAnimationFrame(tick);
+        return;
+      }
       const c = s.step(now - last);
       last = now;
       set(c);

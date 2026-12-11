@@ -50,8 +50,11 @@ export interface OpenProgress {
 
 export type OpenResult =
   | { kind: "opened"; editorUrl: string }
-  /** `message` is a sentence for the designer. `afterSteps`: at least one step ran before it failed. */
-  | { kind: "failed"; message: string; afterSteps: boolean }
+  /**
+   * `message` is a sentence for the designer. `afterSteps`: at least one step ran before it failed. `askUrl`
+   * (#1423): Inspa can't place the app in the folder; the same open with the address it runs on opens it.
+   */
+  | { kind: "failed"; message: string; afterSteps: boolean; askUrl?: boolean }
   | { kind: "cancelled" };
 
 export interface OpenProjectDeps {
@@ -127,7 +130,8 @@ export async function openProject(path: string, deps: OpenProjectDeps): Promise<
     return live() ? { kind: "opened", editorUrl } : { kind: "cancelled" };
   } catch (e) {
     if (!live()) return { kind: "cancelled" };
-    return { kind: "failed", message: e instanceof Error ? e.message : String(e), afterSteps: ran !== null };
+    const askUrl = (e as { askUrl?: unknown } | null)?.askUrl === true;
+    return { kind: "failed", message: e instanceof Error ? e.message : String(e), afterSteps: ran !== null, ...(askUrl ? { askUrl } : {}) };
   }
 }
 
