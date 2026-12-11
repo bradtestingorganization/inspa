@@ -248,7 +248,15 @@ function describeElementBlock(context: EditContext): string[] {
   const sourceAt = rest.findIndex((l) => l === "");
   const head = sourceAt < 0 ? rest : rest.slice(0, sourceAt);
   const tail = sourceAt < 0 ? [] : rest.slice(sourceAt);
-  return [label!, ...head, ...describeScope(context.scope), ...describeScreen(context.screen, WIDER_MARKER), ...describeElementSource(context), ...tail, ...describeAlso(context.also)];
+  return [
+    label!,
+    ...head,
+    ...describeScope(context.scope),
+    ...describeScreen(context.screen, WIDER_MARKER),
+    ...describeElementSource(context),
+    ...tail,
+    ...describeAlso(context.also),
+  ];
 }
 
 /** An open run's context without an element (#1133): only the mentions and the tokens. */

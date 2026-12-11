@@ -11,7 +11,10 @@
  *
  * A route with no resolved page (a links-only or hand-rolled router) has no screen scope: the edit keeps today's path.
  */
+import { readFileSync } from "node:fs";
 import type { ScreenScope, SharedScreenFile } from "@inspa/agents";
+import { resolveInsideRoot } from "./context.js";
+import { makeSelectionToken } from "./source-resolve.js";
 import { walkImports } from "./open-run-context.js";
 import { type AppRoute, discoverRoutes, type RouteDiscovery } from "./routes.js";
 
@@ -107,4 +110,25 @@ export function screenScope(root: string, req: ScreenRequest, discovery?: RouteD
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The selection a screen run is anchored on (#1138): the page's first JSX element at or after the component's line (the
+ * screen's root element), as a selection token the server makes itself (it read the file), so a zero-config project
+ * takes it like one the editor sent. Falls back to the page's plain `file:line`.
+ */
+export function screenSelectionSrc(root: string, screen: Pick<ScreenScope, "page">): string {
+  const { file, line } = screen.page;
+  try {
+    const text = readFileSync(resolveInsideRoot(root, file), "utf8");
+    const lines = text.split("\n");
+    for (let i = Math.max(0, line - 1); i < lines.length; i++) {
+      const col = lines[i]!.search(/<[A-Za-z_$]/);
+      if (col < 0) continue;
+      return makeSelectionToken(`${file}:${i + 1}:${col + 1}`, text, i + 1, col + 1) ?? `${file}:${i + 1}:${col + 1}`;
+    }
+  } catch {
+    // Unreadable: the plain location, which resolveSelection then judges.
+  }
+  return `${file}:${line}`;
 }

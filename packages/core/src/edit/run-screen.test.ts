@@ -31,7 +31,12 @@ async function collect(job: EditJob): Promise<EditEvent[]> {
   for await (const e of job) events.push(e);
   return events;
 }
-const changed = () => git("status", "--porcelain").split("\n").filter(Boolean).map((l) => l.slice(3)).sort();
+const changed = () =>
+  git("status", "--porcelain")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => l.slice(3))
+    .sort();
 
 describe("runEdit, screen run", () => {
   it("edits only the screen's page, and its first event names the scoped files", async () => {

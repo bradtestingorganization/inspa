@@ -51,8 +51,12 @@ describe("screen runs (#1138)", () => {
 
   it("tells the agent to change this screen only, naming the shared files and their use counts", () => {
     const prompt = buildEditPrompt(task());
-    expect(prompt).toContain("Scope: the designer selected the SCREEN /projects, drawn by ProjectsPage (src/screens/ProjectsPage.tsx). Change this screen only.");
-    expect(prompt).toContain("src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens), src/screens/projects.ts (2 screens) are shared with other screens: don't edit them.");
+    expect(prompt).toContain(
+      "Scope: the designer selected the SCREEN /projects, drawn by ProjectsPage (src/screens/ProjectsPage.tsx). Change this screen only.",
+    );
+    expect(prompt).toContain(
+      "src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens), src/screens/projects.ts (2 screens) are shared with other screens: don't edit them.",
+    );
     expect(prompt).toContain(`If the change truly needs them, change nothing and reply ${WIDER_MARKER}.`);
     expect(describeScreen({ ...screen, shared: screen.shared.slice(0, 2) })[1]).toBe(
       "src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens) are shared by all 4 screens: don't edit them.",

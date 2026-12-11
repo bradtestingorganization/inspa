@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { routeMatches, screenScope } from "./screen-scope.js";
+import { routeMatches, screenScope, screenSelectionSrc } from "./screen-scope.js";
 
 const FIXTURE = resolve(__dirname, "../../../e2e/fixtures/react-router-app");
 let root = "";
@@ -63,5 +63,12 @@ describe("screenScope", () => {
     expect(routeMatches("/", "/")).toBe(true);
     expect(routeMatches("/docs/*", "/docs/a/b")).toBe(true);
     expect(routeMatches("/projects", "/projects/")).toBe(true);
+  });
+});
+
+describe("screenSelectionSrc", () => {
+  it("anchors a screen run on the page's first element, as a token the server made", () => {
+    const scope = screenScope(root, { route: "/projects" })!;
+    expect(screenSelectionSrc(root, scope)).toMatch(/^src\/screens\/ProjectsPage\.tsx:7:5#/);
   });
 });
