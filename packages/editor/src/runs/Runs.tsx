@@ -44,6 +44,7 @@ import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.j
 import { clashLabels } from "./clash.js";
 import { isHeldWait, waitingLine } from "./waiting.js";
 import { useRunsKeys } from "./useRunsKeys.js";
+import { plannedFrames } from "./editing.js";
 import { mixClashes, mixedOptions, mixPicks, sectionName } from "./mix.js";
 import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
 import { useLiquid } from "../useLiquid.js";
@@ -319,7 +320,8 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
   // MO-RN-16: follow a run: the camera glides to its frame.
   const follow = () => {
     const frames = doc.getState().frames;
-    const f = frames.find((x) => x.route === run.route && !x.id.startsWith("option-") && !x.draft);
+    // An open run (#1134) has no route: it follows the first screen its plan names.
+    const f = frames.find((x) => x.route === run.route && !x.id.startsWith("option-") && !x.draft) ?? plannedFrames(run, frames)[0];
     if (!f) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -475,8 +477,10 @@ function LineActions({ run, commands, word, onOpen, onLeave }: { run: Run; comma
     const label = run.question ? "Answer" : run.plan ? "Review" : "Resolve";
     return <span className="ed-line-acts">{btn(label, onOpen, "run-line-open", true)}</span>;
   }
-  if (status === "running") return <span className="ed-line-acts">{btn("Stop", commands.stop && (() => commands.stop!([run.id])), "run-stop")}</span>;
-  if (status === "queued") return <span className="ed-line-note">{word}</span>;
+  // RN-3 Landing: no Stop, the step is written and goes in; the line says so instead.
+  if (status === "running" && run.state !== "landing")
+    return <span className="ed-line-acts">{btn("Stop", commands.stop && (() => commands.stop!([run.id])), "run-stop")}</span>;
+  if (status === "queued" || run.state === "landing") return <span className="ed-line-note">{word}</span>;
   if (status === "landed")
     return (
       <span className="ed-line-acts">
@@ -557,7 +561,7 @@ function StackControls({ host, you, showing }: { host: RunsHost; you: string | n
   // The expanded stack's controls rise out of the stack on the glide spring (V3-01 › enter); liquid sets data-state.
   useLiquid(ctl, false, { spring: "glide", origin: "50% 100%" });
   const now = Date.now();
-  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
+  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting")).map((r) => r.id);
   const ended = (simple ? simpleList(runs, filter, you, now) : runGroups(runs, filter, you, now).ended).filter(
     (r) => (r.state === "landed" || r.state === "stopped") && !showing.has(r.id),
   );
@@ -1254,6 +1258,7 @@ function PlainRunCard({ run, host, you, detail = false }: { run: Run; host: Runs
         </div>
       )}
       {errorShown && run.error && <div className="s ed-run-error">{run.error}</div>}
+      {run.planned && <OpenPlan run={run} simple={simple} />}
       {run.context?.length ? (
         <div className="s e" data-testid="run-context" title={run.context.join(", ")}>
           Used context: {run.context.slice(0, 3).join(", ")}
@@ -1328,6 +1333,52 @@ function PlainRunCard({ run, host, you, detail = false }: { run: Run; host: Runs
  * RN-3's one-line prompt on a card: Edit a queued run's prompt, or Follow up a landed one ("tighter"). ↵ sends, Esc
  * leaves it as it was; an empty line sends nothing.
  */
+/**
+ * An open run's plan (#1134), the card's first step: the agent picked what to change, so the card says which screens
+ * and files, one line each. A screen's name takes the camera to it (MO-RN-16's glide); its frame wears the run's aura.
+ * A draft file's card (Simple) names the screens only, no files.
+ */
+function OpenPlan({ run, simple }: { run: Run; simple: boolean }) {
+  const doc = useDocApi();
+  const view = useViewApi();
+  const frames = useStore(doc, (s) => s.frames);
+  const plan = run.planned!;
+  const every = plan.screens.includes("*");
+  const go = (frameId: string) => {
+    const f = doc.getState().frames.find((x) => x.id === frameId);
+    if (!f) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    createPanelCamera(view, () => ({ w, h })).fly(flyTarget(view.getState().camera, f, w, h, null));
+  };
+  // Every screen: the aura says which; one button each would crowd the card.
+  const screens = every ? [] : plannedFrames(run, frames);
+  return (
+    <div className="s ed-run-plan" data-testid="run-open-plan">
+      <span className="ed-run-word">{every ? "Plan: every screen" : "Plan"}</span>
+      {screens.length > 0 && (
+        <span className="ed-run-plan-screens">
+          {screens.map((f) => (
+            <button key={f.id} type="button" className="v-act" data-testid="run-plan-screen" aria-label={`Go to ${f.name}`} onClick={() => go(f.id)}>
+              {f.name}
+            </button>
+          ))}
+        </span>
+      )}
+      {!simple && (
+        <ol className="ed-approval-files" aria-label="What the agent will change">
+          {plan.items.map((it, i) => (
+            <li key={i} className="e" data-testid="run-plan-item" title={it.file}>
+              {it.file.split("/").pop()}
+              {it.why ? ` · ${it.why}` : ""}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function PromptLine({
   label,
   initial,
@@ -1475,9 +1526,9 @@ function Actions({
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
+    // RN-3 Landing has no action: the step is written, and a stop can no longer take it back.
     case "running":
     case "waiting":
-    case "landing":
       return (
         <div className="a">
           {lane}

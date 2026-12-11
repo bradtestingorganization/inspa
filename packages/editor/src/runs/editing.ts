@@ -91,6 +91,17 @@ function runFiles(run: Run): string[] {
   return out;
 }
 
+/**
+ * The frames an open run's plan names (#1134): the live screens at its planned routes, every live screen for `*`.
+ * Empty when the run has no plan yet.
+ */
+export function plannedFrames(run: Pick<Run, "planned">, frames: readonly Frame[]): Frame[] {
+  const screens = run.planned?.screens ?? [];
+  if (!screens.length) return [];
+  const all = screens.includes("*");
+  return frames.filter((f) => !f.draft && !f.id.startsWith("option-") && !!f.route && (all || screens.includes(f.route)));
+}
+
 function tagTargetFor(run: Run, el: ElementRef | null): string {
   if (el?.name) return el.name;
   if (run.file) return run.file.split(/[\\/]/).pop() || run.file;
@@ -112,6 +123,8 @@ export function editingTargets(
     if (!phase) return [];
     const els = (run.scope === "screen" ? [] : washTargets(run, selection)).filter((el) => !isLocked(locks, el.src, keyOf));
     if (els.length) return els.map((el) => ({ key: `${run.id}:${el.frameId}:${el.src}#${el.nth}`, run, phase, el, frameId: el.frameId, name: el.name }));
+    const planned = plannedFrames(run, frames);
+    if (planned.length) return planned.map((f) => ({ key: `${run.id}:${f.id}`, run, phase, el: null, frameId: f.id, name: f.name }));
     if (!run.route) return [];
     return frames
       .filter((f) => !f.draft && f.route === run.route && !f.id.startsWith("option-"))
@@ -189,7 +202,14 @@ export function frameAuras(
       }
     }
 
-    // 3. Fallback by route for screen-scoped runs or runs with no file/source match yet.
+    // 3. An open run's plan (#1134): the screens it says it will change.
+    for (const f of plannedFrames(run, frames)) {
+      if (matchedIds.has(f.id)) continue;
+      matchedIds.add(f.id);
+      touch(f.id, run, phase, null);
+    }
+
+    // 4. Fallback by route for screen-scoped runs or runs with no file/source match yet.
     if (matchedIds.size === 0 && run.route) {
       for (const f of frames) {
         if (!f.draft && f.route === run.route && !f.id.startsWith("option-")) {

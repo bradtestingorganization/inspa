@@ -19,6 +19,8 @@ export interface FrameCommands {
   resize?: (id: string, w: number, h: number) => void;
   /** FR-2: the canvas label only; the route never changes. */
   rename?: (id: string, name: string) => void;
+  /** SR-3 (#1140): "Keep /customers": the screen's route becomes the page its frame landed on. */
+  keepRoute?: (id: string, route: string) => void;
   /** FR-3: show this state in this frame. */
   switchState?: (id: string, state: string) => void;
   /** FR-3: ⌥-pick in the state menu: that state as its own frame, beside this one. */
