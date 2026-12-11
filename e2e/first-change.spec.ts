@@ -27,11 +27,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
-import {
-  acquireLock,
-  gitBaseline,
-  prepareLockfileFixture,
-} from "../scripts/compat/lib/prepare.mjs";
+import * as compat from "../scripts/compat/lib/prepare.mjs";
 import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers";
 
@@ -120,14 +116,14 @@ async function prepare(s: Stack): Promise<{ dir: string; owned: boolean }> {
     seedWorkspace(dir, workspace);
     return { dir, owned: true };
   }
-  const release = (await acquireLock()) as () => Promise<void> | void;
+  const release = (await compat.acquireLock()) as () => Promise<void> | void;
   try {
-    const { workDir } = prepareLockfileFixture(
+    const { workDir } = compat.prepareLockfileFixture(
       source,
       `e2e-first-change-${s.fixture}`,
       { log: (m: string) => console.log(m) },
     ) as { workDir: string };
-    gitBaseline(workDir);
+    compat.gitBaseline(workDir);
     seedWorkspace(workDir, workspace);
     return { dir: workDir, owned: false };
   } finally {
