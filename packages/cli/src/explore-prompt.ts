@@ -40,6 +40,8 @@ import {
   type EditTask,
   ExploreDraftError,
   exploreDraftId,
+  HTML_TAKE_FILE,
+  htmlTakeCss,
   loadConfig,
   parentSeedReference,
   seedDefaultExportLine,
@@ -137,6 +139,18 @@ function parentFileIn(dir: string, parent: ExploreParent | null | undefined): st
 }
 
 /** The ask for a take that starts from an explore draft: change the screen already in `file`. */
+/** The agent's task for an HTML take (DX-14): the page or shared section as HTML on the project's `:root` tokens. */
+export function exploreHtmlPrompt(file: string, from: string, description: string): string {
+  return [
+    `Change the HTML in ${file} (a copy of ${from}): ${description.trim()}`,
+    ``,
+    `Rules for this file:`,
+    `- Keep it plain HTML and CSS, the same kind of file as ${from}: no React, no build step, no new scripts.`,
+    `- Use the project's design tokens: every :root variable in its stylesheets, as var(--name). Never hard-coded colours, spacing or sizes.`,
+    `- Keep what the designer didn't ask to change. Don't change any other file.`,
+  ].join("\n");
+}
+
 export function exploreRevisePrompt(file: string, description: string, hasKit: boolean): string {
   return [
     `Change the draft screen in ${file}: ${description.trim()}`,
@@ -158,8 +172,10 @@ function checkInput(cwd: string, files: Record<string, string>): { before: Recor
   const tokens = [...discoverTokens(cwd, loadConfig(cwd)).tokens];
   const after: Record<string, string> = {};
   for (const [file, text] of Object.entries(files)) {
-    if (!file.startsWith(`${KIT_DIR}/`)) after[file] = text;
-    else if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
+    if (file.startsWith(`${KIT_DIR}/`)) {
+      if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
+    } else if (HTML_TAKE_FILE.test(file)) after[`${file}.css`] = htmlTakeCss(text);
+    else after[file] = text;
   }
   return { before: {}, after, tokens };
 }
@@ -193,7 +209,15 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
   const source = input.from !== undefined ? await readExploreDraft(abs, sessionId, input.from) : undefined;
   if (input.from !== undefined && !source) throw new ExploreDraftError("not-found", `There is no explore draft "${input.from}"`);
   const seedFiles = source ? Object.fromEntries([...source.files].map(([f, b]) => [f, b.toString("utf8")])) : undefined;
-  const takeFile = seedFiles ? (seedFiles["A.tsx"] !== undefined ? "A.tsx" : Object.keys(seedFiles).find((f) => /^[A-Z]\.tsx$/.test(f))) : "A.tsx";
+  // DX-14 (#1601): beside an HTML page or shared section, each take is HTML (`A.html`), started from that file.
+  const htmlParent = !seedFiles && /\.html?$/i.test(parentFileIn(abs, input.parent) ?? "");
+  const takeFile = seedFiles
+    ? seedFiles["A.tsx"] !== undefined
+      ? "A.tsx"
+      : Object.keys(seedFiles).find((f) => /^[A-Z]\.(?:tsx|html)$/.test(f))
+    : htmlParent
+      ? "A.html"
+      : "A.tsx";
   if (!takeFile) throw new ExploreDraftError("bad-input", `Explore draft "${input.from}" has no screen to start from`);
   const hasKit = !!seedFiles && Object.keys(seedFiles).some((f) => f.startsWith(`${KIT_DIR}/`));
   const base = exploreDraftId(input.name || source?.record.id || prompt);
@@ -216,7 +240,11 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       const parentFile = !seedFiles ? parentFileIn(abs, input.parent) : undefined;
       const parentText = parentFile ? readFileSync(path.join(abs, ...parentFile.split("/")), "utf8") : undefined;
       const parentSrc = parentText !== undefined ? seedRootSrc(file, parentText) : undefined;
-      if (parentFile && parentText !== undefined && parentSrc) {
+      if (htmlParent && parentFile && parentText !== undefined && parentSrc) {
+        writeFileSync(path.join(cwd, file), parentText);
+        const context = toEditContext(buildContext({ root: cwd, src: parentSrc, prompt }));
+        task = { prompt: exploreHtmlPrompt(file, parentFile, prompt), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
+      } else if (parentFile && parentText !== undefined && parentSrc) {
         writeFileSync(path.join(cwd, file), withDefaultExport(rewriteRelativeImports(parentText, parentFile, file)));
         const context = toEditContext(buildContext({ root: cwd, src: parentSrc, prompt }));
         task = { prompt: exploreRevisePrompt(file, prompt, false), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
@@ -225,7 +253,7 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
           mkdirSync(path.dirname(path.join(dir, ...f.split("/"))), { recursive: true });
           writeFileSync(path.join(dir, ...f.split("/")), text);
         }
-        const src = takeRootSrc(file, seedFiles[takeFile]!);
+        const src = takeFile.endsWith(".html") ? seedRootSrc(file, seedFiles[takeFile]!) : takeRootSrc(file, seedFiles[takeFile]!);
         if (!src) throw new ExploreDraftError("bad-input", `Explore draft "${input.from}" has no screen to start from`);
         const context = toEditContext(buildContext({ root: cwd, src, prompt }));
         task = { prompt: exploreRevisePrompt(file, prompt, hasKit), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
@@ -244,8 +272,8 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
           kind: "off-token",
           blocking: true,
           message: f.suggestion ? `${f.value} is not a token; use ${f.suggestion}` : `${f.value} is not a token`,
-          file: `${folder}/${f.file}`,
-          line: f.line,
+          // An HTML take's values are found in the CSS it writes (`A.html.css`): name the take, not a line of that.
+          ...(f.file.endsWith(".html.css") ? { file: `${folder}/${f.file.slice(0, -4)}` } : { file: `${folder}/${f.file}`, line: f.line }),
           value: f.value,
           ...(f.suggestion ? { suggestion: f.suggestion } : {}),
         }));
