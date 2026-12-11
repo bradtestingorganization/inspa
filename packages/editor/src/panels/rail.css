@@ -110,6 +110,11 @@
 .v-list:has(~ .v-pan-edge) > .ed-pan-group > .v-li { margin-right: 0; }
 .ed-pan-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
+/* DX-12: Screens › Explore › Earlier explorations: the set's name keeps its room, then "3 drafts", then Bring back. */
+.ed-earlier > .ed-pan-name { flex: 1 1 auto; min-width: 4ch; }
+.ed-earlier > .r { margin-left: 0; flex: none; }
+.ed-earlier > .v-tb { flex: none; height: 22px; padding: 0 8px; font-size: var(--fs-label); }
+
 /* PN-8: a Checks finding's actions (Fix, then the 24 px × Dismiss, as E08 draws them), and a dismissed finding
    listed under Show dismissed: greyed, with Restore. */
 .ed-chk-a { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }

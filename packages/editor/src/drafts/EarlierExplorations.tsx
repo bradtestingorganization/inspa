@@ -29,9 +29,11 @@ export function setEarlierExplorations(sets: readonly EarlierExploration[]): voi
   earlierExplorationsStore.setState({ sets });
 }
 
-/** "3 drafts · 11 Dec", in the designer's own words (no session or git words, Terms). */
+const draftCount = (n: number) => `${n} draft${n === 1 ? "" : "s"}`;
+
+/** "3 drafts · 11 Dec", in the designer's own words (no session or git words, Terms): the row's tooltip. */
 export function earlierDetail(set: Pick<EarlierExploration, "count" | "at">): string {
-  const n = `${set.count} draft${set.count === 1 ? "" : "s"}`;
+  const n = draftCount(set.count);
   const d = new Date(set.at);
   if (Number.isNaN(d.getTime())) return n;
   return `${n} · ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
@@ -60,10 +62,16 @@ export function EarlierExplorations({
     <div className="ed-pan-group" role="group" aria-label="Earlier explorations" data-testid="screens-earlier">
       <span className="v-gh">Earlier explorations</span>
       {sets.map((s) => (
-        <div key={s.key} className="v-li" data-testid="screens-earlier-row" data-key={s.key} title={s.asked ? `${s.name} · ${s.asked}` : s.name}>
+        <div
+          key={s.key}
+          className="v-li ed-earlier"
+          data-testid="screens-earlier-row"
+          data-key={s.key}
+          title={`${s.name} · ${earlierDetail(s)}${s.asked ? ` · ${s.asked}` : ""}`}
+        >
           <span className="v-thumb v-thumb--draft" aria-hidden="true" />
           <span className="ed-pan-name">{s.name}</span>
-          <span className="r">{earlierDetail(s)}</span>
+          <span className="r">{draftCount(s.count)}</span>
           <button
             type="button"
             className="v-tb"
