@@ -17,8 +17,9 @@ import { readServerInfo, type SharedSelection, type StaleSelection } from "../..
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
+import { inspaHere } from "../../inspa-command.js";
 
-export const NOT_RUNNING = "Inspa isn't running here: run `npx inspa` and click an element.";
+export const NOT_RUNNING = `Inspa isn't running here: run \`${inspaHere()}\` and click an element.`;
 export const NOTHING_SELECTED = "Nothing is selected in Inspa: click an element in the Inspa window, then ask again.";
 
 const FETCH_TIMEOUT_MS = 3000;

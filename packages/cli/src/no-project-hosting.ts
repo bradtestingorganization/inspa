@@ -5,12 +5,12 @@
  */
 
 // `inspa open` takes a pull request address only (launcher/open-pr.ts).
-export const NO_PROJECT_HOSTING_MESSAGE = `Inspa doesn't host whole projects: push to GitHub and run \`npx inspa open <pull request url>\`.
+export const NO_PROJECT_HOSTING_MESSAGE = `Inspa doesn't host whole projects: push to GitHub and run \`inspa open <pull request url>\`.
 
   - Put the project in a GitHub repository; hand changes off as pull requests.
   - Anyone opens a pull request's branch on their own computer:
-      npx inspa open https://github.com/<owner>/<repo>/pull/<number>
-  - Sharing a design session for review still works: npx inspa share
+      inspa open https://github.com/<owner>/<repo>/pull/<number>
+  - Sharing a design session for review still works: inspa share
 See https://inspa.app/docs/no-project-hosting.html.
 `;
 

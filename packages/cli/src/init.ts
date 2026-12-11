@@ -2,6 +2,7 @@ import { NEXT_PACKAGE } from "./init-next.js";
 import type { CliIO } from "./index.js";
 import { runInitAgent, type InitAgentOptions } from "./init-agent.js";
 import { applyInitPlan, InitPlanStale, planInit, renderInitPlan, type InitPlan } from "./init-plan.js";
+import { inspaHere } from "./inspa-command.js";
 
 export { defaultCliRoot, INSTALL_COMMAND, installCommand, nextInstall, nextInstallCommand } from "./init-plan.js";
 export { applyInitPlan, InitPlanStale, planInit, renderInitPlan, type InitPlan };
@@ -32,8 +33,8 @@ function printNextSteps(io: CliIO, plan: InitPlan): number {
       `  import { withInspa } from "${NEXT_PACKAGE}";\n\n` +
       `  export default withInspa({\n    // your existing Next.js config\n  });\n\n` +
       `   (CommonJS: \`const { withInspa } = require("${NEXT_PACKAGE}"); module.exports = withInspa({ ... });\`)\n\n` +
-      `3. Load the overlay: run \`npx inspa init\` again once the config exists, and it adds \`<InspaScript />\` to your root layout (App Router) or pages/_app (Pages Router).\n\n` +
-      `4. Run \`npx inspa\` from this folder.\n\n` +
+      `3. Load the overlay: run \`${inspaHere("init")}\` again once the config exists, and it adds \`<InspaScript />\` to your root layout (App Router) or pages/_app (Pages Router).\n\n` +
+      `4. Run \`${inspaHere()}\` from this folder.\n\n` +
       `${NEXT_NEEDS_INTEGRATION}\n` +
       `Next.js support is in preview; see packages/next/README.md for details.\n`,
   );
@@ -179,7 +180,7 @@ async function runInitConfig(io: CliIO, plan: InitPlan, opts: InitOptions): Prom
   for (const f of plan.files) io.out(`${f.create ? "Created" : "Updated"} ${f.name}:\n${f.edits.map((e) => `  - ${e}\n`).join("")}`);
   if (manualText) io.err(`\n${manualText}`);
   io.out(installHint);
-  if (next) io.out(`\nThen run \`npx inspa\` from this folder.\n`);
+  if (next) io.out(`\nThen run \`${inspaHere()}\` from this folder.\n`);
   if (!next) {
     io.out(
       `\nOptional: if a query parameter shows your app's empty/error states (e.g. ?state=empty), declare them so the\n` +

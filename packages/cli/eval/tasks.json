@@ -1,5 +1,5 @@
 {
-  "$comment": "inspa eval's task set (#1504, QH-2). Each set is a gate 11 prompts file and the app its tasks run on, both relative to this file. Run `npx inspa eval --help` from the repo root after `npm run build`.",
+  "$comment": "inspa eval's task set (#1504, QH-2). Each set is a gate 11 prompts file and the app its tasks run on, both relative to this file. Run `node packages/cli/bin/inspa.js eval --help` from the repo root after `npm run build`.",
   "schemaVersion": 1,
   "sets": [
     {

@@ -22,10 +22,11 @@ import type { McpTool, McpToolResult } from "../types.js";
 import { localUrl } from "./screenshot.js";
 import { lockedRefusal } from "../locks.js";
 import { readComputedStyles, type StyleBrowser, type StylesToolDeps } from "./styles.js";
+import { inspaHere } from "../../inspa-command.js";
 
 export const NOT_RUNNING =
   "Inspa isn't running here, so nothing was changed: edit_styles writes through the running Inspa. Ask the designer to run " +
-  "`npx inspa`, or edit the source yourself and call record_step.";
+  `\`${inspaHere()}\`, or edit the source yourself and call record_step.`;
 
 const FETCH_TIMEOUT_MS = 30_000;
 
@@ -111,7 +112,7 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
             (typeof answer.step === "number" ? `. Step ${answer.step} in the designer's History; one Undo takes it back.` : "."),
         );
       }
-      if (res.status === 403) return fail("Inspa refused the request (403): restart `npx inspa` so it writes a fresh .inspa/server.json, then try again.");
+      if (res.status === 403) return fail(`Inspa refused the request (403): restart \`${inspaHere()}\` so it writes a fresh .inspa/server.json, then try again.`);
       if (answer.reason === "busy")
         return fail("Inspa is running another edit right now, so nothing was changed. Wait for it to finish, then call edit_styles again.");
       const why = clip(answer.error ?? `status ${res.status}`);

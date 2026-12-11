@@ -67,7 +67,7 @@ function kitFiles(name: string, slug: string, pluginVersion: string): Record<str
       devDependencies: { "@inspa/vite-plugin": pluginVersion, "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@vitejs/plugin-react": "^6.0.0", vite: "^8.0.0" },
     }),
     ".gitignore": "node_modules\ndist\n",
-    "README.md": `# ${title}\n\nStarted with inspa. \`npm run dev\` runs it; \`npx inspa\` opens it on the canvas.\n`,
+    "README.md": `# ${title}\n\nStarted with inspa. \`npm run dev\` runs it; \`inspa\` opens it on the canvas.\n`,
     "index.html": `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${title.replace(/[<>&"]/g, "")}</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n`,
     "vite.config.ts": `import react from "@vitejs/plugin-react";\nimport inspa from "@inspa/vite-plugin";\nimport { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [react(), inspa()],\n});\n`,
     "src/main.tsx": `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\nimport "./tokens.css";\nimport { App } from "./App";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    <App />\n  </StrictMode>,\n);\n`,

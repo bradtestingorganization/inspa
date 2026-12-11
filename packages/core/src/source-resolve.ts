@@ -148,7 +148,7 @@ export const STALE_SOURCE_ERROR =
 export const NO_TOKEN_SELECTED_ERROR =
   "Inspa can't prove which element this change is for: its location came without the proof the editor holds for the selection, so it may be from before the page last changed. Select the element again, then make the change again.";
 export const NO_TOKEN_ERROR =
-  "This project runs without the Inspa build plugin, so an edit has to prove which element it means: its location must be the selection token the Inspa editor sends (file:line:column#rev.mark). This one is not. Select the element in Inspa and edit it there, or add the build plugin (npx inspa init).";
+  "This project runs without the Inspa build plugin, so an edit has to prove which element it means: its location must be the selection token the Inspa editor sends (file:line:column#rev.mark). This one is not. Select the element in Inspa and edit it there, or add the build plugin (inspa init).";
 
 /** A location that does not hold of the file as it is. Servers answer it `409 { reason: "stale-source" }`. */
 export class StaleSourceError extends Error {

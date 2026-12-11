@@ -1,8 +1,9 @@
 import { mcpConfiguredIn, readMcpPresence } from "../mcp/presence.js";
 import { isRead, reply, type RouteFactory } from "./types.js";
+import { inspaHere } from "../inspa-command.js";
 
 /** What an agent runs to start inspa's MCP server (as `inspa init` writes it into `.mcp.json`). */
-export const MCP_COMMAND = "npx inspa mcp";
+export const mcpCommand = (): string => inspaHere("mcp");
 
 /** `GET /api/mcp/status` (#314, C10 Settings › Connections): whether `inspa mcp` is running for this project. */
 export function mcpStatus(root: string, alive?: (pid: number) => boolean) {
@@ -13,7 +14,7 @@ export function mcpStatus(root: string, alive?: (pid: number) => boolean) {
     clients,
     processes,
     configured: mcpConfiguredIn(root),
-    command: MCP_COMMAND,
+    command: mcpCommand(),
   };
 }
 

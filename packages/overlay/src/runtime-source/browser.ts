@@ -42,7 +42,7 @@ export function isStackReadingBrowser(userAgent: string): boolean {
 }
 
 /** What to do about a stack Inspa cannot read in Chrome or Firefox (#1713). */
-export const PLUGIN_READS_NO_STACK = "Add the Inspa build plugin (npx inspa init), which finds where elements are written without reading stacks, to select them here.";
+export const PLUGIN_READS_NO_STACK = "Add the Inspa build plugin (inspa init), which finds where elements are written without reading stacks, to select them here.";
 
 /** The page's user agent, "" where there is none (a test without a window). */
 export function pageUserAgent(): string {

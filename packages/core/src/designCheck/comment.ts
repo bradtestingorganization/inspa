@@ -12,6 +12,8 @@
  *   pass a mock.
  */
 
+import { inspaCommand } from "@inspa/protocol";
+
 /** Hidden marker that identifies the sticky comment among a PR's comments. */
 export const DESIGN_CHECK_MARKER = "<!-- inspa-design-check -->";
 
@@ -136,7 +138,7 @@ export function renderComment(findings: readonly CommentFinding[], meta: Comment
     const use = f.suggestion ? code(f.kind === "rebuilt-component" ? f.suggestion : cssVar(f.suggestion)) : "—";
     out.push(`| ${isError(f) ? "error" : "warn"} | ${code(`${f.file}:${f.line}`)} | ${label} | ${code(f.value)} | ${use} |`);
   }
-  if (sorted.length > maxRows) out.push("", `…and ${sorted.length - maxRows} more. Run \`npx inspa check\` locally for the full list.`);
+  if (sorted.length > maxRows) out.push("", `…and ${sorted.length - maxRows} more. Run \`${inspaCommand("check")}\` locally for the full list.`);
 
   // Suggested replacements, one block per line that has a safe token swap.
   const byLine = new Map<string, CommentFinding[]>();

@@ -23,9 +23,10 @@ import {
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { DEFAULT_HEIGHT, DEFAULT_WIDTH, ElementMissing, localUrl, shootOnce, type ShotBrowser } from "./screenshot.js";
+import { inspaHere } from "../../inspa-command.js";
 
 export const NOT_RUNNING =
-  "Inspa isn't running here, so there is no working-tree app to compare: run `npx inspa` (or pass `url`, your local dev server).";
+  `Inspa isn't running here, so there is no working-tree app to compare: run \`${inspaHere()}\` (or pass \`url\`, your local dev server).`;
 /** Worktree name for bases this tool starts itself (the designer's is `compare-base`). */
 export const MCP_BASE_NAME = "mcp-compare-base";
 export const DEFAULT_TIMEOUT_MS = 180_000;

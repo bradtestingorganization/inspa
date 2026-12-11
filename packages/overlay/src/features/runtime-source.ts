@@ -68,13 +68,13 @@ export const STALE_NOTICE = {
     "This component was drawn before the file that uses it last changed, so Inspa cannot tell which line it is used on now. Its own props cannot be edited until you reload the preview.",
   /** #1530: an element a Server Component made. Not out of date: there is nothing to reload. */
   server:
-    "This element is rendered by a React Server Component, and without the Inspa build plugin Inspa can only select elements of Client Components. Add the build plugin (npx inspa init) to select it.",
+    "This element is rendered by a React Server Component, and without the Inspa build plugin Inspa can only select elements of Client Components. Add the build plugin (inspa init) to select it.",
 } as const;
 export const STALE_RELOAD_LABEL = "Reload preview";
 
 /** The console's one line about a large React 19 page. */
 export function largePageWarning(elements: number): string {
-  return `This page has ${elements} elements. Without the Inspa build plugin, Inspa makes React 19 record where each element is written, and on a page this large that makes each render several times slower. Add the build plugin (npx inspa init) to avoid it.`;
+  return `This page has ${elements} elements. Without the Inspa build plugin, Inspa makes React 19 record where each element is written, and on a page this large that makes each render several times slower. Add the build plugin (inspa init) to avoid it.`;
 }
 
 export interface SourceLookup extends OverlayFeature {
@@ -93,7 +93,7 @@ interface Meta {
   runtimeSource?: unknown;
 }
 
-const ADD_PLUGIN = "Add the Inspa build plugin (npx inspa init) to select elements here.";
+const ADD_PLUGIN = "Add the Inspa build plugin (inspa init) to select elements here.";
 
 /** Why a React 19 page has no element with a source, by the reason most of its elements have. */
 const WHY_REACT_19: Record<MissReason, (react: number, userAgent: string) => string> = {
@@ -101,12 +101,12 @@ const WHY_REACT_19: Record<MissReason, (react: number, userAgent: string) => str
     `This page runs React ${react}, and Inspa was not in the page before React started, which is how it finds source files on React 19 without the build plugin. ${ADD_PLUGIN}`,
   // Only React 19.0 makes elements without a stack: a page on 19.1 or later never gets this sentence (#1688).
   "no-stack": (react) =>
-    `React ${react} recorded no stack for the elements on this page, which is how Inspa finds where they are written without the build plugin. React 19.0 records none (React 19.1 and later do): update React, or add the Inspa build plugin (npx inspa init), to select elements here.`,
+    `React ${react} recorded no stack for the elements on this page, which is how Inspa finds where they are written without the build plugin. React 19.0 records none (React 19.1 and later do): update React, or add the Inspa build plugin (inspa init), to select elements here.`,
   "unread-stack": (react, userAgent) =>
     `${browserName(userAgent)} does not give Inspa a stack it can read for this page's React ${react} elements, so Inspa cannot tell where they are written. ` +
     (isStackReadingBrowser(userAgent)
       ? PLUGIN_READS_NO_STACK
-      : "Open this session in Chrome or Firefox, or add the Inspa build plugin (npx inspa init), to select elements here."),
+      : "Open this session in Chrome or Firefox, or add the Inspa build plugin (inspa init), to select elements here."),
   placeholder: (react) =>
     `React ${react} stopped recording where elements are written on this page, so Inspa cannot tell which source file they come from. ${ADD_PLUGIN}`,
   server: (react) =>

@@ -2,7 +2,7 @@
  * `inspa init --agent [claude|cursor|codex]` (#594, #1380): set up the coding agent the team
  * already uses, in the folder it is run from.
  *
- *  - #594: the Inspa MCP server (`npx inspa mcp`) and a short guidance file.
+ *  - #594: the Inspa MCP server (`inspa mcp`, as `inspaHere` resolves it) and a short guidance file.
  *  - #1380, the harness pack: hooks (path guard, no installs or dev-server restarts, format the
  *    edited file, Design Check on the lines just changed, see `agent-hooks.ts`) and two skills
  *    (the scoped UI edit, an accessibility review).
@@ -23,19 +23,44 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { CliIO } from "./index.js";
+import { inspaHere, inspaHereParts } from "./inspa-command.js";
 
 export const AGENTS = ["claude", "cursor", "codex"] as const;
 export type AgentName = (typeof AGENTS)[number];
 
 export const isAgentName = (v: string): v is AgentName => (AGENTS as readonly string[]).includes(v);
 
-/** The MCP server entry every agent gets. */
-export const MCP_SERVER = { command: "npx", args: ["inspa", "mcp"] } as const;
+/** The MCP server entry every agent gets: the inspa command that runs on this machine now (ON-7). */
+export function mcpServerEntry(): { command: string; args: string[] } {
+  return inspaHereParts("mcp");
+}
 
-export const CODEX_TOML = `[mcp_servers.inspa]
-command = "npx"
-args = ["inspa", "mcp"]
-`;
+/**
+ * Whether an `mcpServers.inspa` entry is one Inspa wrote, in this or an earlier form (the npx
+ * form, `inspa mcp`, `<node> <…>/bin/inspa.js mcp`): such an entry is brought up to date on
+ * install and taken out on remove. Anything else is the user's and is kept.
+ */
+export function isInspaMcpEntry(entry: unknown): boolean {
+  if (!isObject(entry) || typeof entry.command !== "string" || !Array.isArray(entry.args)) return false;
+  if (Object.keys(entry).some((k) => k !== "command" && k !== "args")) return false;
+  const words = [entry.command, ...entry.args];
+  if (!words.every((w) => typeof w === "string")) return false;
+  const last = words.at(-1);
+  const head = words.slice(0, -1) as string[];
+  if (last !== "mcp") return false;
+  if (head.length === 2 && head[0] === "npx" && head[1] === "inspa") return true;
+  if (head.length === 1 && /(^|[/\\])inspa(\.cmd|\.exe)?$/.test(head[0]!)) return true;
+  return head.length === 2 && /(^|[/\\])node(\.exe)?$/i.test(head[0]!) && /[/\\]bin[/\\]inspa\.js$/.test(head[1]!);
+}
+
+/** TOML string: JSON's escaping is valid TOML for basic strings. */
+const tomlString = (s: string) => JSON.stringify(s);
+
+/** Codex's MCP config, which lives in the home folder: printed, never written. */
+export function codexToml(): string {
+  const { command, args } = mcpServerEntry();
+  return `[mcp_servers.inspa]\ncommand = ${tomlString(command)}\nargs = [${args.map(tomlString).join(", ")}]\n`;
+}
 
 /** Codex only runs hooks when the feature is on; it lives in the home folder, so it is only printed. */
 export const CODEX_HOOKS_TOML = `[features]
@@ -101,7 +126,7 @@ Change what was asked, where it lives, with the design system. Nothing else.
 3. **Stay in scope.** Edit the file the element lives in and the stylesheet that styles it. No refactors, renames, dependency changes or unrelated formatting. Do not install packages and do not start, stop or restart the dev server: it hot-reloads your edits.
 4. **Use the system.** Call \`list_tokens\` and \`list_components\` before you write a colour, spacing, font size, radius or new markup. Use the token (\`var(--name)\`) or the shared component. Never write a raw hex or px value where a token exists.
 5. **House rules.** When \`.inspa/rules.md\` exists, read it first and follow it.
-6. **Check.** Run \`inspa.check\` (or \`npx inspa check --base HEAD\`) and fix every finding on lines you changed. A hook may hand you findings right after an edit: fix those before you finish.
+6. **Check.** Run \`inspa.check\` (or \`inspa check --base HEAD\` in a terminal) and fix every finding on lines you changed. A hook may hand you findings right after an edit: fix those before you finish.
 7. **Look.** Take a \`screenshot\` of the element and compare it with the request.
 8. **Report** in one or two plain sentences: what changed, at which scope, and any finding you left with the reason.
 `,
@@ -207,12 +232,14 @@ function planMcpJson(path: string): FileChange {
     throw new Refused(`"mcpServers" in ${path} isn't an object; fix it or add the server by hand. Not changed.`);
   }
   const map: Record<string, unknown> = isObject(servers) ? servers : {};
+  const entry = mcpServerEntry();
   if (map.inspa !== undefined) {
-    // Already there: identical is a no-op; a customised entry is the user's and is kept.
-    const same = JSON.stringify(map.inspa) === JSON.stringify(MCP_SERVER);
-    return { path, what, outcome: same ? "unchanged" : "kept", before, after: before };
+    // Already there: identical is a no-op; a customised entry is the user's and is kept; one an
+    // earlier Inspa wrote (say the npx form, which never ran) is brought up to date.
+    if (JSON.stringify(map.inspa) === JSON.stringify(entry)) return { path, what, outcome: "unchanged", before, after: before };
+    if (!isInspaMcpEntry(map.inspa)) return { path, what, outcome: "kept", before, after: before };
   }
-  doc.mcpServers = { ...map, inspa: { command: MCP_SERVER.command, args: [...MCP_SERVER.args] } };
+  doc.mcpServers = { ...map, inspa: entry };
   return jsonChange(path, what, before, doc, true);
 }
 
@@ -224,7 +251,7 @@ function planRemoveMcpJson(path: string): FileChange {
   const doc = parseJsonObject(path, before, "remove the server");
   const servers = doc.mcpServers;
   if (!isObject(servers) || servers.inspa === undefined) return { path, what, outcome: "absent", before, after: before };
-  if (JSON.stringify(servers.inspa) !== JSON.stringify(MCP_SERVER)) return { path, what, outcome: "kept", before, after: before };
+  if (!isInspaMcpEntry(servers.inspa)) return { path, what, outcome: "kept", before, after: before };
   const { inspa: _inspa, ...rest } = servers;
   if (Object.keys(rest).length) doc.mcpServers = rest;
   else delete doc.mcpServers;
@@ -275,13 +302,24 @@ function planRemoveAgentsMd(path: string): FileChange {
 //
 // NOT VERIFIED against the vendors' current documentation: this was written without network
 // access. Each writer documents the format it assumes; https://inspa.app/docs/agents.html records that a manual
-// trial per agent is still to be done. Every hook runs `npx inspa hook <event> --agent <name>`
+// trial per agent is still to be done. Every hook runs `inspa hook <event> --agent <name>`
 // (agent-hooks.ts), which reads the agent's JSON on stdin and answers in that agent's protocol.
 // ---------------------------------------------------------------------------------------------
 
-/** Every hook command Inspa installs starts with this; `--remove` finds its hooks by it. */
-export const HOOK_COMMAND_PREFIX = "npx inspa hook ";
-export const hookCommand = (event: string, agent: AgentName) => `${HOOK_COMMAND_PREFIX}${event} --agent ${agent}`;
+/** The hook command Inspa installs: the inspa command that runs on this machine now (ON-7). */
+export const hookCommand = (event: string, agent: AgentName) => inspaHere(`hook ${event} --agent ${agent}`);
+
+/**
+ * Whether a hook command is one Inspa installed, in this or an earlier form (the npx form,
+ * `inspa hook …`, `<node> <…>/bin/inspa.js hook …`, paths quoted or not): `--remove` finds its
+ * hooks by it, and install treats one as already there.
+ */
+export function isInspaHookCommand(command: unknown): boolean {
+  return typeof command === "string" && /^(npx\s+inspa|"?[^"]*?(^|[/\\])inspa(\.cmd|\.exe)?"?|"?[^"]*?node(\.exe)?"? "?[^"]*?[/\\]bin[/\\]inspa\.js"?) hook \S/i.test(command);
+}
+
+/** An Inspa hook in a form other than the ones `keep` lists (an earlier one, or another Node path): replaced on install. */
+const isStaleHook = (command: unknown, keep: ReadonlySet<string>) => isInspaHookCommand(command) && !keep.has(command as string);
 
 /** Seconds a post-edit hook (formatter plus Design Check) may take before the agent gives up on it. */
 const POST_EDIT_TIMEOUT_S = 60;
@@ -301,8 +339,8 @@ interface NestedHook {
  */
 function mergeNestedHooks(path: string, doc: Record<string, unknown>, hooks: readonly NestedHook[]): boolean {
   if (doc.hooks !== undefined && !isObject(doc.hooks)) throw new Refused(`"hooks" in ${path} isn't an object; fix it or add the hooks by hand. Not changed.`);
+  let changed = removeNestedHooks(doc, new Set(hooks.map((h) => h.command)));
   const all = (doc.hooks ?? {}) as Record<string, unknown>;
-  let changed = false;
   for (const h of hooks) {
     const list = all[h.event];
     if (list !== undefined && !Array.isArray(list)) throw new Refused(`"hooks.${h.event}" in ${path} isn't an array; fix it or add the hooks by hand. Not changed.`);
@@ -316,8 +354,8 @@ function mergeNestedHooks(path: string, doc: Record<string, unknown>, hooks: rea
   return changed;
 }
 
-/** Take Inspa's commands out of a Claude Code / Codex hooks object, dropping what is left empty. */
-function removeNestedHooks(doc: Record<string, unknown>): boolean {
+/** Take Inspa's commands (except those in `keep`) out of a Claude Code / Codex hooks object, dropping what is left empty. */
+function removeNestedHooks(doc: Record<string, unknown>, keep: ReadonlySet<string> = new Set()): boolean {
   if (!isObject(doc.hooks)) return false;
   let changed = false;
   for (const [event, list] of Object.entries(doc.hooks)) {
@@ -328,7 +366,7 @@ function removeNestedHooks(doc: Record<string, unknown>): boolean {
         kept.push(entry);
         continue;
       }
-      const rest = entry.hooks.filter((x) => !(isObject(x) && typeof x.command === "string" && x.command.startsWith(HOOK_COMMAND_PREFIX)));
+      const rest = entry.hooks.filter((x) => !(isObject(x) && isStaleHook(x.command, keep)));
       if (rest.length === entry.hooks.length) kept.push(entry);
       else {
         changed = true;
@@ -399,7 +437,7 @@ export function codexHooksChange(cwd: string, remove = false): FileChange {
 }
 
 /** Cursor's hook list: event name → `[ { "command": "…", "matcher"?: "…" } ]`. */
-const CURSOR_HOOKS: ReadonlyArray<{ event: string; command: string; matcher?: string }> = [
+const cursorHooks = (): ReadonlyArray<{ event: string; command: string; matcher?: string }> => [
   { event: "preToolUse", matcher: "Write|Edit|Delete", command: hookCommand("pre-edit", "cursor") },
   { event: "beforeShellExecution", command: hookCommand("pre-shell", "cursor") },
   { event: "afterFileEdit", command: hookCommand("format", "cursor") },
@@ -433,7 +471,7 @@ export function cursorHooksChange(cwd: string, remove = false): FileChange {
   if (remove) {
     for (const [event, list] of Object.entries(all)) {
       if (!Array.isArray(list)) continue;
-      const rest = (list as unknown[]).filter((x) => !(isObject(x) && typeof x.command === "string" && x.command.startsWith(HOOK_COMMAND_PREFIX)));
+      const rest = (list as unknown[]).filter((x) => !(isObject(x) && isInspaHookCommand(x.command)));
       if (rest.length === list.length) continue;
       changed = true;
       if (rest.length) all[event] = rest;
@@ -444,7 +482,17 @@ export function cursorHooksChange(cwd: string, remove = false): FileChange {
     if (changed && Object.keys(doc).every((k) => k === "version")) return { path, what: "hooks", outcome: "removed", before, after: null };
     return jsonChange(path, "hooks", before, doc, changed, true);
   }
-  for (const h of CURSOR_HOOKS) {
+  const want = cursorHooks();
+  const keep = new Set(want.map((h) => h.command));
+  for (const [event, list] of Object.entries(all)) {
+    if (!Array.isArray(list)) continue;
+    const rest = (list as unknown[]).filter((x) => !(isObject(x) && isStaleHook(x.command, keep)));
+    if (rest.length === list.length) continue;
+    changed = true;
+    if (rest.length) all[event] = rest;
+    else delete all[event];
+  }
+  for (const h of want) {
     const list = all[h.event];
     if (list !== undefined && !Array.isArray(list)) throw new Refused(`"hooks.${h.event}" in ${path} isn't an array; fix it or add the hooks by hand. Not changed.`);
     const entries = (list ?? []) as unknown[];
@@ -649,7 +697,7 @@ function next(agent: AgentName, wrote: boolean, opts: InitAgentOptions): string 
   }
   return (
     (wrote ? "\n" : "") +
-    `Add this to ~/.codex/config.toml (Inspa doesn't edit files in your home folder):\n\n${CODEX_TOML}\n` +
+    `Add this to ~/.codex/config.toml (Inspa doesn't edit files in your home folder):\n\n${codexToml()}\n` +
     `and turn Codex's hooks on there, so .codex/hooks.json runs:\n\n${CODEX_HOOKS_TOML}\n` +
     (opts.writeAgentsMd ? "" : "Pass --write-agents-md to also add Inspa guidance to this folder's AGENTS.md.\n") +
     `Next: restart Codex, then ask it to call inspa.resolve_element.\n${rules}`

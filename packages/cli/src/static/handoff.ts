@@ -4,7 +4,7 @@
  * and GitHub is the only service spoken to, through the designer's own `gh`.
  *
  * 1. **The package** (`buildHandoffPackage`): `handoffs/<date>-<slug>/` in the design folder, with
- *    - `site/`: the pages, styles, partials and assets as they are now (engineers open it with `npx inspa`);
+ *    - `site/`: the pages, styles, partials and assets as they are now (engineers open it with `inspa`);
  *    - `screenshots/<page>-before.png` / `-after.png`: each page at the last hand-off (or the first commit)
  *      and now, served by the built-in static server without live reload;
  *    - `tokens.json` (W3C design tokens) and `tailwind.tokens.js`: `styles/tokens.css` for engineers' stacks;
@@ -231,8 +231,8 @@ export function handoffMarkdown(input: HandoffSpecInput): string {
   lines.push("## Open it", "");
   lines.push(
     input.designRepo
-      ? `Clone ${input.designRepo} and run \`npx inspa\` in this hand-off's \`site/\` folder (or in the repository) to see every page on the canvas, select elements and read their source.`
-      : "Run `npx inspa` in this hand-off's `site/` folder to see every page on the canvas, select elements and read their source.",
+      ? `Clone ${input.designRepo} and run \`inspa\` in this hand-off's \`site/\` folder (or in the repository) to see every page on the canvas, select elements and read their source.`
+      : "Run `inspa` in this hand-off's `site/` folder to see every page on the canvas, select elements and read their source.",
   );
   lines.push("Any static server works too (`npx serve site`): there is no build step.", "");
   return lines.join("\n");
