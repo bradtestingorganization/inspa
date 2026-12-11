@@ -5,7 +5,7 @@
  */
 import type { Frame } from "../doc.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "../frames/facts.js";
-import { sizeRows, themeLabel, THEMES, hasThemeChip, currentRow } from "../frames/sizes.js";
+import { currentRow, hasThemeChip, sizeChipLine, sizeRows, THEMES, themeLabel } from "../frames/sizes.js";
 import { currentState, menuStates, stateLabelOf, LIVE_STATE } from "../frames/states.js";
 import { COMING_SOON } from "../frames/commands.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
