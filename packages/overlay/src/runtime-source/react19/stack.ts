@@ -141,3 +141,31 @@ export function frameOfStack(stack: unknown): JsxFrame {
   // #1713: a named React frame in the `@` notation may be JavaScriptCore's too, with the same tail calls.
   return unnamed || !first.v8 ? { url: frame.url, line: frame.line, column: frame.column, unproven: true } : { url: frame.url, line: frame.line, column: frame.column };
 }
+
+/**
+ * #1372: React Flight's server stack names the server module by URL: `about://React/Server/<url>?<n>`
+ * (React 19.1+; `rsc://React/Server/` before it). The prefix (with its environment name) and the
+ * counter React adds to every replayed frame are dropped: what is left is the server's own URL for
+ * the module, e.g. `webpack-internal:///(rsc)/./app/page.tsx` on Next's webpack.
+ */
+const SERVER_URL = /^(?:about|rsc):\/\/React\/[^/]+\/(.+?)(?:\?\d+)?$/;
+
+/**
+ * The frame of the Server Component code that wrote a JSX element (#1372): an element whose stack is
+ * React's `fakeJSXCallSite` (see `frameOfStack`) has, right under it, the frame React replayed from
+ * the server, whose position is in the server's generated code of that module. Null for any other
+ * stack, or a server frame of a shape this does not know. Only V8's notation (Node's, the engine the
+ * server ran): a server frame in another notation is not read.
+ */
+export function serverFrameOfStack(stack: unknown): StackFrame | null {
+  if (typeof stack !== "string" || !stack) return null;
+  const lines = stack.split("\n", 4);
+  let i = parseLine(lines[0] ?? "") ? 0 : 1;
+  const first = parseLine(lines[i] ?? "");
+  if (!first || !first.v8 || lastName(first.fn) !== "fakeJSXCallSite") return null;
+  const frame = parseLine(lines[++i] ?? "");
+  if (!frame || !frame.v8) return null;
+  const m = SERVER_URL.exec(frame.url);
+  if (!m || !m[1]) return null;
+  return { url: m[1], line: frame.line, column: frame.column };
+}

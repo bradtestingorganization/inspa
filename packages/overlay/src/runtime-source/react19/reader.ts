@@ -64,6 +64,14 @@
  * location is checked against and what its mark is read from, exactly as a map's text is above.
  * A call with no argument is `no-argument`; one whose module version's text is not known is
  * `no-map`. An element a Server Component made was never a call on the client: `server`.
+ *
+ * ## Next App Router: a Server Component's element (#1372)
+ * Its fiber's `_debugStack` is the one React replayed from the server (./stack.ts,
+ * `serverFrameOfStack`): the frame names the server's module (`webpack-internal:///(rsc)/./app/page.tsx`)
+ * and a position in the server's generated code of it. Next's dev server hands out that module's map
+ * (`/__nextjs_source-map?filename=<url>`, what React's own `findSourceMapURL` asks it for), with the
+ * file's text, so the frame is mapped and checked exactly as a Vite module's is. No map, a frame of
+ * another shape, or a page that is not Next's App Router: `server`, as before.
  */
 import { committedHost, componentName, createPageLookup, domProps, instanceRootOf, isObject, type FiberLike, type ReadHints } from "../fibers.js";
 import type { SourceMark } from "../hash.js";
@@ -86,7 +94,7 @@ import type { CapturedCall, CapturedModule, Capture } from "./capture.js";
 import { checkUses, proxyUses, vouches, type ArgumentCheck, type UsesLoader } from "./arguments.js";
 import { codeOf, createMapLoader, pageLoaded, type MapLoader } from "./maps.js";
 import { originalPosition, type DecodedSourceMap, type OriginalPosition } from "./sourcemap.js";
-import { frameOfStack, type StackFrame } from "./stack.js";
+import { frameOfStack, serverFrameOfStack, type StackFrame } from "./stack.js";
 
 type Outcome = OriginalPosition | MissReason | "pending";
 /** A position in a file of the project, checked against the file's current text. */
@@ -405,9 +413,50 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   }
 
   const lookupPage = createPageLookup<Capture>((capture) => typeof capture.lookup === "function");
-  function pageOf(node: unknown): { capture: Capture | null; versions: SourceVersions | null } {
+  function pageOf(node: unknown): { capture: Capture | null; versions: SourceVersions | null; win: Window | null } {
     const { capture, win } = lookupPage(node);
-    return { capture, versions: win ? sourceVersionsOf(win) : null };
+    return { capture, versions: win ? sourceVersionsOf(win) : null, win };
+  }
+
+  /** Per map URL of a Server Component's module (#1372): the decoded map, null when it has none, `"loading"` until known. */
+  const serverMaps = new Map<string, DecodedSourceMap | null | "loading">();
+  /** What each server element's stack resolved to, once that can no longer change for the root (as `settled`). */
+  const serverSettled = new WeakMap<object, { root: string; outcome: OriginalPosition | "server" }>();
+
+  /**
+   * #1372: where a Server Component wrote this host element, from the server stack React replayed
+   * on it, through the module map Next's dev server hands out. `"server"` when it cannot be known.
+   */
+  function locateServer(fiber: FiberLike, win: Window | null, root: string): Outcome {
+    const holder = (fiber as { _debugStack?: unknown })._debugStack;
+    if (!isObject(holder)) return "server";
+    const known = serverSettled.get(holder);
+    if (known && known.root === root) return known.outcome;
+    const settle = (outcome: OriginalPosition | "server") => {
+      serverSettled.set(holder, { root, outcome });
+      return outcome;
+    };
+    const frame = serverFrameOfStack(holder.stack);
+    // Only Next's App Router (its flight data, `self.__next_f`) has the endpoint the map is asked of.
+    if (!frame || !win || !loader.loadMap || !("__next_f" in win)) return settle("server");
+    let mapUrl: string;
+    try {
+      mapUrl = new URL(`/__nextjs_source-map?filename=${encodeURIComponent(frame.url)}`, win.location.href).href;
+    } catch {
+      return settle("server");
+    }
+    const map = serverMaps.get(mapUrl);
+    if (map === undefined) {
+      serverMaps.set(mapUrl, "loading");
+      const done = (m: DecodedSourceMap | null) => {
+        serverMaps.set(mapUrl, m);
+        notify();
+      };
+      loader.loadMap(mapUrl).then(done, () => done(null));
+      return "pending";
+    }
+    if (map === "loading") return "pending";
+    return settle((map && positionIn(map, frame.line, frame.column)) || "server");
   }
 
   /** `at` as a place in the project, if the text it was worked out against is the file's text now. */
@@ -432,32 +481,35 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     return isObject(fiber) && typeof fiber.type === "string" && "_debugOwner" in fiber && !("_debugSource" in fiber);
   }
 
-  function outcomeOf(fiber: FiberLike, root: string): { outcome: Outcome; capture: Capture | null; versions: SourceVersions | null } {
+  function outcomeOf(fiber: FiberLike, root: string): { outcome: Outcome; capture: Capture | null; versions: SourceVersions | null; server?: true } {
     const props = domProps(fiber.stateNode);
-    const { capture, versions } = pageOf(fiber.stateNode);
+    const { capture, versions, win } = pageOf(fiber.stateNode);
     const call = capture && props !== undefined ? capture.lookup(props) : undefined;
     if (call && isObject(call.element)) return { outcome: locateCall(call, capture!, root), capture, versions };
-    return { outcome: isServerElement(fiber) ? "server" : "no-capture", capture, versions };
+    if (!isServerElement(fiber)) return { outcome: "no-capture", capture, versions };
+    return { outcome: locateServer(fiber, win, root), capture, versions, server: true };
   }
 
   function read(fiber: unknown, root: string, hints?: ReadHints): RuntimeSource | StaleSource | null {
     try {
       if (!isHost19(fiber)) return null;
-      const { outcome, capture, versions } = outcomeOf(fiber, root);
-      if (typeof outcome === "string" || !capture) return null;
+      const { outcome, capture, versions, server } = outcomeOf(fiber, root);
+      if (typeof outcome === "string" || (!capture && !server)) return null;
       const where = check(outcome, root, versions);
       if (where === null || where === "pending") return null;
       if (where === "stale") return "stale";
       const { mark, ...at } = where;
       const host = committedHost(fiber, hints, true);
       const owner = isObject(host._debugOwner) && typeof (host._debugOwner as FiberLike).tag === "number" ? (host._debugOwner as FiberLike) : null;
-      const component = (owner && componentName(owner.type)) || fileBaseName(where.file);
+      // #1372: a Server Component's element is owned by the server's description of the component (`{ name, env }`).
+      const serverOwner = server && isObject(host._debugOwner) && typeof host._debugOwner.name === "string" ? host._debugOwner.name : "";
+      const component = (owner && componentName(owner.type)) || serverOwner || fileBaseName(where.file);
       let usage: SourceLocation | null = null;
       let usageMark: SourceMark | undefined;
       let usageStale = false;
       const instance = owner ? instanceRootOf(host, owner, hints) : null;
-      const call = instance ? capture.lookup(instance.memoizedProps) : undefined;
-      if (call && isObject(call.element)) {
+      const call = instance && capture ? capture.lookup(instance.memoizedProps) : undefined;
+      if (call && capture && isObject(call.element)) {
         const at = locateCall(call, capture, root); // "pending": the element is stamped again when the map is in
         const checked = typeof at === "string" ? null : check(at, root, versions);
         if (checked === "stale") usageStale = true;
