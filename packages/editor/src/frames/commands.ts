@@ -77,9 +77,10 @@ export interface FrameCommands {
   /**
    * P0-12 (PF-Explore "Sketch to lo-fi draft", E16 OV-12): Make this on a drawing. One lo-fi explore draft built from the
    * project's components (the starter kit when it has none), beside `over` (the frame the drawing sits on, or null);
-   * no agent run. Resolves true when it was made; false when the host said why it couldn't (in a toast).
+   * no agent run. `takes` 3 (×3, #1314) asks for three takes, kept as one explore set (A, B, C, each with Pick).
+   * Resolves true when it was made; false when the host said why it couldn't (in a toast).
    */
-  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null) => Promise<boolean>;
+  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null, takes?: 1 | 3) => Promise<boolean>;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */
