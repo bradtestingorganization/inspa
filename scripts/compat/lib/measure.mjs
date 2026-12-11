@@ -3,7 +3,7 @@
 // `inspa:select` messages the app frame posts to the Inspa page. That holds for the build plugin
 // and for the proxy alike, so a fixture's two modes are measured the same way.
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -189,6 +189,8 @@ export function changedFiles(before, after) {
 /**
  * Drive the UI at `url` and measure. Never throws for something the app or Inspa did wrong: that
  * goes into the returned object (`error`, and the phases that could not run stay empty).
+ * `diagDir`: where a run that did not pass leaves `failure.png` (the editor page as it was); what the canvas held then
+ * is `diagnostics` in the returned object (#1007: a hosted runner's failures could not be read from text alone).
  */
 export async function measure({
   url,
@@ -201,6 +203,7 @@ export async function measure({
   timeoutMs = 120_000,
   headless = true,
   log = () => {},
+  diagDir = null,
 }) {
   // A Server Component's element (`server: true`) has no source without the build plugin (#1530, #1433): it must select nothing.
   const refuses = (el) => el.server === true && via === "proxy";
@@ -221,8 +224,13 @@ export async function measure({
     },
     hydration: [],
     error: null,
+    // Set only when the run did not pass: what the canvas held at the end, and each time the app frame was opened again.
+    diagnostics: null,
   };
+  const reopened = [];
   let browser;
+  let page = null;
+  let appSel = null;
   try {
     browser = await loadPlaywright()[browserName].launch({ headless });
   } catch (err) {
@@ -230,7 +238,7 @@ export async function measure({
     return out;
   }
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     // Hydration errors (#1630): a page Inspa changed so that React threw the server HTML away. Only
     // the app frame counts; the first 300 characters of each message are kept.
     const noteHydration = (text) => {
@@ -304,7 +312,7 @@ export async function measure({
     log(
       `screen ${opened.matched ? route : `${route} not on the canvas; the first one`} open after ${((Date.now() - t0) / 1000).toFixed(1)}s (${opened.screens} on the canvas)`,
     );
-    let appSel = opened.selector;
+    appSel = opened.selector;
     let app = page.frameLocator(appSel).first();
     const target = (el) => app.locator(el.selector).first();
     const isRendered = (el) =>
@@ -313,7 +321,7 @@ export async function measure({
         .catch(() => false);
 
     // No screen for the route on the canvas: navigate the first screen's app there.
-    if (!opened.matched) {
+    const navigateToRoute = async () => {
       await app.locator("body").waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
       // The frame starts as about:blank, where "/app" means Inspa's own page: wait for the app's document (#1688),
       // and for it to finish loading (#1774): a navigation while its modules are on their way cancels them, and
@@ -326,7 +334,28 @@ export async function measure({
         if (/^https?:/.test(href) && state === "complete") break;
       }
       await app.locator("body").evaluate((_, route) => window.location.assign(route), manifest.route);
-    }
+    };
+    if (!opened.matched) await navigateToRoute();
+
+    // The live app frame can go away after openScreen picked it (#1007): on a slow runner the editor can still re-key
+    // or settle its screens once it has found the app's routes, and a selector of the old screen then matches nothing,
+    // so every element reads as "not on the page". Before each phase, open the screen again when its frame is gone.
+    const reopenIfGone = async (phase) => {
+      if (
+        (await page
+          .locator(appSel)
+          .count()
+          .catch(() => 0)) > 0
+      )
+        return;
+      const was = appSel;
+      opened = await openScreen(page, route, { deadline }).catch(() => opened);
+      appSel = opened.selector;
+      app = page.frameLocator(appSel).first();
+      if (!opened.matched) await navigateToRoute().catch(() => {});
+      reopened.push({ phase, was, now: appSel });
+      log(`the app frame was gone before ${phase}; opened the screen again (${opened.screens} on the canvas)`);
+    };
 
     // 1. First selectable: click until the app frame answers with a selection that has a source.
     let rendered = [];
@@ -412,6 +441,7 @@ export async function measure({
     };
 
     // 2. Click-to-source: every element of the manifest, located vs expected.
+    await reopenIfGone("click-to-source");
     const entries = [];
     for (const el of manifest.elements) {
       const here = rendered.includes(el) || (await isRendered(el));
@@ -436,12 +466,29 @@ export async function measure({
       if (!el) throw new Error(`the element to edit ("${wanted.id}") is not on the page`);
       out.edit.element = el.id;
       out.edit.file = manifest.edit.file ?? el.source.split(":")[0];
+      await reopenIfGone("the direct edit");
       const before = snapshotFiles(workDir);
-      await locate(el); // selected
-      await sleep(600);
-      await target(el).dblclick({ timeout: 5000 });
-      out.edit.attempted = true;
-      await app.locator("[contenteditable]").first().waitFor({ state: "attached", timeout: 10_000 });
+      // A double-click that does not start the text edit (app-rsc on a hosted runner, #1007) gets one more try after
+      // an Escape and a fresh selection, as `locate` clicks twice; `gestures` says how many it took.
+      for (let gesture = 1; ; gesture++) {
+        await locate(el); // selected
+        await sleep(600);
+        await target(el).dblclick({ timeout: 5000 });
+        out.edit.attempted = true;
+        out.edit.gestures = gesture;
+        const editing = await app
+          .locator("[contenteditable]")
+          .first()
+          .waitFor({ state: "attached", timeout: 10_000 })
+          .then(
+            () => null,
+            (err) => err,
+          );
+        if (!editing) break;
+        if (gesture === 2) throw editing;
+        log("the double-click did not start a text edit; trying once more");
+        await page.keyboard.press("Escape").catch(() => {});
+      }
       await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
       await page.keyboard.press("Enter");
       for (const until = Date.now() + 30_000; Date.now() < until && !out.edit.fileChanged; await sleep(250)) {
@@ -488,7 +535,43 @@ export async function measure({
   } catch (err) {
     out.error = String(err.message ?? err).split("\n")[0];
   } finally {
+    const failed = out.error || !out.edit.success || out.sources.exact + out.sources.refused < out.sources.total;
+    if (failed && page) out.diagnostics = await diagnose(page, { appSel, reopened, diagDir }).catch((err) => ({ error: String(err?.message ?? err) }));
     await browser.close().catch(() => {});
   }
   return out;
+}
+
+/**
+ * What the editor page held when a run did not pass (#1007): its screens (`data-frame` id, aria-label, whether a live
+ * app runs in it), whether the app frame the run measured is still there and the address it shows, and a screenshot
+ * (`failure.png` in `diagDir`, which the compat workflow uploads with the results).
+ */
+async function diagnose(page, { appSel, reopened, diagDir }) {
+  const screens = await page
+    .locator('[data-testid="editor-frame"]')
+    .evaluateAll((els) => els.map((el) => ({ id: el.dataset.frame ?? null, label: el.getAttribute("aria-label"), live: !!el.querySelector("iframe.ed-app") })))
+    .catch(() => []);
+  const attached = appSel
+    ? (await page
+        .locator(appSel)
+        .count()
+        .catch(() => 0)) > 0
+    : false;
+  const appUrl = attached
+    ? await page
+        .frameLocator(appSel)
+        .first()
+        .locator("body")
+        .evaluate(() => [window.location.href, document.readyState, (document.querySelector("h1")?.textContent ?? "").slice(0, 120)], null, { timeout: 2000 })
+        .then(([href, readyState, h1]) => ({ href, readyState, h1 }))
+        .catch(() => null)
+    : null;
+  let screenshot = null;
+  if (diagDir) {
+    mkdirSync(diagDir, { recursive: true });
+    screenshot = "failure.png";
+    await page.screenshot({ path: join(diagDir, screenshot), timeout: 10_000 }).catch(() => (screenshot = null));
+  }
+  return { appFrame: appSel, appFrameAttached: attached, app: appUrl, screens, reopened, screenshot };
 }
