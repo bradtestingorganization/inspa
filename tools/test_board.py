@@ -978,6 +978,35 @@ class PrMergeOverlap(unittest.TestCase):
         r.pr_merge()
         self.assertEqual(r.merged, [{"merge_method": "squash", "sha": "abc123"}])
 
+    def test_with_one_check_per_head_a_green_pr_main_outran_merges_without_a_recheck_and_says_so(self):
+        self.assertEqual(board.MAX_CHECKS, 1)  # #1135: rechecks caught no real break in 81 runs
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("success")
+        r.main = "main02"  # another PR, checked on main01 too, merged first and overlaps this one
+        r.compare["main01"] = (1, [{"filename": "packages/core/src/agent/leases.ts"}])
+        out = r.pr_merge()
+        self.assertEqual(len(r.dispatches), 1)  # no second run on main02
+        self.assertEqual(r.merged, [{"merge_method": "squash", "sha": "abc123"}])
+        self.assertIn("path: direct merge on main (check budget used, merged without another run)", out)
+        path = [t for n, t in r.notes if n == 40 and "<!-- merge-path -->" in t][0]
+        self.assertIn("1 time already (at most 1 per head)", path)
+        self.assertIn("main moved 1 commit since the main that check ran on, overlapping it in packages/core", path)
+        self.assertIn("not checked with it", path)
+
+    def test_with_one_check_per_head_a_push_still_gets_its_own_first_check(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("success")
+        r.head = "fff999"  # #516: a new head is not what the first run checked, so it is checked itself
+        r.runs["fff999"] = all_green_runs()
+        r.compare["fff999"] = r.compare["abc123"]
+        out = r.pr_merge()
+        self.assertEqual(r.merged, [])
+        self.assertEqual(r.dispatches[-1], {"pr": "40", "head": "fff999", "base": "main01"})
+        self.assertIn("PENDING: check runs on main main01 plus fff999", out)
+
+    @mock.patch.object(board, "MAX_CHECKS", 2)  # the recheck path, used when the cap is above one
     def test_overlap_again_after_a_green_run_runs_check_once_more_then_merges_on_the_budget(self):
         r = self.repo()
         self.dispatched(r)
@@ -1000,6 +1029,7 @@ class PrMergeOverlap(unittest.TestCase):
         self.assertIn("2 times already (at most 2 per head)", path)
         self.assertIn("not checked with it", path)
 
+    @mock.patch.object(board, "MAX_CHECKS", 2)  # the recheck path, used when the cap is above one
     def test_two_prs_green_on_the_same_main_the_second_runs_again_after_the_first_lands(self):
         r = self.repo()
         self.dispatched(r)
@@ -1438,7 +1468,23 @@ class BatchRepo:
 
 class PrMergeBatch(unittest.TestCase):
     """#655: green PRs that wait on a check at the same time share one merge-check run, merge together when it is
-    green, and go back to their own checks when it is red."""
+    green, and go back to their own checks when it is red. A batch mate is a PR whose green check main outran, so
+    batches need a cap above one run per head; these tests pin MAX_CHECKS at 2 (#1135 set the default to 1)."""
+
+    def setUp(self):
+        patcher = mock.patch.object(board, "MAX_CHECKS", 2)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_with_the_default_one_check_per_head_no_batch_forms(self):
+        patcher = mock.patch.object(board, "MAX_CHECKS", 1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        r = BatchRepo(self)  # 41, 42, 43 each green on main00, then main01 overlapped all three
+        out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [])  # 41's one check is used: no batch with 42 and 43, no run at all
+        self.assertEqual(r.merged, [41])
+        self.assertIn("(check budget used, merged without another run)", out)
 
     BATCH = {"pr": "41", "head": "head41", "base": "main01", "batch": "41:head41 42:head42 43:head43",
              "batch_prs": "41,42,43"}
@@ -2303,6 +2349,7 @@ class PartMerged(unittest.TestCase):
         self.assertIn((128, "PR #40 merged."), posted)
         self.assertTrue(posted[-1][1].startswith("<!-- release agent="))
 
+    @mock.patch.object(board, "MAX_CHECKS", 2)  # batches need a cap above one run per head (#1135)
     def test_a_green_batch_sends_its_parts_tickets_to_todo(self):
         r = BatchRepo(self)
         r.parts = {42}
