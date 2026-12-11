@@ -20,6 +20,7 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
+import { addJsonToken, JsonTokenError } from "./edit/token-json.js";
 
 export type TokenWriteReason = "invalid" | "exists" | "no-tokens-file";
 
@@ -182,7 +183,8 @@ export function tokensWriteFile(root: string): string {
   } catch (err) {
     throw new TokenWriteError((err as Error).message, "no-tokens-file");
   }
-  const css = files.find((f) => f.endsWith(".css"));
+  // A project whose tokens live only in token JSON gets the new token there (#1505).
+  const css = files.find((f) => f.endsWith(".css")) ?? files.find((f) => f.endsWith(".json"));
   if (!css) {
     throw new TokenWriteError(
       "Making a token needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json \"tokens\"). Nothing was written.",
@@ -190,6 +192,17 @@ export function tokensWriteFile(root: string): string {
     );
   }
   return css;
+}
+
+/** `text` (the tokens file `file`) with `token` added in that file's own format: CSS / Tailwind `@theme`, or token JSON. */
+function addToTokensFile(file: string, text: string, token: NewToken): string {
+  if (!file.endsWith(".json")) return addTokenToCss(text, token);
+  try {
+    return addJsonToken(text, token.name, token.value);
+  } catch (e) {
+    if (e instanceof JsonTokenError) throw new TokenWriteError(e.message, /already/.test(e.message) ? "exists" : "invalid");
+    throw e;
+  }
 }
 
 /** Every token name the project already has (in any tokens file, CSS or JSON). */
@@ -209,7 +222,7 @@ export function checkNewToken(root: string, token?: NewToken): { tokensFile: str
   const tokensFile = tokensWriteFile(root);
   if (token) {
     if (existingNames(root).has(token.name)) throw new TokenWriteError(`The design system already has ${token.name}`, "exists");
-    addTokenToCss(readFileSync(path.join(root, tokensFile), "utf8"), token);
+    addToTokensFile(tokensFile, readFileSync(path.join(root, tokensFile), "utf8"), token);
   }
   return { tokensFile };
 }
@@ -224,7 +237,7 @@ export async function writeToken(root: string, token: NewToken): Promise<WriteTo
   const tokensFile = tokensWriteFile(root);
   if (existingNames(root).has(token.name)) throw new TokenWriteError(`The design system already has ${token.name}`, "exists");
   const abs = path.join(root, tokensFile);
-  const next = addTokenToCss(await readFile(abs, "utf8"), token);
+  const next = addToTokensFile(tokensFile, await readFile(abs, "utf8"), token);
   assertInDesignerScope(root, [abs]);
   await writeFileAtomic(abs, next, "utf8");
   return { ...token, tokensFile };

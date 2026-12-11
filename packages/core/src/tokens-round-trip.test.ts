@@ -175,6 +175,16 @@ describe("token JSON writes", () => {
 });
 
 describe("adding a token", () => {
+  it("goes in token JSON when the project keeps its tokens only there", async () => {
+    const root = project("json");
+    const { writeToken } = await import("./tokens-write.js");
+    const before = readFileSync(path.join(root, "tokens.json"), "utf8");
+    const r = await writeToken(root, { name: "--space-8", value: "32px" });
+    expect(r.tokensFile).toBe("tokens.json");
+    expect(readFileSync(path.join(root, "tokens.json"), "utf8")).toBe(addJsonToken(before, "--space-8", "32px"));
+    expect(readTokenModel(root).find((t) => t.name === "--space-8")?.values).toEqual({ base: "32px" });
+  });
+
   it("goes in a Tailwind v4 stylesheet's @theme block, next to its kind", () => {
     const css = readFileSync(path.join(FIXTURES, "tailwind/app.css"), "utf8");
     const next = addTokenToCss(css, { name: "--color-muted", value: "#6b7280" });
