@@ -113,7 +113,14 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
             ? Array.from(document.querySelectorAll<HTMLElement>(sel)).find((e) => e.textContent?.toLowerCase().includes(text.toLowerCase()))
             : document.querySelector<HTMLElement>(sel);
           if (el) {
-            const anims = el.getAnimations({ subtree: true });
+            // A count that rolls (MO-ISL-6: the rail's Checks count, the History count) is text changing in place, which
+            // V3-01 puts on the fade token ("crossfades of text that changes in place (counts, labels)"). It is its own
+            // element on its own token, not part of the surface that opens, and it rolls whenever the number changes,
+            // so a frame's checks arriving mid-open must not count as the surface's motion (#1147).
+            const anims = el.getAnimations({ subtree: true }).filter((a) => {
+              const target = (a.effect as KeyframeEffect | null)?.target;
+              return !(target instanceof Element && target.closest(".ed-roll"));
+            });
             const props = new Set<string>();
             let transformKeyframe = false;
             for (const a of anims) {
@@ -215,8 +222,7 @@ test.describe("motion on", () => {
     const props = new Set(samples.flatMap((s) => s.props));
     for (const p of props) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
     // Any animation CSS still runs on it is timed on the glide spring, never an ease-out one-off.
-    const easings = new Set(samples.flatMap((s) => s.easings));
-    for (const e of easings) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
     await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
   });
 
@@ -387,7 +393,7 @@ test.describe("motion on", () => {
     await open(page);
     await waitForQuietPage(page);
     await expect(page.getByTestId("composer-box")).toHaveAttribute("data-state", "closed");
-    type Edge = { top: number; x: number };
+    type Edge = { top: number; x: number; t: number; state: string | null };
     const run = await page.evaluate(
       () =>
         new Promise<{
@@ -413,12 +419,12 @@ test.describe("motion on", () => {
               }),
             );
           }, 100);
-          const tick = () => {
+          const tick = (frameAt: number) => {
             const el = document.querySelector<HTMLElement>('[data-testid="composer-box"]');
             if (el) {
               const r = el.getBoundingClientRect();
-              rects.push({ top: r.top, x: r.left + r.width / 2 });
               last = el.dataset.state ?? null;
+              rects.push({ top: r.top, x: r.left + r.width / 2, t: frameAt, state: last });
               if (last === "opening") sawOpening = true;
             }
             const now = performance.now();
@@ -433,15 +439,26 @@ test.describe("motion on", () => {
     // The card's x is its centre: it grows out of the capsule on both sides (440 to 720 px wide), so each edge alone
     // travels about 190 px and at the glide spring's peak speed (about 0.13 of the way per 60 Hz frame) a smooth edge
     // moves about 24 px a frame. A snap to the card (or back) moves the centre about 55 px and the top about 40 px in
-    // one frame, so these two still catch any jump.
+    // one frame. A loaded runner paints every 30 to 100 ms, not every 16.7: the box still follows the spring, but one
+    // sample then spans several 60 Hz frames (39 px in 99 ms seen on a smooth run, #1147). So a step may cover the
+    // spring's peak speed for the frames that really passed, and never a snap's 45 px whatever the gap.
     for (let i = 1; i < run.rects.length; i++) {
       const a = run.rects[i - 1]!;
       const b = run.rects[i]!;
+      const frames = Math.max(1, Math.round((b.t - a.t) / (1000 / 60)));
       for (const k of ["top", "x"] as const) {
         const jump = Math.abs(b[k] - a[k]);
-        expect(jump, `frame ${i}: ${k} jumped ${jump} px`).toBeLessThanOrEqual(24);
+        const most = Math.min(24 * frames, 45);
+        expect(jump, `frame ${i} (${frames} at 60 Hz): ${k} jumped ${jump} px`).toBeLessThanOrEqual(most);
       }
     }
+    // Esc mid-flight starts from where the box is: the centre keeps going the way it was going (the card's centre is
+    // left of the capsule's) for the first closing frame, never springs back toward the capsule (a stale start rect).
+    const turn = run.rects.findIndex((r) => r.state === "closing");
+    expect(turn, "the card turned to closing").toBeGreaterThan(0);
+    const beforeTurn = run.rects[turn - 1]!;
+    const atTurn = run.rects[turn]!;
+    expect(atTurn.x, "the first closing frame keeps the opening's way").toBeLessThanOrEqual(beforeTurn.x + 2);
     expect(run.last).toBe("closed");
   });
 });

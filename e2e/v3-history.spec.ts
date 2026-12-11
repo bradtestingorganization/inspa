@@ -60,10 +60,11 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
-async function send(page: Page, prompt: string) {
-  await page.evaluate(([p, sel]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt: p, selection: sel } })), [
+async function send(page: Page, prompt: string, route?: string) {
+  await page.evaluate(([p, sel, r]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt: p, selection: sel, route: r } })), [
     prompt,
     selection,
+    route,
   ] as const);
   const title = prompt.split("\n")[0]!;
   const card = page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(title)}]`);
@@ -209,10 +210,32 @@ test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Und
   await page.screenshot({ path: test.info().outputPath("history-restore-toast.png") });
 
   const undoBtn = page.getByTestId("editor-toast-action");
-  await expect(undoBtn).toBeVisible({ timeout: 5000 });
+  await expect(undoBtn).toHaveText("Undo", { timeout: 5000 });
   await undoBtn.click();
   await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterTwo);
+});
+
+test("V3-10 Restore toast: Undo restore only when the restore undid several turns", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Several one change\n- color: var(--color-danger)");
+  const afterOne = readFileSync(join(app, REL), "utf8");
+  await send(page, "Several two change\n- font-weight: 700");
+  await send(page, "Several three change\n- font-style: italic");
+
+  await page.keyboard.press("Shift+H");
+  await expect(page.getByTestId("history-entry")).toHaveCount(3, { timeout: 10_000 });
+  const oldest = page.getByTestId("history-entry").nth(2);
+  await oldest.click();
+  await oldest.getByTestId("history-revert-turn").click();
+
+  await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  const toast = page.getByTestId("editor-toast").filter({ hasText: 'Restored to "Several one change" · Undid 2 turns' });
+  await expect(toast).toBeVisible({ timeout: 5000 });
+  await expect(toast.getByTestId("editor-toast-action")).toHaveText("Undo restore");
+  await page.screenshot({ path: test.info().outputPath("history-restore-several-toast.png") });
 });
 
 test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banner, and the banner leaves", async ({ page }) => {
@@ -240,8 +263,9 @@ test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banne
   await expect(list.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
   await expect(list.getByTestId("history-entry").first()).toContainText('Undid "Banner two change');
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
-  await expect(page.getByTestId("editor-toast").filter({ hasText: "Restored. 1 turn undone" })).toBeVisible({ timeout: 5000 });
-  await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo restore");
+  await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Banner two change"' })).toBeVisible({ timeout: 5000 });
+  // One turn undone: the toast says 'Undid "…"', so its button is plain Undo (Undo restore is for several turns).
+  await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo");
   // Focus goes to the turn restored to, rather than falling to the page as the banner leaves.
   await expect(list.getByTestId("history-entry").filter({ hasText: "Banner one change" })).toBeFocused();
 
@@ -311,6 +335,67 @@ test("T-HI-10: landed run See changes opens History on that turn and fits the ch
   }).toPass({ timeout: 5000 });
 });
 
+/** Samples the s1 frame every frame for 2 s from now: whether it carried the MO-HI-8 pulse, and its animation's keyframes. */
+function samplePulse(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<{ marked: boolean; frames: { opacity?: string; transform?: string }[]; props: string[] }>((resolve) => {
+        let marked = false;
+        let frames: { opacity?: string; transform?: string }[] = [];
+        const props = new Set<string>();
+        const t0 = performance.now();
+        const tick = () => {
+          const el = document.querySelector<HTMLElement>('[data-testid="editor-frame"][data-frame="s1"]');
+          if (el?.hasAttribute("data-changed-pulse")) marked = true;
+          for (const a of document.getAnimations()) {
+            if ((a as CSSAnimation).animationName !== "ed-changed-pulse") continue;
+            const kfs = (a.effect as KeyframeEffect).getKeyframes();
+            frames = kfs.map((k) => ({ opacity: k.opacity as string | undefined, transform: k.transform as string | undefined }));
+            for (const k of kfs) for (const key of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(key)) props.add(key);
+          }
+          if (performance.now() - t0 > 2000) return resolve({ marked, frames, props: [...props] });
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
+test.describe("MO-HI-8 (motion on): See changes pulses the changed frame's ring once", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("MO-HI-8: the Changed ring pulses scale 1 -> 1.02 -> 1, ring opacity .4 -> 1, transform and opacity only, then clears", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await send(page, "Pulse change", "/invoices");
+    const sampling = samplePulse(page);
+    await page.getByTestId("runs-stack").getByTestId("run-see-change").click();
+    await expect(page.getByTestId("history")).toBeVisible({ timeout: 5000 });
+    const got = await sampling;
+    expect(got.marked).toBe(true);
+    expect(got.props.sort()).toEqual(["opacity", "transform"]);
+    expect(got.frames[0]).toMatchObject({ opacity: "0.4" });
+    expect(got.frames.some((f) => /scale\(1\.02\)/.test(f.transform ?? ""))).toBe(true);
+    expect(got.frames.some((f) => f.opacity === "1")).toBe(true);
+    // Once: the mark clears when the pulse ends, and the other frame never pulsed.
+    await expect(page.locator('[data-testid="editor-frame"][data-frame="s1"]')).not.toHaveAttribute("data-changed-pulse", "", { timeout: 3000 });
+    await expect(page.locator("[data-changed-pulse]")).toHaveCount(0);
+  });
+});
+
+test("MO-HI-8 (reduced motion): See changes opens History with no pulse", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await send(page, "Quiet change", "/invoices");
+  const sampling = samplePulse(page);
+  await page.getByTestId("runs-stack").getByTestId("run-see-change").click();
+  await expect(page.getByTestId("history")).toBeVisible({ timeout: 5000 });
+  const got = await sampling;
+  expect(got.marked).toBe(false);
+  expect(got.frames).toEqual([]);
+});
+
 test.describe("T-HI-11 (motion on): slot morph curves, compositor-only, and single scrub dot", () => {
   test.use({ reducedMotion: "no-preference" });
 
@@ -369,6 +454,120 @@ test.describe("T-HI-11 (motion on): slot morph curves, compositor-only, and sing
     await expect(scrub).toHaveCount(1);
     const sameDot = await page.evaluate((d) => d === document.querySelector('[data-glide="history-scrub"]'), dotHandle);
     expect(sameDot).toBe(true);
+  });
+});
+
+test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards below FLIP down", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("MO-HI-9: Restore adds a card that enters on soft while the older cards glide down on transform only", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await send(page, "Turn one change\n- color: var(--color-danger)");
+    await send(page, "Turn two change\n- font-weight: 700");
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(2);
+    await expect(page.getByTestId("history-entry").first()).not.toHaveAttribute("data-born", "");
+    const ids = await page.getByTestId("history-entry").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.entry!));
+    await page.getByTestId("history-entry").nth(1).click();
+
+    // Sample every frame from the click until the new card has settled.
+    const sampling = page.evaluate(
+      (old) =>
+        new Promise<{ born: string[]; motions: string[]; states: string[]; moved: string[]; props: string[]; tops: Record<string, number[]> }>((resolve) => {
+          const born = new Set<string>();
+          const motions: string[] = [];
+          const states: string[] = [];
+          const moved = new Set<string>();
+          const props = new Set<string>();
+          const tops: Record<string, number[]> = {};
+          const t0 = performance.now();
+          const tick = () => {
+            for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
+              const id = el.dataset.entry!;
+              if (el.hasAttribute("data-born")) {
+                born.add(id);
+                if (el.dataset.motion) motions.push(el.dataset.motion);
+                if (el.dataset.state) states.push(el.dataset.state);
+              }
+              if (old.includes(id)) (tops[id] ??= []).push(Math.round(el.getBoundingClientRect().top));
+              for (const a of el.getAnimations()) {
+                const eff = a.effect as KeyframeEffect | null;
+                if (!eff || a instanceof CSSAnimation || a instanceof CSSTransition) continue;
+                if (old.includes(id)) moved.add(id);
+                for (const kf of eff.getKeyframes()) {
+                  for (const k of Object.keys(kf)) if (!["offset", "easing", "composite", "computedOffset"].includes(k)) props.add(k);
+                }
+              }
+            }
+            const settled =
+              born.size > 0 &&
+              states.at(-1) === "open" &&
+              [...moved].every((id) => {
+                const el = document.querySelector<HTMLElement>(`[data-entry="${id}"]`);
+                return !el?.getAnimations().some((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
+              });
+            if (settled || performance.now() - t0 > 8000) {
+              return resolve({ born: [...born], motions, states, moved: [...moved], props: [...props], tops });
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+      ids,
+    );
+    await page.getByTestId("history-revert-turn").click();
+    const res = await sampling;
+
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    const first = page.getByTestId("history-entry").first();
+    // The Restore card is the one born at the top, on liquid's soft spring.
+    expect(res.born).toEqual([await first.getAttribute("data-entry")]);
+    expect(res.motions).toContain("soft");
+    expect(res.states).toContain("opening");
+    await expect(first).toHaveAttribute("data-state", "open");
+    // Both older cards glided down with a FLIP on transform only, never a jump: each frame's top is at or below the last.
+    expect(res.moved.sort()).toEqual([...ids].sort());
+    for (const p of res.props) expect(["transform", "opacity"]).toContain(p);
+    for (const id of ids) {
+      const t = res.tops[id]!;
+      expect(t.length).toBeGreaterThan(3);
+      for (let i = 1; i < t.length; i++) expect(t[i]!).toBeGreaterThanOrEqual(t[i - 1]! - 1);
+      expect(new Set(t).size).toBeGreaterThan(2);
+    }
+  });
+
+  test("MO-HI-9 reduced motion: the list reflows at once and the new card only fades", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page);
+    await send(page, "Turn one change\n- color: var(--color-danger)");
+    await send(page, "Turn two change\n- font-weight: 700");
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(2);
+    await page.getByTestId("history-entry").nth(1).click();
+    const flips = page.evaluate(
+      () =>
+        new Promise<{ motions: string[]; flips: number }>((resolve) => {
+          const motions: string[] = [];
+          let flips = 0;
+          const t0 = performance.now();
+          const tick = () => {
+            for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
+              if (el.hasAttribute("data-born") && el.dataset.motion) motions.push(el.dataset.motion);
+              flips += el.getAnimations().filter((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)).length;
+            }
+            if (performance.now() - t0 > 2500) return resolve({ motions, flips });
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("history-revert-turn").click();
+    const res = await flips;
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    expect(res.flips).toBe(0);
+    expect(new Set(res.motions)).toEqual(new Set(["fade"]));
   });
 });
 
