@@ -437,7 +437,7 @@ describe("every route of both registries", () => {
     }
     expect(schema.size).toBeGreaterThan(30);
     /** Names that hold words, numbers or choices in every route: given a harmless value, so the body gets as far as its locations. */
-    const SCALARS: Record<string, unknown> = { prompt: "make this text red", n: 1, op: "delete", where: "before", name: "title", text: "CHANGED", value: { kind: "string", value: "X" }, description: undefined, method: undefined, url: undefined, headers: undefined };
+    const SCALARS: Record<string, unknown> = { prompt: "make this text red", n: 1, mode: "visual", op: "delete", where: "before", name: "title", text: "CHANGED", value: { kind: "string", value: "X" }, description: undefined, method: undefined, url: undefined, headers: undefined };
 
     const edit = createEditRoutes({ root, agent: spy as never });
     const variants = createVariantsApi({ root, beforeUrl: "http://127.0.0.1:1", agent: () => spy as never });
