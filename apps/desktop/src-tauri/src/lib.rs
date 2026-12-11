@@ -461,7 +461,11 @@ fn start_launcher(app: &AppHandle) {
     let resources = app.path().resource_dir().ok();
     std::thread::spawn(move || {
         let shell = h.state::<Shell>();
-        let opts = launcher::StartOptions { proc_dir: shell.run.as_ref().map(|r| r.path.clone()), run_id: shell.run.as_ref().map(|r| r.id.clone()), env: vec![] };
+        // The bundled sample app (#1396): the launcher's Try it on a sample app reads it from here.
+        let env = launcher::sample_dir(resources.as_deref())
+            .map(|dir| vec![(launcher::SAMPLE_ENV.to_string(), dir.to_string_lossy().into_owned())])
+            .unwrap_or_default();
+        let opts = launcher::StartOptions { proc_dir: shell.run.as_ref().map(|r| r.path.clone()), run_id: shell.run.as_ref().map(|r| r.id.clone()), env };
         let started = launcher::Runtime::locate(resources.as_deref()).and_then(|rt| {
             eprintln!("[shell] runtime: node={} cli={} bundled={}", rt.node.display(), rt.cli.display(), rt.bundled);
             launcher::start(&rt, START_TIMEOUT, &opts)

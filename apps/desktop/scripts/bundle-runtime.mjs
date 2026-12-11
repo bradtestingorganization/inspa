@@ -13,16 +13,21 @@
 //    app finds or fetches an agent when it is first used (ADR, Agents; that find/fetch code is #1390, engine lane,
 //    not landed yet: point this at its module once it does). The script fails if one got in anyway,
 //    and removes source maps and type declarations, which nothing runs.
+// 2b. Stages the sample app (#1396, ON-5) in resources/sample/: examples/ledgerly's source, a setup.mjs that installs
+//    its run dependencies on first use, and sample.json (scripts/sample.mjs). Source only, by the founder's call on
+//    #1396 (option b): the dependencies are 40-45 MiB of Vite's native bundler, over the budget, and unsigned.
 // 3. Lists every Mach-O file in resources/macho.txt (the inventory the signed build, #1486, signs), prints the size
-//    of each top-level folder and fails over the budget (280 MiB for runtime/ and app/ together).
+//    of each top-level folder and fails over the budget (280 MiB for runtime/, app/ and sample/ together).
 // 4. Copies the result to a folder OUTSIDE the repo and runs it there with `env -i PATH=/usr/bin:/bin`: inside
-//    the repo, Node resolves a missing package from product/node_modules and hides the gap (ADR, the trap).
+//    the repo, Node resolves a missing package from product/node_modules and hides the gap (ADR, the trap). With the
+//    app, it also sets the sample up there (its first-use install, from the npm registry) and starts it with only
+//    the runtime on PATH, then fetches its page and /api/invoices.
 //
 // Everything is written to *.partial and renamed only after every check passed, so a failed download, a wrong
 // checksum, a failed install or a blown budget leaves the previous output as it was and no partial folder.
 // The root package.json and lockfile are not touched: the install happens in resources/app/ from tarballs.
 //
-// Options: --no-build (reuse dist/), --with-agents (keep the agent executables, for a measurement; skips the
+// Options: --no-build (reuse dist/), --no-sample (leave out resources/sample), --with-agents (keep the agent executables, for a measurement; skips the
 // assertion), --runtime-only (no app/; for tests), --no-check (skip step 4), --out <dir> (instead of
 // src-tauri/resources), --lock <file>, --dist-url <url> (instead of https://nodejs.org/dist; http only on
 // loopback, for tests), --budget-mb <n>.
@@ -56,6 +61,7 @@ import { delimiter, dirname, join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { setUpAndFetch, stageSample } from "./sample.mjs";
 
 const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PRODUCT = join(DESKTOP, "..", "..");
@@ -93,7 +99,7 @@ export function inventoryOf(t) {
   return t.os === "win32" ? { file: "pe.txt", kind: "PE", allowed: ALLOWED_PE } : { file: "macho.txt", kind: "Mach-O", allowed: ALLOWED_MACHO };
 }
 
-/** The default budget for resources/runtime and resources/app together (#1468; the spike measured 261). */
+/** The default budget for resources/runtime, resources/app and resources/sample together (#1468; the spike measured 261). */
 export const BUDGET_MIB = 280;
 
 /** The only Mach-O files the resources may hold: the agent executables are fetched later, never shipped (ADR, Agents). */
@@ -276,6 +282,7 @@ function parseArgs(argv) {
   return {
     target: value("--target", defaultTarget()),
     build: !argv.includes("--no-build"),
+    sample: !argv.includes("--no-sample"),
     withAgents: argv.includes("--with-agents"),
     runtimeOnly: argv.includes("--runtime-only"),
     check: !argv.includes("--no-check"),
@@ -360,13 +367,15 @@ async function buildRuntime(opts, t, version, expected, work) {
 /** Step 2: the workspace packages' production install in `<out>/app.partial`. */
 function buildApp(opts, t, runtime, work) {
   // Every workspace package the app installs, in build order: @inspa/core depends on @inspa/protocol and
-  // @inspa/agents at runtime, @inspa/vite-plugin on @inspa/overlay (which needs protocol). Without their tarballs
+  // @inspa/agents at runtime, @inspa/vite-plugin on @inspa/overlay (which needs protocol), the CLI on @inspa/data (which
+  // needs core; it was missing here, so the release build failed with a 404 for it). Without their tarballs
   // here (and in `overrides`), the install below would look them up on the npm registry instead.
   const PACKAGES = [
     ["@inspa/protocol", "packages/protocol"],
     ["@inspa/agents", "packages/agents"],
     ["@inspa/overlay", "packages/overlay"],
     ["@inspa/core", "packages/core"],
+    ["@inspa/data", "packages/data"],
     ["@inspa/vite-plugin", "packages/vite-plugin"],
     ["@inspa/ui", "packages/ui"],
     ["inspa", "packages/cli"],
@@ -408,9 +417,10 @@ function buildApp(opts, t, runtime, work) {
 }
 
 /** Step 3: sizes, by top-level folder, against the budget. */
-function report(opts, runtime, app) {
+function report(opts, runtime, app, sample) {
   const rows = [["runtime", sizeOf(runtime)]];
   if (app) rows.push(["app", sizeOf(app)]);
+  if (sample) rows.push(["sample", sizeOf(sample)]);
   const total = rows.reduce((n, [, b]) => n + b, 0);
   console.log(`\nsizes (MiB, apparent):`);
   for (const [n, b] of rows) console.log(`  resources/${n.padEnd(8)} ${String(mib(b)).padStart(7)}`);
@@ -430,12 +440,13 @@ function report(opts, runtime, app) {
 }
 
 /** Step 4: run the result from a copy outside the repo, with no Node on PATH. */
-function checkOutside(t, runtime, app) {
+async function checkOutside(t, runtime, app, sample) {
   const copy = tempDir("inspa-bundle-check");
   if (t.os === "win32") {
     try {
       cpSync(runtime, join(copy, "runtime"), { recursive: true, verbatimSymlinks: true });
       if (app) cpSync(app, join(copy, "app"), { recursive: true, verbatimSymlinks: true });
+      if (sample) cpSync(sample, join(copy, "sample"), { recursive: true });
       const layout = layoutOf(t, join(copy, "runtime"));
       // Nothing of this machine's environment but what Windows itself needs; no Node on PATH.
       const env = {
@@ -458,6 +469,7 @@ function checkOutside(t, runtime, app) {
       exec("node", layout.node, ["--version"]);
       for (const shim of ["npm", "npx", "corepack"]) exec(shim, layout.shim(shim), ["--version"], true);
       if (app) exec("inspa", layout.node, [join(copy, "app", "node_modules", "inspa", "bin", "inspa.js"), "--version"]);
+      if (app && sample) lines.push(await checkSample(layout.node, copy, { ...env, PATH: `${layout.bin};${env.PATH}` }));
       console.log(`\nchecked outside the repo (${copy}, PATH=${env.PATH} only):\n${lines.join("\n")}`);
     } finally {
       rmSync(copy, { recursive: true, force: true });
@@ -467,6 +479,7 @@ function checkOutside(t, runtime, app) {
   try {
     cpSync(runtime, join(copy, "runtime"), { recursive: true, verbatimSymlinks: true });
     if (app) cpSync(app, join(copy, "app"), { recursive: true, verbatimSymlinks: true });
+    if (sample) cpSync(sample, join(copy, "sample"), { recursive: true });
     const env = { PATH: "/usr/bin:/bin", HOME: copy };
     const bin = join(copy, "runtime", "bin");
     const lines = [];
@@ -480,10 +493,27 @@ function checkOutside(t, runtime, app) {
     exec("npx", join(bin, "npx"), ["--version"]);
     exec("corepack", join(bin, "corepack"), ["--version"]);
     if (app) exec("inspa", join(bin, "node"), [join(copy, "app", "node_modules", "inspa", "bin", "inspa.js"), "--version"]);
+    if (app && sample) lines.push(await checkSample(join(bin, "node"), copy, { PATH: `${bin}:${env.PATH}`, HOME: copy }));
     console.log(`\nchecked outside the repo (${copy}, env -i PATH=/usr/bin:/bin):\n${lines.join("\n")}`);
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
+}
+
+/**
+ * The sample from the copy outside the repo: its first-use setup with the bundled node and npm (from the registry, the
+ * one network step), then its dev server with only the runtime on PATH, the plugin linked from the copy's app/.
+ */
+async function checkSample(node, copy, env) {
+  // The install reaches the registry the way this machine does (a proxy and its CA, if any); nothing else is passed.
+  const net = Object.entries(process.env).filter(([k]) =>
+    /^(https?_proxy|no_proxy|node_extra_ca_certs|npm_config_(registry|cafile|proxy|https_proxy))$/i.test(k),
+  );
+  env = { ...Object.fromEntries(net), ...env };
+  const r = await setUpAndFetch({ node, sampleDir: join(copy, "sample"), to: join(copy, "home", "Ledgerly"), env });
+  if (!r.html.includes('<div id="root">') || !Array.isArray(r.invoices) || !r.invoices.length)
+    throw new Error("check outside the repo failed: the sample's page or /api/invoices is wrong");
+  return `  ${"sample".padEnd(9)} set up in ${r.setup.at(-1).ms} ms, page answered ${r.startMs} ms after start (${r.invoices.length} invoices)`;
 }
 
 export async function main(argv) {
@@ -498,7 +528,7 @@ export async function main(argv) {
   const expected = lock.node.sha256?.[opts.target];
   if (!/^[0-9a-f]{64}$/.test(expected ?? "")) throw new Error(`runtime.lock.json has no SHA-256 for ${opts.target}`);
   mkdirSync(opts.out, { recursive: true });
-  const partials = ["runtime.partial", "app.partial", `${inventory.file}.partial`].map((p) => join(opts.out, p));
+  const partials = ["runtime.partial", "app.partial", "sample.partial", `${inventory.file}.partial`].map((p) => join(opts.out, p));
   // What an earlier run left when it was killed: its partial output and its temporary folders.
   for (const p of partials) rmSync(p, { recursive: true, force: true });
   for (const name of cleanStaleTemp()) console.log(`removed ${name}, left by an earlier run`);
@@ -516,8 +546,13 @@ export async function main(argv) {
   try {
     const runtime = await buildRuntime(opts, t, version, expected, work);
     const app = opts.runtimeOnly ? null : buildApp(opts, t, runtime, work);
+    const sample = app && opts.sample ? stageSample(join(opts.out, "sample.partial")) : null;
     const natives = t.os === "win32" ? peFiles : machOFiles;
-    const macho = [...natives(runtime).map((f) => `runtime/${f}`), ...(app ? natives(app).map((f) => `app/${f}`) : [])];
+    const macho = [
+      ...natives(runtime).map((f) => `runtime/${f}`),
+      ...(app ? natives(app).map((f) => `app/${f}`) : []),
+      ...(sample ? natives(sample).map((f) => `sample/${f}`) : []),
+    ];
     // By file, not only by package name: a renamed package with an executable in it is caught here.
     const unexpected = macho.filter((f) => !inventory.allowed.includes(f));
     if (unexpected.length && !opts.withAgents)
@@ -525,22 +560,23 @@ export async function main(argv) {
     writeFileSync(join(opts.out, `${inventory.file}.partial`), macho.length ? `${macho.join("\n")}\n` : "");
     console.log(`\n${inventory.kind} files (resources/${inventory.file}, what a signed build signs): ${macho.length}`);
     for (const f of macho) console.log(`  ${f}`);
-    report(opts, runtime, app);
+    report(opts, runtime, app, sample);
     if (opts.check) {
-      if (runsHere(t)) checkOutside(t, runtime, app);
+      if (runsHere(t)) await checkOutside(t, runtime, app, sample);
       else console.log(`\nnot checked: ${opts.target} does not run on this machine`);
     }
     // Every check passed: replace the previous output.
     for (const [partial, final] of [
       [runtime, "runtime"],
       [app, "app"],
+      [sample, "sample"],
       [join(opts.out, `${inventory.file}.partial`), inventory.file],
     ]) {
       if (!partial) continue;
       rmSync(join(opts.out, final), { recursive: true, force: true });
       renameSync(partial, join(opts.out, final));
     }
-    console.log(`\nwrote ${opts.out}: Node ${version} (${opts.target})${app ? " and the app" : ""}`);
+    console.log(`\nwrote ${opts.out}: Node ${version} (${opts.target})${app ? " and the app" : ""}${sample ? " and the sample" : ""}`);
   } finally {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
