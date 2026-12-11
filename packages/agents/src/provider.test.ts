@@ -9,8 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ClaudeAgent, type QueryFn, type SdkMessage } from "./claude.js";
 import { WarmPool, type StartupFn } from "./claude-warm.js";
-import { AgentError } from "@inspa/agents";
-import { getAgent, getAgentFor } from "./index.js";
+import { AgentError } from "./errors.js";
 import { CODEX_CONFIG, OpenAIAgent, codexClientOptions, type CodexClientOptions, type CodexLike, type CodexThreadOptions } from "./openai.js";
 import {
   ANTHROPIC_PROVIDER,
@@ -23,8 +22,8 @@ import {
   providerKey,
   providerLabel,
   type AgentProviderConfig,
-} from "@inspa/agents";
-import type { EditTask } from "./types.js";
+} from "./provider.js";
+import type { EditTask } from "./adapter.js";
 
 /** A value standing in for a key, made at run time (never a committed credential-shaped literal). */
 const fakeKey = () => ["test", "azure", "value", String(Date.now())].join("-");
@@ -314,27 +313,5 @@ describe("OpenAIAgent (Codex) with a provider", () => {
     expect(err).toBeInstanceOf(AgentError);
     expect((err as AgentError).hint).toMatch(/^Set AZURE_OPENAI_API_KEY/);
     expect(clients).toHaveLength(0);
-  });
-});
-
-describe("getAgent / getAgentFor pick up the provider", () => {
-  it("passes the provider to the adapter it serves", () => {
-    expect((getAgent("claude", { provider: BEDROCK }) as ClaudeAgent).provider).toEqual(BEDROCK);
-    expect((getAgent("openai", { provider: AZURE }) as OpenAIAgent).provider).toEqual(AZURE);
-    expect((getAgent("claude", { provider: AZURE }) as ClaudeAgent).provider).toEqual(ANTHROPIC_PROVIDER);
-  });
-
-  it("reads the user settings file on every call; the fake agent never reads it", async () => {
-    const cfg = join(dir, "config");
-    const env = { INSPA_CONFIG_DIR: cfg, INSPA_AGENT: "claude" };
-    expect((getAgentFor(dir, "edit", env) as ClaudeAgent).provider).toEqual(ANTHROPIC_PROVIDER);
-    const { mkdir } = await import("node:fs/promises");
-    await mkdir(cfg, { recursive: true });
-    await writeFile(join(cfg, "settings.json"), JSON.stringify({ schemaVersion: 1, agentProvider: VERTEX }));
-    expect((getAgentFor(dir, "edit", env) as ClaudeAgent).provider).toEqual(VERTEX);
-    await writeFile(join(cfg, "settings.json"), JSON.stringify({ schemaVersion: 1, agentProvider: { kind: "vertex", region: "us-east5" } }));
-    const broken = getAgentFor(dir, "plan", env);
-    await expect(broken.plan!({ prompt: "x", n: 2, context: task().context }, { cwd: dir })).rejects.toMatchObject({ kind: "auth", hint: expect.stringContaining("projectId") });
-    expect(getAgentFor(dir, "edit", { ...env, INSPA_AGENT: "fake" }).name).toBe("fake");
   });
 });

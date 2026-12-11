@@ -14,16 +14,15 @@ import {
   buildPlanPrompt,
   cursorArgs,
   cursorModelId,
-  getAgent,
   parsePlan,
   scopedFiles,
   type AgentEvent,
   type CursorChild,
   type CursorSpawner,
   type EditTask,
-} from "../index.js";
+} from "./index.js";
 
-const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
+const FIXTURE = fileURLToPath(new URL("../test/fixtures/basic", import.meta.url));
 
 let dir: string;
 beforeEach(async () => {
@@ -119,14 +118,6 @@ const write = (id: string, path: string, sub: "started" | "completed") => ({
 });
 
 describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
-  it("is picked by getAgent('cursor') with the model; unknown names still throw", () => {
-    expect(getAgent("cursor")).toBeInstanceOf(CursorAgent);
-    expect(getAgent(" Cursor ").name).toBe("cursor");
-    expect((getAgent("cursor", { model: "sonnet-4.5" }) as CursorAgent).model).toBe("sonnet-4.5");
-    expect((getAgent("cursor", { model: "default" }) as CursorAgent).model).toBeUndefined();
-    expect(() => getAgent("cursorr")).toThrow(/Unknown INSPA_AGENT.*cursor/);
-  });
-
   it("maps the result line's usage when the CLI reports it, and leaves it undefined when not (#995)", async () => {
     const withUsage = stubSpawn({
       lines: [{ ...result("Done."), usage: { inputTokens: 1200, outputTokens: 80, cacheReadTokens: 300 } }],

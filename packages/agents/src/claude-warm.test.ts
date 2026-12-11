@@ -19,11 +19,10 @@ import {
   type ToolDecision,
 } from "./claude.js";
 import { MAX_WARM_EDITS, WarmPool, type StartupFn, type WarmQueryLike } from "./claude-warm.js";
-import { getAgent } from "./index.js";
 import { SCOPED_TOOLS, WIDER_MARKER } from "./mode.js";
-import type { AgentEvent, EditTask } from "./types.js";
+import type { AgentEvent, EditTask } from "./adapter.js";
 
-const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
+const FIXTURE = fileURLToPath(new URL("../test/fixtures/basic", import.meta.url));
 
 let dir: string;
 beforeEach(async () => {
@@ -605,22 +604,5 @@ describe("the warm Claude agent (#1371)", () => {
     for (let i = 0; i < MAX_WARM_EDITS; i++) expect((await sonnet.run(task(), { cwd: dir })).warm).toBe(true);
     expect(sdk.sessions[1]!.closed).toBe(true);
     expect(pool.size).toBe(0);
-  });
-
-  it("getAgent keeps it off unless INSPA_WARM_AGENT=1, and then only for the edit role", () => {
-    const warmOf = (a: unknown) => (a as { options: { warm?: boolean } }).options.warm;
-    const before = process.env.INSPA_WARM_AGENT;
-    try {
-      delete process.env.INSPA_WARM_AGENT;
-      expect(warmOf(getAgent("claude", { warm: true }))).toBeUndefined();
-      process.env.INSPA_WARM_AGENT = "0";
-      expect(warmOf(getAgent("claude", { warm: true }))).toBeUndefined();
-      process.env.INSPA_WARM_AGENT = "1";
-      expect(warmOf(getAgent("claude", { warm: true }))).toBe(true);
-      expect(warmOf(getAgent("claude"))).toBeUndefined();
-    } finally {
-      if (before === undefined) delete process.env.INSPA_WARM_AGENT;
-      else process.env.INSPA_WARM_AGENT = before;
-    }
   });
 });
