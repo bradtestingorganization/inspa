@@ -123,6 +123,7 @@ import { installNotes } from "./features/notes.js";
 import { installRoutes } from "./features/routes.js";
 import { installSourceLookup } from "./features/runtime-source.js";
 import { installSelectionColours } from "./features/selection-colours.js";
+import { installReorderRoom } from "./features/reorder-room.js";
 import { installStylePreview } from "./features/style-preview.js";
 import { installTokens } from "./features/tokens.js";
 import { createDesignMode } from "./design-mode.js";
@@ -377,6 +378,8 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   // Tokens (#356 where used, #423 preview): ./features/tokens.ts. Style-inspector previews (#189): ./features/style-preview.ts
   const tokens = installTokens(ctx);
   const stylePreviews = installStylePreview(ctx);
+  // OV-8: the editor's reorder drag makes room among the frame's own elements: ./features/reorder-room.ts
+  const room = installReorderRoom(ctx);
   // Edit marks (#272): ./features/edits.ts. Designer notes (#299) and saved review threads (#941): ./features/notes.ts
   const edits = installEdits(ctx);
   const notes = installNotes(ctx);
@@ -391,7 +394,10 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     selected: () => selected,
     setHovered,
     schedule,
-    dropInspectorPreviews: stylePreviews.dropAll,
+    dropInspectorPreviews: () => {
+      stylePreviews.dropAll();
+      room.reset();
+    },
     typing: () => !!te.editing,
   });
   // Insert from the Library (#339): ./features/insert.ts
@@ -1391,6 +1397,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     audit,
     tokens,
     stylePreviews,
+    room,
     colours,
     edits,
     notes,
