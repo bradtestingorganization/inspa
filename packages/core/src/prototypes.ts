@@ -76,10 +76,33 @@ const isDir = (p: string) => {
   }
 };
 
+/** A Next.js app: a `next.config.*` at the root, or `next` in its package.json. */
+function isNextApp(root: string): boolean {
+  if (["js", "mjs", "cjs", "ts"].some((ext) => existsSync(path.join(root, `next.config.${ext}`)))) return true;
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
+    return !!(pkg.dependencies?.next ?? pkg.devDependencies?.next);
+  } catch {
+    return false;
+  }
+}
+
+const hasFile = (dir: string, stem: string) => ["tsx", "jsx", "ts", "js"].some((ext) => existsSync(path.join(dir, `${stem}.${ext}`)));
+
+/** The TanStack Router file-routes folder (`src/routes` or `app/routes` with a `__root.*`), or null. */
+export function tanstackRoutesDir(root: string): string | null {
+  for (const dir of ["src/routes", "app/routes"]) if (hasFile(path.join(root, dir), "__root")) return dir;
+  return null;
+}
+
 /**
  * Where prototype `slug` goes when it's promoted, following the repo's conventions:
  *
  * - Next.js App Router (`app/` or `src/app/` with a `page.*`): `<app>/<slug>/page.tsx`.
+ * - Next.js Pages Router (a Next app with `pages/` or `src/pages/`): `<pages>/<slug>.tsx`, the route's own
+ *   lower-case name, since Next serves a page at its file name (SR-10).
+ * - TanStack Router file routes (`src/routes/__root.*`): `src/routes/<slug>.tsx`; its code gets
+ *   `createFileRoute` (see {@link fileRoutedPage}).
  * - A pages folder (`src/pages`, `src/routes`, `pages`): `<dir>/<Name>.tsx`, named like the
  *   files already there (PascalCase unless they are kebab/lower case).
  * - Otherwise: `src/pages/<PascalName>.tsx` (or `pages/` when there is no `src/`).
@@ -94,6 +117,12 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
       return { slug, file: `${app}/${slug}/page.tsx`, route };
     }
   }
+  if (isNextApp(root)) {
+    // Next prefers a root `pages/` over `src/pages/`.
+    for (const dir of ["pages", "src/pages"]) if (isDir(path.join(root, dir))) return { slug, file: `${dir}/${slug}.tsx`, route };
+  }
+  const tanstack = tanstackRoutesDir(root);
+  if (tanstack) return { slug, file: `${tanstack}/${slug}.tsx`, route };
   for (const dir of ["src/pages", "src/routes", "pages"]) {
     const abs = path.join(root, dir);
     if (!isDir(abs)) continue;
@@ -107,6 +136,102 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
   }
   const base = isDir(path.join(root, "src")) ? "src/pages" : "pages";
   return { slug, file: `${base}/${pascalCase(slug)}.tsx`, route };
+}
+
+/** A route file's TanStack route export. */
+const ROUTE_EXPORT = /\bexport\s+const\s+Route\s*=/;
+
+/**
+ * TanStack Router file routes serve a file only through its `export const Route = createFileRoute(...)`: wrap a page
+ * module that has none, using its default export as the route's component (a default-exported function becomes a
+ * plain function, so the route file exports only `Route`). Code that already has a `Route` export is left as it is.
+ * Throws a {@link PrototypePromotionError} when there's no default export to route.
+ */
+export function withFileRoute(code: string, route: string): string {
+  if (ROUTE_EXPORT.test(code)) return code;
+  let out = code;
+  let component: string | undefined;
+  const fn = /^export\s+default\s+function\s*([A-Za-z_$][\w$]*)?\s*\(/m.exec(out);
+  if (fn) {
+    component = fn[1] ?? "RoutePage";
+    out = out.slice(0, fn.index) + `function ${component}(` + out.slice(fn.index + fn[0].length);
+  } else {
+    const named =
+      /^export\s+default\s+([A-Za-z_$][\w$]*)\s*;?[ \t]*\n?/m.exec(out) ?? /^export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}\s*;?[^\n]*\n?/m.exec(out);
+    if (named) {
+      component = named[1]!;
+      out = out.slice(0, named.index) + out.slice(named.index + named[0].length);
+    }
+  }
+  if (!component) throw new PrototypePromotionError(`This screen has no default export to serve at ${route}, so it can't be a TanStack route`);
+  const tanstackImport = /^import\s*\{([^}]*)\}\s*from\s*["']@tanstack\/react-router["'];?/m.exec(out);
+  if (tanstackImport) {
+    if (!/\bcreateFileRoute\b/.test(tanstackImport[1]!)) out = out.replace(tanstackImport[0], tanstackImport[0].replace("{", "{ createFileRoute,"));
+  } else out = `import { createFileRoute } from "@tanstack/react-router";\n${out}`;
+  return `${out.replace(/\n*$/, "\n")}\nexport const Route = createFileRoute(${JSON.stringify(route)})({ component: ${component} });\n`;
+}
+
+/** A TanStack setup that regenerates `routeTree.gen.ts` by itself: the router plugin in the Vite config, or a `tsr.config.json`. */
+function regeneratesRouteTree(root: string): boolean {
+  if (existsSync(path.join(root, "tsr.config.json"))) return true;
+  for (const ext of ["ts", "mts", "js", "mjs", "cjs"]) {
+    const f = path.join(root, `vite.config.${ext}`);
+    if (existsSync(f) && /@tanstack\/router-plugin|@tanstack\/router-vite-plugin|@tanstack\/react-start/.test(readFileSync(f, "utf8"))) return true;
+  }
+  return false;
+}
+
+/**
+ * The route tree with route file `file` (at `route`) added, for a TanStack app whose `routeTree.gen.ts` nothing
+ * regenerates (no router plugin): its import, its `.update(...)` and its place in the root's children, in the
+ * tree's own one-line shape. Undefined when the tree needs no change (the plugin writes it, or it has the file
+ * already). Throws a {@link PrototypePromotionError} when the tree can't be read, rather than guessing.
+ */
+export function routeTreeWithFile(root: string, routesDir: string, file: string, route: string): { file: string; data: string } | undefined {
+  if (regeneratesRouteTree(root)) return undefined;
+  const treeRel = `${path.posix.dirname(routesDir)}/routeTree.gen.ts`;
+  const treeAbs = path.join(root, treeRel);
+  const refuse = (why: string) => new PrototypePromotionError(`This app's TanStack route tree ${why}, so ${route} wasn't made a route`);
+  if (!existsSync(treeAbs)) throw refuse(`(${treeRel}) isn't there and no router plugin writes it`);
+  const tree = readFileSync(treeAbs, "utf8");
+  const stem = path.posix.relative(routesDir, file).replace(/\.(?:tsx|jsx|ts|js)$/, "");
+  const imports = [...tree.matchAll(/^import \{ Route as (\w+)RouteImport \} from (["'])\.\/[^"']*?\/?([^"'/]+?)(\.js)?\2;?$/gm)];
+  if (imports.some((m) => m[3] === stem)) return undefined;
+  const updates = [...tree.matchAll(/^const (\w+)Route = \1RouteImport\.update\(.*\);?$/gm)];
+  const children = /(_addFileChildren\(\{)([^}]*)(\}\))/.exec(tree);
+  const sample = updates.find((u) => u[0].includes("getParentRoute: () => rootRouteImport"));
+  const lastImport = imports.at(-1);
+  if (!lastImport || !sample || !children) throw refuse("isn't in a shape inspa can add to");
+  const name = /^[A-Z]/.test(pascalCase(stem)) ? pascalCase(stem) : `R${pascalCase(stem)}`;
+  if (new RegExp(`\\b${name}Route(?:Import)?\\b`).test(tree)) throw refuse(`already has a ${name} route`);
+  const quote = lastImport[2]!;
+  const importLine = `import { Route as ${name}RouteImport } from ${quote}./${path.posix.relative(path.posix.dirname(treeRel), file).replace(/\.(?:tsx|jsx|ts|js)$/, "")}${lastImport[4] ?? ""}${quote};`;
+  const sampleName = sample[1]!;
+  const updateLine = sample[0]
+    .replace(`const ${sampleName}Route = ${sampleName}RouteImport`, `const ${name}Route = ${name}RouteImport`)
+    .replace(/id: (["'])[^"']*\1/, `id: ${JSON.stringify(route)}`)
+    .replace(/path: (["'])[^"']*\1/, `path: ${JSON.stringify(route)}`);
+  let out = tree.replace(lastImport[0], `${lastImport[0]}\n${importLine}`);
+  const lastUpdate = updates.at(-1)![0];
+  out = out.replace(lastUpdate, `${lastUpdate}\n${updateLine}`);
+  out = out.replace(
+    /(_addFileChildren\(\{)([^}]*)(\}\))/,
+    (_m, a: string, list: string, b: string) => `${a}${list.replace(/\s*$/, "")}, ${name}Route${/\s$/.test(list) ? " " : ""}${b}`,
+  );
+  return { file: treeRel, data: out };
+}
+
+/**
+ * The page code and any other file a promoted page at `file` (served at `route`) needs so the app's router serves
+ * it (SR-10): on TanStack file routes, its `createFileRoute` export ({@link withFileRoute}) and, when nothing
+ * regenerates the route tree, the tree's new entry ({@link routeTreeWithFile}). Other routers: the code as it is.
+ */
+export function fileRoutedPage(root: string, file: string, route: string, code: string): { code: string; also: Array<{ file: string; data: string }> } {
+  const routesDir = tanstackRoutesDir(root);
+  if (!routesDir || !file.startsWith(`${routesDir}/`)) return { code, also: [] };
+  const routed = withFileRoute(code, route);
+  const tree = routeTreeWithFile(root, routesDir, file, route);
+  return { code: routed, also: tree ? [tree] : [] };
 }
 
 /**
