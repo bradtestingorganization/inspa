@@ -25,10 +25,29 @@
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
 import { targetsNow } from "./present/targets.js";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { liquid } from "@inspa/kit/motion";
-import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
-import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
+import {
+  chromeScale,
+  frameBounds,
+  zoomAt,
+  type Camera,
+  type Frame,
+} from "./doc.js";
+import {
+  ChromeNotice,
+  useCheckInChromeCommand,
+} from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
@@ -37,9 +56,20 @@ import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
 import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
-import { overlayHandled, OverlayContext, type OverlayStore } from "./overlay/selection.js";
+import {
+  overlayHandled,
+  OverlayContext,
+  type OverlayStore,
+} from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
-import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from "./stores.js";
+import {
+  useCommands,
+  useDoc,
+  useDocApi,
+  useSession,
+  useView,
+  useViewApi,
+} from "./stores.js";
 import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
@@ -60,7 +90,14 @@ import {
   type Camera as CamState,
   type Insets,
 } from "./camera.js";
-import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
+import {
+  canvasSafeArea,
+  createCameraMotion,
+  listenPinch,
+  useCameraMemory,
+  WHEEL_IDLE_MS,
+  type CameraMotion,
+} from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
 import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
@@ -78,7 +115,10 @@ import { ViewingCover } from "./history/ViewingCover.js";
 import { Guides } from "./frames/Guides.js";
 import { SpreadBracket } from "./frames/SpreadBracket.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
-import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
+import {
+  createConnectorZoom,
+  type ConnectorZoom,
+} from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { removeStep } from "./flow/removeStep.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
@@ -91,6 +131,8 @@ import { useFrameCommands } from "./frames/facts.js";
 const CLICK_SLOP = 4;
 /** Zooms this close (relative) draw the connectors the same: a settled zoom that moved less is not written again. */
 const SAME_ZOOM = 1e-3;
+/** CS-1: how long the first fit waits for the project's name (and so its saved camera) before it fits all the same. */
+const FIRST_FIT_WAIT_MS = 600;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
@@ -102,7 +144,10 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The picked flow (E05 FR-14): the other frames dim to 30% and its steps get ink numbers.
   const flows = useDoc((s) => s.flows);
   const pickedId = useView((s) => s.flow);
-  const nums = useMemo(() => stepNumbers(flows.find((f) => f.id === pickedId) ?? null), [flows, pickedId]);
+  const nums = useMemo(
+    () => stepNumbers(flows.find((f) => f.id === pickedId) ?? null),
+    [flows, pickedId],
+  );
   const project = useSession((s) => s.project);
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -114,14 +159,20 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const touched = useRef(false);
   const wasTouched = useCallback(() => touched.current, []);
 
-  const connectorZoom = useMemo(() => createConnectorZoom(view.getState().camera.zoom), [view]);
+  const connectorZoom = useMemo(
+    () => createConnectorZoom(view.getState().camera.zoom),
+    [view],
+  );
   useCameraWriter(view, root, world, connectorZoom);
   useCameraMemory(view, project, wasTouched);
   const motion = useMemo(
     () =>
       createCameraMotion(
         view,
-        () => ({ w: root.current?.clientWidth ?? 0, h: root.current?.clientHeight ?? 0 }),
+        () => ({
+          w: root.current?.clientWidth ?? 0,
+          h: root.current?.clientHeight ?? 0,
+        }),
         () => frameBounds(framesRef.current),
         (flying) => {
           const el = root.current;
@@ -143,7 +194,10 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // Level of detail (SH-3, lod.ts): which frames are blocks, snapshots or live, from the camera subscription.
   const lod = useLevelOfDetail(root, snapshots);
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
-  const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
+  const safe = useCallback(
+    (): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS),
+    [],
+  );
   const lastFit = useRef<CamState | null>(null);
   // First open (and the pages' own fit): the camera starts at the fit, no motion.
   // `kind` (CS-1): "open" for the first open and its refit while untouched, "fit" when the person asked (⇧1).
@@ -160,19 +214,38 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
   // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
   const refit = useRef(() => {});
-  refit.current = () => {
-    if (touched.current) return;
+  // CS-1: only the first open's own fit is fit again. A camera put back on reload ("restore") was never a fit, so
+  // nothing refits it: reload never moves the camera.
+  const stillOpenFit = useCallback(() => {
+    if (touched.current) return false;
     const cur = view.getState().camera;
     const prev = lastFit.current;
-    if (prev && (Math.abs(cur.x - prev.x) > 0.5 || Math.abs(cur.y - prev.y) > 0.5 || Math.abs(cur.zoom - prev.zoom) > 1e-4)) return;
-    fit();
+    return (
+      !!prev &&
+      Math.abs(cur.x - prev.x) <= 0.5 &&
+      Math.abs(cur.y - prev.y) <= 0.5 &&
+      Math.abs(cur.zoom - prev.zoom) <= 1e-4
+    );
+  }, [view]);
+  refit.current = () => {
+    if (stillOpenFit()) fit();
   };
-  useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext), refit);
+  useSafeAreaCamera(
+    root,
+    view,
+    framesRef,
+    motion,
+    safe,
+    useContext(OverlayContext),
+    refit,
+  );
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).
   const glideFit = useCallback(() => {
     const el = root.current;
     if (!el) return;
-    motion.glideTo(fitFrames(framesRef.current, el.clientWidth, el.clientHeight, safe()));
+    motion.glideTo(
+      fitFrames(framesRef.current, el.clientWidth, el.clientHeight, safe()),
+    );
   }, [motion, safe]);
   // The person moved the camera from an island (the navigator, its zoom menu, the minimap) or the canvas menu: that
   // is input, so it stops a flight or an ease where it is (SH-2), and a saved camera is no longer restored over it.
@@ -186,7 +259,10 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     touched.current = true;
     glideFit();
   }, [glideFit]);
-  const openCanvasMenu = useCallback((at: { x: number; y: number }) => openSurfaceMenu("canvas", at.x, at.y), []);
+  const openCanvasMenu = useCallback(
+    (at: { x: number; y: number }) => openSurfaceMenu("canvas", at.x, at.y),
+    [],
+  );
   // Where the pointer last was over the canvas, in canvas px: N and the menu's Add a note put a note there (FR-16).
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const commands = useCommands();
@@ -196,25 +272,43 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     return () => {
       const el = root.current;
       const cam = view.getState().camera;
-      const at = pointer.current ?? (el ? toCanvas(cam, el.clientWidth / 2, el.clientHeight / 2) : { x: 0, y: 0 });
+      const at =
+        pointer.current ??
+        (el
+          ? toCanvas(cam, el.clientWidth / 2, el.clientHeight / 2)
+          : { x: 0, y: 0 });
       const id = `note-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       // The new note takes the keyboard as soon as React draws it, so the keys typed after N land in it.
       focusNoteWhenDrawn(id);
-      add(addNote(id, { x: Math.round(at.x), y: Math.round(at.y) }, framesRef.current));
+      add(
+        addNote(
+          id,
+          { x: Math.round(at.x), y: Math.round(at.y) },
+          framesRef.current,
+        ),
+      );
     };
   }, [commands, view]);
 
-  // The frames' first arrival fits them in the window, once: after that the camera is the person's.
+  // The frames' first arrival fits them in the window, once: after that the camera is the person's. CS-1: reload never
+  // moves the camera, so the fit waits for the project's name (its saved camera, put back by useCameraMemory above,
+  // places the camera first and the fit never runs), or FIRST_FIT_WAIT_MS for a host that never names one.
+  const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!loaded || !frames.length || view.getState().placed) return;
-    fit();
-  }, [loaded, frames, fit, view]);
+    if (project || waited) {
+      fit();
+      return;
+    }
+    const t = setTimeout(() => setWaited(true), FIRST_FIT_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [loaded, frames, fit, view, project, waited]);
 
   usePinKey();
   const fitKey = useDoc((s) => s.pages.fit ?? 0);
   useEffect(() => {
-    if (fitKey && !touched.current) fit();
-  }, [fitKey, fit]);
+    if (fitKey && stillOpenFit()) fit();
+  }, [fitKey, fit, stillOpenFit]);
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
@@ -229,7 +323,10 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           addNote: placeNote,
           arrange,
           rearrange,
-          critDeck: () => view.getState().openTool({ kind: "crit", ids: targetsNow(view, docApi) }),
+          critDeck: () =>
+            view
+              .getState()
+              .openTool({ kind: "crit", ids: targetsNow(view, docApi) }),
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
@@ -238,14 +335,42 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     [arrange, rearrange, personFit, placeNote, view, docApi],
   );
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
-  useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
+  useEffect(
+    () =>
+      arrange
+        ? registerCommand({
+            name: "arrange",
+            description: "the screens by flow, left to right",
+            run: arrange,
+          })
+        : undefined,
+    [arrange],
+  );
   useCheckInChromeCommand();
-  useCanvasInput({ view, root, marquee, frames: framesRef, fit: glideFit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote, docApi, safe });
+  useCanvasInput({
+    view,
+    root,
+    marquee,
+    frames: framesRef,
+    fit: glideFit,
+    motion,
+    touched,
+    openMenu: openCanvasMenu,
+    pointer,
+    placeNote,
+    docApi,
+    safe,
+  });
   useCanvasArrival(root);
 
   const focusedAny = useView((s) => s.focusedFrame !== null);
   const placed = useView((s) => s.placed);
-  const debugSafe = useMemo(() => typeof location !== "undefined" && new URLSearchParams(location.search).get("debug") === "safe", []);
+  const debugSafe = useMemo(
+    () =>
+      typeof location !== "undefined" &&
+      new URLSearchParams(location.search).get("debug") === "safe",
+    [],
+  );
   return (
     <div
       ref={root}
@@ -259,13 +384,31 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       data-focused-any={focusedAny ? "" : undefined}
       data-placed={placed ? "" : undefined}
     >
-      <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
-      <div ref={world} className="ed-world" data-testid="editor-world" data-world="" data-motion="camera" data-state="still">
+      <div
+        ref={marquee}
+        className="ed-marquee"
+        aria-hidden="true"
+        data-testid="editor-marquee"
+        hidden
+      />
+      <div
+        ref={world}
+        className="ed-world"
+        data-testid="editor-world"
+        data-world=""
+        data-motion="camera"
+        data-state="still"
+      >
         {/* The frames are a list for screen readers (V3-02 › Keys and accessibility); the world also holds connectors and notes. */}
         <div className="ed-frames" role="list" aria-label="Screens">
           <LodProvider value={lod}>
             {frames.map((f) => (
-              <FrameView key={f.id} frame={f} step={nums.get(f.id)} dim={nums.size > 0 && !nums.has(f.id)} />
+              <FrameView
+                key={f.id}
+                frame={f}
+                step={nums.get(f.id)}
+                dim={nums.size > 0 && !nums.has(f.id)}
+              />
             ))}
           </LodProvider>
         </div>
@@ -286,14 +429,27 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <PagesBar />
       <PinDialog />
       <ChromeNotice />
-      <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />
+      <Navigator
+        onFit={personFit}
+        onInput={personInput}
+        onSettle={settle}
+        canvas={root}
+      />
       <SafeAreaDebug root={root} safe={safe} debug={debugSafe} />
     </div>
   );
 }
 
 /** V3-12 DOM contract: invisible `[data-testid=safe-area]` holding the current safe rect; `?debug=safe` outlines `[data-testid=editor-safe-area]`. */
-function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivElement | null>; safe: () => Insets; debug: boolean }) {
+function SafeAreaDebug({
+  root,
+  safe,
+  debug,
+}: {
+  root: React.RefObject<HTMLDivElement | null>;
+  safe: () => Insets;
+  debug: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const dbg = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -311,8 +467,20 @@ function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivEle
   }, [root, safe]);
   return (
     <>
-      <div ref={ref} className="ed-safe" aria-hidden="true" data-testid="safe-area" />
-      {debug && <div ref={dbg} className="ed-safe-debug" aria-hidden="true" data-testid="editor-safe-area" />}
+      <div
+        ref={ref}
+        className="ed-safe"
+        aria-hidden="true"
+        data-testid="safe-area"
+      />
+      {debug && (
+        <div
+          ref={dbg}
+          className="ed-safe-debug"
+          aria-hidden="true"
+          data-testid="editor-safe-area"
+        />
+      )}
     </>
   );
 }
@@ -345,7 +513,8 @@ function useSafeAreaCamera(
     let last: Insets | null = null;
     let size = { w: el.clientWidth, h: el.clientHeight };
     // The camera before and after an opening moved it (its close goes back, if nobody moved the camera since).
-    let moved: { before: CamState; from: Insets; after: CamState } | null = null;
+    let moved: { before: CamState; from: Insets; after: CamState } | null =
+      null;
     // Where the canvas's last glide over a selection is going (a covered selection's chrome shift stops only that one).
     let selGlide: CamState | null = null;
     // A press on the canvas is down (it may select a frame and become a drag), whether it has dragged, and the safe area
@@ -353,7 +522,10 @@ function useSafeAreaCamera(
     let pressing = false;
     let dragged = false;
     let held: Insets | null = null;
-    const near = (a: CamState, b: CamState) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 1e-4;
+    const near = (a: CamState, b: CamState) =>
+      Math.abs(a.x - b.x) < 1 &&
+      Math.abs(a.y - b.y) < 1 &&
+      Math.abs(a.zoom - b.zoom) < 1e-4;
     // Only a glide the canvas started over a selection: a panel's own MO-CV-3 glide (nothing selected) runs on.
     const stopSelGlide = () => {
       const t = motion.target();
@@ -361,7 +533,8 @@ function useSafeAreaCamera(
       selGlide = null;
     };
     // A marquee in progress (useCanvasInput marks the root), or a frame dragged by its header.
-    const gesture = () => el.dataset.marquee !== undefined || !!view.getState().dragging;
+    const gesture = () =>
+      el.dataset.marquee !== undefined || !!view.getState().dragging;
     // The opening's move, from the safe area `prev` to `s`: keep the whole frames clear of the new chrome (MO-CV-3).
     const makeRoom = (prev: Insets, s: Insets, w: number, h: number) => {
       const v = view.getState();
@@ -376,20 +549,35 @@ function useSafeAreaCamera(
       // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift. Nor does
       // the canvas move under a drag that made or carries the selection (a marquee, a frame dragged by its header): the
       // frames would slide away from the pointer mid-gesture.
-      if (keep.length && (gesture() || pressing || !clearOnX(cam, keep, s, w))) {
+      if (
+        keep.length &&
+        (gesture() || pressing || !clearOnX(cam, keep, s, w))
+      ) {
         if (gesture() && pressing) dragged = true;
         stopSelGlide();
         // A press that may still become a drag: decide on its release (a click makes the room then, a drag never).
         if (pressing && !gesture() && clearOnX(cam, keep, s, w)) held ??= prev;
         return;
       }
-      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
+      let to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
       if (!to) return;
+      // CS-1 States: a panel or chrome change pans, never zooms. Frames wider than the new safe area at this zoom
+      // (keepInSafe's fit) get the safe area's centre shift instead; the person zooms if they want them whole.
+      if (Math.abs(to.zoom - cam.zoom) > 1e-6) {
+        const dx = (s.left - prev.left - (s.right - prev.right)) / 2;
+        if (Math.abs(dx) < 0.5) return;
+        to = { ...cam, x: cam.x + dx };
+      }
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
       selGlide = keep.length ? to : null;
       if (keep.length) moved = moved ? { ...moved, after: to } : null;
-      else moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
+      else
+        moved = {
+          before: moved?.before ?? cam,
+          from: moved?.from ?? prev,
+          after: to,
+        };
       // After the open's frame (#1447): that frame holds the panel's mount; the room's first move lands in the next.
       motion.glideTo(to, "glide", { afterFrame: true });
     };
@@ -405,11 +593,16 @@ function useSafeAreaCamera(
       if (resized) {
         // V3-12 MO-TH-2/6: when a resize narrows or widens the safe area with a selected frame, keep it clear inside the safe area.
         const v = view.getState();
-        const f = v.selected ? framesRef.current.find((fr) => fr.id === v.selected) : undefined;
+        const f = v.selected
+          ? framesRef.current.find((fr) => fr.id === v.selected)
+          : undefined;
         if (f) {
           const fl = f.x * v.camera.zoom + v.camera.x;
           const fr = (f.x + f.w) * v.camera.zoom + v.camera.x;
-          const dx = cameraNudge({ left: fl, right: fr }, { left: s.left, right: w - s.right });
+          const dx = cameraNudge(
+            { left: fl, right: fr },
+            { left: s.left, right: w - s.right },
+          );
           if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera", "chrome");
         }
         return;
@@ -427,7 +620,11 @@ function useSafeAreaCamera(
         // camera is still where the open put it. Something else closing (the inspector over a selection, which the
         // canvas never moved for) keeps the camera, and keeps the way back for the panel's own close.
         if (moved && !near(cam, moved.after)) moved = null;
-        else if (moved && Math.abs(s.left - moved.from.left) < 0.5 && Math.abs(s.right - moved.from.right) < 0.5) {
+        else if (
+          moved &&
+          Math.abs(s.left - moved.from.left) < 0.5 &&
+          Math.abs(s.right - moved.from.right) < 0.5
+        ) {
           motion.glideTo(moved.before, "glide", { afterFrame: true });
           moved = null;
         }
@@ -463,10 +660,15 @@ function useSafeAreaCamera(
         }
       }
     });
-    mo.observe(el.ownerDocument.body, { subtree: true, attributes: true, attributeFilter: ["data-state", "data-hidden"] });
+    mo.observe(el.ownerDocument.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state", "data-hidden"],
+    });
     // The canvas's own chrome coming and going (the pages bar): its direct children only.
     mo.observe(el, { childList: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    const ro =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
     ro?.observe(el);
     // A press on a frame selects it (and opens the inspector) before it becomes a drag: once it does, the glide that
     // press started stops where it is, so the frame stays under the pointer.
@@ -486,7 +688,8 @@ function useSafeAreaCamera(
       pressing = false;
       const from = held;
       held = null;
-      if (from && !dragged && e.type === "pointerup" && view.getState().placed) makeRoom(from, safe(), el.clientWidth, el.clientHeight);
+      if (from && !dragged && e.type === "pointerup" && view.getState().placed)
+        makeRoom(from, safe(), el.clientWidth, el.clientHeight);
     };
     el.addEventListener("pointerdown", onPress, true);
     window.addEventListener("pointerup", onRelease);
@@ -503,12 +706,23 @@ function useSafeAreaCamera(
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
-const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Frame; step?: number; dim?: boolean }) {
-  const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
+const FrameView = memo(function FrameView({
+  frame: f,
+  step,
+  dim,
+}: {
+  frame: Frame;
+  step?: number;
+  dim?: boolean;
+}) {
+  const selected = useView(
+    (s) => s.selected === f.id || s.selection.includes(f.id),
+  );
   const focused = useView((s) => s.focusedFrame === f.id);
   const histHover = useView((s) => s.historyHover.includes(f.id));
   const viewing = useView((s) => s.historyViewing);
-  const isViewedTouched = !!viewing && (viewing.frames?.includes(f.id) ?? false);
+  const isViewedTouched =
+    !!viewing && (viewing.frames?.includes(f.id) ?? false);
   const view = useViewApi();
   const reduced = useView((s) => s.reducedMotion);
   // V3-02 MO-CV-10: a size change (the size chip, Desktop → Phone) is a FLIP of the frame's body from the old size to
@@ -522,7 +736,16 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
     if (!body || (was.w === f.w && was.h === f.h) || reduced) return;
     const r = body.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    void liquid.morph(body, { left: r.left, top: r.top, width: (r.width * was.w) / f.w, height: (r.height * was.h) / f.h }, { spring: "glide" });
+    void liquid.morph(
+      body,
+      {
+        left: r.left,
+        top: r.top,
+        width: (r.width * was.w) / f.w,
+        height: (r.height * was.h) / f.h,
+      },
+      { spring: "glide" },
+    );
   }, [f.w, f.h, reduced]);
   return (
     <div
@@ -540,11 +763,18 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       data-dim={dim ? "" : undefined}
       data-step={step}
       data-testid="editor-frame"
-      style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--ed-w" as string]: f.w }}
+      style={{
+        left: f.x,
+        top: f.y,
+        width: f.w,
+        height: f.h,
+        ["--ed-w" as string]: f.w,
+      }}
       // The hovered frame's connectors are at full strength (E05 FR-12).
       onPointerEnter={() => view.getState().setHoveredFrame(f.id)}
       onPointerLeave={() => {
-        if (view.getState().hoveredFrame === f.id) view.getState().setHoveredFrame(null);
+        if (view.getState().hoveredFrame === f.id)
+          view.getState().setHoveredFrame(null);
       }}
     >
       <FrameHeader frame={f} />
@@ -580,7 +810,9 @@ function FrameAura({ frame: f }: { frame: Frame }) {
         data-agent={aura.agent}
         data-phase={aura.phase}
         data-dim={aura.dim ? "" : undefined}
-        style={{ ["--ed-aura-dur" as string]: `${aura.periodMs}ms` } as CSSProperties}
+        style={
+          { ["--ed-aura-dur" as string]: `${aura.periodMs}ms` } as CSSProperties
+        }
         aria-hidden="true"
       />
       {aura.state === "open" && aura.tags.length > 0 && (
@@ -588,7 +820,8 @@ function FrameAura({ frame: f }: { frame: Frame }) {
           {aura.tags.map((t) => {
             const parts: string[] = t.who ? [t.who] : [];
             if (t.simple) {
-              const label = t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
+              const label =
+                t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
               parts.push(`Working on ${label}`);
             } else {
               if (t.target) parts.push(t.target);
@@ -605,9 +838,17 @@ function FrameAura({ frame: f }: { frame: Frame }) {
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => openFrameRun(t.runId)}
               >
-                <span className="ed-line-mark" data-mark={t.state === "waiting" ? "need" : "running"} aria-hidden="true" />
+                <span
+                  className="ed-line-mark"
+                  data-mark={t.state === "waiting" ? "need" : "running"}
+                  aria-hidden="true"
+                />
                 {t.avatar && (
-                  <span className="v-av ed-agenttag-av" data-testid="agent-tag-avatar" aria-hidden="true">
+                  <span
+                    className="v-av ed-agenttag-av"
+                    data-testid="agent-tag-avatar"
+                    aria-hidden="true"
+                  >
                     {t.avatar}
                   </span>
                 )}
@@ -646,7 +887,11 @@ function StepBadge({ frame, step }: { frame: Frame; step: number }) {
   };
   return (
     <span className="ed-stepn">
-      <span className="ed-stepn-n" aria-label={`Step ${step}`} data-testid="editor-step">
+      <span
+        className="ed-stepn-n"
+        aria-label={`Step ${step}`}
+        data-testid="editor-step"
+      >
         {step}
       </span>
       {cmds.removeFlowStep && flow && (
@@ -754,11 +999,23 @@ const CONTROL =
   "button, a[href], summary, input, select, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio]";
 
 function isControl(t: EventTarget | null): boolean {
-  return typeof Element !== "undefined" && t instanceof Element && !!t.closest(CONTROL);
+  return (
+    typeof Element !== "undefined" &&
+    t instanceof Element &&
+    !!t.closest(CONTROL)
+  );
 }
 
 /** The keys that are only ever held with another one: pressing one alone is not input that stops a flight. */
-const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "CapsLock", "Fn", "OS"]);
+const MODIFIER_KEYS = new Set([
+  "Shift",
+  "Meta",
+  "Control",
+  "Alt",
+  "CapsLock",
+  "Fn",
+  "OS",
+]);
 
 interface CanvasInput {
   docApi: ReturnType<typeof useDocApi>;
@@ -784,17 +1041,39 @@ interface CanvasInput {
 function isCameraKey(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey;
   if (e.altKey) return false;
-  if (e.shiftKey && !mod && (e.code === "Digit1" || e.key === "!" || e.code === "Digit2" || e.key === "@")) return true;
+  if (
+    e.shiftKey &&
+    !mod &&
+    (e.code === "Digit1" ||
+      e.key === "!" ||
+      e.code === "Digit2" ||
+      e.key === "@")
+  )
+    return true;
   if (!mod) return false;
   return (
     ["=", "+", "-", "_"].includes(e.key) ||
     ["Equal", "NumpadAdd", "Minus", "NumpadSubtract"].includes(e.code) ||
-    (!e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0"))
+    (!e.shiftKey &&
+      (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0"))
   );
 }
 
 /** Wheel, pinch, drag, the marquee, the canvas menu and the camera keys on the canvas. */
-function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, openMenu, pointer, placeNote, docApi, safe }: CanvasInput) {
+function useCanvasInput({
+  view,
+  root,
+  marquee,
+  frames,
+  fit,
+  motion,
+  touched,
+  openMenu,
+  pointer,
+  placeNote,
+  docApi,
+  safe,
+}: CanvasInput) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -827,7 +1106,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       motion.stop();
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
+      const unit =
+        e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
       const dx = e.deltaX * unit;
       const dy = e.deltaY * unit;
       const c = cam();
@@ -835,7 +1115,14 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         // A WebKit pinch is zoomed by its gesture events; a ⌘-wheel during one would zoom it twice.
         if (pinch.active()) return;
         const p = local(e);
-        set(zoomAt(c, Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01), p.x, p.y));
+        set(
+          zoomAt(
+            c,
+            Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01),
+            p.x,
+            p.y,
+          ),
+        );
       } else {
         set({ ...c, x: c.x - dx, y: c.y - dy });
       }
@@ -845,7 +1132,14 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
 
     // A pan or a marquee in progress: where it started, and whether it has moved past a click yet.
     let baseLayers: readonly DrawnRef[] = [];
-    let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; mode: "pan" | "marquee" } | null = null;
+    let drag: {
+      id: number;
+      sx: number;
+      sy: number;
+      cam: Camera;
+      moved: boolean;
+      mode: "pan" | "marquee";
+    } | null = null;
     // The pan's last moves (time, x, y), for the momentum when it is let go (V3-02 MO-CV-4).
     let trail: { t: number; x: number; y: number }[] = [];
     const hideMarquee = () => {
@@ -855,23 +1149,34 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
-      if (!t || t.closest(".ed-isl, .ed-pop, .ed-conn-pop, .ed-note, button, a, input, textarea")) return;
+      if (
+        !t ||
+        t.closest(
+          ".ed-isl, .ed-pop, .ed-conn-pop, .ed-note, button, a, input, textarea",
+        )
+      )
+        return;
       // Any input stops a flight where it is.
       motion.stop();
       // A press the overlay took for itself (a spacing or resize handle, #561) is neither a marquee nor a frame press.
       if (overlayHandled(e) && !t.closest("[data-frame]")) return;
       // A press on a connector selects it (E05 › Select); Space and the middle button still pan over it.
-      const connector = t.closest<SVGElement>("[data-connector]")?.dataset.connector;
+      const connector =
+        t.closest<SVGElement>("[data-connector]")?.dataset.connector;
       if (connector && (e.button ?? 0) === 0 && !space) {
         e.preventDefault();
         view.getState().selectConnector(connector);
         return;
       }
-      const frame = t.closest<HTMLElement>("[data-frame]")?.dataset.frame ?? null;
+      const frame =
+        t.closest<HTMLElement>("[data-frame]")?.dataset.frame ?? null;
       // jsdom sends pointer events without a button; a browser always says which.
       const button = e.button ?? 0;
       if (button === 0 && frame && !space) {
-        const ro = canMutateWhileViewing(!!view.getState().historyViewing, "select");
+        const ro = canMutateWhileViewing(
+          !!view.getState().historyViewing,
+          "select",
+        );
         if (!ro.ok) {
           toast(ro.reason);
           return;
@@ -880,7 +1185,14 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         // ⇧-click adds the frame to the selection (or takes it out), in the order clicked: New flow walks it so (FR-14).
         if (!overlayHandled(e)) {
           const sel = view.getState().selection;
-          if (e.shiftKey) view.getState().selectMany(sel.includes(frame) ? sel.filter((id) => id !== frame) : [...sel, frame]);
+          if (e.shiftKey)
+            view
+              .getState()
+              .selectMany(
+                sel.includes(frame)
+                  ? sel.filter((id) => id !== frame)
+                  : [...sel, frame],
+              );
           else view.getState().select(frame);
         }
         return;
@@ -891,7 +1203,14 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       // Space and the middle button pan; a plain press on the empty canvas is a marquee (the Select tool), which
       // clears the selection when it does not move.
       const mode = button === 0 && !space ? "marquee" : "pan";
-      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, mode };
+      drag = {
+        id: e.pointerId,
+        sx: e.clientX,
+        sy: e.clientY,
+        cam: cam(),
+        moved: false,
+        mode,
+      };
       trail = [];
       // ⇧ adds to the drawn layers already picked.
       baseLayers = e.shiftKey ? view.getState().drawSelection : [];
@@ -913,7 +1232,10 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       if (drag.mode === "pan") {
         set({ ...drag.cam, x: drag.cam.x + dx, y: drag.cam.y + dy });
         const t = performance.now();
-        trail = [...trail.filter((p) => t - p.t < 80), { t, x: e.clientX, y: e.clientY }];
+        trail = [
+          ...trail.filter((p) => t - p.t < 80),
+          { t, x: e.clientX, y: e.clientY },
+        ];
         return;
       }
       // The marquee, in canvas-element px, drawn outside React; the frames it touches are selected as it goes.
@@ -933,15 +1255,32 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const q = toCanvas(c, b.x, b.y);
       // The frames and the drawn layers it touches are picked together, through one setter.
       const scene = readScene(canvasScene().doc);
-      const hit = layersIn(scene, p.x, p.y, q.x, q.y).map((id) => refOf(scene.layers[id]!));
+      const hit = layersIn(scene, p.x, p.y, q.x, q.y).map((id) =>
+        refOf(scene.layers[id]!),
+      );
       view
         .getState()
-        .pickMany(boxesInMarquee(frames.current, p.x, p.y, q.x, q.y), [...baseLayers, ...hit.filter((h) => !baseLayers.some((b) => b.id === h.id))]);
+        .pickMany(boxesInMarquee(frames.current, p.x, p.y, q.x, q.y), [
+          ...baseLayers,
+          ...hit.filter((h) => !baseLayers.some((b) => b.id === h.id)),
+        ]);
       // The images the marquee touches are picked with the frames.
-      const [x0, x1, y0, y1] = [Math.min(p.x, q.x), Math.max(p.x, q.x), Math.min(p.y, q.y), Math.max(p.y, q.y)];
+      const [x0, x1, y0, y1] = [
+        Math.min(p.x, q.x),
+        Math.max(p.x, q.x),
+        Math.min(p.y, q.y),
+        Math.max(p.y, q.y),
+      ];
       const imgs = docApi
         .getState()
-        .notes.filter((n) => n.image && n.x < x1 && n.x + n.w > x0 && n.y < y1 && n.y + n.image.h > y0)
+        .notes.filter(
+          (n) =>
+            n.image &&
+            n.x < x1 &&
+            n.x + n.w > x0 &&
+            n.y < y1 &&
+            n.y + n.image.h > y0,
+        )
         .map((n) => n.id);
       view.getState().setSelectedNotes(imgs, true);
     };
@@ -965,7 +1304,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         const a = recent[0];
         const b = recent[recent.length - 1];
         trail = [];
-        if (a && b && b.t - a.t > 8) motion.coast((b.x - a.x) / (b.t - a.t), (b.y - a.y) / (b.t - a.t));
+        if (a && b && b.t - a.t > 8)
+          motion.coast((b.x - a.x) / (b.t - a.t), (b.y - a.y) / (b.t - a.t));
         else motion.settle();
       }
     };
@@ -975,7 +1315,9 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     const onDblClick = (e: MouseEvent) => {
       e.preventDefault();
       const t = e.target as Element | null;
-      const id = t?.closest(".v-fh, .ed-isl, .ed-pop, button, input, textarea") ? undefined : t?.closest<HTMLElement>("[data-frame]")?.dataset.frame;
+      const id = t?.closest(".v-fh, .ed-isl, .ed-pop, button, input, textarea")
+        ? undefined
+        : t?.closest<HTMLElement>("[data-frame]")?.dataset.frame;
       const frame = id ? frames.current.find((f) => f.id === id) : undefined;
       if (!frame || overlayHandled(e)) return;
       view.getState().focusFrame(frame.id);
@@ -998,7 +1340,12 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       if (e.defaultPrevented || isTextField(e.target)) return;
       // Any input stops a flight where it is (a modifier alone is not input yet). The camera keys retarget the camera
       // spring from where it is, keeping its velocity (V3-02 MO-CV-1), and Esc mid-flight flies back (MO-CV-2).
-      if (!MODIFIER_KEYS.has(e.key) && !isCameraKey(e) && !(e.key === "Escape" && motion.flying())) motion.stop();
+      if (
+        !MODIFIER_KEYS.has(e.key) &&
+        !isCameraKey(e) &&
+        !(e.key === "Escape" && motion.flying())
+      )
+        motion.stop();
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === " " && !mod) {
         if (!space) {
@@ -1030,11 +1377,21 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         touched.current = true;
         motion.glideTo(boundCamera(c, frameBounds(frames.current), w, h));
       };
-      if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit1" || e.key === "!")) {
+      if (
+        e.shiftKey &&
+        !mod &&
+        !e.altKey &&
+        (e.code === "Digit1" || e.key === "!")
+      ) {
         e.preventDefault();
         touched.current = true;
         fit();
-      } else if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit2" || e.key === "@")) {
+      } else if (
+        e.shiftKey &&
+        !mod &&
+        !e.altKey &&
+        (e.code === "Digit2" || e.key === "@")
+      ) {
         // ⇧2: zoom to the selection; nothing selected, nothing to do.
         e.preventDefault();
         const sel = selectedFrames();
@@ -1042,16 +1399,41 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
           touched.current = true;
           motion.glideTo(fitFrames(sel, w, h, s));
         }
-      } else if (mod && !e.altKey && (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd")) {
+      } else if (
+        mod &&
+        !e.altKey &&
+        (e.key === "=" ||
+          e.key === "+" ||
+          e.code === "Equal" ||
+          e.code === "NumpadAdd")
+      ) {
         e.preventDefault();
         glide(stepCamera(base(), 1, w / 2, h / 2));
-      } else if (mod && !e.altKey && (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract")) {
+      } else if (
+        mod &&
+        !e.altKey &&
+        (e.key === "-" ||
+          e.key === "_" ||
+          e.code === "Minus" ||
+          e.code === "NumpadSubtract")
+      ) {
         e.preventDefault();
         glide(stepCamera(base(), -1, w / 2, h / 2));
-      } else if (mod && !e.altKey && !e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0")) {
+      } else if (
+        mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0")
+      ) {
         e.preventDefault();
         glide(zoomCameraTo(base(), 1, cx, cy));
-      } else if (!mod && !e.altKey && !e.shiftKey && !e.repeat && (e.code === "KeyF" || e.key === "f" || e.key === "F")) {
+      } else if (
+        !mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat &&
+        (e.code === "KeyF" || e.key === "f" || e.key === "F")
+      ) {
         // F: fly to the selected frame (SH-2), fitted in the safe area at most at 100%; nothing selected, nothing happens.
         const id = view.getState().selected;
         const frame = id ? frames.current.find((f) => f.id === id) : undefined;
@@ -1060,18 +1442,37 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         touched.current = true;
         view.getState().focusFrame(frame.id);
         motion.fly(fitFrames([frame], w, h, s));
-      } else if (placeNote && !mod && !e.altKey && !e.shiftKey && !e.repeat && e.code === "KeyN") {
+      } else if (
+        placeNote &&
+        !mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat &&
+        e.code === "KeyN"
+      ) {
         // N: a note where the pointer is (FR-16).
         e.preventDefault();
         placeNote();
-      } else if (e.key === "Escape" && !view.getState().popover && view.getState().selectedConnector) {
+      } else if (
+        e.key === "Escape" &&
+        !view.getState().popover &&
+        view.getState().selectedConnector
+      ) {
         view.getState().selectConnector(null);
-      } else if (e.key === "Escape" && !view.getState().popover && view.getState().focusedFrame) {
+      } else if (
+        e.key === "Escape" &&
+        !view.getState().popover &&
+        view.getState().focusedFrame
+      ) {
         // The first Esc leaves focus (the frame stays selected); the next clears the selection. Mid-flight it also
         // returns the camera to where the flight left (V3-02 MO-CV-2).
         motion.flyBack();
         view.getState().focusFrame(null);
-      } else if (e.key === "Escape" && !view.getState().popover && view.getState().selected) {
+      } else if (
+        e.key === "Escape" &&
+        !view.getState().popover &&
+        view.getState().selected
+      ) {
         view.getState().select(null);
       }
     };
@@ -1110,5 +1511,17 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [view, root, marquee, frames, fit, motion, touched, openMenu, pointer, placeNote, safe]);
+  }, [
+    view,
+    root,
+    marquee,
+    frames,
+    fit,
+    motion,
+    touched,
+    openMenu,
+    pointer,
+    placeNote,
+    safe,
+  ]);
 }
