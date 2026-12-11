@@ -25,6 +25,7 @@ import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
 import { TOOL_KEYS, absOrigin, createFor, frameAt, hitTest, newLayerId, pencilOp, pickInScope, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
+import { alignOps, distributeOps, duplicateOps, groupOps, ungroupOps, zOrderOps, type AlignEdge, type Axis, type ZMove } from "./arrange.js";
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
@@ -60,6 +61,27 @@ export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, pat
     }
   }
   return ops;
+}
+
+type ArrangeKey = "duplicate" | "group" | "ungroup" | { align: AlignEdge } | { distribute: Axis } | { z: ZMove };
+
+const ALIGN_CODES: Readonly<Record<string, AlignEdge>> = { KeyA: "left", KeyD: "right", KeyH: "hcenter", KeyW: "top", KeyS: "bottom", KeyV: "vcenter" };
+
+/**
+ * The arrange command a key press names, as in Figma: ⌘D duplicate, ⌘G group, ⇧⌘G ungroup, ⌘] and ⌘[ forward and
+ * backward, ⌥⌘] and ⌥⌘[ front and back, ⌥A ⌥D ⌥H ⌥W ⌥S ⌥V align, ⌃⌥H and ⌃⌥V distribute. By `code`, since ⌥ changes `key`.
+ */
+export function arrangeFor(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): ArrangeKey | null {
+  const cmd = e.metaKey || (e.ctrlKey && !e.altKey);
+  if (cmd && !e.altKey && !e.shiftKey && e.code === "KeyD") return "duplicate";
+  if (cmd && !e.altKey && e.code === "KeyG") return e.shiftKey ? "ungroup" : "group";
+  if (cmd && !e.shiftKey && (e.code === "BracketRight" || e.code === "BracketLeft")) {
+    const up = e.code === "BracketRight";
+    return { z: e.altKey ? (up ? "front" : "back") : up ? "forward" : "backward" };
+  }
+  if (e.altKey && e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) return { distribute: e.code === "KeyH" ? "h" : "v" };
+  if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && ALIGN_CODES[e.code]) return { align: ALIGN_CODES[e.code]! };
+  return null;
 }
 
 export const refOf = (l: Layer): DrawnRef => ({
@@ -385,6 +407,42 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const scene = readScene(doc);
         run(v.drawSelection.filter((r) => scene.layers[r.id]).map((r) => ({ op: "delete" as const, id: r.id })));
         select([]);
+        return;
+      }
+      // Arrange (WF-3, DR-4): each command is one transaction, so one undo step.
+      const arrange = v.drawSelection.length && !dragRef.current ? arrangeFor(e) : null;
+      if (arrange) {
+        const scene = readScene(doc);
+        const ids = v.drawSelection.map((r) => r.id);
+        if (arrange === "duplicate") {
+          const { ops, ids: made } = duplicateOps(scene, ids);
+          if (!ops.length) return;
+          eat();
+          run(ops);
+          select(made);
+          return;
+        }
+        if (arrange === "group") {
+          const gid = newLayerId();
+          const ops = groupOps(scene, ids, gid);
+          eat();
+          if (!ops.length) return;
+          run(ops);
+          select([gid]);
+          return;
+        }
+        if (arrange === "ungroup") {
+          const ops = ungroupOps(scene, ids);
+          eat();
+          if (!ops.length) return;
+          const kids = ids.flatMap((id) => scene.children[id] ?? []);
+          run(ops);
+          select(kids);
+          return;
+        }
+        eat();
+        const ops = "align" in arrange ? alignOps(scene, ids, arrange.align) : "distribute" in arrange ? distributeOps(scene, ids, arrange.distribute) : zOrderOps(scene, ids, arrange.z);
+        if (ops.length) run(ops);
         return;
       }
       if (mod || e.altKey || dragRef.current) return;

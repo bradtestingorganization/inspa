@@ -296,3 +296,57 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
   await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
   await expect(chips(page)).toHaveCount(1);
 });
+
+test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the group only", async ({ page }) => {
+  await open(page);
+  await clickGap(page);
+  // Below the frames, whatever the fit's zoom: three rectangles at uneven gaps and heights.
+  const fb = await page.locator('[data-frame="s1"]').boundingBox();
+  if (!fb) throw new Error("no frame");
+  const y = Math.round(fb.y + fb.height) + 40;
+  for (const [n, [x, dy, w]] of (
+    [
+      [460, 0, 40],
+      [620, 20, 50],
+      [800, -15, 40],
+    ] as const
+  ).entries()) {
+    await page.keyboard.press("r");
+    await expect.poll(() => mode(page)).toBe("rect");
+    await drag(page, [x, y + dy], [x + w, y + dy + 30]);
+    await expect(layers(page)).toHaveCount(n + 1);
+    await page.keyboard.press("Escape"); // its selection bar can sit where the next drag starts
+  }
+  await expect(layers(page)).toHaveCount(3);
+  const ids = await layers(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.layer!));
+  const boxes = async () => Promise.all(ids.map(async (id) => (await page.locator(`[data-layer="${id}"]`).boundingBox())!));
+  await drag(page, [440, y - 35], [860, y + 70]); // a marquee over all three
+  await expect(chips(page)).toHaveCount(3);
+
+  await page.keyboard.press("Control+Alt+h");
+  await expect
+    .poll(async () => {
+      const [a, b, c] = await boxes();
+      return Math.abs(b!.x - (a!.x + a!.width) - (c!.x - (b!.x + b!.width)));
+    })
+    .toBeLessThan(1);
+  await page.keyboard.press("Alt+w");
+  await expect.poll(async () => new Set((await boxes()).map((b) => Math.round(b.y))).size).toBe(1);
+  const arranged = await boxes();
+
+  await page.keyboard.press("Control+g");
+  const group = page.locator('[data-layer][data-kind="frame"]');
+  await expect(group).toHaveCount(1);
+  for (const id of ids) await expect(group.locator(`[data-layer="${id}"]`)).toHaveCount(1);
+  await expect(chips(page)).toHaveCount(1); // the group is picked
+
+  await page.keyboard.press("Control+z");
+  await expect(group).toHaveCount(0);
+  await expect(layers(page)).toHaveCount(3);
+  // Only the group went: the distribute and the align stay.
+  const after = await boxes();
+  for (const [i, b] of after.entries()) {
+    expect(Math.abs(b.x - arranged[i]!.x)).toBeLessThan(1);
+    expect(Math.abs(b.y - arranged[i]!.y)).toBeLessThan(1);
+  }
+});
