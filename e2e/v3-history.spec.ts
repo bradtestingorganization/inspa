@@ -852,9 +852,7 @@ async function viewingEnterPose(page: Page) {
   await expect(page.getByTestId("history-viewing")).toHaveText("Viewing 1 turn ago · read-only");
   await expect(banner).toHaveAttribute("data-state", "open", { timeout: 5000 });
   await expect.poll(() => banner.evaluate((el) => el.style.transform)).toBe("");
-  return page.evaluate(
-    () => (window as unknown as { __pose: { motion?: string; transform: string; origin: string; opacity: string; tys: number[] } }).__pose,
-  );
+  return page.evaluate(() => (window as unknown as { __pose: { motion?: string; transform: string; origin: string; opacity: string; tys: number[] } }).__pose);
 }
 
 test.describe("MO-HI-5 enter, motion on", () => {

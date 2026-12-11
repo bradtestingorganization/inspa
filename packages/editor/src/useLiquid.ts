@@ -8,11 +8,7 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 
 type SpringName = "snap" | "glide" | "soft" | "camera";
 
-export function useLiquid(
-  ref: RefObject<HTMLElement | null>,
-  closing: boolean,
-  options: { spring?: SpringName; origin?: string; y?: number } = {},
-): void {
+export function useLiquid(ref: RefObject<HTMLElement | null>, closing: boolean, options: { spring?: SpringName; origin?: string; y?: number } = {}): void {
   const { spring = "glide", origin, y } = options;
   const entered = useRef(false);
   // Layout effect: the first painted frame is already the enter pose, never a full-opacity blink.
