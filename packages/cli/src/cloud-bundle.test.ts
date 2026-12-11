@@ -219,6 +219,15 @@ describe("/api/cloud/bundle on the daemon (#1062)", () => {
     expect(existsSync(join(project, ".inspa"))).toBe(false);
     expect(readFileSync(join(dir, "cloud-bundle.json"), "utf8")).not.toContain(t);
 
+    // A real bundle can be megabytes: nothing on the way caps it below the bundle's own limit (8 MB).
+    const big = { ...bundle, version: "big", code: `/* ${"x".repeat(2 * 1024 * 1024)} */` };
+    const bigSaved = await fetch(at("/api/cloud/bundle/cache"), { method: "POST", headers, body: JSON.stringify(big) });
+    expect(bigSaved.status).toBe(200);
+    expect(await (await fetch(at("/api/cloud/bundle/cache"))).json()).toEqual({ bundle: big });
+    const huge = await fetch(at("/api/cloud/bundle/cache"), { method: "POST", headers, body: JSON.stringify({ ...bundle, code: "x".repeat(9 * 1024 * 1024) }) });
+    expect(huge.status).toBe(413);
+    expect((await fetch(at("/api/cloud/bundle/cache"), { method: "POST", headers, body: JSON.stringify(bundle) })).status).toBe(200);
+
     // Not a bundle, not JSON, wrong method: refused, cache unchanged.
     expect((await fetch(at("/api/cloud/bundle/cache"), { method: "POST", headers, body: JSON.stringify({ code: "x" }) })).status).toBe(400);
     expect((await fetch(at("/api/cloud/bundle/cache"), { method: "POST", headers, body: "{ nope" })).status).toBe(400);
