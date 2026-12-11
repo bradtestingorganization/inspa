@@ -1502,7 +1502,8 @@ test("RN-11: an edit from the composer names its frame's size and its spread sta
     };
     // ONE_SCREEN_WORKSPACE: `/` at 1280 × 800; the screen shows the app's own data, so it names no state of its own.
     // The header is on this screen only, so Used on names nothing.
-    expect(body.route).toBe("/");
+    // SR-3 (#1140): the app redirects `/` to `/invoices`, and a prompt is about the page the frame landed on.
+    expect(body.route).toBe("/invoices");
     expect(body.view).toMatchObject({ width: 1280, height: 800 });
     expect(body.view?.state).toBeUndefined();
     if (fixtures.length) expect(body.view?.states).toEqual(fixtures);

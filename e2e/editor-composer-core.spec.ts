@@ -11,7 +11,8 @@
 //   5. @ lists tokens, agents and screens; a pick is a grey chip. The agent picker and the + menu; Connect another
 //      agent opens Settings › Connections.
 //   6. CM-10: a prompt on a selected screen sends one edit with the run's leash, and the runs pill shows it within
-//      1 s; a screen the app only links to fails as a card that says why; two selected screens start two runs; a
+//      1 s; SR-3 (#1140): it is anchored on the screen's page and changes only that file; a screen the app only links
+//      to is sent to the page it draws (the runtime fallback); two selected screens start two runs; a
 //      selected StatusPill is the chip and the edit's selection, ⌫ sends to its screen; offline prompts queue.
 //   7. CM-3e: ⇧Tab cycles Visual only → Auto → Ask only while the input has focus; an Auto run sets the leash for
 //      that run (visualOnly off), and the mode comes back to Visual only after it.
@@ -234,15 +235,34 @@ test("Esc leaves with the draft kept and focus on the canvas; Esc again keeps th
 // are known only from its sidebar links, which are not the screens, so those tests give it a router (`/api/routes`)
 // that declares both screens on App.tsx's <main> line; the last test shows the demo as it is: a failed card that says
 // why, and no edit sent.
+// SR-3 (#1140): the routes as a react-router app reports them, with Invoices' page resolved (SR-1) and Dashboard's
+// not, so a prompt on Invoices is anchored on its page and one on Dashboard takes the runtime fallback. Neither is
+// anchored on the line that declares the route any more (that edited the whole app).
 async function withRouter(page: Page) {
   const lines = readFileSync(join(app, "src/App.tsx"), "utf8").split(/\r?\n/);
   const line = lines.findIndex((l) => l.includes("<main")) + 1;
   expect(line).toBeGreaterThan(0);
-  const route = (path: string, label: string) => ({ path, label, dynamic: false, source: "router", file: "src/App.tsx", line });
+  const pageFile = "src/billing/InvoicesPage.tsx";
+  const pageLine =
+    readFileSync(join(app, pageFile), "utf8")
+      .split(/\r?\n/)
+      .findIndex((l) => l.startsWith("export function InvoicesPage")) + 1;
+  expect(pageLine).toBeGreaterThan(0);
+  const route = (path: string, label: string, page?: { file: string; line: number }) => ({
+    path,
+    label,
+    dynamic: false,
+    source: "router",
+    file: "src/App.tsx",
+    line,
+    ...(page ? { page } : {}),
+  });
   await page.route("**/api/routes", (r) =>
-    r.fulfill({ json: { router: "react-router", routes: [route("/dashboard", "Dashboard"), route("/invoices", "Invoices")] } }),
+    r.fulfill({
+      json: { router: "react-router", routes: [route("/dashboard", "Dashboard"), route("/invoices", "Invoices", { file: pageFile, line: pageLine })] },
+    }),
   );
-  return `src/App.tsx:${line}`;
+  return { declared: `src/App.tsx:${line}`, pageFile };
 }
 
 async function selectByName(page: Page, name: string) {
@@ -255,6 +275,9 @@ async function selectByName(page: Page, name: string) {
 test("a prompt on a selected screen sends one edit and the runs pill shows it within 1 s", async ({ page }, info) => {
   test.setTimeout(120_000);
   const src = await withRouter(page);
+  const before = (f: string) => readFileSync(join(app, f), "utf8");
+  const shell = { app: before("src/App.tsx"), sidebar: before("src/layout/Sidebar.tsx") };
+  const pageBefore = before(src.pageFile);
   await open(page);
   await selectByName(page, "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
@@ -273,36 +296,147 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
   expect(Date.now() - t0).toBeLessThan(1500);
   await expect(page.getByTestId("composer-input")).toHaveValue("");
-  const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string };
+  const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string; screen?: unknown };
   expect(body.prompt).toBe("Overdue rows louder\n\nScreen: Invoices (/invoices)");
-  expect(body.selection.src).toBe(src);
+  // SR-3 (#1140): the screen's page, not the line in App.tsx that declares its route (#609 sent that until now).
+  // Its first element the frame draws, so the edit is anchored on JSX in the page file.
+  expect(body.selection.src).toMatch(new RegExp(`^${src.pageFile.replace(/[./]/g, "\\$&")}:\\d+:\\d+`));
+  expect(body.selection.src.startsWith("src/App.tsx")).toBe(false);
+  expect(body.screen).toEqual({ route: "/invoices", page: src.pageFile });
   expect(body.route).toBe("/invoices");
   expect((await leash).postDataJSON()).toMatchObject({ visualOnly: true });
   await expect(stack).not.toContainText("Screen:");
   await expect(stack).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
+  // The run changed the Invoices page and left the shell every screen shares alone.
+  expect(before(src.pageFile)).not.toBe(pageBefore);
+  expect(before("src/App.tsx")).toBe(shell.app);
+  expect(before("src/layout/Sidebar.tsx")).toBe(shell.sidebar);
 });
 
-test("a screen the project only links to fails as a card that says why, and sends nothing", async ({ page }) => {
+// SR-3 (#1140): ledgerly's hand-rolled router only links to its screens, so discovery finds no page. The screen's own
+// files (what it draws that the other screen doesn't) give it: the prompt goes to DashboardPage, not the sidebar link.
+test("a screen the project only links to is sent to the page it draws (the runtime fallback)", async ({ page }) => {
   await open(page);
-  let edits = 0;
-  page.on("request", (r) => {
-    if (r.url().endsWith("/api/edit") && r.method() === "POST") edits++;
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-testid="editor-frame"] iframe').length), { timeout: 30_000 }).toBe(2);
+  // Hold the edit: this test is about where the prompt goes, not the run.
+  let sent: { selection: { src: string }; screen?: { route: string; page?: string; own?: string[] } } | null = null;
+  await page.route("**/api/edit", (r) => {
+    sent = r.request().postDataJSON() as typeof sent;
+    return r.fulfill({ status: 400, json: { ok: false, error: "held by the test", reason: "test" } });
   });
   await selectByName(page, "Dashboard");
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Calmer header");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-failed", "1", { timeout: 1000 });
-  // RN-10's failure card (#824), the line grown into its card (V3-09 MO-RN-14), shows the prompt and the reason
-  // without opening the error.
-  const card = page.getByTestId("runs-stack").getByTestId("run-failure");
-  await expect(card).toContainText("Calmer header");
-  await expect(card.getByTestId("run-failure-error")).toContainText("Couldn't tell which file draws Dashboard (/dashboard), so nothing was changed.");
-  // The composer keeps the prompt it refused, so the card can send it again (hostComposer's retry, canRetry for
-  // `run-fail-` cards, since #927).
-  await expect(card.getByTestId("run-fix")).toBeVisible();
-  if (process.env.INSPA_SHOTS) await page.getByTestId("runs-stack").screenshot({ path: `${process.env.INSPA_SHOTS}/refusal-card.png` });
-  expect(edits).toBe(0);
+  await expect.poll(() => sent, { timeout: 10_000 }).not.toBeNull();
+  const body = sent!;
+  expect(body.selection.src).toMatch(/^src\/dashboard\/DashboardPage\.tsx:\d+/);
+  expect(body.screen?.route).toBe("/dashboard");
+  expect(body.screen?.page).toBe("src/dashboard/DashboardPage.tsx");
+  expect(body.screen?.own).toContain("src/dashboard/DashboardPage.tsx");
+  expect(body.screen?.own).not.toContain("src/App.tsx");
+  expect(body.screen?.own).not.toContain("src/layout/Sidebar.tsx");
+});
+
+// SR-3 (#1140), Focus = scope: a screen focused with F, nothing else selected, is the composer's target; its chip reads
+// "Invoices · /invoices" and the prompt goes to its page. Esc leaves focus (V3-04's ladder: one rung), and the chip
+// drops the route: the focus scope is gone.
+test("a screen focused with F is the composer's target; its chip names the route", async ({ page }, info) => {
+  const src = await withRouter(page);
+  await open(page);
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 30, y: 8 } });
+  await page.keyboard.press("f");
+  await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame", "s2");
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices · /invoices");
+  await expect(page.locator('[data-frame="s2"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  let sent: { selection: { src: string }; screen?: { route: string; page?: string } } | null = null;
+  await page.route("**/api/edit", (r) => {
+    sent = r.request().postDataJSON() as typeof sent;
+    return r.fulfill({ status: 400, json: { ok: false, error: "held by the test", reason: "test" } });
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Overdue rows louder");
+  await page.screenshot({ path: info.outputPath("focus-chip.png") });
+  if (process.env.INSPA_SHOTS) await page.screenshot({ path: `${process.env.INSPA_SHOTS}/focus-chip.png` });
+  // Sending keeps the focus: the composer opening from the focused screen doesn't clear it.
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent, { timeout: 10_000 }).not.toBeNull();
+  expect(sent!.selection.src.startsWith(`${src.pageFile}:`)).toBe(true);
+  expect(sent!.screen).toEqual({ route: "/invoices", page: src.pageFile });
+  await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame", "s2");
+  // Esc out of the composer, then out of focus: the route leaves the chip with the focus.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveCount(0);
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+});
+
+// SR-3 (#1140): with Interact on, a link clicked inside a frame navigates it. The header shows the page it landed on
+// with "Keep /customers", the next prompt carries the landed route, and Keep makes it the screen's route.
+test("a frame that followed a link: the prompt carries the landed route, and Keep rewrites the screen's route", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 30, y: 8 } });
+  await page.keyboard.press("f");
+  await expect(page.locator('[data-frame="s2"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const inv = page.frameLocator('[data-frame="s2"] iframe');
+  await expect(inv.locator("h1")).toHaveText("Invoices", { timeout: 30_000 });
+  await page.keyboard.press("i");
+  await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+  const iframe = page.locator('[data-frame="s2"] iframe');
+  const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await inv
+    .getByRole("link", { name: "Customers", exact: true })
+    .first()
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+  await page.mouse.click(f.x + r.x * f.k, f.y + r.y * f.k);
+  await expect(inv.locator("h1")).toHaveText("Customers");
+  const header = page.locator('[data-frame="s2"]').getByTestId("editor-frame-header");
+  await expect(header.getByTestId("editor-frame-landed")).toHaveText("→ /customers");
+  await expect(header.getByTestId("editor-frame-keep")).toHaveText("Keep /customers");
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: info.outputPath("drift-header.png") });
+  if (process.env.INSPA_SHOTS) await page.screenshot({ path: `${process.env.INSPA_SHOTS}/drift-header.png` });
+  // The next prompt is about the page the frame shows now.
+  let sent: { route?: string; selection: { src: string }; screen?: { route: string; page?: string } } | null = null;
+  await page.route("**/api/edit", (rt) => {
+    sent = rt.request().postDataJSON() as typeof sent;
+    return rt.fulfill({ status: 400, json: { ok: false, error: "held by the test", reason: "test" } });
+  });
+  // Still focused: the chip names the page the frame shows now.
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices · /customers");
+  // The app's frame has the keyboard after the click inside it: take it back by clicking the composer.
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.type("Calmer header");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent, { timeout: 10_000 }).not.toBeNull();
+  expect(sent!.route).toBe("/customers");
+  expect(sent!.screen?.route).toBe("/customers");
+  expect(sent!.selection.src).toMatch(/^src\/customers\/CustomersPage\.tsx:\d+/);
+  // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
+  await page.keyboard.press("Escape");
+  const saved = page.waitForRequest((rq) => rq.url().endsWith("/api/workspace") && rq.method() === "PUT");
+  try {
+    await header.getByTestId("editor-frame-keep").click();
+    const ws = (await saved).postDataJSON() as { screens: Array<{ id: string; route: string }> };
+    expect(ws.screens.find((x) => x.id === "s2")!.route).toBe("/customers");
+    await expect(header.getByTestId("editor-frame-landed")).toHaveCount(0);
+  } finally {
+    // Put the layout back for the tests after this one, whatever happened.
+    seedWorkspace(app, WORKSPACE);
+  }
 });
 
 test("with nothing selected, a prompt on an app with no router config runs on the nav that links its pages (#1224)", async ({ page }, info) => {
