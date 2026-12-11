@@ -639,7 +639,7 @@ function meets(a: { x: number; y: number; width: number; height: number }, b: ty
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-test("OV-9: at 80% (⇧2) the Editing text chip stays off the title near the frame's top, and off the bar (#1502)", async ({ page }) => {
+test("OV-9: at 80% (⇧2) and 50% the Editing text chip stays off the title near the frame's top, and off the bar (#1502)", async ({ page }) => {
   await open(page);
   // The audit's steps: select the frame by its name, ⇧2 (fit selection): 80% in a 1440 × 900 window (a point or two
   // either way with the panels the canvas restores).
@@ -661,23 +661,35 @@ test("OV-9: at 80% (⇧2) the Editing text chip stays off the title near the fra
   const app2 = page.frameLocator("iframe.ed-app");
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   await expect(page.getByTestId("editor-selchip")).toHaveText("Editing text · ↵ keeps");
-  // The case the bug was in: the title is within 26 px of the frame's top on screen, so there is no room above.
-  const frameTop = (await frameAt(page)).y;
-  expect((await appRect(page, "h1")).y - frameTop).toBeLessThan(26);
-  const clear = async () => {
+  // The chip meets neither the title being typed into nor the bar, whichever side it is on. (At 80% the title is
+  // ~25.5 px under the frame's top on screen, a hair inside the 26 px with no room above; at 82% it is just outside.)
+  const off = async (below: boolean) => {
     const [c, h, bar] = [await rectOf(page, "editor-selchip"), await appRect(page, "h1"), await rectOf(page, "editor-selbar")];
-    return !meets(c, h) && !meets(c, bar) && c.y >= h.y + h.height;
+    return !meets(c, h) && !meets(c, bar) && (!below || c.y >= h.y + h.height);
   };
-  await expect.poll(clear).toBe(true);
+  await expect.poll(() => off(false)).toBe(true);
   // Type: End, then " 2026". The chip still clears what is being typed.
   await page.keyboard.press("End");
   await page.keyboard.type(" 2026");
   await expect(app2.locator("h1")).toHaveText("Invoices 2026");
-  await expect.poll(clear).toBe(true);
+  await expect.poll(() => off(false)).toBe(true);
   const typed = editAnswer(page, /^\/api\/text-edit$/);
   await page.keyboard.press("Enter");
   await expect.poll(source, { timeout: 15_000 }).toContain('title="Invoices 2026"');
   await undoAfter(page, typed);
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
+  await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
+  // The no-room-above case, with margin: at 50% the title is ~16 px under the frame's top, inside the 26 px where the
+  // name chip tucks into the box. While typing, the chip goes below the title and the bar instead.
+  await zoomTo(page, 0.5);
+  await focusCanvas(page);
+  await doubleClickText(page, "PageHeader", "h1");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.getByTestId("editor-selchip")).toHaveText("Editing text · ↵ keeps");
+  expect((await appRect(page, "h1")).y - (await frameAt(page)).y).toBeLessThan(26);
+  await expect.poll(() => off(true)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
   await expect.poll(source, { timeout: 15_000 }).toBe(before);
 });
 
