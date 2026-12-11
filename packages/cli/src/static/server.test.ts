@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { staticPageRoutes } from "../routes/app-routes.js";
+import { createSharedSectionsRoutes, staticPageRoutes } from "../routes/app-routes.js";
 import { createStaticProject, isStaticProject, staticTemplateFiles } from "./project.js";
 import { EVENTS_PATH, resolveStaticPath, startStaticServer, type StaticServer } from "./server.js";
 
@@ -40,6 +40,38 @@ describe("the HTML/CSS template", () => {
       ["/", "Landing page"],
       ["/pricing.html", "Pricing · Landing page"],
     ]);
+  });
+
+  it("serves its shared sections at /api/sections, and none for a project with its own dev server (#1413)", async () => {
+    const made = createStaticProject(path.join(dir, "site"), "Acme");
+    const get = (root: string) =>
+      new Promise<{ status: number; body: { sections: { name: string; label: string; pages: string[] }[] } }>((resolve) => {
+        const res = {
+          statusCode: 200,
+          headers: {} as Record<string, unknown>,
+          setHeader(k: string, v: unknown) {
+            this.headers[k] = v;
+          },
+          writeHead(status: number) {
+            this.statusCode = status;
+            return this;
+          },
+          end(text?: string) {
+            resolve({ status: this.statusCode, body: JSON.parse(String(text)) });
+          },
+        };
+        const handled = createSharedSectionsRoutes({ projectRoot: root } as never)({ method: "GET" } as never, res as never, "/api/sections");
+        expect(handled).toBe(true);
+      });
+    const { body } = await get(made.path);
+    expect(body.sections.map((s) => [s.name, s.label])).toEqual([
+      ["button", "1 page"],
+      ["feature-card", "5 uses"],
+      ["site-footer", "2 pages"],
+      ["site-header", "2 pages"],
+    ]);
+    writeFileSync(path.join(made.path, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
+    expect((await get(made.path)).body.sections).toEqual([]);
   });
 
   it("is not HTML/CSS when the folder has a dev server of its own", () => {

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { discoverRoutes, type RouteDiscovery } from "@inspa/core";
+import { discoverRoutes, sharedSections, type RouteDiscovery } from "@inspa/core";
 import { listPages } from "../static/handoff.js";
 import { isStaticProject } from "../static/project.js";
 import { isRead, reply, replyWith, type RouteFactory } from "./types.js";
@@ -24,6 +24,18 @@ export function staticPageRoutes(root: string): RouteDiscovery {
     }),
   };
 }
+
+/**
+ * `GET /api/sections` (#1413, C07): an HTML/CSS project's shared sections (the partials pages include), each with
+ * its file, the pages that use it and a "2 pages" / "5 uses" label, for Screens › Shared sections. Any other
+ * project has none, so the group doesn't show.
+ */
+export const createSharedSectionsRoutes: RouteFactory = (ctx) => (req, res, path) => {
+  if (path !== "/api/sections" || !isRead(req)) return false;
+  const root = ctx.projectRoot;
+  if (!root || !isStaticProject(root)) return reply(res, { sections: [] });
+  return replyWith(res, () => ({ sections: sharedSections(root) }));
+};
 
 /** `GET /api/routes` (Pages tab, #264): the app's routes from its router config, file routes or nav links. */
 export const createAppRoutesRoutes: RouteFactory = (ctx) => (req, res, path) => {

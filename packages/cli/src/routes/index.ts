@@ -1,5 +1,5 @@
 import { createAgentProviderRoutes } from "./agent-provider.js";
-import { createAppRoutesRoutes } from "./app-routes.js";
+import { createAppRoutesRoutes, createSharedSectionsRoutes } from "./app-routes.js";
 import { createAppViewportsRoutes } from "./app-viewports.js";
 import { createComponentsRoutes } from "./components.js";
 import { createConnectorsRoutes } from "./connectors.js";
@@ -42,6 +42,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createRecipesRoutes, // GET/POST /api/recipes (#295)
   createWorkspaceRoutes, // GET/PUT /api/workspace (#327)
   createAppRoutesRoutes, // GET /api/routes (#264)
+  createSharedSectionsRoutes, // GET /api/sections (#1413)
   createSettingsRoutes, // GET/PUT /api/settings (#524)
   createTicketsRoutes, // GET/POST /api/tickets, GET /api/tickets/open, POST /api/tickets/start (#1359)
   createDirectSupportRoutes, // GET /api/direct-support (#1493)
