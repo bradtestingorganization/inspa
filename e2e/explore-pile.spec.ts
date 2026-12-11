@@ -175,9 +175,7 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   await page.emulateMedia({ colorScheme: "dark" });
   // Shoot once the chip wears the dark tokens and the OS-theme crossfade (MO-TH-1) has played out.
   await expect.poll(chipColours).not.toBe(lightColours);
-  await page.waitForFunction(() =>
-    document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
-  );
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
   await page.screenshot({ path: info.outputPath("pile-unfolded-dark.png") });
   await page.mouse.click(5, 450);
   await page.keyboard.press("Escape");
