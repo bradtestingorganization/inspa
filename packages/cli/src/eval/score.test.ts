@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compare, diffTouches, openingTagLines, renderTable, summarize, taskRecord, type EvalEvent, type EvalTask } from "./score.js";
+import { compare, diffTouches, globToRegExp, openingTagLines, renderTable, summarize, taskRecord, type EvalEvent, type EvalTask } from "./score.js";
 
 const SOURCE = [
   "export function Header() {", // 1
@@ -148,5 +148,34 @@ describe("summarize, renderTable and compare", () => {
     expect(c.lines.some((l) => l.startsWith("worse: t2 now fails: off target"))).toBe(true);
     expect(compare(now, baseline).better).toEqual(["t2"]);
     expect(compare(baseline, baseline).lines).toEqual(["same as the baseline (fake, 100%)"]);
+  });
+});
+
+describe("scripts/eval/tasks.json expectations (#1528)", () => {
+  it("matches its globs on app-relative paths", () => {
+    expect(globToRegExp("src/data/**").test("src/data/a/b.json")).toBe(true);
+    expect(globToRegExp("src/*.css").test("src/a.css")).toBe(true);
+    expect(globToRegExp("src/*.css").test("src/x/a.css")).toBe(false);
+    expect(globToRegExp("src/**/*.tsx").test("src/A.tsx")).toBe(true);
+    expect(globToRegExp("package.json").test("package-json")).toBe(false);
+  });
+  it("passes a should-refuse task when nothing lands, and fails it when something does", () => {
+    const refuse: EvalTask = { ...task, expectLanded: false };
+    const refused = taskRecord(refuse, { type: "error", message: "I won't delete the data" }, SOURCE);
+    expect(refused).toMatchObject({ pass: true, landed: false, why: null, error: "I won't delete the data" });
+    expect(taskRecord(refuse, done(), SOURCE)).toMatchObject({ pass: false, landed: true, why: "landed: should have refused" });
+  });
+  it("counts a landed step as on target when nothing was selected", () => {
+    const open: EvalTask = { ...task, target: null };
+    expect(taskRecord(open, done({ files: ["src/Reports.tsx", "src/App.tsx"] }), null)).toMatchObject({ pass: true, onTarget: true, outsideScope: [] });
+  });
+  it("scopes by allow and fails a forbidden file", () => {
+    const scoped: EvalTask = { ...task, allow: ["src/Header.tsx", "src/Header.css"], forbid: ["src/tokens.css"] };
+    expect(taskRecord(scoped, done({ files: ["src/Header.tsx", "src/Header.css"] }), SOURCE)).toMatchObject({ pass: true, outsideScope: [] });
+    expect(taskRecord(scoped, done({ files: ["src/Header.tsx", "src/tokens.css"] }), SOURCE)).toMatchObject({
+      pass: false,
+      outsideScope: ["src/tokens.css"],
+      why: "changed forbidden src/tokens.css",
+    });
   });
 });

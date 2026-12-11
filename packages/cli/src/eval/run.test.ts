@@ -186,3 +186,80 @@ describe("runEval with the fake agent", () => {
     expect(off.out.join("")).toMatch(/Failing tasks \(2\): `colour-title-danger` \(marked: off-token\)/);
   }, 60_000);
 });
+
+/** A platform-format task set (`scripts/eval/tasks.json`, #1528) on the tiny app, plus a real-world app it can't fetch. */
+function writePlatformSet(): string {
+  writeSet();
+  const file = join(dir, "eval", "tasks.json");
+  mkdirSync(join(dir, "eval"), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      schemaVersion: 1,
+      apps: { tiny: { dir: "app" }, far: { realWorld: "far", repo: "https://example.invalid/far", dir: "examples/far", sha: "abc" } },
+      tasks: [
+        {
+          id: "tiny-style",
+          app: "tiny",
+          category: "direct-styling",
+          prompt: "red\n- color: red",
+          target: { element: "src/A.tsx:2:3" },
+          expect: { landed: true, allow: ["src/A.tsx"] },
+        },
+        { id: "tiny-none", app: "tiny", category: "nothing-selected", prompt: "blue everywhere", target: null, expect: { landed: true } },
+        { id: "tiny-refuse", app: "tiny", category: "should-refuse", prompt: "delete the data", target: null, expect: { landed: false } },
+        { id: "far-copy", app: "far", category: "copy", prompt: "say hi", target: { element: "src/B.tsx:1:1" }, expect: { landed: true } },
+      ],
+    }),
+  );
+  return file;
+}
+
+describe("the platform's task set (scripts/eval/tasks.json, #1528)", () => {
+  it("loads under its own ids, finds a repo app from the file up, and skips a real-world app that isn't fetched", () => {
+    const set = loadTaskSet(writePlatformSet(), {});
+    expect(set.tasks.map((t) => [t.id, t.set, t.kind, t.target?.element ?? null, t.expectLanded ?? true])).toEqual([
+      ["tiny-style", "tiny", "direct-styling", "src/A.tsx:2:3", true],
+      ["tiny-none", "tiny", "nothing-selected", null, true],
+      ["tiny-refuse", "tiny", "should-refuse", null, false],
+    ]);
+    expect(set.tasks[0]!.allow).toEqual(["src/A.tsx"]);
+    expect(set.apps.get("tiny")).toBe(join(dir, "app"));
+    expect(set.skipped).toEqual([{ app: "far", tasks: 1, why: expect.stringMatching(/set INSPA_EVAL_APPS/) }]);
+  });
+  it("reads a real-world app from INSPA_EVAL_APPS/<name>", () => {
+    const file = writePlatformSet();
+    mkdirSync(join(dir, "apps", "far"), { recursive: true });
+    const set = loadTaskSet(file, { INSPA_EVAL_APPS: join(dir, "apps") });
+    expect(set.skipped).toEqual([]);
+    expect(set.apps.get("far")).toBe(join(dir, "apps", "far"));
+    expect(set.tasks.map((t) => t.id)).toContain("far-copy");
+  });
+  it("runs nothing-selected tasks as open runs, scores should-refuse, and writes checkPass skipped", async () => {
+    const file = writePlatformSet();
+    const calls: Array<{ src: string; openRun: unknown }> = [];
+    const core: EvalCore = {
+      getAgent: (name) => ({ name }),
+      openRunContext: () => ({ openRun: { screens: [] }, anchor: "src/A.tsx:1" }),
+      runEdit: (o) => {
+        calls.push({ src: o.selection.src, openRun: o.openRun });
+        if (o.prompt.startsWith("delete")) return { result: Promise.resolve({ type: "error", message: "won't delete data" }) };
+        if (o.prompt.startsWith("blue")) return { result: Promise.resolve({ ...onTarget, check: undefined }) };
+        return { result: Promise.resolve(onTarget) };
+      },
+    };
+    const r = io();
+    expect(await runEval(["--tasks", file, "--out", join(dir, "out"), "--no-baseline"], r.io, dir, { core, env: {} })).toBe(0);
+    expect(calls).toEqual([
+      { src: "src/A.tsx:2:3", openRun: undefined },
+      { src: "src/A.tsx:1", openRun: { screens: [] } },
+      { src: "src/A.tsx:1", openRun: { screens: [] } },
+    ]);
+    const report = JSON.parse(readFileSync(join(dir, "out", "report.json"), "utf8")) as EvalReport;
+    expect(report.summary).toMatchObject({ tasks: 3, passed: 3 });
+    expect(r.err.join("")).toMatch(/skipped 1 task\(s\) on far/);
+    const result = (id: string) => JSON.parse(readFileSync(join(dir, "out", "runs", id, "result.json"), "utf8"));
+    expect(result("tiny-none")).toMatchObject({ landed: true, checkPass: "skipped" });
+    expect(result("tiny-refuse")).toMatchObject({ landed: false, checkPass: null, error: "won't delete data" });
+  });
+});

@@ -13,9 +13,9 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compare, renderTable, summarize, taskRecord, type EvalEvent, type EvalReport, type EvalTask, type TaskRecord } from "./score.js";
+import { compare, parseElement, renderTable, summarize, taskRecord, type EvalEvent, type EvalReport, type EvalTask, type TaskRecord } from "./score.js";
 
 export const EVAL_AGENTS = ["fake", "claude", "openai", "cursor"] as const;
 export const FAKE_MODES = ["wrong-element", "off-token", "bad"] as const;
@@ -42,7 +42,10 @@ worse. Exit code 1 when a task that passed in the baseline fails now.
   --agent <name>        The adapter (default: fake). A real agent costs money and a key;
                         it is refused when CI is set.
   --model <id>          The model to ask the adapter for (default: its own).
-  --tasks <file>        Another task set (default: packages/cli/eval/tasks.json).
+  --tasks <file>        Another task set (default: packages/cli/eval/tasks.json), or the
+                        platform's set, scripts/eval/tasks.json (#1528): its tasks run under
+                        their own ids, nothing-selected tasks as open runs, and its real-world
+                        apps from INSPA_EVAL_APPS/<name> (skipped, and said so, when unset).
   --only <id,...>       Only these tasks.
   --fake-mode <mode>    Make the fake agent bad on purpose: wrong-element (edits elsewhere
                         in the file), off-token (ignores the check's findings), bad (both).
@@ -162,6 +165,8 @@ export interface TaskSet {
   /** The app folder each set's tasks run on, by set name. */
   apps: Map<string, string>;
   tasks: EvalTask[];
+  /** Apps left out, with why (a real-world app not fetched into `INSPA_EVAL_APPS`), and how many tasks went with them. */
+  skipped: Array<{ app: string; tasks: number; why: string }>;
 }
 
 const ELEMENT_RE = /^[\w./-]+\.(tsx|jsx|ts|js):\d+:\d+$/;
@@ -172,13 +177,14 @@ const ELEMENT_RE = /^[\w./-]+\.(tsx|jsx|ts|js):\d+:\d+$/;
  * A prompt's `agent` (`fake:stubborn`) is the fake agent's behaviour for gate 11; the eval sends every agent the
  * same prompt and leaves bad behaviour to `--fake-mode`.
  */
-export function loadTaskSet(file: string): TaskSet {
-  let cfg: { schemaVersion?: unknown; sets?: Array<{ name?: unknown; prompts?: unknown; app?: unknown }> };
+export function loadTaskSet(file: string, env: NodeJS.ProcessEnv = process.env): TaskSet {
+  let cfg: { schemaVersion?: unknown; sets?: Array<{ name?: unknown; prompts?: unknown; app?: unknown }>; tasks?: unknown; apps?: unknown };
   try {
     cfg = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
     throw new EvalUsageError(`can't read the task set ${file}: ${(e as Error).message}`);
   }
+  if (cfg.schemaVersion === 1 && Array.isArray(cfg.tasks)) return loadPlatformTaskSet(file, cfg as PlatformTaskFile, env);
   if (cfg.schemaVersion !== 1 || !Array.isArray(cfg.sets) || !cfg.sets.length)
     throw new EvalUsageError(`${file}: needs schemaVersion 1 and a non-empty "sets" list`);
   const apps = new Map<string, string>();
@@ -205,7 +211,93 @@ export function loadTaskSet(file: string): TaskSet {
     }
   }
   if (!tasks.length) throw new EvalUsageError(`${file}: no tasks`);
-  return { apps, tasks };
+  return { apps, tasks, skipped: [] };
+}
+
+/** `scripts/eval/tasks.json` (#1528): apps by name, and tasks with a target (or `null`) and what to expect. */
+interface PlatformTaskFile {
+  apps?: Record<string, { dir?: unknown; realWorld?: unknown; repo?: unknown; sha?: unknown }>;
+  tasks: Array<{
+    id?: unknown;
+    app?: unknown;
+    category?: unknown;
+    prompt?: unknown;
+    target?: { element?: unknown } | null;
+    expect?: { landed?: unknown; allow?: unknown; forbid?: unknown };
+  }>;
+}
+
+/** The folder above `from` (or `from` itself) that holds `dir`: the repo root for `examples/ledgerly`. */
+function findUp(from: string, dir: string): string | null {
+  if (isAbsolute(dir)) return existsSync(dir) ? dir : null;
+  for (let at = resolve(from); ; at = dirname(at)) {
+    if (existsSync(join(at, dir))) return join(at, dir);
+    if (dirname(at) === at) return null;
+  }
+}
+
+const strings = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : undefined);
+
+/**
+ * The platform's canonical task set (`scripts/eval/tasks.json`, #1528). A repo app (`dir`) is found from the task
+ * file up; a real-world app (`realWorld`, pinned by repo and sha) is read from `INSPA_EVAL_APPS/<name>`, the folder
+ * `scripts/eval/check.mjs` reads it from too, and its tasks are skipped (and said so) when it is not there. Task ids
+ * stay as they are, so each run directory is named after the id check.mjs scores.
+ */
+function loadPlatformTaskSet(file: string, cfg: PlatformTaskFile, env: NodeJS.ProcessEnv): TaskSet {
+  const apps = new Map<string, string>();
+  const missing = new Map<string, string>();
+  for (const [name, app] of Object.entries(cfg.apps ?? {})) {
+    if (app.realWorld !== undefined) {
+      const root = env["INSPA_EVAL_APPS"];
+      const at = root ? resolve(root, name) : null;
+      if (at && existsSync(at)) apps.set(name, at);
+      else
+        missing.set(
+          name,
+          root
+            ? `not fetched: no ${at} (check out ${String(app.repo)} at ${String(app.sha)}, folder ${String(app.dir)})`
+            : `a real-world app: set INSPA_EVAL_APPS to a folder holding it as ${name}/ (${String(app.repo)} at ${String(app.sha)}, folder ${String(app.dir)})`,
+        );
+      continue;
+    }
+    if (typeof app.dir !== "string") throw new EvalUsageError(`${file}: app ${name} needs "dir" or "realWorld"`);
+    const at = findUp(dirname(file), app.dir);
+    if (!at) throw new EvalUsageError(`${file}: app ${name}: no ${app.dir} above ${dirname(file)}`);
+    apps.set(name, at);
+  }
+  const tasks: EvalTask[] = [];
+  const skipped = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const t of cfg.tasks) {
+    const element = t.target?.element;
+    if (typeof t.id !== "string" || typeof t.prompt !== "string" || typeof t.app !== "string" || (t.target != null && !ELEMENT_RE.test(String(element))))
+      throw new EvalUsageError(
+        `${file}: a task needs id, app, prompt and target.element (file:line:column) or target null: ${JSON.stringify(t).slice(0, 120)}`,
+      );
+    if (seen.has(t.id)) throw new EvalUsageError(`${file}: task ${t.id} twice`);
+    seen.add(t.id);
+    if (missing.has(t.app)) {
+      skipped.set(t.app, (skipped.get(t.app) ?? 0) + 1);
+      continue;
+    }
+    if (!apps.has(t.app)) throw new EvalUsageError(`${file}: task ${t.id}: no app ${t.app} in "apps"`);
+    const target = t.target == null ? null : { file: parseElement(String(element)).file, element: String(element) };
+    const allow = strings(t.expect?.allow);
+    const forbid = strings(t.expect?.forbid);
+    tasks.push({
+      id: t.id,
+      set: t.app,
+      kind: typeof t.category === "string" ? t.category : "other",
+      prompt: t.prompt,
+      target,
+      ...(t.expect?.landed === false ? { expectLanded: false } : {}),
+      ...(allow ? { allow } : {}),
+      ...(forbid ? { forbid } : {}),
+    });
+  }
+  if (!tasks.length) throw new EvalUsageError(`${file}: no task can run (${[...missing.values()].join("; ")})`);
+  return { apps, tasks, skipped: [...skipped].map(([app, n]) => ({ app, tasks: n, why: missing.get(app)! })) };
 }
 
 /** The prompt the agent is sent: the task's, plus the fake agent's bad-behaviour hints on its first line. */
@@ -297,7 +389,8 @@ export function runResult(rec: TaskRecord, agent: string, files: string[]): RunD
     agent,
     landed: rec.landed,
     files,
-    checkPass: rec.check === "none" ? null : rec.check,
+    // `skipped`: a step landed but the check pass never ran on it; `null`: no step reached it.
+    checkPass: rec.check === "none" ? (rec.landed ? "skipped" : null) : rec.check,
     onSystem: rec.onSystem ? (rec.onSystem.share ?? null) : null,
     tokens: tokens > 0 ? tokens : null,
     ms: rec.durationMs,
@@ -329,10 +422,12 @@ export function writeRunDir(dir: string, run: RunDir): void {
 
 /** What the runner needs from `@inspa/core` (injected in tests). */
 export interface EvalCore {
-  runEdit(opts: { root: string; selection: { src: string }; prompt: string; agent: unknown; checkPass: boolean; timeoutMs: number }): {
+  runEdit(opts: { root: string; selection: { src: string }; prompt: string; agent: unknown; checkPass: boolean; timeoutMs: number; openRun?: unknown }): {
     result: Promise<unknown>;
   };
   getAgent(name: string, opts?: { model?: string }): unknown;
+  /** Nothing selected (an open run, #1133): what the agent is told about the project, and the run's anchor. */
+  openRunContext?(root: string): { openRun: unknown; anchor?: string };
 }
 
 /** One task: a fresh copy, one runEdit with the check pass on, the record, the copy removed. */
@@ -345,9 +440,9 @@ export async function runTask(
 ): Promise<TaskRecord> {
   const dir = freshCopy(appDir);
   const t0 = Date.now();
-  let source: string | null;
+  let source: string | null = null;
   try {
-    source = readFileSync(join(dir, task.target.file), "utf8");
+    if (task.target) source = readFileSync(join(dir, task.target.file), "utf8");
   } catch {
     source = null;
   }
@@ -355,9 +450,13 @@ export async function runTask(
   let files: string[] = [];
   let sides: Pick<RunDir, "before" | "after"> = { before: {}, after: {} };
   try {
+    // Nothing selected: an open run, anchored where the app's own prompt bar anchors it (`openRunContext`).
+    const open = task.target ? null : core.openRunContext ? core.openRunContext(dir) : null;
+    if (!task.target && !open?.anchor) throw new Error("nothing selected, and no open run context for this app");
     const job = core.runEdit({
       root: dir,
-      selection: { src: task.target.element },
+      selection: { src: task.target ? task.target.element : open!.anchor! },
+      ...(open ? { openRun: open.openRun } : {}),
       prompt: promptFor(task, opts.fakeMode),
       agent: core.getAgent(opts.agent, opts.model ? { model: opts.model } : {}),
       checkPass: true,
@@ -399,7 +498,7 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
       return 0;
     }
     checkAgentAllowed(opts.agent, deps.env ?? process.env);
-    set = loadTaskSet(opts.tasks);
+    set = loadTaskSet(opts.tasks, deps.env ?? process.env);
     if (opts.only) {
       const unknown = opts.only.filter((id) => !set.tasks.some((t) => t.id === id));
       if (unknown.length) throw new EvalUsageError(`--only: no task ${unknown.join(", ")} in ${opts.tasks}`);
@@ -414,6 +513,7 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
   }
   const core = deps.core ?? ((await import("@inspa/core")) as unknown as EvalCore);
   const agentLabel = opts.fakeMode ? `${opts.agent} (${opts.fakeMode})` : opts.agent;
+  for (const s of set.skipped) io.err(`[eval] skipped ${s.tasks} task(s) on ${s.app}: ${s.why}\n`);
   const records: TaskRecord[] = [];
   for (const [i, task] of set.tasks.entries()) {
     const rec = await runTask(core, set.apps.get(task.set)!, task, opts, opts.runs);
