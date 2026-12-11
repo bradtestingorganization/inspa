@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { entriesOf, type HistoryEntry } from "./turns.js";
-import { landedRevertLine, restoreLabel, restorePlan, revertedSteps, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
+import { landedRevertLine, restoreLabel, restorePlan, revertedSteps, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 
 const turn = (id: number, title: string, stepNs: number[], undone = false): HistoryEntry => ({
   id,
@@ -134,6 +134,16 @@ describe("V3-10: the restore and ⌘Z toasts read the new revert card's line", (
     expect(landedRevertLine(entries, 3)).toBe(undoTurnLabel({ title: "Turn two change\n- font-weight: 700" }));
     const restore = entriesOf([p(1, "r1", "Start\nwith detail"), p(2, "r2", "A"), p(3, "r3", "B"), undid(4, [2, 3])], 4);
     expect(landedRevertLine(restore, 4)).toBe('Restored to "Start" · Undid 2 turns · 2 changes');
+  });
+
+  it("the toast's button says Undo restore only when the restore undid several turns, else plain Undo", () => {
+    // Restore to the turn just before the newest takes back one turn: the toast reads 'Undid "…"', so the button is Undo.
+    const one = restorePlan(entriesOf(steps.slice(0, 3), 3), 2, 3)!;
+    expect(one.undoneCount).toBe(1);
+    expect(revertToastAction(one.undoneCount)).toBe("Undo");
+    const several = restorePlan(entriesOf(steps, 4), 1, 4)!;
+    expect(several.undoneCount).toBe(2);
+    expect(revertToastAction(several.undoneCount)).toBe("Undo restore");
   });
 
   it("is null until the new step is a revert card", () => {
