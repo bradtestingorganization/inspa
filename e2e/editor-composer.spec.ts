@@ -251,8 +251,9 @@ test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile
     expect(box && Math.round(box.width)).toBe(44);
     expect(box && Math.round(box.height)).toBe(30);
     expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(38);
-    // The prompt is still the last row, so ↵ always sends.
-    await expect(page.getByTestId("composer-sugg").locator('[role="option"]').last()).toHaveAttribute("data-testid", "composer-row-prompt");
+    // #1310: no row repeats the prompt; the place isn't highlighted, so ↵ still sends the words.
+    await expect(page.getByTestId("composer-row-prompt")).toHaveCount(0);
+    await expect(row).toHaveAttribute("aria-selected", "false");
     await page.screenshot({
       path: info.outputPath(`composer-places-${theme}.png`),
     });

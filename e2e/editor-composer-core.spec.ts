@@ -110,7 +110,9 @@ test("a screen's name offers Go to and ↵ selects it; ⌘P opens Go to mode", a
   await page.keyboard.type("invoices");
   const sugg = page.getByTestId("composer-sugg");
   await expect(sugg.getByTestId("composer-row-place-s2")).toContainText("Go to Invoices");
-  await expect(sugg.locator('[role="option"]').last()).toHaveAttribute("data-testid", "composer-row-prompt");
+  // #1310: no row repeats the prompt, and the place isn't highlighted, so ↵ would still send the words.
+  await expect(page.getByTestId("composer-row-prompt")).toHaveCount(0);
+  await expect(sugg.getByTestId("composer-row-place-s2")).toHaveAttribute("aria-selected", "false");
   await page.screenshot({ path: info.outputPath("composer-focused-suggestions-light.png") });
   await page.keyboard.press("Escape");
 
@@ -136,7 +138,9 @@ for (const theme of ["light", "dark"] as const) {
     const words = (await page.getByTestId("composer-wrap").textContent()) ?? "";
     expect(words).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
     await page.keyboard.type("calmer header");
-    await expect(page.getByTestId("composer-row-prompt")).toContainText("Connect an agent");
+    // #1310: no suggestion row repeats the prompt; the in-place notice above is how to connect.
+    await expect(page.getByTestId("composer-row-prompt")).toHaveCount(0);
+    await expect(noAgent).toContainText("Sign in to Claude");
     await page.screenshot({ path: info.outputPath(`composer-noagent-${theme}.png`) });
   });
 }
@@ -325,7 +329,7 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
   await page.keyboard.type("Overdue rows louder");
-  await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
+  await expect(page.getByTestId("composer-input")).toHaveValue("Overdue rows louder");
   await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
   // CM-3e: the run's leash goes with it. Visual only (the default) holds behaviour changes for Allow.
   await expect(page.getByTestId("composer-mode")).toHaveAttribute("data-mode", "visual");

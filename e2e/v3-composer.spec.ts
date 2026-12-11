@@ -160,6 +160,66 @@ test("T-CM-07: V and I move the one tool pill; aria-pressed follows; the keys ty
   await expect(select).toHaveAttribute("aria-pressed", "true");
 });
 
+test("#1310 tools: after R one tool is pressed (Rectangle), not Draw and Rectangle both filled", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 60);
+  await page.keyboard.press("r");
+  const strip = page.getByTestId("composer-draw-strip");
+  await expect(strip).toBeVisible();
+  await expect(strip.locator('[aria-pressed="true"]')).toHaveCount(1);
+  await expect(page.getByTestId("composer-draw-rect")).toHaveAttribute("aria-pressed", "true");
+  // Exactly one key in the strip is filled: the picked tool's.
+  const filled = await strip.locator(".v-ib").evaluateAll((els) =>
+    els.filter((el) => {
+      const bg = getComputedStyle(el).backgroundColor;
+      return bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent";
+    }).map((el) => el.getAttribute("data-testid")),
+  );
+  expect(filled).toEqual(["composer-draw-rect"]);
+  await page.keyboard.press("Escape");
+});
+
+test('T-CM-10 (#1310): "/st" narrows to /states, ≤ 6 rows, Tab inserts it; no row repeats the prompt', async ({ page }) => {
+  await open(page);
+  const input = page.getByTestId("composer-input");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("/");
+  const sugg = page.getByTestId("composer-sugg");
+  await expect(sugg).toBeVisible();
+  expect(await sugg.locator('[role="option"]').count()).toBeLessThanOrEqual(6);
+  for (const name of ["tidy", "states", "a11y"]) await expect(page.getByTestId(`composer-row-command-${name}`)).toBeVisible();
+  await page.keyboard.type("st");
+  await expect(sugg.locator('[role="option"]')).toHaveCount(1);
+  await expect(page.getByTestId("composer-row-command-states")).toHaveAttribute("aria-selected", "true");
+  await expect(input).toHaveAttribute("aria-activedescendant", "composer-row-0");
+  await page.keyboard.press("Tab");
+  await expect(input).toHaveValue("/states ");
+  await expect(input).toBeFocused();
+  // Plain words list no row that repeats them.
+  await input.fill("");
+  await page.keyboard.type("Make the table denser");
+  await expect(page.getByTestId("composer-row-prompt")).toHaveCount(0);
+  await expect(page.getByTestId("composer-sugg")).toHaveCount(0);
+});
+
+test("#1310: Ctrl+A then Backspace empties the input; a cleared /st never prefixes the next prompt", async ({ page }) => {
+  await open(page);
+  const input = page.getByTestId("composer-input");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("/st");
+  await expect(input).toHaveValue("/st");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Backspace");
+  await expect(input).toHaveValue("");
+  await expect(page.getByTestId("composer-sugg")).toHaveCount(0);
+  await page.keyboard.type("calmer header");
+  await expect(input).toHaveValue("calmer header");
+  // And with the platform's own select-all key too.
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect(input).toHaveValue("");
+});
+
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
