@@ -267,7 +267,12 @@ export async function measure({
         });
         new MutationObserver((records) => {
           for (const r of records)
-            trace({ attr: r.attributeName, on: r.target.tagName?.toLowerCase(), value: r.target.getAttribute?.(r.attributeName), connected: r.target.isConnected });
+            trace({
+              attr: r.attributeName,
+              on: r.target.tagName?.toLowerCase(),
+              value: r.target.getAttribute?.(r.attributeName),
+              connected: r.target.isConnected,
+            });
         }).observe(document, { attributes: true, subtree: true, attributeFilter: ["contenteditable", "data-inspa-editing"] });
         return;
       }
