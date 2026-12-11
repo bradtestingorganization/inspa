@@ -5,12 +5,18 @@
  * and the run, queue, question and comment events on its event bus, each a `DaemonEventSchema` event.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { FakeAgent, type RunWork } from "@inspa/core";
+import { FakeAgent, writeAgentControls, type RunWork } from "@inspa/core";
 import {
   answerQuestionCommand,
   cancelRunCommand,
@@ -27,9 +33,17 @@ import { createEventBus } from "./event-bus.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { createSessionState } from "./session-state.js";
 
-const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
-const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const component = (name: string) => `export function ${name}() {\n  return <div className="${name.toLowerCase()}">${name}</div>;\n}\n`;
+const fakeUi = fileURLToPath(
+  new URL("../test/fixtures/fake-ui/", import.meta.url),
+);
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+const component = (name: string) =>
+  `export function ${name}() {\n  return <div className="${name.toLowerCase()}">${name}</div>;\n}\n`;
 
 let root: string;
 let server: InspaServer;
@@ -38,10 +52,20 @@ let events: DaemonEvent[];
 beforeEach(async () => {
   root = mkdtempSync(path.join(tmpdir(), "inspa-daemon-runs-"));
   mkdirSync(path.join(root, "src"), { recursive: true });
-  for (const n of ["A", "B", "C"]) writeFileSync(path.join(root, "src", `${n}.tsx`), component(n));
+  for (const n of ["A", "B", "C"])
+    writeFileSync(path.join(root, "src", `${n}.tsx`), component(n));
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A");
-  git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init");
+  git(
+    root,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@example.com",
+    "commit",
+    "-qm",
+    "init",
+  );
   const session = createSessionState(root, { resume: false, prReader: null });
   server = await startInspaServer({
     uiDir: fakeUi,
@@ -59,13 +83,22 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function post(p: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
+async function post(
+  p: string,
+  body?: unknown,
+): Promise<{ status: number; json: Record<string, unknown> }> {
   const res = await fetch(new URL(p, server.url), {
     method: "POST",
-    headers: { "content-type": "application/json", "x-inspa-token": server.token },
+    headers: {
+      "content-type": "application/json",
+      "x-inspa-token": server.token,
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+  return {
+    status: res.status,
+    json: (await res.json()) as Record<string, unknown>,
+  };
 }
 
 /** A run's work that waits until `release` is called, then writes its file. */
@@ -89,7 +122,13 @@ const until = async (check: () => boolean, ms = 5000) => {
     await new Promise((ok) => setTimeout(ok, 10));
   }
 };
-const queueEvents = () => events.filter((e): e is Extract<DaemonEvent, { type: "runs.queue" }> => e.type === "runs.queue").map((e) => e.queued);
+const queueEvents = () =>
+  events
+    .filter(
+      (e): e is Extract<DaemonEvent, { type: "runs.queue" }> =>
+        e.type === "runs.queue",
+    )
+    .map((e) => e.queued);
 
 describe("the daemon's run scheduler (#556)", () => {
   it("serves the five commands at the paths the protocol names, all in COMMANDS", () => {
@@ -100,53 +139,106 @@ describe("the daemon's run scheduler (#556)", () => {
       reorder: reorderRunsCommand.path,
       answer: answerQuestionCommand.path,
     });
-    for (const c of [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, answerQuestionCommand]) expect(COMMANDS).toContain(c);
+    for (const c of [
+      enqueueRunsCommand,
+      cancelRunCommand,
+      stopAllRunsCommand,
+      reorderRunsCommand,
+      answerQuestionCommand,
+    ])
+      expect(COMMANDS).toContain(c);
     expect(server.runs).toBeDefined();
   });
 
   it("runs.enqueue asks one prompt over many targets: one agent run per target, each landing as a session step", async () => {
     const { scheduler } = server.runs!;
-    const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: ["src/A.tsx:2:10", "src/B.tsx:2"] });
+    const res = await post("/api/runs/enqueue", {
+      prompt: "make it bolder",
+      targets: ["src/A.tsx:2:10", "src/B.tsx:2"],
+    });
     expect(res.status).toBe(200);
     const { runs } = enqueueRunsCommand.response.parse(res.json);
-    expect(runs.map((r) => r.targets)).toEqual([["src/A.tsx:2:10"], ["src/B.tsx:2"]]);
-    expect(runs.map((r) => r.scope.files)).toEqual([["src/A.tsx"], ["src/B.tsx"]]);
-    expect(runs.every((r) => r.author.agent === "fake" && r.prompt === "make it bolder")).toBe(true);
+    expect(runs.map((r) => r.targets)).toEqual([
+      ["src/A.tsx:2:10"],
+      ["src/B.tsx:2"],
+    ]);
+    expect(runs.map((r) => r.scope.files)).toEqual([
+      ["src/A.tsx"],
+      ["src/B.tsx"],
+    ]);
+    expect(
+      runs.every(
+        (r) => r.author.agent === "fake" && r.prompt === "make it bolder",
+      ),
+    ).toBe(true);
     // Different files: both go at once, and both land.
-    await until(() => runs.every((r) => scheduler.get(r.id)?.state === "landed"));
-    expect(readFileSync(path.join(root, "src/A.tsx"), "utf8")).not.toBe(component("A"));
-    expect(readFileSync(path.join(root, "src/B.tsx"), "utf8")).not.toBe(component("B"));
-    expect(readFileSync(path.join(root, "src/C.tsx"), "utf8")).toBe(component("C"));
+    await until(() =>
+      runs.every((r) => scheduler.get(r.id)?.state === "landed"),
+    );
+    expect(readFileSync(path.join(root, "src/A.tsx"), "utf8")).not.toBe(
+      component("A"),
+    );
+    expect(readFileSync(path.join(root, "src/B.tsx"), "utf8")).not.toBe(
+      component("B"),
+    );
+    expect(readFileSync(path.join(root, "src/C.tsx"), "utf8")).toBe(
+      component("C"),
+    );
     // Each run is a step on its own ref.
-    for (const r of runs) expect(git(root, "log", "--format=%s", `refs/inspa/runs/${r.id}`).split("\n").length).toBeGreaterThan(1);
-    expect(scheduler.get(runs[0]!.id)?.usage).toMatchObject({ inputTokens: 100, outputTokens: 20 });
-    for (const e of events) expect(DaemonEventSchema.safeParse(e).success, JSON.stringify(e)).toBe(true);
-    const created = events.filter((e) => e.type === "run.created").map((e) => (e as { runId: string }).runId);
+    for (const r of runs)
+      expect(
+        git(root, "log", "--format=%s", `refs/inspa/runs/${r.id}`).split("\n")
+          .length,
+      ).toBeGreaterThan(1);
+    expect(scheduler.get(runs[0]!.id)?.usage).toMatchObject({
+      inputTokens: 100,
+      outputTokens: 20,
+    });
+    for (const e of events)
+      expect(DaemonEventSchema.safeParse(e).success, JSON.stringify(e)).toBe(
+        true,
+      );
+    const created = events
+      .filter((e) => e.type === "run.created")
+      .map((e) => (e as { runId: string }).runId);
     expect(created).toEqual(runs.map((r) => r.id));
   });
 
   it("runs.enqueue on one file queues the second run behind the first, and both land in order", async () => {
     const { scheduler } = server.runs!;
-    const res = await post("/api/runs/enqueue", { prompt: "ask: Every tab? then make it bolder", targets: ["src/A.tsx:2", "src/A.tsx:2:10"] });
+    const res = await post("/api/runs/enqueue", {
+      prompt: "ask: Every tab? then make it bolder",
+      targets: ["src/A.tsx:2", "src/A.tsx:2:10"],
+    });
     expect(res.status).toBe(200);
     const [first, second] = enqueueRunsCommand.response.parse(res.json).runs;
     expect(first!.state).toBe("running");
     expect(second!.state).toBe("queued");
     // The first run's agent asked the designer (RN-6): it waits on the question, the second waits on it.
     await until(() => scheduler.get(first!.id)?.state === "waiting");
-    expect(scheduler.get(second!.id)?.waitingOn).toMatchObject({ runId: first!.id });
+    expect(scheduler.get(second!.id)?.waitingOn).toMatchObject({
+      runId: first!.id,
+    });
     const q = scheduler.get(first!.id)!.question!;
     expect(q.text).toContain("Every tab?");
     expect(scheduler.answer(first!.id, q.questionId, "Yes")).toBe("ok");
     await until(() => scheduler.get(second!.id)?.state === "waiting");
     expect(scheduler.get(first!.id)?.state).toBe("landed");
-    scheduler.answer(second!.id, scheduler.get(second!.id)!.question!.questionId, "Yes");
+    scheduler.answer(
+      second!.id,
+      scheduler.get(second!.id)!.question!.questionId,
+      "Yes",
+    );
     await until(() => scheduler.get(second!.id)?.state === "landed");
   });
 
   it("runs.enqueue with a per-run budget stops each run at its ceiling", async () => {
     const { scheduler } = server.runs!;
-    const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: ["src/C.tsx:2"], budget: { tokens: 50 } });
+    const res = await post("/api/runs/enqueue", {
+      prompt: "make it bolder",
+      targets: ["src/C.tsx:2"],
+      budget: { tokens: 50 },
+    });
     expect(res.status).toBe(200);
     const [run] = enqueueRunsCommand.response.parse(res.json).runs;
     expect(run!.budget).toEqual({ tokens: 50 });
@@ -156,72 +248,234 @@ describe("the daemon's run scheduler (#556)", () => {
 
   it("runs.enqueue refuses a bad target and asks none", async () => {
     const { scheduler } = server.runs!;
-    for (const target of ["../outside.tsx:1", "src/Missing.tsx:3", "src/A.tsx", "src:1", "/etc/passwd:1"]) {
-      const res = await post("/api/runs/enqueue", { prompt: "bolder", targets: ["src/B.tsx:2", target] });
-      expect(res, target).toMatchObject({ status: 400, json: { reason: "bad-target" } });
+    for (const target of [
+      "../outside.tsx:1",
+      "src/Missing.tsx:3",
+      "src/A.tsx",
+      "src:1",
+      "/etc/passwd:1",
+    ]) {
+      const res = await post("/api/runs/enqueue", {
+        prompt: "bolder",
+        targets: ["src/B.tsx:2", target],
+      });
+      expect(res, target).toMatchObject({
+        status: 400,
+        json: { reason: "bad-target" },
+      });
     }
-    expect((await post("/api/runs/enqueue", { prompt: "  ", targets: ["src/B.tsx:2"] })).json).toMatchObject({ reason: "invalid-request" });
-    expect((await post("/api/runs/enqueue", { prompt: "bolder", targets: [] })).status).toBe(400);
+    expect(
+      (
+        await post("/api/runs/enqueue", {
+          prompt: "  ",
+          targets: ["src/B.tsx:2"],
+        })
+      ).json,
+    ).toMatchObject({ reason: "invalid-request" });
+    expect(
+      (await post("/api/runs/enqueue", { prompt: "bolder", targets: [] }))
+        .status,
+    ).toBe(400);
     expect(scheduler.list()).toEqual([]);
   });
 
+  it("runs.enqueue refuses a target in a file that holds a lock, and asks none", async () => {
+    writeAgentControls(root, { lock: "src/A.tsx:2" });
+    for (const target of ["src/A.tsx:2:10", "src/A.tsx:1", "src/./A.tsx:3"]) {
+      const res = await post("/api/runs/enqueue", {
+        prompt: "bolder",
+        targets: ["src/B.tsx:2", target],
+      });
+      expect(res, target).toMatchObject({
+        status: 403,
+        json: { reason: "locked", lock: "src/A.tsx:2" },
+      });
+    }
+    expect(server.runs!.scheduler.list()).toEqual([]);
+    const free = await post("/api/runs/enqueue", {
+      prompt: "bolder",
+      targets: ["src/B.tsx:2"],
+    });
+    expect(free.status).toBe(200);
+  });
+
+  it("runs.enqueue runs the daemon's own edit agent when none is passed (INSPA_AGENT=fake)", async () => {
+    await server.close();
+    const before = process.env.INSPA_AGENT;
+    process.env.INSPA_AGENT = "fake";
+    try {
+      const session = createSessionState(root, {
+        resume: false,
+        prReader: null,
+      });
+      server = await startInspaServer({
+        uiDir: fakeUi,
+        appUrl: "http://127.0.0.1:1/",
+        port: 0,
+        edit: { root, session },
+        fileWatch: false,
+      });
+      const res = await post("/api/runs/enqueue", {
+        prompt: "make it bolder",
+        targets: ["src/C.tsx:2"],
+      });
+      expect(res.status).toBe(200);
+      const [run] = enqueueRunsCommand.response.parse(res.json).runs;
+      expect(run!.author.agent).toBe("fake");
+      await until(
+        () => server.runs!.scheduler.get(run!.id)?.state === "landed",
+      );
+      expect(readFileSync(path.join(root, "src/C.tsx"), "utf8")).not.toBe(
+        component("C"),
+      );
+    } finally {
+      if (before === undefined) delete process.env.INSPA_AGENT;
+      else process.env.INSPA_AGENT = before;
+    }
+  });
+
   it("runs.enqueue is 503 no-agent when the daemon has no agent (a target is checked first)", async () => {
-    const runs = createDaemonRuns({ root, session: () => Promise.reject(new Error("no session")), events: createEventBus() });
+    const runs = createDaemonRuns({
+      root,
+      session: () => Promise.reject(new Error("no session")),
+      events: createEventBus(),
+    });
     const route = runs.routes.find((r) => r.command.name === "runs.enqueue")!;
     const send = (body: unknown) => {
-      const incoming = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers: { "content-type": "application/json" } });
+      const incoming = Object.assign(
+        Readable.from([Buffer.from(JSON.stringify(body))]),
+        { headers: { "content-type": "application/json" } },
+      );
       return route.handle({ env: { incoming } } as never);
     };
+    const throwing = createDaemonRuns({
+      root,
+      session: () => Promise.reject(new Error("no session")),
+      events: createEventBus(),
+      agent: () => {
+        throw new Error("No agent provider is set up");
+      },
+    });
     try {
-      expect(await send({ prompt: "bolder", targets: ["src/A.tsx:2"] })).toMatchObject([503, { reason: "no-agent" }]);
-      expect(await send({ prompt: "bolder", targets: ["src/Nope.tsx:2"] })).toMatchObject([400, { reason: "bad-target" }]);
+      expect(
+        await send({ prompt: "bolder", targets: ["src/A.tsx:2"] }),
+      ).toMatchObject([503, { reason: "no-agent" }]);
+      const route2 = throwing.routes.find(
+        (r) => r.command.name === "runs.enqueue",
+      )!;
+      const incoming = Object.assign(
+        Readable.from([
+          Buffer.from(
+            JSON.stringify({ prompt: "bolder", targets: ["src/A.tsx:2"] }),
+          ),
+        ]),
+        { headers: {} },
+      );
+      expect(await route2.handle({ env: { incoming } } as never)).toMatchObject(
+        [503, { reason: "no-agent" }],
+      );
+      expect(
+        await send({ prompt: "bolder", targets: ["src/Nope.tsx:2"] }),
+      ).toMatchObject([400, { reason: "bad-target" }]);
       expect(runs.scheduler.list()).toEqual([]);
     } finally {
       runs.close();
+      throwing.close();
     }
   });
 
   it("queues overlapping runs, reorders and cancels them over HTTP, and sends run and queue events", async () => {
     const scheduler = server.runs!.scheduler;
     const first = gate("src/A.tsx");
-    const holder = scheduler.submit({ id: "run-a", author, prompt: "first", scope: { files: ["src/A.tsx"] }, work: first.work });
-    const b = scheduler.submit({ id: "run-b", author, prompt: "second", scope: { files: ["src/A.tsx"] }, work: async () => undefined });
-    scheduler.submit({ id: "run-c", author, prompt: "third", scope: { files: ["src/A.tsx"] }, work: async () => undefined });
+    const holder = scheduler.submit({
+      id: "run-a",
+      author,
+      prompt: "first",
+      scope: { files: ["src/A.tsx"] },
+      work: first.work,
+    });
+    const b = scheduler.submit({
+      id: "run-b",
+      author,
+      prompt: "second",
+      scope: { files: ["src/A.tsx"] },
+      work: async () => undefined,
+    });
+    scheduler.submit({
+      id: "run-c",
+      author,
+      prompt: "third",
+      scope: { files: ["src/A.tsx"] },
+      work: async () => undefined,
+    });
     await until(() => scheduler.queued().length === 2);
     expect(scheduler.queued()).toEqual(["run-b", "run-c"]);
 
     const reordered = await post("/api/runs/reorder", { ids: ["run-c"] });
     expect(reordered.status).toBe(200);
-    expect(reorderRunsCommand.response.parse(reordered.json).queued).toEqual(["run-c", "run-b"]);
+    expect(reorderRunsCommand.response.parse(reordered.json).queued).toEqual([
+      "run-c",
+      "run-b",
+    ]);
     expect(queueEvents().at(-1)).toEqual(["run-c", "run-b"]);
 
     const notQueued = await post("/api/runs/reorder", { ids: ["run-a"] });
-    expect(notQueued).toMatchObject({ status: 409, json: { reason: "not-queued" } });
+    expect(notQueued).toMatchObject({
+      status: 409,
+      json: { reason: "not-queued" },
+    });
     expect(scheduler.queued()).toEqual(["run-c", "run-b"]);
     expect((await post("/api/runs/reorder", { ids: [] })).status).toBe(400);
 
     const cancelled = await post("/api/runs/cancel", { id: "run-b" });
     expect(cancelled.status).toBe(200);
-    expect(cancelRunCommand.response.parse(cancelled.json)).toEqual({ ok: true, id: "run-b" });
+    expect(cancelRunCommand.response.parse(cancelled.json)).toEqual({
+      ok: true,
+      id: "run-b",
+    });
     expect((await b.done).state).toBe("stopped");
     expect(queueEvents().at(-1)).toEqual(["run-c"]);
-    expect(await post("/api/runs/cancel", { id: "run-b" })).toMatchObject({ status: 409, json: { reason: "not-cancellable" } });
-    expect(await post("/api/runs/cancel", { id: "run-nope" })).toMatchObject({ status: 404, json: { reason: "not-found" } });
+    expect(await post("/api/runs/cancel", { id: "run-b" })).toMatchObject({
+      status: 409,
+      json: { reason: "not-cancellable" },
+    });
+    expect(await post("/api/runs/cancel", { id: "run-nope" })).toMatchObject({
+      status: 404,
+      json: { reason: "not-found" },
+    });
 
     first.release();
     expect((await holder.done).state).toBe("landed");
     await until(() => scheduler.get("run-c")?.state === "landed");
 
     // Every event the daemon sent is a daemon event; the queued run said what it waited for.
-    for (const e of events) expect(DaemonEventSchema.safeParse(e).success, JSON.stringify(e)).toBe(true);
-    const created = events.filter((e) => e.type === "run.created").map((e) => (e as { runId: string }).runId);
-    expect(created).toEqual(expect.arrayContaining(["run-a", "run-b", "run-c"]));
+    for (const e of events)
+      expect(DaemonEventSchema.safeParse(e).success, JSON.stringify(e)).toBe(
+        true,
+      );
+    const created = events
+      .filter((e) => e.type === "run.created")
+      .map((e) => (e as { runId: string }).runId);
+    expect(created).toEqual(
+      expect.arrayContaining(["run-a", "run-b", "run-c"]),
+    );
     // RN-3 Waiting: the queued run names the run holding its file.
     const waits = events.flatMap((e) =>
-      (e.type === "run.created" || e.type === "run.state") && e.runId === "run-c" && e.state === "queued" && e.waitingOn ? [e.waitingOn] : [],
+      (e.type === "run.created" || e.type === "run.state") &&
+      e.runId === "run-c" &&
+      e.state === "queued" &&
+      e.waitingOn
+        ? [e.waitingOn]
+        : [],
     );
-    expect(waits[0]).toMatchObject({ runId: "run-a", holder: "fake", scope: "A.tsx" });
-    const ended = events.filter((e) => e.type === "run.state" && e.runId === "run-b").map((e) => (e as { state: string }).state);
+    expect(waits[0]).toMatchObject({
+      runId: "run-a",
+      holder: "fake",
+      scope: "A.tsx",
+    });
+    const ended = events
+      .filter((e) => e.type === "run.state" && e.runId === "run-b")
+      .map((e) => (e as { state: string }).state);
     expect(ended).toContain("stopped");
     expect(queueEvents().at(-1)).toEqual([]);
   });
@@ -229,49 +483,117 @@ describe("the daemon's run scheduler (#556)", () => {
   it("stops every queued and going run with runs.stopAll", async () => {
     const scheduler = server.runs!.scheduler;
     const going = gate("src/B.tsx");
-    const a = scheduler.submit({ id: "run-x", author, prompt: "x", scope: { files: ["src/B.tsx"] }, work: going.work });
-    const b = scheduler.submit({ id: "run-y", author, prompt: "y", scope: { files: ["src/B.tsx"] }, work: async () => undefined });
+    const a = scheduler.submit({
+      id: "run-x",
+      author,
+      prompt: "x",
+      scope: { files: ["src/B.tsx"] },
+      work: going.work,
+    });
+    const b = scheduler.submit({
+      id: "run-y",
+      author,
+      prompt: "y",
+      scope: { files: ["src/B.tsx"] },
+      work: async () => undefined,
+    });
     await until(() => scheduler.queued().length === 1);
     const res = await post("/api/runs/stop-all");
     expect(res.status).toBe(200);
-    expect(stopAllRunsCommand.response.parse(res.json).stopped.sort()).toEqual(["run-x", "run-y"]);
+    expect(stopAllRunsCommand.response.parse(res.json).stopped.sort()).toEqual([
+      "run-x",
+      "run-y",
+    ]);
     going.release();
     expect((await a.done).state).toBe("stopped");
     expect((await b.done).state).toBe("stopped");
-    expect((await post("/api/runs/stop-all")).json).toEqual({ ok: true, stopped: [] });
+    expect((await post("/api/runs/stop-all")).json).toEqual({
+      ok: true,
+      stopped: [],
+    });
   });
 
   it("answers an MCP agent's ask_designer through questions.answer, and sends question and comment events", async () => {
     const { coordinator } = server.runs!;
-    const asked = coordinator.ask("claude-code", { question: "Every tab, or only All?", options: ["Every tab", "Only All"], elementId: "src/C.tsx:2:10" });
+    const asked = coordinator.ask("claude-code", {
+      question: "Every tab, or only All?",
+      options: ["Every tab", "Only All"],
+      elementId: "src/C.tsx:2:10",
+    });
     await until(() => events.some((e) => e.type === "question.asked"));
-    const question = events.find((e) => e.type === "question.asked") as Extract<DaemonEvent, { type: "question.asked" }>;
-    expect(question.question).toMatchObject({ agent: "claude-code", question: "Every tab, or only All?", elementId: "src/C.tsx:2:10" });
+    const question = events.find((e) => e.type === "question.asked") as Extract<
+      DaemonEvent,
+      { type: "question.asked" }
+    >;
+    expect(question.question).toMatchObject({
+      agent: "claude-code",
+      question: "Every tab, or only All?",
+      elementId: "src/C.tsx:2:10",
+    });
 
-    expect((await post("/api/questions/answer", { questionId: question.question.id, answer: "  " })).status).toBe(400);
-    const answered = await post("/api/questions/answer", { questionId: question.question.id, answer: "Only All" });
+    expect(
+      (
+        await post("/api/questions/answer", {
+          questionId: question.question.id,
+          answer: "  ",
+        })
+      ).status,
+    ).toBe(400);
+    const answered = await post("/api/questions/answer", {
+      questionId: question.question.id,
+      answer: "Only All",
+    });
     expect(answered.status).toBe(200);
-    expect(answerQuestionCommand.response.parse(answered.json)).toEqual({ ok: true, questionId: question.question.id });
+    expect(answerQuestionCommand.response.parse(answered.json)).toEqual({
+      ok: true,
+      questionId: question.question.id,
+    });
     expect(await asked).toBe("Only All");
-    expect(events).toContainEqual({ type: "question.answered", questionId: question.question.id, answer: "Only All" });
-    expect(await post("/api/questions/answer", { questionId: question.question.id, answer: "again" })).toMatchObject({
+    expect(events).toContainEqual({
+      type: "question.answered",
+      questionId: question.question.id,
+      answer: "Only All",
+    });
+    expect(
+      await post("/api/questions/answer", {
+        questionId: question.question.id,
+        answer: "again",
+      }),
+    ).toMatchObject({
       status: 404,
       json: { reason: "not-found" },
     });
 
-    coordinator.comment("claude-code", "src/C.tsx:2:10", "This label wraps at 320px.");
+    coordinator.comment(
+      "claude-code",
+      "src/C.tsx:2:10",
+      "This label wraps at 320px.",
+    );
     const comments = events.filter((e) => e.type === "comment.created");
     expect(comments).toHaveLength(1);
-    expect(comments[0]).toMatchObject({ comment: { agent: "claude-code", elementId: "src/C.tsx:2:10", body: "This label wraps at 320px." } });
-    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+    expect(comments[0]).toMatchObject({
+      comment: {
+        agent: "claude-code",
+        elementId: "src/C.tsx:2:10",
+        body: "This label wraps at 320px.",
+      },
+    });
+    for (const e of events)
+      expect(DaemonEventSchema.safeParse(e).success).toBe(true);
   });
 
   it("an MCP client's claim_scope run shows up as run events; closing the daemon stops it", async () => {
     const { coordinator, scheduler } = server.runs!;
-    expect(coordinator.claim("cursor", ["src/A.tsx"])).toMatchObject({ status: "granted" });
+    expect(coordinator.claim("cursor", ["src/A.tsx"])).toMatchObject({
+      status: "granted",
+    });
     const second = coordinator.claim("claude-code", ["src/A.tsx"]);
     expect(second).toMatchObject({ status: "queued" });
-    await until(() => events.some((e) => e.type === "run.created" && e.author?.agent === "claude-code"));
+    await until(() =>
+      events.some(
+        (e) => e.type === "run.created" && e.author?.agent === "claude-code",
+      ),
+    );
     expect(
       scheduler
         .list()
@@ -280,7 +602,12 @@ describe("the daemon's run scheduler (#556)", () => {
     ).toEqual(["queued", "running"]);
     await server.close();
     expect(scheduler.list().every((r) => r.state === "stopped")).toBe(true);
-    server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:1/", port: 0, fileWatch: false });
+    server = await startInspaServer({
+      uiDir: fakeUi,
+      appUrl: "http://127.0.0.1:1/",
+      port: 0,
+      fileWatch: false,
+    });
     expect(server.runs).toBeUndefined();
   });
 });

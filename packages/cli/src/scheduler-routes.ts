@@ -15,7 +15,9 @@
  *                                     → { ok, runs: [records] }: one run per target (`file:line[:col]`, root-relative),
  *                                       each `running` or `queued`, its write lease the target's file; 400
  *                                       `bad-target` (none is asked) for a target that is not a location of a file
- *                                       inside the project; 503 `no-agent` when the daemon has no agent to run
+ *                                       inside the project; 403 `locked` (none is asked, the lock named) when the
+ *                                       target's file holds an element locked from agents; 503 `no-agent` when the
+ *                                       daemon has no agent to run
  *   POST /api/runs/cancel { id }      → { ok, id }; 404 `not-found`; 409 `not-cancellable` (ended, or landing)
  *   POST /api/runs/stop-all           → { ok, stopped: [ids] } (runs landing finish landing)
  *   POST /api/runs/reorder { ids }    → { ok, queued: [ids] }; 409 `not-queued` when one is not queued (nothing moves)
@@ -26,7 +28,9 @@
  * An enqueued run's work ({@link agentRunWork}): the daemon's edit agent edits the target's file in the run's tree
  * (the project, or its lane), told the target and the lines around it; every agent event renews the run's lease, and
  * the agent's `ask_designer` asks through the run (RN-6). Its summary and cost are the run's step. It is the agent
- * alone: house rules, Design Check and the landing check of `POST /api/edit` are not on this path yet.
+ * alone: house rules, Design Check and the landing check of `POST /api/edit` are not on this path yet. Nothing checks
+ * a lock after the agent wrote, so a lock is checked before: a target whose file holds any element locked from agents
+ * (`.inspa/controls.json`, read per enqueue) is refused, the target itself or not. It over-refuses, never under.
  *
  * Not yet here (#556): the HTTP bridge that gives the stdio `inspa mcp` this coordinator, `/api/edit` runs going
  * through this scheduler, and lanes (the Settings toggle and the lane dev server).
@@ -35,6 +39,7 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import {
+  readAgentControls,
   resolveInsideRoot,
   RunScheduler,
   schedulerRunEvents,
@@ -54,9 +59,16 @@ import {
   type DaemonEvent,
   type SourceLocation,
 } from "@inspa/protocol";
-import { commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
+import {
+  commandRoute,
+  type CommandReply,
+  type CommandRoute,
+} from "./command-routes.js";
 import type { EventBus } from "./event-bus.js";
-import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
+import {
+  answerQuestionCommandHandler,
+  ScopeCoordinator,
+} from "./mcp/coordination.js";
 
 /** The routes' paths, as the commands name them (spelled here so the CLI's route table lists them). */
 export const SCHEDULER_ROUTE_PATHS = {
@@ -119,22 +131,58 @@ const AROUND = 20;
  */
 export function agentRunWork(task: EnqueuedRunTask): RunWork {
   return async (ctx) => {
-    const lines = (await readFile(resolveInsideRoot(ctx.root, task.at.file), "utf8")).split("\n");
+    const lines = (
+      await readFile(resolveInsideRoot(ctx.root, task.at.file), "utf8")
+    ).split("\n");
     const start = Math.max(1, Math.min(task.at.line, lines.length) - AROUND);
     const end = Math.min(lines.length, task.at.line + AROUND);
     const result = await task.agent.run(
-      { prompt: task.prompt, context: { target: { ...task.at }, surroundingSource: lines.slice(start - 1, end).join("\n"), surroundingStartLine: start } },
+      {
+        prompt: task.prompt,
+        context: {
+          target: { ...task.at },
+          surroundingSource: lines.slice(start - 1, end).join("\n"),
+          surroundingStartLine: start,
+        },
+      },
       {
         cwd: ctx.root,
         signal: ctx.signal,
         runId: ctx.id,
         onEvent: () => ctx.heartbeat(),
-        ask: (q) => ctx.ask({ text: q.text, ...(q.quickAnswers ? { quickAnswers: q.quickAnswers } : {}), ...(q.target ? { target: q.target } : {}) }),
+        ask: (q) =>
+          ctx.ask({
+            text: q.text,
+            ...(q.quickAnswers ? { quickAnswers: q.quickAnswers } : {}),
+            ...(q.target ? { target: q.target } : {}),
+          }),
       },
     );
     const summary = result.headline ?? result.summary;
-    return { ...(summary ? { summary } : {}), ...(result.usage ? { usage: result.usage } : {}) };
+    return {
+      ...(summary ? { summary } : {}),
+      ...(result.usage ? { usage: result.usage } : {}),
+    };
   };
+}
+
+/** The first lock (`file:line`, as saved) in `file` (root-relative), or undefined. A lock that can't be read counts. */
+function lockIn(
+  root: string,
+  locks: readonly string[],
+  file: string,
+): string | undefined {
+  const abs = resolveInsideRoot(root, file);
+  return locks.find((lock) => {
+    try {
+      const at = parseSourceLocation(lock);
+      return (
+        resolveInsideRoot(root, at.file).toLowerCase() === abs.toLowerCase()
+      );
+    } catch {
+      return true;
+    }
+  });
 }
 
 /** A target as a location of a file inside the project, or why not (no value echoed beyond the target itself). */
@@ -152,18 +200,32 @@ function checkTarget(root: string, target: string): SourceLocation | string {
   } catch {
     return `${target} is outside the project.`;
   }
-  if (!existsSync(abs) || !statSync(abs).isFile()) return `${target} is not a file in the project.`;
+  if (!existsSync(abs) || !statSync(abs).isFile())
+    return `${target} is not a file in the project.`;
   return { ...at, file: relative(resolve(root), abs).split(sep).join("/") };
 }
 
 /** A 400 for a body the command's schema refuses: the first rule it broke. */
-function invalid(error: { issues: ReadonlyArray<{ message: string }> }): CommandReply {
-  return [400, { error: error.issues[0]?.message ?? "invalid request", reason: "invalid-request" }];
+function invalid(error: {
+  issues: ReadonlyArray<{ message: string }>;
+}): CommandReply {
+  return [
+    400,
+    {
+      error: error.issues[0]?.message ?? "invalid request",
+      reason: "invalid-request",
+    },
+  ];
 }
 
 export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
   let closed = false;
-  const onError = opts.onPublishError ?? ((e: unknown) => console.error(`[inspa] run event not sent: ${e instanceof Error ? e.message : String(e)}`));
+  const onError =
+    opts.onPublishError ??
+    ((e: unknown) =>
+      console.error(
+        `[inspa] run event not sent: ${e instanceof Error ? e.message : String(e)}`,
+      ));
   const publish = (event: DaemonEvent) => {
     if (closed) return;
     try {
@@ -182,8 +244,14 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
       for (const event of runEvents(run)) publish(event);
     },
   });
-  const unsubscribeQueue = scheduler.subscribeQueue((queued) => publish({ type: "runs.queue", queued }));
-  const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
+  const unsubscribeQueue = scheduler.subscribeQueue((queued) =>
+    publish({ type: "runs.queue", queued }),
+  );
+  const coordinator = new ScopeCoordinator({
+    root: opts.root,
+    scheduler,
+    onEvent: publish,
+  });
 
   const work = opts.work ?? agentRunWork;
   const routes: CommandRoute[] = [
@@ -194,20 +262,53 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
       const checked: SourceLocation[] = [];
       for (const target of targets) {
         const at = checkTarget(opts.root, target);
-        if (typeof at === "string") return [400, { error: at, reason: "bad-target" }];
+        if (typeof at === "string")
+          return [400, { error: at, reason: "bad-target" }];
         checked.push(at);
       }
-      const agent = opts.agent?.();
-      if (!agent) return [503, { error: "No agent is set up to run this.", reason: "no-agent" }];
+      const { locks } = readAgentControls(opts.root);
+      for (const at of checked) {
+        const lock = lockIn(opts.root, locks, at.file);
+        if (lock !== undefined) {
+          return [
+            403,
+            {
+              error: `${at.file} holds an element locked from agents. Ask the designer to unlock it in Inspa.`,
+              reason: "locked",
+              lock,
+            },
+          ];
+        }
+      }
+      let agent: AgentAdapter | undefined;
+      try {
+        agent = opts.agent?.();
+      } catch {
+        agent = undefined; // no provider set up, or a settings file that can't be read: the same answer
+      }
+      if (!agent)
+        return [
+          503,
+          { error: "No agent is set up to run this.", reason: "no-agent" },
+        ];
       const runTargets: RunTarget[] = checked.map((at, i) => {
         const target = targets[i]!;
-        return { target, scope: { files: [at.file], elements: [target] }, work: work({ prompt, target, at, agent }) };
+        return {
+          target,
+          scope: { files: [at.file], elements: [target] },
+          work: work({ prompt, target, at, agent }),
+        };
       });
       const handles = scheduler.enqueue({
-        author: { agent: agent.name, ...(agent.model ? { model: agent.model } : {}) },
+        author: {
+          agent: agent.name,
+          ...(agent.model ? { model: agent.model } : {}),
+        },
         prompt,
         ...(budget ? { budget } : {}),
-        ...(marks ? { marks: marks.map((m, i) => ({ ...m, n: m.n ?? i + 1 })) } : {}),
+        ...(marks
+          ? { marks: marks.map((m, i) => ({ ...m, n: m.n ?? i + 1 })) }
+          : {}),
         ...(mentions ? { mentions } : {}),
         targets: runTargets,
       });
@@ -217,19 +318,40 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
       const parsed = cancelRunCommand.request.safeParse(body);
       if (!parsed.success) return invalid(parsed.error);
       const { id } = parsed.data;
-      if (!scheduler.get(id)) return [404, { error: `No run ${id}.`, reason: "not-found" }];
-      if (!scheduler.cancel(id)) return [409, { error: "That run has ended or is landing.", reason: "not-cancellable" }];
+      if (!scheduler.get(id))
+        return [404, { error: `No run ${id}.`, reason: "not-found" }];
+      if (!scheduler.cancel(id))
+        return [
+          409,
+          {
+            error: "That run has ended or is landing.",
+            reason: "not-cancellable",
+          },
+        ];
       return [200, { ok: true, id }];
     }),
-    commandRoute(stopAllRunsCommand, BODY, () => [200, { ok: true, stopped: scheduler.stopAll() }]),
+    commandRoute(stopAllRunsCommand, BODY, () => [
+      200,
+      { ok: true, stopped: scheduler.stopAll() },
+    ]),
     commandRoute(reorderRunsCommand, BODY, (body) => {
       const parsed = reorderRunsCommand.request.safeParse(body);
       if (!parsed.success) return invalid(parsed.error);
-      if (!scheduler.reorder(parsed.data.ids)) return [409, { error: "Only queued runs can be moved in the queue.", reason: "not-queued" }];
+      if (!scheduler.reorder(parsed.data.ids))
+        return [
+          409,
+          {
+            error: "Only queued runs can be moved in the queue.",
+            reason: "not-queued",
+          },
+        ];
       return [200, { ok: true, queued: scheduler.queued() }];
     }),
     commandRoute(answerQuestionCommand, BODY, (body) => {
-      const { status, body: reply } = answerQuestionCommandHandler(coordinator, body);
+      const { status, body: reply } = answerQuestionCommandHandler(
+        coordinator,
+        body,
+      );
       return [status, reply];
     }),
   ];

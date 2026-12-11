@@ -19,7 +19,8 @@
  * The daemon owns one run scheduler (cli `scheduler-routes.ts`) and serves all four on it ({@link daemonRunQueueCommands},
  * in `COMMANDS`), and sends `runs.queue` (in `DaemonEventSchema`). `runs.enqueue` turns each target into its run's
  * write lease (the target's file) and the daemon's edit agent's work on it; a target that is not a location of a file
- * inside the project is 400 `bad-target`, and a daemon with no agent answers 503 `no-agent`.
+ * inside the project is 400 `bad-target`, one whose file holds an element locked from agents is 403 `locked` (none is
+ * asked either way), and a daemon with no agent answers 503 `no-agent`.
  */
 
 import { z } from "zod";
@@ -49,9 +50,12 @@ export const enqueueRunsCommand = defineCommand({
   method: "POST",
   path: "/api/runs/enqueue",
   summary:
-    "Ask one prompt over one or many targets: one run per target, each running or queued. 400 bad-target (none is asked), 503 no-agent.",
+    "Ask one prompt over one or many targets: one run per target, each running or queued. 400 bad-target, 403 locked (none is asked), 503 no-agent.",
   request: EnqueueRunsRequestSchema,
-  response: z.object({ ok: z.literal(true), runs: z.array(RunRecordSchema).min(1) }),
+  response: z.object({
+    ok: z.literal(true),
+    runs: z.array(RunRecordSchema).min(1),
+  }),
 });
 
 export const cancelRunCommand = defineCommand({
@@ -59,7 +63,8 @@ export const cancelRunCommand = defineCommand({
   group: "runs",
   method: "POST",
   path: "/api/runs/cancel",
-  summary: "Cancel a run: a queued one never starts, a going one stops; its steps stay on its ref. 404 not-found, 409 not-cancellable.",
+  summary:
+    "Cancel a run: a queued one never starts, a going one stops; its steps stay on its ref. 404 not-found, 409 not-cancellable.",
   request: z.object({ id: RunIdSchema }),
   response: z.object({ ok: z.literal(true), id: RunIdSchema }),
 });
@@ -69,7 +74,8 @@ export const stopAllRunsCommand = defineCommand({
   group: "runs",
   method: "POST",
   path: "/api/runs/stop-all",
-  summary: "Stop all: every queued and going run stops (runs already landing finish). Answers with the ids stopped.",
+  summary:
+    "Stop all: every queued and going run stops (runs already landing finish). Answers with the ids stopped.",
   request: NoRequestSchema,
   response: z.object({ ok: z.literal(true), stopped: z.array(RunIdSchema) }),
 });
@@ -86,7 +92,8 @@ export const reorderRunsCommand = defineCommand({
   group: "runs",
   method: "POST",
   path: "/api/runs/reorder",
-  summary: "Move queued runs to the front of the queue, in the order given. 409 not-queued when one is not queued (nothing moves).",
+  summary:
+    "Move queued runs to the front of the queue, in the order given. 409 not-queued when one is not queued (nothing moves).",
   request: ReorderRunsRequestSchema,
   response: z.object({ ok: z.literal(true), queued: z.array(RunIdSchema) }),
 });
@@ -98,7 +105,12 @@ export const RunQueueEventSchema = z.object({
 });
 export type RunQueueEvent = z.infer<typeof RunQueueEventSchema>;
 
-export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;
+export const runQueueCommands = [
+  enqueueRunsCommand,
+  cancelRunCommand,
+  stopAllRunsCommand,
+  reorderRunsCommand,
+] as const;
 
 /** The queue commands the daemon serves (`COMMANDS`): all of {@link runQueueCommands}. */
 export const daemonRunQueueCommands = runQueueCommands;
