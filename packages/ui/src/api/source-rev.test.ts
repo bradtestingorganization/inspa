@@ -98,13 +98,13 @@ describe("#1586: with no tokens held, a request naming a location is proven by t
     const sent: { body?: string; headers?: HeadersInit }[] = [];
     const fetchImpl = (async (_i: unknown, init?: { body?: string; headers?: HeadersInit }) => {
       sent.push(init ?? {});
-      // A project without the build plugin: a plain location is refused for want of a token.
-      return init?.body?.includes("#") ? json(200, { ok: true }) : json(409, NO_TOKEN);
+      // A project without the build plugin: a location is refused unless the body or the header carries its token.
+      return init?.body?.includes("#") || new Headers(init?.headers).get(SELECTION_TOKENS_HEADER)?.includes("%23") ? json(200, { ok: true }) : json(409, NO_TOKEN);
     }) as unknown as typeof fetch;
     return { sent, fetchImpl };
   };
 
-  it("asks the frames for the location the composer's body names and sends it bound to the page's proof, once", async () => {
+  it("asks the frames for the location the composer's body names and sends the page's proof with it, once", async () => {
     expect(tokenFor(THREE)).toBeUndefined();
     const { sent, fetchImpl } = recording();
     const res = await withFrames(
@@ -117,7 +117,8 @@ describe("#1586: with no tokens held, a request naming a location is proven by t
     );
     expect(res.status).toBe(200);
     expect(sent).toHaveLength(1);
-    expect(JSON.parse(sent[0]!.body!)).toEqual({ prompt: "make it red", selection: { src: token(THREE, R1) } });
+    // The body stays as it was given (a route that only stores a location keeps it plain); the header carries the proof.
+    expect(JSON.parse(sent[0]!.body!)).toEqual({ prompt: "make it red", selection: { src: THREE } });
     expect(new Headers(sent[0]!.headers).get(SELECTION_TOKENS_HEADER)).toBe(encodeURIComponent(JSON.stringify({ [THREE]: token(THREE, R1) })));
     // The proof is the selection's token from then on.
     expect(tokenFor(THREE)).toBe(token(THREE, R1));

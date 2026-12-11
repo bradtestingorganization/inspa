@@ -419,8 +419,12 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
     // a request that got one goes bound at once, as the paths the server has refused a plain location on do. That holds
     // with no tokens held at all (#1586): on a fresh editor 2 the canvas has selected without `inspa:select`, so the
     // composer's first prompt names a location the selection never had a token for.
+    // With nothing held before (#1586), the proof goes in the header only and the body stays as given: the server holds a
+    // plain location to the header's token on a route that edits by location, and a route that only stores one (notes)
+    // never gets a token string in its place. A route that still refuses it gets the bound request below.
+    const held = tokens.size > 0;
     const missing = untokenedIn(rawInit?.body);
-    const proved = missing.size ? await proveLocations(missing) : false;
+    const proved = missing.size ? (await proveLocations(missing)) && held : false;
     // Nothing held, nothing proven (a page that makes no tokens): the request goes exactly as it was given.
     if (!tokens.size) return fetchImpl(rawInput, rawInit);
     const [input, headed] = withTokensHeader(rawInput, rawInit);
