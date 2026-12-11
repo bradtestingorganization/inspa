@@ -18,15 +18,13 @@
  */
 
 import { z } from "zod";
+import { isBase64 } from "../base64.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { EditAssetSchema } from "./agent-edit.js";
 import { DirectEditReplyShape, PageRouteSchema, PngImageSchema, SourceLocationSchema } from "./shapes.js";
 
 /** An image answer that isn't JSON: an icon preview (`image/svg+xml`) or an asset's bytes (its own type). */
 const ImageBodySchema = z.instanceof(Uint8Array);
-
-/** Base64 with no `data:` prefix, as core's upload checks read it. */
-const Base64Schema = z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/);
 
 /** The project's assets folder (core `AssetsFolder`): `inspa.config.json` `assets`, else `src/assets`, else `public/`. */
 export const AssetsFolderSchema = z.object({
@@ -54,7 +52,7 @@ export const addAssetCommand = defineCommand({
   method: "POST",
   path: "/api/assets",
   summary:
-    "Asset drop's \"Add to <folder>\": write a dropped SVG, PNG, JPEG or WebP into the assets folder under a free name, as its own `manual` step. 400 bad or unsafe file, 409 busy or the file exists.",
+    'Asset drop\'s "Add to <folder>": write a dropped SVG, PNG, JPEG or WebP into the assets folder under a free name, as its own `manual` step. 400 bad or unsafe file, 409 busy or the file exists.',
   // The route keeps 200 characters of `name` and reads a missing one as "asset".
   request: EditAssetSchema,
   response: z.object({
@@ -107,7 +105,11 @@ export const addFontCommand = defineCommand({
       source: z.literal("local"),
       ...AddFontShape,
       mediaType: z.enum(["font/woff2", "font/woff", "font/ttf", "font/otf"]),
-      data: Base64Schema.refine((d) => Math.floor((d.length * 3) / 4) <= MAX_FONT_BYTES, "at most 5 MB"),
+      // Core counts a font's size without its `=` padding: the same limit, checked before the alphabet (#1278).
+      data: z
+        .string()
+        .refine((d) => Math.floor((d.length * 3) / 4) <= MAX_FONT_BYTES, { message: "at most 5 MB", abort: true })
+        .refine(isBase64, "base64, no data: prefix"),
     }),
   ]),
   response: z.object({
@@ -282,7 +284,8 @@ export const imageFileCommand = defineCommand({
   group: "edit",
   method: "GET",
   path: "/api/replace-image/file",
-  summary: "An image file of the project as its own type behind a sandboxing CSP (the picker's thumbnails). 400 outside the project or not an image, 404 missing.",
+  summary:
+    "An image file of the project as its own type behind a sandboxing CSP (the picker's thumbnails). 400 outside the project or not an image, 404 missing.",
   request: z.object({ path: ImagePathSchema }),
   response: ImageBodySchema,
 });
