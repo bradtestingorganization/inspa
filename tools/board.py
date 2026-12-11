@@ -13,7 +13,7 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py list --lane engine
   python3 tools/board.py claim --lane engine          # or: claim 12
   python3 tools/board.py comment 12 "took items 1-2"
-  python3 tools/board.py pr-open 12 --title "..." --body "..." --part
+  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format check first (#1135)
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
   python3 tools/board.py pr-approve 40                # optional: label qa-approved, then merge when green
@@ -385,10 +385,49 @@ def cmd_create(a):
     print(f"#{i['number']} {i['html_url']}")
 
 
+def format_preflight() -> str | None:
+    """#1135: CI's `format check (touched files)` step, run here before the PR opens. A Biome miss fails `check` in
+    seconds (4 of the 44 red PR runs, 4-11 Dec), and each costs the author a push and a whole new queue wait (p75 13 to
+    16 min). Runs `scripts/format-changed.mjs --check` against the merge base of origin/main and HEAD, as CI compares
+    with the merge commit's first parent. Returns the refusal text when the check ran and found unformatted files (or
+    a file Biome can't parse, which CI fails too); None when it passed. Fail-open: when it can't run here (no
+    node_modules, no origin/main, no node, a timeout) it warns on stderr and returns None, so pr-open never blocks on
+    tooling. Later pushes to an open PR don't come through here."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    script = pathlib.Path(top, "scripts", "format-changed.mjs") if top else None
+    if not script or not script.is_file() or not pathlib.Path(top, "node_modules", "@biomejs", "biome").is_dir():
+        print("pr-open: format check skipped (no scripts/format-changed.mjs or no node_modules; "
+              "run `npm ci` to check before CI does)", file=sys.stderr)
+        return None
+    mb = subprocess.run(["git", "merge-base", "origin/main", "HEAD"], capture_output=True, text=True, cwd=top)
+    if mb.returncode != 0 or not mb.stdout.strip():
+        print("pr-open: format check skipped (no merge base with origin/main; run `git fetch origin`)", file=sys.stderr)
+        return None
+    try:
+        r = subprocess.run(["node", str(script), "--check", "--base", mb.stdout.strip()], capture_output=True,
+                           text=True, cwd=top, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"pr-open: format check skipped ({e})", file=sys.stderr)
+        return None
+    if r.returncode == 0:
+        return None
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode != 1:  # 2: the script itself failed (a bad base, git missing): not a verdict on the files
+        print(f"pr-open: format check skipped (format-changed exited {r.returncode}):\n{out}", file=sys.stderr)
+        return None
+    return (f"pr-open: CI's `check` would fail its format step on this branch:\n{out}\n"
+            "Run `npm run format`, commit, push, then pr-open again "
+            "(--skip-format-check opens it anyway, e.g. when the miss is only in an uncommitted file).")
+
+
 def cmd_pr_open(a):
     branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
     if branch in ("", "HEAD", "main"):
         sys.exit("pr-open: check out your agent/<n>-<slug> branch first and push it")
+    if not getattr(a, "skip_format_check", False):
+        refusal = format_preflight()
+        if refusal:
+            sys.exit(refusal)
     t = gh("GET", R(f"issues/{a.number}"))
     closes = "" if a.part else f"\n\nCloses #{a.number}"
     body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
@@ -1775,7 +1814,7 @@ def main():
     s = sub.add_parser("comment"); s.add_argument("number", type=int); s.add_argument("text"); s.set_defaults(f=cmd_comment)
     s = sub.add_parser("move"); s.add_argument("number", type=int); s.add_argument("status", choices=["todo", "in-progress", "in-review"]); s.add_argument("--note"); s.set_defaults(f=cmd_move)
     s = sub.add_parser("create"); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--priority", choices=list(PRIO), default="P2"); s.add_argument("--label", action="append"); s.set_defaults(f=cmd_create)
-    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.set_defaults(f=cmd_pr_open)
+    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="open it even when CI's format check would fail (#1135)"); s.set_defaults(f=cmd_pr_open)
     s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
     s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)
