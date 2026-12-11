@@ -68,3 +68,17 @@ export {
   wordsIn,
 } from "./parts.js";
 export type { AppStatus, RailPanelId, ShellPart, ShellPartGroup, ShellPartId, ShellWords, SizePreset, StateKind } from "./parts.js";
+export {
+  SECTION_COMPOSER_PLACEHOLDER,
+  SECTION_SCOPE,
+  SECTIONS_API_PATH,
+  SHARED_SECTIONS_TITLE,
+  firstPageWith,
+  readSections,
+  sectionChip,
+  sectionForStamp,
+  sectionNote,
+  sectionUsedOn,
+  stampFile,
+} from "./sharedSections.js";
+export type { SharedSectionInfo } from "./sharedSections.js";

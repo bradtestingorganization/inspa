@@ -117,7 +117,19 @@ export function readPages(dir: string): PageSource[] {
   return out;
 }
 
-/** The shared sections of the HTML/CSS project at `dir` that at least one page includes. */
-export function sharedSections(dir: string): SharedSection[] {
-  return sectionsOf(readPages(dir), readPartials(dir)).filter((s) => s.uses > 0);
+/**
+ * The shared sections of the HTML/CSS project at `dir` that at least one page includes. `pageFiles` (POSIX, relative)
+ * names the pages to count, so a host can pass the pages it shows as screens; left out, every page in the folder.
+ */
+export function sharedSections(dir: string, pageFiles?: readonly string[]): SharedSection[] {
+  const pages = pageFiles
+    ? pageFiles.flatMap((file) => {
+        try {
+          return [{ file, html: readFileSync(path.join(dir, ...file.split("/")), "utf8") }];
+        } catch {
+          return []; // listed a moment ago; gone now
+        }
+      })
+    : readPages(dir);
+  return sectionsOf(pages, readPartials(dir)).filter((s) => s.uses > 0);
 }

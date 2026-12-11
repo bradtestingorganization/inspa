@@ -34,7 +34,8 @@ export const createSharedSectionsRoutes: RouteFactory = (ctx) => (req, res, path
   if (path !== "/api/sections" || !isRead(req)) return false;
   const root = ctx.projectRoot;
   if (!root || !isStaticProject(root)) return reply(res, { sections: [] });
-  return replyWith(res, () => ({ sections: sharedSections(root) }));
+  // Counted on the pages Screens shows (staticPageRoutes), so "2 pages" is two of the frames on the canvas.
+  return replyWith(res, () => ({ sections: sharedSections(root, listPages(root)) }));
 };
 
 /** `GET /api/routes` (Pages tab, #264): the app's routes from its router config, file routes or nav links. */

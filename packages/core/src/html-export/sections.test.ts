@@ -68,6 +68,12 @@ describe("shared sections", () => {
     expect(sections[1]).toMatchObject({ pages: ["about/team.html", "index.html"], uses: 3, label: "3 uses" });
   });
 
+  it("counts only the pages it is given, when given them", () => {
+    const sections = sharedSections(TEMPLATE, ["pricing.html", "gone.html"]);
+    expect(sections.find((s) => s.name === "site-header")).toMatchObject({ pages: ["pricing.html"], label: "1 page" });
+    expect(sections.find((s) => s.name === "feature-card")).toMatchObject({ uses: 2, label: "2 uses" });
+  });
+
   it("stops at an include loop", () => {
     const sections = sectionsOf(
       [{ file: "index.html", html: page(inc("components/a.html")) }],
