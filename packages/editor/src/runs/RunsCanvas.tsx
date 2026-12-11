@@ -189,9 +189,7 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
     // Update per-frame skeletons over elements being rewritten.
     const nextSkels: Record<string, FrameBox[]> = {};
     // Only a run that is rewriting now: one waiting on the designer (approval, question, plan, options) is not.
-    const liveRuns = currentRuns.filter(
-      (r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question && !r.plan && !r.options,
-    );
+    const liveRuns = currentRuns.filter((r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question && !r.plan && !r.options);
     for (const a of nextAuras) {
       const f = frames.find((fr) => fr.id === a.frameId);
       if (!f) continue;
