@@ -11,8 +11,11 @@
  * - `/api/selection` is the element the designer selected, shared so a coding agent's MCP `get_selection` knows what
  *   "this" is. GET answers it only while each of its locations still names the element in its file; otherwise
  *   `selection: null` and why (`stale`). Bad bodies answer 400 `{ ok: false, error }`, too large 413.
- * - `GET /api/cloud` is the Inspa Cloud sign-in on this computer (`inspa login`), for Share and the "you" avatar.
- *   Never the token.
+ * - `GET /api/cloud` is the Inspa Cloud sign-in on this computer (`inspa login`), for Share and the "you" avatar, and
+ *   whether the account is on a paid plan (`plan`, #1062). Never the token.
+ * - `/api/cloud/bundle` (#1062; master doc › E15 SY-8 "UI surface" and "Cloud bundle"): the signed UI bundle Cloud
+ *   serves a paid account, passed on unverified (the editor checks the signature against the key built into the app),
+ *   and the last verified bundle cached on disk in the per-user config dir. Cloud unreachable: 502 within seconds.
  *
  * Deliberately stricter than the routes (as in `shapes.ts`): a presence update's `cursor`, `view` and `focus` are
  * described well-formed, where Cloud silently ignores a malformed one; only `PUT /api/selection` is described, though
@@ -208,10 +211,67 @@ export const cloudStatusCommand = defineCommand({
       cloud: z.string().min(1),
       user: z.object({ name: z.string().nullable(), email: z.string().nullable() }),
       workspaces: z.array(z.object({ slug: z.string(), name: z.string(), role: z.string() })).optional(),
+      /** The account's plan as Cloud says it (#1062): only "paid" mounts the Cloud bundle. Absent when Cloud didn't answer. */
+      plan: z.enum(["free", "paid"]).optional(),
       error: z.string().optional(),
     }),
   ]),
 });
 
+/** At most this many bytes of bundle JSON are taken from Cloud or kept on disk (cli `cloud-bundle.ts`). */
+export const CLOUD_BUNDLE_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The signed Cloud UI bundle (@inspa/editor `SignedBundle`): the slot API version it targets, its own version, its code,
+ * and `signature`, base64 raw r||s ECDSA P-256 / SHA-256 over @inspa/editor `signedBytes()`. Never verified here.
+ */
+export const CloudBundleSchema = z.object({
+  apiVersion: z.number().int().nonnegative(),
+  version: z.string().min(1),
+  code: z.string(),
+  signature: z.string().optional(),
+});
+
+export const cloudBundleCommand = defineCommand({
+  name: "presence.cloudBundle",
+  group: "presence",
+  method: "GET",
+  path: "/api/cloud/bundle",
+  summary:
+    "The signed Cloud UI bundle for the signed-in account, as Cloud served it, unverified. 401 when not signed in or the token was revoked, Cloud's 402 or 403 when the account isn't paid, 502 within seconds when Cloud can't be reached or answers something that isn't a bundle.",
+  request: NoRequestSchema,
+  response: CloudBundleSchema,
+});
+
+export const cloudBundleCacheCommand = defineCommand({
+  name: "presence.cloudBundleCache",
+  group: "presence",
+  method: "GET",
+  path: "/api/cloud/bundle/cache",
+  summary: "The last verified Cloud bundle kept on this computer (the per-user config dir), or `bundle: null`.",
+  request: NoRequestSchema,
+  response: z.object({ bundle: CloudBundleSchema.nullable() }),
+});
+
+export const saveCloudBundleCacheCommand = defineCommand({
+  name: "presence.saveCloudBundleCache",
+  group: "presence",
+  method: "POST",
+  path: "/api/cloud/bundle/cache",
+  summary:
+    "Keep a verified Cloud bundle on this computer for the next start (the editor only sends one it verified). 400 when the body isn't a bundle, 413 when it is over 8 MB.",
+  request: CloudBundleSchema,
+  response: z.object({ ok: z.literal(true) }),
+});
+
 /** The presence area's commands, for `COMMANDS`. */
-export const presenceCommands = [presenceStreamCommand, presenceUpdateCommand, getSelectionCommand, putSelectionCommand, cloudStatusCommand];
+export const presenceCommands = [
+  presenceStreamCommand,
+  presenceUpdateCommand,
+  getSelectionCommand,
+  putSelectionCommand,
+  cloudStatusCommand,
+  cloudBundleCommand,
+  cloudBundleCacheCommand,
+  saveCloudBundleCacheCommand,
+];

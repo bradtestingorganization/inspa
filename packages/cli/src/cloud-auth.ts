@@ -157,15 +157,22 @@ export interface CloudDeps {
   hostname?: () => string;
 }
 
-class CloudError extends Error {}
+export class CloudError extends Error {}
 
-interface ApiReply {
+export interface ApiReply {
   status: number;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ad-hoc JSON from Cloud
   body: any;
 }
 
-async function api(deps: CloudDeps, cloud: string, method: string, path: string, opts: { body?: unknown; token?: string } = {}): Promise<ApiReply> {
+/** One request to Cloud. Throws {@link CloudError} when Cloud can't be reached (or doesn't answer within `timeoutMs`). */
+export async function api(
+  deps: CloudDeps,
+  cloud: string,
+  method: string,
+  path: string,
+  opts: { body?: unknown; token?: string; timeoutMs?: number } = {},
+): Promise<ApiReply> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
@@ -175,7 +182,7 @@ async function api(deps: CloudDeps, cloud: string, method: string, path: string,
       method,
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
     });
   } catch (e) {
     const why = e instanceof Error && e.cause instanceof Error ? e.cause.message : e instanceof Error ? e.message : String(e);
@@ -336,8 +343,30 @@ export interface CloudStatus {
   cloud?: string;
   user?: { name: string | null; email: string | null };
   workspaces?: Array<{ slug: string; name: string; role: string }>;
+  /** The account's plan (#1062): only "paid" mounts the Cloud bundle (#953). Absent when Cloud didn't answer. */
+  plan?: "free" | "paid";
   /** Set when the account couldn't be read (offline, revoked): the editor says so, the sign-in still shows. */
   error?: string;
+}
+
+/** Plan names Cloud may use that are not paid. Anything else Cloud names (paid, team, trial, enterprise…) is paid. */
+const FREE_PLANS = new Set(["", "free", "none", "expired", "canceled", "cancelled"]);
+
+const isPaidName = (v: unknown) => typeof v === "string" && !FREE_PLANS.has(v.trim().toLowerCase());
+
+/**
+ * Whether Cloud's `GET /api/me` answer is a paid account (#1062). Cloud's contract lives in the private Cloud repo; this
+ * reads the account's `plan` (top level, or on `user`/`account`), or `paid: true`, or any workspace whose `plan` is
+ * paid (Cloud is billed per workspace; a trial counts as paid for its 7 days). Anything unknown is free: the bundle
+ * only mounts on a clear yes, and payment is enforced by Cloud's bundle endpoint either way.
+ */
+export function planOf(me: unknown): "free" | "paid" {
+  if (!me || typeof me !== "object") return "free";
+  const m = me as { plan?: unknown; paid?: unknown; user?: { plan?: unknown }; account?: { plan?: unknown }; workspaces?: unknown };
+  if (m.paid === true) return "paid";
+  if ([m.plan, m.user?.plan, m.account?.plan].some(isPaidName)) return "paid";
+  const ws = Array.isArray(m.workspaces) ? (m.workspaces as Array<{ plan?: unknown } | null>) : [];
+  return ws.some((w) => isPaidName(w?.plan)) ? "paid" : "free";
 }
 
 /** The sign-in from the credentials file, and the account's workspaces from Cloud (`GET /api/me`) when it answers. */
@@ -353,6 +382,7 @@ export async function cloudStatus(deps: CloudDeps = {}): Promise<CloudStatus> {
     const ws = Array.isArray(r.body.workspaces) ? (r.body.workspaces as Array<{ slug?: unknown; name?: unknown; role?: unknown }>) : [];
     return {
       ...base,
+      plan: planOf(r.body),
       user: { name: u.name ?? null, email: u.email ?? null },
       workspaces: ws
         .filter((w) => typeof w.slug === "string" && typeof w.name === "string")
