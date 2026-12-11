@@ -132,13 +132,11 @@ function summary(steps: Step[], history: string[]): string {
   ].join("\n");
 }
 
-/** History as the design shows it: each step's summary, oldest first. */
+/** History as the design shows it (`GET /api/session/history`, protocol's SessionHistory): each entry, oldest first. */
 async function historySteps(request: APIRequestContext): Promise<string[]> {
-  const body = await getJson<unknown>(request, "/api/session/history");
-  const list = (Array.isArray(body) ? body : ((body as { steps?: unknown[]; history?: unknown[] }).steps ?? (body as { history?: unknown[] }).history ?? [])) as Array<
-    Record<string, unknown>
-  >;
-  return list.map((s) => String(s.summary ?? s.title ?? s.label ?? s.message ?? JSON.stringify(s)));
+  const body = await getJson<{ days: Array<{ entries: Array<Record<string, unknown>> }> }>(request, "/api/session/history");
+  const entries = body.days.flatMap((d) => d.entries).reverse();
+  return entries.map((e) => `${String(e.kind)}: ${String(e.summary ?? e.prompt ?? e.optionSet ?? e.title ?? "")}`);
 }
 
 test("gate 6: blank explore project → sketch → Make this ×3 → pick with reasons → Make it real, 0 off-token values", async ({
@@ -175,10 +173,11 @@ test("gate 6: blank explore project → sketch → Make this ×3 → pick with r
     for (const d of made.explore) expect(d.fidelity ?? "lo-fi").toBe("lo-fi");
     return made.explore.map((d) => d.id);
   });
-  // The design session started with the sketch; from here no branch may move until Make it real.
+  // The design session starts with the sketch; its history lives on a private ref, never a branch (ARCH-Target).
   const afterSketch = repoState();
   expect(afterSketch.status, "Make this ×3 left the working tree alone").toBe(start.status);
   expect(afterSketch.head, "Make this ×3 left the checked-out commit alone").toBe(start.head);
+  expect(afterSketch.branches, "Make this ×3 made or moved no branch").toBe(start.branches);
 
   // Step 3 (share a lo-fi link) is DX-3, #1197: see the fixme below.
 
