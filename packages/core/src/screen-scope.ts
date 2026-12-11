@@ -102,6 +102,7 @@ export function screenScope(root: string, req: ScreenRequest, discovery?: RouteD
       own,
       shared,
       screens: byPath.size,
+      ...(route.file && route.file !== page ? { declaredAt: `${route.file}:${route.line}` } : {}),
     };
   } catch {
     return undefined;

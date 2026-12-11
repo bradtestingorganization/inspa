@@ -147,6 +147,8 @@ import {
   screenDraftSlugs,
   getAgentFor,
   openRunContext,
+  screenScope,
+  type ScreenScope,
   getGuestAgent,
   DEFAULT_MODEL,
   historyStep,
@@ -361,6 +363,7 @@ export function createEditApi(opts: EditApiOptions) {
     let agent: AgentAdapter;
     let images: EditImage[];
     let asset: PreparedAsset | undefined;
+    let screenScoped: ScreenScope | undefined;
     try {
       input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
       // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens).
@@ -368,6 +371,15 @@ export function createEditApi(opts: EditApiOptions) {
         const anchor = openRunContext(opts.root, input.target).anchor;
         if (!anchor) throw new BadRequest("Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
         input = { ...input, selection: { src: anchor } };
+      }
+      // Screen run (#1138, SR-2): resolved here from route discovery, never from the client's file list. A screen target
+      // (no selection, or the route's declaration) is anchored on the page that draws it; an element keeps its own src.
+      if (input.screen && !input.target) {
+        screenScoped = screenScope(opts.root, input.screen);
+        const src = input.selection.src.trim();
+        if (screenScoped && (!src || src === screenScoped.declaredAt))
+          input = { ...input, selection: { src: `${screenScoped.page.file}:${screenScoped.page.line}` } };
+        else if (!src) throw new BadRequest(`Couldn't tell which file draws ${input.screen.route}. Select what to change on it first.`);
       }
       // The selection is held to the files before anything starts (#1422): the agent is told where
       // the element is, so a location that is out of date must not reach it.
@@ -461,7 +473,7 @@ export function createEditApi(opts: EditApiOptions) {
       const landed = await runJob(
         req,
         res,
-        { ...rest, images, ...(asset ? { asset } : {}), ...(fix ? { fix } : {}), ...as },
+        { ...rest, images, ...(asset ? { asset } : {}), ...(fix ? { fix } : {}), ...(screenScoped ? { screenScope: screenScoped } : {}), ...as },
         agent,
         controller,
         session,
@@ -606,6 +618,8 @@ export function createEditApi(opts: EditApiOptions) {
       onJob?: GuestStart["onJob"];
       /** RN-10 `fix` (#443): start from this failed run's held step (the desk had a fix pick for it). */
       fix?: { runId: string; error?: string };
+      /** Screen run (#1138): the screen the prompt is aimed at, as `screenScope` resolved it. */
+      screenScope?: ScreenScope;
     },
     agent: AgentAdapter,
     controller: AbortController,
@@ -696,6 +710,7 @@ export function createEditApi(opts: EditApiOptions) {
       prompt: input.prompt,
       agent,
       ...(input.target ? { openRun: openRunContext(opts.root, input.target).openRun } : {}),
+      ...(input.screenScope ? { screen: input.screenScope } : {}),
       ...(steps.length ? { history: steps } : {}),
       ...(input.images.length ? { images: input.images } : {}),
       ...(input.token ? { token: input.token } : {}),

@@ -34,6 +34,8 @@ export interface ScreenScope {
   shared: SharedScreenFile[];
   /** How many screens the app has. */
   screens: number;
+  /** Where the route is declared (`src/App.tsx:18`), when that is not the page: a selection there means the screen. */
+  declaredAt?: string;
 }
 
 /** The edit scope of a screen run: its own files, plus (with `cwd`) the stylesheets each imports. */
