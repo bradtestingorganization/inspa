@@ -131,21 +131,34 @@ function nearestLength(kind: "spacing" | "font-size" | "radius", value: string, 
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** The property name each kind is written under, to tell `padding: 15px` from `font-size: 15px` on one line. */
+const KIND_PROPERTY: Record<string, RegExp> = {
+  color: /colou?r|fill|stroke|background|border|outline|shadow|caret|accent/i,
+  spacing: /padding|margin|gap|inset|top|left|right|bottom|spacing/i,
+  "font-size": /font-?size|fontSize/i,
+  radius: /radius/i,
+};
+
+/** Each stand-alone occurrence of `value` on `line`: its start, and the property name written before it. */
+function occurrences(line: string, value: string): Array<{ at: number; property: string }> {
+  const re = new RegExp(`(^|[^\\w#.-])(${escapeRe(value)})(?![\\w.%-])`, "gi");
+  const out: Array<{ at: number; property: string }> = [];
+  for (const m of line.matchAll(re)) {
+    const at = m.index + m[1]!.length;
+    const before = /([A-Za-z-]+)["']?\s*:[^:;{}]*$/.exec(line.slice(0, at));
+    out.push({ at, property: before?.[1] ?? "" });
+  }
+  return out;
+}
+
 /**
- * Replace the first stand-alone `value` on `line` with the token. A bare number (a unitless JSX length) becomes a
- * quoted `"var(--token)"` string; anything else becomes `var(--token)` where it stands. Undefined when the value is
- * not found as written (it is then reported, not guessed at).
+ * The token written where `value` stood: a bare number outside quotes (a unitless JSX length) becomes the string
+ * `"var(--token)"` so the code still parses; anything else `var(--token)`.
  */
-function replaceOnLine(line: string, value: string, token: string): string | undefined {
+function replacementAt(line: string, at: number, value: string, token: string): string {
   const bare = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim());
-  const re = new RegExp(`(^|[^\\w#.-])(${escapeRe(value)})(?![\\w.%-])`, "i");
-  const m = re.exec(line);
-  if (!m) return undefined;
-  const at = m.index + m[1]!.length;
-  // A bare number not inside quotes is a JSX length: it becomes a string so the code still parses.
   const quoteCount = (line.slice(0, at).match(/["'`]/g) ?? []).length;
-  const replacement = bare && quoteCount % 2 === 0 ? `"var(${token})"` : `var(${token})`;
-  return line.slice(0, at) + replacement + line.slice(at + value.length);
+  return bare && quoteCount % 2 === 0 ? `"var(${token})"` : `var(${token})`;
 }
 
 /**
@@ -166,16 +179,29 @@ export function snapDraftToTokens(files: Readonly<Record<string, string>>, token
     const findings = checkDiff({ before: {}, after: { [file]: files[file]! }, tokens: list }).filter((f) => VALUE_KINDS.has(f.kind));
     if (!findings.length) continue;
     const lines = files[file]!.split("\n");
+    // Edits per line, applied right to left once the line's findings are placed; each occurrence is used once.
+    const edits = new Map<number, Array<{ at: number; len: number; text: string }>>();
+    const used = new Map<number, Set<number>>();
     for (const f of findings) {
       const near = f.kind === "color" ? nearestColor(f.value, list) : nearestLength(f.kind as "spacing" | "font-size" | "radius", f.value, list);
-      const lineText = lines[f.line - 1];
-      const next = near && lineText !== undefined ? replaceOnLine(lineText, f.value, near.token) : undefined;
-      if (!near || next === undefined) {
+      const lineText = lines[f.line - 1] ?? "";
+      const taken = used.get(f.line) ?? new Set<number>();
+      used.set(f.line, taken);
+      const free = occurrences(lineText, f.value).filter((o) => !taken.has(o.at));
+      // The occurrence under this kind's property, else the first one left (findings carry a line, not a column).
+      const spot = free.find((o) => KIND_PROPERTY[f.kind]?.test(o.property)) ?? free[0];
+      if (spot) taken.add(spot.at);
+      if (!near || !spot) {
         left.push(f);
         continue;
       }
-      lines[f.line - 1] = next;
+      edits.set(f.line, [...(edits.get(f.line) ?? []), { at: spot.at, len: f.value.length, text: replacementAt(lineText, spot.at, f.value, near.token) }]);
       snapped.push({ file: f.file, line: f.line, kind: f.kind, value: f.value, token: near.token, distance: near.distance });
+    }
+    for (const [line, list] of edits) {
+      let text = lines[line - 1]!;
+      for (const e of list.sort((x, y) => y.at - x.at)) text = text.slice(0, e.at) + e.text + text.slice(e.at + e.len);
+      lines[line - 1] = text;
     }
     out[file] = lines.join("\n");
   }

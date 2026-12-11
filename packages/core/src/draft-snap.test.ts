@@ -78,3 +78,16 @@ describe("snapDraftToTokens", () => {
     expect(r.snapped).toEqual([]);
   });
 });
+
+describe("snapDraftToTokens on a line with the same value twice", () => {
+  it("snaps each occurrence onto the scale of the property it is written under", () => {
+    // 15px is 1 px from --space-4 but 1 px from --font-size-sm too: both snap, each onto its own scale.
+    const r = snapDraftToTokens({ "A.tsx": 'export const A = () => <p style={{ fontSize: "15px", padding: "15px" }} />;\n' }, TOKENS);
+    expect(r.files["A.tsx"]).toBe('export const A = () => <p style={{ fontSize: "var(--font-size-sm)", padding: "var(--space-4)" }} />;\n');
+  });
+
+  it("a far value on the same line as a near one keeps its place", () => {
+    const r = snapDraftToTokens({ "A.css": ".a { padding: 12px; margin: 12px 9px; }\n" }, TOKENS);
+    expect(r.files["A.css"]).toBe(".a { padding: 12px; margin: 12px var(--space-2); }\n");
+  });
+});
