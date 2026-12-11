@@ -5,8 +5,9 @@
  */
 import { formatSourceLabel } from "@inspa/protocol";
 import type { EditContext, EditTask, SessionPrimer } from "./adapter.js";
-import { scopedInstructions, widerInstructions, type WiderRetry } from "./mode.js";
+import { scopedInstructions, WIDER_MARKER, widerInstructions, type WiderRetry } from "./mode.js";
 import { describeOpenPlan, describeOpenRun } from "./open-run.js";
+import { describeScreen } from "./screen.js";
 import { describeApprovedPlan, describeContextFiles, describeDirection, describeElementContext, describeHouseRules } from "./prompt-parts.js";
 
 function withoutTokens(context: EditContext): EditContext {
@@ -247,7 +248,15 @@ function describeElementBlock(context: EditContext): string[] {
   const sourceAt = rest.findIndex((l) => l === "");
   const head = sourceAt < 0 ? rest : rest.slice(0, sourceAt);
   const tail = sourceAt < 0 ? [] : rest.slice(sourceAt);
-  return [label!, ...head, ...describeScope(context.scope), ...describeElementSource(context), ...tail, ...describeAlso(context.also)];
+  return [
+    label!,
+    ...head,
+    ...describeScope(context.scope),
+    ...describeScreen(context.screen, context.target.file, WIDER_MARKER),
+    ...describeElementSource(context),
+    ...tail,
+    ...describeAlso(context.also),
+  ];
 }
 
 /** An open run's context without an element (#1133): only the mentions and the tokens. */

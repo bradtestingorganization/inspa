@@ -41,13 +41,33 @@ import { pathToFileURL } from "node:url";
 import { generateManifest } from "./lib/generate.mjs";
 import { BROWSERS, isRequiredIn, MODES, resolveMode, validateManifest } from "./lib/manifest.mjs";
 import { CLI_BIN, measure, startInspa, stopInspa } from "./lib/measure.mjs";
-import { acquireLock, applyMode, gitBaseline, installKind, prepareLockfileFixture, prepareWorkspaceFixture, PRODUCT, resolveFixture, unlinkMode } from "./lib/prepare.mjs";
+import {
+  acquireLock,
+  applyMode,
+  gitBaseline,
+  installKind,
+  prepareLockfileFixture,
+  prepareWorkspaceFixture,
+  PRODUCT,
+  resolveFixture,
+  unlinkMode,
+} from "./lib/prepare.mjs";
 import { renderReport, RESULT_SCHEMA_VERSION, verdict } from "./lib/result.mjs";
 
 export class UsageError extends Error {}
 
 export function parseArgs(argv) {
-  const opts = { fixture: null, mode: "plugin", browser: "chromium", stacks: null, out: null, timeoutMs: 180_000, headed: false, keep: false, printManifest: false };
+  const opts = {
+    fixture: null,
+    mode: "plugin",
+    browser: "chromium",
+    stacks: null,
+    out: null,
+    timeoutMs: 180_000,
+    headed: false,
+    keep: false,
+    printManifest: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -75,8 +95,12 @@ export function parseArgs(argv) {
     else if (opts.fixture) throw new UsageError(`one fixture per run (got "${opts.fixture}" and "${arg}")`);
     else opts.fixture = arg;
   }
-  if (opts.stacks && opts.browser !== "chromium") throw new UsageError(`--stacks ${opts.stacks} imitates another engine's stacks in Chromium: it does not go with --browser ${opts.browser}`);
-  if (!opts.fixture) throw new UsageError("usage: node scripts/compat/run.mjs <fixture> [--mode plugin|zero-config] [--browser chromium|firefox|webkit] [--stacks javascriptcore] [--out <dir>] [--timeout <s>] [--headed] [--keep] [--print-manifest]");
+  if (opts.stacks && opts.browser !== "chromium")
+    throw new UsageError(`--stacks ${opts.stacks} imitates another engine's stacks in Chromium: it does not go with --browser ${opts.browser}`);
+  if (!opts.fixture)
+    throw new UsageError(
+      "usage: node scripts/compat/run.mjs <fixture> [--mode plugin|zero-config] [--browser chromium|firefox|webkit] [--stacks javascriptcore] [--out <dir>] [--timeout <s>] [--headed] [--keep] [--print-manifest]",
+    );
   return opts;
 }
 
@@ -127,8 +151,20 @@ export async function main(argv, { log = (line) => console.log(`[compat] ${line}
   } catch (err) {
     throw new UsageError(err.message);
   }
-  if (!existsSync(join(PRODUCT, "packages", "cli", "dist", "index.js"))) throw new UsageError(`${relative(PRODUCT, CLI_BIN)} is not built: run \`npm run build\` in product/ first`);
-  const outDir = resolve(opts.out ?? join(PRODUCT, "scripts", "compat", ".results", manifest.name, opts.stacks ? `${opts.mode}.${opts.stacks}-stacks` : opts.browser === "chromium" ? opts.mode : `${opts.mode}.${opts.browser}`));
+  if (!existsSync(join(PRODUCT, "packages", "cli", "dist", "index.js")))
+    throw new UsageError(`${relative(PRODUCT, CLI_BIN)} is not built: run \`npm run build\` in product/ first`);
+  const outDir = resolve(
+    opts.out ??
+      join(
+        PRODUCT,
+        "scripts",
+        "compat",
+        ".results",
+        manifest.name,
+        opts.stacks ? `${opts.mode}.${opts.stacks}-stacks` : opts.browser === "chromium" ? opts.mode : `${opts.mode}.${opts.browser}`,
+      ),
+  );
+  rmSync(join(outDir, "failure.png"), { force: true }); // an earlier run's; a run that does not pass writes its own
   const required = isRequiredIn(manifest, opts.browser);
   const install = installKind(fixtureDir, manifest);
 
@@ -153,12 +189,20 @@ export async function main(argv, { log = (line) => console.log(`[compat] ${line}
 
   const startedAt = new Date();
   let prepared = { workDir: null, installMs: 0, installCached: false };
-  let measured = { firstSelectableMs: null, resolutionMs: null, sources: { total: 0, exact: 0, lineOnly: 0, skipped: 0, accuracy: null, entries: [] }, edit: { attempted: false, success: false, fileChanged: false, pageChanged: false }, error: null };
+  let measured = {
+    firstSelectableMs: null,
+    resolutionMs: null,
+    sources: { total: 0, exact: 0, lineOnly: 0, skipped: 0, accuracy: null, entries: [] },
+    edit: { attempted: false, success: false, fileChanged: false, pageChanged: false },
+    error: null,
+  };
   let readyMs = null;
   let inspaLog = "";
   try {
     cleanup.push(await acquireLock({ log }));
-    log(`${manifest.name}: ${opts.mode} mode (via ${modeSpec.via}), ${opts.browser}${opts.stacks ? ` with ${opts.stacks}-shaped stacks` : ""}${required ? "" : " (not a required browser for this fixture)"}, ${install} install${generated ? ", generated compat.json" : ""}`);
+    log(
+      `${manifest.name}: ${opts.mode} mode (via ${modeSpec.via}), ${opts.browser}${opts.stacks ? ` with ${opts.stacks}-shaped stacks` : ""}${required ? "" : " (not a required browser for this fixture)"}, ${install} install${generated ? ", generated compat.json" : ""}`,
+    );
     if (install === "workspace") {
       prepared = prepareWorkspaceFixture(fixtureDir);
       if (opts.keep) log(`working copy kept at ${prepared.workDir}`);
@@ -174,7 +218,11 @@ export async function main(argv, { log = (line) => console.log(`[compat] ${line}
     let started;
     try {
       // A monorepo fixture names its app's folder (`app`): `inspa` runs there, as its owner would run it.
-      started = await startInspa(manifest.app ? join(prepared.workDir, manifest.app) : prepared.workDir, { args: modeSpec.args, env: modeSpec.env, timeoutMs: opts.timeoutMs });
+      started = await startInspa(manifest.app ? join(prepared.workDir, manifest.app) : prepared.workDir, {
+        args: modeSpec.args,
+        env: modeSpec.env,
+        timeoutMs: opts.timeoutMs,
+      });
     } catch (err) {
       await stopInspa(err.child);
       throw err;
@@ -182,7 +230,19 @@ export async function main(argv, { log = (line) => console.log(`[compat] ${line}
     cleanup.push(() => stopInspa(started.child));
     readyMs = started.readyMs;
     log(`inspa is up after ${(readyMs / 1000).toFixed(1)}s at ${started.url}`);
-    measured = await measure({ url: started.url, t0: started.t0, manifest, workDir: prepared.workDir, via: modeSpec.via, browser: opts.browser, stacks: opts.stacks, timeoutMs: opts.timeoutMs, headless: !opts.headed, log });
+    measured = await measure({
+      url: started.url,
+      t0: started.t0,
+      manifest,
+      workDir: prepared.workDir,
+      via: modeSpec.via,
+      browser: opts.browser,
+      stacks: opts.stacks,
+      timeoutMs: opts.timeoutMs,
+      headless: !opts.headed,
+      log,
+      diagDir: outDir,
+    });
     inspaLog = started.log();
   } catch (err) {
     if (err instanceof UsageError) throw err;
@@ -230,6 +290,8 @@ export async function main(argv, { log = (line) => console.log(`[compat] ${line}
     environment: { commit: repoCommit(), node: process.version, platform: `${process.platform}-${process.arch}` },
     // What `inspa` printed, when the run did not pass: the first thing to read.
     ...(v.passed ? {} : { log: inspaLog.slice(-4000) }),
+    // And what the canvas held then (lib/measure.mjs, diagnose): its screens, the app frame, failure.png beside this file.
+    ...(v.passed || !measured.diagnostics ? {} : { diagnostics: measured.diagnostics }),
   };
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "result.json"), `${JSON.stringify(result, null, 2)}\n`);

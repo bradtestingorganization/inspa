@@ -166,3 +166,7 @@
 }
 .ed-run-blast .v-blast > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed-run-blast-words { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
+/* RN-8 Mix sections: a ticked option's parts, one line each, under its row; a clash between two is noted, not blocked. */
+.ed-opt-sections { display: flex; flex-basis: 100%; flex-direction: column; width: 100%; margin: var(--space-4) 0 0; padding: 0 0 0 var(--space-16); list-style: none; }
+.ed-opt-sections label { display: block; overflow: hidden; line-height: 24px; font-family: var(--mono); color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.ed-opt-clash { color: var(--muted); }

@@ -4,7 +4,8 @@
  * with its losers, criteria, metrics, reasons and votes, is gathered here into one index from the intent records
  * that already hold the facts:
  *
- * - a draft's pick: `inspa/drafts/<name>/intent.md` with `status: picked <letter>` (`pickTake`, #138). Its losers are
+ * - a draft's pick: `inspa/drafts/<name>/intent.md` with `status: picked <letter>` (`pickTake`, #138), or, once the
+ *   draft is promoted or handed off (`proposal`, `handed-off`, #564), the take noted `picked`. Its losers are
  *   the draft's other takes, kept in the draft folder;
  * - a flow-level pick (×3 over a screen, #232/#594): the pick's record at `_picks/<name>/intent.md` on each session's
  *   explore ref, and its losers, the explore drafts there whose `rejected.pick` is that name, with the vote's reasons
@@ -24,7 +25,7 @@ import path from "node:path";
 import { ExploreDraftRecordSchema, type Decision, type DecisionLoser, type DecisionVote, type ExploreDraftRecord } from "@inspa/protocol";
 import { DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { parseIntent, pickedTake, PICKED_MIX, type IntentRecord, type IntentTake } from "./draft-intent.js";
-import { EXPLORE_PICKS_DIR, EXPLORE_RECORD_FILE, EXPLORE_REF_PREFIX } from "./explore-drafts.js";
+import { EXPLORE_PICK_TRAIL_FILE, EXPLORE_PICKS_DIR, EXPLORE_RECORD_FILE, EXPLORE_REF_PREFIX } from "./explore-drafts.js";
 
 export type { Decision } from "@inspa/protocol";
 
@@ -75,15 +76,19 @@ const noteExploreId = (note: string | undefined): string | undefined => /·\s*ex
 
 const isPickNote = (t: IntentTake): boolean => /^picked\b/i.test(t.note ?? "");
 
+/** Rungs above a pick (#564): promoting moves `picked B` on to `proposal`, a hand-off to `handed-off`; the take notes keep the pick. */
+const PAST_PICK = new Set(["proposal", "handed-off"]);
+
 function chosenOf(r: IntentRecord): { chosen: Decision["chosen"]; mixed?: Decision["mixed"] } | undefined {
-  const letter = pickedTake(r);
+  const used = r.takes.filter(isPickNote);
+  const pastPick = PAST_PICK.has(r.status ?? "");
+  const letter = pickedTake(r) ?? (pastPick && used.length === 1 ? used[0]!.letter : undefined);
   if (letter) {
     const t = r.takes.find((x) => x.letter === letter);
     const why = pickWhy(t?.note);
     return { chosen: { letter, summary: t?.summary ?? "", ...(why ? { why } : {}) } };
   }
-  if (r.status !== PICKED_MIX) return undefined;
-  const used = r.takes.filter(isPickNote);
+  if (r.status !== PICKED_MIX && !(pastPick && used.length > 1)) return undefined;
   const why = pickWhy(used[0]?.note);
   return {
     chosen: { letter: "mix", summary: used.map((t) => t.summary).join(" + "), ...(why ? { why } : {}) },
@@ -229,16 +234,19 @@ async function refDecisions(top: string, session: string, tip: string): Promise<
   if (ls.code !== 0) return [];
   const records: Array<{ id: string; sha: string }> = [];
   const picks: Array<{ name: string; sha: string }> = [];
+  // An explore pick's trail (#1196): the winner's metrics at pick time, beside its intent record.
+  const trails = new Map<string, string>();
   for (const e of ls.out.toString("utf8").split("\0")) {
     const tab = e.indexOf("\t");
     if (tab < 0) continue;
     const sha = e.slice(0, tab).split(" ")[2] ?? "";
     const [a, b, c, ...rest] = e.slice(tab + 1).split("/");
     if (a === EXPLORE_PICKS_DIR && c === DRAFT_INTENT_FILE && !rest.length && b && isDraftName(b)) picks.push({ name: b, sha });
+    else if (a === EXPLORE_PICKS_DIR && c === EXPLORE_PICK_TRAIL_FILE && !rest.length && b && isDraftName(b)) trails.set(b, sha);
     else if (b === EXPLORE_RECORD_FILE && c === undefined && a) records.push({ id: a, sha });
   }
   if (!picks.length) return [];
-  const text = await blobs(top, [...picks.map((p) => p.sha), ...records.map((r) => r.sha)]);
+  const text = await blobs(top, [...picks.map((p) => p.sha), ...records.map((r) => r.sha), ...trails.values()]);
   const losers: ExploreDraftRecord[] = [];
   for (const r of records) {
     try {
@@ -258,9 +266,22 @@ async function refDecisions(top: string, session: string, tip: string): Promise<
       parseIntent(t),
       losers.filter((x) => x.rejected?.pick === p.name),
     );
-    if (d) out.push(d);
+    if (d) out.push(withWinnerMetrics(d, text.get(trails.get(p.name) ?? "")));
   }
   return out;
+}
+
+/** The chosen option's metrics from an explore pick's trail (`pick.json`, #1196), when it kept them. */
+function withWinnerMetrics(d: Decision, trail: string | undefined): Decision {
+  if (!trail) return d;
+  try {
+    const t = JSON.parse(trail) as { option?: unknown; metrics?: Array<{ option?: unknown; onSystem?: unknown }> };
+    const m = t.metrics?.find((x) => x.option === d.chosen.letter);
+    if (!m || typeof m.onSystem !== "number") return d;
+    return { ...d, chosen: { ...d.chosen, metrics: { onSystem: m.onSystem } } };
+  } catch {
+    return d;
+  }
 }
 
 // ---- the index ----------------------------------------------------------------------------------

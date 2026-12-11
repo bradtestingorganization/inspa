@@ -117,7 +117,7 @@ export interface EditorCommands {
   addPreviewUrl?: () => void;
   /** E16: what is drawn on the canvas, read from and written to the canvas document (the workspace's `scene`). */
   loadScene?: () => Promise<unknown | null>;
-  saveScene?: (scene: unknown) => void;
+  saveScene?: (scene: unknown) => void | Promise<void>;
   startDraft?: () => void;
   pointAtRoute?: () => void;
   /** Import (PF "Open anything", #557): Figma on-ramp (in only, never out) and AI-builder projects. */

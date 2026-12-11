@@ -4,16 +4,28 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunner, HandoffError, type CommandRunner, type ScreenshotRequest, type Screenshotter } from "../handoff.js";
-import { behaviourChangeLine, type FlowReportInput, flowReportSection, forcedRequestState, handoffSession, MAX_FLOW_REPORT_ROWS, sessionDesignCheck, sessionPrBody, sessionShots, srcSelector, stepCreditLine, stepElement } from "./handoff.js";
+import {
+  behaviourChangeLine,
+  type FlowReportInput,
+  flowReportSection,
+  forcedRequestState,
+  handoffSession,
+  MAX_FLOW_REPORT_ROWS,
+  reachedRemote,
+  sessionDesignCheck,
+  sessionPrBody,
+  sessionShots,
+  srcSelector,
+  stepCreditLine,
+  stepElement,
+} from "./handoff.js";
 import { checkpoint, createSession, loadSession, type Session } from "./session.js";
+import { parseIntent, writeIntent } from "../draft-intent.js";
+import { MAX_PR_BODY } from "../pr-body.js";
 
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-const sh = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 interface Call {
   cmd: string;
@@ -103,7 +115,12 @@ beforeAll(async () => {
   write("src/Button.tsx", "export const Button = () => <button>Pay now</button>;\n");
   await checkpoint(s, { kind: "inspector", summary: "Button label: Pay now", src: "src/Button.tsx:1:29", component: "Button", direct: true });
   write("src/tokens.css", ":root { --space-2: 8px; --space-3: 12px; }\n");
-  await checkpoint(s, { kind: "variant", prompt: "add a roomier spacing step (option b)", author: { agent: "fake", model: "fake" }, vote: { votes: 3, of: 4 } });
+  await checkpoint(s, {
+    kind: "variant",
+    prompt: "add a roomier spacing step (option b)",
+    author: { agent: "fake", model: "fake" },
+    vote: { votes: 3, of: 4 },
+  });
 }, 60_000);
 
 afterAll(() => {
@@ -147,8 +164,12 @@ describe("handoffSession", () => {
     expect(body).toContain(
       "1. rename the header to All invoices\n   - Element: `Header · src/Header.tsx:1:29`\n   - By: Dee Signer · Claude Code · sonnet · $0.04\n   - Files: `src/Header.tsx`",
     );
-    expect(body).toContain("2. Button label: Pay now\n   - Element: `Button · src/Button.tsx:1:29`\n   - By: Dee Signer · Direct write\n   - Files: `src/Button.tsx`");
-    expect(body).toContain("3. add a roomier spacing step (option b)\n   - By: Dee Signer · Fake agent · fake\n   - Vote: picked with 3 of 4 votes\n   - Files: `src/tokens.css`");
+    expect(body).toContain(
+      "2. Button label: Pay now\n   - Element: `Button · src/Button.tsx:1:29`\n   - By: Dee Signer · Direct write\n   - Files: `src/Button.tsx`",
+    );
+    expect(body).toContain(
+      "3. add a roomier spacing step (option b)\n   - By: Dee Signer · Fake agent · fake\n   - Vote: picked with 3 of 4 votes\n   - Files: `src/tokens.css`",
+    );
     expect(res.steps.map((x) => x.author)).toEqual([
       { person: "Dee Signer", agent: "claude", model: "sonnet" },
       { person: "Dee Signer" },
@@ -410,7 +431,15 @@ describe("session handoff helpers", () => {
 });
 
 describe("credit on every step in the PR body (#141)", () => {
-  const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const base = {
+    name: "S",
+    excluded: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
 
   it("names the person, the agent and model, the prompt and the cost of each step", () => {
     const body = sessionPrBody({
@@ -440,7 +469,15 @@ describe("credit on every step in the PR body (#141)", () => {
 });
 
 describe("behaviour change in the PR body (#239)", () => {
-  const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const base = {
+    name: "S",
+    excluded: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
   const sort = 'src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"';
 
   it("marks each flagged step and says so at the top; a visual session says nothing", () => {
@@ -448,7 +485,13 @@ describe("behaviour change in the PR body (#239)", () => {
       ...base,
       steps: [
         { n: 1, kind: "prompt", text: "tint overdue rows", files: ["src/InvoiceTable.tsx"] },
-        { n: 2, kind: "prompt", text: "sort overdue first", files: ["src/InvoiceTable.tsx"], behaviourChange: { reasons: [sort, "src/InvoiceTable.tsx: new event handler onClick"] } },
+        {
+          n: 2,
+          kind: "prompt",
+          text: "sort overdue first",
+          files: ["src/InvoiceTable.tsx"],
+          behaviourChange: { reasons: [sort, "src/InvoiceTable.tsx: new event handler onClick"] },
+        },
       ],
     });
     expect(body).toContain("**Behaviour change** in 1 of 2 steps: it changes logic, not only how things look. Each is marked below; review it as code.");
@@ -465,7 +508,9 @@ describe("behaviour change in the PR body (#239)", () => {
 
   it("keeps agent-written code from breaking the markdown or pinging anyone", () => {
     expect(behaviourChangeLine({})).toBeUndefined();
-    expect(behaviourChangeLine({ behaviourChange: { reasons: ["a.tsx: logic: \"`@octocat` <b>\""] } })).toBe('**Behaviour change**: a.tsx: logic: "\\`@‍octocat\\` &lt;b>"');
+    expect(behaviourChangeLine({ behaviourChange: { reasons: ['a.tsx: logic: "`@octocat` <b>"'] } })).toBe(
+      '**Behaviour change**: a.tsx: logic: "\\`@‍octocat\\` &lt;b>"',
+    );
     expect(behaviourChangeLine({ behaviourChange: { reasons: [] } })).toBe("**Behaviour change**: changes logic, not only how it looks");
   });
 });
@@ -480,7 +525,15 @@ describe("forced request states in the PR body (#307)", () => {
   });
 
   it("says which state a step designed", () => {
-    const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+    const base = {
+      name: "S",
+      excluded: [],
+      shots: [],
+      branch: "inspa/s",
+      screenshots: [],
+      screenshotsSkipped: "none",
+      designCheck: { error: "n/a" },
+    } as unknown as Parameters<typeof sessionPrBody>[0];
     const body = sessionPrBody({
       ...base,
       steps: [
@@ -493,8 +546,63 @@ describe("forced request states in the PR body (#307)", () => {
   });
 });
 
+describe("intent section in the PR body (#564)", () => {
+  const base = {
+    name: "S",
+    excluded: [],
+    steps: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
+  const section = (n: number) => [
+    "## Why these pages look this way",
+    "",
+    "From each promoted draft's intent record.",
+    "",
+    ...Array.from({ length: n }, (_, i) => [`### \`draft-${i}\``, "", `- **Asked:** “${"x".repeat(480)}”`, ""]).flat(),
+  ];
+
+  it("is left out without records, and kept whole when it fits", () => {
+    expect(sessionPrBody(base)).not.toContain("Why these pages");
+    const body = sessionPrBody({ ...base, intentSection: section(2) });
+    expect(body).toContain("## Why these pages look this way\n\nFrom each promoted draft's intent record.\n\n### `draft-0`");
+    expect(body).toContain("### `draft-1`");
+    expect(body).not.toContain("more draft");
+  });
+
+  it("cuts whole drafts from the end of a long hand-off and keeps its header", () => {
+    const body = sessionPrBody({ ...base, intentSection: section(200) });
+    expect(body.length).toBeLessThanOrEqual(MAX_PR_BODY);
+    expect(body).toContain("## Why these pages look this way");
+    expect(body).toContain("### `draft-0`");
+    expect(body).not.toContain("### `draft-199`");
+    expect(body).toMatch(/_…and the records of \d+ more drafts \(see `inspa\/drafts\/<name>\/intent\.md` in the project\)_/);
+    expect(body).toContain("## Before / after");
+  });
+
+  it("reachedRemote: only a delivery that put the branch on the remote", () => {
+    expect(reachedRemote({ prUrl: "https://github.com/acme/app/pull/9" })).toBe(true);
+    expect(reachedRemote({ prUrl: null, addedToPr: "https://github.com/acme/app/pull/9" })).toBe(true);
+    expect(reachedRemote({ prUrl: null, compareUrl: "https://github.com/acme/app/compare/main...inspa/s?expand=1" })).toBe(true);
+    expect(reachedRemote({ prUrl: null, warning: "Branch `inspa/s` was pushed but NO PR was opened." })).toBe(true);
+    expect(reachedRemote({ prUrl: null })).toBe(false);
+  });
+});
+
 describe("flow reports in the PR body (#1379)", () => {
-  const base = { name: "S", excluded: [], steps: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const base = {
+    name: "S",
+    excluded: [],
+    steps: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
   const report: FlowReportInput = {
     name: "Pay an invoice",
     summary: { steps: 2, branches: 1, deadEnds: 1 },
@@ -587,6 +695,62 @@ describe("prototype screens at handoff (#437)", () => {
     expect(onBranch(res.branch, "src/pages/Billing.tsx")).toContain(`href="/settings"`);
     expect(onBranch(res.branch, "src/pages/Settings.tsx")).toContain(`href="/billing"`);
     for (const c of res.commits) expect(sh(root, "ls-tree", "-r", "--name-only", c)).not.toContain("inspa/drafts/");
+  });
+
+  describe("intent records (#564)", () => {
+    const status = (slug: string) => parseIntent(read(`inspa/drafts/${slug}/intent.md`)).status;
+    const billing = [{ slug: "billing", file: "src/pages/Billing.tsx", route: "/billing" }];
+    beforeEach(() => {
+      writeIntent(root, "billing", {
+        draft: "billing",
+        status: "picked B",
+        asked: "A billing page that feels calm, @someone",
+        by: "Dana",
+        references: [],
+        takes: [
+          { letter: "A", summary: "a dense table" },
+          { letter: "B", summary: "cards per plan", note: "picked, calmer" },
+        ],
+        offSystem: [],
+      });
+    });
+
+    it("puts the promoted draft's record in the PR body after New pages, and marks it handed-off once the PR is open", async () => {
+      const { run, prCreates } = mockRunner();
+      const res = await handoffSession(s, { baseRef: "main", run, gh: true, prototypes: billing });
+      expect(res.prUrl).toBe("https://github.com/acme/app/pull/9");
+      const body = prCreates()[0]!.body!;
+      expect(body).toContain("## Why these pages look this way");
+      expect(body).toContain("### `billing`");
+      expect(body).toContain("- **Asked:** “A billing page that feels calm, @‍someone”");
+      expect(body).toContain("- **Picked:** B, cards per plan (picked, calmer)");
+      expect(body.indexOf("## New pages")).toBeLessThan(body.indexOf("## Why these pages look this way"));
+      expect(body.indexOf("## Why these pages look this way")).toBeLessThan(body.indexOf("**Designer's notes**"));
+      expect(status("billing")).toBe("handed-off");
+      // Promoting moved the status past the pick; the Decisions section still has it, from the take note.
+      expect(res.decisions.map((d) => d.id)).toEqual(["draft:billing"]);
+      expect(body).toContain("## Decisions");
+      // The record stays out of the branch: only the page file lands.
+      expect(sh(root, "ls-tree", "-r", "--name-only", res.branch)).not.toContain("inspa/drafts/");
+    });
+
+    it("a hand-off whose push fails leaves the record at proposal", async () => {
+      const mock = mockRunner();
+      const run: CommandRunner = async (cmd, args, opts) =>
+        cmd === "git" && args[0] === "push" ? { code: 1, stdout: "", stderr: "remote: Permission denied" } : mock.run(cmd, args, opts);
+      const res = await handoffSession(s, { baseRef: "main", run, gh: true, prototypes: billing });
+      expect(res.prUrl).toBeNull();
+      expect(res.manualReason).toMatch(/Pushing the branch failed/);
+      expect(res.manualSteps).toContain("## Why these pages look this way");
+      expect(status("billing")).toBe("proposal");
+    });
+
+    it("an unpromoted draft is neither listed nor marked", async () => {
+      const { run, prCreates } = mockRunner();
+      await handoffSession(s, { baseRef: "main", run, gh: true });
+      expect(prCreates()[0]!.body!).not.toContain("Why these pages look this way");
+      expect(status("billing")).toBe("picked B");
+    });
   });
 
   it("refuses a target that already exists or a prototype that isn't in the steps", async () => {

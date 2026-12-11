@@ -159,6 +159,12 @@ function BannerSlot() {
               Back to now
             </button>
           )}
+          {/* V3-10 Anatomy › Viewing banner: "Back to now (Esc), Restore to here". History restores (one new turn). */}
+          {b.kind === "viewing" && !closing && viewingObj?.restorable && (
+            <button type="button" className="p" onClick={() => view.getState().restoreViewing()} data-testid="history-banner-restore">
+              Restore to here
+            </button>
+          )}
         </Soft>
       ))}
     </div>
