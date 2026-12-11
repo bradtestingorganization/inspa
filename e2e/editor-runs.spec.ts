@@ -597,10 +597,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect(aura).toBeVisible();
     const tag = frame.getByTestId("agent-tag");
     await expect(tag).toBeVisible();
-    await expect(tag.locator("b")).toHaveText("fake");
-    await expect(tag).toContainText("th");
-    // RN-4: the chip says whose run it is; your own run carries no avatar (a teammate's carries their initial).
-    await expect(tag.locator(".ed-agenttag-what")).toHaveText(/^You · /);
+    await expect(tag.locator("b")).toHaveText("Fake agent");
+    // V3-09 agent tag (#1311): "<agent> · step n of 4"; your own run says no more and carries no avatar.
+    await expect(tag.locator(".ed-agenttag-what")).toHaveText(/^step [1-4] of 4$/);
     await expect(tag.getByTestId("agent-tag-avatar")).toHaveCount(0);
     expect(await tag.textContent()).not.toMatch(GIT_WORDS);
     const [fb, tb] = await Promise.all([frame.boundingBox(), tag.boundingBox()]);
@@ -1260,9 +1259,9 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
     await expect(insp).not.toHaveAttribute("data-starting-style");
     await expect.poll(() => insp.evaluate((n) => getComputedStyle(n).opacity)).toBe("1");
     await expect(page.getByTestId("run-inspector-title")).toHaveText("Inspect this run");
-    await expect(page.getByTestId("run-inspector-src")).toHaveText(/^Run · fake · Running$/);
+    await expect(page.getByTestId("run-inspector-src")).toHaveText(/^Run · Fake agent · Running$/);
     await expect(page.getByTestId("run-inspector-stop")).toBeVisible();
-    await expect(page.getByTestId("run-inspector-agent")).toContainText("fake");
+    await expect(page.getByTestId("run-inspector-agent")).toContainText("Fake agent");
     // It sits in the inspector's place on the right, clear of the composer.
     const [ib, cb] = await Promise.all([insp.boundingBox(), page.getByTestId("composer-wrap").boundingBox()]);
     expect(ib!.x + ib!.width).toBeLessThanOrEqual(1440 - 11);

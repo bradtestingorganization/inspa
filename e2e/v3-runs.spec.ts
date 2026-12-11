@@ -693,11 +693,11 @@ test("AU-10: a held run has 4 step segments, a step n of 4 agent tag and a skele
   }
   const l = line(page, "Status header louder");
   await expect(l).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  // Looking at it (keyboard focus) keeps it past its 4 s (MO-RN-12).
+  await l.focus();
   await expect(page.getByTestId("run-skeleton")).toHaveCount(0, { timeout: 5000 });
   // The landed line says so (MO-RN-11): "Landed · title" with See changes, its steps over.
   await expect(l).toContainText("Landed · Status header louder");
-  // Looking at it (keyboard focus) keeps it past its 4 s (MO-RN-12).
-  await l.focus();
   await shoot("landing");
   // The deck, expanded with ⌘J: past its 4 s the kept line says why it stays.
   await page.keyboard.press("ControlOrMeta+j");

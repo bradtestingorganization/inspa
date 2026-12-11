@@ -1136,7 +1136,7 @@ ${p.context}`
     const next: Partial<Run> = {
       prompt: d.label,
       state: d.state,
-      ...(d.agent ? { agent: d.agent } : {}),
+      ...(d.agent ? { agent: agentProduct(d.agent) } : {}),
       ...(d.cost !== undefined ? { cost: d.cost } : {}),
       error: d.error,
       stepN: d.step,
