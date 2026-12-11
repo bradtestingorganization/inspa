@@ -98,6 +98,24 @@ describe("agent sign-in (#1442)", () => {
     expect(() => loginCommand("cursor", undefined, {})).toThrow(SignInRefused);
   });
 
+  it("a login that takes too long is stopped and says so; a second one can start", async () => {
+    const env = { INSPA_AGENT: "claude", HOME: home };
+    const events: AgentSignInEvent[] = [];
+    let aborted = false;
+    const run: LoginRunner = (_cmd, _onLine, signal) =>
+      new Promise((resolve) => {
+        signal?.addEventListener("abort", () => {
+          aborted = true;
+          resolve({ code: null });
+        });
+      });
+    const signIn = createAgentSignIn({ env, status: setupFor(env), run, publish: (e) => events.push(e), timeoutMs: 20 });
+    expect((await signIn.signIn("claude", {})).signedIn).toBe(false);
+    expect(aborted).toBe(true);
+    expect(events.at(-1)).toMatchObject({ state: "failed", message: "The sign-in took too long. Try again." });
+    expect((await signIn.signIn("claude", {})).signedIn).toBe(false);
+  });
+
   it("the fake agent's login clears its signed-out fail file", async () => {
     const fail = join(project, "fail");
     writeFileSync(fail, "auth");

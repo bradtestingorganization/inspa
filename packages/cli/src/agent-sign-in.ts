@@ -29,6 +29,8 @@ export class SignInRefused extends Error {
 export type LoginRunner = (
   cmd: { bin: string; args: string[]; stdin?: string },
   onLine: (line: string) => void,
+  /** Aborted when the login took too long: the login is stopped. */
+  signal?: AbortSignal,
 ) => Promise<{ code: number | null }>;
 
 export interface AgentSignInOptions {
@@ -67,11 +69,11 @@ export function loginCommand(
 }
 
 /** Spawn the login with no shell; stdout and stderr line by line; stdin closed after the key (if any). */
-export const spawnLogin: LoginRunner = (cmd, onLine) =>
+export const spawnLogin: LoginRunner = (cmd, onLine, signal) =>
   new Promise((resolve) => {
     let child;
     try {
-      child = nodeSpawn(cmd.bin, cmd.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      child = nodeSpawn(cmd.bin, cmd.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, ...(signal ? { signal } : {}) });
     } catch (e) {
       onLine((e as Error).message);
       resolve({ code: null });
@@ -142,6 +144,7 @@ export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
         } else {
           let waiting = false;
           let timer: ReturnType<typeof setTimeout> | undefined;
+          const stop = new AbortController();
           const outcome = await Promise.race([
             run(cmd, (raw) => {
               const line = scrub(raw, apiKey).trim();
@@ -152,13 +155,16 @@ export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
                 waiting = true;
                 opts.publish({ type: "agent.signin", agent, state: "waiting", ...(url ? { url } : {}) });
               }
-            }),
+            }, stop.signal),
             new Promise<{ code: null; timedOut: true }>((resolve) => {
               timer = setTimeout(() => resolve({ code: null, timedOut: true }), timeoutMs);
             }),
           ]);
           clearTimeout(timer);
-          if ("timedOut" in outcome) last = "The sign-in took too long. Try again.";
+          if ("timedOut" in outcome) {
+            stop.abort();
+            last = "The sign-in took too long. Try again.";
+          }
           else if (outcome.code !== 0 && !last) last = `The sign-in ended with code ${String(outcome.code)}.`;
         }
         const after = result();

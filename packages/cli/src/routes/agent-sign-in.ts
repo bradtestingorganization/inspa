@@ -3,6 +3,8 @@ import { BodyTooLargeError, readJsonBody } from "../http.js";
 import { SignInRefused } from "../agent-sign-in.js";
 import { reply, type RouteFactory } from "./types.js";
 
+/** Every route under it is `POST /api/agents/:agent/sign-in` (protocol `setup.agentSignIn`). */
+const PREFIX = "/api/agents/";
 const PATH = /^\/api\/agents\/([a-z0-9_-]{1,40})\/sign-in$/;
 
 /**
@@ -11,6 +13,7 @@ const PATH = /^\/api\/agents\/([a-z0-9_-]{1,40})\/sign-in$/;
  * the body and goes nowhere but the agent's stdin: a malformed body is refused without quoting it.
  */
 export const createAgentSignInRoutes: RouteFactory = (ctx) => (req, res, path) => {
+  if (!path.startsWith(PREFIX)) return false;
   const m = PATH.exec(path);
   if (!m || req.method !== "POST" || !ctx.signIn) return false;
   const agent = m[1]!;
