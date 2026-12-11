@@ -345,5 +345,77 @@ class MergeCheck(unittest.TestCase):
                       out.getvalue())
 
 
+class RunnerMinutes(unittest.TestCase):
+    """#1522: runner-minutes per PR run and per workflow, the shard balance of full-suite runs, spec durations."""
+
+    @staticmethod
+    def shards(*mins, conclusion="success"):
+        return [job(f"e2e ({i + 1})", conclusion, T(0), T(m)) for i, m in enumerate(mins)]
+
+    def test_shard_balance_only_on_full_suite_green_runs(self):
+        b = cm.shard_balance(self.shards(6, 8, 10, 12) + [job("perf", "success", T(0), T(9))])
+        self.assertEqual(b["shards"], [6.0, 8.0, 10.0, 12.0])
+        self.assertEqual(b["max"], 12.0)
+        self.assertAlmostEqual(b["ratio"], 12 / 9)
+        # An affected-only plan: shards 3 and 4 skip their steps in seconds.
+        skip = [job("e2e (3)", "success", T(0), "2026-12-10T10:00:20Z"), job("e2e (4)", "success", T(0), T(0))]
+        self.assertIsNone(cm.shard_balance(self.shards(6, 8) + skip))
+        red = self.shards(1, 1, 1, 4, conclusion="failure")[3:]
+        self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10, 12)[:3] + red))
+        self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10)))
+
+    def test_runner_minutes_per_pr_run_and_per_workflow(self):
+        pr = [dict(GREEN_D, name="ci"), dict(RED_B, name="ci")]
+        other = {"id": 9, "name": "merge-check", "conclusion": "success"}
+        pr_jobs = {5: self.shards(6, 8, 10, 12) + [job("check", "success", T(0), T(4))],
+                   3: [job("check", "failure", T(0), T(2))]}
+        all_jobs = {**pr_jobs, 9: [job("check", "success", T(0), T(10))]}
+        m = cm.runner_minutes(pr, pr_jobs, pr + [other], all_jobs)
+        self.assertEqual((m["pr_runs"], m["pr_run_p50"], m["pr_run_p75"], m["pr_total"]), (2, 2.0, 40.0, 42.0))
+        self.assertEqual(m["total"], 52.0)
+        self.assertAlmostEqual(m["pr_share"], 42 / 52)
+        self.assertEqual(list(m["workflows"]), ["ci", "merge-check"])
+        self.assertEqual(m["workflows"]["ci"], {"runs": 2, "minutes": 42.0, "per_run_p50": 2.0})
+        self.assertEqual((m["full_suite_runs"], m["slowest_shard_max"]), (1, 12.0))
+        self.assertAlmostEqual(m["shard_ratio_p50"], 12 / 9)
+        text = cm.render_runner_minutes(m)
+        self.assertIn("runner-minutes per ci.yml PR run: p50 2.0 min, p75 40.0 min over 2 runs (42.0 min, 81%", text)
+        self.assertIn("slowest/mean shard p50 1.33x", text)
+        self.assertIn("shards: 6.0, 8.0, 10.0, 12.0 min", text)
+
+    def test_spec_durations_sums_every_attempt_per_file(self):
+        log = "\n".join([
+            "2026-12-11T17:45:28.80Z   ✓    2 [prod] › e2e/prod.spec.ts:5:1 › renders (406ms)",
+            "2026-12-11T17:45:35.80Z   ✓    5 [e2e] › e2e/blast-radius.spec.ts:87:1 › a (Changes 2) (5.0s)",
+            "2026-12-11T17:52:38.75Z   ✘  142 [e2e] › e2e/blast-radius.spec.ts:211:1 › b (7.8s)",
+            "2026-12-11T17:52:47.82Z   ✘  145 [e2e] › e2e/blast-radius.spec.ts:211:1 › b (retry #1) (1.2m)",
+            "2026-12-11T17:45:27.30Z   -    1 [draw-perf] › e2e/draw-perf.spec.ts:142:1 › skipped (DR-11)",
+            "2026-12-11T17:53:45.26Z   1) [e2e] › e2e/editor-lod.spec.ts:211:1 › summary header (3.0s)",
+        ])
+        self.assertEqual(cm.spec_durations([log, log]), {"e2e/blast-radius.spec.ts": 169.6, "e2e/prod.spec.ts": 0.8})
+
+    def test_main_runner_minutes_and_spec_durations(self):
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                return {"jobs": [dict(j, id=i) for i, j in enumerate(self.shards(6, 8, 10, 12))]}
+            if "actions/workflows/" in path:
+                return {"workflow_runs": [dict(GREEN_D, name="ci")]}
+            return {"workflow_runs": [dict(GREEN_D, name="ci")]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--runner-minutes"]), 0)
+        self.assertIn("runner-minutes per ci.yml PR run: p50 36.0 min", out.getvalue())
+        self.assertIn("full-suite PR runs (4 green e2e shards): 1", out.getvalue())
+
+        out = io.StringIO()
+        log = "2026-12-11T17:45:28.80Z   ✓    2 [prod] › e2e/prod.spec.ts:5:1 › renders (2.0s)"
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", lambda jid: log), redirect_stdout(out):
+            self.assertEqual(cm.main(["--spec-durations", "7"]), 0)
+        self.assertEqual(out.getvalue().strip(), '{\n  "e2e/prod.spec.ts": 8.0\n}')
+
+
 if __name__ == "__main__":
     unittest.main()
