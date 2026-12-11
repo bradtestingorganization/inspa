@@ -190,7 +190,7 @@ describe("/api/home/drafts writes (#1258)", () => {
     });
     return {
       status: res.status,
-      json: (await res.json()) as Record<string, any>,
+      json: (await res.json()) as { drafts: Array<{ id: string }>; thrownAway: unknown[] } & Record<string, unknown>,
     };
   };
 
@@ -254,7 +254,7 @@ describe("/api/home/drafts writes (#1258)", () => {
       restore: true,
     });
     expect(back.json.thrownAway).toEqual([]);
-    expect(back.json.drafts.map((d: { id: string }) => d.id).sort()).toEqual([
+    expect(back.json.drafts.map((d) => d.id).sort()).toEqual([
       "welcome",
       "welcome-copy",
     ]);
