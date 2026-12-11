@@ -160,10 +160,10 @@ const SERVER_URL = /^(?:about|rsc):\/\/React\/[^/]+\/(.+?)(?:\?\d+)?$/;
 export function serverFrameOfStack(stack: unknown): StackFrame | null {
   if (typeof stack !== "string" || !stack) return null;
   const lines = stack.split("\n", 4);
-  let i = parseLine(lines[0] ?? "") ? 0 : 1;
+  const i = parseLine(lines[0] ?? "") ? 0 : 1;
   const first = parseLine(lines[i] ?? "");
   if (!first || !first.v8 || lastName(first.fn) !== "fakeJSXCallSite") return null;
-  const frame = parseLine(lines[++i] ?? "");
+  const frame = parseLine(lines[i + 1] ?? "");
   if (!frame || !frame.v8) return null;
   const m = SERVER_URL.exec(frame.url);
   if (!m || !m[1]) return null;
