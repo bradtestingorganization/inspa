@@ -181,7 +181,11 @@ export function entriesOf(steps: readonly Step[], cur: number, you: string | nul
     const e = entryOf(g, cur, you);
     if (e.kind === "revert") {
       const ns = e.steps.flatMap(revertedSteps);
-      if (ns.length) e.line = revertLine(ns, out);
+      // Its change row reads the same words: a revert entry is one step, and its label is the daemon's numbers.
+      if (ns.length) {
+        e.line = revertLine(ns, out);
+        e.steps = e.steps.map((s) => ({ ...s, label: e.line }));
+      }
     }
     out.push(e);
   }

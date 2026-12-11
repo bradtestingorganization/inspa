@@ -431,6 +431,8 @@ describe("revert cards read in the designer's words (V3-10 Kinds, state 5)", () 
     const e = entriesOf(steps, 4);
     expect(e[0]).toMatchObject({ kind: "revert", line: 'Undid "Turn two change"' });
     expect(e[0]!.line).not.toMatch(/change \d|font-weight/);
+    // Its change row says the same, and the step keeps its number for Undo and the viewing path.
+    expect(e[0]!.steps.map((s) => [s.n, s.label])).toEqual([[4, 'Undid "Turn two change"']]);
     // Only some of its changes: "a change in".
     expect(entriesOf([...steps.slice(0, 3), undid(4, "Undid change 3: Turn two change - font-weight: 700")], 4)[0]!.line).toBe(
       'Undid a change in "Turn two change"',
