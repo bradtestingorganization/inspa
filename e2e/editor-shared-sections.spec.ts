@@ -114,8 +114,19 @@ test("a section row selects the first page that has it", async ({ page }) => {
   await other.click();
   await row.click();
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-selected", "true");
-  // The first page in Screens order that includes it (index.html comes first).
-  expect(footerOnly.pages[0]).toBe("index.html");
+  // The first page in Screens order that includes it: the footer is on every page, so it is the first screen row.
+  expect(footerOnly.pages.length).toBe(2);
+  expect(target).toBe(await panel.getByTestId("screens-row").first().getAttribute("data-frame-id"));
+  // From the keyboard: arrow down from the last page onto the sections, Enter goes to the section's page too.
+  await other.click();
+  await other.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(panel.getByTestId("screens-section").first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(panel.getByTestId("screens-section").last()).toBeFocused();
+  const lastTarget = await panel.getByTestId("screens-section").last().getAttribute("data-frame-id");
+  await page.keyboard.press("Enter");
+  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-selected", "true");
 });
 
 test("dark: the group reads the same", async ({ page }) => {

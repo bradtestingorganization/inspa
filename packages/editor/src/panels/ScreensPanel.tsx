@@ -159,18 +159,22 @@ export function ScreensPanel({
   const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = shown.findIndex((r) => r.frame.id === stop);
     const row = shown[at];
+    // Arrows move from the focused option, which may be a shared section's row below the screens (C07).
+    const opts = [...(list.current?.querySelectorAll<HTMLElement>("[role=option]") ?? [])];
+    const focused = opts.indexOf(document.activeElement as HTMLElement);
+    const from = focused >= 0 ? focused : at;
     switch (e.key) {
       case "ArrowDown":
-        focusRow(at + 1);
+        focusRow(from + 1);
         break;
       case "ArrowUp":
-        focusRow(at - 1);
+        focusRow(from - 1);
         break;
       case "Home":
         focusRow(0);
         break;
       case "End":
-        focusRow(shown.length - 1);
+        focusRow(opts.length - 1);
         break;
       case "Enter":
       case " ":
@@ -351,6 +355,13 @@ function SectionOption({ row, query, onClick }: { row: SectionRow; query: string
       data-section={s.name}
       data-frame-id={row.frame?.id}
       onClick={onClick}
+      onKeyDown={(e) => {
+        // Enter or Space goes to the section's page here; the list's own Enter would go to its tab stop's screen.
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      }}
     >
       <span className="ed-sec-dia" aria-hidden="true" />
       <span className="ed-pan-name">
