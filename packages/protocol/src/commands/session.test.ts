@@ -27,7 +27,7 @@ const cmd = (method: "GET" | "POST", path: string) => {
 
 describe("session commands", () => {
   it("finds a command for every session route", () => {
-    const names: Array<[ "GET" | "POST", string, string]> = [
+    const names: Array<["GET" | "POST", string, string]> = [
       ["GET", "/api/session", "session.get"],
       ["POST", "/api/session/undo", "session.undo"],
       ["POST", "/api/session/star", "session.star"],
@@ -121,7 +121,9 @@ describe("session commands", () => {
     const diff = cmd("GET", "/api/session/diff");
     expect(diff.request.safeParse({ exclude: "1,3" }).success).toBe(true);
     expect(diff.request.safeParse({ exclude: "1;3" }).success).toBe(false);
-    expect(diff.response.safeParse({ diffs: [{ file: "src/App.tsx", status: "modified", diff: "@@ -1 +1 @@", added: 1, removed: 1, line: 1 }] }).success).toBe(true);
+    expect(diff.response.safeParse({ diffs: [{ file: "src/App.tsx", status: "modified", diff: "@@ -1 +1 @@", added: 1, removed: 1, line: 1 }] }).success).toBe(
+      true,
+    );
 
     const shots = cmd("GET", "/api/session/shots");
     const fix = "Install Microsoft Edge or Google Chrome.";
@@ -130,7 +132,10 @@ describe("session commands", () => {
     const answer = {
       session: "s1",
       cur: 1,
-      steps: [{ n: 1, before: { skipped: "no browser" }, after: side, conditions: { width: 1280, height: 800, route: "/" } }, { n: 2, pending: true }],
+      steps: [
+        { n: 1, before: { skipped: "no browser" }, after: side, conditions: { width: 1280, height: 800, route: "/" } },
+        { n: 2, pending: true },
+      ],
       compare: { after: side.page, toStep: 1 },
       fix,
     };
@@ -179,7 +184,15 @@ describe("handoff commands", () => {
     expect(h.request.safeParse({ commitPerStep: "yes" }).success).toBe(false);
     expect(h.request.safeParse({ push: true }).success).toBe(true);
     expect(h.request.safeParse({ push: "yes" }).success).toBe(false);
-    const pushed = { branch: "inspa/x", prUrl: null, screenshots: [], pushed: true, compareUrl: "https://github.com/a/b/compare/main...inspa/x", prTitle: "X", prBody: "Body" };
+    const pushed = {
+      branch: "inspa/x",
+      prUrl: null,
+      screenshots: [],
+      pushed: true,
+      compareUrl: "https://github.com/a/b/compare/main...inspa/x",
+      prTitle: "X",
+      prBody: "Body",
+    };
     expect(h.response.safeParse({ handoff: { ...pushed, steps: [], excluded: [], commits: ["abc"], promoted: [] }, kept: "inspa/x" }).success).toBe(true);
     const result = { ...handoff, steps: [{ n: 1 }], excluded: [2], commits: ["abc"], promoted: [] };
     expect(h.response.safeParse({ handoff: result, kept: result.branch }).success).toBe(true);
@@ -208,6 +221,8 @@ describe("handoff commands", () => {
     expect(send.request.safeParse({ title: "x", to: "" }).success).toBe(true);
     expect(send.request.safeParse({ title: "x", to: "not a repo" }).success).toBe(false);
     expect(send.request.safeParse({ title: " " }).success).toBe(false);
-    expect(send.response.safeParse({ rel: "handoffs/2026-11-28-new-pricing", pushed: true, commit: "abc", url: "https://github.com/acme/site/issues/1" }).success).toBe(true);
+    expect(
+      send.response.safeParse({ rel: "handoffs/2026-11-28-new-pricing", pushed: true, commit: "abc", url: "https://github.com/acme/site/issues/1" }).success,
+    ).toBe(true);
   });
 });
