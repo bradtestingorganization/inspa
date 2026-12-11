@@ -521,6 +521,47 @@
   outline: 2px solid var(--code-hl);
   outline-offset: -2px;
 }
+/* Findings under the added line they flag (#880, editor 1's DiffViewer #117): on the code ground, a marker in the
+   code's accent for advice and in its removed colour for a blocking finding; the text stays in code ink. */
+.ed-cd-fi-row td {
+  padding: 0;
+}
+.ed-cd-fi {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 10px 3px calc(1.2em + 10px);
+  background: color-mix(in srgb, var(--code-hl) 10%, transparent);
+  color: var(--code-ink);
+  font: var(--fw-regular) 11px / 16px var(--sans);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ed-cd-fi--block {
+  background: color-mix(in srgb, var(--code-del) 12%, transparent);
+}
+.ed-cd-fi-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--code-hl);
+  transform: translateY(-1px);
+}
+.ed-cd-fi--block .ed-cd-fi-mark {
+  background: var(--code-del);
+}
+.ed-cd-fi-by {
+  color: var(--code-comment);
+}
+.ed-cd-unplaced {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--code-line);
+}
+.ed-cd-unplaced .ed-cd-fi {
+  padding-left: 10px;
+}
 .ed-tok-comment,
 .ed-tok-punct {
   color: var(--code-comment);

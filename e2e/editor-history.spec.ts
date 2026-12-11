@@ -9,7 +9,8 @@
 //   4. A follow-up from the sheet lands as the next entry; a run is one turn (#879 runId); Compare with main (repo
 //      files) and the Send to dev footer.
 //   6. Keyboard only: ⇧H opens it, arrows move, ↵ opens a change, Esc goes back, then closes; focus returns to History.
-//   7. One change opened: Side by side, Slider, and Code (repo files) views.
+//   7. One change opened: Side by side, Slider, and Code (repo files) views; the step's check findings sit under the added
+//      line they flag.
 //   8. A draft file (no components): no file paths, no Code view, no Compare with main and no git words in the sheet.
 //   9. Motion: the sheet rises 8 px and fades in 220 ms, leaves in 140 ms, selection crossfades; reduced motion is still.
 //      A video of it goes to the test's output folder.
@@ -473,6 +474,103 @@ test("one change opened: Side by side, Code view, and interactive canvas compare
   await expect(opened).toHaveCount(0);
   await expect(page.getByTestId("compare-slider")).toHaveCount(0);
   await expect(sheet).toBeVisible();
+});
+
+// The step's check findings in Code (editor 1's DiffViewer #117, RN-11): the e2e daemon runs without the check pass
+// (INSPA_CHECK_PASS), so each prompt step on StateMessage is given a check here (`GET /api/session`, protocol's StepCheck)
+// whose findings point at that step's own first added line, at a line it didn't add, and at no file at all.
+test("one change opened › Code: the check's findings sit under the added line they flag; the rest above the file", async ({ page, request }, info) => {
+  test.setTimeout(60_000);
+  const get = async (path: string) => {
+    const res = await request.get(new URL(path, baseUrl).toString());
+    expect(res.status(), path).toBe(200);
+    return res;
+  };
+  const { session } = (await (await get("/api/session")).json()) as { session: { steps: Array<{ n: number; kind: string; files?: string[] }> } };
+  const checks = new Map<number, unknown>();
+  for (const step of session.steps.filter((x) => x.kind === "prompt" && (x.files ?? []).some((f) => f.endsWith("StateMessage.tsx")))) {
+    const diff = await (await get(`/api/session/diff?step=${step.n}`)).text();
+    // The new-file numbers of this step's added lines in StateMessage.tsx, read off its hunks.
+    const added: number[] = [];
+    let inFile = false;
+    let at = 0;
+    for (const raw of diff.split("\n")) {
+      if (raw.startsWith("# ")) inFile = raw.slice(2).trim() === REL;
+      else if (!inFile) continue;
+      else if (raw.startsWith("@@")) at = Number(/\+(\d+)/.exec(raw)?.[1] ?? 0);
+      else if (raw.startsWith("+") && !raw.startsWith("+++")) added.push(at++);
+      else if (raw.startsWith(" ")) at++;
+    }
+    if (!added.length) continue;
+    const other = Array.from({ length: 400 }, (_, i) => i + 1).find((l) => !added.includes(l))!;
+    const findings = [
+      {
+        kind: "off-token",
+        message: "#d92d20 is not a token; use --color-danger",
+        file: REL,
+        line: added[0],
+        value: "#d92d20",
+        suggestion: "--color-danger",
+        blocking: true,
+      },
+      { kind: "critic", message: "Says “click here”", file: `./${REL}`, line: added[0], by: "copy", blocking: false },
+      { kind: "off-token", message: "13px is not a token; use --text-sm", file: REL, line: other, value: "13px", blocking: false },
+      { kind: "contrast", message: "Grey on white is 3.1:1", frame: "Invoices", blocking: false },
+    ];
+    const score = { tokens: 0, components: 0, raw: 1, share: 0 };
+    checks.set(step.n, { retried: false, marked: true, result: { attempt: 1, passed: false, findings, rendered: false, score, durationMs: 12 } });
+  }
+  expect(checks.size, "a prompt step that added lines to StateMessage.tsx").toBeGreaterThan(0);
+  await page.route(/\/api\/session$/, async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { session?: { steps?: Array<{ n: number; check?: unknown }> } };
+    for (const step of body.session?.steps ?? []) if (checks.has(step.n)) step.check = checks.get(step.n);
+    await route.fulfill({ response: res, json: body });
+  });
+
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history");
+  const turn = sheet.locator('[data-testid="history-entry"][data-kind="prompt"]').first();
+  await turn.click();
+  await turn.getByTestId("history-open-change").first().click();
+  const opened = sheet.getByTestId("history-change-opened");
+  await opened.getByTestId("history-view-code").click();
+  const code = opened.getByTestId("history-code");
+  const file = code.locator(`[data-testid="history-code-file"][data-file="${REL}"]`);
+  await expect(file).toBeVisible({ timeout: 10_000 });
+
+  // Inline: one row of findings, right under the added line it flags (its new number), both findings in it.
+  const row = file.getByTestId("history-code-findings");
+  await expect(row).toHaveCount(1);
+  const notes = row.getByTestId("history-code-finding");
+  await expect(notes).toHaveText(["#d92d20 is not a token; use --color-danger", "Says “click here” · copy"]);
+  await expect(notes.first()).toHaveClass(/ed-cd-fi--block/);
+  await expect(notes.nth(1)).not.toHaveClass(/ed-cd-fi--block/);
+  const line = await notes.first().getAttribute("data-line");
+  const above = row.locator("xpath=preceding-sibling::tr[1]");
+  await expect(above).toHaveAttribute("data-kind", "add");
+  await expect(above.locator("td").nth(1)).toHaveText(line!);
+  // The file's finding on a line the step didn't add sits above its lines, with the line named; one with no file isn't here.
+  const unplaced = file.getByTestId("history-code-unplaced").getByTestId("history-code-finding");
+  await expect(unplaced).toHaveCount(1);
+  await expect(unplaced).toHaveText(/^Line \d+: 13px is not a token; use --text-sm$/);
+  await expect(code).not.toContainText("Grey on white");
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("change-code-findings.png") });
+  await opened.screenshot({ path: info.outputPath("change-code-findings-opened.png") });
+
+  // Split: the row sits under the new (right) side, where the added line is; the old side's two cells stay empty.
+  await code.getByTestId("history-code-split").click();
+  await expect(code).toHaveAttribute("data-layout", "split");
+  const splitRow = code.locator(`[data-testid="history-code-file"][data-file="${REL}"]`).getByTestId("history-code-findings");
+  await expect(splitRow).toHaveCount(1);
+  await expect(splitRow.locator("> td")).toHaveCount(2);
+  await expect(splitRow.locator("> td").first()).toHaveAttribute("colspan", "2");
+  await expect(splitRow.locator("> td").first()).toHaveText("");
+  await expect(splitRow.locator("xpath=preceding-sibling::tr[1]").locator("td").nth(2)).toHaveText(line!);
+  await page.waitForTimeout(250);
+  await opened.screenshot({ path: info.outputPath("change-code-findings-split.png") });
 });
 
 // The e2e runs without a screenshot browser, so the daemon's shots are stood in for here (`GET /api/session/shots`,

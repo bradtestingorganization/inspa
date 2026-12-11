@@ -27,7 +27,7 @@ import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
 import { CodeDiff } from "./CodeDiff.js";
-import { fileChanges } from "./diff.js";
+import { fileChanges, type LineFinding } from "./diff.js";
 import { pulseChanged, shouldPulse } from "./pulse.js";
 import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
@@ -1048,7 +1048,7 @@ function ChangeOpened({
       </div>
 
       <div className="ed-hist-view" key={mode}>
-        {mode === "code" && repo ? <StepCode n={s.n} /> : <Shots n={s.n} route={s.route} repo={repo} />}
+        {mode === "code" && repo ? <StepCode n={s.n} findings={s.check?.result.findings} /> : <Shots n={s.n} route={s.route} repo={repo} />}
       </div>
 
       <div className="ed-hist-kv">
@@ -1164,7 +1164,8 @@ function Shots({ n, small, route, repo }: { n: number; small?: boolean; route?: 
   );
 }
 
-function StepCode({ n }: { n: number }) {
+/** One step's code, with the findings its check landed with (RN-11) under the added lines they flag. */
+function StepCode({ n, findings }: { n: number; findings?: readonly LineFinding[] }) {
   const { stepDiff } = useCommands();
   const [load, setLoad] = useState<{ kind: "loading" } | { kind: "ok"; diff: string } | { kind: "error" }>({ kind: "loading" });
   useEffect(() => {
@@ -1183,5 +1184,5 @@ function StepCode({ n }: { n: number }) {
   if (load.kind === "loading") return <p className="ed-hist-note">Reading the change…</p>;
   if (load.kind === "error") return <p className="ed-hist-note">Couldn't read this change.</p>;
   if (!files.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
-  return <CodeDiff files={files} />;
+  return <CodeDiff files={files} findings={findings} />;
 }

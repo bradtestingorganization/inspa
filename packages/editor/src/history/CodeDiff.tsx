@@ -2,10 +2,23 @@
  * History › one change opened › Code (#880, repo files only): what one step did to the code, ported from editor 1's
  * DiffViewer (#213). Each file the step touched, with its added and removed counts; old and new line numbers; long
  * unchanged runs folded behind "Show N unchanged lines"; light syntax colour; and an Inline ↔ Split layout (old on
- * the left, new on the right). The logic is in diff.ts; this file only lays it out.
+ * the left, new on the right). The step's check findings (RN-11) sit right under the added line they flag, as editor 1's
+ * DiffViewer drew Design Check findings (#117); the file's other findings go above its lines. The logic is in diff.ts;
+ * this file only lays it out.
  */
-import { Fragment, useState, type ReactNode } from "react";
-import { collapseContext, type DiffLine, type FileChange, type Lang, langFor, type Row, splitPairs, tokenize } from "./diff.js";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
+import {
+  collapseContext,
+  type DiffLine,
+  type FileChange,
+  type Lang,
+  type LineFinding,
+  langFor,
+  placeFindings,
+  type Row,
+  splitPairs,
+  tokenize,
+} from "./diff.js";
 
 export type CodeLayout = "inline" | "split";
 
@@ -28,6 +41,35 @@ function Code({ text, lang }: { text: string; lang: Lang }) {
   );
 }
 
+function Finding({ f, line }: { f: LineFinding; line?: number }) {
+  return (
+    <div className={f.blocking ? "ed-cd-fi ed-cd-fi--block" : "ed-cd-fi"} data-testid="history-code-finding" data-line={f.line} role="note">
+      <span className="ed-cd-fi-mark" aria-hidden="true" />
+      <span>
+        {line !== undefined ? `Line ${line}: ` : ""}
+        {f.message}
+        {f.by ? <span className="ed-cd-fi-by"> · {f.by}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+/** The findings on one added line, in a row right under it; in Split, under the new (right) side where the line is. */
+function FindingRow({ fs, cols }: { fs: readonly LineFinding[]; cols: number }) {
+  return (
+    <tr className="ed-cd-fi-row" data-testid="history-code-findings">
+      {cols === 4 && <td colSpan={2} />}
+      <td colSpan={cols === 4 ? 2 : cols}>
+        {fs.map((f, i) => (
+          <Finding key={i} f={f} />
+        ))}
+      </td>
+    </tr>
+  );
+}
+
+type ByLine = ReadonlyMap<number, readonly LineFinding[]>;
+
 function GapRow({ n, cols, onExpand }: { n: number; cols: number; onExpand: () => void }) {
   return (
     <tr className="ed-cd-gap">
@@ -40,27 +82,31 @@ function GapRow({ n, cols, onExpand }: { n: number; cols: number; onExpand: () =
   );
 }
 
-function inlineBody(rows: Row[], lang: Lang, onExpand: (id: number) => void): ReactNode[] {
+function inlineBody(rows: Row[], lang: Lang, byLine: ByLine, onExpand: (id: number) => void): ReactNode[] {
   return rows.map((r) => {
     if (r.type === "gap") return <GapRow key={`gap-${r.id}`} n={r.lines.length} cols={3} onExpand={() => onExpand(r.id)} />;
     const l = r.line;
+    const fs = l.kind === "add" && l.newNo !== undefined ? byLine.get(l.newNo) : undefined;
     return (
-      <tr key={`${l.kind}:${l.oldNo ?? "-"}:${l.newNo ?? "-"}`} data-kind={l.kind}>
-        <td className="ed-cd-no">{l.oldNo}</td>
-        <td className="ed-cd-no">{l.newNo}</td>
-        <td className={`ed-cd-code ed-cd-${l.kind}`}>
-          <span className="ed-cd-sign" aria-hidden="true">
-            {SIGN[l.kind]}
-          </span>
-          <Code text={l.text} lang={lang} />
-        </td>
-      </tr>
+      <Fragment key={`${l.kind}:${l.oldNo ?? "-"}:${l.newNo ?? "-"}`}>
+        <tr data-kind={l.kind}>
+          <td className="ed-cd-no">{l.oldNo}</td>
+          <td className="ed-cd-no">{l.newNo}</td>
+          <td className={`ed-cd-code ed-cd-${l.kind}`}>
+            <span className="ed-cd-sign" aria-hidden="true">
+              {SIGN[l.kind]}
+            </span>
+            <Code text={l.text} lang={lang} />
+          </td>
+        </tr>
+        {fs && <FindingRow fs={fs} cols={3} />}
+      </Fragment>
     );
   });
 }
 
 /** Split rows: walk the folded rows, pairing each run of visible lines old ↔ new. */
-function splitBody(rows: Row[], lang: Lang, onExpand: (id: number) => void): ReactNode[] {
+function splitBody(rows: Row[], lang: Lang, byLine: ByLine, onExpand: (id: number) => void): ReactNode[] {
   const out: ReactNode[] = [];
   let run: DiffLine[] = [];
   const cell = (l: DiffLine | undefined, side: "old" | "new") =>
@@ -79,12 +125,15 @@ function splitBody(rows: Row[], lang: Lang, onExpand: (id: number) => void): Rea
     );
   const flush = () => {
     for (const p of splitPairs(run)) {
+      const key = `${p.left?.oldNo ?? "-"}:${p.right?.newNo ?? "-"}`;
       out.push(
-        <tr key={`${p.left?.oldNo ?? "-"}:${p.right?.newNo ?? "-"}`} data-kind={p.left?.kind === "ctx" ? "ctx" : "change"}>
+        <tr key={key} data-kind={p.left?.kind === "ctx" ? "ctx" : "change"}>
           {cell(p.left, "old")}
           {cell(p.right, "new")}
         </tr>,
       );
+      const fs = p.right?.kind === "add" && p.right.newNo !== undefined ? byLine.get(p.right.newNo) : undefined;
+      if (fs) out.push(<FindingRow key={`${key}-f`} fs={fs} cols={4} />);
     }
     run = [];
   };
@@ -99,8 +148,9 @@ function splitBody(rows: Row[], lang: Lang, onExpand: (id: number) => void): Rea
   return out;
 }
 
-function FileView({ f, layout }: { f: FileChange; layout: CodeLayout }) {
+function FileView({ f, layout, findings }: { f: FileChange; layout: CodeLayout; findings?: readonly LineFinding[] }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const { under, unplaced } = useMemo(() => placeFindings(f, findings), [f, findings]);
   const lang = langFor(f.file);
   const cols = layout === "split" ? 4 : 3;
   const name = f.file || "Changed file";
@@ -114,6 +164,13 @@ function FileView({ f, layout }: { f: FileChange; layout: CodeLayout }) {
           <span className="a">+{f.added}</span> <span className="r">−{f.removed}</span>
         </span>
       </div>
+      {unplaced.length > 0 && (
+        <div className="ed-cd-unplaced" data-testid="history-code-unplaced">
+          {unplaced.map((x, i) => (
+            <Finding key={i} f={x} line={x.line} />
+          ))}
+        </div>
+      )}
       <div className="ed-cd-scroll">
         <table className={`ed-cd-table ed-cd-${layout}`} aria-label={`Lines changed in ${name}`}>
           {layout === "split" && (
@@ -136,7 +193,7 @@ function FileView({ f, layout }: { f: FileChange; layout: CodeLayout }) {
                       <td colSpan={cols}>⋯</td>
                     </tr>
                   )}
-                  {layout === "split" ? splitBody(rows, lang, onExpand) : inlineBody(rows, lang, onExpand)}
+                  {layout === "split" ? splitBody(rows, lang, under, onExpand) : inlineBody(rows, lang, under, onExpand)}
                 </Fragment>
               );
             })}
@@ -147,8 +204,16 @@ function FileView({ f, layout }: { f: FileChange; layout: CodeLayout }) {
   );
 }
 
-/** Every file a step changed, in one layout the person can switch. */
-export function CodeDiff({ files, layout: initial = "inline" }: { files: readonly FileChange[]; layout?: CodeLayout }) {
+/** Every file a step changed, in one layout the person can switch, with the step's check findings in place. */
+export function CodeDiff({
+  files,
+  findings,
+  layout: initial = "inline",
+}: {
+  files: readonly FileChange[];
+  findings?: readonly LineFinding[];
+  layout?: CodeLayout;
+}) {
   const [layout, setLayout] = useState<CodeLayout>(initial);
   return (
     <div className="ed-cd" data-testid="history-code" data-layout={layout} aria-label="What this change did to the code" role="group">
@@ -172,7 +237,7 @@ export function CodeDiff({ files, layout: initial = "inline" }: { files: readonl
         </span>
       </div>
       {files.map((f, i) => (
-        <FileView key={`${layout}:${f.file}:${i}`} f={f} layout={layout} />
+        <FileView key={`${layout}:${f.file}:${i}`} f={f} layout={layout} findings={findings} />
       ))}
     </div>
   );
