@@ -1064,7 +1064,8 @@ async function selectHeader(page: Page) {
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "PageHeader");
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByTestId("editor-selchip")).toContainText("PageHeader");
+  // The ring names the selection (a locked one's chip says only "Locked").
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "PageHeader");
   // The inspector may ease the camera: wait for the header to stop moving.
   await expect
     .poll(async () => {
