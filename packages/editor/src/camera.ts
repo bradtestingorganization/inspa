@@ -168,6 +168,34 @@ export function fitFrames(frames: readonly Box[], vw: number, vh: number, insets
   return fitBox(box, vw, vh, { ...insets, top: insets.top + HEADER_LANE }, maxZoom);
 }
 
+/**
+ * V3-02 MO-CV-3: the camera after the safe area changes from `prev` to `next` (a side panel or the right slot opening or
+ * closing), so that no frame that was whole in `prev` ends under the chrome. The frames whole in `prev` keep being
+ * whole: the smallest x pan that brings them inside `next`, or, when they are wider than `next` at this zoom, the fit
+ * of them in `next` (never zooming in). Frames that were off screen or cut by an edge don't count, so a camera zoomed
+ * into one screen stays on it. Null when nothing needs to move.
+ */
+export function keepInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number): Camera | null {
+  const screen = (f: Box) => ({
+    left: f.x * cam.zoom + cam.x,
+    right: (f.x + f.w) * cam.zoom + cam.x,
+    top: f.y * cam.zoom + cam.y - HEADER_LANE,
+    bottom: (f.y + f.h) * cam.zoom + cam.y,
+  });
+  const inside = (r: ReturnType<typeof screen>, s: Insets) =>
+    r.left >= s.left - 1 && r.right <= vw - s.right + 1 && r.top >= s.top - 1 && r.bottom <= vh - s.bottom + 1;
+  const whole = frames.filter((f) => inside(screen(f), prev));
+  const box = unionBox(whole);
+  if (!box) return null;
+  const left = box.x * cam.zoom + cam.x;
+  const right = (box.x + box.w) * cam.zoom + cam.x;
+  const sl = next.left;
+  const sr = vw - next.right;
+  if (right - left > sr - sl + 1) return fitFrames(whole, vw, vh, next, cam.zoom);
+  const dx = left < sl ? sl - left : right > sr ? sr - right : 0;
+  return Math.abs(dx) < 0.5 ? null : { ...cam, x: cam.x + dx };
+}
+
 // ---- The camera spring (V3-02 MO-CV-1; V3-01 M2 "springs, not timers") ----
 
 export interface CameraSpring {

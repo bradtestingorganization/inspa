@@ -50,6 +50,7 @@ import {
   boxesInMarquee,
   fitFrames,
   gridSpacing,
+  keepInSafe,
   NO_INSETS,
   stepCamera,
   toCanvas,
@@ -311,10 +312,11 @@ function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivEle
 }
 
 /**
- * MO-CV-3 (the canvas's part): when the side panel opens or closes with nothing selected, the safe area's centre moves
- * and the camera pans by that much on the panel's own spring (glide), starting with the panel's morph (the side
- * island's data-state); a close pans back exactly what its open panned. Watched from the chrome's data-state and
- * data-hidden, never from its boxes mid-morph; a window resize only moves the baseline.
+ * MO-CV-3 (the canvas's part): when the side panel or the right slot opens with nothing selected, the camera moves so
+ * that no frame that was whole on screen ends under it (camera.ts keepInSafe: the smallest pan, or a fit in the new
+ * safe area when the frames are wider than it), on the panel's own spring (glide), starting with the panel's morph
+ * (the chrome's data-state); a close goes back to the camera the open left, if nobody moved it since. Watched from
+ * the chrome's data-state and data-hidden, never from its boxes mid-morph; a window resize only moves the baseline.
  *
  * Making room for a selection is the chrome's own: the rail's MO-LS-4 (a panel opening over the selected frame) and
  * the inspector's MO-INS-1 (opening over the selection). So the canvas leaves the camera alone whenever something is
@@ -334,8 +336,9 @@ function useSafeAreaCamera(
     if (!el) return;
     let last: Insets | null = null;
     let size = { w: el.clientWidth, h: el.clientHeight };
-    // How far the side panel's opening panned the camera (its close pans that much back).
-    let panned = 0;
+    // The camera before and after an opening moved it (its close goes back, if nobody moved the camera since).
+    let moved: { before: CamState; after: CamState } | null = null;
+    const near = (a: CamState, b: CamState) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 1e-4;
     const check = () => {
       const s = safe();
       const prev = last;
@@ -360,18 +363,23 @@ function useSafeAreaCamera(
       // The top chrome changed (the pages bar came or went): the first open's fit, again, if the camera is still its.
       if (Math.abs(s.top - prev.top) >= 0.5) refit.current?.();
       const dl = s.left - prev.left;
-      if (Math.abs(dl) < 0.5) return;
-      if (dl < 0) {
-        // Closing: back by what the open panned, if it did.
-        if (panned) motion.panBy(-panned, 0, "glide");
-        panned = 0;
-        return;
-      }
+      const dr = s.right - prev.right;
+      if (Math.abs(dl) < 0.5 && Math.abs(dr) < 0.5) return;
       const v = view.getState();
+      // Where the camera is, or where the running spring is taking it (a panel opening mid-glide retargets).
+      const cam = motion.target() ?? v.camera;
+      if (dl < 0 || dr < 0) {
+        // Closing: back to the camera the open left, if the camera is still where the open put it.
+        if (moved && near(cam, moved.after)) motion.glideTo(moved.before, "glide");
+        moved = null;
+        if (dl <= 0 && dr <= 0) return;
+      }
       const selected = !!v.selected || v.selection.length > 0 || (overlay?.getState().selection.length ?? 0) > 0;
       if (selected) return;
-      panned = dl / 2;
-      motion.panBy(panned, 0, "glide");
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h);
+      if (!to) return;
+      moved = { before: moved?.before ?? cam, after: to };
+      motion.glideTo(to, "glide");
     };
     check();
     // Many attributes can change in one task: read the chrome once, at the end of it (still before the next frame).

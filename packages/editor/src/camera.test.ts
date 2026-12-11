@@ -7,6 +7,7 @@ import {
   createCameraSpring,
   fitFrames,
   HEADER_LANE,
+  keepInSafe,
   safeArea,
   CAMERA_MIN_ZOOM,
   createFlight,
@@ -507,5 +508,53 @@ describe("the camera spring (V3-02 MO-CV-1)", () => {
     s.retarget({ x: 10, y: 20, zoom: 1 });
     expect(s.done()).toBe(true);
     expect(s.camera()).toEqual({ x: 10, y: 20, zoom: 1 });
+  });
+});
+
+describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1157)", () => {
+  // The audit's layout: 1440 × 900, four 1300 px screens in a row at 24 %, right edges 392, 733, 1075, 1416.
+  const VW = 1440;
+  const VH = 900;
+  const frames = [0, 1423, 2846, 4269].map((x) => ({ x, y: 0, w: 1300, h: 800 }));
+  const cam = { zoom: 0.24, x: 80, y: 300 };
+  const closed = { top: 80, right: 24, bottom: 194, left: 80 };
+  const onScreen = (c: { zoom: number; x: number }, f: { x: number; w: number }) => ({ left: f.x * c.zoom + c.x, right: (f.x + f.w) * c.zoom + c.x });
+
+  it("the Screens panel (island right edge 305): the frames are fitted inside it, none under the panel", () => {
+    const open = { ...closed, left: 329 };
+    const next = keepInSafe(cam, frames, closed, open, VW, VH);
+    expect(next).not.toBeNull();
+    for (const f of frames) {
+      const r = onScreen(next!, f);
+      expect(r.left).toBeGreaterThanOrEqual(329 - 0.5);
+      expect(r.right).toBeLessThanOrEqual(VW - 24 + 0.5);
+    }
+    expect(next!.zoom).toBeLessThan(cam.zoom);
+  });
+
+  it("the inspector (left edge 1132): /settings no longer runs under it", () => {
+    const open = { ...closed, right: 332 };
+    const next = keepInSafe(cam, frames, closed, open, VW, VH)!;
+    for (const f of frames) expect(onScreen(next, f).right).toBeLessThanOrEqual(VW - 332 + 0.5);
+  });
+
+  it("frames that fit at this zoom only pan, by the smallest amount, and the zoom stays", () => {
+    const two = frames.slice(0, 2);
+    const open = { ...closed, left: 329 };
+    const next = keepInSafe(cam, two, closed, open, VW, VH)!;
+    expect(next.zoom).toBe(cam.zoom);
+    expect(onScreen(next, two[0]!).left).toBeCloseTo(329, 5);
+  });
+
+  it("frames that were not whole before don't count, so a camera zoomed into one screen stays on it", () => {
+    // Zoomed into the second screen: the first and third are cut by the window's edges.
+    const close = { zoom: 0.8, x: 300 - 1423 * 0.8, y: 120 };
+    const next = keepInSafe(close, frames, closed, { ...closed, left: 329 }, VW, VH);
+    expect(next).toBeNull();
+  });
+
+  it("nothing whole on screen, or already clear: no move", () => {
+    expect(keepInSafe({ zoom: 1, x: -20000, y: 0 }, frames, closed, { ...closed, left: 329 }, VW, VH)).toBeNull();
+    expect(keepInSafe({ ...cam, x: 400 }, frames.slice(0, 1), closed, { ...closed, left: 329 }, VW, VH)).toBeNull();
   });
 });
