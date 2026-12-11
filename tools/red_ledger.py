@@ -160,8 +160,8 @@ def summary(day_m: dict, week_m: dict, reds: dict, filed: dict[str, str], prev: 
     rate_mark = "none" if rate is None else f"{rate:.3f}"
     return "\n".join([
         f"<!-- red-ledger-summary rate={rate_mark} -->",
-        f"1. First-pass green, last 24 h: **{pct_text(rate)}** of {decided} runs (7 days {pct_text(week_m['first_pass_green_rate'])}; "
-        f"vs the last summary {trend}; target 75%).",
+        f"1. First-pass green, last 24 h: **{pct_text(rate)}** of {decided} runs "
+        f"(7 days {pct_text(week_m['first_pass_green_rate'])}; vs the last summary {trend}; target 75%).",
         f"2. Push to green p75, 24 h: {cm.fmt(day_m['push_to_green_p75'])} (target < {cm.TARGET_MINUTES} min).",
         f"3. e2e-red PR runs: {reds['e2e_red_runs']}, {reds['e2e_red_runs_only_main_red']} only on main-red tests; "
         f"main-e2e red on main: {reds.get('main_red_runs', 0)}.",

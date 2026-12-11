@@ -399,10 +399,12 @@ def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None) -
     """red_tests over the window: the failed e2e shards of the PR runs (`runs`, `jobs`) and of main-e2e's red runs on
     main since `since` (one jobs call per red main run, one log read per red shard)."""
     by_id = {r["id"]: r for r in runs}
-    failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"]))) for rid, js in jobs.items() for j in red_e2e_jobs(js)]
+    failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"])))
+              for rid, js in jobs.items() for j in red_e2e_jobs(js)]
     main_runs = [r for r in fetch_runs(since, workflow=MAIN_E2E, event="")
                  if r.get("conclusion") == "failure" and r.get("head_branch") == "main"]
-    on_main = [(r, j, failed_tests(board.job_log(j["id"]))) for r in main_runs for j in red_e2e_jobs(fetch_jobs(r["id"]))]
+    on_main = [(r, j, failed_tests(board.job_log(j["id"])))
+               for r in main_runs for j in red_e2e_jobs(fetch_jobs(r["id"]))]
     return red_tests(failed, on_main, lane)
 
 
