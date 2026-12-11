@@ -337,7 +337,7 @@ function useSafeAreaCamera(
     let last: Insets | null = null;
     let size = { w: el.clientWidth, h: el.clientHeight };
     // The camera before and after an opening moved it (its close goes back, if nobody moved the camera since).
-    let moved: { before: CamState; after: CamState } | null = null;
+    let moved: { before: CamState; from: Insets; after: CamState } | null = null;
     const near = (a: CamState, b: CamState) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 1e-4;
     const check = () => {
       const s = safe();
@@ -369,16 +369,21 @@ function useSafeAreaCamera(
       // Where the camera is, or where the running spring is taking it (a panel opening mid-glide retargets).
       const cam = motion.target() ?? v.camera;
       if (dl < 0 || dr < 0) {
-        // Closing: back to the camera the open left, if the camera is still where the open put it.
-        if (moved && near(cam, moved.after)) motion.glideTo(moved.before, "glide");
-        moved = null;
+        // Closing: back to the camera the open left, once the safe area is back to where that open started and the
+        // camera is still where the open put it. Something else closing (the inspector over a selection, which the
+        // canvas never moved for) keeps the camera, and keeps the way back for the panel's own close.
+        if (moved && !near(cam, moved.after)) moved = null;
+        else if (moved && Math.abs(s.left - moved.from.left) < 0.5 && Math.abs(s.right - moved.from.right) < 0.5) {
+          motion.glideTo(moved.before, "glide");
+          moved = null;
+        }
         if (dl <= 0 && dr <= 0) return;
       }
       const selected = !!v.selected || v.selection.length > 0 || (overlay?.getState().selection.length ?? 0) > 0;
       if (selected) return;
       const to = keepInSafe(cam, framesRef.current, prev, s, w, h);
       if (!to) return;
-      moved = { before: moved?.before ?? cam, after: to };
+      moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
       motion.glideTo(to, "glide");
     };
     check();

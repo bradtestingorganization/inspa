@@ -185,6 +185,16 @@ test.describe("reduced motion", () => {
     expect(shift).toBeGreaterThan(50);
     expect(after.x - before.x).toBeCloseTo(shift, 0);
     expect(after.y).toBeCloseTo(before.y, 0);
+    // The inspector opening and closing while Screens stays open leaves the camera where Screens put it (#1157).
+    await selectFrame(page, "s1");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await page.keyboard.press("Escape");
+    // Closing, or gone once its exit fade ends.
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
+      .not.toBe("open");
+    await cameraStill(page);
+    expect((await boxOf(frame(page, "s1"))).x, "s1 stays clear of the open panel").toBeCloseTo(after.x, 0);
     // Closing it pans back.
     await page.getByTestId("rail-screens").click();
     await expect(page.getByTestId("editor-panel")).toHaveCount(0);
