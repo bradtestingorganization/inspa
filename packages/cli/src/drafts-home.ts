@@ -10,7 +10,18 @@
  * (`<draft>/inspa/context/`, {@link draftContextDir}).
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { draftContextDir, listContextIn } from "./context-store.js";
 import { projectsRoot } from "./launcher/clone.js";
@@ -50,12 +61,24 @@ interface DraftHomeRecord {
 
 function readRecord(dir: string): DraftHomeRecord {
   try {
-    const raw: unknown = JSON.parse(readFileSync(path.join(dir, DRAFT_HOME_RECORD), "utf8"));
+    const raw: unknown = JSON.parse(
+      readFileSync(path.join(dir, DRAFT_HOME_RECORD), "utf8"),
+    );
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
     const r = raw as Record<string, unknown>;
-    const name = typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, MAX_DRAFT_NAME) : undefined;
-    const thrownAwayAt = typeof r.thrownAwayAt === "string" && !Number.isNaN(Date.parse(r.thrownAwayAt)) ? r.thrownAwayAt : undefined;
-    return { ...(name ? { name } : {}), ...(thrownAwayAt ? { thrownAwayAt } : {}) };
+    const name =
+      typeof r.name === "string" && r.name.trim()
+        ? r.name.trim().slice(0, MAX_DRAFT_NAME)
+        : undefined;
+    const thrownAwayAt =
+      typeof r.thrownAwayAt === "string" &&
+      !Number.isNaN(Date.parse(r.thrownAwayAt))
+        ? r.thrownAwayAt
+        : undefined;
+    return {
+      ...(name ? { name } : {}),
+      ...(thrownAwayAt ? { thrownAwayAt } : {}),
+    };
   } catch {
     return {};
   }
@@ -119,7 +142,13 @@ export interface HomeDraftsListing {
 function hasRemote(dir: string): boolean {
   if (!existsSync(path.join(dir, ".git"))) return false;
   try {
-    return execFileSync("git", ["remote"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() !== "";
+    return (
+      execFileSync("git", ["remote"], {
+        cwd: dir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim() !== ""
+    );
   } catch {
     // Git that can't answer is no repo we can push to: still a draft.
     return false;
@@ -129,17 +158,26 @@ function hasRemote(dir: string): boolean {
 /** Top-level frames in the canvas document; a missing or corrupt one counts 0, never a crash. */
 export function frameCount(dir: string): number {
   try {
-    const doc: unknown = JSON.parse(readFileSync(path.join(dir, CANVAS_DOC), "utf8"));
+    const doc: unknown = JSON.parse(
+      readFileSync(path.join(dir, CANVAS_DOC), "utf8"),
+    );
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) return 0;
     const frames = (doc as { frames?: unknown }).frames;
-    return frames && typeof frames === "object" && !Array.isArray(frames) ? Object.keys(frames).length : 0;
+    return frames && typeof frames === "object" && !Array.isArray(frames)
+      ? Object.keys(frames).length
+      : 0;
   } catch {
     return 0;
   }
 }
 
 function lastOpened(dir: string): string {
-  const times = [dir, path.join(dir, "inspa"), path.join(dir, CANVAS_DOC), path.join(dir, ".inspa")].map((p) => {
+  const times = [
+    dir,
+    path.join(dir, "inspa"),
+    path.join(dir, CANVAS_DOC),
+    path.join(dir, ".inspa"),
+  ].map((p) => {
     try {
       return statSync(p).mtimeMs;
     } catch {
@@ -177,10 +215,20 @@ function allDrafts(root: string): AnyDraft[] {
         ...(record.thrownAwayAt ? { thrownAwayAt: record.thrownAwayAt } : {}),
       };
     })
-    .sort((a, b) => b.lastOpened.localeCompare(a.lastOpened) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        b.lastOpened.localeCompare(a.lastOpened) || a.id.localeCompare(b.id),
+    );
 }
 
-const live = (d: AnyDraft): DraftListing => ({ id: d.id, name: d.name, path: d.path, lastOpened: d.lastOpened, frames: d.frames, context: d.context });
+const live = (d: AnyDraft): DraftListing => ({
+  id: d.id,
+  name: d.name,
+  path: d.path,
+  lastOpened: d.lastOpened,
+  frames: d.frames,
+  context: d.context,
+});
 
 /** Every draft under `root` (default the projects folder) that isn't thrown away, most recently opened first. */
 export function listDrafts(root: string = projectsRoot()): DraftListing[] {
@@ -190,14 +238,24 @@ export function listDrafts(root: string = projectsRoot()): DraftListing[] {
 }
 
 /** The listed draft with this id, or undefined: `?draft=` only ever names a folder from the listing. */
-export function findDraft(id: string, root: string = projectsRoot()): DraftListing | undefined {
+export function findDraft(
+  id: string,
+  root: string = projectsRoot(),
+): DraftListing | undefined {
   return listDrafts(root).find((d) => d.id === id);
 }
 
 /** A draft folder by id, thrown away or not; a name that isn't one folder under `root` is no draft. */
 function draftFolder(root: string, id: string): AnyDraft {
-  const found = id && path.basename(id) === id && !id.startsWith(".") ? allDrafts(root).find((d) => d.id === id) : undefined;
-  if (!found) throw new DraftHomeError("not-found", "There is no draft with that name on this computer.");
+  const found =
+    id && path.basename(id) === id && !id.startsWith(".")
+      ? allDrafts(root).find((d) => d.id === id)
+      : undefined;
+  if (!found)
+    throw new DraftHomeError(
+      "not-found",
+      "There is no draft with that name on this computer.",
+    );
   return found;
 }
 
@@ -205,7 +263,11 @@ function draftFolder(root: string, id: string): AnyDraft {
  * Home's drafts and Recently thrown away (#1258). A draft thrown away more than {@link THROWN_AWAY_DAYS} days before
  * `now` is removed for good here; `onRemoved` hears each one (Home unfiles it from its folder).
  */
-export function listHomeDrafts(root: string = projectsRoot(), now: number = Date.now(), onRemoved?: (d: DraftListing) => void): HomeDraftsListing {
+export function listHomeDrafts(
+  root: string = projectsRoot(),
+  now: number = Date.now(),
+  onRemoved?: (d: DraftListing) => void,
+): HomeDraftsListing {
   const drafts: DraftListing[] = [];
   const thrownAway: ThrownAwayDraft[] = [];
   for (const d of allDrafts(root)) {
@@ -219,24 +281,45 @@ export function listHomeDrafts(root: string = projectsRoot(), now: number = Date
       onRemoved?.(live(d));
       continue;
     }
-    thrownAway.push({ ...live(d), thrownAwayAt: d.thrownAwayAt, expiresAt: new Date(expires).toISOString() });
+    thrownAway.push({
+      ...live(d),
+      thrownAwayAt: d.thrownAwayAt,
+      expiresAt: new Date(expires).toISOString(),
+    });
   }
-  thrownAway.sort((a, b) => b.thrownAwayAt.localeCompare(a.thrownAwayAt) || a.id.localeCompare(b.id));
+  thrownAway.sort(
+    (a, b) =>
+      b.thrownAwayAt.localeCompare(a.thrownAwayAt) || a.id.localeCompare(b.id),
+  );
   return { drafts, thrownAway };
 }
 
 /** Remove a draft folder for good, only ever one folder directly under `root`. */
 function removeDraftFolder(root: string, dir: string): void {
   const rel = path.relative(path.resolve(root), path.resolve(dir));
-  if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || rel.includes(path.sep)) return;
+  if (
+    !rel ||
+    rel.startsWith("..") ||
+    path.isAbsolute(rel) ||
+    rel.includes(path.sep)
+  )
+    return;
   rmSync(dir, { recursive: true, force: true });
 }
 
 /** Rename a draft on Home. Only its Home record changes: its folder, drawing and context stay where they are. */
-export function renameDraft(root: string, id: string, name: string): DraftListing {
+export function renameDraft(
+  root: string,
+  id: string,
+  name: string,
+): DraftListing {
   const d = draftFolder(root, id);
   const clean = name.trim();
-  if (!clean || clean.length > MAX_DRAFT_NAME) throw new DraftHomeError("invalid", `A draft needs a name of at most ${MAX_DRAFT_NAME} characters.`);
+  if (!clean || clean.length > MAX_DRAFT_NAME)
+    throw new DraftHomeError(
+      "invalid",
+      `A draft needs a name of at most ${MAX_DRAFT_NAME} characters.`,
+    );
   writeRecord(d.path, { ...readRecord(d.path), name: clean });
   return { ...live(d), name: clean };
 }
@@ -253,11 +336,16 @@ function copyName(root: string, name: string): string {
 function copyId(root: string, id: string): string {
   const base = `${id}-copy`;
   if (!existsSync(path.join(root, base))) return base;
-  for (let n = 2; ; n++) if (!existsSync(path.join(root, `${base}-${n}`))) return `${base}-${n}`;
+  for (let n = 2; ; n++)
+    if (!existsSync(path.join(root, `${base}-${n}`))) return `${base}-${n}`;
 }
 
 /** What a duplicate leaves behind: local history and installed packages, which a draft's copy doesn't need. */
-const NOT_COPIED = new Set([".git", "node_modules", path.basename(DRAFT_HOME_RECORD)]);
+const NOT_COPIED = new Set([
+  ".git",
+  "node_modules",
+  path.basename(DRAFT_HOME_RECORD),
+]);
 
 /**
  * Duplicate a draft: a new draft folder beside it with its drawing (`inspa/canvas.json`), its intent and its context,
@@ -286,14 +374,23 @@ export function duplicateDraft(root: string, id: string): DraftListing {
     // A draft with no inspa/ yet still opens.
   }
   const copy = allDrafts(root).find((x) => x.id === newId);
-  if (!copy) throw new DraftHomeError("not-found", "The copy couldn't be made.");
+  if (!copy)
+    throw new DraftHomeError("not-found", "The copy couldn't be made.");
   return live(copy);
 }
 
 /** Throw a draft away: it waits in Recently thrown away for {@link THROWN_AWAY_DAYS} days. Nothing is deleted yet. */
-export function throwAwayDraft(root: string, id: string, now: number = Date.now()): DraftListing {
+export function throwAwayDraft(
+  root: string,
+  id: string,
+  now: number = Date.now(),
+): DraftListing {
   const d = draftFolder(root, id);
-  if (!d.thrownAwayAt) writeRecord(d.path, { ...readRecord(d.path), thrownAwayAt: new Date(now).toISOString() });
+  if (!d.thrownAwayAt)
+    writeRecord(d.path, {
+      ...readRecord(d.path),
+      thrownAwayAt: new Date(now).toISOString(),
+    });
   return live(d);
 }
 

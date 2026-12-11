@@ -34,7 +34,15 @@ import {
   updateHomeDraftCommand,
   updateHomeFolderCommand,
 } from "@inspa/protocol";
-import { ContextError, MAX_CONTEXT_FILE_BYTES, addContextIn, draftContextDir, listContextIn, projectContextDir, removeContextIn } from "./context-store.js";
+import {
+  ContextError,
+  MAX_CONTEXT_FILE_BYTES,
+  addContextIn,
+  draftContextDir,
+  listContextIn,
+  projectContextDir,
+  removeContextIn,
+} from "./context-store.js";
 import {
   type DraftListing,
   DraftHomeError,
@@ -47,7 +55,16 @@ import {
 } from "./drafts-home.js";
 import { MAX_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { projectsRoot } from "./launcher/clone.js";
-import { HomeFolderError, attachContextToFolder, createFolder, deleteFolder, fileItem, homeFoldersPath, listFolders, renameFolder } from "./home-folders.js";
+import {
+  HomeFolderError,
+  attachContextToFolder,
+  createFolder,
+  deleteFolder,
+  fileItem,
+  homeFoldersPath,
+  listFolders,
+  renameFolder,
+} from "./home-folders.js";
 
 export const HOME_FOLDERS_PATH = "/api/home/folders";
 export const CONTEXT_API_PATH = "/api/context";
@@ -63,25 +80,32 @@ export interface HomeApiOptions {
 }
 
 /** The refusal of a `draft` that is not in the drafts listing. */
-export const UNKNOWN_DRAFT_REFUSAL = "There is no draft with that name on this computer.";
+export const UNKNOWN_DRAFT_REFUSAL =
+  "There is no draft with that name on this computer.";
 
 /** Room for the largest upload as base64, plus the rest of the body. */
 const MAX_CONTEXT_BODY = Math.ceil((MAX_CONTEXT_FILE_BYTES * 4) / 3) + MAX_BODY;
 
 /** The route's refusal of a body that is no folder to make (also the router's, through {@link HOME_FOLDER_REFUSALS}). */
-export const FOLDER_NAME_REFUSAL = "A folder needs a name of at most 80 characters.";
+export const FOLDER_NAME_REFUSAL =
+  "A folder needs a name of at most 80 characters.";
 /** The route's refusal of a body that is neither a rename nor an item to file. */
-export const FOLDER_UPDATE_REFUSAL = "Rename a folder with an id and a name, or file a design or draft with an item and a folder.";
+export const FOLDER_UPDATE_REFUSAL =
+  "Rename a folder with an id and a name, or file a design or draft with an item and a folder.";
 
 /** A body that tries to give a folder context: the route refuses it as `context-on-folder` before it checks the rest. */
-const givesFolderContext = (body: unknown): boolean => !!body && typeof body === "object" && "context" in body;
+const givesFolderContext = (body: unknown): boolean =>
+  !!body && typeof body === "object" && "context" in body;
 
 /**
  * The folder writes' refusals in the route's own words, for the router's command check (command-check.ts
  * `ROUTE_REFUSALS`, #12): a body the schema refuses gets the same `400 { ok: false, error: "invalid-request", reason }`
  * this route gives, and a body with `context` is left to the route, whose 422 `context-on-folder` comes first.
  */
-export const HOME_FOLDER_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: unknown } | undefined> = new Map(
+export const HOME_FOLDER_REFUSALS: ReadonlyMap<
+  string,
+  (body: unknown) => { status: 400; body: unknown } | undefined
+> = new Map(
   (
     [
       [createHomeFolderCommand.name, FOLDER_NAME_REFUSAL],
@@ -89,18 +113,38 @@ export const HOME_FOLDER_REFUSALS: ReadonlyMap<string, (body: unknown) => { stat
     ] as const
   ).map(([name, reason]) => [
     name,
-    (body: unknown) => (givesFolderContext(body) ? undefined : { status: 400 as const, body: { ok: false, error: "invalid-request", reason } }),
+    (body: unknown) =>
+      givesFolderContext(body)
+        ? undefined
+        : {
+            status: 400 as const,
+            body: { ok: false, error: "invalid-request", reason },
+          },
   ]),
 );
 
-const STATUS: Record<string, number> = { invalid: 400, "not-found": 404, "too-large": 413, secret: 422, "context-on-folder": 422 };
+const STATUS: Record<string, number> = {
+  invalid: 400,
+  "not-found": 404,
+  "too-large": 413,
+  secret: 422,
+  "context-on-folder": 422,
+};
 
-function refuse(res: ServerResponse, status: number, error: string, reason: string): true {
+function refuse(
+  res: ServerResponse,
+  status: number,
+  error: string,
+  reason: string,
+): true {
   sendJson(res, status, { ok: false, error, reason });
   return true;
 }
 
-async function jsonBody(req: IncomingMessage, max = MAX_BODY): Promise<unknown> {
+async function jsonBody(
+  req: IncomingMessage,
+  max = MAX_BODY,
+): Promise<unknown> {
   const raw = await readBody(req, max);
   try {
     return raw ? (JSON.parse(raw) as unknown) : {};
@@ -110,18 +154,28 @@ async function jsonBody(req: IncomingMessage, max = MAX_BODY): Promise<unknown> 
 }
 
 /** The context folder: the open project's, or a listed draft's own (undefined for a draft that isn't listed). */
-function contextDir(opts: HomeApiOptions, draft: string | undefined): string | undefined {
+function contextDir(
+  opts: HomeApiOptions,
+  draft: string | undefined,
+): string | undefined {
   if (draft === undefined) return projectContextDir(opts.root);
   const root = opts.draftsRoot ?? projectsRoot();
   return findDraft(draft, root) ? draftContextDir(root, draft) : undefined;
 }
 
-export async function handleHomeApi(req: IncomingMessage, res: ServerResponse, opts: HomeApiOptions): Promise<boolean> {
+export async function handleHomeApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts: HomeApiOptions,
+): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://local");
   const method = req.method ?? "GET";
-  if (url.pathname === HOME_FOLDERS_PATH) return homeFolders(req, res, url, method, opts);
-  if (url.pathname === CONTEXT_API_PATH) return context(req, res, url, method, opts);
-  if (url.pathname === HOME_DRAFTS_PATH) return homeDrafts(req, res, url, method, opts);
+  if (url.pathname === HOME_FOLDERS_PATH)
+    return homeFolders(req, res, url, method, opts);
+  if (url.pathname === CONTEXT_API_PATH)
+    return context(req, res, url, method, opts);
+  if (url.pathname === HOME_DRAFTS_PATH)
+    return homeDrafts(req, res, url, method, opts);
   return false;
 }
 
@@ -135,19 +189,34 @@ function draftsListing(opts: HomeApiOptions) {
       // A folder file that can't be written only leaves a stale entry behind.
     }
   };
-  return listHomeDraftsCommand.response.parse(listHomeDrafts(opts.draftsRoot ?? projectsRoot(), Date.now(), unfile));
+  return listHomeDraftsCommand.response.parse(
+    listHomeDrafts(opts.draftsRoot ?? projectsRoot(), Date.now(), unfile),
+  );
 }
 
 /** The Home folder that holds this draft, if any. */
 function folderOfDraft(file: string, d: DraftListing): string | null {
   const { items } = listFolders(file);
-  for (const [folder, list] of Object.entries(items)) if (list.some((i) => i.kind === "draft" && i.draft === d.id && i.project === d.path)) return folder;
+  for (const [folder, list] of Object.entries(items))
+    if (
+      list.some(
+        (i) => i.kind === "draft" && i.draft === d.id && i.project === d.path,
+      )
+    )
+      return folder;
   return null;
 }
 
-const DRAFT_UPDATE_REFUSAL = "Rename a draft with its id and a name of at most 80 characters, or restore one with its id.";
+const DRAFT_UPDATE_REFUSAL =
+  "Rename a draft with its id and a name of at most 80 characters, or restore one with its id.";
 
-async function homeDrafts(req: IncomingMessage, res: ServerResponse, url: URL, method: string, opts: HomeApiOptions): Promise<boolean> {
+async function homeDrafts(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  opts: HomeApiOptions,
+): Promise<boolean> {
   const root = opts.draftsRoot ?? projectsRoot();
   const file = opts.foldersFile ?? homeFoldersPath();
   try {
@@ -156,37 +225,70 @@ async function homeDrafts(req: IncomingMessage, res: ServerResponse, url: URL, m
       return true;
     }
     if (method === "DELETE") {
-      const q = throwAwayHomeDraftCommand.request.safeParse({ id: url.searchParams.get("id") ?? undefined });
-      if (!q.success) return refuse(res, 400, "invalid-request", "Say which draft to throw away.");
+      const q = throwAwayHomeDraftCommand.request.safeParse({
+        id: url.searchParams.get("id") ?? undefined,
+      });
+      if (!q.success)
+        return refuse(
+          res,
+          400,
+          "invalid-request",
+          "Say which draft to throw away.",
+        );
       throwAwayDraft(root, q.data.id);
       sendJson(res, 200, { ok: true, ...draftsListing(opts) });
       return true;
     }
-    if (method !== "POST" && method !== "PATCH") return refuse(res, 405, "method-not-allowed", "That isn't something Home's drafts can do.");
+    if (method !== "POST" && method !== "PATCH")
+      return refuse(
+        res,
+        405,
+        "method-not-allowed",
+        "That isn't something Home's drafts can do.",
+      );
     const body = await jsonBody(req);
     if (method === "POST") {
       const b = duplicateHomeDraftCommand.request.safeParse(body);
-      if (!b.success) return refuse(res, 400, "invalid-request", "Say which draft to duplicate.");
+      if (!b.success)
+        return refuse(
+          res,
+          400,
+          "invalid-request",
+          "Say which draft to duplicate.",
+        );
       const source = findDraft(b.data.id, root);
       const copy = duplicateDraft(root, b.data.id);
       const folder = source ? folderOfDraft(file, source) : null;
-      if (folder) fileItem(file, { kind: "draft", project: copy.path, draft: copy.id }, folder);
+      if (folder)
+        fileItem(
+          file,
+          { kind: "draft", project: copy.path, draft: copy.id },
+          folder,
+        );
       sendJson(res, 200, { ok: true, draft: copy, ...draftsListing(opts) });
       return true;
     }
     const b = updateHomeDraftCommand.request.safeParse(body);
-    if (!b.success) return refuse(res, 400, "invalid-request", DRAFT_UPDATE_REFUSAL);
+    if (!b.success)
+      return refuse(res, 400, "invalid-request", DRAFT_UPDATE_REFUSAL);
     if ("name" in b.data) renameDraft(root, b.data.id, b.data.name);
     else restoreDraft(root, b.data.id);
     sendJson(res, 200, { ok: true, ...draftsListing(opts) });
     return true;
   } catch (e) {
-    if (e instanceof DraftHomeError || e instanceof HomeFolderError) return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
+    if (e instanceof DraftHomeError || e instanceof HomeFolderError)
+      return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
     throw e;
   }
 }
 
-async function homeFolders(req: IncomingMessage, res: ServerResponse, url: URL, method: string, opts: HomeApiOptions): Promise<boolean> {
+async function homeFolders(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  opts: HomeApiOptions,
+): Promise<boolean> {
   const file = opts.foldersFile ?? homeFoldersPath();
   try {
     if (method === "GET") {
@@ -194,41 +296,65 @@ async function homeFolders(req: IncomingMessage, res: ServerResponse, url: URL, 
       return true;
     }
     if (method === "DELETE") {
-      const q = deleteHomeFolderCommand.request.safeParse({ id: url.searchParams.get("id") ?? undefined });
-      if (!q.success) return refuse(res, 400, "invalid-request", "Say which folder to delete.");
+      const q = deleteHomeFolderCommand.request.safeParse({
+        id: url.searchParams.get("id") ?? undefined,
+      });
+      if (!q.success)
+        return refuse(
+          res,
+          400,
+          "invalid-request",
+          "Say which folder to delete.",
+        );
       deleteFolder(file, q.data.id);
       sendJson(res, 200, { ok: true, ...listFolders(file) });
       return true;
     }
-    if (method !== "POST" && method !== "PATCH") return refuse(res, 405, "method-not-allowed", "That isn't something Home folders can do.");
+    if (method !== "POST" && method !== "PATCH")
+      return refuse(
+        res,
+        405,
+        "method-not-allowed",
+        "That isn't something Home folders can do.",
+      );
     const body = await jsonBody(req);
     if (givesFolderContext(body)) attachContextToFolder();
     if (method === "POST") {
       const b = createHomeFolderCommand.request.safeParse(body);
-      if (!b.success) return refuse(res, 400, "invalid-request", FOLDER_NAME_REFUSAL);
+      if (!b.success)
+        return refuse(res, 400, "invalid-request", FOLDER_NAME_REFUSAL);
       const folder = createFolder(file, b.data.name);
       sendJson(res, 200, { ok: true, folder: { ...folder, count: 0 } });
       return true;
     }
     const b = updateHomeFolderCommand.request.safeParse(body);
-    if (!b.success) return refuse(res, 400, "invalid-request", FOLDER_UPDATE_REFUSAL);
+    if (!b.success)
+      return refuse(res, 400, "invalid-request", FOLDER_UPDATE_REFUSAL);
     if ("id" in b.data) renameFolder(file, b.data.id, b.data.name);
     else fileItem(file, b.data.item, b.data.folder);
     sendJson(res, 200, { ok: true, ...listFolders(file) });
     return true;
   } catch (e) {
-    if (e instanceof HomeFolderError) return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
+    if (e instanceof HomeFolderError)
+      return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
     throw e;
   }
 }
 
-async function context(req: IncomingMessage, res: ServerResponse, url: URL, method: string, opts: HomeApiOptions): Promise<boolean> {
+async function context(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  opts: HomeApiOptions,
+): Promise<boolean> {
   const draftParam = url.searchParams.get("draft") ?? undefined;
   try {
     if (url.searchParams.has("folder")) attachContextToFolder();
     if (method === "GET") {
       const q = listContextCommand.request.safeParse({ draft: draftParam });
-      if (!q.success) return refuse(res, 400, "invalid-request", UNKNOWN_DRAFT_REFUSAL);
+      if (!q.success)
+        return refuse(res, 400, "invalid-request", UNKNOWN_DRAFT_REFUSAL);
       const dir = contextDir(opts, q.data.draft);
       if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
       const entries = listContextIn(dir);
@@ -236,38 +362,79 @@ async function context(req: IncomingMessage, res: ServerResponse, url: URL, meth
       return true;
     }
     if (method === "DELETE") {
-      const q = removeContextCommand.request.safeParse({ name: url.searchParams.get("name") ?? undefined, draft: draftParam });
-      if (!q.success) return refuse(res, 400, "invalid-request", "Say which context to remove.");
+      const q = removeContextCommand.request.safeParse({
+        name: url.searchParams.get("name") ?? undefined,
+        draft: draftParam,
+      });
+      if (!q.success)
+        return refuse(
+          res,
+          400,
+          "invalid-request",
+          "Say which context to remove.",
+        );
       const dir = contextDir(opts, q.data.draft);
       if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
       removeContextIn(dir, q.data.name);
       sendJson(res, 200, { ok: true, count: listContextIn(dir).length });
       return true;
     }
-    if (method !== "POST") return refuse(res, 405, "method-not-allowed", "That isn't something context can do.");
+    if (method !== "POST")
+      return refuse(
+        res,
+        405,
+        "method-not-allowed",
+        "That isn't something context can do.",
+      );
     const body = await jsonBody(req, MAX_CONTEXT_BODY);
-    if (body && typeof body === "object" && "folder" in body) attachContextToFolder();
+    if (body && typeof body === "object" && "folder" in body)
+      attachContextToFolder();
     const b = addContextCommand.request.safeParse(body);
-    if (!b.success) return refuse(res, 400, "invalid-request", "Context is a file, a link, a transcript or a doc, with a name.");
+    if (!b.success)
+      return refuse(
+        res,
+        400,
+        "invalid-request",
+        "Context is a file, a link, a transcript or a doc, with a name.",
+      );
     const { kind, name, draft } = b.data;
     const dir = contextDir(opts, draft);
     if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
     let entry;
     if (kind === "link") {
-      if (!b.data.url) return refuse(res, 400, "invalid-request", "A link needs its web address.");
+      if (!b.data.url)
+        return refuse(
+          res,
+          400,
+          "invalid-request",
+          "A link needs its web address.",
+        );
       entry = addContextIn(dir, { kind, name, url: b.data.url });
     } else if (kind === "file") {
-      if (b.data.contentBase64 === undefined) return refuse(res, 400, "invalid-request", "The file is missing.");
-      entry = addContextIn(dir, { kind, name, content: new Uint8Array(Buffer.from(b.data.contentBase64, "base64")) });
+      if (b.data.contentBase64 === undefined)
+        return refuse(res, 400, "invalid-request", "The file is missing.");
+      entry = addContextIn(dir, {
+        kind,
+        name,
+        content: new Uint8Array(Buffer.from(b.data.contentBase64, "base64")),
+      });
     } else {
-      if (b.data.content === undefined) return refuse(res, 400, "invalid-request", "The text is missing.");
+      if (b.data.content === undefined)
+        return refuse(res, 400, "invalid-request", "The text is missing.");
       entry = addContextIn(dir, { kind, name, content: b.data.content });
     }
     sendJson(res, 200, { ok: true, entry, count: listContextIn(dir).length });
     return true;
   } catch (e) {
-    if (e instanceof ContextError || e instanceof HomeFolderError) return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
-    if (e instanceof Error && e.message === "Request body is too large") return refuse(res, 413, "too-large", "That is too big to add as context.");
+    if (e instanceof ContextError || e instanceof HomeFolderError)
+      return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
+    if (e instanceof Error && e.message === "Request body is too large")
+      return refuse(
+        res,
+        413,
+        "too-large",
+        "That is too big to add as context.",
+      );
     throw e;
   }
 }
