@@ -113,6 +113,8 @@ export function Editor({
   const viewing = useStore(view, (s) => s.historyViewing !== null);
   // Home is its own top level: while it shows, the project's chrome (composer, tools, panels, history) is hidden, not unloaded.
   const home = useStore(view, (s) => s.sheet === "home");
+  // ⌘\ (V3-04 MO-FO-5/6): the default chrome is hidden; each island runs its own exit, the wrapper only says so.
+  const chromeHidden = useStore(view, (s) => s.chromeHidden);
   const withStarts = useMemo<EditorCommands>(
     () =>
       readOnlyWhile(
@@ -143,12 +145,16 @@ export function Editor({
                 {runs && <RunsDecideBridge host={runs} />}
                 {runs && <RunNotifications store={runs.store} />}
                 <PeopleLayer />
-                <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
-                <PeopleIsland />
-                <Rail />
-                <FrameDeleteKey />
-                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
-                {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
+                {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
+                    lays nothing out (display: contents), so each island keeps its own place and motion. */}
+                <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
+                  <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
+                  <PeopleIsland />
+                  <Rail />
+                  <FrameDeleteKey />
+                  <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
+                  {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
+                </div>
                 <Popovers />
                 <Sheets settingsSections={settingsSections} />
                 <Surfaces />

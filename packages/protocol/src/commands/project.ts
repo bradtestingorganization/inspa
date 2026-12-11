@@ -531,6 +531,25 @@ export const appRoutesCommand = defineCommand({
   response: z.object({ router: z.enum(["react-router", "file-routes", "links", "none"]), routes: z.array(AppRouteSchema) }),
 });
 
+export const addRouteCommand = defineCommand({
+  name: "project.addRoute",
+  group: "project",
+  method: "POST",
+  path: "/api/routes/add",
+  summary:
+    "Make a page a route of the app (SR-5): add a <Route> + import, a route object + import, or an RR 7 routes.ts entry, as one session step. A file router needs no write (`changed: false`). Refuses duplicates, unnamed dynamic segments and hand-rolled routers.",
+  request: z.object({ route: z.string(), file: z.string(), component: z.string() }),
+  response: z.object({
+    ok: z.literal(true),
+    changed: z.boolean(),
+    router: z.enum(["react-router", "file-routes", "links", "none"]),
+    /** The router file written, root-relative. */
+    file: z.string().optional(),
+    message: z.string(),
+    step: z.number().optional(),
+  }),
+});
+
 export const projectCommands = [
   getSettingsCommand,
   putSettingsCommand,
@@ -548,4 +567,5 @@ export const projectCommands = [
   getWorkspaceCommand,
   putWorkspaceCommand,
   appRoutesCommand,
+  addRouteCommand,
 ] as const;

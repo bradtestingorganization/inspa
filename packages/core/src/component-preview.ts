@@ -24,8 +24,9 @@ import { playwrightScreenshotter, type Screenshotter, type ScreenshotRequest } f
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { shortError } from "./screenshot-browser.js";
 import type { AskFirstRules } from "./controls.js";
+import type { AskFirstVerdict, StepChangeSet } from "./guardrails/ask-first.js";
 import type { NeedsApproval } from "./edit/events.js";
-import { holdBehaviourStep, holdsForFiles } from "./edit/hold-step.js";
+import { holdBehaviourStep } from "./edit/hold-step.js";
 import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { cleanupVariants, createVariants, variantPatch, type Variant } from "./variants.js";
 
@@ -245,22 +246,23 @@ function previewStep(preview: ComponentPreview): CheckpointInput & { kind: "prom
 }
 
 /**
- * Visual only (#239): with it on, keeping a preview whose edit changes behaviour holds it for approval (reason
- * `"behaviour"`, `edit/hold-step.ts`) instead of applying it. The files and the session are not touched; approved
+ * Ask first (#142, #848) and Visual only (#239): keeping a preview the ask-first rules stop (`optionAskFirst` on its
+ * variant) holds it for approval (`edit/hold-step.ts`) instead of applying it. The files and the session are not touched; approved
  * (`POST /api/runs/approve`), it lands as the step {@link keepComponentPreview} would have made, with its flag. The
  * preview is then removed. On conflict it throws `SessionConflictError`, holds nothing and keeps the preview live.
  */
-export async function holdComponentPreview(opts: KeepPreviewOptions & { rules: AskFirstRules }): Promise<NeedsApproval> {
+export async function holdComponentPreview(
+  opts: KeepPreviewOptions & { rules: AskFirstRules; verdict: AskFirstVerdict; change: StepChangeSet },
+): Promise<NeedsApproval> {
   const { session, preview } = opts;
-  const behaviourChange = preview.variant.behaviourChange;
-  if (!behaviourChange && !holdsForFiles(opts.rules, preview.variant.changedFiles))
-    throw new Error("Only a preview that changes behaviour or more files than the ask-first rules allow is held.");
+  if (!opts.verdict.needsApproval) throw new Error("Only a preview the ask-first rules stop is held.");
   const held = await holdBehaviourStep({
     root: session.root,
     patch: await variantPatch(session.root, preview.variant),
     files: preview.variant.changedFiles,
     step: previewStep(preview),
-    behaviourChange,
+    verdict: opts.verdict,
+    change: opts.change,
     rules: opts.rules,
     idPrefix: "preview",
   });

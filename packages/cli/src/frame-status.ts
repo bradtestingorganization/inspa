@@ -22,8 +22,12 @@
  *   project. A frame on a snapshot keeps it (the page's own errors then are what the app stopping caused). A crash is
  *   cleared by the editor's `live` report (the frame loaded again), by Vite's `full-reload`, and by a Vite hot update
  *   of the file it was thrown in. Each of those runs the page's code again, and the overlay posts the error again
- *   when it still throws (a new load, or the updated module's new `?t=` URL, which its dedupe key carries). Any other
- *   hot update leaves the crash: the overlay might not post it again, and the frame would read live over a blank page.
+ *   when it still throws (a new load, or the updated module's new `?t=` URL, which its dedupe key carries). A webpack
+ *   rebuild that ended with no errors (Next's `building` then `built`, webpack-dev-server's `invalid` then `ok`, read
+ *   per socket, #950) clears every crash: it names no file, and the proxy's overlay forgets its errors on the same
+ *   rebuild (`inspa:hot-update`, ./proxy/hot-update-tap.ts), so a page that still throws posts again. What a socket
+ *   hears on connect (`sync`, `ok`) clears nothing. Any other hot update leaves the crash: the overlay might not post
+ *   it again, and the frame would read live over a blank page.
  *   Where the daemon hears no hot-reload socket (the Vite plugin, no proxy), the project's `file.changed` of that file
  *   ({@link FrameStatusTracker.filesChanged}) does the same: the plugin's overlay forgets its errors on every hot
  *   update, so it posts the error again when the page still throws. A crash reported in the last `fileChangeWindowMs`
@@ -203,6 +207,8 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   const pending = new Set<Promise<unknown>>();
+  /** The hot-reload sockets (`AppSignal` `socket`) that said a webpack build started and not yet how it ended. */
+  const rebuilding = new Set<number>();
 
   const publish = (event: DaemonEvent): boolean => {
     try {
@@ -338,6 +344,28 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     if (files.size) clearCrashes((s) => !!s.source && files.has(s.source.file));
   };
 
+  /**
+   * A webpack rebuild heard on one hot-reload socket (Next's `/_next/webpack-hmr`, webpack-dev-server's `/ws`): the
+   * socket said a build started (`building`, `invalid`), then how it ended (`built`/`sync`, `ok`/`still-ok`/
+   * `warnings`/`errors`). A result with no start before it on that socket is what the dev server says on connect, and
+   * clears nothing; nor does `still-ok` (webpack-dev-server emitted nothing new, so no code ran again). A rebuild that ended with no errors ran the changed code again, which names no file: it clears
+   * every crash, and a page that still throws posts again (in proxy mode the overlay hears the same rebuild as
+   * `inspa:hot-update`, ./proxy/hot-update-tap.ts, and forgets its errors).
+   */
+  const webpackRan = (via: "next" | "webpack", socket: number | undefined, message: unknown): void => {
+    if (socket === undefined) return;
+    const msg = message && typeof message === "object" ? (message as { action?: unknown; type?: unknown; errors?: unknown }) : null;
+    const what = via === "next" ? msg?.action : msg?.type;
+    if (what === "building" || what === "invalid") {
+      rebuilding.add(socket);
+      return;
+    }
+    const ended = via === "next" ? what === "built" || what === "sync" : what === "ok" || what === "still-ok" || what === "warnings" || what === "errors";
+    if (!ended || !rebuilding.delete(socket)) return;
+    const failed = via === "next" ? Array.isArray(msg?.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
+    if (!failed) clearCrashes(() => true);
+  };
+
   const report = async ({ frameId, status }: FrameStatusReport): Promise<FrameStatus | null> => {
     if (!(await frames()).some((f) => f.id === frameId)) return null;
     const now = set.get(frameId);
@@ -384,12 +412,14 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
             goDown("app-stopped");
             break;
           case "relay-lost":
+            if (signal.socket !== undefined) rebuilding.delete(signal.socket);
             relayLost();
             break;
           case "hmr": {
             const status = buildStatusOf(signal.via, signal.message, opts.root);
             if (status) setBuild(status);
             if (signal.via === "vite") viteRan(signal.message);
+            else webpackRan(signal.via, signal.socket, signal.message);
             break;
           }
         }

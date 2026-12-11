@@ -25,7 +25,7 @@ import path from "node:path";
 import { ExploreDraftRecordSchema, type Decision, type DecisionLoser, type DecisionVote, type ExploreDraftRecord } from "@inspa/protocol";
 import { DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { parseIntent, pickedTake, PICKED_MIX, type IntentRecord, type IntentTake } from "./draft-intent.js";
-import { EXPLORE_PICK_TRAIL_FILE, EXPLORE_PICKS_DIR, EXPLORE_RECORD_FILE, EXPLORE_REF_PREFIX } from "./explore-drafts.js";
+import { EXPLORE_PICK_TRAIL_FILE, EXPLORE_PICKS_DIR, EXPLORE_RECORD_FILE, EXPLORE_REF_PREFIX, EXPLORE_THROWN_DIR } from "./explore-drafts.js";
 
 export type { Decision } from "@inspa/protocol";
 
@@ -140,12 +140,21 @@ function draftDecision(root: string, name: string, r: IntentRecord, mtime: Date)
   };
 }
 
-function flowDecision(session: string, name: string, r: IntentRecord, losersOf: readonly ExploreDraftRecord[]): Decision | undefined {
+function flowDecision(
+  session: string,
+  name: string,
+  r: IntentRecord,
+  losersOf: readonly ExploreDraftRecord[],
+  thrown: readonly ExploreDraftRecord[] = [],
+): Decision | undefined {
   const pick = chosenOf(r);
   if (!pick) return undefined;
   const used = new Set(pick.mixed ? pick.mixed.map((t) => t.letter) : [pick.chosen.letter]);
-  const byId = new Map(losersOf.map((x) => [x.id, x]));
-  const byOption = new Map(losersOf.filter((x) => x.rejected?.option).map((x) => [x.rejected!.option!, x]));
+  // A loser thrown away (DX-6) left a copy of its record beside the pick: its reasons and metrics are still the pick's.
+  const gone = new Set(thrown.map((x) => x.id));
+  const all = [...losersOf, ...thrown.filter((x) => !losersOf.some((l) => l.id === x.id))];
+  const byId = new Map(all.map((x) => [x.id, x]));
+  const byOption = new Map(all.filter((x) => x.rejected?.option).map((x) => [x.rejected!.option!, x]));
   const losers: DecisionLoser[] = [];
   for (const t of r.takes) {
     if (used.has(t.letter)) continue;
@@ -154,18 +163,20 @@ function flowDecision(session: string, name: string, r: IntentRecord, losersOf: 
     const reasons = rec?.rejected?.reasons?.length ? rec.rejected.reasons : noteReasons(t.note);
     // Made real since: it is a draft now (`inspa/drafts/<id>/`); not kept at all: no files to open.
     const lives: DecisionLoser["lives"] | undefined = rec
-      ? { kind: "explore-draft", id: rec.id, session }
+      ? gone.has(rec.id) && !losersOf.some((l) => l.id === rec.id)
+        ? { kind: "thrown-away", id: rec.id, session }
+        : { kind: "explore-draft", id: rec.id, session }
       : id
         ? { kind: "draft", draft: id, letter: t.letter }
         : undefined;
     if (!lives) continue;
     losers.push({ letter: t.letter, summary: t.summary, reasons, lives, ...(rec?.rejected?.metrics ? { metrics: rec.rejected.metrics } : {}) });
   }
-  const screen = losersOf.find((x) => x.parent?.route)?.parent?.route;
-  const criteria = r.criteria?.length ? r.criteria : (losersOf.find((x) => x.rejected?.criteria?.length)?.rejected?.criteria ?? []);
+  const screen = all.find((x) => x.parent?.route)?.parent?.route;
+  const criteria = r.criteria?.length ? r.criteria : (all.find((x) => x.rejected?.criteria?.length)?.rejected?.criteria ?? []);
   const when =
     r.pickedAt ??
-    losersOf
+    all
       .map((x) => x.createdAt)
       .sort()
       .pop();
@@ -236,6 +247,8 @@ async function refDecisions(top: string, session: string, tip: string): Promise<
   const picks: Array<{ name: string; sha: string }> = [];
   // An explore pick's trail (#1196): the winner's metrics at pick time, beside its intent record.
   const trails = new Map<string, string>();
+  // The options thrown away since the pick (DX-6): `_picks/<name>/thrown/<id>.json`.
+  const thrown: Array<{ pick: string; id: string; sha: string }> = [];
   for (const e of ls.out.toString("utf8").split("\0")) {
     const tab = e.indexOf("\t");
     if (tab < 0) continue;
@@ -244,18 +257,25 @@ async function refDecisions(top: string, session: string, tip: string): Promise<
     if (a === EXPLORE_PICKS_DIR && c === DRAFT_INTENT_FILE && !rest.length && b && isDraftName(b)) picks.push({ name: b, sha });
     else if (a === EXPLORE_PICKS_DIR && c === EXPLORE_PICK_TRAIL_FILE && !rest.length && b && isDraftName(b)) trails.set(b, sha);
     else if (b === EXPLORE_RECORD_FILE && c === undefined && a) records.push({ id: a, sha });
-  }
-  if (!picks.length) return [];
-  const text = await blobs(top, [...picks.map((p) => p.sha), ...records.map((r) => r.sha), ...trails.values()]);
-  const losers: ExploreDraftRecord[] = [];
-  for (const r of records) {
-    try {
-      const rec = ExploreDraftRecordSchema.safeParse(JSON.parse(text.get(r.sha) ?? ""));
-      if (rec.success && rec.data.id === r.id && rec.data.rejected) losers.push(rec.data);
-    } catch {
-      // a broken record is not a loser
+    else if (a === EXPLORE_PICKS_DIR && c === EXPLORE_THROWN_DIR && rest.length === 1 && b && isDraftName(b) && rest[0]!.endsWith(".json")) {
+      const id = rest[0]!.slice(0, -".json".length);
+      if (isDraftName(id)) thrown.push({ pick: b, id, sha });
     }
   }
+  if (!picks.length) return [];
+  const text = await blobs(top, [...picks.map((p) => p.sha), ...records.map((r) => r.sha), ...trails.values(), ...thrown.map((t) => t.sha)]);
+  const loserOf = (r: { id: string; sha: string }): ExploreDraftRecord | undefined => {
+    try {
+      const rec = ExploreDraftRecordSchema.safeParse(JSON.parse(text.get(r.sha) ?? ""));
+      return rec.success && rec.data.id === r.id && rec.data.rejected ? rec.data : undefined;
+    } catch {
+      return undefined; // a broken record is not a loser
+    }
+  };
+  const losers = records.map(loserOf).filter((x): x is ExploreDraftRecord => !!x);
+  const thrownLosers = thrown
+    .map((t) => ({ pick: t.pick, rec: loserOf(t) }))
+    .filter((x): x is { pick: string; rec: ExploreDraftRecord } => !!x.rec && x.rec.rejected?.pick === x.pick);
   const out: Decision[] = [];
   for (const p of picks) {
     const t = text.get(p.sha);
@@ -265,6 +285,7 @@ async function refDecisions(top: string, session: string, tip: string): Promise<
       p.name,
       parseIntent(t),
       losers.filter((x) => x.rejected?.pick === p.name),
+      thrownLosers.filter((x) => x.pick === p.name).map((x) => x.rec),
     );
     if (d) out.push(withWinnerMetrics(d, text.get(trails.get(p.name) ?? "")));
   }

@@ -211,6 +211,8 @@ function FrameMenu({
     locked,
     slow,
     interact: !!overlay,
+    ...(facts?.exploreSet ? { exploreSet: facts.exploreSet } : {}),
+    ...(facts?.origin ? { origin: facts.origin } : {}),
   });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
@@ -283,10 +285,13 @@ function FrameMenu({
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
       reload: () => commands.reload?.(id),
       makeReal: () => (facts?.kind === "explore" && !facts?.proposal ? commands.makeReal?.(id, "draft") : commands.makeReal?.(id)),
-      makeRealPage: () => commands.makeReal?.(id, "route"),
+      // SR-8: Replace <screen> puts it onto the screen it was made beside; beside one, the page row is a new screen.
+      makeRealOnto: () => commands.makeReal?.(id, "route"),
+      makeRealPage: () => commands.makeReal?.(id, facts?.origin ? "new" : "route"),
       slowData: () => commands.setDataSlow?.(id, !slow),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
+      throwAwaySet: () => commands.throwAwaySet?.(id),
     };
     // Focus and Interact hand the keyboard to the canvas (F's flight; V back to Select), so focus doesn't go back to ⋯.
     onClose(item.id !== "focus" && item.id !== "interact");

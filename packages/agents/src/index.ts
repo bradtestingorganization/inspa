@@ -7,28 +7,36 @@
  * prompt lines it builds on (prompt-parts.ts), then what a Claude run may touch (claude-tools.ts) with the Figma
  * server's read-only tools (figma-tools.ts), then chain editing's history steps (history.ts), what a follow-up of a run
  * inherits (follow-up.ts) and the fake agent's sample-data fixtures (fake-fixtures.ts), then the warm Claude session and its pool
- * (claude-warm.ts), then the planners (plan.ts, edit-plan.ts) and the Claude adapter itself (claude.ts). `@inspa/core`
- * re-exports all of this, so its callers are unchanged.
+ * (claude-warm.ts), then the planners (plan.ts, edit-plan.ts) and the Claude adapter itself (claude.ts), then the Cursor
+ * adapter (cursor.ts) with the working-tree snapshots it reads (git.ts), then the fake agent's open runs (fake-open.ts)
+ * with the atomic writer they call (atomic-write.ts) and the write marks it sets (write-marks.ts), then the Codex
+ * adapter (openai.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
+export * from "./atomic-write.js";
 export * from "./claude.js";
 export * from "./claude-ask.js";
 export * from "./claude-marks.js";
 export * from "./claude-sdk.js";
 export * from "./claude-tools.js";
 export * from "./claude-warm.js";
+export * from "./cursor.js";
 export * from "./edit-plan.js";
 export * from "./errors.js";
 export * from "./fake-fixtures.js";
+export * from "./fake-open.js";
 export * from "./figma-tools.js";
 export * from "./follow-up.js";
+export * from "./git.js";
 export * from "./guest-sandbox.js";
 export * from "./headline.js";
 export * from "./history.js";
 export * from "./leases.js";
 export * from "./mode.js";
 export * from "./open-run.js";
+export * from "./openai.js";
 export * from "./screen.js";
+export * from "./state-rules.js";
 export * from "./paths.js";
 export * from "./plan.js";
 export * from "./plan-requests.js";
@@ -39,3 +47,4 @@ export * from "./token-files.js";
 export * from "./types.js";
 export * from "./usage.js";
 export * from "./write-expect.js";
+export * from "./write-marks.js";
