@@ -1,0 +1,171 @@
+# Install to first change on macOS, Windows and Linux (#1611, ON-9; master doc › PM-Specs-ON; founder v1 item 6).
+# Each OS installs inspa the way a user does, on a fresh profile, opens an app, lands a direct edit and a fake-agent
+# prompt, and is timed in ON-8's phases. It measures nothing of its own: the flows, phases and budgets are ON-6's
+# e2e/first-change.spec.ts (direct edit) and ON-8's e2e/first-accepted.spec.ts (#1530, PR #1592: prompt landed and
+# accepted, e2e/first-accepted-budget.json). scripts/onboarding-os.mjs reads what they report on each OS.
+#
+#   install   macOS and Windows: apps/desktop/scripts/bundle-runtime.mjs builds the desktop bundle's runtime (its own
+#             Node and the packed CLI, unsigned; signing stays #41) and installs it INTO the fresh profile; the specs
+#             run it there (INSPA_E2E_DESKTOP_RESOURCES), as the Tauri shell does. Linux: there is no desktop bundle
+#             (bundle-runtime targets macOS and Windows), so the repo's built CLI, what a debug shell runs.
+#   profile   every OS: a home whose path has spaces and a non-ASCII user name (`Users/Zoë Ångström-Øster`): the temp
+#             folder (where the launcher keeps its INSPA_CONFIG_DIR and the bundle is installed) and, on Windows,
+#             USERPROFILE / APPDATA / LOCALAPPDATA point into it for the test step.
+#   sample    the specs' Vite fixture (react-router-app) and Next 16 (next16-app); "Try it on a sample app" (#1396)
+#             replaces the Vite one once it lands.
+#
+# The `summary` job puts every OS's phase times in one table in the run summary. A red scheduled or dispatched run
+# opens (or comments on) one lane bug with the tables and a link to the logs; a pull request's run only reports.
+# Before ON-8's spec is on the ref (PR #1592), the jobs run ON-6's spec alone and the summary says so.
+#
+# Not a required check: macOS and Windows runners are the scarce ones, so it runs nightly, on demand, and on pull
+# requests that change this file or its helper.
+name: onboarding-os
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/onboarding-os.yml"
+      - "scripts/onboarding-os.mjs"
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: onboarding-os-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  os:
+    name: onboarding (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux }
+          - { os: macos-latest, name: macos }
+          - { os: windows-latest, name: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      INSPA_AGENT: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: chromium
+        timeout-minutes: 10
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then bash .github/scripts/playwright-install.sh chromium; else npx playwright install chromium; fi
+      # Which of ON-6 and ON-8's specs this ref has (ON-8's lands with PR #1592).
+      - name: specs
+        id: specs
+        run: |
+          projects="--project first-change"
+          if [ -f e2e/first-accepted.spec.ts ]; then projects="$projects --project first-accepted"; else
+            echo "::notice::e2e/first-accepted.spec.ts (ON-8, PR #1592) is not on this ref: direct edit only"; fi
+          echo "projects=$projects" >> "$GITHUB_OUTPUT"
+      # The fresh profile, spaces and a non-ASCII user name in its path, for every step after this one.
+      - name: profile
+        run: node scripts/onboarding-os.mjs profile --root "$RUNNER_TEMP" --github-env "$GITHUB_ENV"
+      - name: install the desktop bundle into the profile
+        if: runner.os != 'Linux'
+        timeout-minutes: 20
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then dest="$LOCALAPPDATA/inspa/resources"; else dest="$INSPA_E2E_PROFILE/Applications/inspa/resources"; fi
+          node apps/desktop/scripts/bundle-runtime.mjs --no-build --out "$dest"
+          echo "INSPA_E2E_DESKTOP_RESOURCES=$dest" >> "$GITHUB_ENV"
+      - name: install to first change
+        id: pw
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/onboarding-os/playwright.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/onboarding-os"
+          npx playwright test ${{ steps.specs.outputs.projects }} --reporter=list,json
+      - name: phase times
+        if: always()
+        run: |
+          if [ -n "${INSPA_E2E_DESKTOP_RESOURCES:-}" ]; then runs_on="desktop bundle runtime, installed in the profile"; else runs_on="repo CLI (no desktop bundle on Linux)"; fi
+          mkdir -p "$RUNNER_TEMP/onboarding-os"
+          node scripts/onboarding-os.mjs collect --report "$RUNNER_TEMP/onboarding-os/playwright.json" \
+            --os "${{ matrix.name }}" --runs-on "$runs_on" --out "$RUNNER_TEMP/onboarding-os/${{ matrix.name }}.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: onboarding-os-json-${{ matrix.name }}
+          path: ${{ runner.temp }}/onboarding-os/${{ matrix.name }}.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: onboarding-os-${{ matrix.name }}
+          path: |
+            test-results/
+            playwright-report/
+            ${{ runner.temp }}/onboarding-os/playwright.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: verdict
+        if: steps.pw.outcome != 'success'
+        run: |
+          echo "::error::install to first change is red on ${{ matrix.name }}: see the summary and the onboarding-os-${{ matrix.name }} artifact"
+          exit 1
+
+  summary:
+    needs: os
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUG_TITLE: "onboarding-os: install to first change red on an OS"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/onboarding-os.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: onboarding-os-json-*
+          path: ${{ runner.temp }}/onboarding-os
+      - name: every OS in one table
+        run: |
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          node scripts/onboarding-os.mjs summary --dir "$RUNNER_TEMP/onboarding-os" --expect linux,macos,windows \
+            --run-url "$RUN_URL" --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/summary.md" --bug "$RUNNER_TEMP/bug.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: open or update the lane bug
+        if: github.event_name != 'pull_request'
+        run: |
+          [ -s "$RUNNER_TEMP/bug.md" ] || { echo "every OS green: no bug" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.BUG_TITLE)][0].number // empty")
+          if [ -n "$NUM" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$RUNNER_TEMP/bug.md" --jq .html_url
+            echo "still red: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+          else
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$RUNNER_TEMP/bug.md" \
+              -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:platform" --jq .html_url)
+            echo "red: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
