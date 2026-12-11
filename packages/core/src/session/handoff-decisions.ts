@@ -65,7 +65,7 @@ function votes(d: Decision): string | undefined {
 
 function loser(l: Decision["losers"][number]): string {
   const reasons = l.reasons.length ? `: ${l.reasons.map(quote).join("; ")}` : "";
-  const kept = l.lives.kind === "explore-draft" ? "kept as an explore draft" : "kept in the draft";
+  const kept = l.lives.kind === "explore-draft" ? "kept as an explore draft" : l.lives.kind === "thrown-away" ? "thrown away" : "kept in the draft";
   return `Not picked: ${l.letter}${l.summary.trim() ? `, ${text(l.summary)}` : ""}${reasons} (${kept})`;
 }
 

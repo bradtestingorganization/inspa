@@ -53,14 +53,38 @@ type Pick = { kind: "all" } | { kind: "folder"; id: string } | { kind: "unfiled"
 type StartCard = StartKind | "explore";
 
 const START: Array<{ kind: StartCard; title: string; detail: string }> = [
-  { kind: "blank", title: "Blank draft", detail: "An empty frame; drag components in, get on-system code" },
-  { kind: "prompt", title: "From a prompt", detail: "Your agent writes the first screens as drafts, not routes" },
-  { kind: "import", title: "Import an AI-built app", detail: "v0, Lovable, Bolt, Replit or Figma Make, into a real project" },
-  { kind: "open", title: "Open your app", detail: "Running on localhost, a folder, or a preview URL" },
-  { kind: "explore", title: "Explore from your design system", detail: "Loose ideas from your own components, before any screen exists" },
+  {
+    kind: "blank",
+    title: "Blank draft",
+    detail: "An empty frame; drag components in, get on-system code",
+  },
+  {
+    kind: "prompt",
+    title: "From a prompt",
+    detail: "Your agent writes the first screens as drafts, not routes",
+  },
+  {
+    kind: "import",
+    title: "Import an AI-built app",
+    detail: "v0, Lovable, Bolt, Replit or Figma Make, into a real project",
+  },
+  {
+    kind: "open",
+    title: "Open your app",
+    detail: "Running on localhost, a folder, or a preview URL",
+  },
+  {
+    kind: "explore",
+    title: "Explore from your design system",
+    detail: "Loose ideas from your own components, before any screen exists",
+  },
 ];
 
-type ExploreStart = { source: "repo" | "starter"; components: number; tokens: number };
+type ExploreStart = {
+  source: "repo" | "starter";
+  components: number;
+  tokens: number;
+};
 
 /** What an explore project starts from, in plain words (the same line as the empty canvas's card). */
 function exploreFrom(ds: ExploreStart): string {
@@ -141,6 +165,13 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"cards" | "list">("cards");
   const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
+  // A draft's card: its menu (Rename, Duplicate, Throw away) and its inline rename (#1258).
+  const [menu, setMenu] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{
+    id: string;
+    name: string;
+    was: string;
+  } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const dragged = useRef<HomeItem | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -177,7 +208,17 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     void create(at).then((id) => {
       if (!id) return;
       view.getState().select(id);
-      setTimeout(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true })), 50);
+      setTimeout(
+        () =>
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "f",
+              code: "KeyF",
+              bubbles: true,
+            }),
+          ),
+        50,
+      );
     });
   };
   const begin = (kind: StartCard) => {
@@ -286,6 +327,65 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     const { renameFolder } = c;
     if (renameFolder) await folderCall(() => renameFolder(id, name));
   };
+
+  /** A draft change (#1258): saved through the host, then Home loads again so the drafts, folders and counts agree. */
+  const draftCall = async (run: () => Promise<void>, failure: string): Promise<boolean> => {
+    try {
+      await run();
+      setFailed(null);
+      if (c.loadHome) setInfo(await c.loadHome());
+      return true;
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : failure);
+      return false;
+    }
+  };
+
+  const saveDraftName = async () => {
+    if (!renaming) return;
+    const { id, was } = renaming;
+    const name = renaming.name.trim();
+    setRenaming(null);
+    // An empty name, or the one it has, keeps the draft as it is (Esc does the same).
+    const { renameDraft } = c;
+    if (!name || name === was || !renameDraft) return;
+    await draftCall(() => renameDraft(id, name), "That name couldn't be saved");
+  };
+
+  const duplicate = async (id: string) => {
+    const { duplicateDraft } = c;
+    if (duplicateDraft) await draftCall(() => duplicateDraft(id), "That draft couldn't be duplicated");
+  };
+
+  /** Throw a draft away: it waits in Recently thrown away for 30 days, with an Undo now. Nothing else is touched. */
+  const throwAway = async (id: string, name: string) => {
+    const { throwAwayDraft, restoreDraft } = c;
+    if (!throwAwayDraft) return;
+    if (!(await draftCall(() => throwAwayDraft(id), "That draft couldn't be thrown away"))) return;
+    toast(
+      `Threw away ${name}. It stays in Recently thrown away for 30 days.`,
+      restoreDraft
+        ? {
+            undo: () => void draftCall(() => restoreDraft(id), "That draft couldn't be restored"),
+          }
+        : undefined,
+    );
+  };
+
+  const restore = async (id: string) => {
+    const { restoreDraft } = c;
+    if (restoreDraft) await draftCall(() => restoreDraft(id), "That draft couldn't be restored");
+  };
+
+  // A draft's menu closes on a click anywhere else.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest(".ed-home-menu, .ed-home-more")) setMenu(null);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [menu]);
 
   /** The x on a folder: only the grouping goes (its projects return to Unfiled). A full folder asks first; an empty one goes with an Undo. */
   const removeFolder = async (id: string) => {
@@ -510,41 +610,170 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
             </header>
             {info && shown.length === 0 ? <p className="ed-home-empty">{query ? "Nothing matches" : "Nothing here yet"}</p> : null}
             <div className={layout === "cards" ? "ed-home-cards" : "ed-home-rows"} data-testid="editor-home-items">
-              {shown.map((e) => (
-                <button
-                  key={e.key}
-                  type="button"
-                  draggable
-                  className={layout === "cards" ? "ed-home-card ed-press" : "ed-home-line ed-press"}
-                  onDragStart={(ev) => {
-                    dragged.current = e.item;
-                    ev.dataTransfer?.setData("text/plain", e.name);
-                  }}
-                  onDragEnd={() => {
-                    dragged.current = null;
-                    setOver(null);
-                  }}
-                  // The project that is open is still loaded behind Home (camera, selection, panels, runs): opening
-                  // it again just closes Home and the person is back where they were. Another project is switched to.
-                  onClick={() => (e.item.project === openProject ? onClose() : c.openItem?.(e.item))}
-                  data-testid={`editor-home-item-${e.key}`}
-                  data-open={e.item.project === openProject ? "" : undefined}
-                >
-                  <span className="ed-home-card-t">
-                    <b>{e.name}</b> <span className="ed-home-kind">{e.kind}</span>
-                    {e.item.project === openProject && (
-                      <span className="ed-home-open" data-testid="editor-home-open">
-                        Open
-                      </span>
+              {shown.map((e) => {
+                const draftId = e.item.kind === "draft" ? e.item.draft : null;
+                const editing = draftId !== null && renaming?.id === draftId;
+                const canManage = draftId !== null && !!(c.renameDraft || c.duplicateDraft || c.throwAwayDraft);
+                return (
+                  <div key={e.key} className="ed-home-item" data-menu-open={menu === e.key ? "" : undefined}>
+                    {editing ? (
+                      <div className={layout === "cards" ? "ed-home-card" : "ed-home-line"} data-testid={`editor-home-item-${e.key}`}>
+                        <span className="ed-home-card-t">
+                          <DraftNameField
+                            value={renaming.name}
+                            onChange={(name) => setRenaming((r) => (r ? { ...r, name } : r))}
+                            onDone={() => void saveDraftName()}
+                            onCancel={() => setRenaming(null)}
+                          />
+                        </span>
+                        <span className="ed-home-card-d">{e.source}</span>
+                        {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
+                        <span className="ed-home-card-d">{ago(e.lastOpened)}</span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        draggable
+                        className={layout === "cards" ? "ed-home-card ed-press" : "ed-home-line ed-press"}
+                        onDragStart={(ev) => {
+                          dragged.current = e.item;
+                          ev.dataTransfer?.setData("text/plain", e.name);
+                        }}
+                        onDragEnd={() => {
+                          dragged.current = null;
+                          setOver(null);
+                        }}
+                        // The project that is open is still loaded behind Home (camera, selection, panels, runs): opening
+                        // it again just closes Home and the person is back where they were. Another project is switched to.
+                        onClick={() => (e.item.project === openProject ? onClose() : c.openItem?.(e.item))}
+                        data-testid={`editor-home-item-${e.key}`}
+                        data-open={e.item.project === openProject ? "" : undefined}
+                      >
+                        <span className="ed-home-card-t">
+                          <b>{e.name}</b> <span className="ed-home-kind">{e.kind}</span>
+                          {e.item.project === openProject && (
+                            <span className="ed-home-open" data-testid="editor-home-open">
+                              Open
+                            </span>
+                          )}
+                        </span>
+                        <span className="ed-home-card-d">{e.source}</span>
+                        {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
+                        <span className="ed-home-card-d">{ago(e.lastOpened)}</span>
+                      </button>
                     )}
-                  </span>
-                  <span className="ed-home-card-d">{e.source}</span>
-                  {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
-                  <span className="ed-home-card-d">{ago(e.lastOpened)}</span>
-                </button>
-              ))}
+                    {canManage && !editing ? (
+                      <button
+                        type="button"
+                        className="ed-home-more ed-press"
+                        aria-label={`More for ${e.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menu === e.key}
+                        onClick={() => setMenu(menu === e.key ? null : e.key)}
+                        data-testid={`editor-home-more-${draftId}`}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                          <circle cx="3" cy="7" r="1.25" fill="currentColor" />
+                          <circle cx="7" cy="7" r="1.25" fill="currentColor" />
+                          <circle cx="11" cy="7" r="1.25" fill="currentColor" />
+                        </svg>
+                      </button>
+                    ) : null}
+                    {menu === e.key && draftId !== null ? (
+                      <div
+                        className="ed-home-menu"
+                        role="menu"
+                        aria-label={`${e.name} actions`}
+                        data-keeps-esc=""
+                        onKeyDown={(k) => {
+                          if (k.key === "Escape") {
+                            k.preventDefault();
+                            setMenu(null);
+                          }
+                        }}
+                        data-testid={`editor-home-menu-${draftId}`}
+                      >
+                        {c.renameDraft ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            autoFocus
+                            onClick={() => {
+                              setMenu(null);
+                              setRenaming({
+                                id: draftId,
+                                name: e.name,
+                                was: e.name,
+                              });
+                            }}
+                            data-testid="editor-home-draft-rename"
+                          >
+                            Rename
+                          </button>
+                        ) : null}
+                        {c.duplicateDraft ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenu(null);
+                              void duplicate(draftId);
+                            }}
+                            data-testid="editor-home-draft-duplicate"
+                          >
+                            Duplicate
+                          </button>
+                        ) : null}
+                        {c.throwAwayDraft ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="ed-home-menu-danger"
+                            onClick={() => {
+                              setMenu(null);
+                              void throwAway(draftId, e.name);
+                            }}
+                            data-testid="editor-home-draft-throw-away"
+                          >
+                            Throw away
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           </section>
+
+          {info?.thrownAway?.length && (pick.kind === "all" || pick.kind === "drafts") ? (
+            <section className="ed-home-sec" aria-label="Recently thrown away" data-testid="editor-home-thrown-away">
+              <header className="ed-home-sec-h">
+                <div>
+                  <h3>Recently thrown away</h3>
+                  <span className="ed-home-hd">Drafts stay here for 30 days, then they are gone</span>
+                </div>
+              </header>
+              <div className="ed-home-rows">
+                {info.thrownAway.map((d) => (
+                  <div key={d.id} className="ed-home-gone" data-testid={`editor-home-gone-${d.id}`}>
+                    <b>{d.name}</b>
+                    <span className="ed-home-card-d">{d.detail}</span>
+                    <span className="ed-home-card-d">{leftFor(d.expiresAt)}</span>
+                    <button
+                      type="button"
+                      className="ed-home-chip ed-press"
+                      disabled={!c.restoreDraft}
+                      onClick={() => void restore(d.id)}
+                      data-testid={`editor-home-restore-${d.id}`}
+                    >
+                      Restore
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           <section className="ed-home-sec" aria-label="Start something new">
             <h3>Start something new</h3>
@@ -658,6 +887,49 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/** "Gone in 12 days", "Gone tomorrow", "Gone today": how long a thrown-away draft stays restorable. */
+export function leftFor(expiresAt: string, now = Date.now()): string {
+  const t = Date.parse(expiresAt);
+  if (Number.isNaN(t)) return "";
+  const days = Math.ceil((t - now) / 86_400_000);
+  if (days <= 0) return "Gone today";
+  return days === 1 ? "Gone tomorrow" : `Gone in ${days} days`;
+}
+
+/** A draft's name, renamed in place on its card or row: Enter saves, Esc cancels, clicking away saves. */
+function DraftNameField({ value, onChange, onDone, onCancel }: { value: string; onChange: (v: string) => void; onDone: () => void; onCancel: () => void }) {
+  // One answer per rename: Enter or Esc settles it, and the blur that follows changes nothing.
+  const settled = useRef(false);
+  const settle = (fn: () => void) => {
+    if (settled.current) return;
+    settled.current = true;
+    fn();
+  };
+  return (
+    <input
+      className="ed-home-name"
+      aria-label="Draft name"
+      autoFocus
+      maxLength={80}
+      value={value}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={() => settle(onDone)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          settle(onDone);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          settle(onCancel);
+        }
+      }}
+      data-keeps-esc=""
+      data-testid="editor-home-draft-name"
+    />
   );
 }
 
@@ -827,7 +1099,12 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
           className="ed-home-form ed-home-form--doc"
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) void send({ kind: mode, name: name.trim() || (mode === "doc" ? "doc" : "transcript"), content: text });
+            if (text.trim())
+              void send({
+                kind: mode,
+                name: name.trim() || (mode === "doc" ? "doc" : "transcript"),
+                content: text,
+              });
           }}
         >
           <input aria-label="Name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />

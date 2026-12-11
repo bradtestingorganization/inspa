@@ -104,8 +104,9 @@ function useFolds(kind: SectionKind) {
   return {
     isOpen: (id: SectionId) => open.has(id),
     toggle: (id: SectionId) => {
-      const next = new Set(open);
-      if (next.has(id)) next.delete(id);
+      // V3-12 › Window sizes, height under 760: one section open at a time, so opening one folds the rest.
+      const next = short ? new Set<SectionId>() : new Set(open);
+      if (open.has(id)) next.delete(id);
       else next.add(id);
       setChosen(next);
       if (!short) memory.set(kind, next);

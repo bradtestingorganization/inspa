@@ -17,6 +17,7 @@
 // The hand-written map (`e2e/affected.json`) has:
 //   always   projects that run on every PR that changes product/ (check-pass: a real `inspa` lands a fake-agent edit)
 //   shared   globs that make every project run (main.tsx, helpers.ts, core, cli, the config, the lockfile ...)
+// `SHARED_CARVE_OUTS` and `SHARED_UNIT_TESTS` (below, #1135) take some cli/core files out of `shared`.
 //   unitAll  globs that make the whole unit suite run instead of `vitest related`
 //   manual   project -> globs for what the name rule can't see (e.g. a spec that exercises a file whose name
 //            doesn't match the project); a key may be a project glob (`editor-*`: every editor spec, #514)
@@ -59,6 +60,7 @@ const DEFAULTS = {
     "package-lock.json",
     "tsconfig.base.json",
   ],
+  smoke: ["check-pass", "dev", "prod"],
   unitAll: [
     "packages/core/**",
     "packages/cli/**",
@@ -86,7 +88,39 @@ const DEFAULTS = {
     "package.json",
     "package-lock.json",
   ],
+  perfIgnore: ["**/*.test.*", "**/__snapshots__/**", "**/*.md", "scripts/compat/**"],
 };
+
+/**
+ * cli/core modules that are in `shared` (core/** and cli/** run every spec) but that only a few specs reach at run
+ * time (#1135): project -> globs. A changed file here runs those projects plus `smoke` (check-pass, dev and prod boot a
+ * real inspa, so a module that throws when the daemon loads it still fails the PR), not the whole suite. Any other
+ * cli/core file in the same change still runs everything. Add a module only when grep shows every importer of it:
+ *   cli/src/mcp       the daemon imports only mcp/presence.ts (routes/mcp-status.ts, `/api/mcp/status`, which only
+ *                     the Connections sheet calls: editor-sheets, editor-composer-core and data-gaps open it);
+ *                     mcp/server.ts loads only for `inspa mcp` (a dynamic import in index.ts), which no spec starts:
+ *                     e2e runs the fake agent, which uses no MCP server.
+ *   core figma-*      figma-import.ts and figma-tokens.ts are called only by cli/src/figma-api.ts (`/api/figma/*`),
+ *                     which only the Import sheet calls (ImportSheet.tsx), and only flow-options opens it.
+ * The agent, edit, session, router (command-check), launcher and handoff modules stay shared: most specs reach them.
+ * `SHARED_UNIT_TESTS` are cli/core's unit tests and snapshots: vitest runs them (core and cli still run the whole unit
+ * suite), no spec loads them, so on their own they select only the always-run projects.
+ * perf is unchanged: a carved-out file still runs it, as every cli/core file did before (`perfPlan`).
+ */
+const MCP_DAEMON = ["packages/cli/src/mcp/**", "packages/cli/src/routes/mcp-status.ts"];
+const FIGMA_IMPORT = ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"];
+export const SHARED_CARVE_OUTS = {
+  "editor-sheets": MCP_DAEMON,
+  "editor-composer-core": MCP_DAEMON,
+  "data-gaps": MCP_DAEMON,
+  "flow-options": FIGMA_IMPORT,
+};
+export const SHARED_UNIT_TESTS = [
+  "packages/cli/**/*.test.*",
+  "packages/core/**/*.test.*",
+  "packages/cli/**/__snapshots__/**",
+  "packages/core/**/__snapshots__/**",
+];
 
 /** "BoxModel" -> "box-model", "a11yModel" -> "a11y-model", "swap-api" -> "swap-api". */
 export function kebab(name) {
@@ -169,9 +203,11 @@ export function loadHandWritten() {
   return {
     always: raw.always ?? DEFAULTS.always,
     shared: raw.shared ?? DEFAULTS.shared,
+    smoke: raw.smoke ?? DEFAULTS.smoke,
     unitAll: raw.unitAll ?? DEFAULTS.unitAll,
     manual: raw.manual ?? DEFAULTS.manual,
     perfPaths: raw.perfPaths ?? DEFAULTS.perfPaths,
+    perfIgnore: raw.perfIgnore ?? DEFAULTS.perfIgnore,
   };
 }
 
@@ -247,7 +283,7 @@ export function loadMap() {
  *   { all, total, projects, reasons: {project: [files]}, because: [files that forced all],
  *     unmapped: [source files only the always-run projects cover], unitAll, unitFiles, productFiles }
  */
-export function select(files, map = loadMap()) {
+export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS) {
   const names = Object.keys(map.projects);
   const productFiles = [];
   for (const raw of files) {
@@ -256,7 +292,10 @@ export function select(files, map = loadMap()) {
     if (f.startsWith("product/")) productFiles.push(f.slice("product/".length));
     else if (!/^(tools|\.github|\.claude)\//.test(f) && !/^[A-Z_]+.md$/.test(f)) productFiles.push(f); // product-relative
   }
-  const because = productFiles.filter((f) => matches(map.shared, f));
+  // SHARED_CARVE_OUTS and SHARED_UNIT_TESTS (#1135): cli/core files that only some specs reach, selected below.
+  const carved = [...Object.values(carveOuts).flat(), ...SHARED_UNIT_TESTS];
+  const excepted = productFiles.filter((f) => matches(map.shared, f) && matches(carved, f));
+  const because = productFiles.filter((f) => matches(map.shared, f) && !excepted.includes(f));
   // A package.json / tsconfig.json is imported by no test, so `vitest related` can't see it (#872). At a workspace
   // root it runs that workspace's own tests; anywhere else (a fixture, a new nesting) it still runs the whole suite.
   // Root package.json, the lockfile and tsconfig.base.json are in `unitAll` (they serve every workspace).
@@ -266,7 +305,7 @@ export function select(files, map = loadMap()) {
     (f) => /\.(m?[jt]sx?|css|json)$/.test(f) && !CONFIG_JSON.test(f) && !f.startsWith("e2e/") && existsSync(join(product, f)),
   );
   for (const f of configs) for (const t of workspaceTests(dirname(f))) if (!unitFiles.includes(t)) unitFiles.push(t);
-  const base = { total: names.length, unitAll, unitFiles, productFiles };
+  const base = { total: names.length, unitAll, unitFiles, productFiles, carved: excepted };
   if (because.length) {
     return { ...base, all: true, projects: names, reasons: {}, because, unmapped: [] };
   }
@@ -277,6 +316,10 @@ export function select(files, map = loadMap()) {
     if (f && !reasons[p].includes(f)) reasons[p].push(f);
   };
   if (productFiles.length) for (const p of map.always) add(p);
+  // A carved-out source still loads with the daemon (core's index re-exports figma-import): smoke boots a real inspa.
+  // No reason file, so a carved-out file whose project is gone from the map stays `unmapped` and runs everything.
+  if (excepted.some((f) => !matches(SHARED_UNIT_TESTS, f))) for (const p of map.smoke ?? DEFAULTS.smoke) add(p);
+  for (const f of excepted) for (const [p, globs] of Object.entries(carveOuts)) if (matches(globs, f)) add(p, f);
   for (const f of productFiles) {
     for (const [p, globs] of Object.entries(map.projects)) if (matches(globs, f)) add(p, f);
     // A `manual` key may be a project glob (`editor-*`, #514): it names every project it matches, so a new spec needs
@@ -364,7 +407,8 @@ export function ciPlanOutput(plan) {
  * Whether ci.yml's `perf` job runs on a pull request (#674), from the same changed paths and map as `ciPlan`.
  * Returns { run, summary }. perf runs when a .github/ file changed, a shared file changed, a changed source maps to no
  * e2e project (`unmapped`), or a changed product file is one perf measures (`perfPaths` in affected.json, plus the
- * `perf` project's own globs). It skips only when no product file changed or none of them is one of those.
+ * `perf` project's own globs) and not one it ignores (`perfIgnore`: unit tests, snapshots, Markdown, scripts/compat).
+ * It skips only when no product file changed or none of them is one of those.
  */
 export function perfPlan(files, map = loadMap()) {
   const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
@@ -373,11 +417,16 @@ export function perfPlan(files, map = loadMap()) {
   const ci = changed.filter((f) => f.startsWith(".github/"));
   if (ci.length) return run(`CI changed: ${list(ci)}`);
   const sel = select(changed, map);
+  // A carved-out cli/core file (SHARED_CARVE_OUTS, unit tests) runs perf as every cli/core file did before #1135.
+  if (sel.carved.length) return run(`shared file changed: ${list(sel.all ? sel.because : sel.carved)}`);
   if (!sel.productFiles.length) return { run: false, summary: "perf skipped: no product file changed" };
   if (sel.all) return run(`shared file changed: ${list(sel.because)}`);
   if (sel.unmapped.length) return run(`no project maps ${list(sel.unmapped)}`);
   const globs = [...(map.perfPaths ?? DEFAULTS.perfPaths), ...(map.manual?.perf ?? [])];
-  const measured = sel.productFiles.filter((f) => matches(globs, f));
+  // perfIgnore (#1135): files inside those paths that neither the perf build nor the perf spec runs: unit tests, their
+  // snapshots, Markdown and scripts/compat (the compat matrix's runner, read only by unit tests).
+  const ignore = map.perfIgnore ?? DEFAULTS.perfIgnore;
+  const measured = sel.productFiles.filter((f) => matches(globs, f) && !matches(ignore, f));
   if (measured.length) return run(`it measures ${list(measured)}`);
   return { run: false, summary: "perf skipped: no path it measures changed" };
 }

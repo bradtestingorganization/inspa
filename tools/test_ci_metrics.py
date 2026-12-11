@@ -125,5 +125,163 @@ class Main(unittest.TestCase):
         self.assertIn("since 2026-12-10T23:30:00Z: 2 completed", out.getvalue())
 
 
+# Playwright's list-reporter tail: numbered headers for every red test (flaky ones too), then the summary blocks.
+# One failed test in the whole-suite project `e2e`, one flaky test that must not count.
+LOG_SUITE = "\n".join(f"2026-12-11T06:40:01.1Z {line}" for line in [
+    "  1) [e2e] › e2e/v3-canvas.spec.ts:210:5 › reduced motion › T-CV-06: header lane ────────",
+    "  2) [e2e] › e2e/editor-overlay.spec.ts:579:1 › OV-9: double-click the title ───",
+    "    Error: expect(received).toBe(expected)",
+    "  1 failed",
+    "    [e2e] › e2e/v3-canvas.spec.ts:210:5 › reduced motion › T-CV-06: header lane ─────────",
+    "  1 flaky",
+    "    [e2e] › e2e/editor-overlay.spec.ts:579:1 › OV-9: double-click the title ───",
+    "  2 skipped",
+    "  40 passed (6.1m)",
+]) + "\n"
+# The same test in its own selected project, plus a second failure.
+LOG_PROJECT = "\n".join(f"2026-12-11T07:10:00.0Z {line}" for line in [
+    "  2 failed",
+    "    [v3-canvas] › e2e/v3-canvas.spec.ts:211:7 › reduced motion › T-CV-06: header lane",
+    "    [editor-surfaces] › e2e/editor-surfaces.spec.ts:9:1 › SF-8: drop ───",
+    "  12 passed (3.0m)",
+]) + "\n"
+
+def red(rid, branch, names, at=T(0)):
+    return ({"id": rid, "head_branch": branch, "created_at": at}, {"started_at": at}, names)
+
+
+class Reds(unittest.TestCase):
+    def test_failed_tests_reads_the_failed_block_in_both_project_forms(self):
+        cv06 = "e2e/v3-canvas.spec.ts › reduced motion › T-CV-06: header lane"
+        self.assertEqual(cm.failed_tests(LOG_SUITE), {cv06})  # not OV-9: it passed on its retry (flaky)
+        self.assertEqual(cm.failed_tests(LOG_PROJECT), {cv06, "e2e/editor-surfaces.spec.ts › SF-8: drop"})
+        self.assertEqual(cm.failed_tests("2026-12-11T07:10:00.0Z   ✓  1 [e2e] › e2e/a.spec.ts:1:1 › ok (2s)\n"), set())
+
+    def test_a_test_red_on_three_branches_is_main_red(self):
+        r = cm.red_tests([
+            red(1, "a", {"x"}, T(1)), red(2, "b", {"x"}, T(5)), red(3, "c", {"x", "y"}, T(3)),
+            red(3, "c", {"x"}, T(3)),  # a second red shard of run 3
+            red(4, "a", {"y"}, T(2)), red(5, "d", set(), T(2)),  # run 5: a red shard with no test line
+        ])
+        self.assertEqual(r["e2e_red_runs"], 5)
+        self.assertEqual(r["e2e_red_runs_only_main_red"], 2)  # runs 1 and 2; run 3 also failed y (2 branches)
+        self.assertEqual(r["unparsed_jobs"], 1)
+        top = r["tests"][0]
+        self.assertEqual((top["test"], top["branches"], top["jobs"], top["main_red"]), ("x", 3, 4, True))
+        self.assertEqual((top["first"], top["last"]), (T(1), T(5)))
+        self.assertFalse(r["tests"][1]["main_red"])
+        self.assertIn("main-red 3 branches, 4 jobs, 10:01-10:05: x", cm.render_reds(r))
+
+    def test_reds_reads_logs_of_red_e2e_shards_only(self):
+        logs = []
+
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                return {"jobs": [dict(job("e2e (3)", "failure", T(0), T(9)), id=31),
+                                 dict(job("check", "failure", T(0), T(6)), id=32),
+                                 dict(job("e2e (1)", "success", T(0), T(8)), id=33)]}
+            return {"workflow_runs": [dict(RED_B, head_branch="agent/1-x")]}
+
+        def job_log(jid):
+            logs.append(jid)
+            return LOG_SUITE
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", job_log), redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--reds"]), 0)
+        self.assertEqual(logs, [31])
+        self.assertIn("e2e-red runs: 1; failed only on likely main-red tests", out.getvalue())
+        self.assertIn("1 branches, 1 jobs", out.getvalue())
+
+
+def mc(rid, title, conclusion, created, updated):
+    return {"id": rid, "display_title": title, "conclusion": conclusion, "created_at": created,
+            "run_started_at": created, "updated_at": updated}
+
+
+H, B = "a" * 40, "b" * 16
+# #10 green alone at 10:00-10:08, then rechecked in a batch with #11 (#11 new: not a recheck) at 10:20, red on a
+# conflict. Then #10 and #11 both green-checked, so the 10:40 batch of the two is a recheck; it goes green. #12: one red
+# first run in vitest. #13: a stale dispatch.
+MC_RUNS = [
+    mc(1, f"merge-check #10 {H} onto {B}", "success", T(0), T(8)),
+    mc(2, f"merge-check #10 {H} onto {B} batch 10,11", "failure", T(20), T(22)),
+    mc(3, f"merge-check #11 {H} onto {B}", "success", T(23), T(31)),
+    mc(4, f"merge-check #10 {H} onto {B} batch 10,11", "success", T(40), T(50)),
+    mc(5, f"merge-check #12 {H} onto {B}", "failure", T(0), T(7)),
+    mc(6, f"merge-check #13 {H} onto {B}", "failure", T(0), T(1)),
+]
+MC_STEPS = {2: "merge the PR's head onto main", 5: "Run node e2e/affected.mjs --vitest", 6: "check the inputs"}
+
+
+class MergeCheck(unittest.TestCase):
+    def setUp(self):
+        self.m = cm.merge_check(list(reversed(MC_RUNS)), MC_STEPS)  # any order: sorted by created_at
+
+    def test_runs_minutes_and_runs_per_pr(self):
+        self.assertEqual(self.m["runs"], 6)
+        self.assertEqual(self.m["outcomes"], {"success": 3, "failure": 3, "cancelled": 0})
+        self.assertEqual(self.m["minutes"], 8 + 2 + 8 + 10 + 7 + 1)
+        self.assertEqual(self.m["prs"], 4)
+        self.assertEqual(self.m["runs_per_pr"], {1: 2, 3: 2})  # #12, #13 once; #10 and #11 three times each
+        self.assertEqual(self.m["batch_sizes"], {1: 4, 2: 2})
+
+    def test_a_recheck_is_a_run_whose_every_pr_was_already_green(self):
+        # Run 2 names #11, which had no green yet: a first run. Only run 4 is a recheck.
+        self.assertEqual(self.m["rechecks_after_green"], 1)
+        self.assertEqual(self.m["rechecks_after_green_outcomes"], {"success": 1, "failure": 0, "cancelled": 0})
+        self.assertEqual(self.m["rechecks_after_green_minutes"], 10)
+
+    def test_reds_by_the_step_they_failed_in(self):
+        self.assertEqual(self.m["reds_by_kind"]["first"], {"stale": 1, "conflict": 1, "check": 1})
+        self.assertEqual(self.m["reds_by_kind"]["recheck"], {"stale": 0, "conflict": 0, "check": 0})
+        self.assertEqual(cm.red_kind(None), "check")  # no failed step (a timeout): counted as a check failure
+
+    def test_a_red_recheck_is_split_out(self):
+        m = cm.merge_check(MC_RUNS + [mc(7, f"merge-check #10 {H} onto {B}", "failure", T(55), T(58))],
+                           {7: "npm run typecheck:built"})
+        self.assertEqual(m["reds_by_kind"]["recheck"], {"stale": 0, "conflict": 0, "check": 1})
+        self.assertEqual(m["rechecks_after_green"], 2)
+
+    def test_failing_step(self):
+        self.assertEqual(cm.failing_step([{"steps": [{"name": "a", "conclusion": "success"},
+                                                     {"name": "b", "conclusion": "failure"}]}]), "b")
+        self.assertIsNone(cm.failing_step([{"steps": [{"name": "a", "conclusion": "success"}]}]))
+
+    def test_render(self):
+        out = cm.render_merge_check(self.m)
+        for want in ("merge-check.yml runs: 6 (3 success, 3 failure, 0 cancelled), 36.0 min in all",
+                     "PRs checked: 4; runs per PR: 1x 2, 3x 2; batch sizes: 1: 4, 2: 2",
+                     "rechecks after a green (every PR in the run already had a green merge-check): 1 runs (17%)",
+                     "first-run reds: 1 failed check (build, lint, typecheck or tests), 1 conflicted, 1 stale inputs",
+                     "recheck reds: 0 failed check"):
+            self.assertIn(want, out)
+
+    def test_main_reads_merge_check_runs_and_only_red_runs_jobs(self):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if "/jobs" in path:
+                return {"jobs": [{"steps": [{"name": "check the inputs", "conclusion": "failure"}]}]}
+            if "merge-check.yml" in path:
+                return {"workflow_runs": MC_RUNS}
+            return {"workflow_runs": []}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--merge-check"]), 0)
+        self.assertTrue(all(m == "GET" for m, _ in calls))
+        mc_list = [p for _, p in calls if "merge-check.yml" in p]
+        self.assertEqual(len(mc_list), 1)
+        self.assertIn("event=workflow_dispatch", mc_list[0])
+        self.assertEqual(sorted(p for _, p in calls if "/jobs" in p),
+                         [f"repos/o/r/actions/runs/{i}/jobs?per_page=100" for i in (2, 5, 6)])
+        self.assertIn("first-run reds: 0 failed check (build, lint, typecheck or tests), 0 conflicted, 3 stale",
+                      out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

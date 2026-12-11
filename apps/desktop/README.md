@@ -114,6 +114,7 @@ A released app checks `https://github.com/bradtestingorganization/inspa/releases
 It never installs silently: it offers the update (Install / Later), downloads it, verifies its signature against the public key built into the app, installs it, and asks before restarting (`src/updater.rs`).
 On Windows the installer must replace the running app, so Install stops what Inspa runs, and the installer opens Inspa again.
 The page gets no updater permission; the shell drives it from Rust.
+It is told one thing: that an update is ready (the editor's SF-6 banner "An update is ready", #1076). After **Later** on the offer, or **Later** on the restart once installed, the shell evaluates `window.__INSPA_UPDATE_READY__ = true; window.dispatchEvent(new Event("inspa:update-ready"))` in the window, again after every page load while it holds, and `false` with the same event when Install is chosen or a check finds nothing new (`src/update_ready.rs`, `cargo test update_ready`; the page side is `packages/ui/src/editor2/hostUpdate.ts`).
 `releases/latest` skips drafts, so an update reaches apps only once a maintainer publishes the release.
 
 The updater is **on only when the build carries a public key** and its version is a release (x.y.z, not 0.0.0); otherwise it is off without a word: no check, no dialog, one `[shell] updater off: …` log line (`src/update_config.rs`, `cargo test update_config`).
@@ -148,6 +149,8 @@ TAURI_SIGNING_PRIVATE_KEY=/tmp/upd.key cargo tauri signer sign -p '' Inspa.app.t
 # write latest.json with "version": "0.0.2" and platforms.darwin-aarch64 = { url: "http://127.0.0.1:8123/Inspa.app.tar.gz", signature: <Inspa.app.tar.gz.sig> }
 python3 -m http.server 8123 --bind 127.0.0.1                            # in that folder; open the 0.0.1 app
 ```
+
+In that 0.0.1 app, choose **Later**: the editor shows "An update is ready" at the top, and still does after a reload.
 
 Plain http is accepted only for loopback and only with `dangerousInsecureTransportProtocol`; a released build's endpoint is https.
 

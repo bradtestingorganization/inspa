@@ -25,6 +25,7 @@
  */
 
 import { z } from "zod";
+import { base64Of } from "../base64.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
@@ -55,16 +56,6 @@ const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 /** Drawn marks per edit (cli `MAX_DRAWN_MARKS`) and numbered boxes per sketch (cli `MAX_SKETCH_BLOCKS`). */
 export const MAX_DRAWN_MARKS = 20;
 const MAX_SKETCH_BLOCKS = 200;
-
-/** How many bytes a base64 string decodes to, as the routes count them. */
-const decodedBytes = (data: string) => Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
-
-/** Base64 with no `data:` prefix, at most `max` bytes decoded. */
-const base64Of = (max: number) =>
-  z
-    .string()
-    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "base64, no data: prefix")
-    .refine((d) => decodedBytes(d) <= max, `at most ${max / (1024 * 1024)} MB`);
 
 /** A reference image's own type (core `EDIT_IMAGE_TYPES`). */
 const EditImageTypeSchema = z.enum(["image/png", "image/jpeg", "image/webp"]);

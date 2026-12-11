@@ -12,7 +12,8 @@ import { DEFAULT_ASK_FIRST } from "../controls.js";
 import { SessionConflictError } from "../session/session.js";
 import { behaviourChangeOf, fileChangesOf } from "./behaviour.js";
 import { HeldRunError, holdPatch, landHeldRun, listHeldRuns } from "./held-runs.js";
-import { holdBehaviourStep, holdsForBehaviour } from "./hold-step.js";
+import { askFirst } from "../guardrails/ask-first.js";
+import { holdBehaviourStep, optionAskFirst } from "./hold-step.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
 const gitBuf = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd });
@@ -101,7 +102,8 @@ describe("holdBehaviourStep", () => {
       patch,
       files: ["src/Button.tsx"],
       step: { kind: "variant", prompt: "sort the rows", summary: "option B" },
-      behaviourChange,
+      verdict: { needsApproval: true, reasons: ["behaviour"] },
+      change: { files: ["src/Button.tsx"], behaviour: behaviourChange.reasons },
       rules: { ...DEFAULT_ASK_FIRST, maxFiles: 7 },
       idPrefix: "pick",
     });
@@ -123,7 +125,8 @@ describe("holdBehaviourStep", () => {
       patch,
       files: ["src/Button.tsx"],
       step: { kind: "prompt" },
-      behaviourChange,
+      verdict: { needsApproval: true, reasons: ["behaviour"] },
+      change: { files: ["src/Button.tsx"], behaviour: behaviourChange.reasons },
       rules: DEFAULT_ASK_FIRST,
       idPrefix: "preview",
     });
@@ -132,12 +135,107 @@ describe("holdBehaviourStep", () => {
   });
 });
 
-describe("holdsForBehaviour", () => {
-  it("holds only a change that is flagged, while Visual only is on", () => {
-    expect(holdsForBehaviour(true, { reasons: ["x"] })).toBe(true);
-    expect(holdsForBehaviour(false, { reasons: ["x"] })).toBe(false);
-    expect(holdsForBehaviour(true, undefined)).toBe(false);
-    expect(holdsForBehaviour(true, { reasons: [] })).toBe(false);
+describe("optionAskFirst (#848)", () => {
+  const controls = { approval: DEFAULT_ASK_FIRST, locks: [] as string[], visualOnly: true };
+  const PKG = JSON.stringify({ name: "app", dependencies: { react: "^19.0.0" } }, null, 2) + "\n";
+  const sortFlag = { reasons: ['src/Button.tsx: sorting/logic: "const sorted = …"'] };
+
+  /** An option branch from main that writes `files` (root-relative → text); returns it as a picked option. */
+  function option(files: Record<string, string>, behaviourChange?: { reasons: string[] }) {
+    const baseCommit = git(top, "rev-parse", "HEAD").trim();
+    git(top, "checkout", "-q", "-b", "inspa/opt-b");
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      writeFileSync(path.join(root, f), text);
+    }
+    git(top, "add", "-A");
+    git(top, "commit", "-q", "-m", "option");
+    git(top, "checkout", "-q", "main");
+    return { baseCommit, branch: "inspa/opt-b", changedFiles: Object.keys(files).sort(), ...(behaviourChange ? { behaviourChange } : {}) };
+  }
+
+  function commitPkg() {
+    writeFileSync(path.join(root, "package.json"), PKG);
+    git(top, "add", "-A");
+    git(top, "commit", "-q", "-m", "pkg");
+  }
+
+  it("holds a pick that adds a dependency with reasons [dependency] and names it; held, the run and answer carry it", async () => {
+    commitPkg();
+    const v = option({ "package.json": PKG.replace('"react": "^19.0.0"', '"react": "^19.0.0",\n    "left-pad": "^1.3.0"') });
+    const { verdict, change } = await optionAskFirst(root, v, controls);
+    expect(verdict).toEqual({ needsApproval: true, reasons: ["dependency"] });
+    expect(change.dependencies).toEqual(["left-pad"]);
+    const needs = await holdBehaviourStep({
+      root,
+      patch: gitBuf(root, "diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", v.baseCommit, `refs/heads/${v.branch}`, "--", "."),
+      files: v.changedFiles,
+      step: { kind: "variant", prompt: "add left-pad", summary: "option B" },
+      verdict,
+      change,
+      rules: DEFAULT_ASK_FIRST,
+      idPrefix: "pick",
+    });
+    expect(needs).toMatchObject({ reasons: ["dependency"], dependencies: ["left-pad"], maxFiles: 5 });
+    expect(readFileSync(path.join(root, "package.json"), "utf8")).toBe(PKG);
+    const [run] = await listHeldRuns(root);
+    expect(run).toMatchObject({ reasons: ["dependency"], dependencies: ["left-pad"], files: ["package.json"] });
+    expect(run!.summary).toContain("it adds a dependency: left-pad");
+    expect(run!.step).toEqual({ kind: "variant", prompt: "add left-pad", summary: "option B" });
+  });
+
+  it("a version bump of a package already there is not a new dependency", async () => {
+    commitPkg();
+    const v = option({ "package.json": PKG.replace("^19.0.0", "^19.1.0") });
+    expect((await optionAskFirst(root, v, controls)).verdict).toEqual({ needsApproval: false, reasons: [] });
+  });
+
+  it("holds a pick that touches a locked element with reasons [locked]", async () => {
+    const v = option({ "src/Button.tsx": BUTTON.replace(">Go<", ">Send<") });
+    const { verdict, change } = await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:2"] });
+    expect(verdict).toEqual({ needsApproval: true, reasons: ["locked"] });
+    expect(change.locked).toEqual(["src/Button.tsx:2"]);
+    // A lock elsewhere in the file, and the rule turned off, let it land.
+    const other = await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:1"] });
+    expect(other.verdict.reasons).toEqual([]);
+    const off = await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:2"], approval: { ...DEFAULT_ASK_FIRST, lockedElements: false } });
+    expect(off.verdict.needsApproval).toBe(false);
+  });
+
+  it("holds a pick of maxFiles + 1 files with reasons [files]; a visual 1-file pick still lands", async () => {
+    const files = Object.fromEntries(Array.from({ length: DEFAULT_ASK_FIRST.maxFiles + 1 }, (_, i) => [`src/s${i}.css`, `.a${i}{color:red}`]));
+    const big = option(files);
+    expect((await optionAskFirst(root, big, controls)).verdict).toEqual({ needsApproval: true, reasons: ["files"] });
+    git(top, "branch", "-q", "-D", "inspa/opt-b");
+    const small = option({ "src/Button.tsx": BUTTON.replace("btn", "btn btn-primary") });
+    expect((await optionAskFirst(root, small, controls)).verdict).toEqual({ needsApproval: false, reasons: [] });
+  });
+
+  it("a behaviour pick gives [behaviour], and [files, behaviour] when it is also too big; Visual only off lets it land", async () => {
+    const one = option({ "src/Button.tsx": SORTED }, sortFlag);
+    expect((await optionAskFirst(root, one, controls)).verdict).toEqual({ needsApproval: true, reasons: ["behaviour"] });
+    expect((await optionAskFirst(root, one, { ...controls, visualOnly: false })).verdict.needsApproval).toBe(false);
+    git(top, "branch", "-q", "-D", "inspa/opt-b");
+    const files = Object.fromEntries(Array.from({ length: DEFAULT_ASK_FIRST.maxFiles }, (_, i) => [`src/s${i}.css`, `.a${i}{}`]));
+    const big = option({ ...files, "src/Button.tsx": SORTED }, sortFlag);
+    const { verdict, change } = await optionAskFirst(root, big, controls);
+    expect(verdict).toEqual({ needsApproval: true, reasons: ["files", "behaviour"] });
+    expect(askFirst(DEFAULT_ASK_FIRST, change, { visualOnly: true })).toEqual(verdict);
+  });
+
+  it("refuses to hold a change the rules let through", async () => {
+    await expect(
+      holdBehaviourStep({
+        root,
+        patch: Buffer.from("x"),
+        files: ["src/Button.tsx"],
+        step: { kind: "variant" },
+        verdict: { needsApproval: false, reasons: [] },
+        change: { files: ["src/Button.tsx"] },
+        rules: DEFAULT_ASK_FIRST,
+        idPrefix: "pick",
+      }),
+    ).rejects.toThrow(/Only a change the ask-first rules stop is held/);
   });
 });
 

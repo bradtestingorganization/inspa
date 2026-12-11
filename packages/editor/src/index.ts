@@ -21,6 +21,7 @@ export type {
   HandoffResult,
   HandoffStep,
   HomeDraft,
+  ThrownAwayDraft,
   HomeFolder,
   HomeFolderListing,
   HomeInfo,
