@@ -175,6 +175,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const prevSelCount = useRef(0);
   const [marqueePreview, setMarqueePreview] = useState<MarqueePreview | null>(null);
   const marqueeRectRef = useRef<ScreenRect | null>(null);
+  // MO-SEL-10 "rings appear on release only": a press the marquee may grow from holds its select (`pendingSelect`) until
+  // the marquee says it was a click; a drag drops it, so the element under the press never wears the ring mid-drag.
+  const marqueeArmed = useRef(false);
+  const pendingSelect = useRef<{ hit: ElementRef; add: boolean } | null>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const prev = prevSelCount.current;
@@ -487,8 +491,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const selLock = el.querySelector<HTMLElement>("[data-testid=editor-lockchip]");
       if (selLock && primaryRect) {
         const r = primaryRect;
-        // Its right edge 4 px in from the ring's: the -100% is the chip's own width, so nothing is measured.
-        selLock.style.transform = `translate(${Math.round(r.x + r.width - 4)}px, ${Math.round(r.y + 4)}px) translateX(-100%)`;
+        // Its right edge 4 px in from the ring's: the -100% is the chip's own width. A ring narrower than the chip (a
+        // Paid pill) can't hold it, and inside it would overhang the cell to its left; the board is silent there
+        // (#1191), so it sits just outside the ring's right edge, top-aligned, clear of the tab above the ring's left.
+        const fits = r.width >= (selLock.offsetWidth || 0) + 8;
+        if (fits) delete selLock.dataset.outside;
+        else selLock.dataset.outside = "";
+        selLock.style.transform = fits
+          ? `translate(${Math.round(r.x + r.width - 4)}px, ${Math.round(r.y + 4)}px) translateX(-100%)`
+          : `translate(${Math.round(r.x + r.width + 4)}px, ${Math.round(r.y)}px)`;
       }
       // OV-10: the clip at the entered instance's frame, its purple edge at the instance's box inside it.
       const clip = el.querySelector<HTMLElement>("[data-testid=editor-boundary-clip]");
@@ -833,6 +844,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         return;
       }
       markHandled(e);
+      if (marqueeArmed.current) {
+        pendingSelect.current = { hit, add: e.shiftKey };
+        return;
+      }
       store.getState().select(hit, e.shiftKey);
     };
     root.addEventListener("pointermove", onMove, { passive: true });
@@ -960,6 +975,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           onPreview={setMarqueePreview}
           onCommitRect={(r) => {
             marqueeRectRef.current = r;
+          }}
+          onArm={(armed) => {
+            marqueeArmed.current = armed;
+            pendingSelect.current = null;
+          }}
+          onRelease={(moved) => {
+            const p = pendingSelect.current;
+            marqueeArmed.current = false;
+            pendingSelect.current = null;
+            if (p && !moved) store.getState().select(p.hit, p.add);
           }}
         />
         {activeSel.length > 0 &&
