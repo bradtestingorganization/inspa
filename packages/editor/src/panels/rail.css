@@ -201,3 +201,17 @@ span.ed-dec-chip { color: var(--muted); }
   border-radius: 1.5px;
 }
 .ed-sec-row[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+
+/* V3-06 › Rail: counts are 14 px ink badges top-right. Lifted 3 px up and out over the rail's padding so the badge sits
+   on the button's corner and leaves its glyph clear (#1225: the Checks count hid the check icon). */
+.ed-side .v-railcol > .v-ib > .v-count {
+  top: -3px;
+  right: -3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  font-size: 9px;
+  line-height: 14px;
+  box-shadow: 0 0 0 2px var(--float);
+}
