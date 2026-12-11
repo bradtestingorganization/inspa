@@ -183,6 +183,32 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
     });
   });
 
+  it("typing that begins while one location is proven stops the proofs still to come", async () => {
+    const urls: string[] = [];
+    const posted: { type: string; src: string }[] = [];
+    // The page proves the element alone (no call-site token), and its frame offers text for typing as it does.
+    const frame = {
+      contentWindow: {
+        postMessage: (m: { type: string; src: string }) => {
+          posted.push(m);
+          queueMicrotask(() => {
+            noteFrameMessage(select(m.src, R1));
+            noteTyping({ type: "inspa:text-request", version: 1, src: m.src });
+          });
+        },
+      },
+    };
+    const real = document.querySelectorAll.bind(document);
+    (document as unknown as { querySelectorAll: unknown }).querySelectorAll = () => [frame];
+    try {
+      await createApi("", server(urls)).readText!(THREE, USAGE).catch(() => undefined);
+    } finally {
+      (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
+    }
+    // The element was asked; its call site was not, since the frame's typing had begun by then.
+    expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
+  });
+
   it("a read the server answers is passed on as it was (a page of the build plugin): nothing is proven", async () => {
     const urls: string[] = [];
     await withFrame(async (posted) => {

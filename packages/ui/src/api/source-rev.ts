@@ -414,6 +414,8 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
       proven.set(src, given);
       continue;
     }
+    // Typing may have begun while an earlier location was proven: what is left is not asked (it would end the typing).
+    if (typingInFrame()) break;
     const waiting = newTokenFor(src, undefined, PROOF_WAIT_MS);
     for (const frame of frames) {
       try {
