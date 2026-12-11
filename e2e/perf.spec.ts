@@ -600,7 +600,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
    * Measure the budget `key`: rounds of `sample`, each one's p95 (or `stat`: devToCanvas has too few samples for a
    * p95 and takes their median); the median of the rounds is judged.
    */
-  const metric = async (key: string, sample: () => Promise<number[]>, stat: (values: number[]) => number = p95) => {
+  /**
+   * `by` is the value a long-task row's entries stand for when its round is attributed (`attributed`): an entry's whole
+   * duration, or for a row that reads `motionTasksStop` (`longTaskV2`, #1431) the time the page owned in it.
+   */
+  const metric = async (key: string, sample: () => Promise<number[]>, stat: (values: number[]) => number = p95, by?: (e: LongTaskEntry) => number) => {
     const b = config.budgets[key]!;
     results.push(
       await measureMetric(
@@ -617,12 +621,13 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
           const values = await sample();
           const value = stat(values);
           // A long-task row's round over 50 ms: which entry it read, and the script that ran in it (#416).
-          const a = attributed(longTaskRecords, value);
+          const a = attributed(longTaskRecords, value, by);
           longTaskRecords.length = 0;
+          const line = a && (by ? `owned ${value} ms; ${attributionLine(a)}` : attributionLine(a));
           return {
             value,
             samples: values.length,
-            ...(a ? { detail: { line: attributionLine(a), data: a } } : {}),
+            ...(a ? { detail: { line: line!, data: a } } : {}),
           };
         },
       ),
@@ -762,6 +767,13 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       // Long tasks during hover and drag: the editor page's observer (as `longTask40x8`), checked first to see an 80 ms
       // task in the page and in the live frame, so a 0 is a real "none over 50 ms". In turn: a hover across the live
       // app, a marquee drag from empty canvas into the frame, and a middle-button drag pan there and back.
+      // It reads the time the page owns in a task or frame (`motionTasksStop`, as T-MO-08 does since #1135), not a long
+      // animation frame's whole duration (#1431): the rounds over 50 ms on CI that were attributed were frames of
+      // 123-193 ms with 0 ms of script, ~1 ms of render and a blocking duration of 0, so no task over 50 ms ran in either document (a task in
+      // the live frame shows here as a `longtask` of its own and a blocking duration over 0, which the 80 ms check
+      // below sees); the rest of such a frame is the main thread idle while the frame waited for its rendering
+      // opportunity (the runner's compositor or vsync running late), which a main-thread heartbeat confirmed locally.
+      // A `longtask` still counts whole, and a frame's scripts and render (forced layout included) still count.
       const live = (await (await iframe.elementHandle())!.contentFrame())!;
       for (const doc of [tab, live] as Doc[]) {
         await longTasksStart(tab);
@@ -777,7 +789,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         );
         await settle(tab);
         expect(
-          await longTasksStop(tab),
+          await motionTasksStop(tab),
           `an 80 ms task in the ${doc === tab ? "editor" : "live frame"} is seen by the editor's observer`,
         ).toBeGreaterThanOrEqual(80);
       }
@@ -816,11 +828,12 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             await longTasksStart(tab);
             await gestures[g++ % gestures.length]!();
             await settle(tab);
-            out.push(await longTasksStop(tab));
+            out.push(await motionTasksStop(tab));
           }
           return out.slice(-SAMPLES);
         },
         longestOf,
+        (e) => e.owned ?? owned(e),
       );
 
       // Composer suggestions after a key (SY-6 "composer suggestions after a key < 50 ms"; E10 CM-11): the new
