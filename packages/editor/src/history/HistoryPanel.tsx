@@ -313,6 +313,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   // Restore to here (T-HI-04, T-HI-09).
   const [restoring, setRestoring] = useState(false);
+  // MO-HI-9: a second Restore or ⌘Z asked while one runs queues behind it (in order) and runs once the first has landed,
+  // planned against the turns as they are then. `busy` closes the gap before `restoring` re-renders.
+  const busy = useRef(false);
+  const queued = useRef<({ kind: "restore"; id: HistoryEntry["id"] } | { kind: "undo" })[]>([]);
   // `text` is set for ⌘Z's Undo turn ("Undid …", with Undo); otherwise it is Restore's toast.
   const pendingRestoreToast = useRef<{ undoneCount: number; prevStepCount: number; text?: string } | null>(null);
 
@@ -343,26 +347,35 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   }, [steps, completed, revertSteps]);
 
   const handleRestore = useCallback(
-    (entry: HistoryEntry) => {
-      if (!revertSteps || restoring) return;
+    (entry: HistoryEntry): boolean => {
+      if (!revertSteps) return false;
+      if (busy.current || restoring) {
+        queued.current.push({ kind: "restore", id: entry.id });
+        return false;
+      }
       const plan = restorePlan(completed, entry.id, cur);
-      if (!plan) return;
+      if (!plan) return false;
+      busy.current = true;
       setRestoring(true);
       view.getState().viewStep(null);
       pendingRestoreToast.current = { undoneCount: plan.undoneCount, prevStepCount: steps.length };
       followNext.current = true;
       revertSteps(plan.stepsToRevert, { quiet: true }).then(
         () => {
+          busy.current = false;
           setRestoring(false);
           setOpened(null);
         },
         (err: unknown) => {
           followNext.current = false;
           pendingRestoreToast.current = null;
+          busy.current = false;
+          queued.current = [];
           setRestoring(false);
           toast(err instanceof Error && err.message ? err.message : "Couldn't restore to that turn");
         },
       );
+      return true;
     },
     [revertSteps, restoring, completed, cur, steps.length, view],
   );
@@ -397,10 +410,18 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
   // the session's rewind: that would move "now" under the timeline, and while viewing it would write in the past.
-  const undoLastTurn = useCallback(() => {
-    if (!revertSteps || restoring) return;
+  const undoLastTurn = useCallback((): boolean => {
+    if (!revertSteps) return false;
+    if (busy.current || restoring) {
+      queued.current.push({ kind: "undo" });
+      return false;
+    }
     const plan = undoLastTurnPlan(completed, cur);
-    if (!plan) return void toast("Nothing to undo");
+    if (!plan) {
+      toast("Nothing to undo");
+      return false;
+    }
+    busy.current = true;
     setRestoring(true);
     previewBy.current = null;
     view.getState().viewStep(null);
@@ -409,15 +430,37 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     pendingRestoreToast.current = { undoneCount: 1, prevStepCount: steps.length, text: undoTurnLabel(plan) };
     followNext.current = true;
     revertSteps(plan.steps, { quiet: true }).then(
-      () => setRestoring(false),
+      () => {
+        busy.current = false;
+        setRestoring(false);
+      },
       (err: unknown) => {
         followNext.current = false;
         pendingRestoreToast.current = null;
+        busy.current = false;
+        queued.current = [];
         setRestoring(false);
         toast(err instanceof Error && err.message ? err.message : "Couldn't undo that turn");
       },
     );
+    return true;
   }, [revertSteps, restoring, completed, cur, steps.length, view]);
+
+  // MO-HI-9: run what queued once the running Restore or Undo has settled and its turn is in the list (its toast has
+  // read it, or a later step has), so the next plan sees it. A queued ask that has nothing left to do is skipped; a failure clears the queue.
+  useEffect(() => {
+    const p = pendingRestoreToast.current;
+    if (restoring || busy.current || (p && steps.length <= p.prevStepCount)) return;
+    while (queued.current.length) {
+      const next = queued.current.shift()!;
+      if (next.kind === "undo") {
+        if (undoLastTurn()) return;
+        continue;
+      }
+      const e = completed.find((x) => x.id === next.id);
+      if (e && handleRestore(e)) return;
+    }
+  }, [restoring, steps, completed, handleRestore, undoLastTurn]);
   const undoKeyRef = useRef(undoLastTurn);
   undoKeyRef.current = undoLastTurn;
   useEffect(() => {
