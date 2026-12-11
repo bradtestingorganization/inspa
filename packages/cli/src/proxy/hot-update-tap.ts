@@ -11,8 +11,8 @@
  *
  * - Vite (`vite-hmr` socket): an `update`.
  * - Next's webpack socket (`/_next/webpack-hmr`) and webpack-hot-middleware's Server-Sent Events (`/__webpack_hmr`):
- *   `building`, then `built` or `sync` with no errors and a `hash` that moved, on the same channel (the page's
- *   client applies an update only when the hash moved).
+ *   `building`, then `built` or `sync` with no errors and a `hash` that moved from the last one without errors, on the
+ *   same channel (the page's client applies an update only then).
  * - Next with Turbopack (the same socket, once it said `turbopack-connected`): a `turbopack-message` with updates,
  *   which the page applies as it comes; its `building`/`built` come for every compile and fire nothing (Next 15.5's
  *   dist/server/dev/hot-reloader-turbopack.js, dist/client/dev/hot-reloader/app/hot-reloader-app.js).
@@ -94,12 +94,13 @@ export function tapHotUpdates(win: object, eventName: string): void {
         }
         const ended = kind === "next" ? what === "built" || what === "sync" : what === "ok" || what === "still-ok" || what === "warnings" || what === "errors";
         if (!ended) return;
+        const failed = kind === "next" ? Array.isArray(msg.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
+        // The page runs a build only when it had no errors, so the hash it runs is the last one without errors.
         const hash = kind === "next" && typeof msg.hash === "string" && msg.hash ? msg.hash : undefined;
         const sameHash = hash !== undefined && hash === lastHash;
-        if (hash !== undefined) lastHash = hash;
+        if (hash !== undefined && !failed) lastHash = hash;
         if (!building) return;
         building = false;
-        const failed = kind === "next" ? Array.isArray(msg.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
         if (!failed && !sameHash) fire();
       });
     };

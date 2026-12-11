@@ -602,6 +602,18 @@ describe("webpack rebuilds (FR-8, #950)", () => {
         tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
         tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "b2", errors: [] } });
         expect(tracker.status("invoices")).toBeUndefined();
+        return tracker.report({ frameId: "invoices", status: crash });
+      })
+      .then(() => {
+        // A broken edit, then its revert: the page never ran the broken hash, so the revert to b2 runs nothing.
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "x9", errors: ["./src/InvoiceTable.tsx:1:1\nboom"] } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "b2", errors: [] } });
+        expect(tracker.status("invoices")).toEqual(crash);
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "d4", errors: [] } });
+        expect(tracker.status("invoices")).toBeUndefined();
         // A socket that closed forgets it was Turbopack's: a new socket with that number is read as webpack again.
         tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "turbopack-connected", data: {} } });
         tracker.signal({ kind: "relay-lost", via: "next", socket: 6 });

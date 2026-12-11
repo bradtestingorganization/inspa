@@ -212,7 +212,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
   const rebuilding = new Set<number>();
   /** The hot-reload sockets that said `turbopack-connected` (Next with Turbopack). */
   const turbopack = new Set<number>();
-  /** The last compilation `hash` each Next or webpack-hot-middleware socket heard (`sync`, `built`). */
+  /** The last compilation `hash` each Next or webpack-hot-middleware socket heard with no errors (`sync`, `built`). */
   const lastHash = new Map<number, string>();
   /** A hot-reload socket closed: forget what it said. */
   const forgetSocket = (socket: number): void => {
@@ -360,8 +360,8 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
    * socket said a build started (`building`, `invalid`), then how it ended (`built`/`sync`, `ok`/`still-ok`/
    * `warnings`/`errors`). A result with no start before it on that socket is what the dev server says on connect, and
    * clears nothing; nor does `still-ok` (webpack-dev-server emitted nothing new, so no code ran again), nor a Next or
-   * webpack-hot-middleware `built` whose `hash` is the last one that socket heard (the page's client applies an update
-   * only when the hash moved). A rebuild that ended with no errors ran the changed code again, which names no file: it
+   * webpack-hot-middleware `built` whose `hash` is the last one that socket heard from a build with no errors (the
+   * page's client applies an update only then, and only when the hash moved from the code it runs). A rebuild that ended with no errors ran the changed code again, which names no file: it
    * clears every crash, and a page that still throws posts again (in proxy mode the overlay hears the same rebuild as
    * `inspa:hot-update`, ./proxy/hot-update-tap.ts, and forgets its errors).
    *
@@ -391,11 +391,12 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     }
     const ended = via === "next" ? what === "built" || what === "sync" : what === "ok" || what === "still-ok" || what === "warnings" || what === "errors";
     if (!ended) return;
+    const failed = via === "next" ? Array.isArray(msg?.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
+    // The page runs a build only when it had no errors, so the hash it runs is the last one without errors.
     const hash = via === "next" && typeof msg?.hash === "string" && msg.hash ? msg.hash : undefined;
     const sameHash = hash !== undefined && lastHash.get(socket) === hash;
-    if (hash !== undefined) lastHash.set(socket, hash);
+    if (hash !== undefined && !failed) lastHash.set(socket, hash);
     if (!rebuilding.delete(socket)) return;
-    const failed = via === "next" ? Array.isArray(msg?.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
     if (!failed && !sameHash) clearCrashes(() => true);
   };
 

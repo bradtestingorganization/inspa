@@ -177,6 +177,15 @@ describe("inspa:hot-update in proxy mode (FR-8, #950)", () => {
     ws.receive({ action: "building" });
     ws.receive({ action: "built", hash: "b2", errors: [], warnings: [] });
     expect(hotUpdates).toBe(1);
+    // A broken edit, then its revert: the page never ran the broken hash, so the revert to b2 runs nothing.
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "c3", errors: ["./app/page.tsx:1:1\nboom"], warnings: [] });
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "b2", errors: [], warnings: [] });
+    expect(hotUpdates).toBe(1);
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "d4", errors: [], warnings: [] });
+    expect(hotUpdates).toBe(2);
   });
 
   it("leaves the app's own sockets alone, and the wrapped constructors behave as the real ones", () => {
