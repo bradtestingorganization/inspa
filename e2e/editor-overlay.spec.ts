@@ -69,6 +69,24 @@ async function zoomTo(page: Page, zoom: number) {
   const steps = at - ZOOM_PRESETS.indexOf(1);
   for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "Control+=" : "Control+-");
   await expect(page.getByTestId("editor-zoom-pct")).toHaveText(`${Math.round(zoom * 100)}%`);
+  // The label reads the target zoom at once; the frame gets there a moment later (on CI the next read of the
+  // pill's rect could land before it, at the old zoom, and the hover then missed the pill). Wait for the frame.
+  await expect
+    .poll(async () => {
+      const a = await frameAt(page);
+      await page.waitForTimeout(50);
+      const b = await frameAt(page);
+      return Math.abs(a.k - zoom) < 0.001 && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.k - b.k) < 0.5;
+    })
+    .toBe(true);
+}
+
+/** The frame's on-screen top-left and its scale (client width over layout width). */
+async function frameAt(page: Page) {
+  return page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
 }
 
 /** The on-screen rect of the `n`th `.pill` inside the frame: the iframe's client rect plus the element's, times the zoom. */
