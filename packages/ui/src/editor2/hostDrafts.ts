@@ -33,6 +33,7 @@ import { exploreApi } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
 import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "../modes/screenPages.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
 const PROTO_ROUTE = "/__inspa/proto";
@@ -601,7 +602,10 @@ export async function makeDraftReal(
   const draft = draftSlugOfFile(mine.file);
   const made = await make({ name, ...(route ? { route } : {}), ...(draft ? { draft } : {}) });
   if (!made.ok) {
-    toast(made.reason === "no-router" ? `${made.error}. Ask the agent to add the ${route || name} page and its route.` : made.error);
+    // An app whose pages are switched by hand: inspa can't add the route itself, so the agent is offered the router and
+    // the page as one run (open: it finds where the app switches pages; SR-6's added-pages diff then adds its screen).
+    if (made.reason === "no-router") toast(made.error, { action: { label: "Ask the agent", run: () => askAgentForPage(name, route) } });
+    else toast(made.error);
     return made;
   }
   if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));
@@ -609,6 +613,16 @@ export async function makeDraftReal(
   toast(made.message);
   refresh();
   return made;
+}
+
+/** SR-6, a hand-rolled router: the run the no-router toast offers, about the app's router and the new page only. */
+export function askAgentForPage(name: string, route: string, target: EventTarget | undefined = globalThis.window): void {
+  const detail: PromptDetail = {
+    prompt: `Add a ${name} page at ${route || `/${name.toLowerCase()}`}, and show it at that route where this app switches its pages`,
+    target: { kind: "open" },
+    context: "Change only the file that switches between the app's pages and the new page's own file.",
+  };
+  target?.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }
 
 /** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */

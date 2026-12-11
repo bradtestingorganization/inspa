@@ -5,8 +5,8 @@ import type { Frame, FrameFacts, FramesStore } from "@inspa/editor";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import type { InspaApi } from "../api.js";
 import type { MadeRealPlace } from "./hostDrafts.js";
-import { announceAddedRoutes, ROUTES_ADDED_EVENT } from "./hostRuns.js";
-import { draftSlugOfFile, makeDraftReal, newScreenName, proposedRouteOf, withoutDraftScreen } from "./hostDrafts.js";
+import { announceAddedRoutes, PROMPT_EVENT, ROUTES_ADDED_EVENT } from "./hostRuns.js";
+import { askAgentForPage, draftSlugOfFile, makeDraftReal, newScreenName, proposedRouteOf, withoutDraftScreen } from "./hostDrafts.js";
 
 const at: Frame = { id: "bd:x1", name: "pricing", route: "", x: 1440, y: 0, w: 1280, h: 800, src: null, draft: true };
 const mine: FrameFacts = {
@@ -107,5 +107,16 @@ describe("announceAddedRoutes (an open run that added pages)", () => {
     expect(seen).toEqual([{ routes: ["/pricing"] }]);
     expect(await announceAddedRoutes(api, after, target)).toEqual([]);
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("askAgentForPage (no router inspa can read)", () => {
+  it("sends one open run about the router and the new page", () => {
+    const target = new EventTarget();
+    const seen: unknown[] = [];
+    target.addEventListener(PROMPT_EVENT, (e) => seen.push((e as CustomEvent).detail));
+    askAgentForPage("Pricing", "/pricing", target);
+    expect(seen).toEqual([expect.objectContaining({ target: { kind: "open" }, prompt: expect.stringContaining("Add a Pricing page at /pricing") })]);
+    expect(JSON.stringify(seen)).not.toMatch(/\b(PR|branch|commit|merge|diff)\b/);
   });
 });
