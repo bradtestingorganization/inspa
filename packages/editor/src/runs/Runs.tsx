@@ -44,6 +44,7 @@ import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.j
 import { clashLabels } from "./clash.js";
 import { isHeldWait, waitingLine } from "./waiting.js";
 import { useRunsKeys } from "./useRunsKeys.js";
+import { mixClashes, mixedOptions, mixPicks } from "./mix.js";
 import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
 import { useLiquid } from "../useLiquid.js";
 
@@ -826,9 +827,19 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const o = run.options!;
   const simple = useView((s) => s.depth === "draft");
   const [mix, setMix] = useState<string[]>([]);
+  // RN-8 Mix sections: the sections left out, by option (every section of a ticked option is in until unticked).
+  const [off, setOff] = useState<Record<string, string[]>>({});
   const [why, setWhy] = useState("");
-  // Only options still on the card count (a Mix replaces the set with the combined option added).
-  const mixed = mix.filter((id) => o.items.some((i) => i.id === id && !i.failed));
+  // Only options still on the card count (a Mix replaces the set with the combined option added), and only with a
+  // section left in.
+  const mixedOpts = mixedOptions(o.items, mix, off);
+  const mixed = mixedOpts.map((i) => i.id);
+  const clashes = mixClashes(mixedOpts, off, simple);
+  const toggleSection = (optionId: string, key: string) =>
+    setOff((m) => {
+      const cur = m[optionId] ?? [];
+      return { ...m, [optionId]: cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key] };
+    });
   const view = useViewApi();
   const doc = useDocApi();
   // Look: fly to the option (full size); Side by side: fly to it and the original together (Compare).
@@ -890,6 +901,32 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
               Mix
             </label>
           )}
+          {/* RN-8 Mix sections: a ticked option lists the parts of its change; untick one to leave it out. */}
+          {!o.picked && !i.failed && commands.combine && mix.includes(i.id) && !!i.sections?.length && (
+            <ul className="ed-opt-sections" data-testid="run-option-sections" aria-label={`Sections of option ${i.letter}`}>
+              {i.sections.map((x) => (
+                <li key={x.key}>
+                  <label title={simple ? x.label : `${x.file} · ${x.label}`}>
+                    <input
+                      type="checkbox"
+                      data-testid="run-option-section"
+                      data-section={x.key}
+                      checked={!(off[i.id] ?? []).includes(x.key)}
+                      onChange={() => toggleSection(i.id, x.key)}
+                    />{" "}
+                    {/* A draft file shows no file names (SY-3). */}
+                    {simple ? (
+                      x.label
+                    ) : (
+                      <>
+                        <span className="ed-opt-file">{x.file.split("/").pop()}</span> {x.label}
+                      </>
+                    )}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
           {!o.picked && !i.failed && (
             <button
               type="button"
@@ -913,16 +950,21 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           data-testid="run-option-mix-go"
           disabled={o.busy}
           onClick={() => {
-            commands.combine?.(run.id, mixed);
+            const picks = mixPicks(mixedOpts, off);
+            if (Object.keys(picks).length) commands.combine?.(run.id, mixed, picks);
+            else commands.combine?.(run.id, mixed);
             setMix([]);
+            setOff({});
           }}
         >
-          Mix{" "}
-          {o.items
-            .filter((i) => mixed.includes(i.id))
-            .map((i) => i.letter)
-            .join(" + ")}
+          Mix {mixedOpts.map((i) => i.letter).join(" + ")}
         </button>
+      )}
+      {/* Two ticked sections that change the same part: flagged, not blocked; the agent combines them. */}
+      {!o.picked && commands.combine && mixed.length >= 2 && clashes.length > 0 && (
+        <div className="e ed-opt-clash" data-testid="run-option-mix-clash">
+          {clashes.join(" · ")}. The agent will combine them.
+        </div>
       )}
       {!o.picked && commands.pick && (
         <label className="e">
