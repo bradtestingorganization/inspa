@@ -226,6 +226,17 @@ export function landedPath(url: unknown): string | null {
   }
 }
 
+/**
+ * SR-3: `landed` without frame `id`'s entry (the same object when it has none). A landed path belongs to the page that
+ * reported it: when a frame's page changes (its bridge is rebuilt for a new src, or closed) the old one is forgotten, or
+ * a fresh canvas's first "Home /" frame, which lands on /invoices, would read "→ /invoices" once it becomes /customers.
+ */
+export function forgetLanded(landed: Readonly<Record<string, string>>, id: string): Readonly<Record<string, string>> {
+  if (!(id in landed)) return landed;
+  const { [id]: _gone, ...rest } = landed;
+  return rest;
+}
+
 /** SR-3: the frame's landed path when it differs from the screen's route (a trailing slash is the same page). */
 export function driftOf(route: string | undefined, landed: string | undefined): string | null {
   if (!route || !landed) return null;

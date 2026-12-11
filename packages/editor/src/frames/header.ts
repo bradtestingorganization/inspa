@@ -2,8 +2,9 @@
  * The frame header's rules (FR-2, FR-9; master doc › E04 Frames), pure so they test without a DOM: what the header
  * shows at a given on-screen frame width and zoom, and where a viewport-edge drag snaps (FR-1).
  *
- * "The name truncates first. Under 200 px of frame the route hides; under 260 px every chip but the state chip
- * hides; under 15% zoom only the name." Simple (SY-3) shows the page name only, never the route. A draft (FR-9)
+ * "Under 200 px of frame the route hides; under 260 px every chip but the state chip hides; under 15% zoom only the
+ * name." The route truncates before the name does (V3-02 header lane, AU-1 #1190; this replaces E04's "the name
+ * truncates first"), which frame-parts.css draws. Simple (SY-3) shows the page name only, never the route. A draft (FR-9)
  * shows its file in place of a route.
  */
 import type { AppViewports } from "./facts.js";
@@ -57,11 +58,17 @@ export const modeKey = (m: HeaderMode) => `${m.route ? "r" : "-"}${m.chips}`;
 export const modeOf = (key: string): HeaderMode => ({ route: key[0] === "r", chips: key.slice(1) as ChipsShown });
 
 /** The text after the name: the route, or a draft's file; none in Simple or when the mode hides it. */
-export function headerSub(frame: { route: string; draft?: boolean; parent?: string }, file: string | undefined, mode: HeaderMode): string | null {
+export function headerSub(
+  frame: { route: string; draft?: boolean; parent?: string; name?: string },
+  file: string | undefined,
+  mode: HeaderMode,
+): string | null {
   if (!mode.route) return null;
   if (frame.draft) return file ?? null;
   // A pinned state (FR-10) names the screen it was pinned from, in place of the route, so its own name keeps the room.
   if (frame.parent) return frame.parent;
+  // Never the route twice (AU-1): a frame whose name is its route shows it once.
+  if (frame.name !== undefined && frame.name.trim() === frame.route) return null;
   return frame.route || null;
 }
 

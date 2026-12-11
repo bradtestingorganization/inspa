@@ -730,6 +730,10 @@ describe("prototype screens at handoff (#437)", () => {
       // Promoting moved the status past the pick; the Decisions section still has it, from the take note.
       expect(res.decisions.map((d) => d.id)).toEqual(["draft:billing"]);
       expect(body).toContain("## Decisions");
+      // The section names the promoted screen's pick and its loser (#857), not only its heading.
+      const decisions = body.slice(body.indexOf("## Decisions"));
+      expect(decisions).toContain("  - Chose B, cards per plan. Why: “calmer”");
+      expect(decisions).toContain("  - Not picked: A, a dense table (kept in the draft)");
       // The record stays out of the branch: only the page file lands.
       expect(sh(root, "ls-tree", "-r", "--name-only", res.branch)).not.toContain("inspa/drafts/");
     });

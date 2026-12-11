@@ -226,6 +226,10 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   g.addEventListener("activate", (e) => e.waitUntil(g.clients.claim()));
   g.addEventListener("fetch", (e) => {
     const req = e.request;
+    // A page load (a navigation in the worker's scope) always re-checks on its first request (a 304 when nothing
+    // changed): a state saved a moment ago (Save as state, then pick it) is in the set the new page reads, not a
+    // fallback to `data/` from a set up to `REFRESH_MS` old (#1147, data-writes e2e).
+    if (req.mode === "navigate") checkedAt = Number.NEGATIVE_INFINITY;
     if (dead || req.destination !== "" || !/^https?:/.test(req.url) || new URL(req.url).pathname.startsWith("/__inspa/")) return;
     e.respondWith(answer(e));
   });
