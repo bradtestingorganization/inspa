@@ -545,7 +545,7 @@ describe("failFile (INSPA_FAKE_FAIL_FILE, #1509): the test decides how a run fai
 
   it.each([
     ["auth", /claude.*\/login/i],
-    ["not-installed", /npm ci/],
+    ["not-installed", /Get Claude Code/],
     ["rate-limited", /limit/i],
     ["model-unavailable", /model/i],
   ] as const)("%s throws a classified AgentError with its fix, and writes nothing", async (mode, fix) => {

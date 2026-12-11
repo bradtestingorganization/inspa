@@ -254,7 +254,7 @@ export function checkAgent(cwd: string, deps: DoctorDeps, moduleDirs: readonly s
       ok: false,
       severity: "error",
       message: `Agent: ${name}, but ${sdk} (which ships with Inspa) is missing, so the install is incomplete.`,
-      fix: "Reinstall Inspa: run `npm ci` in the Inspa folder (or `npx inspa@latest`).",
+      fix: "Reinstall Inspa, then check again.",
     };
   }
   return { id: "agent", ok: true, message: `Agent: ${name === "openai" ? "openai (OpenAI Codex)" : name} (${sdk} found)` };

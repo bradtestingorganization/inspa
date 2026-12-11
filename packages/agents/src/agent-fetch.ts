@@ -3,7 +3,7 @@
  * progress and cancel, and check it against the vendor's published checksum before it is used. find-agent.ts then
  * finds it (after any copy the designer installed themselves).
  *
- * The layout is the one Anthropic's native installer reads (claude.ai/install.sh):
+ * The layout is the one Anthropic's native installer reads (claude.ai/install.sh, checked 11 Dec 2026):
  *   <base>/stable                         -> the current version, as text
  *   <base>/<version>/manifest.json        -> { platforms: { "<os>-<arch>": { checksum: "<sha256 hex>" } } }
  *   <base>/<version>/<os>-<arch>/claude   -> the executable (`claude.exe` on Windows)
@@ -19,7 +19,7 @@ import { open } from "node:fs/promises";
 import { join } from "node:path";
 
 /** The vendor's release bucket, as Anthropic's install script names it. */
-export const CLAUDE_DIST_URL = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases";
+export const CLAUDE_DIST_URL = "https://downloads.claude.ai/claude-code-releases";
 
 export interface AgentDownloadProgress {
   version?: string;
