@@ -95,6 +95,19 @@ describe("previewing an HTML take where it shows (DX-14)", () => {
     expect(htmlTakePreview(root, "missing.html", target, take)).toBeUndefined();
   });
 
+  it("fills the take's {{placeholders}} from each include's data-* attributes, as include.js does", () => {
+    write(
+      "index.html",
+      page("First flush").replace(
+        '<html-include src="components/site-header.html">',
+        '<html-include src="components/site-header.html" data-brand="Juniper &amp; Co">',
+      ),
+    );
+    const target = htmlTakeTarget(root, "components/site-header.html")!;
+    const html = htmlTakePreview(root, "index.html", target, "<header><b>{{brand}}</b>{{missing}}</header>")!;
+    expect(html).toContain('<div data-inspa-take="site-header" style="display: contents"><header><b>Juniper &amp; Co</b></header></div>');
+  });
+
   it("a page take is the page", () => {
     const target = htmlTakeTarget(root, "shop.html")!;
     expect(htmlTakePreview(root, "shop.html", target, "<p>x</p>")).toBe("<p>x</p>");

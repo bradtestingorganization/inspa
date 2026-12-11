@@ -988,8 +988,9 @@ export function htmlTakeOffToken(root: string, take: string, before?: string): F
 /**
  * Page `page` as it looks with HTML take `take` in place of `target` (DX-14), for previewing a take where it shows:
  * a page take is the page itself; a section take is put inline where the page includes the section (each
- * `<html-include>` of its partial, its `data-*` attributes kept on a wrapper so the take reads them as before).
- * Undefined when the page doesn't show the target.
+ * `<html-include>` of its partial), its `{{name}}` placeholders filled from that include's `data-name` the way the
+ * project's `include.js` fills them (text only, escaped; a missing one is empty). Undefined when the page doesn't
+ * show the target.
  */
 export function htmlTakePreview(root: string, page: string, target: HtmlTakeTarget, take: string): string | undefined {
   if (!target.pages.includes(page)) return undefined;
@@ -1007,7 +1008,16 @@ export function htmlTakePreview(root: string, page: string, target: HtmlTakeTarg
     if (!src) return whole;
     const file = src.startsWith("/") ? src.slice(1) : path.posix.join(dir, src);
     if (file !== target.file) return whole;
-    const data = [...attrs.matchAll(/\s(data-[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'))/gi)].map((m) => ` ${m[1]}`).join("");
-    return `<div data-inspa-take="${target.name}"${data} style="display: contents">${take.trim()}</div>`;
+    const values = new Map<string, string>();
+    for (const m of attrs.matchAll(/\sdata-([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi))
+      values.set(
+        m[1]!,
+        (m[2] ?? m[3] ?? "")
+          // The attribute's value as the browser reads it, then escaped as include.js does.
+          .replace(/&(lt|gt|quot|#39|amp);/g, (_e, n: string) => ({ lt: "<", gt: ">", quot: '"', "#39": "'", amp: "&" })[n]!)
+          .replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!),
+      );
+    const filled = take.trim().replace(/\{\{\s*([\w-]+)\s*\}\}/g, (_m, key: string) => values.get(key) ?? "");
+    return `<div data-inspa-take="${target.name}" style="display: contents">${filled}</div>`;
   });
 }
