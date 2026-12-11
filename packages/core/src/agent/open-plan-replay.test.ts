@@ -117,7 +117,10 @@ describe("OpenAIAgent.planOpen (OP-5): fixtures/codex-sdk-0.167.0-open-plan.json
   });
 
   it("fails a planning turn that changes a file (planning is read-only)", async () => {
-    const write: CodexEvent = { type: "item.completed", item: { id: "w", type: "file_change", changes: [{ path: "src/App.tsx", kind: "update" }], status: "completed" } };
+    const write: CodexEvent = {
+      type: "item.completed",
+      item: { id: "w", type: "file_change", changes: [{ path: "src/App.tsx", kind: "update" }], status: "completed" },
+    };
     const { codex } = codexReplay([{ type: "turn.started" }, write, { type: "turn.completed" }]);
     await expect(new OpenAIAgent({ codex }).planOpen(openTask(), "plan", { cwd: LEDGERLY })).rejects.toThrow(/while planning; planning is read-only/);
   });
@@ -169,7 +172,9 @@ describe("CursorAgent.planOpen (OP-5): fixtures/cursor-cli-stream-json-open-plan
 
 describe("the refusals that remain (OP-5)", () => {
   it("name the agent that can't plan, and the guest's reason, in plain words", () => {
-    expect(openRunUnsupported("acme")).toBe("The acme agent can't find what to change on its own, so it needs something selected. Select what to change first.");
+    expect(openRunUnsupported("acme")).toBe(
+      "The acme agent can't find what to change on its own, so it needs something selected. Select what to change first.",
+    );
     expect(OPEN_RUN_GUEST_REFUSAL).toMatch(/^A guest's prompt needs something selected: .*guest's sandbox/);
     for (const text of [openRunUnsupported("acme"), OPEN_RUN_GUEST_REFUSAL]) expect(text).not.toMatch(/\b(?:git|commit|branch|merge|diff|repo)\b/i);
   });

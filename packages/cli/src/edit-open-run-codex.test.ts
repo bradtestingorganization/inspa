@@ -96,7 +96,10 @@ describe("POST /api/edit with nothing selected, agent OpenAI Codex (OP-5)", () =
     const types = lines.map((l) => l.type);
 
     // No refusal: the run's first step is the plan, and it ends done with the planned file.
-    expect(lines.find((l) => l.type === "error"), JSON.stringify(lines.at(-1))).toBeUndefined();
+    expect(
+      lines.find((l) => l.type === "error"),
+      JSON.stringify(lines.at(-1)),
+    ).toBeUndefined();
     expect(types.slice(0, 4)).toEqual(["thread", "started", "context", "plan"]);
     expect(lines.find((l) => l.type === "plan")).toMatchObject({ screens: ["/invoices"], items: [{ file: EDITED, screen: "/invoices" }] });
     const firstEdit = lines.findIndex((l) => l.type === "agent-output" && (l.event as { type?: string })?.type === "file-changed");
