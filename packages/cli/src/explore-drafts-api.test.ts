@@ -600,6 +600,9 @@ describe("explore drafts outlive the session (DX-12, #1598)", () => {
     expect(pick.status).toBe(200);
     expect(pick.body.step).toBe(1);
     expect(git(dir, "ls-tree", "-r", "--name-only", exploreRef(earlier))).toContain("_picks/plans/intent.md");
+    // Its Why view: Decisions finds the pick and links it to this session's step.
+    const why = (await call("GET", "/api/decisions?q=clearer")).body as { decisions?: Array<{ name: string; links: { step?: number; session?: string } }> };
+    expect((why.decisions ?? []).find((d) => d.name === "plans")?.links).toEqual({ step: 1, session: now });
     expect(git(dir, "status", "--porcelain")).toBe("");
     expect(git(dir, "rev-parse", "HEAD")).toBe(head);
     expect(git(dir, "branch", "--show-current")).toBe(branch);
