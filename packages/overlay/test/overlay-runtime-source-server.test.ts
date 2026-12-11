@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * An element a React Server Component made (#1530) cannot be selected without the build plugin
- * (mapping the server's stacks is #1433), and pointing at it says so. The whole overlay on the
+ * where its server stack cannot be mapped (anywhere but Next's App Router in development, #1372),
+ * and pointing at it says so. The whole overlay on the
  * repo's real React 19 development build, with the page as the local proxy puts it together.
  *
  * On the client such an element was never a `jsxDEV` call: React made its fiber from the server's

@@ -5,7 +5,8 @@
  * The stacks are the ones recorded on e2e/fixtures/next-app-routes (Next 15.5, webpack, React 19.1).
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { setSourceVersions } from "../versions.js";
+import { hashSource } from "../hash.js";
+import { setSourceVersions, type SourceVersions } from "../versions.js";
 import { clearBundlerGlobals } from "../test/page-globals.js";
 import type { MapLoader } from "./maps.js";
 import { createReact19Reader } from "./reader.js";
@@ -125,5 +126,75 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     await updated;
     expect(none.read(other, ROOT)).toBeNull();
     expect(none.miss!(other, ROOT)).toBe("server");
+  });
+
+  it("after the page file changes, the module's map is fetched again before an element is placed through it", async () => {
+    w.__next_f = [];
+    // The file moved its `<h1` a line down; the same map URL then gives the map of the new text.
+    const MOVED = ["export default function Page() {", "  return (", "    // a line above", "    <h1>Invoices</h1>", "  );", "}", ""].join("\n");
+    const MAP_MOVED = JSON.stringify({ version: 3, sources: [`file://${ROOT}/app/page.tsx`], sourcesContent: [MOVED], mappings: ";SAGI" });
+    let text = PAGE;
+    const versions: SourceVersions = {
+      available: true,
+      current: (file) => (file === "app/page.tsx" ? hashSource(text) : null),
+      validSince: () => 0,
+      clock: () => 0,
+      invalidate: () => {},
+      onUpdate: () => () => {},
+    };
+    setSourceVersions(window, versions);
+    let served = MAP;
+    const asked: string[] = [];
+    const reader = createReact19Reader({
+      maps: {
+        load: async () => null,
+        loadMap: async (url) => {
+          asked.push(url);
+          return decodeSourceMap(served, url);
+        },
+      },
+    });
+    const next = () => new Promise<void>((resolve) => {
+      const off = reader.onUpdate!(() => {
+        off();
+        resolve();
+      });
+    });
+
+    let updated = next();
+    expect(reader.miss!(serverFiber(), ROOT)).toBe("pending");
+    await updated;
+    expect(reader.read(serverFiber(), ROOT)).toMatchObject({ file: "app/page.tsx", line: 3, column: 5 });
+
+    // The agent edits the page; the server sends the page again, made from the new text.
+    text = MOVED;
+    served = MAP_MOVED;
+    const moved = serverFiber();
+    updated = next();
+    expect(reader.miss!(moved, ROOT)).toBe("pending");
+    await updated;
+    expect(asked).toHaveLength(2);
+    expect(reader.read(moved, ROOT)).toMatchObject({ file: "app/page.tsx", line: 4, column: 5 });
+
+    // A map that is still the old one is fetched once for that version, never in a loop: no location, `stale`.
+    text = `${MOVED}// again\n`;
+    const again = serverFiber();
+    updated = next();
+    expect(reader.miss!(again, ROOT)).toBe("pending");
+    await updated;
+    expect(reader.read(again, ROOT)).toBe("stale");
+    expect(reader.miss!(again, ROOT)).toBe("stale");
+    expect(asked).toHaveLength(3);
+
+    // The dev server built the module again and sent the page again: the new render's stack asks once more.
+    served = JSON.stringify({ version: 3, sources: [`file://${ROOT}/app/page.tsx`], sourcesContent: [text], mappings: ";SAGI" });
+    const rebuilt = serverFiber();
+    updated = next();
+    expect(reader.miss!(rebuilt, ROOT)).toBe("pending");
+    await updated;
+    expect(asked).toHaveLength(4);
+    expect(reader.read(rebuilt, ROOT)).toMatchObject({ file: "app/page.tsx", line: 4, column: 5 });
+    // An element of the earlier render keeps the place it was settled at, of the text it was made from: stale.
+    expect(reader.read(moved, ROOT)).toBe("stale");
   });
 });
