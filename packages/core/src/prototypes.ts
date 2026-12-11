@@ -534,3 +534,200 @@ function titleOfSlug(slug: string): string {
   const words = slug.replace(/-+/g, " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Page";
 }
+
+/**
+ * C07 (#1452): Make it real in an HTML/CSS project, where pages are `.html` files next to each other (`index.html`,
+ * `pricing.html`, or under `pages/`). The page folder is where the project's other pages live: `pages/` when the pages
+ * are there, else the project folder.
+ */
+function htmlPages(root: string): string[] {
+  const at = (dir: string) => {
+    try {
+      return readdirSync(path.join(root, dir))
+        .filter((f) => /\.html?$/i.test(f))
+        .map((f) => (dir ? `${dir}/${f}` : f));
+    } catch {
+      return [];
+    }
+  };
+  // A page is a whole document; a partial (`components/site-header.html`) has no `<html>`.
+  return [...at(""), ...at("pages")]
+    .filter((f) => {
+      try {
+        return /<html[\s>]/i.test(readFileSync(path.join(root, f), "utf8"));
+      } catch {
+        return false;
+      }
+    })
+    .sort((a, b) => (a === "index.html" ? -1 : b === "index.html" ? 1 : a.localeCompare(b)));
+}
+
+/** Where an HTML/CSS project's new page `slug` goes: `<slug>.html` beside its other pages; its route is the file (`/pricing.html`). */
+export function htmlPromotionTarget(root: string, slug: string): PrototypePromotion {
+  const pages = htmlPages(root);
+  const inPages = pages.length > 0 && pages.every((f) => f.startsWith("pages/"));
+  const file = `${inPages ? "pages/" : ""}${slug}.html`;
+  return { slug, file, route: `/${file}` };
+}
+
+/** A root-relative page path an HTML promotion may use: like {@link validPromotionFile}, but an `.html` file. */
+export function validHtmlPromotionFile(file: string): boolean {
+  if (typeof file !== "string" || !/\.html$/.test(file)) return false;
+  return validPromotionFile(file.replace(/\.html$/, ".tsx"));
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** The body's top-level shared sections of a page: `<html-include …>` lines and whole `<header>`/`<nav>`/`<footer>` blocks, as written. */
+function bodySections(html: string): { before: string[]; after: string[] } {
+  const body = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ?? "";
+  const main = /<main[\s>]/i.exec(body);
+  const parts = (text: string) => {
+    const out: string[] = [];
+    const re = /<html-include\b[^>]*>\s*<\/html-include>|<(header|nav|footer)\b[\s\S]*?<\/\1>/gi;
+    for (let m = re.exec(text); m; m = re.exec(text)) out.push(m[0]);
+    return out;
+  };
+  if (!main) return { before: parts(body), after: [] };
+  const end = body.search(/<\/main>/i);
+  return { before: parts(body.slice(0, main.index)), after: end < 0 ? [] : parts(body.slice(end)) };
+}
+
+/**
+ * The new page's HTML, made from a sibling page (`index.html` first): its `<head>` (the project's stylesheets and
+ * scripts) with the title in the siblings' pattern (`Pricing · Site`), the sections every page shares around `<main>`
+ * (header and footer includes, or the markup itself), and a titled `<main>` in place of the sibling's content.
+ */
+export function htmlPageSource(root: string, title: string, pages: readonly string[] = htmlPages(root), file?: string): string {
+  const text = escapeHtml(title.trim() || "Page");
+  const read = (f: string) => {
+    try {
+      return readFileSync(path.join(root, f), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const docs = pages.map(read).filter(Boolean);
+  const base = docs[0];
+  if (!base) {
+    return `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${text}</title>\n  </head>\n  <body>\n    <main>\n      <h1>${text}</h1>\n    </main>\n  </body>\n</html>\n`;
+  }
+  // Shared: in every page (with one page, all of it).
+  const all = docs.map(bodySections);
+  const shared = (pick: (s: { before: string[]; after: string[] }) => string[]) =>
+    pick(all[0]!).filter((part) => all.every((s) => pick(s).includes(part)));
+  const before = shared((s) => s.before);
+  const after = shared((s) => s.after);
+  // The sibling's title pattern: `Home · Site` → `Pricing · Site`.
+  const suffix =
+    docs
+      .map((d) => /<title[^>]*>([\s\S]*?)<\/title>/i.exec(d)?.[1]?.trim() ?? "")
+      .map((t) => /\s[·|\-–—]\s.+$/.exec(t)?.[0])
+      .find(Boolean) ?? "";
+  const head = (/<head[^>]*>[\s\S]*?<\/head>/i.exec(base)?.[0] ?? "<head>\n    <meta charset=\"UTF-8\" />\n  </head>").replace(
+    /<title[^>]*>[\s\S]*?<\/title>/i,
+    `<title>${text}${suffix}</title>`,
+  );
+  // Assets are linked relative to the sibling; a page in another folder would need them re-pointed.
+  const fromDir = file ? path.posix.dirname(file) : ".";
+  const baseDir = path.posix.dirname(pages[0]!);
+  const repoint = (html: string) =>
+    fromDir === baseDir
+      ? html
+      : html.replace(/\b(href|src)="([^":#?/][^":]*)"/g, (all, attr: string, url: string) => `${attr}="${relativeSpecifier(fromDir, path.posix.join(baseDir, url)).replace(/^\.\//, "")}"`);
+  const htmlTag = /<html[^>]*>/i.exec(base)?.[0] ?? '<html lang="en">';
+  const mainClass = /<main(\s[^>]*)?>/i.exec(base)?.[1] ?? "";
+  const lines = [
+    "<!doctype html>",
+    htmlTag,
+    `  ${repoint(head)}`,
+    "  <body>",
+    ...before.map((p) => `    ${repoint(p)}`),
+    `    <main${mainClass}>`,
+    `      <h1>${text}</h1>`,
+    "    </main>",
+    ...after.map((p) => `    ${repoint(p)}`),
+    "  </body>",
+    "</html>",
+    "",
+  ];
+  return lines.join("\n");
+}
+
+/** The files that hold an HTML/CSS project's menu: the `<nav>` partial in `components/` when there is one, else each page with a `<nav>`. */
+function menuFiles(root: string, pages: readonly string[]): string[] {
+  const hasNav = (f: string) => {
+    try {
+      return /<nav[\s>][\s\S]*?<a\b[\s\S]*?<\/nav>/i.test(readFileSync(path.join(root, f), "utf8"));
+    } catch {
+      return false;
+    }
+  };
+  let partials: string[] = [];
+  try {
+    partials = readdirSync(path.join(root, "components"))
+      .filter((f) => /\.html?$/i.test(f))
+      .map((f) => `components/${f}`)
+      .filter(hasNav);
+  } catch {
+    /* no partials */
+  }
+  return partials.length ? partials : pages.filter(hasNav);
+}
+
+/**
+ * "Add to the menu" (C07, #1452): a link to the new page after the last link of every menu the pages share (the
+ * `<nav>` partial once, or each page's own `<nav>`). A menu that links the page already is left alone, and nothing
+ * else on a page changes. Returns the files it changed.
+ */
+export function addHtmlMenuLink(root: string, file: string, label: string, pages: readonly string[] = htmlPages(root)): string[] {
+  const changed: string[] = [];
+  for (const f of menuFiles(root, pages)) {
+    const abs = path.join(root, f);
+    const text = readFileSync(abs, "utf8");
+    const href = relativeSpecifier(path.posix.dirname(f.startsWith("components/") ? (pages[0] ?? f) : f), file).replace(/^\.\//, "");
+    const next = text.replace(/(<nav[\s>][\s\S]*?)(<a\b[^>]*>[^<]*<\/a>)(\s*)(<\/nav>)/i, (all, open: string, last: string, gap: string, close: string) => {
+      if (all.includes(`href="${href}"`)) return all;
+      // The last link and its indentation: the new one goes on its own line under it.
+      const before = open + last;
+      const indent = /\n([ \t]*)<a\b[^\n]*$/.exec(before)?.[1];
+      const link = `<a href="${href}">${escapeHtml(label.trim() || href)}</a>`;
+      return indent !== undefined ? `${before}\n${indent}${link}${gap}${close}` : `${before} ${link}${gap}${close}`;
+    });
+    if (next !== text) {
+      writeFileSync(abs, next);
+      changed.push(f);
+    }
+  }
+  return changed;
+}
+
+export interface HtmlPageInput extends DraftPageInput {
+  /** Also add a link to the page to the menu the pages share ({@link addHtmlMenuLink}), in the same step. */
+  menu?: boolean;
+}
+
+/**
+ * Make it real on a new screen in an HTML/CSS project (C07, #1452): writes `<slug>.html` at {@link htmlPromotionTarget},
+ * made by {@link htmlPageSource} from the project's own pages, and, with `menu`, adds it to the shared menu. The route
+ * is the page file (`/pricing.html`), as the project's server and Screens list it; the slug is the route's last
+ * segment (`/pricing` and `/pricing.html` both give `pricing.html`). Nothing else on any page changes.
+ */
+export function makeHtmlPage(root: string, input: HtmlPageInput): DraftPage {
+  const name = String(input.name ?? "").trim();
+  const asked = input.route?.trim() || proposedRoute(name);
+  if (!asked) throw new DraftPageError("Name the screen first: its page comes from its name", "invalid");
+  const last = (asked.split("/").filter(Boolean).pop() ?? "").replace(/\.html?$/i, "");
+  const slug = proposedRoute(last).slice(1) || proposedRoute(name).slice(1);
+  if (!slug || slug === "index") throw new DraftPageError(`Not a page name for a new page: ${JSON.stringify(asked)}`, "invalid");
+  const pages = htmlPages(root);
+  const target = htmlPromotionTarget(root, slug);
+  if (!validHtmlPromotionFile(target.file)) throw new DraftPageError(`Not a page file: ${JSON.stringify(target.file)}`, "invalid");
+  const abs = path.join(root, target.file);
+  if (existsSync(abs)) throw new DraftPageError(`There is a ${titleOfSlug(slug)} page already, so a new one wasn't made`, "taken");
+  const title = name || titleOfSlug(slug);
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, htmlPageSource(root, title, pages, target.file));
+  const menu = input.menu ? addHtmlMenuLink(root, target.file, title, pages) : [];
+  return { route: target.route, file: target.file, component: pascalCase(slug) || "Page", router: "file-routes", files: [target.file, ...menu] };
+}
