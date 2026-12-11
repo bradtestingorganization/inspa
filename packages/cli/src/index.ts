@@ -701,7 +701,8 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
       io.err(`inspa: --root ${opts.root} does not exist\n`);
       return 1;
     }
-    return runMcpServer({ root, version: getVersion(), log: io.err });
+    // #556: claim_scope and the other coordination tools go to the daemon's run scheduler.
+    return runMcpServer({ root, version: getVersion(), log: io.err, coordinationBridge: true });
   }
 
   let session: Session;
