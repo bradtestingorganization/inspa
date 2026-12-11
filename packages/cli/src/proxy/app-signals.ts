@@ -6,7 +6,8 @@
  *
  * - `redirect`: a page navigation (a `GET` the browser makes for a document or a frame) was answered with a 3xx and a
  *   `Location`. `from` is the path and query asked for, `to` where the browser goes next as a path and query of the
- *   proxy's own origin, or null when it leaves the proxy (an identity provider on another origin).
+ *   proxy's own origin, or null when it leaves the proxy (an identity provider on another origin): then `provider` is
+ *   that origin (http or https only) and `offsite` the path and query there ({@link offsiteRedirect}).
  * - `page`: a page navigation was answered 2xx with HTML.
  * - `reachable`: the dev server answered (any response, or a hot-reload socket it accepted).
  * - `unreachable`: the dev server refused the connection (`ECONNREFUSED`, `ECONNRESET` before it answered).
@@ -25,7 +26,7 @@ import type { IncomingMessage } from "node:http";
 export type HmrKind = "vite" | "next" | "webpack";
 
 export type AppSignal =
-  | { kind: "redirect"; from: string; to: string | null; status: number }
+  | { kind: "redirect"; from: string; to: string | null; status: number; provider?: string; offsite?: string }
   | { kind: "page"; route: string; status: number }
   | { kind: "reachable" }
   | { kind: "unreachable"; code: string }
@@ -73,6 +74,22 @@ export function redirectRoute(location: string, from: string, browserHost: strin
     const origin = `http://${browserHost}`;
     const url = new URL(location, new URL(from, origin));
     return url.origin === origin ? `${url.pathname}${url.search}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a redirect that leaves the proxy's origin sends the browser: the other origin (an identity provider,
+ * `https://accounts.example.com`) and the path and query there (`/oauth/authorize?client_id=…`). Null when it stays on
+ * the proxy, is not http or https, or can't be read.
+ */
+export function offsiteRedirect(location: string, from: string, browserHost: string): { provider: string; path: string } | null {
+  try {
+    const origin = `http://${browserHost}`;
+    const url = new URL(location, new URL(from, origin));
+    if (url.origin === origin || (url.protocol !== "https:" && url.protocol !== "http:")) return null;
+    return { provider: url.origin, path: `${url.pathname}${url.search}` };
   } catch {
     return null;
   }

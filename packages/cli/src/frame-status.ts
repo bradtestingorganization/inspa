@@ -6,8 +6,14 @@
  * - **Sign in**: a page navigation to a frame's route answered with a redirect to a sign-in route (`/login`,
  *   `/log-in`, `/signin`, `/sign-in`, `/sign_in`, `/auth…`, `/oauth`, `/sso`, as any segment of the path, or one of
  *   `signInRoutes`, from `inspa.config.json`: {@link configSignInRoutes}) sets every frame showing that route to `sign-in { from, to }`. The next page that route shows
- *   (a 2xx HTML answer once signed in) sets it back to `live`. A redirect to another origin (an identity provider) is
- *   not one: `to` is a route of the app, so it is left out.
+ *   (a 2xx HTML answer once signed in) sets it back to `live`. A redirect to another origin (an identity provider,
+ *   http or https) whose path is a sign-in path by the default segments (`/oauth/authorize`, `/o/oauth2/auth`,
+ *   `/login`) is one too: `provider` is that origin and `to` the path and query there. The app's own `signInRoutes`
+ *   are not matched on another origin.
+ *
+ * Frame ids are the canvas screens' ids and, for a report, the editor's frames made from a screen
+ * (`<screen>~state-…`, `~size-…`, `~theme-…`, `~pin-…`: Spread and pinned state frames, FR-7 and FR-10, which the
+ * editor keeps in its own view and the daemon never lists).
  * - **Snapshot**: the dev server refusing connections sets every frame to `snapshot { reason: "app-stopped" }` (a
  *   reset connection only when the probe then finds nothing listening: a kept-alive socket can be reset by a running
  *   server); a
@@ -130,6 +136,9 @@ export function configSignInRoutes(root: string, warn?: (message: string) => voi
   }
 }
 
+/** What follows `<screen>~` in a frame the editor made from a screen: a spread state, size or theme, or a pinned state. */
+const SCREEN_FRAME_SUFFIX = /^(?:state|size|theme|pin)-./;
+
 /** The default sign-in path segments. */
 const SIGN_IN_SEGMENT = /^(?:log-?in|sign[-_]?in|auth|auth[-_].*|authenticate|authorize|oauth2?|sso)$/i;
 
@@ -240,14 +249,25 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     return (await frames()).filter((f) => routePath(f.route) === p);
   };
 
-  const signIn = (from: string, to: string | null): void => {
-    if (!to || !isSignInRoute(to, extra) || isSignInRoute(from, extra)) return;
+  const signIn = (from: string, to: string | null, provider?: string, offsite?: string): void => {
+    if (isSignInRoute(from, extra)) return;
+    let status: FrameStatus;
+    if (to) {
+      if (!isSignInRoute(to, extra)) return;
+      status = { kind: "sign-in", from, to };
+    } else if (provider && offsite && isSignInRoute(offsite)) {
+      status = { kind: "sign-in", from, to: offsite, provider };
+    } else return;
     track(
       framesAt(from).then((at) => {
-        for (const f of at) setFrame(f.id, { kind: "sign-in", from, to });
+        for (const f of at) setFrame(f.id, status);
       }),
     );
   };
+
+  /** Whether `frameId` is a frame of `all`, or a frame the editor made from one (`<screen>~state-…`). */
+  const isFrame = (all: FrameRef[], frameId: string): boolean =>
+    all.some((f) => f.id === frameId || (frameId.startsWith(`${f.id}~`) && SCREEN_FRAME_SUFFIX.test(frameId.slice(f.id.length + 1))));
 
   const page = (route: string): void => {
     const p = routePath(route);
@@ -367,7 +387,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
   };
 
   const report = async ({ frameId, status }: FrameStatusReport): Promise<FrameStatus | null> => {
-    if (!(await frames()).some((f) => f.id === frameId)) return null;
+    if (!isFrame(await frames(), frameId)) return null;
     const now = set.get(frameId);
     if (closed) return now ?? { kind: "live" };
     if (status.kind === "live") {
@@ -394,7 +414,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
       try {
         switch (signal.kind) {
           case "redirect":
-            signIn(signal.from, signal.to);
+            signIn(signal.from, signal.to, signal.provider, signal.offsite);
             break;
           case "page":
             page(signal.route);

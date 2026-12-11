@@ -58,6 +58,22 @@ class FakeApp {
         res.on("close", () => this.streams.delete(res));
         return;
       }
+      // An identity provider on another origin, and other origins that are no sign-in.
+      if (req.url === "/settings?sso=1" && !this.signedIn) {
+        res.writeHead(302, { Location: "https://accounts.example.com/oauth/authorize?client_id=ledgerly&redirect_uri=%2Fsettings" });
+        res.end();
+        return;
+      }
+      if (req.url === "/settings?away=1") {
+        res.writeHead(302, { Location: "https://example.com/pricing" });
+        res.end();
+        return;
+      }
+      if (req.url === "/settings?ftp=1") {
+        res.writeHead(302, { Location: "ftp://accounts.example.com/login" });
+        res.end();
+        return;
+      }
       if (req.url === "/elsewhere") {
         res.writeHead(302, { Location: "https://id.example.com/login" });
         res.end();
@@ -225,7 +241,38 @@ describe("sign-in (FR-8, #442)", () => {
     ]);
   });
 
-  it("leaves out a script's fetch, a redirect to another origin, and a route no frame shows", async () => {
+  it("a 302 to another origin's /oauth/authorize sets sign-in with the provider, and back to live once signed in (#951)", async () => {
+    const res = await navigate(proxy, "/settings?sso=1");
+    expect(res.status).toBe(302);
+    await until(() => frameEvents().length > 0, "a frame status");
+    await tracker.idle();
+    expect(frameEvents()).toEqual([
+      {
+        type: "frames.status.changed",
+        frameId: "settings",
+        status: {
+          kind: "sign-in",
+          from: "/settings?sso=1",
+          to: "/oauth/authorize?client_id=ledgerly&redirect_uri=%2Fsettings",
+          provider: "https://accounts.example.com",
+        },
+      },
+    ]);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+    app.signedIn = true;
+    await navigate(proxy, "/settings");
+    await until(() => frameEvents().length > 1, "live again");
+    expect(frameEvents()[1]).toEqual({ type: "frames.status.changed", frameId: "settings", status: { kind: "live" } });
+  });
+
+  it("leaves out another origin's page that is no sign-in, and a redirect to a scheme other than http or https (#951)", async () => {
+    await navigate(proxy, "/settings?away=1");
+    await navigate(proxy, "/settings?ftp=1");
+    await tracker.idle();
+    expect(frameEvents()).toEqual([]);
+  });
+
+  it("leaves out a script's fetch, a route no frame shows, and a provider's sign-in for a route no frame shows", async () => {
     await navigate(proxy, "/settings", "empty");
     await navigate(proxy, "/elsewhere");
     await navigate(proxy, "/invoices");
@@ -342,6 +389,19 @@ describe("crashed (FR-8, #442)", () => {
     ]);
     for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
     expect(tracker.all().map((e) => e.frameId)).toEqual(["invoices", "settings"]);
+  });
+
+  it("takes reports for the editor's state frames of a screen (spread states, sizes, themes, pins), not for other ids (#951)", async () => {
+    for (const id of ["invoices~state-empty", "invoices~size-768", "invoices~theme-dark", "invoices~pin-modal", "invoices~state-empty~size-768"]) {
+      expect(await tracker.report({ frameId: id, status: crash() })).toEqual(crash());
+      expect(tracker.status(id)).toEqual(crash());
+      expect(await tracker.report({ frameId: id, status: { kind: "live" } })).toEqual({ kind: "live" });
+    }
+    expect(tracker.status("invoices")).toBeUndefined();
+    for (const id of ["invoices~", "invoices~other-x", "invoices-copy", "main-invoices~state-empty", "nope~state-empty"]) {
+      expect(await tracker.report({ frameId: id, status: crash() })).toBeNull();
+    }
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
   });
 
   it("a live report never clears a sign-in or a snapshot, and a frame on a snapshot keeps it when its page throws", async () => {
