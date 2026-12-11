@@ -33,14 +33,21 @@ afterEach(async () => {
   rmSync(cfg, { recursive: true, force: true });
 });
 
-function send(method: string, path: string, body?: string): Promise<{ status: number; json: any }> {
+interface Reply {
+  current?: string | null;
+  workspaces?: unknown[];
+  resolved?: Record<string, unknown>;
+  error?: string;
+}
+
+function send(method: string, path: string, body?: string): Promise<{ status: number; json: Reply }> {
   const headers = { host: `127.0.0.1:${server.port}`, "content-type": "application/json", "x-inspa-token": server.token };
   return new Promise((ok, fail) => {
     const req = request({ host: "127.0.0.1", port: server.port, method, path, headers }, (res) => {
       let text = "";
       res.setEncoding("utf8");
       res.on("data", (c) => (text += c));
-      res.on("end", () => ok({ status: res.statusCode ?? 0, json: text ? JSON.parse(text) : undefined }));
+      res.on("end", () => ok({ status: res.statusCode ?? 0, json: text ? (JSON.parse(text) as Reply) : {} }));
     });
     req.on("error", fail);
     req.end(body);
@@ -81,7 +88,7 @@ describe("GET /api/workspaces, POST /api/workspaces/current (#1014)", () => {
     const clear = await send("POST", "/api/workspaces/current", JSON.stringify({ id: null }));
     expect(clear.json.current).toBeNull();
     expect((await send("GET", "/api/settings")).json.resolved).toMatchObject({ edit: "sonnet" });
-    expect((await send("GET", "/api/settings")).json.resolved.workspace).toBeUndefined();
+    expect((await send("GET", "/api/settings")).json.resolved?.workspace).toBeUndefined();
   });
 
   it("an unknown id or a bad body is 4xx with one line, and changes nothing", async () => {
