@@ -706,3 +706,43 @@
 @media (prefers-reduced-motion: reduce) {
   .ed-fr[data-changed-pulse]::after { animation: none; opacity: 0; }
 }
+/* One change opened › Style (#880, V3-10): what changed in words, tokens by name. */
+.ed-hist-style {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.ed-hist-style li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.ed-hist-style .p {
+  color: var(--ink);
+  margin-right: 2px;
+}
+.ed-hist-style .ar,
+.ed-hist-style .none {
+  color: var(--muted);
+}
+.ed-hist-tok {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-hist-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
