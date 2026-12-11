@@ -23,13 +23,17 @@
 .ed-fr > .v-fh > .ed-fh-route { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* SR-6: a new screen's proposed route reads as its route (muted mono), with the rename field's look while edited. */
 .ed-fr > .v-fh > .ed-fh-route-proposed {
+  box-sizing: border-box;
+  height: 22px;
   margin: 0;
   padding: 0 4px;
   border: 0;
   border-radius: var(--r-1);
   background: none;
-  color: inherit;
-  font: inherit;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  line-height: 22px;
   cursor: text;
 }
 .ed-fr > .v-fh > .ed-fh-route-proposed:hover:not(:disabled) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
@@ -43,8 +47,10 @@
   border-radius: var(--r-1);
   background: var(--paper);
   box-shadow: inset 0 0 0 1px var(--sel);
-  color: inherit;
-  font: inherit;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  line-height: 22px;
   outline: none;
 }
 /* Below 15% (SH-3, data-lod on the canvas) the frame's block carries its name at screen size, in place of the header. */

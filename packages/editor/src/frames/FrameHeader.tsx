@@ -336,7 +336,8 @@ function ProposedRoute({ id, route, propose }: { id: string; route: string; prop
         value={text}
         // biome-ignore lint/a11y/noAutofocus: the person just asked to edit it.
         autoFocus
-        size={Math.max(8, text.length + 1)}
+        // As wide as the route it edits plus room for the caret, so opening it barely moves the chips after it.
+        style={{ width: `calc(${Math.max(4, text.length) + 1}ch + 8px)` }}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => done(true)}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
