@@ -35,6 +35,7 @@ import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ADD_ASSET_BODY_MAX, ADD_ASSET_REFUSALS } from "./edit-routes/asset-body.js";
 import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js";
+import { INSERT_REFUSALS } from "./edit-routes/insert-body.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { EXPLORE_REFUSALS } from "./explore-drafts-api.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
@@ -80,10 +81,10 @@ const SESSION_WRITES = [
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
- * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
- * `props`, a new explore draft's `files` (also up to 100 MB, over the cap). An explore pick's `reasons` and a shared
- * selection's `revs` (`presence.select`) are such records too; they are checked, and refused in their route's words
- * through {@link ROUTE_REFUSALS}, which never name a key.
+ * keyed by what was sent, where a refusal would name a sent key (#1572): a blank draft's `props` and a new explore
+ * draft's `files` (also up to 100 MB, over the cap). An explore pick's `reasons`, a shared selection's `revs`
+ * (`presence.select`) and an insert's `props` (`edit.insert`) are such records too; they are checked, and refused in
+ * their route's words through {@link ROUTE_REFUSALS}, which never name a key.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -246,6 +247,14 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // the editor picks only a draft it lists (#12).
   "canvas.pickExploreDraft",
   "canvas.restoreExploreDrafts",
+  // Insert from the Library (edit-routes/insert-move.ts reads with edit-routes/shared.ts `readBody`, which takes the
+  // stash, up to MAX_BODY, the check's own cap; an empty body is its "Body must be JSON: …" 400, so it is not on
+  // EMPTY_AS_OBJECT). A refusal is the route's own, through ROUTE_REFUSALS (`INSERT_REFUSALS`,
+  // edit-routes/insert-body.ts, the reader the route itself runs): a body without a `target`, a `where`, a
+  // `component: { name, file }`, or with `props` or `children` of another type gets the route's 400 sentence, which
+  // never names a sent prop (#1572). A `route` that is no same-origin path, which the schema refuses and the route
+  // drops, is still the route's. The route judged the body before its 409 busy, so no order changes (#12).
+  "edit.insert",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -314,6 +323,7 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and an explore pick or restore (explore-drafts-api.ts `EXPLORE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
+ * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -330,6 +340,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...STATIC_HANDOFF_REFUSALS,
   ...SESSION_HANDOFF_REFUSALS,
   ...EXPLORE_REFUSALS,
+  ...INSERT_REFUSALS,
 ]);
 
 /**

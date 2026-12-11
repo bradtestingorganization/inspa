@@ -1,0 +1,78 @@
+# Draw perf budgets (#1348; master doc › E16 Draw › DR-11): e2e/draw-perf.spec.ts on a draft with 2,000 drawn layers,
+# alone on its runner, against e2e/draw-perf-budgets.json (judged as the `perf` job is: e2e/perf-fitness.ts, the median
+# of three rounds, and a busy runner reads "not measured", never red). It runs nightly on main and on pull requests that
+# change the draft host's drawing code (packages/editor/src/scene/) or the spec itself.
+#
+# NOT a required check (#1348's AC3): it becomes one (the ruleset, and ci.yml if it moves there) only after 10 green
+# nightly runs in a row with a clean flake ledger. Until then a red run is a signal for the editor lane, not a gate.
+name: draw-perf
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packages/editor/src/scene/**"
+      - "e2e/draw-perf.spec.ts"
+      - "e2e/draw-perf-budgets.json"
+      - ".github/workflows/draw-perf.yml"
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: draw-perf-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  draw-perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      INSPA_AGENT: fake
+      INSPA_DRAW_PERF: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - run: npm run build
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - timeout-minutes: 8
+        run: bash .github/scripts/playwright-install.sh chromium
+      - run: npx playwright test --project draw-perf --reporter=list,./e2e/flaky-reporter.mjs
+      # The flake ledger (tools/flake_ledger.py) reads this, so AC3's "10 green nightly runs, ledger clean" can be checked.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flaky-draw-perf
+          path: flaky.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: draw-perf-results
+          path: test-results/
+          retention-days: 7
