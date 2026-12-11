@@ -1266,63 +1266,61 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
       // can be starved past several frames on a loaded machine.
       const tracking = page.evaluate(
         () =>
-          new Promise<{ samples: { t: number; top: number; h: number; esc: boolean }[]; props: string[]; easings: string[] }>(
-            (resolve) => {
-              const samples: { t: number; top: number; h: number; esc: boolean }[] = [];
-              const props = new Set<string>();
-              const easings = new Set<string>();
-              const t0 = performance.now();
-              let escAt = -1;
-              const onKey = (e: KeyboardEvent) => {
-                if (e.key === "Escape" && escAt < 0) escAt = performance.now();
-              };
-              document.addEventListener("keydown", onKey, true);
-              const query = () => document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
-              let frameAt = -1;
-              const probe = document.createElement("div");
-              probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;visibility:hidden";
-              document.body.append(probe);
-              const ro = new ResizeObserver(() => {
-                const c = query();
-                if (!c || frameAt < 0 || samples.at(-1)?.t === frameAt) return;
-                const r = c.getBoundingClientRect();
-                samples.push({ t: frameAt, top: r.top, h: r.height, esc: escAt >= 0 });
-              });
-              ro.observe(probe);
-              let n = 0;
-              const tick = (now: number) => {
-                frameAt = now;
-                probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
-                const c = query();
-                if (c && n++ % 4 === 0) {
-                  for (const a of c.getAnimations({ subtree: true })) {
-                    const eff = a.effect as KeyframeEffect | null;
-                    if (!eff) continue;
-                    easings.add(eff.getTiming().easing ?? "");
-                    for (const kf of eff.getKeyframes()) {
-                      for (const k of Object.keys(kf)) {
-                        if (k !== "offset" && k !== "easing" && k !== "composite" && k !== "computedOffset") props.add(k);
-                      }
+          new Promise<{ samples: { t: number; top: number; h: number; esc: boolean }[]; props: string[]; easings: string[] }>((resolve) => {
+            const samples: { t: number; top: number; h: number; esc: boolean }[] = [];
+            const props = new Set<string>();
+            const easings = new Set<string>();
+            const t0 = performance.now();
+            let escAt = -1;
+            const onKey = (e: KeyboardEvent) => {
+              if (e.key === "Escape" && escAt < 0) escAt = performance.now();
+            };
+            document.addEventListener("keydown", onKey, true);
+            const query = () => document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
+            let frameAt = -1;
+            const probe = document.createElement("div");
+            probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;visibility:hidden";
+            document.body.append(probe);
+            const ro = new ResizeObserver(() => {
+              const c = query();
+              if (!c || frameAt < 0 || samples.at(-1)?.t === frameAt) return;
+              const r = c.getBoundingClientRect();
+              samples.push({ t: frameAt, top: r.top, h: r.height, esc: escAt >= 0 });
+            });
+            ro.observe(probe);
+            let n = 0;
+            const tick = (now: number) => {
+              frameAt = now;
+              probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
+              const c = query();
+              if (c && n++ % 4 === 0) {
+                for (const a of c.getAnimations({ subtree: true })) {
+                  const eff = a.effect as KeyframeEffect | null;
+                  if (!eff) continue;
+                  easings.add(eff.getTiming().easing ?? "");
+                  for (const kf of eff.getKeyframes()) {
+                    for (const k of Object.keys(kf)) {
+                      if (k !== "offset" && k !== "easing" && k !== "composite" && k !== "computedOffset") props.add(k);
                     }
                   }
                 }
-                // Until the fold has settled back into the line (liquid marks it open again at rest), however slow
-                // the machine is.
-                const wall = performance.now();
-                const settled = escAt >= 0 && wall - escAt > 300 && c?.dataset.state === "open";
-                if (settled || wall - t0 > 30_000) {
-                  document.removeEventListener("keydown", onKey, true);
-                  return setTimeout(() => {
-                    ro.disconnect();
-                    probe.remove();
-                    resolve({ samples, props: [...props], easings: [...easings] });
-                  }, 50);
-                }
-                requestAnimationFrame(tick);
-              };
+              }
+              // Until the fold has settled back into the line (liquid marks it open again at rest), however slow
+              // the machine is.
+              const wall = performance.now();
+              const settled = escAt >= 0 && wall - escAt > 300 && c?.dataset.state === "open";
+              if (settled || wall - t0 > 30_000) {
+                document.removeEventListener("keydown", onKey, true);
+                return setTimeout(() => {
+                  ro.disconnect();
+                  probe.remove();
+                  resolve({ samples, props: [...props], easings: [...easings] });
+                }, 50);
+              }
               requestAnimationFrame(tick);
-            },
-          ),
+            };
+            requestAnimationFrame(tick);
+          }),
       );
       await title.click();
       await page.waitForTimeout(100);
@@ -1332,7 +1330,10 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
       // It really grew (40 px line to its card, about 118 px) and then folded back into the line.
       const tallest = Math.max(...res.samples.map((s) => s.h));
       expect(tallest, "the line grew into its card").toBeGreaterThan(60);
-      expect(res.samples.some((s) => s.esc), "Esc landed while tracking").toBe(true);
+      expect(
+        res.samples.some((s) => s.esc),
+        "Esc landed while tracking",
+      ).toBe(true);
       expect(res.samples.at(-1)!.h, "it folded back into the line").toBeLessThan(60);
       // V3-01 T-MO-06 (which T-RN-16 names): never more than 24 px between two rAF samples, that is per 60 Hz frame.
       // A loaded runner paints every 30 to 150 ms, and the spring keeps moving through the gap: at the glide spring's
