@@ -1165,7 +1165,9 @@
   overflow: visible;
   pointer-events: none;
 }
-.ed-slot-avatar { display: inline-flex; align-items: center; min-width: 0; }
+/* The avatar spot: just left of the top-right island, out of its flow, so filling or emptying it never moves zoom,
+   Share or Send to dev (the island would otherwise grow leftwards). */
+.ed-slot-avatar { position: absolute; right: calc(100% + 8px); top: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; white-space: nowrap; }
 .ed-slot-icon { display: contents; }
 .ed-slot-pan { overflow: auto; }
 .ed-slot-panbody { display: flex; flex-direction: column; min-height: 0; flex: 1; }
