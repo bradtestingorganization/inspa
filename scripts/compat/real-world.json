@@ -136,7 +136,7 @@
     },
     {
       "name": "shadcn-admin",
-      "$comment": "CP-3 (#1525). Vite 8 + Tailwind v4 + shadcn/ui (components.json), TanStack Router in plain SPA mode, React 19. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The token round trip (TK-1) reuses this app for its Tailwind v4 theme. `verified` stays false until a harness run is green at this sha.",
+      "$comment": "CP-3 (#1525). Vite 8 + Tailwind v4 + shadcn/ui (components.json), TanStack Router in plain SPA mode, React 19. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The token round trip (TK-1) reuses this app for its Tailwind v4 theme. Run 48858184343 (2026-12-11): install, dev and both routes ok, click-to-source 1/1 exact, but the direct edit's double-click never found the heading still (#1641, which also broke tailwind-nextjs-blog on main); a local rerun the same day got the edit started but its commit refused 409 no-token (#1615). `verified` stays false until a harness run is green at this sha.",
       "repo": "https://github.com/satnaing/shadcn-admin",
       "sha": "de00d9aecf83d50a2aba9770fdf25c4811b39281",
       "licence": "MIT",
@@ -155,7 +155,7 @@
     },
     {
       "name": "forge42-base-stack",
-      "$comment": "CP-3 (#1525). React Router 7 framework mode (SSR through react-router-hono-server's Vite plugin), Tailwind v4, i18next. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). Swapped in for remix-run/react-router-templates, which has no licence file and pins react-router to `*`. Its vite.config reads PORT and sets `server.open`; BROWSER=none stops that open. package.json's engines ask for Node >=24.3 and pnpm refuses to install a project whose own engines do not match, so on the workflow's Node 22 the install is expected to fail: kept with `verified: false` and a lane bug (CP-3 rule), not dropped. `verified` stays false until a harness run is green at this sha.",
+      "$comment": "CP-3 (#1525). React Router 7 framework mode (SSR through react-router-hono-server's Vite plugin), Tailwind v4, i18next. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). Swapped in for remix-run/react-router-templates, which has no licence file and pins react-router to `*`. Its vite.config reads PORT and sets `server.open`; BROWSER=none stops that open. package.json's engines ask for Node >=24.3, but pnpm 10 installs it on the workflow's Node 22 all the same. Verified green in run 48858184343 (2026-12-11): installed in 6.4s, dev ready in 3.5s, / ok, click-to-source 1/1 exact, the direct edit landed in app/routes/_index.tsx.",
       "repo": "https://github.com/forge42dev/base-stack",
       "sha": "55395245b3655ffe2a1fe97c269c1f7fceaa85eb",
       "licence": "MIT",
@@ -171,11 +171,11 @@
         "elements": [{ "id": "stack", "selector": "h1 span:text-is(\"Stack\")", "source": "app/routes/_index.tsx:36:9" }],
         "edit": { "element": "stack", "text": "Starter", "file": "app/routes/_index.tsx" }
       },
-      "verified": false
+      "verified": true
     },
     {
       "name": "next-app-router-playground",
-      "$comment": "CP-3 (#1525). Next 16 (16.4.0-canary.12, as the repo pins it) App Router on Turbopack (`next dev --turbopack`, Next 16's default bundler), React 19.2, Tailwind v4, Cache Components. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The canvas element is the 'Playground' heading of ui/global-nav.tsx, a 'use client' component on every page; the page bodies are Server Components (with 'use cache'), which the proxy cannot give a source. `verified` stays false until a harness run is green at this sha.",
+      "$comment": "CP-3 (#1525). Next 16 (16.4.0-canary.12, as the repo pins it) App Router on Turbopack (`next dev --turbopack`, Next 16's default bundler), React 19.2, Tailwind v4, Cache Components. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The canvas element is the 'Playground' heading of ui/global-nav.tsx, a 'use client' component on every page; the page bodies are Server Components (with 'use cache'), which the proxy cannot give a source. Run 48858184343 (2026-12-11): install, dev and both routes ok, click-to-source 1/1 exact, but every GET /api/text after the double-click was refused 409 no-token, so the text edit never began (#1615: the page-scan frames clear the selection's tokens). `verified` stays false until a harness run is green at this sha.",
       "repo": "https://github.com/vercel/next-app-router-playground",
       "sha": "b5c0f7eaf1ed070d20aa29f435ce22a48b987684",
       "licence": "MIT",
