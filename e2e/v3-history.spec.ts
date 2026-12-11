@@ -623,7 +623,7 @@ async function watchBanner(page: Page) {
       const m = /scale\(([\d.e-]+)/.exec(banner.style.transform);
       if (m) seen.scales.push(Number(m[1]));
       if (banner.dataset.motion && !seen.motions.includes(banner.dataset.motion)) seen.motions.push(banner.dataset.motion);
-      for (const el of banner.querySelectorAll(".ed-banner-text *")) {
+      for (const el of Array.from(banner.querySelectorAll(".ed-banner-text *"))) {
         for (const a of el.getAnimations()) {
           const t = a.effect?.getTiming();
           seen.longest = Math.max(seen.longest, Number(t?.duration) || 0);
