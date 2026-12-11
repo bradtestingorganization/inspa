@@ -1519,8 +1519,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     }
   });
 
-  // Every budget in the file was measured: a metric that is in the file and not in the run is a hole.
-  expect(results.map((r) => r.key).sort()).toEqual(Object.keys(config.budgets).sort());
+  // Every budget in the file was measured: a metric that is in the file and not in the run is a hole. The cold rows run
+  // only where INSPA_PERF_COLD is set (main-e2e), so a PR-tier run doesn't expect them (#1490).
+  const cold = new Set(["firstFrameCold", "whiteBoxCold"]);
+  const expected = Object.keys(config.budgets).filter((k) => process.env.INSPA_PERF_COLD || !cold.has(k));
+  expect(results.map((r) => r.key).sort()).toEqual(expected.sort());
   await conclude("perf budgets (#742):", results, test.info());
 });
 
