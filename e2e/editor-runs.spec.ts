@@ -821,8 +821,7 @@ test("RN-6 + ⌘.: a run waiting on its question stops; the question closes and 
   await send(page, "Quieter header ask: Grey or blue?");
   const line = lineOf(page, "Quieter header");
   await expect(line).toHaveAttribute("data-status", "need", { timeout: 60_000 });
-  const openQuestions = () =>
-    page.evaluate(async () => ((await (await fetch("/api/runs/questions")).json()) as { questions: unknown[] }).questions.length);
+  const openQuestions = () => page.evaluate(async () => ((await (await fetch("/api/runs/questions")).json()) as { questions: unknown[] }).questions.length);
   await expect.poll(openQuestions).toBeGreaterThan(0);
   const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
   await page.keyboard.press("ControlOrMeta+Period");

@@ -210,7 +210,13 @@ describe("⌘. on a run waiting on its question (RN-6)", () => {
       getSession: async () => ({ steps: [] }),
       edit: async (_req: EditRequest, opts?: { onEvent?: (e: EditStreamEvent) => void }) => {
         opts?.onEvent?.({ type: "started", jobId: "j-9" } as EditStreamEvent);
-        opts?.onEvent?.({ type: "question", runId: "j-9", questionId: "q1", text: "Grey or blue?", quickAnswers: ["Grey", "Blue"] } as unknown as EditStreamEvent);
+        opts?.onEvent?.({
+          type: "question",
+          runId: "j-9",
+          questionId: "q1",
+          text: "Grey or blue?",
+          quickAnswers: ["Grey", "Blue"],
+        } as unknown as EditStreamEvent);
         asked.open();
         await stop;
         throw new ApiError("Cancelled from the Inspa UI", 499, "cancelled");
