@@ -840,14 +840,16 @@
 /* The first-edit hint (ON-5, FirstEditHint.tsx): one quiet line near the top of the canvas on a project's first open,
    under the banners; it enters on soft (liquid.enter) and leaves after the first edit lands or Got it. Only Got it
    takes the pointer: a click on its words reaches the app under it, so the hint never stands in the way of the edit
-   it suggests. */
+   it suggests. Centred by its insets and auto margins, not a transform: liquid writes the element's transform while it
+   enters, so a translateX(-50%) here was dropped for the whole enter and the card jumped left when it settled. */
 .ed-first-hint {
   position: absolute;
-  left: 50%;
+  left: 16px;
+  right: 16px;
   top: 60px;
-  transform: translateX(-50%);
+  width: fit-content;
+  margin-inline: auto;
   box-sizing: border-box;
-  max-width: calc(100% - 32px);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -862,6 +864,12 @@
   pointer-events: none;
 }
 .ed-first-hint button { pointer-events: auto; }
+/* First run's "Add N more" bar (72 px from the top) steps down under the hint rather than being covered by it (a click
+   on the hint's words would reach the hidden button); it glides back up when the hint leaves. translate, not top, so
+   only a transform moves. */
+.ed-pages-bar { transition: translate var(--dur-3) var(--ease-out); }
+.ed-canvas:has(> .ed-first-hint) > .ed-pages-bar { translate: 0 36px; }
+@media (prefers-reduced-motion: reduce) { .ed-pages-bar { transition: none; } }
 
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
    rises 12 px (on screen) and fades in on soft, 40 ms after the one before; a camera move lets the rest go at once.
