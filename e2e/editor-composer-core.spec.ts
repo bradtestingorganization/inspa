@@ -8,7 +8,7 @@
 //   3. With no agent connected (the default agent signed out), the prompt row and the control row say how to connect,
 //      and / still lists the commands, with no git words ("with the live version").
 //   4. Suggestions show within 50 ms of a key, and with the Screens panel open the composer sits right of it.
-//   5. @ lists tokens, agents and screens; a pick is a grey chip. The agent picker and the + menu; Connect another
+//   5. @ lists tokens, agents and screens, also when the host's tokens land after the @; a pick is a grey chip. The agent picker and the + menu; Connect another
 //      agent opens Settings › Connections.
 //   6. CM-10: a prompt on a selected screen sends one edit with the run's leash, and the runs pill shows it within
 //      1 s; SR-3 (#1140): it is anchored on the screen's page and changes only that file; a screen the app only links
@@ -215,6 +215,29 @@ for (const theme of ["light", "dark"] as const) {
     expect(words).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
   });
 }
+
+// #1147: the host fetches its tokens and components once, after the editor opens. An @ typed before they land (a quick
+// @ on a slow first load: on CI this test's twin above failed so) shows them in the list already open, with no other key.
+test("@ typed before the host's tokens and components land lists them once they do", async ({ page }) => {
+  // The host's components are held until the @ list is open.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/components", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Match @");
+  const menu = page.getByTestId("composer-mention-menu");
+  await expect(menu.getByTestId("composer-mention-screen-s1")).toBeVisible();
+  // The host reads tokens and components together, so no token yet either.
+  await expect(menu.locator('[data-testid^="composer-mention-token-"]')).toHaveCount(0);
+  release();
+  // With an empty query the 8 rows are all tokens, the host's first.
+  await expect(menu.locator('[data-testid^="composer-mention-token-"]').first()).toContainText("token", { timeout: 10_000 });
+  await expect(page.getByTestId("composer-input")).toHaveValue("Match @");
+});
 
 for (const theme of ["light", "dark"] as const) {
   test(`the agent picker and the + menu; Connect another agent opens Settings › Connections (${theme})`, async ({ page }, info) => {

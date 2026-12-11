@@ -82,6 +82,9 @@ describe("frame header truncation (FR-2)", () => {
     expect(headerSub({ route: "", draft: true }, "inspa/drafts/empty-state.tsx", mode)).toBe("inspa/drafts/empty-state.tsx");
     expect(headerSub({ route: "", draft: true }, undefined, mode)).toBeNull();
     expect(headerSub({ route: "/invoices" }, "ignored.tsx", mode)).toBe("/invoices");
+    // AU-1: never the route twice; a readable name keeps its route beside it.
+    expect(headerSub({ route: "/invoices", name: "/invoices" }, undefined, mode)).toBeNull();
+    expect(headerSub({ route: "/invoices", name: "Invoices" }, undefined, mode)).toBe("/invoices");
     // A pinned state names its screen in place of the route (FR-10).
     expect(headerSub({ route: "/invoices", parent: "Invoices" }, undefined, mode)).toBe("Invoices");
     expect(headerSub({ route: "/invoices", parent: "Invoices" }, undefined, headerMode(1280, 1, true))).toBeNull();
