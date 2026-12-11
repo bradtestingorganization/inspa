@@ -305,6 +305,38 @@ test("a screen the project only links to fails as a card that says why, and send
   expect(edits).toBe(0);
 });
 
+test("with nothing selected, a prompt on an app with no router config runs on the nav that links its pages (#1224)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  // The demo's own routes (`router: "links"`, every route from src/layout/Sidebar.tsx), not withRouter's.
+  const routes = page.waitForResponse((r) => r.url().endsWith("/api/routes"));
+  await open(page);
+  const listed = (await (await routes).json()) as { router: string; routes: Array<{ source: string; file: string; line: number }> };
+  expect(listed.router).toBe("links");
+  const nav = listed.routes.find((r) => r.file)!;
+  expect(nav.source).toBe("link");
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Make the overdue rows louder");
+  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+  await page.keyboard.press("Enter");
+  const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string };
+  expect(body.selection.src).toBe(`${nav.file}:${nav.line}`);
+  expect(body.prompt).toContain("Project-level request");
+  expect(body.prompt).toContain("where the app links to its pages");
+  expect(body.prompt).toMatch(/Routes in the app: .*\/dashboard.*\/invoices/);
+  expect(body.route).toBeUndefined();
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
+  // The server takes the anchor and starts the run with the project-level context. The fake agent then stops at the
+  // agent step: it edits only a JSX tag on the anchor's line, and the nav's line is a `navItems` entry. Sending these
+  // prompts down the server's open run (#1133), which the fake plans, is the follow-up (see #1224).
+  const stream = await (await (await edit).response())!.text();
+  expect(stream).toContain('"type":"started"');
+  expect(stream).toContain(`"src":"${nav.file}:${nav.line}"`);
+  await expect(page.getByText("Couldn't find where this app declares its routes")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-started.png") });
+});
+
 test("two selected screens and one prompt start two runs", async ({ page }) => {
   test.setTimeout(180_000);
   await withRouter(page);
