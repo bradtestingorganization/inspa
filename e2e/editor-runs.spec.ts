@@ -1502,7 +1502,8 @@ test("RN-11: an edit from the composer names its frame's size and its spread sta
     };
     // ONE_SCREEN_WORKSPACE: `/` at 1280 × 800; the screen shows the app's own data, so it names no state of its own.
     // The header is on this screen only, so Used on names nothing.
-    expect(body.route).toBe("/");
+    // SR-3 (#1140): the app redirects `/` to `/invoices`, and a prompt is about the page the frame landed on.
+    expect(body.route).toBe("/invoices");
     expect(body.view).toMatchObject({ width: 1280, height: 800 });
     expect(body.view?.state).toBeUndefined();
     if (fixtures.length) expect(body.view?.states).toEqual(fixtures);
@@ -1561,4 +1562,75 @@ test("⌘. on a ×3 run stops it without cancelling any edit; no options are dra
   await expect(page.locator("[data-frame^='option-']")).toHaveCount(0);
   expect(cancels).toEqual([]);
   await page.unroute("**/api/variants");
+});
+
+test("RN-3 Landing: once its step is written the run's line says Landing, then Landed", async ({ page }) => {
+  test.setTimeout(120_000);
+  // The Landing window is the server's check pass and step record, between the stream's files-changed and its done.
+  // With the fake agent it can be a millisecond, so the page holds the done line back 1.5 s, as a slow check would.
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await real(input, init);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!/\/api\/edit$/.test(url) || !res.body) return res;
+      const reader = res.body.getReader();
+      const enc = new TextEncoder();
+      const dec = new TextDecoder();
+      let buf = "";
+      const body = new ReadableStream<Uint8Array>({
+        async pull(ctl) {
+          const { done, value } = await reader.read();
+          if (done) {
+            if (buf) ctl.enqueue(enc.encode(buf));
+            ctl.close();
+            return;
+          }
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const l of lines) {
+            if (/"type":"done"/.test(l)) await new Promise((ok) => setTimeout(ok, 1500));
+            ctl.enqueue(enc.encode(`${l}\n`));
+          }
+        },
+      });
+      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    };
+  });
+  await open(page);
+  // Every name a run's line takes is recorded in the page rather than waited for.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __runLabels: string[] }).__runLabels = seen;
+    const note = (el: Element) => {
+      const label = el.getAttribute("aria-label");
+      if (label && el.getAttribute("data-testid") === "run-card" && seen[seen.length - 1] !== label) seen.push(label);
+    };
+    new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === "attributes" && m.target instanceof Element) note(m.target);
+        m.addedNodes.forEach((n) => {
+          if (!(n instanceof Element)) return;
+          note(n);
+          n.querySelectorAll('[data-testid="run-card"]').forEach(note);
+        });
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-label"] });
+  });
+  // A style line the fake agent writes, so the step changes the file whatever earlier tests left in it.
+  await send(page, "Landing pill tighter\n- letter-spacing: 0.25px");
+  const line = lineOf(page, "Landing pill tighter");
+  // While it lands the card offers no Stop: the step is written and a stop could no longer take it back.
+  await expect(line).toHaveAttribute("aria-label", /^Landing, Landing pill tighter/, { timeout: 60_000 });
+  await expect(line.getByTestId("run-stop")).toHaveCount(0);
+  await line.getByTestId("run-line-title").click();
+  await expect(line.getByTestId("run-stop")).toHaveCount(0);
+  await expect(line).toHaveAttribute("aria-label", /^Landing, /);
+  await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  const seen = (await page.evaluate(() => (window as unknown as { __runLabels: string[] }).__runLabels)).filter((l) => l.includes("Landing pill tighter"));
+  const words = seen.map((l) => l.split(",")[0]);
+  expect(words.indexOf("Landing")).toBeGreaterThan(words.findIndex((w) => !!w?.startsWith("Working")));
+  expect(words.indexOf("Landing")).toBeLessThan(words.indexOf("Landed"));
+  expect(seen.join(" ")).not.toMatch(GIT_WORDS);
 });

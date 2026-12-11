@@ -53,6 +53,7 @@ export {
   type ApprovedRunPlan,
   type RunOption,
   type RunPlan,
+  type OpenRunPlan,
   type RunsCommands,
   type RunsStore,
   type RunState,
