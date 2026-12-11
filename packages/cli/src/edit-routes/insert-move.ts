@@ -65,8 +65,6 @@ import {
   type MoveWhere,
   insertJsxElement,
   InsertEditError,
-  INSERT_WHERE,
-  parseInsertProps,
   type InsertWhere,
   historyStep,
   isEditRunning,
@@ -75,6 +73,7 @@ import {
   MAX_SELECTED,
 } from "@inspa/core";
 import type { EditApiOptions } from "../edit-api.js";
+import { parseInsertBody, type InsertBody } from "./insert-body.js";
 import { parseRoute } from "./request.js";
 import { sendJson, readBody, BadRequest, editState } from "./shared.js";
 import { failure } from "../scope-refusal.js";
@@ -96,28 +95,10 @@ export function createInsertMoveApi(opts: EditApiOptions) {
 
   /** Insert from the Library (#339): a component's JSX (and its import) next to or inside an element, no agent. */
   async function handleInsert(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let body: Parameters<typeof insertJsxElement>[1];
+    let body: InsertBody["body"];
     let route: string | undefined;
     try {
-      const raw = JSON.parse(await readBody(req)) as Record<string, unknown>;
-      if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
-      if (typeof raw.target !== "string" || !raw.target.trim()) throw new BadRequest("target is required");
-      if (!INSERT_WHERE.includes(raw.where as InsertWhere)) throw new BadRequest("where must be before, after or inside");
-      const c = raw.component as Record<string, unknown> | null;
-      if (!c || typeof c !== "object" || typeof c.name !== "string" || typeof c.file !== "string" || !c.name || !c.file) {
-        throw new BadRequest("component must be { name, file }");
-      }
-      const props = parseInsertProps(raw.props);
-      if (!props) throw new BadRequest("props must map names to strings, numbers or booleans");
-      if (raw.children !== undefined && typeof raw.children !== "string") throw new BadRequest("children must be a string");
-      route = parseRoute(raw.route);
-      body = {
-        target: raw.target,
-        where: raw.where as InsertWhere,
-        component: { name: c.name, file: c.file },
-        props,
-        ...(typeof raw.children === "string" ? { children: raw.children } : {}),
-      };
+      ({ body, route } = parseInsertBody(JSON.parse(await readBody(req))));
     } catch (e) {
       const error = e instanceof BadRequest ? e.message : "Body must be JSON: { target, where, component: { name, file }, props?, children? }";
       return sendJson(res, 400, { ok: false, error, reason: "invalid-request" });
