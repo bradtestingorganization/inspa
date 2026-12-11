@@ -145,15 +145,21 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
   const lastFit = useRef<CamState | null>(null);
+  // The screens the last fit showed (id and route), so a refit knows whether one of them is still on the canvas.
+  const fitShowed = useRef<Set<string>>(new Set());
   // First open (and the pages' own fit): the camera starts at the fit, no motion. Once the camera is placed, an
   // automatic refit (screens the scan or a run added, the pages bar arriving) that would take a live canvas below live
-  // zoom keeps the camera where it is (#1230): the screen in use stays live, and the new screens wait for ⇧1.
+  // zoom keeps the camera where it is (#1230): the screen in use stays live, and the new screens wait for ⇧1. A layout
+  // that replaced every screen the last fit showed (the first open's pages taking the default screen's place) still fits.
   const fit = useCallback(() => {
     const el = root.current;
     if (!el) return;
     const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
     const cam = view.getState();
-    if (cam.placed && lastFit.current && refitLeavesLive(cam.camera.zoom, next.zoom)) return;
+    const keys = new Set(frames.map((f) => `${f.id} ${f.route}`));
+    const kept = [...fitShowed.current].some((k) => keys.has(k));
+    if (cam.placed && lastFit.current && kept && refitLeavesLive(cam.camera.zoom, next.zoom)) return;
+    fitShowed.current = keys;
     lastFit.current = next;
     view.getState().setCamera(next);
   }, [frames, view, safe]);
