@@ -244,7 +244,9 @@ test.describe("reduced motion", () => {
     expect(back.width).toBeCloseTo(s1.width, 0);
   });
 
-  test("T-CV-05 / MO-CV-3: a selection above the Screens panel's rows, though over it on x: the frame below still ends clear of it (#1157 part 4)", async ({ page }) => {
+  test("T-CV-05 / MO-CV-3: a selection above the Screens panel's rows, though over it on x: the frame below still ends clear of it (#1157 part 4)", async ({
+    page,
+  }) => {
     // Dashboard selected and panned up past the panel's top (64 px), with Customers whole below it: the rail's MO-LS-4
     // has nothing to shift (Dashboard isn't under the panel), so the canvas makes the room for Customers.
     const dir = process.env.INSPA_POLISH_DIR;

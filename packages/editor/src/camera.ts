@@ -236,10 +236,7 @@ function clearOf(cam: Camera, keep: readonly Box[], next: Insets, vw: number, sl
     const top = f.y * cam.zoom + cam.y;
     const bottom = (f.y + f.h) * cam.zoom + cam.y;
     const off = (r: Rows | undefined) => !!r && (bottom <= r.top - 1 || top >= r.bottom + 1);
-    return (
-      (f.x * cam.zoom + cam.x >= next.left - slack || off(rows?.left)) &&
-      ((f.x + f.w) * cam.zoom + cam.x <= vw - next.right + slack || off(rows?.right))
-    );
+    return (f.x * cam.zoom + cam.x >= next.left - slack || off(rows?.left)) && ((f.x + f.w) * cam.zoom + cam.x <= vw - next.right + slack || off(rows?.right));
   });
 }
 
