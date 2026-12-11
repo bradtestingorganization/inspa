@@ -64,3 +64,16 @@ export function mixClashes(options: readonly RunOption[], off: MixOff, draft = f
   }
   return [...out];
 }
+
+/**
+ * A section's visible name, in plain words: "InvoiceTable.tsx · lines 16–18" (a whole-file change: "InvoiceTable.tsx ·
+ * whole file"). On a draft file (SY-3) no file or line: "Change 2". The code line itself goes only in the tooltip, so
+ * code words (`ref`, `push`) never show on the card.
+ */
+export function sectionName(s: RunOptionSection, index: number, draft = false): string {
+  if (draft) return `Change ${index + 1}`;
+  const name = s.file.split("/").pop() ?? s.file;
+  if (s.start === undefined) return `${name} · whole file`;
+  const end = s.end ?? s.start;
+  return `${name} · ${end === s.start ? `line ${s.start}` : `lines ${s.start}–${end}`}`;
+}

@@ -1160,6 +1160,8 @@ test("RN-8: Compare overlays the original on an option with a slider; Mix A + B 
   expect(keysA.length).toBeGreaterThan(0);
   for (const k of [...keysA, ...keysB]) expect(k).toMatch(/#(\d+|all)$/);
   for (const box of await rowA.getByTestId("run-option-section").all()) await expect(box).toBeChecked();
+  // Named in plain words (file and lines), never by the code it changes.
+  await expect(rowA.getByTestId("run-option-sections").locator("label").first()).toHaveText(/^\s*InvoiceTable\.tsx · (lines? \d+(–\d+)?|whole file)$/);
   info.annotations.push({ type: "sections", description: `A: ${keysA.join(", ")} · B: ${keysB.join(", ")}` });
   // The fake agent's options all change the same element, so A and B clash there: flagged, not blocked.
   await expect(card.getByTestId("run-option-mix-clash")).toContainText("A and B both change");

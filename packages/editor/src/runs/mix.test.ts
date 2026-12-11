@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mixClashes, mixedOptions, mixPicks, mixSections } from "./mix.js";
+import { mixClashes, mixedOptions, mixPicks, mixSections, sectionName } from "./mix.js";
 import type { RunOption } from "./store.js";
 
 const opt = (id: string, letter: string, sections?: RunOption["sections"], failed?: string): RunOption => ({
@@ -91,5 +91,15 @@ describe("RN-8 Mix sections", () => {
     const msgs = mixClashes([A, B], {}, true);
     expect(msgs).toEqual(["A and B both change the same part"]);
     expect(msgs.join(" ")).not.toMatch(/Header|line/);
+  });
+
+  it("names a section in plain words, never by its code, so code words never show on the card (AC8)", () => {
+    const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
+    const code = { key: "src/Table.tsx#0", file: "src/Table.tsx", label: "<input ref={inputRef} /> rows.push(row)", start: 16, end: 18 };
+    expect(sectionName(code, 0)).toBe("Table.tsx · lines 16–18");
+    expect(sectionName({ ...code, end: 16 }, 0)).toBe("Table.tsx · line 16");
+    expect(sectionName({ key: "a.css#all", file: "src/a.css", label: "file changed" }, 0)).toBe("a.css · whole file");
+    expect(sectionName(code, 1, true)).toBe("Change 2");
+    for (const n of [sectionName(code, 0), sectionName(code, 0, true)]) expect(n).not.toMatch(GIT_WORDS);
   });
 });

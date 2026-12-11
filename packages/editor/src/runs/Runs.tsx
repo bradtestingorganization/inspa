@@ -44,7 +44,7 @@ import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.j
 import { clashLabels } from "./clash.js";
 import { isHeldWait, waitingLine } from "./waiting.js";
 import { useRunsKeys } from "./useRunsKeys.js";
-import { mixClashes, mixedOptions, mixPicks } from "./mix.js";
+import { mixClashes, mixedOptions, mixPicks, sectionName } from "./mix.js";
 import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
 import { useLiquid } from "../useLiquid.js";
 
@@ -901,32 +901,6 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
               Mix
             </label>
           )}
-          {/* RN-8 Mix sections: a ticked option lists the parts of its change; untick one to leave it out. */}
-          {!o.picked && !i.failed && commands.combine && mix.includes(i.id) && !!i.sections?.length && (
-            <ul className="ed-opt-sections" data-testid="run-option-sections" aria-label={`Sections of option ${i.letter}`}>
-              {i.sections.map((x) => (
-                <li key={x.key}>
-                  <label title={simple ? x.label : `${x.file} · ${x.label}`}>
-                    <input
-                      type="checkbox"
-                      data-testid="run-option-section"
-                      data-section={x.key}
-                      checked={!(off[i.id] ?? []).includes(x.key)}
-                      onChange={() => toggleSection(i.id, x.key)}
-                    />{" "}
-                    {/* A draft file shows no file names (SY-3). */}
-                    {simple ? (
-                      x.label
-                    ) : (
-                      <>
-                        <span className="ed-opt-file">{x.file.split("/").pop()}</span> {x.label}
-                      </>
-                    )}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
           {!o.picked && !i.failed && (
             <button
               type="button"
@@ -939,6 +913,26 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
               {/* A draft file's options say "Pick this one" (SY-3, E11 RN-8 Simple). */}
               {simple ? "Pick this one" : `Pick ${i.letter}`}
             </button>
+          )}
+          {/* RN-8 Mix sections: a ticked option lists the parts of its change; untick one to leave it out. */}
+          {!o.picked && !i.failed && commands.combine && mix.includes(i.id) && !!i.sections?.length && (
+            <ul className="ed-opt-sections" data-testid="run-option-sections" aria-label={`Sections of option ${i.letter}`}>
+              {i.sections.map((x, n) => (
+                <li key={x.key}>
+                  <label title={simple ? undefined : x.label}>
+                    <input
+                      type="checkbox"
+                      data-testid="run-option-section"
+                      data-section={x.key}
+                      checked={!(off[i.id] ?? []).includes(x.key)}
+                      onChange={() => toggleSection(i.id, x.key)}
+                    />{" "}
+                    {/* Plain words: the file and lines, or "Change 2" on a draft file (SY-3); the code only in the tooltip. */}
+                    {sectionName(x, n, simple)}
+                  </label>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       ))}
