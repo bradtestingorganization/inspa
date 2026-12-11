@@ -86,7 +86,10 @@ async function selectPill(page: Page) {
 const pile = (page: Page) => page.locator('[data-frame="s1"]').getByTestId("explore-pile");
 const losers = (page: Page) => page.locator('[data-frame^="explore:"]');
 
-test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the frame, survive a reload, go when thrown away", async ({ page, request }, info) => {
+test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the frame, survive a reload, go when thrown away", async ({
+  page,
+  request,
+}, info) => {
   test.setTimeout(360_000);
   await open(page);
 
