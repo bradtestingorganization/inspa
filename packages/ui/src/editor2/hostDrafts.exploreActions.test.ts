@@ -2,7 +2,7 @@
 // real says where the draft landed, or why it couldn't go onto a page and offers to keep it as a draft instead.
 import { toasts } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeExploreDraftReal, removeExploreDraft } from "./hostDrafts.js";
+import { makeExploreDraftReal, removeExploreDraft, throwAwayExploreSet } from "./hostDrafts.js";
 
 type Answer = { status: number; body: Record<string, unknown> };
 
@@ -28,31 +28,48 @@ afterEach(() => {
 });
 
 describe("explore draft actions in editor 2 (FR-19)", () => {
-  it("Remove throws the draft away and its toast's Undo brings it back", async () => {
+  it("Throw away throws the draft away and its toast's Undo (10 s) brings it back (DX-6)", async () => {
     const calls = stubFetch([
-      { status: 200, body: { ok: true, id: "plans-b" } },
-      { status: 200, body: { ok: true, draft: { id: "plans-b" } } },
+      { status: 200, body: { ok: true, id: "plans-b", ids: ["plans-b"] } },
+      { status: 200, body: { ok: true, drafts: [{ id: "plans-b" }] } },
     ]);
     const refresh = vi.fn();
     await removeExploreDraft("plans-b", refresh);
     expect(calls[0]).toEqual({ method: "DELETE", url: "/api/explore-drafts/plans-b" });
     expect(refresh).toHaveBeenCalledTimes(1);
     const t = last()!;
-    expect(t.text).toBe("Removed plans-b");
+    expect(t.text).toBe("Threw away plans-b");
     toasts.undo(t.id);
     await flush();
     await flush();
-    expect(calls[1]).toEqual({ method: "POST", url: "/api/explore-drafts/plans-b/restore" });
+    expect(calls[1]).toEqual({ method: "POST", url: "/api/explore-drafts/_restore", body: { ids: ["plans-b"] } });
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(last()!.text).toBe("Brought back plans-b");
   });
 
-  it("a refused Remove says why and leaves the canvas as it was", async () => {
+  it("Throw away the set throws every take away in one call, and one Undo brings them all back (DX-6)", async () => {
+    const calls = stubFetch([
+      { status: 200, body: { ok: true, set: "plans", ids: ["plans-a", "plans-b", "plans-c"] } },
+      { status: 200, body: { ok: true, drafts: [] } },
+    ]);
+    const refresh = vi.fn();
+    await throwAwayExploreSet("plans", refresh);
+    expect(calls[0]).toEqual({ method: "DELETE", url: "/api/explore-drafts?set=plans" });
+    const t = last()!;
+    expect(t.text).toBe("Threw away plans: 3 drafts");
+    toasts.undo(t.id);
+    await flush();
+    await flush();
+    expect(calls[1]).toEqual({ method: "POST", url: "/api/explore-drafts/_restore", body: { ids: ["plans-a", "plans-b", "plans-c"] } });
+    expect(last()!.text).toBe("Brought back 3 drafts");
+  });
+
+  it("a refused Throw away says why and leaves the canvas as it was", async () => {
     stubFetch([{ status: 404, body: { ok: false, error: 'There is no explore draft "x" to throw away', reason: "not-found" } }]);
     const refresh = vi.fn();
     await removeExploreDraft("x", refresh);
     expect(refresh).not.toHaveBeenCalled();
-    expect(last()!.text).toBe('Couldn\'t remove x: There is no explore draft "x" to throw away');
+    expect(last()!.text).toBe('Couldn\'t throw away x: There is no explore draft "x" to throw away');
     expect(last()!.undo).toBeUndefined();
   });
 

@@ -608,3 +608,86 @@ test("T-HI-12: light and dark screenshots and axe audit across History open, vie
     await expect(page.getByTestId("history")).toHaveCount(0);
   }
 });
+
+// MO-HI-5 (V3-10 › Motion): when the distance changes ("1 turn" → "2 turns"), the Viewing banner's words crossfade on
+// the 120 ms fade and its width morphs (FLIP) on glide; reduced motion keeps the crossfade and drops the morph.
+async function watchBanner(page: Page) {
+  await page.evaluate(() => {
+    const seen = { out: [] as string[], scales: [] as number[], motions: [] as string[], props: [] as string[], longest: 0 };
+    (window as unknown as { __mohi5: typeof seen }).__mohi5 = seen;
+    const look = () => {
+      const banner = document.querySelector<HTMLElement>('[data-testid="editor-banner"]');
+      if (!banner) return;
+      const out = banner.querySelector('[data-testid="history-viewing-out"]');
+      if (out?.textContent && !seen.out.includes(out.textContent)) seen.out.push(out.textContent);
+      const m = /scale\(([\d.e-]+)/.exec(banner.style.transform);
+      if (m) seen.scales.push(Number(m[1]));
+      if (banner.dataset.motion && !seen.motions.includes(banner.dataset.motion)) seen.motions.push(banner.dataset.motion);
+      for (const el of Array.from(banner.querySelectorAll(".ed-banner-text *"))) {
+        for (const a of el.getAnimations()) {
+          const t = a.effect?.getTiming();
+          seen.longest = Math.max(seen.longest, Number(t?.duration) || 0);
+          for (const k of (a.effect as KeyframeEffect).getKeyframes())
+            for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p) && !seen.props.includes(p)) seen.props.push(p);
+        }
+      }
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-state"] });
+    const tick = () => {
+      look();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+async function viewTwoAgo(page: Page) {
+  await send(page, "Distance one\n- color: var(--color-danger)");
+  await send(page, "Distance two\n- font-weight: 700");
+  await send(page, "Distance three\n- letter-spacing: 1px");
+  await page.keyboard.press("Shift+H");
+  const list = page.getByTestId("history-entries");
+  await expect(list.getByTestId("history-entry")).toHaveCount(3, { timeout: 10_000 });
+  // Click the cards rather than arrow: under load, focus moves on its own while the newest card is still being born.
+  await list.getByTestId("history-entry").filter({ hasText: "Distance two" }).click();
+  const banner = page.getByTestId("editor-banner");
+  await expect(page.getByTestId("history-viewing")).toHaveText("Viewing 1 turn ago · read-only");
+  await expect(banner).toHaveAttribute("data-state", "open", { timeout: 5000 });
+  await watchBanner(page);
+  await list.getByTestId("history-entry").filter({ hasText: "Distance one" }).click();
+  await expect(page.getByTestId("history-viewing")).toHaveText("Viewing 2 turns ago · read-only");
+  // The old words leave (animationend), the banner settles at rest: no transform left behind.
+  await expect(page.getByTestId("history-viewing-out")).toHaveCount(0, { timeout: 2000 });
+  await expect(banner).toHaveAttribute("data-state", "open", { timeout: 3000 });
+  await expect.poll(() => banner.evaluate((el) => el.style.transform)).toBe("");
+  return page.evaluate(
+    () => (window as unknown as { __mohi5: { out: string[]; scales: number[]; motions: string[]; props: string[]; longest: number } }).__mohi5,
+  );
+}
+
+test.describe("MO-HI-5 motion on", () => {
+  test.use({ reducedMotion: "no-preference" });
+  test("MO-HI-5: the Viewing banner's words crossfade and its width morphs on glide when the distance changes", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    const seen = await viewTwoAgo(page);
+    expect(seen.out).toEqual(["Viewing 1 turn ago · read-only"]);
+    expect(seen.props).toEqual(["opacity"]);
+    expect(seen.longest).toBeLessThanOrEqual(120);
+    expect(seen.motions).toContain("glide");
+    // The banner was drawn narrower than its new width and grew into it (FLIP: scale < 1 toward 1).
+    expect(seen.scales.some((s) => s < 0.999)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("mo-hi-5-banner.png") });
+  });
+});
+
+test("MO-HI-5 reduced motion: the words still crossfade on the fade, the width changes at once", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  const seen = await viewTwoAgo(page);
+  expect(seen.out).toEqual(["Viewing 1 turn ago · read-only"]);
+  expect(seen.props).toEqual(["opacity"]);
+  expect(seen.longest).toBeLessThanOrEqual(120);
+  expect(seen.scales.filter((s) => Math.abs(s - 1) > 0.001)).toEqual([]);
+});

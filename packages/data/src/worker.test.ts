@@ -225,6 +225,70 @@ describe("data service worker", () => {
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 2 }]);
   });
 
+  it("answers a state saved less than REFRESH_MS after the last check from its own files, on its first request (#1323)", async () => {
+    const s = setup();
+    s.setClient("http://127.0.0.1:4000/invoices");
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }]);
+    expect(s.fixturesFetches()).toBe(1);
+    // Save as state writes a new folder; the frame asks for it well inside REFRESH_MS of that check.
+    s.endpoint.set = {
+      ...SET,
+      entries: [...SET.entries, ...createFixtureSet([f("three", "GET api.invoices.json", [{ id: 1 }, { id: 2 }, { id: 3 }])]).entries],
+    };
+    s.clock.now += REFRESH_MS / 10;
+    s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=three`);
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    expect(s.fixturesFetches()).toBe(2);
+    // Known states, and `data`, keep the normal cadence.
+    await request(s, "http://x.test/api/invoices");
+    s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=empty`);
+    await request(s, "http://x.test/api/invoices");
+    expect(s.fixturesFetches()).toBe(2);
+  });
+
+  it("re-checks for a state with no folder at most once per REFRESH_MS, answering it from data/", async () => {
+    const s = setup();
+    s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=signed-out`);
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }]);
+    const first = s.fixturesFetches();
+    s.endpoint.status = 304;
+    for (let i = 0; i < 5; i++) {
+      s.clock.now += 10;
+      expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }]);
+    }
+    expect(s.fixturesFetches()).toBe(first);
+    // The normal re-check covers it too: no second fetch in the same window.
+    s.clock.now += REFRESH_MS + 1;
+    await request(s, "http://x.test/api/invoices");
+    await request(s, "http://x.test/api/invoices");
+    expect(s.fixturesFetches()).toBe(first + 1);
+    // A window later, the first request for it re-checks once.
+    s.clock.now += REFRESH_MS / 2;
+    await request(s, "http://x.test/api/invoices");
+    s.clock.now += REFRESH_MS / 2 + 1;
+    await request(s, "http://x.test/api/invoices");
+    await request(s, "http://x.test/api/invoices");
+    expect(s.fixturesFetches()).toBe(first + 2);
+  });
+
+  it("does not answer a new state from a check that was already in flight before it was saved", async () => {
+    const s = setup();
+    await request(s, "http://x.test/api/invoices");
+    // A normal re-check starts while the old set is still on disk...
+    s.clock.now += REFRESH_MS + 1;
+    s.endpoint.status = 304;
+    const stale = request(s, "http://x.test/api/invoices");
+    // ...then the state is saved, and the frame asks for it before that check has come back.
+    s.endpoint.status = 200;
+    s.endpoint.set = createFixtureSet([f("data", "GET api.invoices.json", [{ id: 1 }]), f("three", "GET api.invoices.json", [{ id: 3 }])]);
+    const fresh = request(s, "http://x.test/api/invoices", { headers: { "x-inspa-state": "three" } });
+    const alsoFresh = request(s, "http://x.test/api/invoices", { headers: { "x-inspa-state": "three" } });
+    expect(await ((await stale) as Response).json()).toEqual([{ id: 1 }]);
+    expect(await ((await fresh) as Response).json()).toEqual([{ id: 3 }]);
+    expect(await ((await alsoFresh) as Response).json()).toEqual([{ id: 3 }]);
+    expect(s.fixturesFetches()).toBe(3);
+  });
+
   it.each([403, 404])("unregisters itself and passes through when the daemon answers %i (another session)", async (status) => {
     const s = setup();
     s.endpoint.status = status;
