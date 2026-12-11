@@ -52,7 +52,11 @@ function SampleApp() {
 
   if (!sample) return null;
 
+  // Not `disabled` while busy: a disabled button drops keyboard focus to <body>, and the shell gives focus back after
+  // Cancel or a failed open only to what had it in the home.
+  const waiting = busy || opening !== null;
   const start = async () => {
+    if (waiting) return;
     setBusy(true);
     setError(null);
     try {
@@ -80,7 +84,7 @@ function SampleApp() {
             className="ip-continue"
             data-testid="launcher-sample-open"
             onClick={() => void start()}
-            disabled={busy || opening !== null}
+            aria-disabled={waiting || undefined}
             aria-describedby={error ? "ipl-sample-error" : undefined}
           >
             {busy ? `Getting ${sample.name} ready…` : `Open ${sample.name}`}

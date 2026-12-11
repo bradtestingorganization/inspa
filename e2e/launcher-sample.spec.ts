@@ -56,15 +56,33 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`launcher-sample-${scheme}.png`), fullPage: true });
     await row.getByRole("button", { name: "Open Ledgerly" }).hover();
     await row.screenshot({ path: info.outputPath(`launcher-sample-row-${scheme}-hover.png`) });
+    // Reached from the keyboard: Tab from Open a folder lands on it, with the focus ring.
+    await page.getByRole("button", { name: "Open a folder" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(row.getByRole("button", { name: "Open Ledgerly" })).toBeFocused();
+    await row.screenshot({ path: info.outputPath(`launcher-sample-row-${scheme}-focus.png`) });
   });
 }
+
+test("the row at 2x, with reduced motion", async ({ browser }, info) => {
+  const context = await browser.newContext({ deviceScaleFactor: 2, reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await stubSample(page);
+  await page.goto(launcher.url);
+  const row = page.getByTestId("launcher-sample");
+  await expect(row.getByRole("button", { name: "Open Ledgerly" })).toBeVisible();
+  await row.screenshot({ path: info.outputPath("launcher-sample-row-2x-reduced.png") });
+  await context.close();
+});
 
 test("one click opens the sample from the launcher to the canvas", async ({ page }) => {
   test.setTimeout(180_000);
   const sample = await stubSample(page);
   await page.goto(launcher.url);
   const started = Date.now();
-  await page.getByRole("button", { name: "Open Ledgerly" }).click();
+  const button = page.getByRole("button", { name: "Open Ledgerly" });
+  await button.focus();
+  await page.keyboard.press("Enter");
   await page.waitForURL((url) => !url.href.startsWith(launcher.url), { timeout: 120_000 });
   expect(sample.posts()).toBe(1);
   await expectInApp(

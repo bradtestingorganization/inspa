@@ -79,6 +79,23 @@ describe("try it on a sample app", () => {
     await waitFor(() => expect(api.open).toHaveBeenCalledWith("/home/you/Inspa/ledgerly", undefined));
   });
 
+  it("keeps focus on the button while the copy is made, and asks once", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    const api = fakeApi({ post: () => new Promise((ok) => (finish = ok)) });
+    render(<Launcher screens={[screen]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
+    const button = await page.findByRole("button", { name: "Open Ledgerly" });
+    button.focus();
+    fireEvent.click(button);
+    const busy = await page.findByRole("button", { name: "Getting Ledgerly ready…" });
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    expect(busy.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(busy);
+    fireEvent.click(busy);
+    expect(api.post).toHaveBeenCalledTimes(1);
+    finish({ path: "/home/you/Inspa/ledgerly", name: "Ledgerly" });
+    await waitFor(() => expect(api.open).toHaveBeenCalledTimes(1));
+  });
+
   it("an answer without a path is a failure in words, not an open of nothing", async () => {
     const api = fakeApi({ post: async () => ({}) });
     render(<Launcher screens={[screen]} steps={[]} api={api} pickFolder={null} />);
