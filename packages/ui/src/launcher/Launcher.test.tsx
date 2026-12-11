@@ -37,7 +37,9 @@ describe("launcher registries", () => {
       "./helper/index.tsx": { useThing: () => 1 },
     };
     expect(collect(mods, "screen").map((s) => s.id)).toEqual(["z", "a", "b"]);
-    expect(() => collect({ ...mods, "./again/index.tsx": { screen: { id: "a" } } }, "screen")).toThrow(/"a" is defined twice: in \.\/a\/index\.tsx and \.\/again\/index\.tsx/);
+    expect(() => collect({ ...mods, "./again/index.tsx": { screen: { id: "a" } } }, "screen")).toThrow(
+      /"a" is defined twice: in \.\/a\/index\.tsx and \.\/again\/index\.tsx/,
+    );
     expect(() => collect({ "./x/index.tsx": { screen: {} } }, "screen")).toThrow(/needs an id/);
   });
 });
@@ -146,7 +148,13 @@ describe("launcher home", () => {
   });
 
   it("asks for no address when a folder is refused for another reason", async () => {
-    render(<Launcher api={fakeApi(async () => Promise.reject(new LauncherApiError(422, "There is no folder at /tmp/gone.")))} navigate={vi.fn()} pickFolder={null} />);
+    render(
+      <Launcher
+        api={fakeApi(async () => Promise.reject(new LauncherApiError(422, "There is no folder at /tmp/gone.")))}
+        navigate={vi.fn()}
+        pickFolder={null}
+      />,
+    );
     fireEvent.change(page.getByLabelText("Folder path"), { target: { value: "/tmp/gone" } });
     fireEvent.click(page.getByRole("button", { name: "Open a folder" }));
     await page.findByRole("alert");
@@ -297,7 +305,9 @@ describe("the open-project flow in the shell (#1484)", () => {
       },
     ];
     const seen = watch();
-    render(<Launcher screens={[home]} steps={steps} api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4558/" }))} navigate={navigate} pickFolder={null} />);
+    render(
+      <Launcher screens={[home]} steps={steps} api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4558/" }))} navigate={navigate} pickFolder={null} />,
+    );
     fireEvent.click(page.getByRole("button", { name: "Open shop" }));
     const heading = await page.findByRole("heading", { name: "Installing" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -407,7 +417,15 @@ describe("the open-project flow in the shell (#1484)", () => {
       },
     };
     const navigate = vi.fn();
-    render(<Launcher screens={[home]} steps={[env, dev]} api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4560/" }))} navigate={navigate} pickFolder={null} />);
+    render(
+      <Launcher
+        screens={[home]}
+        steps={[env, dev]}
+        api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4560/" }))}
+        navigate={navigate}
+        pickFolder={null}
+      />,
+    );
     fireEvent.click(page.getByRole("button", { name: "Open shop" }));
     fireEvent.click(await page.findByRole("button", { name: "skip" }));
     fireEvent.click(await page.findByRole("button", { name: "Fill in the settings" }));
@@ -461,10 +479,18 @@ describe("launcher helpers", () => {
     });
     expect(await api.open("/p", "http://localhost:5173")).toEqual({ editorUrl: "http://127.0.0.1:9/" });
     expect(calls[0]![0]).toBe("/api/launcher/open");
-    expect(calls[0]![1]).toMatchObject({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: "/p", url: "http://localhost:5173" }) });
+    expect(calls[0]![1]).toMatchObject({
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/p", url: "http://localhost:5173" }),
+    });
     // A plain 422 is a LauncherApiError; one with `askUrl` is an AskUrlError (#1423).
-    await expect(api.open("/tmp/notes").catch((e: unknown) => [e instanceof AskUrlError, (e as LauncherApiError).status, (e as Error).message])).resolves.toEqual([false, 422, NOT_A_PROJECT]);
-    await expect(api.open("/tmp/notes").catch((e: unknown) => [e instanceof AskUrlError, (e as LauncherApiError).status, (e as Error).message])).resolves.toEqual([true, 422, NOT_A_PROJECT]);
+    await expect(
+      api.open("/tmp/notes").catch((e: unknown) => [e instanceof AskUrlError, (e as LauncherApiError).status, (e as Error).message]),
+    ).resolves.toEqual([false, 422, NOT_A_PROJECT]);
+    await expect(
+      api.open("/tmp/notes").catch((e: unknown) => [e instanceof AskUrlError, (e as LauncherApiError).status, (e as Error).message]),
+    ).resolves.toEqual([true, 422, NOT_A_PROJECT]);
     await expect(api.get("/api/launcher/health")).rejects.toMatchObject({ status: 500, message: expect.stringContaining("500") });
     const down = createLauncherApi("", () => Promise.reject(new TypeError("fetch failed")));
     await expect(down.get("/api/launcher/health")).rejects.toMatchObject({ status: 0, message: NO_ANSWER });

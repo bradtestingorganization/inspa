@@ -26,7 +26,11 @@ function fakeApi(initial: Recent[]) {
       posts.push([path, body]);
       const b = body as { path: string; replaces?: string };
       if (path.endsWith("/remove")) projects = projects.filter((p) => p.path !== b.path);
-      else projects = [{ path: b.path, name: b.path.split("/").pop()!, lastOpened: new Date().toISOString(), framework: "vite", missing: false }, ...projects.filter((p) => p.path !== b.path && p.path !== b.replaces)];
+      else
+        projects = [
+          { path: b.path, name: b.path.split("/").pop()!, lastOpened: new Date().toISOString(), framework: "vite", missing: false },
+          ...projects.filter((p) => p.path !== b.path && p.path !== b.replaces),
+        ];
       return { projects };
     }) as LauncherApi["post"],
     open: vi.fn(async () => ({ editorUrl: "http://127.0.0.1:4555/" })),
@@ -74,10 +78,14 @@ describe("recent projects", () => {
 
   it("lists a project of any framework the launcher opens the same way (#1423)", async () => {
     const kinds = ["cra", "webpack", "html", "react-router", "remix", "astro"];
-    const { api } = fakeApi(kinds.map((framework, i) => ({ path: `/work/${framework}-app`, name: `${framework}-app`, lastOpened: ago((i + 1) * 60_000), framework, missing: false })));
+    const { api } = fakeApi(
+      kinds.map((framework, i) => ({ path: `/work/${framework}-app`, name: `${framework}-app`, lastOpened: ago((i + 1) * 60_000), framework, missing: false })),
+    );
     render(<Launcher screens={[screen]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
     await page.findByRole("heading", { name: "Recent projects" });
-    expect(rows().map((r) => within(r).getAllByRole("button")[0]!.textContent)).toEqual(kinds.map((k, i) => `${k}-app${i + 1 === 1 ? "1 minute ago" : `${i + 1} minutes ago`}`));
+    expect(rows().map((r) => within(r).getAllByRole("button")[0]!.textContent)).toEqual(
+      kinds.map((k, i) => `${k}-app${i + 1 === 1 ? "1 minute ago" : `${i + 1} minutes ago`}`),
+    );
     expect(page.queryByText(/Folder not found/)).toBeNull();
   });
 

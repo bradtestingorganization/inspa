@@ -107,10 +107,12 @@ export function createLauncherApi(base = "", fetchImpl: typeof fetch = (...args)
     const choice = res.status === 300 ? appChoiceOf(body?.chooseApp) : null;
     if (choice) throw new ChooseAppError(typeof body?.error === "string" && body.error ? body.error : "This folder holds several apps. Choose one.", choice);
     if (res.status === 422 && body?.askUrl === true && typeof body.error === "string" && body.error) throw new AskUrlError(body.error);
-    if (!res.ok) throw new LauncherApiError(res.status, typeof body?.error === "string" && body.error ? body.error : `Something went wrong (${res.status}). Try again.`);
+    if (!res.ok)
+      throw new LauncherApiError(res.status, typeof body?.error === "string" && body.error ? body.error : `Something went wrong (${res.status}). Try again.`);
     return body as T;
   }
-  const post = <T>(path: string, body: unknown = {}) => call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = <T>(path: string, body: unknown = {}) =>
+    call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return {
     get: (path) => call(path),
     post,
