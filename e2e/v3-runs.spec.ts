@@ -389,6 +389,9 @@ test("T-RN-06 (aura half): edited frame wears the aura and agent-tag; no other f
   expect(totalFrames).toBeGreaterThanOrEqual(2);
   const editedFrame = page.locator('[data-testid="editor-frame"][data-frame="s1"]');
   const otherFrame = page.locator('[data-testid="editor-frame"][data-frame="s2"]');
+  // The "before" read must be the frame's settled surface: while its app is still loading the body shows --paper
+  // (editor.css), which would make a wash-free run look like a background change.
+  await expect(editedFrame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const frameBgBefore = await editedFrame.getByTestId("editor-frame-body").evaluate((n) => getComputedStyle(n).backgroundColor);
   hold!.hold();
   try {
