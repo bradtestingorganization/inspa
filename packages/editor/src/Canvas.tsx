@@ -44,6 +44,7 @@ import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import { cameraNudge } from "./panels/geometry.js";
+import type { CameraRequest } from "./cameraRequest.js";
 import type { ViewStore } from "./view.js";
 import {
   boundCamera,
@@ -145,13 +146,17 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
   const lastFit = useRef<CamState | null>(null);
   // First open (and the pages' own fit): the camera starts at the fit, no motion.
-  const fit = useCallback(() => {
+  // `kind` (CS-1): "open" for the first open and its refit while untouched, "fit" when the person asked (⇧1).
+  const fit = useCallback(
+    (kind: CameraRequest = "open") => {
     const el = root.current;
     if (!el) return;
     const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
     lastFit.current = next;
-    view.getState().setCamera(next);
-  }, [frames, view, safe]);
+    view.getState().setCamera(next, kind);
+  },
+    [frames, view, safe],
+  );
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
   // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
   const refit = useRef(() => {});
@@ -405,7 +410,7 @@ function useSafeAreaCamera(
           const fl = f.x * v.camera.zoom + v.camera.x;
           const fr = (f.x + f.w) * v.camera.zoom + v.camera.x;
           const dx = cameraNudge({ left: fl, right: fr }, { left: s.left, right: w - s.right });
-          if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera");
+          if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera", "chrome");
         }
         return;
       }
@@ -796,7 +801,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     const cam = () => view.getState().camera;
     const set = (c: Camera) => {
       touched.current = true;
-      view.getState().setCamera(c);
+      view.getState().setCamera(c, "user");
     };
     const local = (e: { clientX: number; clientY: number }) => {
       const r = el.getBoundingClientRect();

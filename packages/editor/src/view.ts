@@ -7,6 +7,7 @@
  * rounded.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { createCameraTrace, traceNow, type CameraMove, type CameraRequest } from "./cameraRequest.js";
 import type { Camera } from "./doc.js";
 import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
@@ -148,8 +149,13 @@ export interface ViewState extends ViewData {
   open: (p: Popover | null) => void;
   /** Opens `p`, or closes it when it is the one open. */
   toggle: (p: Popover) => void;
-  /** Moves the camera (and marks it placed). */
-  setCamera: (c: Camera) => void;
+  /**
+   * Moves the camera (and marks it placed). Every move says who asked for it (CS-1): the one way to write the camera,
+   * so a move nobody requested cannot be written silently. A move that changes nothing is not a move and is not traced.
+   */
+  setCamera: (c: Camera, kind: CameraRequest) => void;
+  /** The camera's recent moves with their request kinds, oldest first (the test hooks read it). */
+  cameraTrace: () => readonly CameraMove[];
   /** Selects these frames (a marquee), or nothing with an empty list. */
   selectMany: (ids: readonly string[]) => void;
   /** Selects a frame, or nothing with null. */
@@ -232,6 +238,7 @@ export function readReducedMotion(): boolean {
 }
 
 export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
+  const trace = createCameraTrace();
   return createStore<ViewState>((set) => ({
     popover: null,
     sheet: null,
@@ -304,7 +311,13 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
-    setCamera: (c) => set((s) => (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom ? s : { camera: c, placed: true })),
+    setCamera: (c, kind) =>
+      set((s) => {
+        if (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom) return s;
+        trace.push({ t: traceNow(), kind, from: s.camera, to: c });
+        return { camera: c, placed: true };
+      }),
+    cameraTrace: () => trace.moves(),
     selectMany: (ids) =>
       set((s) =>
         s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) && !s.selectedConnector

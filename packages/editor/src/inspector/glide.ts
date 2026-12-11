@@ -95,7 +95,8 @@ export function glide(view: ViewStore, to: Camera, ms = GLIDE_MS): () => void {
   const mine: { cam: Camera | null } = { cam: null };
   const apply = (c: Camera) => {
     mine.cam = c;
-    view.getState().setCamera(c);
+    // The inspector opening over a selection (V3-07 MO-INS-2): the panel's room, a pan only (CS-1).
+    view.getState().setCamera(c, "panel");
     mine.cam = view.getState().camera;
   };
   if (view.getState().reducedMotion || ms <= 0) {
@@ -148,7 +149,7 @@ export function flyTo(view: ViewStore, f: Pick<Frame, "x" | "y" | "w" | "h">, vw
     flight,
     (c) => {
       mine.cam = c;
-      view.getState().setCamera(c);
+      view.getState().setCamera(c, "focus");
       mine.cam = view.getState().camera;
     },
     clock,

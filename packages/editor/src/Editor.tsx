@@ -51,6 +51,7 @@ import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { ThumbsContext } from "./inspector/thumbs.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
+import { exposeCameraTrace } from "./cameraRequest.js";
 import { createViewStore, type ViewStore } from "./view.js";
 import { CloudSlotsContext, CloudUpdateNotice } from "./cloud/SlotHosts.js";
 import { useCloud, type CloudHost } from "./cloud/useCloud.js";
@@ -108,6 +109,8 @@ export function Editor({
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
+  // CS-1 test hook: the camera trace (every move with its request kind), for automated browsers only.
+  useEffect(() => exposeCameraTrace(view), [view]);
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
   // SF-10: viewing a History step is read-only; the inspector's and the canvas's writes are left out until Back to now.
   const viewing = useStore(view, (s) => s.historyViewing !== null);

@@ -104,7 +104,7 @@ describe("the soft bounds on the canvas", () => {
 
   it("ease the camera back once it is past them", () => {
     const { view, motion } = setup();
-    view.getState().setCamera(past);
+    view.getState().setCamera(past, "user");
     motion.settle();
     frames(3);
     const x = view.getState().camera.x;
@@ -117,7 +117,7 @@ describe("the soft bounds on the canvas", () => {
   it("leave a camera inside them alone", () => {
     const { view, motion } = setup();
     const inside = { x: 50, y: 40, zoom: 1 };
-    view.getState().setCamera(inside);
+    view.getState().setCamera(inside, "user");
     motion.settle();
     frames();
     expect(view.getState().camera).toBe(inside);
@@ -125,7 +125,7 @@ describe("the soft bounds on the canvas", () => {
 
   it("wait for the wheel to be still, and any input cancels the wait", () => {
     const { view, motion } = setup();
-    view.getState().setCamera(past);
+    view.getState().setCamera(past, "user");
     motion.settleSoon();
     vi.advanceTimersByTime(WHEEL_IDLE_MS - 10);
     motion.settleSoon();
@@ -144,14 +144,14 @@ describe("the soft bounds on the canvas", () => {
 
   it("jump back with reduced motion", () => {
     const { view, motion } = setup(true);
-    view.getState().setCamera(past);
+    view.getState().setCamera(past, "user");
     motion.settle();
     expect(view.getState().camera).toEqual(boundCamera(past, CONTENT, W, H));
   });
 
   it("and a flight share one slot: flying stops an ease back", () => {
     const { view, motion } = setup();
-    view.getState().setCamera(past);
+    view.getState().setCamera(past, "user");
     motion.settle();
     frames(2);
     const to = { x: -100, y: -100, zoom: 0.5 };
@@ -233,7 +233,7 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
     const el = document.createElement("div");
     document.body.append(el);
     const pinch = listenPinch(el, {
-      zoomBy: (factor, x, y) => view.getState().setCamera(zoomAt(view.getState().camera, factor, x, y)),
+      zoomBy: (factor, x, y) => view.getState().setCamera(zoomAt(view.getState().camera, factor, x, y), "user"),
       stop: motion.stop,
       settleSoon: motion.settleSoon,
     });
@@ -300,7 +300,7 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
   it("never eases during a pinch: fingers held still past the wheel's wait, then on, zoom straight from where they were", () => {
     const { view, el, pinch } = pinchSetup();
     // Panned well past the soft bounds: an ease would pull the camera back.
-    view.getState().setCamera({ x: 9000, y: 0, zoom: 1 });
+    view.getState().setCamera({ x: 9000, y: 0, zoom: 1 }, "user");
     gesture(el, "gesturestart", { scale: 1, clientX: 0, clientY: 0 });
     gesture(el, "gesturechange", { scale: 1.2, clientX: 0, clientY: 0 });
     const held = view.getState().camera;
@@ -325,7 +325,7 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
 
   it("a change stops an ease back already under way where it is", () => {
     const { view, motion, el, pinch } = pinchSetup();
-    view.getState().setCamera({ x: 9000, y: 0, zoom: 1 });
+    view.getState().setCamera({ x: 9000, y: 0, zoom: 1 }, "user");
     motion.settle();
     frames(3);
     const mid = view.getState().camera;

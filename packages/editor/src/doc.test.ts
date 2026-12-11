@@ -73,7 +73,7 @@ describe("camera", () => {
   it("the view store marks the camera placed once it is set", () => {
     const view = createViewStore({ reducedMotion: false });
     expect(view.getState().placed).toBe(false);
-    view.getState().setCamera({ x: 1, y: 2, zoom: 0.5 });
+    view.getState().setCamera({ x: 1, y: 2, zoom: 0.5 }, "user");
     expect(view.getState()).toMatchObject({ placed: true, camera: { x: 1, y: 2, zoom: 0.5 } });
     view.getState().select("s1");
     expect(view.getState().selected).toBe("s1");

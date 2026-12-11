@@ -168,7 +168,7 @@ describe("the camera moves", () => {
     const mid = view.getState().camera;
     expect(mid).not.toEqual(to);
     // A wheel, say: the camera is someone else's now.
-    view.getState().setCamera({ ...mid, x: mid.x + 7 });
+    view.getState().setCamera({ ...mid, x: mid.x + 7 }, "user");
     tick(1000);
     expect(view.getState().camera.x).toBe(mid.x + 7);
     expect(pending()).toBe(0);
