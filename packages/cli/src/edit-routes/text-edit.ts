@@ -79,7 +79,9 @@ function warmOnce(): void {
  */
 export function textServerTiming(ms: number, loopMaxMs?: number): string {
   const text = `text;desc="text lookup";dur=${Math.max(0, ms).toFixed(1)}`;
-  return loopMaxMs === undefined || !Number.isFinite(loopMaxMs) ? text : `${text}, loop;desc="longest event loop delay";dur=${Math.max(0, loopMaxMs).toFixed(1)}`;
+  return loopMaxMs === undefined || !Number.isFinite(loopMaxMs)
+    ? text
+    : `${text}, loop;desc="longest event loop delay";dur=${Math.max(0, loopMaxMs).toFixed(1)}`;
 }
 
 /** The longest event-loop delay since the last call, in ms (the histogram's ns), then start over. */
@@ -177,7 +179,6 @@ export function createTextEditApi(opts: EditApiOptions) {
       st.busy = false;
     }
   }
-
 
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (path === "/api/text") {

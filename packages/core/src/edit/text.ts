@@ -109,9 +109,32 @@ export function findJsxElement(sf: ts.SourceFile, line: number, column: number):
 }
 
 const ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", copy: "©", reg: "®", trade: "™",
-  hellip: "…", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", middot: "·",
-  bull: "•", times: "×", euro: "€", pound: "£", yen: "¥", cent: "¢", deg: "°", larr: "←", rarr: "→",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: "\u00a0",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  hellip: "…",
+  mdash: "—",
+  ndash: "–",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  middot: "·",
+  bull: "•",
+  times: "×",
+  euro: "€",
+  pound: "£",
+  yen: "¥",
+  cent: "¢",
+  deg: "°",
+  larr: "←",
+  rarr: "→",
 };
 
 /** Decode the HTML entities JSX text allows (`&amp;`, `&#169;`, `&#xA9;`, common named ones). */
@@ -156,9 +179,7 @@ function quoteLike(original: string, text: string): string {
   return JSON.stringify(text);
 }
 
-type Target =
-  | { kind: "jsx-text"; node: ts.JsxText }
-  | { kind: "string-literal"; node: ts.StringLiteral | ts.NoSubstitutionTemplateLiteral };
+type Target = { kind: "jsx-text"; node: ts.JsxText } | { kind: "string-literal"; node: ts.StringLiteral | ts.NoSubstitutionTemplateLiteral };
 
 function locate(
   code: string,
@@ -220,7 +241,7 @@ export function readJsxText(code: string, file: string, line: number, column = 1
 export function warmTextParser(): void {
   try {
     readJsxText('export function A() {\n  return <h1 className="x">{"Hi"} &amp; there</h1>;\n}\n', "warm.tsx", 2, 10);
-    readJsxText('export const B = () => <p>\n  Hello\n</p>;\n', "warm.jsx", 1, 24);
+    readJsxText("export const B = () => <p>\n  Hello\n</p>;\n", "warm.jsx", 1, 24);
   } catch {
     /* warming is best effort */
   }
@@ -359,13 +380,7 @@ function traced(root: string, project: TextProject, src: string, usage: string |
  * No single literal is `untraced` / `ambiguous` with `agent: true`, so the UI hands the
  * change to the agent. Without `text`, an expression is refused as before (`expression`).
  */
-export async function inspectText(
-  root: string,
-  src: string,
-  usage?: string,
-  text?: string,
-  project?: TextProject,
-): Promise<TextInspection> {
+export async function inspectText(root: string, src: string, usage?: string, text?: string, project?: TextProject): Promise<TextInspection> {
   const { hit, first } = await staticText(root, src, usage);
   if (hit) return hit;
   if (text === undefined || !normalizeText(text) || first.editable || (first.reason !== "expression" && first.reason !== "mixed")) return first;
@@ -382,10 +397,7 @@ export async function inspectText(
  * written at the traced literal; with `at` (from {@link inspectText}) the literal must be
  * the same one the designer was shown, or the edit is `stale`.
  */
-export async function editJsxText(
-  root: string,
-  opts: { src: string; usage?: string; text: string; expect?: string; at?: string },
-): Promise<TextEditResult> {
+export async function editJsxText(root: string, opts: { src: string; usage?: string; text: string; expect?: string; at?: string }): Promise<TextEditResult> {
   const { hit: fixed, first } = await staticText(root, opts.src, opts.usage);
   let file: string;
   let abs: string;
