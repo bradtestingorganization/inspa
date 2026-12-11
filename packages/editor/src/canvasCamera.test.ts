@@ -161,6 +161,42 @@ describe("the soft bounds on the canvas", () => {
   });
 });
 
+describe("the camera spring after a frame (#1447)", () => {
+  it("writes no camera in its first frame, then glides to the target", () => {
+    const { view, motion, flying } = setup();
+    const start = view.getState().camera;
+    const to = { x: start.x - 300, y: start.y, zoom: start.zoom };
+    motion.glideTo(to, "glide", { afterFrame: true });
+    expect(flying).toEqual([true]);
+    expect(motion.target()).toEqual(to);
+    frames(1);
+    expect(view.getState().camera).toBe(start);
+    frames(1);
+    expect(view.getState().camera.x).toBeLessThan(start.x);
+    frames();
+    expect(view.getState().camera).toEqual(to);
+    expect(flying).toEqual([true, false]);
+  });
+
+  it("stops on input before its first move", () => {
+    const { view, motion } = setup();
+    const start = view.getState().camera;
+    motion.glideTo({ x: start.x - 300, y: start.y, zoom: start.zoom }, "glide", { afterFrame: true });
+    motion.stop();
+    frames();
+    expect(view.getState().camera).toBe(start);
+    expect(motion.target()).toBeNull();
+  });
+
+  it("moves in its first frame without it", () => {
+    const { view, motion } = setup();
+    const start = view.getState().camera;
+    motion.glideTo({ x: start.x - 300, y: start.y, zoom: start.zoom }, "glide");
+    frames(1);
+    expect(view.getState().camera.x).toBeLessThan(start.x);
+  });
+});
+
 describe("the selection", () => {
   it("is one frame from select, several from a marquee, and nothing from either's empty call", () => {
     const view = createViewStore();
