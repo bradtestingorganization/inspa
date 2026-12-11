@@ -2,17 +2,19 @@
  * Hot updates in a Next app with `@inspa/next` (FR-8 part 3, #950). The overlay forgets the errors it has posted when
  * it hears `inspa:hot-update` (overlay/features/frame-error.ts), so a page that still throws after an edit says so
  * again; the Vite plugin fires that event on `vite:afterUpdate`, the proxy from the dev server's socket. Next gives a
- * page no such event, and webpack's and Turbopack's HMR runtimes differ, but both apply a component edit the same way:
- * React Refresh's `performReactRefresh` calls `scheduleRefresh(root, update)` on each renderer it found on
- * `__REACT_DEVTOOLS_GLOBAL_HOOK__` (next/dist/compiled/react-refresh/cjs/react-refresh-runtime.development.js,
- * `helpersByRendererID` filled from `hook.inject` and `hook.renderers`). Those are the very objects in
- * `hook.renderers`, and the property is read at call time, so wrapping it hears every Fast Refresh.
+ * page no such event, so the overlay listens to Next's own Fast Refresh glue instead.
  *
- * The event fires *before* the original: react-dom's `scheduleRefresh` re-renders synchronously (`flushSyncWork`),
- * so an error the new code throws is thrown inside the call, and the overlay must have forgotten it by then.
+ * Next's client runtime sets `self.$RefreshHelpers$` (next/dist/compiled/@next/react-refresh-utils/dist/runtime.js),
+ * and each React Refresh boundary module that is re-run by a hot update calls `self.$RefreshHelpers$.scheduleUpdate()`
+ * (dist/internal/ReactRefreshModule.runtime.js), reading the property at call time. `scheduleUpdate` then runs React
+ * Refresh's `performReactRefresh` on a later tick, or once the HMR status is idle (dist/internal/helpers.js), and
+ * react-dom re-renders synchronously inside it. Wrapping `scheduleUpdate` therefore fires the event after the new code
+ * is in and before React re-renders with it: an error the new code throws is news to the overlay.
  *
- * Not heard: an edit Next applies without React Refresh (a server component's `serverComponentChanges` refetch in the
- * App Router) and a full reload (which starts the overlay over anyway).
+ * Checked against Next 15.5.29's published dist, with `next dev` (webpack) and `next dev --turbopack`. Not heard: an
+ * edit Next applies without React Refresh (a server component's refetch in the App Router) and a full reload (Next's
+ * own after a root render error; it starts the overlay over anyway). React's devtools hook is no way in: without the
+ * devtools extension, React Refresh keeps the renderers to itself (`hook.renderers` stays empty).
  */
 
 /** The overlay's hot-update event (`HOT_UPDATE_EVENT` in @inspa/overlay's style-sync.ts; a test keeps them equal). */
@@ -20,48 +22,31 @@ export const HOT_UPDATE_EVENT = "inspa:hot-update";
 
 const WRAPPED = Symbol.for("inspa.fastRefreshWrapped");
 
-interface RendererInternals {
-  scheduleRefresh?: ((...args: unknown[]) => unknown) & { [WRAPPED]?: true };
+type ScheduleUpdate = ((...args: unknown[]) => unknown) & { [WRAPPED]?: true };
+
+interface RefreshHelpers {
+  scheduleUpdate?: ScheduleUpdate;
 }
 
-interface DevtoolsHook {
-  renderers?: Map<unknown, RendererInternals>;
-  inject?: ((internals: RendererInternals) => unknown) & { [WRAPPED]?: true };
-}
-
-function wrapRenderer(internals: RendererInternals | undefined, onRefresh: () => void): void {
-  const original = internals?.scheduleRefresh;
-  if (!internals || typeof original !== "function" || original[WRAPPED]) return;
-  const wrapped = function (this: unknown, ...args: unknown[]) {
+/**
+ * Calls `onRefresh` each time Next schedules a Fast Refresh, before React re-renders with the new code. Returns false
+ * when the page has no Next Fast Refresh (production, or not a Next dev page). Wrapping twice calls `onRefresh` once.
+ */
+export function watchFastRefresh(win: Window, onRefresh: () => void): boolean {
+  const helpers = (win as unknown as { $RefreshHelpers$?: RefreshHelpers }).$RefreshHelpers$;
+  const original = helpers?.scheduleUpdate;
+  if (!helpers || typeof original !== "function") return false;
+  if (original[WRAPPED]) return true;
+  const wrapped: ScheduleUpdate = function (this: unknown, ...args: unknown[]) {
     try {
       onRefresh();
     } catch {
       // Nothing the overlay does may stop the app's refresh.
     }
     return original.apply(this, args);
-  } as NonNullable<RendererInternals["scheduleRefresh"]>;
+  };
   wrapped[WRAPPED] = true;
-  internals.scheduleRefresh = wrapped;
-}
-
-/**
- * Calls `onRefresh` right before React Refresh re-renders with new code, for the renderers already on the devtools
- * hook and any injected later. Returns false when the page has no hook (production, or React Refresh is not in use).
- */
-export function watchFastRefresh(win: Window, onRefresh: () => void): boolean {
-  const hook = (win as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: DevtoolsHook }).__REACT_DEVTOOLS_GLOBAL_HOOK__;
-  if (!hook || !(hook.renderers instanceof Map)) return false;
-  for (const internals of hook.renderers.values()) wrapRenderer(internals, onRefresh);
-  const inject = hook.inject;
-  if (typeof inject === "function" && !inject[WRAPPED]) {
-    const wrappedInject = function (this: unknown, internals: RendererInternals) {
-      const id = inject.call(this, internals);
-      wrapRenderer(internals, onRefresh);
-      return id;
-    } as NonNullable<DevtoolsHook["inject"]>;
-    wrappedInject[WRAPPED] = true;
-    hook.inject = wrappedInject;
-  }
+  helpers.scheduleUpdate = wrapped;
   return true;
 }
 

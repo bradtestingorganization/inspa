@@ -6,42 +6,40 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fireHotUpdateOnFastRefresh, HOT_UPDATE_EVENT, watchFastRefresh } from "../src/fast-refresh.js";
 
 const ORIGIN = "http://localhost:3000";
-type Hooked = Window & { __REACT_DEVTOOLS_GLOBAL_HOOK__?: unknown };
+type WithHelpers = Window & { $RefreshHelpers$?: unknown };
 
 /**
- * A devtools hook as React Refresh leaves it in a Next page: `renderers` holds react-dom's internals, whose
- * `scheduleRefresh` re-renders synchronously, and `inject` registers a renderer loaded later.
+ * `self.$RefreshHelpers$` as Next's client runtime sets it: each re-run React Refresh boundary calls `scheduleUpdate`
+ * (read at call time), which runs `performReactRefresh` later; react-dom then re-renders synchronously (`render`).
  */
-function fakeHook(scheduleRefresh: (root: unknown, update: unknown) => unknown) {
-  const renderers = new Map<number, { scheduleRefresh: typeof scheduleRefresh; setRefreshHandler: () => void }>();
-  renderers.set(1, { scheduleRefresh, setRefreshHandler: () => {} });
-  const hook = {
-    renderers,
-    inject(internals: { scheduleRefresh: typeof scheduleRefresh; setRefreshHandler: () => void }) {
-      const id = renderers.size + 1;
-      renderers.set(id, internals);
-      return id;
+function fakeHelpers(render: () => void) {
+  const helpers = {
+    isReactRefreshBoundary: () => true,
+    scheduleUpdate(this: unknown) {
+      calls.push(this);
+      queueMicrotask(render);
     },
   };
-  (window as Hooked).__REACT_DEVTOOLS_GLOBAL_HOOK__ = hook;
-  return hook;
+  (window as WithHelpers).$RefreshHelpers$ = helpers;
+  return helpers;
 }
 
-/** What React Refresh's performReactRefresh does: call each renderer's scheduleRefresh, read at call time. */
-function performReactRefresh(hook: ReturnType<typeof fakeHook>): void {
-  for (const helpers of hook.renderers.values()) helpers.scheduleRefresh({ root: true }, { updatedFamilies: new Set(), staleFamilies: new Set() });
-}
+/** What a boundary module does after a hot update re-ran it. */
+const hotUpdate = () => ((window as WithHelpers).$RefreshHelpers$ as { scheduleUpdate: () => void }).scheduleUpdate();
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
 let log: string[];
+let calls: unknown[];
 const onHot = () => log.push("hot-update");
 
 beforeEach(() => {
   log = [];
+  calls = [];
   window.addEventListener(HOT_UPDATE_EVENT, onHot);
 });
 afterEach(() => {
   window.removeEventListener(HOT_UPDATE_EVENT, onHot);
-  delete (window as Hooked).__REACT_DEVTOOLS_GLOBAL_HOOK__;
+  delete (window as WithHelpers).$RefreshHelpers$;
 });
 
 describe("fireHotUpdateOnFastRefresh", () => {
@@ -49,41 +47,37 @@ describe("fireHotUpdateOnFastRefresh", () => {
     expect(HOT_UPDATE_EVENT).toBe(OVERLAY_HOT_UPDATE_EVENT);
   });
 
-  it("fires inspa:hot-update before React re-renders, and the refresh runs unchanged", () => {
-    const calls: unknown[][] = [];
-    const hook = fakeHook(function (this: unknown, ...args: unknown[]) {
-      log.push("render");
-      calls.push([this, ...args]);
-      return "done";
-    });
-    const internals = hook.renderers.get(1)!;
+  it("fires inspa:hot-update when Next schedules a Fast Refresh, before React re-renders, and the refresh runs unchanged", async () => {
+    const helpers = fakeHelpers(() => log.push("render"));
     expect(fireHotUpdateOnFastRefresh(window)).toBe(true);
-    const root = { root: 1 };
-    const update = { updatedFamilies: new Set(), staleFamilies: new Set() };
-    expect(internals.scheduleRefresh(root, update)).toBe("done");
+    hotUpdate();
+    await tick();
     expect(log).toEqual(["hot-update", "render"]);
-    expect(calls).toEqual([[internals, root, update]]);
+    expect(calls).toEqual([helpers]);
   });
 
-  it("hears a renderer injected later, and wraps once however often it is called", () => {
-    const hook = fakeHook(() => log.push("render 1"));
+  it("wraps once however often it is called", async () => {
+    fakeHelpers(() => log.push("render"));
     fireHotUpdateOnFastRefresh(window);
-    fireHotUpdateOnFastRefresh(window);
-    hook.inject({ scheduleRefresh: () => log.push("render 2"), setRefreshHandler: () => {} });
-    performReactRefresh(hook);
-    expect(log).toEqual(["hot-update", "render 1", "hot-update", "render 2"]);
+    expect(fireHotUpdateOnFastRefresh(window)).toBe(true);
+    hotUpdate();
+    await tick();
+    expect(log).toEqual(["hot-update", "render"]);
   });
 
-  it("does nothing without the devtools hook (production, no React Refresh)", () => {
+  it("does nothing without Next's Fast Refresh (production, or not a Next page)", () => {
+    expect(fireHotUpdateOnFastRefresh(window)).toBe(false);
+    (window as WithHelpers).$RefreshHelpers$ = {};
     expect(fireHotUpdateOnFastRefresh(window)).toBe(false);
   });
 
-  it("never stops the app's refresh, whatever the listener does", () => {
-    const hook = fakeHook(() => log.push("render"));
+  it("never stops the app's refresh, whatever the listener does", async () => {
+    fakeHelpers(() => log.push("render"));
     watchFastRefresh(window, () => {
       throw new Error("listener broke");
     });
-    performReactRefresh(hook);
+    hotUpdate();
+    await tick();
     expect(log).toEqual(["render"]);
   });
 });
@@ -96,12 +90,20 @@ describe("with the overlay's frame errors", () => {
     const throwOnce = () => {
       const error = new TypeError("items is undefined");
       error.stack = `TypeError: items is undefined\n    at InvoiceTable (${ORIGIN}/_next/static/chunks/app/invoices/page.js:42:13)`;
-      window.dispatchEvent(new ErrorEvent("error", { error, message: "Uncaught TypeError: items is undefined", filename: `${ORIGIN}/_next/static/chunks/app/invoices/page.js`, lineno: 42, colno: 13 }));
+      window.dispatchEvent(
+        new ErrorEvent("error", {
+          error,
+          message: "Uncaught TypeError: items is undefined",
+          filename: `${ORIGIN}/_next/static/chunks/app/invoices/page.js`,
+          lineno: 42,
+          colno: 13,
+        }),
+      );
     };
     const flush = () => new Promise((r) => setTimeout(r, 0));
     try {
-      // The new code still throws: react-dom's scheduleRefresh re-renders synchronously, so the throw is inside it.
-      const hook = fakeHook(() => {
+      // The new code still throws: React Refresh re-renders after scheduleUpdate, and the same error comes again.
+      fakeHelpers(() => {
         throwOnce();
         throwOnce();
       });
@@ -112,7 +114,7 @@ describe("with the overlay's frame errors", () => {
       throwOnce();
       await flush();
       expect(posted).toHaveLength(1);
-      performReactRefresh(hook);
+      hotUpdate();
       await flush();
       expect(posted).toHaveLength(2);
       expect(posted[1]).toMatchObject({ type: "inspa:frame-error", message: "TypeError: items is undefined" });

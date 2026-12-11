@@ -482,12 +482,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // With a build plugin (Vite, or Next with @inspa/next) and no proxy the daemon hears no hot-reload socket: a crash
   // is cleared when its file changes instead (the plugin's overlay posts the error again if the page still throws).
   // See ./frame-status.ts and clearsCrashOnFileChange in ./app-proxy.ts.
-  const stopCrashClearing =
-    clearsCrashOnFileChange(opts.cwd, app.proxied)
-      ? events.subscribe((frame) => {
-          if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
-        })
-      : () => {};
+  const stopCrashClearing = clearsCrashOnFileChange(opts.cwd, app.proxied)
+    ? events.subscribe((frame) => {
+        if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
+      })
+    : () => {};
 
   // First run (#184): say up front if the agent isn't signed in, and find (or download,
   // once, in the background) the screenshot browser. Never blocks startup.
