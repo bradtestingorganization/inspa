@@ -16,7 +16,7 @@
  *   `component`, so its test id is still editor-applies-component.
  */
 import type { LayerNode } from "@inspa/protocol";
-import { matchingCount } from "../layers/matchingCount.js";
+import { likeThisCount } from "../layers/matchingCount.js";
 import { nodeOfRef } from "../layers/tree.js";
 import type { BlastTarget } from "../usedOn.js";
 import { parseSrcLocation } from "../usedOn.js";
@@ -52,14 +52,15 @@ export const NO_CALL_SITE = "Editing one instance needs a write at its call site
  */
 export function appliesCounts(
   tree: { nodes: readonly LayerNode[]; truncated: boolean } | null,
-  el: { src: string; nth: number },
+  el: { src: string; nth: number; usage?: string | undefined },
   uses: number | undefined,
 ): Pick<AppliesFacts, "likeThis" | "uses"> {
   const out: Pick<AppliesFacts, "likeThis" | "uses"> = {};
   if (uses !== undefined) out.uses = uses;
   const node = tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
-  const c = node ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated }) : null;
-  if (c?.isComponent) out.likeThis = c.onScreen;
+  // The one like-this count (layers/matchingCount.ts likeThisCount), the number the selection bar shows too (#1191).
+  const like = node && node.kind === "component" && node.component ? likeThisCount(tree, el) : null;
+  if (like !== null) out.likeThis = like;
   return out;
 }
 

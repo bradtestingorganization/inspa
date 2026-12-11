@@ -12,10 +12,12 @@ import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
 import { liquid } from "@inspa/kit/motion";
-import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
+import { PROTOCOL_VERSION, type LayerNode, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { linkOverlay } from "../layers/overlayLink.js";
+import { useFrameTree } from "../layers/LayersPanel.js";
+import { likeThisCount } from "../layers/matchingCount.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
@@ -153,6 +155,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const viewSimple = useRef(simple);
   viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
+  // #1191 One like-this count: the selected frame's layers tree lists every instance (the box tree only the ones in
+  // the frame's viewport), so the bar, ⌘⇧A, the announcement and the inspector's Applies to all count from it.
+  // Kept for the last frame anything was selected on, so a new selection there counts at once (no reload per pick).
+  const selFrameId = selection[0]?.frameId ?? null;
+  const [likeFrameId, setLikeFrameId] = useState<string | null>(null);
+  if (selFrameId && selFrameId !== likeFrameId) setLikeFrameId(selFrameId);
+  const likeFrame = frames.find((f) => f.id === likeFrameId && !f.draft && !!f.src);
+  const { tree: likeTree } = useFrameTree(likeFrame?.id ?? null, likeFrame?.src ?? null, 0);
+  const likeTreeRef = useRef<{ frameId: string; nodes: LayerNode[]; truncated: boolean } | null>(null);
+  likeTreeRef.current = likeFrame && likeTree.status === "ready" ? { frameId: likeFrame.id, nodes: likeTree.nodes, truncated: likeTree.truncated } : null;
   const likeAll = useOverlay((s) => s.likeAll);
   const interact = useOverlay((s) => s.interact);
   const unsized = useOverlay((s) => s.unsized);
@@ -262,6 +274,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     if (layer.current) layer.current.dataset.shell = String(shell.size);
   }, [frames, pageSrcs, layouts, shellCache]);
   const trees = useRef(new Map<string, FrameBoxes>());
+  // The one like-this count for `el` (layers/matchingCount.ts likeThisCount); until the layers tree is known, the
+  // matches in the box tree (same source and call site), which are the ones the like rings can draw.
+  const likeCountOf = useCallback((el: ElementRef): number => {
+    const lt = likeTreeRef.current;
+    const n = lt && lt.frameId === el.frameId ? likeThisCount(lt, el) : null;
+    if (n !== null) return n;
+    const bt = trees.current.get(el.frameId)?.tree;
+    return bt ? bt.nodes.reduce((k, x) => (x.box.src === el.src && (x.box.usage ?? "") === (el.usage ?? "") ? k + 1 : k), 0) : 0;
+  }, []);
   const [treeOf] = useState(() => (id: string) => trees.current.get(id)?.tree);
   const bridges = useRef(new Map<string, { src: string; bridge: Bridge }>());
   const schedule = useRef<() => void>(() => {});
@@ -292,8 +313,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     () => ({
       tree: (frameId: string) => trees.current.get(frameId)?.tree ?? null,
       ref: (frameId: string, tree: BoxTree, i: number) => confine(boundary.getState().inside, refOf(frameId, tree, i)),
+      likeCount: (el: ElementRef) => likeCountOf(el),
     }),
-    [boundary],
+    [boundary, likeCountOf],
   );
   useOverlayKeys(store, keyDeps);
   // DR-12: the selection bar's Select parent is ⇧↵'s walk (the frame's box tree, confined to an entered component).
@@ -511,7 +533,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const frame = framesRef.current.find((f) => f.id === first?.frameId);
       // "3 like this": the elements on the frame written where the primary is (what ⌘⇧A selects).
       const tree = first ? trees.current.get(first.frameId)?.tree : undefined;
-      const likeThis = first && tree ? tree.nodes.reduce((n, x) => (x.box.src === first.src ? n + 1 : n), 0) : 0;
+      const likeThis = first && tree ? likeCountOf(first) : 0;
       // "md, light": the frame's size and theme, in the words its header chips use (announce.ts).
       const facts = framesStore.getState();
       const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current) : [];
@@ -520,7 +542,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       announce(msg);
       lost.current = false;
     });
-  }, [store, framesStore]);
+  }, [store, framesStore, likeCountOf]);
   useEffect(() => {
     const node = live.current;
     if (!node) return;
@@ -869,6 +891,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       .filter((n) => n.box.src === first.src && (n.box.usage ?? "") === (first.usage ?? ""))
       .map((n) => refOf(first.frameId, firstTree, n.i));
   }, [first, multi, firstTree]);
+  // "Like this · n": the one count (every instance on the screen, the selection included), not just the rings drawn.
+  const likeCount = first && !multi ? likeCountOf(first) : 0;
   // OV-3 "Click: shows it in Layers": the rail's Layers panel opens to the selection. Not in Simple, which has no Layers.
   const showInLayers = useCallback(() => panelLink(view)?.getState().setOpen("layers"), [view]);
   const canShow = !simple && !!panelLink(view);
@@ -967,6 +991,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         typing={typing}
         root={barRoot}
         likeMatches={likeMatches}
+        likeCount={likeCount}
         ringState={ringState}
         onDoneText={doneTextEdit}
       />
