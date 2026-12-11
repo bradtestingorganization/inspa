@@ -475,8 +475,10 @@ function LineActions({ run, commands, word, onOpen, onLeave }: { run: Run; comma
     const label = run.question ? "Answer" : run.plan ? "Review" : "Resolve";
     return <span className="ed-line-acts">{btn(label, onOpen, "run-line-open", true)}</span>;
   }
-  if (status === "running") return <span className="ed-line-acts">{btn("Stop", commands.stop && (() => commands.stop!([run.id])), "run-stop")}</span>;
-  if (status === "queued") return <span className="ed-line-note">{word}</span>;
+  // RN-3 Landing: no Stop, the step is written and goes in; the line says so instead.
+  if (status === "running" && run.state !== "landing")
+    return <span className="ed-line-acts">{btn("Stop", commands.stop && (() => commands.stop!([run.id])), "run-stop")}</span>;
+  if (status === "queued" || run.state === "landing") return <span className="ed-line-note">{word}</span>;
   if (status === "landed")
     return (
       <span className="ed-line-acts">
@@ -557,7 +559,7 @@ function StackControls({ host, you, showing }: { host: RunsHost; you: string | n
   // The expanded stack's controls rise out of the stack on the glide spring (V3-01 › enter); liquid sets data-state.
   useLiquid(ctl, false, { spring: "glide", origin: "50% 100%" });
   const now = Date.now();
-  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
+  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting")).map((r) => r.id);
   const ended = (simple ? simpleList(runs, filter, you, now) : runGroups(runs, filter, you, now).ended).filter(
     (r) => (r.state === "landed" || r.state === "stopped") && !showing.has(r.id),
   );
@@ -1475,9 +1477,9 @@ function Actions({
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
+    // RN-3 Landing has no action: the step is written, and a stop can no longer take it back.
     case "running":
     case "waiting":
-    case "landing":
       return (
         <div className="a">
           {lane}

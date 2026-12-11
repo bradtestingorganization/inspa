@@ -392,6 +392,8 @@ export function createRunsController(
     let triedFix = false;
     /** The daemon's id for this run when its failed step was held back (RN-10 Fix it starts from it). */
     let heldJob: string | undefined;
+    /** The edit said `done` or `error`: nothing more goes Landing. */
+    let settled = false;
     const oneFix = asksOneFix(draftFile(), p);
     const restore = await leash(p.mode);
     const stepsBefore = await lastStep(api);
@@ -434,9 +436,19 @@ export function createRunsController(
             // broke has nothing held back and so no `failure` on its error: this line is then how the card knows.
             if (e.type === "agent-output" && typeof e.event?.message === "string" && ONE_FIX_STATUS.test(e.event.message)) {
               triedFix = true;
-              patch(run.id, { activity: TRYING_FIX });
+              const landing = store.getState().runs.find((x) => x.id === run.id)?.state === "landing";
+              patch(run.id, { activity: TRYING_FIX, ...(landing ? { state: "running" as const } : {}) });
               return;
             }
+            if (e.type === "done" || e.type === "error") settled = true;
+            // RN-3 Landing: the step's files are written (the hot reload shows them) while the check pass and the step
+            // record finish, until `done`. A failure says files-changed too, right before its `error`, with its files
+            // already put back: the run goes Landing only if nothing ended it in the same turn.
+            if (e.type === "files-changed" && e.files?.length)
+              setTimeout(() => {
+                const r = store.getState().runs.find((x) => x.id === run.id);
+                if (!settled && r?.state === "running" && !r.needs && !r.question && !r.merge) patch(run.id, { state: "landing" });
+              }, 0);
             const a = activityOf(e);
             if (a) {
               const log = store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
@@ -491,9 +503,12 @@ export function createRunsController(
           },
         },
       );
+      settled = true;
       if (approval) {
         // RN-5: held by the house rules; the files are as they were until it is allowed. The queue goes on meanwhile.
+        // It was Landing while the step was checked; held, it is not landing.
         patch(run.id, {
+          state: "running",
           needs: approval,
           needsError: undefined,
           activity: undefined,
@@ -521,6 +536,7 @@ export function createRunsController(
         );
       }
     } catch (err) {
+      settled = true;
       const reason = (err as { reason?: string }).reason;
       if (reason === "cancelled" || stopping.has(run.id)) {
         patch(run.id, {
