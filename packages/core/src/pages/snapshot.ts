@@ -78,6 +78,20 @@ export interface SnapshotOptionShot {
   png: Buffer;
   width: number;
   height: number;
+  /** A draft's notes the designer chose to include (DX-3): read-only pins on its picture. */
+  notes?: readonly SnapshotPinNote[];
+}
+
+/**
+ * A note the designer pinned to an element of a draft, shown read-only on the snapshot with Include my notes (DX-3,
+ * #1197): its marker number, its text and the element's top-left in the draft's px. Guests can't comment on a free
+ * link (master doc › Decisions › Sharing); these are the designer's own.
+ */
+export interface SnapshotPinNote {
+  n: number;
+  text: string;
+  x: number;
+  y: number;
 }
 
 /** An option as `snapshot.json` lists it: its picture's path, not its bytes. */
@@ -88,6 +102,8 @@ export interface SnapshotOptionEntry {
   image: string;
   width: number;
   height: number;
+  /** A draft's included notes (DX-3), inside the picture and in marker order. */
+  notes?: SnapshotPinNote[];
 }
 
 /** A variant id (core `slugify` plus a letter); anything else could leave the `options/` folder. */
@@ -272,6 +288,21 @@ export function resolvePage(route: string, pages: ReadonlySet<string>): string {
   return hit;
 }
 
+/** A draft's notes as numbered pins over its picture, placed in % so they stay on their element as the picture scales. */
+function draftPins(d: SnapshotOptionEntry): string {
+  const pct = (v: number, of: number) => `${Math.round((v / Math.max(1, of)) * 10_000) / 100}%`;
+  return (d.notes ?? [])
+    .map((n) => `<span class="pin" data-note="${n.n}" style="left:${pct(n.x, d.width)};top:${pct(n.y, d.height)}" aria-hidden="true">${n.n}</span>`)
+    .join("");
+}
+
+/** A draft's notes as a read-only list under its picture: "Notes from the designer". */
+function draftNotes(d: SnapshotOptionEntry): string {
+  if (!d.notes?.length) return "";
+  const items = d.notes.map((n) => `<li value="${n.n}">${escapeHtml(n.text)}</li>`).join("");
+  return `<div class="notes"><h3>Notes from the designer</h3><ol>${items}</ol></div>`;
+}
+
 /** The viewer page: every chosen frame at its canvas size, labelled. Uses system colours only (light and dark). */
 export function viewerHtml(record: SnapshotRecord): string {
   const frames = record.frames
@@ -291,7 +322,7 @@ export function viewerHtml(record: SnapshotRecord): string {
   const drafts = (record.drafts ?? [])
     .map(
       (d) =>
-        `<figure class="lofi" data-draft="${escapeHtml(d.id)}"><figcaption>${escapeHtml(d.name)} <span class="tag">Draft</span></figcaption><img src="${escapeHtml(d.image)}" width="${d.width}" height="${d.height}" alt="${escapeHtml(d.name)}" loading="lazy"></figure>`,
+        `<figure class="lofi" data-draft="${escapeHtml(d.id)}"><figcaption>${escapeHtml(d.name)} <span class="tag">Draft</span></figcaption><div class="shot"><img src="${escapeHtml(d.image)}" width="${d.width}" height="${d.height}" alt="${escapeHtml(d.name)}" loading="lazy">${draftPins(d)}</div>${draftNotes(d)}</figure>`,
     )
     .join("\n");
   const draftsSection = drafts ? `\n<section aria-labelledby="drafts"><h2 id="drafts">Drafts</h2>\n<div class="side">\n${drafts}\n</div>\n</section>` : "";
@@ -318,6 +349,10 @@ iframe{display:block;max-width:100%;border:1px solid GrayText;border-radius:6px;
 .side{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:24px;width:100%}
 .side figure{flex:1 1 280px;max-width:640px}
 .lofi img{filter:grayscale(1) contrast(1.15);border:1.5px dashed GrayText;width:100%}
+.shot{position:relative}
+.pin{position:absolute;transform:translate(-4px,-20px);min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px 10px 10px 2px;background:CanvasText;color:Canvas;font-size:11px;font-weight:600;line-height:20px;text-align:center}
+.notes h3{font-size:12px;margin:12px 0 4px;color:GrayText;font-weight:600}
+.notes ol{margin:0;padding-left:22px;font-size:13px;line-height:19px}
 .tag{font-weight:500;font-size:11px;padding:1px 6px;margin-left:6px;border:1px dashed GrayText;border-radius:4px;color:GrayText}
 </style>
 </head>
@@ -362,15 +397,26 @@ function optionFiles(
     seen.add(o.id);
     const image = `${folder}/${o.id}.png`;
     files.push({ path: image, data: o.png });
+    const notes = pinNotes(o);
     entries.push({
       id: o.id,
       name: o.name,
       image,
       width: o.width,
       height: o.height,
+      ...(notes.length ? { notes } : {}),
     });
   }
   return { files, entries };
+}
+
+/** A picture's notes in marker order, each pin kept inside the picture and its text trimmed; empty ones dropped. */
+function pinNotes(o: Pick<SnapshotOptionShot, "notes" | "width" | "height">): SnapshotPinNote[] {
+  const inside = (v: number, max: number) => Math.min(Math.max(0, Math.round(Number.isFinite(v) ? v : 0)), Math.max(0, max - 1));
+  return (o.notes ?? [])
+    .map((n) => ({ n: Math.trunc(n.n), text: n.text.trim().slice(0, 2000), x: inside(n.x, o.width), y: inside(n.y, o.height) }))
+    .filter((n) => n.text && n.n >= 1)
+    .sort((a, b) => a.n - b.n);
 }
 
 /** The files of snapshot `record.id`, relative to its `s/<id>/` folder. Throws when a fixture isn't synthetic. */

@@ -74,7 +74,7 @@ describe("assembleSnapshot: draft frames (DX-3, #1197)", () => {
     expect(viewer).toContain('<h2 id="drafts">Drafts</h2>\n<div class="side">');
     expect(viewer.match(/<figure class="lofi" data-draft="/g)).toHaveLength(3);
     expect(viewer).toContain(
-      '<figure class="lofi" data-draft="explore-dense-b"><figcaption>Option B &lt;bold&gt; <span class="tag">Draft</span></figcaption><img src="drafts/explore-dense-b.png"',
+      '<figure class="lofi" data-draft="explore-dense-b"><figcaption>Option B &lt;bold&gt; <span class="tag">Draft</span></figcaption><div class="shot"><img src="drafts/explore-dense-b.png"',
     );
     expect(viewer).toMatch(/\.lofi img\{filter:grayscale\(1\)/);
     // Draft words only (SY-3): nothing about hosts or git in what a guest reads.
@@ -83,6 +83,34 @@ describe("assembleSnapshot: draft frames (DX-3, #1197)", () => {
     expect(JSON.parse(String(files[1]!.data)).drafts).toEqual(
       draftShots.map(({ id, name, width, height }) => ({ id, name, image: `drafts/${id}.png`, width, height })),
     );
+  });
+
+  it("Include my notes: the designer's notes are read-only pins on the draft's picture and a list under it", () => {
+    const notes = [
+      { n: 3, text: "  Label reads as a link <b>?</b>  ", x: 320, y: 120 },
+      { n: 1, text: "Keep this spacing", x: 9_000, y: -5 },
+      { n: 2, text: "   ", x: 0, y: 0 },
+    ];
+    const files = assembleSnapshot({ record, app, drafts: [draftShots[0]!, { ...draftShots[1]!, notes }] });
+    const viewer = String(files[0]!.data);
+    // Pins in % of the picture, so they stay on their element as it scales; the off-picture one kept inside.
+    expect(viewer).toContain('<div class="shot"><img src="drafts/explore-dense-b.png"');
+    expect(viewer).toContain('<span class="pin" data-note="1" style="left:99.84%;top:0%" aria-hidden="true">1</span>');
+    expect(viewer).toContain('<span class="pin" data-note="3" style="left:50%;top:25%" aria-hidden="true">3</span>');
+    expect(viewer).not.toContain('data-note="2"');
+    expect(viewer).toContain(
+      '<div class="notes"><h3>Notes from the designer</h3><ol><li value="1">Keep this spacing</li><li value="3">Label reads as a link &lt;b&gt;?&lt;/b&gt;</li></ol></div>',
+    );
+    // Read-only: no comment box, no form, nothing to post to.
+    expect(viewer).not.toMatch(/<(form|textarea|input|button)\b/);
+    expect(viewer.match(/class="pin"/g)).toHaveLength(2);
+    // The record keeps them with the picture (the Cloud overlay can read where each pin sits); the draft without notes has none.
+    const drafts = JSON.parse(String(files[1]!.data)).drafts;
+    expect(drafts[0].notes).toBeUndefined();
+    expect(drafts[1].notes).toEqual([
+      { n: 1, text: "Keep this spacing", x: 639, y: 0 },
+      { n: 3, text: "Label reads as a link <b>?</b>", x: 320, y: 120 },
+    ]);
   });
 
   it("an explore set alone (no routed frame) is a snapshot; nothing at all is still refused", () => {

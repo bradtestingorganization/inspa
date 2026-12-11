@@ -33,6 +33,7 @@ export type {
   ShareSupport,
   ExportMenuView,
   SnapshotDraft,
+  SnapshotNote,
   SnapshotFrame,
   SnapshotRequest,
   SnapshotResult,

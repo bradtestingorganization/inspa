@@ -413,6 +413,16 @@ export interface SnapshotDraft {
   route: string;
   width?: number;
   height?: number;
+  /** The designer's own notes on its elements, with Include my notes: read-only pins on the link, in the draft's px. */
+  notes?: SnapshotNote[];
+}
+
+/** A note the designer pinned to an element of a draft: its number, text and the element's top-left in the draft. */
+export interface SnapshotNote {
+  n: number;
+  text: string;
+  x: number;
+  y: number;
 }
 
 export interface SnapshotRequest {

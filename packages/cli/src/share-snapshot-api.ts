@@ -69,6 +69,7 @@ import {
   readPagesRepoInfo,
   type SnapshotFrame,
   type SnapshotOptionShot,
+  type SnapshotPinNote,
   SnapshotBuildError,
   SnapshotRefusedError,
   snapshotUrl,
@@ -166,6 +167,8 @@ export interface ShareDraft {
   route: string;
   width?: number;
   height?: number;
+  /** The designer's notes on its elements, with Include my notes: read-only pins on its picture. */
+  notes?: SnapshotPinNote[];
 }
 
 /** Shoot every draft at its own route and size; the ones that fail (or with no shooter) are counted, not thrown. */
@@ -178,7 +181,14 @@ export async function shootDrafts(
     drafts.map((d) => {
       const shot = optionShotSpec(d);
       return shoot(shot).then(
-        (png): SnapshotOptionShot => ({ id: d.id, name: d.name, png, width: shot.width, height: shot.height }),
+        (png): SnapshotOptionShot => ({
+          id: d.id,
+          name: d.name,
+          png,
+          width: shot.width,
+          height: shot.height,
+          ...(d.notes?.length ? { notes: d.notes } : {}),
+        }),
         () => null,
       );
     }),

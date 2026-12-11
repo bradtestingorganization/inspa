@@ -19,9 +19,23 @@
  * there names GitHub, Pages or a repo: a host sentence that does becomes a plain one, and the first-snapshot notice
  * keeps its warning (anyone with the link can open it) in plain words.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Frame } from "../doc.js";
-import { useCommands, useDoc, useSession, useView, type SnapshotDraft, type SnapshotFrame, type SnapshotRequest } from "../stores.js";
+import { overlayLink } from "../layers/overlayLink.js";
+import type { PinNote } from "../panels/commands.js";
+import { frameAnchor, frameOfNote } from "../people/place.js";
+import { useThreads } from "../people/threads.js";
+import {
+  useCommands,
+  useDoc,
+  useSession,
+  useView,
+  useViewApi,
+  type SnapshotDraft,
+  type SnapshotFrame,
+  type SnapshotNote,
+  type SnapshotRequest,
+} from "../stores.js";
 
 const CLOUD = "Needs inspa Cloud";
 const NO_RELAY = "Live links come with the relay; not in this editor yet";
@@ -125,7 +139,12 @@ export function snapshotFrames(frames: readonly Frame[], selection: readonly str
  * The draft frames a snapshot carries: the selected ones, else every one, that show a harness page on the app (a draft
  * the app isn't serving yet has nothing to take a picture of), at most 12. Its id is the frame's, in file-name letters.
  */
-export function snapshotDrafts(frames: readonly Frame[], selection: readonly string[]): SnapshotDraft[] {
+export function snapshotDrafts(
+  frames: readonly Frame[],
+  selection: readonly string[],
+  /** Include my notes: the designer's notes on each draft (`draftNotesOf`). */
+  notesOf?: (f: Frame) => SnapshotNote[],
+): SnapshotDraft[] {
   const picked = selection.length ? frames.filter((f) => selection.includes(f.id)) : frames;
   const used = new Set<string>();
   const out: SnapshotDraft[] = [];
@@ -149,9 +168,36 @@ export function snapshotDrafts(frames: readonly Frame[], selection: readonly str
     for (let n = 2; used.has(id); n++) id = `${id.replace(/-\d+$/, "")}-${n}`;
     used.add(id);
     const size = (n: number) => Math.min(10_000, Math.max(1, Math.round(n)));
-    out.push({ id, name: f.name.trim().slice(0, 200) || "Draft", route, width: size(f.w), height: size(f.h) });
+    const notes = notesOf?.(f) ?? [];
+    out.push({ id, name: f.name.trim().slice(0, 200) || "Draft", route, width: size(f.w), height: size(f.h), ...(notes.length ? { notes } : {}) });
   }
   return out;
+}
+
+/** Where an element sits in its frame (the overlay's box), or null while the frame's page doesn't show it. */
+export type BoxOf = (frameId: string, src: string, nth: number) => { x: number; y: number } | null;
+
+/**
+ * The designer's open notes on draft frame `f`, for Include my notes (DX-3, #1197; master doc › Decisions › Comments:
+ * local comments are the designer's own): each element note at its element's top-left in the frame, a note on the
+ * whole frame at its corner, in marker order. A note whose element the page no longer shows sits at the corner too, so
+ * nothing the designer wrote goes missing from the link. Notes on drawn layers aren't on the picture and stay out.
+ */
+export function draftNotesOf(f: Frame, frames: readonly Frame[], notes: readonly PinNote[], boxOf: BoxOf): SnapshotNote[] {
+  const out: SnapshotNote[] = [];
+  for (const n of notes) {
+    const text = n.text.trim();
+    if (n.resolved || !text || n.src.startsWith("layer:")) continue;
+    if (n.src.startsWith("frame:")) {
+      if (n.src === frameAnchor(f.id)) out.push({ n: n.n, text, x: 0, y: 0 });
+      continue;
+    }
+    if (frameOfNote(frames, n)?.id !== f.id) continue;
+    const box = boxOf(f.id, n.src, n.nth ?? 0);
+    const at = (v: number | undefined, max: number) => Math.min(Math.max(0, Math.round(v ?? 0)), Math.max(0, Math.round(max) - 1));
+    out.push({ n: n.n, text: text.slice(0, 2000), x: at(box?.x, f.w), y: at(box?.y, f.h) });
+  }
+  return out.sort((a, b) => a.n - b.n).slice(0, 50);
 }
 
 type Snap =
@@ -173,9 +219,19 @@ export function ShareLinks() {
   const [snap, setSnap] = useState<Snap>({ at: "idle" });
   const [live, setLive] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const view = useViewApi();
+  const notes = useThreads((t) => t.notes);
+  const [withNotes, setWithNotes] = useState(false);
+  // The notes are the Comments' store: fetch them once if no pin on the canvas has yet.
+  useEffect(() => {
+    if (useThreads.getState().status !== "ready") void useThreads.getState().load();
+  }, []);
 
   const targets = snapshotFrames(frames, selection);
-  const drafts = snapshotDrafts(frames, selection);
+  const boxOf: BoxOf = (frameId, src, nth) => overlayLink(view)?.resolve(frameId, src, nth)?.box ?? null;
+  const noted = snapshotDrafts(frames, selection, (f) => draftNotesOf(f, frames, notes, boxOf));
+  const hasNotes = noted.some((d) => d.notes?.length);
+  const drafts = withNotes ? noted : noted.map(({ notes: _, ...d }) => d);
   const count = targets.length + drafts.length;
   const only = targets[0] ?? drafts[0];
   const title = count === 1 && only ? only.name : (project ?? "Snapshot");
@@ -270,6 +326,20 @@ export function ShareLinks() {
         <span className="ed-li-t">{snap.at === "publishing" ? "Publishing snapshot…" : snap.at === "checking" ? "Snapshot link…" : "Snapshot link"}</span>
         <span className="ed-li-r">{words.snapshotNote}</span>
       </button>
+      {hasNotes ? (
+        <label className="ed-li" data-testid="editor-share-notes" title="Your notes on the drafts show on the link as pins anyone can read; no one can reply">
+          <span className="ed-li-t">Include my notes</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="ed-switch"
+            checked={withNotes}
+            disabled={busy}
+            data-testid="editor-share-notes-toggle"
+            onChange={(e) => setWithNotes(e.target.checked)}
+          />
+        </label>
+      ) : null}
       {snap.at === "notice" && (
         <div className="ed-share-notice" role="alertdialog" aria-label="Snapshot links are public" data-testid="editor-share-notice" style={BOX}>
           <span>{snap.notice}</span>

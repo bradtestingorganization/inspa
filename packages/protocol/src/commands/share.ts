@@ -31,6 +31,15 @@ export const SnapshotFrameSchema = z.object({
   height: z.number().int().min(1).max(10_000).optional(),
 });
 
+/** A note the designer pinned to an element of a draft (DX-3): its marker number, its text and where its pin sits. */
+export const SnapshotNoteSchema = z.object({
+  n: z.number().int().min(1).max(100_000),
+  text: z.string().trim().min(1).max(2000),
+  /** The element's top-left in the draft, in px from the draft's top-left. */
+  x: z.number().min(0).max(10_000),
+  y: z.number().min(0).max(10_000),
+});
+
 /**
  * A draft frame of the snapshot (DX-3, #1197; master doc › PF-Explore 03 Crit): a screen draft or an explore draft,
  * which has no route in the built app, so the host shoots its harness page and the snapshot shows the picture at a
@@ -48,6 +57,12 @@ export const SnapshotDraftSchema = z.object({
     .refine((r) => !r.includes("//") && !r.includes("\\") && !/\/\.\.?(\/|$|\?)/.test(r), "a draft's harness page"),
   width: z.number().int().min(1).max(10_000).optional(),
   height: z.number().int().min(1).max(10_000).optional(),
+  /**
+   * The designer's own notes pinned to this draft's elements, sent only with Include my notes (DX-3): drawn on the
+   * snapshot as read-only numbered pins at the element's top-left, in the draft's own px. Guests can't comment on a
+   * free link (Decisions › Sharing); these are the designer's, shown as they are.
+   */
+  notes: z.array(SnapshotNoteSchema).max(50).optional(),
 });
 
 /** Why a snapshot can't be published here (core `PagesSupport`, plus what the daemon finds before asking GitHub). */

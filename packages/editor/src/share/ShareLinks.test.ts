@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
-import { DRAFT_PUBLIC_NOTICE, plainReason, shareNotice, shareWords, snapshotDrafts, snapshotFrames } from "./ShareLinks.js";
+import type { PinNote } from "../panels/commands.js";
+import { noteRouteOf } from "../people/place.js";
+import { DRAFT_PUBLIC_NOTICE, draftNotesOf, plainReason, shareNotice, shareWords, snapshotDrafts, snapshotFrames } from "./ShareLinks.js";
 
 // E14 SY-3 › Trust and explore, draft column: "Share a link (live or snapshot, no Pages or branch words)".
 const HOSTING = /\b(GitHub|GitLab|Pages|repos?|repositor(y|ies)|remotes?)\b/i;
@@ -130,6 +132,46 @@ describe("draft frames in a snapshot (DX-3, #1197)", () => {
     expect(snapshotDrafts(twins, []).map((d) => d.id)).toEqual(["explore-dense-a", "explore-dense-a-2"]);
     const many = Array.from({ length: 15 }, (_, i) => ({ ...explore("a"), id: `explore:x${i}` }));
     expect(snapshotDrafts(many, [])).toHaveLength(12);
+  });
+
+  describe("Include my notes (DX-3 AC2)", () => {
+    const frames = [screen, ...set];
+    const b = set[1]!;
+    const note = (n: number, src: string, route: string | undefined, extra: Partial<PinNote> = {}): PinNote => ({
+      id: `n${n}`,
+      n,
+      src,
+      text: `note ${n}`,
+      ...(route ? { route } : {}),
+      ...extra,
+    });
+    const notes: PinNote[] = [
+      note(4, "inspa/drafts/dense-b/A.tsx:12:7", noteRouteOf(b), { nth: 1 }),
+      note(1, "frame:explore:dense-b", undefined),
+      note(2, "inspa/drafts/dense-a/A.tsx:12:7", noteRouteOf(set[0]!)),
+      note(3, "inspa/drafts/dense-b/A.tsx:30:3", noteRouteOf(b), { resolved: true }),
+      note(5, "layer:l1", undefined),
+      note(6, "inspa/drafts/dense-b/A.tsx:40:3", noteRouteOf(b)),
+      note(7, "src/Invoices.tsx:3:1", "/invoices"),
+    ];
+    // The overlay finds the button of note 4 (its second copy) on B; note 6's element is gone from the page.
+    const boxOf = (frameId: string, src: string, nth: number) =>
+      frameId === b.id && src.endsWith(":12:7") && nth === 1 ? { x: 212.6, y: 96.2 } : null;
+
+    it("takes only B's open notes: its button's note at the button, the frame's at its corner, a gone element's at the corner", () => {
+      expect(draftNotesOf(b, frames, notes, boxOf)).toEqual([
+        { n: 1, text: "note 1", x: 0, y: 0 },
+        { n: 4, text: "note 4", x: 213, y: 96 },
+        { n: 6, text: "note 6", x: 0, y: 0 },
+      ]);
+      expect(draftNotesOf(set[0]!, frames, notes, () => null).map((n) => n.n)).toEqual([2]);
+    });
+
+    it("snapshotDrafts carries a draft's notes only when asked for, and leaves a draft with none bare", () => {
+      const withNotes = snapshotDrafts(frames, [], (f) => draftNotesOf(f, frames, notes, boxOf));
+      expect(withNotes.map((d) => d.notes?.map((n) => n.n))).toEqual([[2], [1, 4, 6], undefined]);
+      expect(snapshotDrafts(frames, []).some((d) => "notes" in d)).toBe(false);
+    });
   });
 
   it("a draft file's words for nothing to snapshot name no host, git word, app or route", () => {

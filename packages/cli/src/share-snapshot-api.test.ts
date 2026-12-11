@@ -509,6 +509,19 @@ describe("draft frames in a snapshot (DX-3, #1197)", () => {
     expect(none.res.status).toBe(400);
   });
 
+  it("Include my notes: a draft's notes ride with its picture to the publish; bad notes are a 400", async () => {
+    const notes = [{ n: 1, text: "Label reads as a link", x: 212, y: 96 }];
+    const { res, seen } = await publishWith({ drafts: [exploreSet[0], { ...exploreSet[1], notes }] }, async () => png(1));
+    expect(res.status).toBe(200);
+    expect(seen!.drafts![0]).not.toHaveProperty("notes");
+    expect(seen!.drafts![1]).toMatchObject({ id: "explore-dense-b", notes });
+    for (const bad of [{ ...notes[0], n: 0 }, { ...notes[0], text: " " }, { ...notes[0], x: -1 }]) {
+      const r = await publishWith({ drafts: [{ ...exploreSet[0], notes: [bad] }] }, async () => png(1));
+      expect(r.res.status).toBe(400);
+      expect(r.seen).toBeUndefined();
+    }
+  });
+
   it("shootDrafts with no shooter leaves every draft out, counted", async () => {
     expect(await shootDrafts(exploreSet, undefined)).toEqual({ shots: [], leftOut: 3 });
   });
