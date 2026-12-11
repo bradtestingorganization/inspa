@@ -194,7 +194,7 @@ describe("POST /api/variants with nothing selected (#1308)", () => {
     expect(createOptionsCommand.request.safeParse(body).success).toBe(true);
     const res = await post(base, "/api/variants", body);
     const out = (await res.json()) as {
-      variants: Array<{ id: string; letter: string; branch: string; changedFiles: string[]; openPlan?: { screens: string[]; files: string[] } }>;
+      variants: Array<{ id: string; letter: string; branch: string; changedFiles: string[]; outsideScope: string[]; openPlan?: { screens: string[]; files: string[] } }>;
       plan: { planned: boolean; note?: string };
       error?: string;
     };
@@ -204,6 +204,8 @@ describe("POST /api/variants with nothing selected (#1308)", () => {
     for (const v of out.variants) {
       expect(v.openPlan).toEqual({ screens: ["/invoices"], files: ["src/billing/InvoicesPage.tsx"], items: [expect.objectContaining({ file: "src/billing/InvoicesPage.tsx" })] });
       expect(v.changedFiles.every((f) => v.openPlan!.files.includes(f)), v.changedFiles.join()).toBe(true);
+      // The board's "also changed": nothing outside the option's plan.
+      expect(v.outsideScope).toEqual([]);
       // Each option's change lives on its own branch, in its own sandbox: only its planned file.
       expect(git(repo, "diff", "--name-only", "main", v.branch)).toBe("src/billing/InvoicesPage.tsx");
     }

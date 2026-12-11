@@ -545,7 +545,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   }
 
   async function postPlan(body: Record<string, unknown>) {
-    const { prompt, context, n } = readRequest(body);
+    const { prompt, context, n, openRun } = readRequest(body);
+    // Nothing selected (#1308): no element to plan directions for; each option plans its own screens and files.
+    if (openRun) {
+      const directions = Array.from({ length: n }, (_, i) => ({ name: `Option ${String.fromCharCode(65 + (i % 26))}`, changes: [] as string[] }));
+      return { directions, planned: false, note: "Nothing was selected: each option picks the screens and files it changes." };
+    }
     const plan = await core.planVariants({ agent: agentFor("plan"), prompt, context, n, cwd: opts.root });
     return { directions: plan.directions, planned: plan.planned, ...(plan.note ? { note: plan.note } : {}) };
   }

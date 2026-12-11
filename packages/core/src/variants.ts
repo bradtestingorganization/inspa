@@ -427,7 +427,8 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       const result = await agent.run(task, { cwd: m.appDir, signal: opts.signal, onEvent });
       const openPlan = task.openRun?.plan;
       const elapsedMs = Date.now() - started;
-      const report = await describeChanges(m.appDir, result.changedFiles, opts.task, direction, houseRules);
+      // An open option is described against its own plan (its first file), not the entry it was anchored on.
+      const report = await describeChanges(m.appDir, result.changedFiles, task, direction, houseRules);
       // Drafts (#28) are committed files in `inspa/drafts/`, so this stages the agent's edits to them too.
       await git(m.worktree, "add", "-A");
       const staged = (await exec("git", ["diff", "--cached", "--quiet"], m.worktree)).code !== 0;
