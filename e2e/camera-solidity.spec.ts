@@ -114,7 +114,6 @@ function checkRules(step: string, moves: Move[], allowed: readonly string[]) {
   }
 }
 
-
 /** Draws the trace's last moves over the canvas (CS_VIDEO only): kind, jump and zoom, newest at the bottom. */
 function traceOverlay() {
   // The top window only: the frames' own documents get init scripts too.
