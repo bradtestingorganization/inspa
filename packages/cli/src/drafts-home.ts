@@ -84,6 +84,11 @@ function readRecord(dir: string): DraftHomeRecord {
   }
 }
 
+/** The name a draft was given on Home (#1258), or undefined when it has none (the editor shows the project's name). */
+export function draftHomeName(dir: string | undefined): string | undefined {
+  return dir ? readRecord(dir).name : undefined;
+}
+
 /**
  * Write the record, keeping what the draft's `inspa/` folder says about when it was last opened: renaming or throwing
  * away a draft is not opening it, so Home's order doesn't move.
