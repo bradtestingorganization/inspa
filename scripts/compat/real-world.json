@@ -133,6 +133,64 @@
       "dev": ["npm", "start"],
       "routes": ["/"],
       "verified": true
+    },
+    {
+      "name": "shadcn-admin",
+      "$comment": "CP-3 (#1525). Vite 8 + Tailwind v4 + shadcn/ui (components.json), TanStack Router in plain SPA mode, React 19. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The token round trip (TK-1) reuses this app for its Tailwind v4 theme. `verified` stays false until a harness run is green at this sha.",
+      "repo": "https://github.com/satnaing/shadcn-admin",
+      "sha": "de00d9aecf83d50a2aba9770fdf25c4811b39281",
+      "licence": "MIT",
+      "framework": "vite-react",
+      "packageManager": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "install": ["npx", "--yes", "pnpm@12.23.0", "install", "--frozen-lockfile"],
+      "dev": ["npx", "--yes", "pnpm@12.23.0", "exec", "vite", "--port", "{port}", "--strictPort"],
+      "routes": ["/", "/tasks"],
+      "canvas": {
+        "route": "/",
+        "elements": [{ "id": "dashboard-title", "selector": "h1:text-is(\"Dashboard\")", "source": "src/features/dashboard/index.tsx:36:11" }],
+        "edit": { "element": "dashboard-title", "text": "Overview", "file": "src/features/dashboard/index.tsx" }
+      },
+      "verified": false
+    },
+    {
+      "name": "forge42-base-stack",
+      "$comment": "CP-3 (#1525). React Router 7 framework mode (SSR through react-router-hono-server's Vite plugin), Tailwind v4, i18next. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). Swapped in for remix-run/react-router-templates, which has no licence file and pins react-router to `*`. Its vite.config reads PORT and sets `server.open`; BROWSER=none stops that open. package.json asks for Node >=24.3 (a warning only under pnpm's defaults). `verified` stays false until a harness run is green at this sha.",
+      "repo": "https://github.com/forge42dev/base-stack",
+      "sha": "55395245b3655ffe2a1fe97c269c1f7fceaa85eb",
+      "licence": "MIT",
+      "framework": "react-router7",
+      "packageManager": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "install": ["npx", "--yes", "pnpm@10.26.2", "install", "--frozen-lockfile"],
+      "dev": ["npx", "--yes", "pnpm@10.26.2", "run", "dev"],
+      "env": { "BROWSER": "none" },
+      "routes": ["/"],
+      "canvas": {
+        "route": "/",
+        "elements": [{ "id": "stack", "selector": "h1 span:text-is(\"Stack\")", "source": "app/routes/_index.tsx:36:9" }],
+        "edit": { "element": "stack", "text": "Starter", "file": "app/routes/_index.tsx" }
+      },
+      "verified": false
+    },
+    {
+      "name": "next-app-router-playground",
+      "$comment": "CP-3 (#1525). Next 16 (16.4.0-canary.12, as the repo pins it) App Router on Turbopack (`next dev --turbopack`, Next 16's default bundler), React 19.2, Tailwind v4, Cache Components. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The canvas element is the client component BuggyButton on /error: the <button> is rendered by ui/button.tsx, its text is a literal in app/error/_ui/buggy-button.tsx, which is the file the edit must change. `verified` stays false until a harness run is green at this sha.",
+      "repo": "https://github.com/vercel/next-app-router-playground",
+      "sha": "b5c0f7eaf1ed070d20aa29f435ce22a48b987684",
+      "licence": "MIT",
+      "framework": "next-app",
+      "packageManager": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "install": ["npx", "--yes", "pnpm@10.33.0", "install", "--frozen-lockfile"],
+      "dev": ["npx", "--yes", "pnpm@10.33.0", "exec", "next", "dev", "--turbopack", "--port", "{port}"],
+      "routes": ["/", "/error"],
+      "canvas": {
+        "route": "/error",
+        "elements": [{ "id": "trigger-error", "selector": "button:text-is(\"Trigger Error\")", "source": "ui/button.tsx:10:5" }],
+        "edit": { "element": "trigger-error", "text": "Break it", "file": "app/error/_ui/buggy-button.tsx" }
+      },
+      "verified": false
     }
   ]
 }

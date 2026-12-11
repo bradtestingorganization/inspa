@@ -57,6 +57,9 @@ Every night the harness installs and starts each app and checks that its routes 
 | [tailwind-nextjs-blog](https://github.com/timlrx/tailwind-nextjs-starter-blog) | Next.js app router | MIT |
 | [react-hook-form-docs](https://github.com/react-hook-form/documentation) | Next.js pages router | MIT |
 | [startbootstrap-agency](https://github.com/StartBootstrap/startbootstrap-agency) | HTML and CSS | MIT |
+| [shadcn-admin](https://github.com/satnaing/shadcn-admin) | Vite + React | MIT |
+| [forge42-base-stack](https://github.com/forge42dev/base-stack) | React Router 7 | MIT |
+| [next-app-router-playground](https://github.com/vercel/next-app-router-playground) | Next.js app router | MIT |
 
 ## Install
 
