@@ -228,6 +228,9 @@ export async function measure({
     diagnostics: null,
   };
   const reopened = [];
+  // Elements measured again because the app frame was replaced while they were measured (#1007, #1230). Bounded, so
+  // a canvas that keeps replacing it still ends in a result; each one is in the log and the diagnostics.
+  const remeasured = [];
   let browser;
   let page = null;
   let appSel = null;
@@ -348,8 +351,9 @@ export async function measure({
           .catch(() => 0)) > 0
       )
         return;
-      // Twice at most, 20 s each: a canvas that keeps the screen below live zoom must end in a result, not the cell's time limit.
-      if (reopened.length >= 2) return;
+      // Four times at most (measuring an element again can spend some, #1007), 20 s each: a canvas that keeps the screen
+      // below live zoom (#1230) must end in a result, not the cell's time limit.
+      if (reopened.length >= 4) return;
       const was = appSel;
       opened = await openScreen(page, route, { deadline: Math.min(deadline, Date.now() + 20_000) }).catch(() => opened);
       appSel = opened.selector;
@@ -442,20 +446,56 @@ export async function measure({
       return null;
     };
 
+    // The app frame's document, marked once: a new mark means the frame was replaced or reloaded (null: no document).
+    const appDoc = () =>
+      app
+        .locator("html")
+        .evaluate(() => (window.__compatDoc ??= Math.random().toString(36).slice(2)), null, { timeout: 2000 })
+        .catch(() => null);
+    // After the frame came back: its app's page loaded and the element on it again (10 s at most).
+    const settled = async (el) => {
+      for (const until = Date.now() + 10_000; Date.now() < until; await sleep(250)) {
+        const state = await app
+          .locator("body")
+          .evaluate(() => document.readyState, null, { timeout: 1000 })
+          .catch(() => "");
+        if (state === "complete" && (await isRendered(el))) return true;
+      }
+      return false;
+    };
+
     // 2. Click-to-source: every element of the manifest, located vs expected.
     await reopenIfGone("click-to-source");
     const entries = [];
     for (const el of manifest.elements) {
       // The canvas can add a screen mid-run (a route the app prefetched, #1007) and refit the camera below the live zoom.
+      let opens = reopened.length;
       await reopenIfGone(`locating ${el.id}`);
-      const here = rendered.includes(el) || (await isRendered(el));
-      if (here && !rendered.includes(el)) rendered.push(el);
+      const measureOne = async () => {
+        const doc = await appDoc();
+        const here = rendered.includes(el) || (await isRendered(el));
+        const located = here ? await locate(el) : null;
+        return { here, located, replaced: doc === null || (await appDoc()) !== doc };
+      };
+      let m = await measureOne();
+      // A miss while the frame was replaced under it, or just after it was opened again (the canvas re-keying its
+      // screens, which can happen a few times in a row), says nothing about the element's source: wait for the frame
+      // and its page to come back, then measure that element again (3 times at most; 8 for the run).
+      for (let tries = 0; m.located === null && (m.replaced || reopened.length > opens) && tries < 3 && remeasured.length < 8; tries++) {
+        opens = reopened.length;
+        await reopenIfGone(`locating ${el.id} again`);
+        await settled(el);
+        remeasured.push(el.id);
+        log(`the app frame was replaced while locating ${el.id}; measured it again`);
+        m = await measureOne();
+      }
+      if (m.here && !rendered.includes(el)) rendered.push(el);
       entries.push({
         id: el.id,
         selector: el.selector,
         expected: el.source,
-        located: here ? await locate(el) : null,
-        rendered: here,
+        located: m.located,
+        rendered: m.here,
         optional: el.optional === true,
         refuse: refuses(el),
       });
@@ -550,7 +590,8 @@ export async function measure({
     out.error = String(err.message ?? err).split("\n")[0];
   } finally {
     const failed = out.error || !out.edit.success || out.sources.exact + out.sources.refused < out.sources.total;
-    if (failed && page) out.diagnostics = await diagnose(page, { appSel, reopened, diagDir }).catch((err) => ({ error: String(err?.message ?? err) }));
+    if (failed && page)
+      out.diagnostics = await diagnose(page, { appSel, reopened, remeasured, diagDir }).catch((err) => ({ error: String(err?.message ?? err) }));
     await browser.close().catch(() => {});
   }
   return out;
@@ -561,7 +602,7 @@ export async function measure({
  * app runs in it), whether the app frame the run measured is still there and the address it shows, and a screenshot
  * (`failure.png` in `diagDir`, which the compat workflow uploads with the results).
  */
-async function diagnose(page, { appSel, reopened, diagDir }) {
+async function diagnose(page, { appSel, reopened, remeasured, diagDir }) {
   const screens = await page
     .locator('[data-testid="editor-frame"]')
     .evaluateAll((els) => els.map((el) => ({ id: el.dataset.frame ?? null, label: el.getAttribute("aria-label"), live: !!el.querySelector("iframe.ed-app") })))
@@ -587,5 +628,5 @@ async function diagnose(page, { appSel, reopened, diagDir }) {
     screenshot = "failure.png";
     await page.screenshot({ path: join(diagDir, screenshot), timeout: 10_000 }).catch(() => (screenshot = null));
   }
-  return { appFrame: appSel, appFrameAttached: attached, app: appUrl, screens, reopened, screenshot };
+  return { appFrame: appSel, appFrameAttached: attached, app: appUrl, screens, reopened, remeasured, screenshot };
 }
