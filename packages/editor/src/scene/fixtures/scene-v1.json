@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "layers": [
+    {
+      "id": "note",
+      "kind": "note",
+      "parent": null,
+      "box": {
+        "x": 500,
+        "y": 0,
+        "w": 160,
+        "h": 120
+      },
+      "color": "yellow",
+      "text": "Empty state?"
+    },
+    {
+      "id": "screen",
+      "kind": "frame",
+      "name": "Invoices",
+      "parent": null,
+      "box": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 844
+      },
+      "layout": {
+        "mode": "stack",
+        "direction": "column",
+        "gap": {
+          "token": "space-3"
+        }
+      }
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "parent": "screen",
+      "box": {
+        "x": 0,
+        "y": 0,
+        "w": 100,
+        "h": 50
+      },
+      "bold": true,
+      "text": "All invoices"
+    },
+    {
+      "id": "list",
+      "kind": "frame",
+      "parent": "screen",
+      "box": {
+        "x": 0,
+        "y": 60,
+        "w": 390,
+        "h": 400
+      }
+    },
+    {
+      "id": "row2",
+      "kind": "rect",
+      "parent": "list",
+      "box": {
+        "x": 0,
+        "y": 60,
+        "w": 100,
+        "h": 50
+      }
+    },
+    {
+      "id": "row1",
+      "kind": "rect",
+      "parent": "list",
+      "box": {
+        "x": 0,
+        "y": 0,
+        "w": 100,
+        "h": 50
+      }
+    },
+    {
+      "id": "pay",
+      "kind": "component",
+      "parent": "screen",
+      "box": {
+        "x": 0,
+        "y": 0,
+        "w": 100,
+        "h": 50
+      },
+      "component": "WFButton",
+      "props": {
+        "label": "Pay"
+      }
+    },
+    {
+      "id": "side",
+      "kind": "frame",
+      "parent": null,
+      "box": {
+        "x": 0,
+        "y": 900,
+        "w": 390,
+        "h": 200
+      }
+    },
+    {
+      "id": "row3",
+      "kind": "ellipse",
+      "parent": "side",
+      "box": {
+        "x": 0,
+        "y": 120,
+        "w": 100,
+        "h": 50
+      }
+    }
+  ]
+}

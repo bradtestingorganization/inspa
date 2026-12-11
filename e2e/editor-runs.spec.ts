@@ -16,6 +16,7 @@
 //      keeping the other change leaves the hand edit.
 //  11. RN-8 + RN-13 (AC7): ×3 draws three option frames right of the original, each with its metrics and the criteria;
 //      Pick B with a reason lands it, and A and C stay as rejected explore drafts with the criteria and metrics.
+//  12. RN-4: locking the held element mid-run takes the aura and chip off it; the run keeps going (locks are never held).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -808,6 +809,37 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   // Not asserted: the landing. With the check pass on (#444, the default) the fake edit is sent back with the same
   // prompt and the agent asks again on every try, so the run asks a second and a third time instead of landing.
   // Reported on #610 for the engine lane.
+});
+
+// #610 (12-10 21:21): ⌘. on a run parked on its question. The run never guesses past it, and it never waits on it forever
+// either: the stop ends it Stopped with Resume, the question is no longer open on the server, and nothing is written.
+test("RN-6 + ⌘.: a run waiting on its question stops; the question closes and the card offers Resume", async ({ page }) => {
+  test.setTimeout(120_000);
+  hold!.release();
+  await open(page);
+  const before = readFileSync(join(app, REL), "utf8");
+  await selectHeader(page);
+  const earlier = await page.evaluate(async () =>
+    ((await (await fetch("/api/runs/questions")).json()) as { questions: Array<{ questionId: string }> }).questions.map((q) => q.questionId),
+  );
+  await send(page, "Quieter header ask: Grey or blue?");
+  const line = lineOf(page, "Quieter header");
+  await expect(line).toHaveAttribute("data-status", "need", { timeout: 60_000 });
+  // Only this run's question: an earlier test's run may still be asking on the server.
+  const openQuestions = () =>
+    page.evaluate(async () =>
+      ((await (await fetch("/api/runs/questions")).json()) as { questions: Array<{ questionId: string }> }).questions.map((q) => q.questionId),
+    );
+  const mine = (ids: string[]) => ids.filter((q) => !earlier.includes(q));
+  await expect.poll(async () => mine(await openQuestions()).length).toBe(1);
+  const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
+  await page.keyboard.press("ControlOrMeta+Period");
+  expect((await cancelled).status()).toBe(200);
+  await expect(line).toHaveAttribute("data-status", "stopped", { timeout: 15_000 });
+  await expect(line.getByTestId("run-resume")).toBeVisible();
+  await expect.poll(async () => mine(await openQuestions())).toEqual([]);
+  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
 });
 
 test("RN-7: the element changed while the run waited, so its card shows both versions; Keep the other change keeps the hand edit", async ({ page }) => {
@@ -1633,4 +1665,51 @@ test("RN-3 Landing: once its step is written the run's line says Landing, then L
   expect(words.indexOf("Landing")).toBeGreaterThan(words.findIndex((w) => !!w?.startsWith("Working")));
   expect(words.indexOf("Landing")).toBeLessThan(words.indexOf("Landed"));
   expect(seen.join(" ")).not.toMatch(GIT_WORDS);
+});
+
+/** The server's locks from agents (OV-11), read and cleared from the editor's page (its origin is the one allowed). */
+const locksNow = (page: Page) => page.evaluate(async () => ((await (await fetch("/api/controls")).json()) as { locks?: string[] }).locks ?? []);
+
+test("RN-4: locking the held element mid-run takes the aura and chip off it while the run still runs", async ({ page }) => {
+  test.setTimeout(180_000);
+  hold!.hold();
+  await open(page);
+  expect(await locksNow(page)).toEqual([]);
+  await selectHeader(page);
+  const sel = page.getByTestId("editor-sel");
+  await send(page, "Locked header stays mine");
+  const line = lineOf(page, "Locked header stays mine");
+  try {
+    await expect(line).toHaveAttribute("data-status", "running", { timeout: 1000 });
+    const frame = page.locator('[data-testid="editor-frame"]').first();
+    const aura = frame.getByTestId("editing-live");
+    const tag = frame.getByTestId("agent-tag");
+    await expect(aura).toHaveAttribute("data-state", "open", { timeout: 1000 });
+    await expect(tag).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("rn4-held.png") });
+
+    // L locks the selected header from agents (OV-11): agents can never hold a locked element, so the hold lets go.
+    await page.keyboard.press("l");
+    await expect(page.getByTestId("editor-selchip")).toHaveText(/· locked$/);
+    await expect.poll(() => locksNow(page)).toHaveLength(1);
+    await expect(aura).toHaveAttribute("data-state", "closed", { timeout: 2000 });
+    await expect(tag).toBeHidden();
+    // The run is still going (the fake agent is held): the hold went because of the lock, not because the run ended.
+    await expect(line).toHaveAttribute("data-status", "running");
+    // The blue selection stays: a locked element is still yours to edit.
+    await expect(sel).toHaveAttribute("data-name", "th");
+    await expect(sel).not.toHaveClass(/lock/);
+    await page.screenshot({ path: test.info().outputPath("rn4-locked.png") });
+  } finally {
+    // Later tests send prompts on this header: unlock it and let the run end before they start.
+    await page.evaluate(async () => {
+      await fetch("/api/controls", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ locks: [] }) });
+    });
+    await expect.poll(() => locksNow(page)).toEqual([]);
+    hold!.release();
+    // An ended line leaves the stack after a few seconds, so gone counts as ended too.
+    await expect
+      .poll(async () => (await line.count()) === 0 || /^(landed|failed|stopped)$/.test((await line.getAttribute("data-status")) ?? ""), { timeout: 60_000 })
+      .toBe(true);
+  }
 });

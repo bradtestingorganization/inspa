@@ -8,7 +8,7 @@
  * Drafts come from `/api/home/drafts` (#1182): every no-repo folder under the projects folder, keyed by its folder
  * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
-import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, SessionStore, ThrownAwayDraft } from "@inspa/editor";
+import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, RecentProject, SessionStore, ThrownAwayDraft } from "@inspa/editor";
 
 type Fetch = typeof fetch;
 
@@ -27,6 +27,30 @@ async function call<T>(f: Fetch, path: string, init?: RequestInit): Promise<T> {
 /** The folder listing from a route reply (which also carries `ok` and `unfiled`). */
 function listing(r: HomeFolderListing): HomeFolderListing {
   return { folders: r.folders ?? [], items: r.items ?? {} };
+}
+
+/** Where the project daemon lists the launcher's recent projects (asked of engine on #1087; until then a 404). */
+export const HOME_RECENTS_PATH = "/api/home/recents";
+
+const FRAMEWORK: Record<string, string> = { vite: "Vite", next: "Next.js", static: "HTML/CSS" };
+
+/**
+ * The projects the project popover and Home can switch to: the launcher's recent projects (its `recents.json`, filled
+ * on every open the launcher starts), newest first, without the open one and without folders that are gone. Each id is
+ * the project's folder, which the launcher opens (`?open=`). A daemon that doesn't serve the route yet reads as none.
+ */
+export async function loadRecent(current: { name: string | null; root?: string | null }, f: Fetch = (...a) => fetch(...a)): Promise<RecentProject[]> {
+  type Listed = { path?: unknown; name?: unknown; framework?: unknown; missing?: unknown };
+  const r = await call<{ projects?: Listed[] }>(f, HOME_RECENTS_PATH).catch(() => ({ projects: [] as Listed[] }));
+  const out: RecentProject[] = [];
+  for (const p of Array.isArray(r.projects) ? r.projects : []) {
+    if (typeof p.path !== "string" || !p.path || typeof p.name !== "string" || !p.name || p.missing === true) continue;
+    // The open project: by its folder when the daemon says it, else by its name (shown capitalised: "Ledgerly").
+    if (current.root ? p.path === current.root : p.name.toLowerCase() === current.name?.toLowerCase()) continue;
+    const kind = typeof p.framework === "string" ? (FRAMEWORK[p.framework] ?? p.framework) : undefined;
+    out.push(kind ? { id: p.path, name: p.name, kind } : { id: p.path, name: p.name });
+  }
+  return out;
 }
 
 export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...a)): EditorCommands {

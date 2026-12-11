@@ -7,6 +7,8 @@ export interface InspaConfig {
   project?: string;
   /** A draft's own name from Home (#1258): the header shows it in place of `project`. */
   draftName?: string;
+  /** The project's folder on this computer, when the server says (the launcher's recent projects go by it, #1087). */
+  root?: string;
   /** The app's framework as the server names it (`Vite + React`), when it says (#146: the Design tab's Project rows). */
   framework?: string;
   /** How the app is styled (`Tailwind v4`, `CSS Modules`, `Plain CSS`), when the server says (#146). */

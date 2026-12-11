@@ -402,6 +402,12 @@ for (const scheme of ["light", "dark"] as const) {
       const landedCard = page.getByTestId("runs-stack").locator('[data-status="landed"]');
       await expect(landedCard).toHaveCount(1, { timeout: 30_000 });
       await expect(landedCard.first()).toHaveCSS("opacity", "1", { timeout: 5_000 });
+      // #1147: Send to dev counts the change as its card says Landed, not one session poll (3 s) later; the baseline
+      // shows it ready, and a shot taken in that gap was CI's 2% diff. (The dark pass repeats the light pass's edit, which
+      // changes nothing more, so this asks for a ready change, not one more than before.)
+      await expect(page.getByTestId("editor-handoff"), "Send to dev counts the landed change").toHaveAttribute("data-count", /^[1-9]/, {
+        timeout: 1_000,
+      });
       await auditState("landed", { checkChromeOverlap: true });
 
       // Wait briefly so agent isn't busy before asking for 3 options (deciding).

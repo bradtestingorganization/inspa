@@ -34,6 +34,7 @@ import {
   type Frame,
   type Person,
   type SessionData,
+  type RunsStore,
   type SessionStore,
   type SnapshotSource,
   type Step,
@@ -50,7 +51,7 @@ import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc 
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
-import { launcherLink, nativeFolderPicker, type LauncherIntent } from "../shell/launcherLink.js";
+import { isFolderPath, launcherLink, nativeFolderPicker, type LauncherIntent } from "../shell/launcherLink.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
@@ -76,8 +77,9 @@ import { useHostFrameFix } from "./hostFrameFix.js";
 import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
-import { homeCommands } from "./homeHost.js";
+import { homeCommands, loadRecent } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
+import { useCloudHost } from "./cloudHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
 import { clientCommands, clientOf } from "./clientHost.js";
 import { sourceCommands } from "./hostSource.js";
@@ -277,6 +279,24 @@ export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" 
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
 }
 
+/**
+ * Calls `onLand` each time a run lands (a run seen as landed for the first time), so the session's steps are read then
+ * and not on the next poll: a Landed card with History's count and Send to dev still at their old values reads as
+ * if the change went nowhere. Returns the unsubscribe.
+ */
+export function watchLandings(runs: Pick<RunsStore, "getState" | "subscribe">, onLand: () => void): () => void {
+  const seen = new Set(runs.getState().runs.flatMap((r) => (r.state === "landed" ? [r.id] : [])));
+  return runs.subscribe((s) => {
+    let landed = false;
+    for (const r of s.runs) {
+      if (r.state !== "landed" || seen.has(r.id)) continue;
+      seen.add(r.id);
+      landed = true;
+    }
+    if (landed) onLand();
+  });
+}
+
 /** The presence room as the editor's people: you first, then the others, in the kit's four colours by order. */
 export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
   const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
@@ -335,11 +355,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       (c) => {
         // Another project's canvas state on this origin (a reused port) goes before this one's loads.
         if (c.project && claimProjectState(c.project)) return window.location.reload();
+        if (!live) return;
         // A draft renamed on Home (#1258) is shown by its name; the project key above stays the folder's.
-        if (live)
-          store
-            .getState()
-            .mirror({ project: c.draftName ?? c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+        store.getState().mirror({ project: c.draftName ?? c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+        // The project popover's Switch to and Home's other projects: the launcher's recent projects (#1087).
+        void loadRecent({ name: c.project ?? null, root: c.root }).then((recent) => live && store.getState().mirror({ recent }));
       },
       () => undefined,
     );
@@ -438,6 +458,21 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   depthRef.current = depth;
   const draftFile = useCallback(() => depthRef.current === "draft", []);
   const runs = useHostRuns(api, store, doc, draftFile);
+  // A run that lands is a new step: History's count and Send to dev take it as the card says Landed (E11, SH-17).
+  useEffect(() => {
+    if (!api.getSession) return;
+    let live = true;
+    const stop = watchLandings(runs.store, () =>
+      api.getSession!().then(
+        (s) => live && store.getState().mirror(stepsOf(s)),
+        () => undefined,
+      ),
+    );
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [api, runs.store, store]);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   // "Check again" after signing in: read the setup fresh (GET /api/setup) and let the composer connect.
   const recheckAgent = useCallback(
@@ -474,14 +509,16 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       // "Start something new" and another project's design all go there. This project's own design opens in place.
       // Opening another project asks for a folder: the desktop shell's native dialog, else the launcher's folder field.
       // The chosen folder is opened by the launcher fresh (its own session for that folder); nothing remembered is reused.
-      switchProject: () => void chooseFolder(),
+      // A recent project (its id is its folder) opens through the launcher; no id asks for a folder.
+      switchProject: (id) => (id ? void toLauncher({ open: id }) : void chooseFolder()),
       openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
       // Start something new is a new project (its own folder and session): the launcher's New project screen.
       startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
       // A draft (#1182) is its own folder (HomeDraft.project is its path): the launcher opens that folder.
       openItem: (item) => {
         if (item.kind === "draft") void toLauncher({ open: item.project });
-        else if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
+        // Another project's design: a recent project's id is its folder, which the launcher opens.
+        else if (item.project !== store.getState().project) void toLauncher(isFolderPath(item.project) ? { open: item.project } : { focus: "recent" });
       },
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
       pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
@@ -600,6 +637,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
+  // Cloud UI slots (#953): the signed bundle on a paid sign-in; no prop at all while this build has no Cloud key.
+  const cloud = useCloudHost(api);
 
   return (
     <Editor
@@ -612,6 +651,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       breakpoints={breakpoints}
       runs={runs}
       overlay={overlay}
+      {...(cloud ? { cloud } : {})}
     />
   );
 }

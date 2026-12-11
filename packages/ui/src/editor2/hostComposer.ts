@@ -198,6 +198,23 @@ export interface ComposerHostDeps {
   dispatch?: (d: PromptDetail) => void;
 }
 
+/** SR-3: how long a whole-screen prompt waits for its frames to report what they draw (`inspa:page-srcs`). */
+export const SRCS_WAIT_MS = 3000;
+
+/**
+ * The page srcs for a whole-screen prompt: the live ones when the composer passed a reader, polled until each of `ids`
+ * has reported (or `until`); else the snapshot the prompt was sent with.
+ */
+async function settledSrcs(p: ComposerPrompt, ids: readonly string[], until: number): Promise<Readonly<Record<string, readonly string[]>>> {
+  const read = () => p.pageSrcsNow?.() ?? p.pageSrcs ?? {};
+  let srcs = read();
+  while (p.pageSrcsNow && Date.now() < until && ids.some((id) => !srcs[id]?.length)) {
+    await new Promise((r) => setTimeout(r, 50));
+    srcs = read();
+  }
+  return srcs;
+}
+
 /** The composer's `prompt` for a connected agent. */
 export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerHostDeps): NonNullable<ComposerCommands["prompt"]> {
   let routes: Promise<readonly AppRoute[]> | null = null;
@@ -251,16 +268,20 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       });
     // SR-3: a whole screen is its page: where discovery says the route's component is written, else the runtime
     // fallback (its own files, past the shell every screen shares). The server scopes the run to it (`screen`).
-    const all = await routeList();
     const live = doc
       .getState()
       .frames.filter((f) => !f.draft && f.route && !f.id.startsWith("option-"))
       .map((f) => f.id);
+    // A frame reports what it draws a moment after it draws: a prompt sent before then waits for it (bounded), so it
+    // is anchored on the page and not on where its component is declared, or on the shell every screen shares.
+    const until = Date.now() + SRCS_WAIT_MS;
+    const [all, mine] = await Promise.all([routeList(), settledSrcs(p, [frame.id], until)]);
     // The page's first element the frame draws (a JSX location the edit can anchor on), else where its component is declared.
     const declared = pageSrc(all, route);
     const pageFile = declared ? srcFile(declared) : null;
-    const found = declared ? ((p.pageSrcs?.[frame.id] ?? []).find((x) => srcFile(x) === pageFile) ?? declared) : null;
-    const fallback = found ? null : ownPage(p.pageSrcs ?? {}, frame.id, live, all, screen);
+    const found = declared ? ((mine[frame.id] ?? []).find((x) => srcFile(x) === pageFile) ?? declared) : null;
+    // The runtime fallback tells the screen's own files from the shell by the other screens': it needs theirs too.
+    const fallback = found ? null : ownPage(await settledSrcs(p, live, until), frame.id, live, all, screen);
     const src = found ?? fallback?.src;
     if (!src) return fail(p.text, noPageYet(screen), p);
     dispatch({
