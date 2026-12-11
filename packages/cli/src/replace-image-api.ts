@@ -35,9 +35,10 @@ import {
 import { parseRoute, type EditApiOptions } from "./edit-api.js";
 import { failure } from "./scope-refusal.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
+import { readReplaceImageBody, REPLACE_IMAGE_BODY_MAX } from "./replace-image-body.js";
 
 /** A 2 MB asset is ~2.7 MB of base64. */
-const MAX_BODY = 3 * 1024 * 1024;
+const MAX_BODY = REPLACE_IMAGE_BODY_MAX;
 
 const IMAGE_TYPES: Record<string, string> = {
   svg: "image/svg+xml",
@@ -66,20 +67,11 @@ export function createReplaceImageApi(opts: EditApiOptions) {
     let upload: unknown;
     let route: string | undefined;
     try {
-      const raw = await readJsonBody(req, { maxBytes: MAX_BODY }) as Record<string, unknown>;
-      if (!raw || typeof raw !== "object") throw new Error("Body must be a JSON object");
-      if (typeof raw.target !== "string" || !raw.target.trim()) throw new Error("target is required");
-      target = raw.target;
-      if (raw.asset !== undefined) {
-        if (typeof raw.asset !== "string" || !raw.asset) throw new Error("asset must be a repo path");
-        asset = raw.asset;
-      }
-      if (raw.upload !== undefined) {
-        if (!raw.upload || typeof raw.upload !== "object") throw new Error("upload must be { name, mediaType, data }");
-        upload = raw.upload;
-      }
-      if (!asset === !upload) throw new Error("Send either asset or upload");
-      route = parseRoute(raw.route);
+      const raw = await readJsonBody(req, { maxBytes: MAX_BODY });
+      const read = readReplaceImageBody(raw);
+      if ("error" in read) throw new Error(read.error);
+      ({ target, asset, upload } = read);
+      route = parseRoute((raw as Record<string, unknown>).route);
     } catch (e) {
       return sendJson(res, bodyErrorStatus(e), { ok: false, error: (e as Error).message, reason: "invalid-request" });
     }
@@ -111,7 +103,12 @@ export function createReplaceImageApi(opts: EditApiOptions) {
       let step: number | undefined;
       if (session) {
         try {
-          const how = [r.added ? `added ${r.asset}` : "", r.importAdded ?? "", r.importUpdated ? `import ${r.importUpdated}` : "", r.importRemoved ? `removed ${r.importRemoved}` : ""]
+          const how = [
+            r.added ? `added ${r.asset}` : "",
+            r.importAdded ?? "",
+            r.importUpdated ? `import ${r.importUpdated}` : "",
+            r.importRemoved ? `removed ${r.importRemoved}` : "",
+          ]
             .filter(Boolean)
             .join("; ");
           await checkpoint(session, {
