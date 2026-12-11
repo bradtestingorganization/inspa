@@ -447,9 +447,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   }, [revertSteps, restoring, completed, cur, steps.length, view]);
 
   // MO-HI-9: run what queued once the running Restore or Undo has settled and its turn is in the list (its toast has
-  // read it), so the next plan sees it. A queued ask that has nothing left to do is skipped; a failure clears the queue.
+  // read it, or a later step has), so the next plan sees it. A queued ask that has nothing left to do is skipped; a failure clears the queue.
   useEffect(() => {
-    if (restoring || busy.current || pendingRestoreToast.current) return;
+    const p = pendingRestoreToast.current;
+    if (restoring || busy.current || (p && steps.length <= p.prevStepCount)) return;
     while (queued.current.length) {
       const next = queued.current.shift()!;
       if (next.kind === "undo") {
