@@ -361,7 +361,6 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         if (step === "none") return;
         eat();
         if (step === "gesture") setDragBoth(null);
-        else if (step === "drop-lock") view.setState({ drawLocked: false });
         else if (step === "end-tool") v.leaveDraw();
         else if (step === "up-scope") {
           const up = layers.layers[scopeRef.current!]?.parent ?? null;

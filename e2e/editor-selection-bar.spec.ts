@@ -421,7 +421,7 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
 }, info) => {
   await open(page);
   const toggle = page.getByTestId("composer-tool-comment");
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
   // Nothing opens by a press on the canvas: comments are made from the selected object.
   await expect(page.getByTestId("comment-inline")).toHaveCount(0);
 
@@ -445,12 +445,12 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
 
   // Off: no pins, no thread; the button is not pressed.
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("comment-pins")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("comment-pin-off.png") });
   // The bar's Comment turns the comments back on and opens the box.
   await ctl(page, "comment").click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(box).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("comment-pin")).toHaveCount(1);

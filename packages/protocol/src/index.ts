@@ -16,6 +16,7 @@ export * from "./history-turns.js";
 export * from "./run.js";
 export * from "./run-events.js";
 export * from "./check.js";
+export * from "./base64.js";
 export * from "./mcp/index.js";
 export * from "./fixtures.js";
 export * from "./data-fixtures.js";

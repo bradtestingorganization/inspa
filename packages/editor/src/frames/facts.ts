@@ -74,6 +74,20 @@ export interface FrameFacts {
    * than one, so the frame menu offers "Throw away the set".
    */
   exploreSet?: { name: string; size: number };
+  /**
+   * SR-8: the screen an explore draft was made beside (its route and the name its frame shows). `page` is false when
+   * that screen has no page file of its own to replace (a links-only router, a placeholder screen), with `why`.
+   */
+  origin?: ExploreOrigin;
+}
+
+/** SR-8: the screen an explore draft was made beside, and whether Make it real can replace its page. */
+export interface ExploreOrigin {
+  route: string;
+  name: string;
+  page: boolean;
+  /** Why it can't replace the page, in one plain sentence (when `page` is false). */
+  why?: string;
 }
 
 /** One of the app's breakpoints: the `AppBreakpointSchema` shape of `app.viewports` (#441). */

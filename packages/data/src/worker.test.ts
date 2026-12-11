@@ -83,7 +83,7 @@ function setup(href = "http://127.0.0.1:4000/__inspa/data/sw.js?t=tok"): Setup {
 async function request(
   s: Setup,
   url: string,
-  init: { method?: string; destination?: string; body?: string; headers?: Record<string, string> } = {},
+  init: { method?: string; destination?: string; mode?: string; body?: string; headers?: Record<string, string> } = {},
 ): Promise<Response | "passed"> {
   let response: Promise<Response> | undefined;
   const body = init.body;
@@ -91,6 +91,7 @@ async function request(
     url,
     method: init.method ?? "GET",
     destination: init.destination ?? "",
+    mode: init.mode ?? "cors",
     headers: new Headers(init.headers),
     referrer: "",
     clone: () => ({ text: async () => body ?? "" }),
@@ -303,6 +304,25 @@ describe("data service worker", () => {
     s.endpoint.fail = true;
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).text()).toBe("from the network");
     expect(s.unregistered()).toBe(true);
+  });
+
+  it("a page load re-reads the fixtures, so a state saved a moment ago answers its first request (#1147)", async () => {
+    const s = setup();
+    s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=three`);
+    // No `three` folder yet: the state falls back to data/.
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }]);
+    // Save as state writes it; well inside REFRESH_MS the frame loads again on that state.
+    s.endpoint.set = createFixtureSet([
+      f("data", "GET api.invoices.json", [{ id: 1 }]),
+      f("three", "GET api.invoices.json", [{ id: 1 }, { id: 2 }, { id: 3 }]),
+    ]);
+    s.clock.now += 10;
+    expect(await request(s, `http://127.0.0.1:4000/invoices?${FRAME_STATE}=three`, { mode: "navigate", destination: "iframe" })).toBe("passed");
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toHaveLength(3);
+    expect(s.fixturesFetches()).toBe(2);
+    // Requests within the page still re-check at most every REFRESH_MS.
+    await request(s, "http://x.test/api/invoices");
+    expect(s.fixturesFetches()).toBe(2);
   });
 
   it("static mode (a snapshot): reads the fixtures file once, without a token, and matches under the Pages subpath", async () => {

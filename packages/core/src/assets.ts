@@ -11,6 +11,7 @@ import { existsSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { resolveInside } from "@inspa/agents";
+import { base64Bytes, isBase64 } from "@inspa/protocol";
 import { loadConfig } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
 
@@ -57,7 +58,10 @@ export function detectAssetsFolder(root: string): AssetsFolder {
     throw new AssetError((err as Error).message);
   }
   if (configured !== undefined) {
-    const clean = configured.replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/\/+$/, "");
+    const clean = configured
+      .replace(/\\/g, "/")
+      .replace(/^\.\/+/, "")
+      .replace(/\/+$/, "");
     if (!clean || clean === ".") throw new AssetError('Invalid inspa.config.json: "assets" must name a folder inside the project');
     try {
       resolveInside(root, clean);
@@ -145,13 +149,13 @@ export function parseAssetUpload(raw: unknown): AssetUpload {
   if (typeof r.mediaType !== "string" || !(r.mediaType in ASSET_TYPES)) {
     throw new AssetError("Only SVG, PNG, JPEG or WebP files can be added as assets");
   }
-  if (typeof r.data !== "string" || !r.data || !/^[A-Za-z0-9+/]+={0,2}$/.test(r.data)) {
-    throw new AssetError("The asset's data must be base64");
-  }
-  const bytes = Math.floor((r.data.length * 3) / 4) - (r.data.endsWith("==") ? 2 : r.data.endsWith("=") ? 1 : 0);
+  if (typeof r.data !== "string" || !r.data) throw new AssetError("The asset's data must be base64");
+  // Size first, then the alphabet without a regexp: `data` runs to megabytes (#1278).
+  const bytes = base64Bytes(r.data);
   if (bytes > MAX_ASSET_BYTES) {
     throw new AssetError(`That file is ${mb(bytes)}; assets can be at most ${mb(MAX_ASSET_BYTES)}`);
   }
+  if (!isBase64(r.data)) throw new AssetError("The asset's data must be base64");
   return {
     name: typeof r.name === "string" ? r.name.slice(0, 200) : "",
     mediaType: r.mediaType as AssetType,
@@ -202,7 +206,11 @@ export function assetImportHint(assetPath: string, fromFile: string): string {
   }
   let rel = path.posix.relative(path.posix.dirname(fromFile.replace(/\\/g, "/")), assetPath);
   if (!rel.startsWith(".")) rel = `./${rel}`;
-  const ident = (path.posix.basename(assetPath).replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : "")) || "asset")
-    .replace(/^[0-9]/, (d) => `_${d}`);
+  const ident = (
+    path.posix
+      .basename(assetPath)
+      .replace(/\.[^.]+$/, "")
+      .replace(/[^A-Za-z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : "")) || "asset"
+  ).replace(/^[0-9]/, (d) => `_${d}`);
   return `Import it from the selected element's file: import ${ident}Url from "${rel}"; then use it, e.g. <img src={${ident}Url} alt="…" /> (Vite returns the URL).`;
 }

@@ -5,7 +5,7 @@
  * screen pixel in canvas px) and --k-zoom; each frame sets --ed-w, its width in canvas px. Tokens only, no hex.
  */
 /* V3-02 › Header lane: 24 px tall at screen size, 4 px above the frame (frame y − 28), as wide as the frame on screen
-   (the name truncates first). It counter-scales with zoom down to 15% (below that SH-3's block carries the name).
+   (the route truncates first, then the name). It counter-scales with zoom down to 15% (below that SH-3's block carries the name).
    header.ts's headerLane is the same geometry, for the layout tests and the selection bar. */
 .ed-fr > .v-fh {
   --fh-s: calc(1 / max(var(--k-zoom, 1), 0.15));
@@ -17,7 +17,10 @@
   transform-origin: 0 100%;
   cursor: default;
 }
+/* AU-1 (#1190): the route truncates before the name does. The route gives up its room first (a shrink weight far
+   above the name's, down to nothing); only then does the name ellipsize. */
 .ed-fr > .v-fh b { flex: 0 1 auto; }
+.ed-fr > .v-fh > .ed-fh-route { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Below 15% (SH-3, data-lod on the canvas) the frame's block carries its name at screen size, in place of the header. */
 .ed-canvas[data-lod="block"] .ed-fr > .v-fh { visibility: hidden; }
 .ed-fr[data-moving] > .v-fh { cursor: grabbing; }
@@ -65,6 +68,12 @@
 .ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-gaps"], [data-testid="editor-frame-explore"], [data-testid="explore-pile"]), [data-open], :focus-visible) {
   opacity: 0;
   visibility: hidden;
+  /* AU-1: a chip at rest gives up its room in the lane before the route and the name do (V3-02: no chips at rest), so
+     invisible chips never squeeze the name. It stays in flow, so its fade-out collapses in place and never jumps. */
+  flex-shrink: 10000000;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
   transition: opacity var(--dur-1) linear, visibility 0s linear var(--dur-1);
 }
 .ed-fr[data-focused] > .v-fh b { color: var(--sel-text); font-weight: var(--fw-semibold); }

@@ -53,9 +53,10 @@ export interface FrameCommands {
   setTheme?: (id: string, theme: FrameTheme) => void;
   /**
    * FR-11 and FR-19: Make it real. On an explore draft, `to` is where it lands (E15: "into inspa/drafts/ or onto a
-   * route"); a proposal has one place and leaves it out.
+   * route"); a proposal has one place and leaves it out. `route` puts it onto the screen it was made beside when it
+   * has one (SR-8: Replace <screen>), else on a new page; `new` is always a new screen at its own route.
    */
-  makeReal?: (id: string, to?: "draft" | "route") => void;
+  makeReal?: (id: string, to?: "draft" | "route" | "new") => void;
   /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */
   pickTake?: (id: string) => void;
   /** #236: a new blank draft frame, and what the explore project starts from. */
@@ -77,9 +78,10 @@ export interface FrameCommands {
   /**
    * P0-12 (PF-Explore "Sketch to lo-fi draft", E16 OV-12): Make this on a drawing. One lo-fi explore draft built from the
    * project's components (the starter kit when it has none), beside `over` (the frame the drawing sits on, or null);
-   * no agent run. Resolves true when it was made; false when the host said why it couldn't (in a toast).
+   * no agent run. `takes` 3 (×3, #1314) asks for three takes, kept as one explore set (A, B, C, each with Pick).
+   * Resolves true when it was made; false when the host said why it couldn't (in a toast).
    */
-  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null) => Promise<boolean>;
+  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null, takes?: 1 | 3) => Promise<boolean>;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */

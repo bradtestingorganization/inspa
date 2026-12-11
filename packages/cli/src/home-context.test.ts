@@ -242,6 +242,7 @@ describe("Home folder and context routes (handlers on a real server, free port)"
     expect(readdirSync(path.join(root, "inspa", "context")).sort()).toEqual(["brief.link.md", "call.transcript.md"]);
     expect(readdirSync(path.join(draftsRoot, "welcome", "inspa", "context"))).toEqual(["notes.md"]);
     expect((await call("GET", "/api/home/drafts")).json).toMatchObject({ drafts: [{ id: "welcome", name: "welcome", frames: 0, context: 1 }] });
-    expect((await call("POST", "/api/home/drafts", {})).status).toBe(405);
+    expect((await call("POST", "/api/home/drafts", {})).status).toBe(400);
+    expect((await call("PUT", "/api/home/drafts", {})).status).toBe(405);
   });
 });

@@ -25,6 +25,8 @@ export const configCommand = defineCommand({
     appUrl: z.string(),
     edit: z.boolean(),
     project: z.string().optional(),
+    /** A draft's own name from Home (#1258; its `inspa/draft.json`), read on each request so a rename shows at once. */
+    draftName: z.string().optional(),
     /** Display label: `Vite + React`, `Next.js + React` (cli `projectFramework`). */
     framework: z.string().optional(),
     /** `Tailwind v4`, `Tailwind v3`, `CSS Modules` or `Plain CSS` (cli `projectStyling`). */

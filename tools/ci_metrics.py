@@ -22,7 +22,20 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   window is marked likely main-red (broken on main, or a flake every PR hits), not the PR's own change; those runs are
   counted, so the share of e2e reds that main causes is one number.
 
-  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--json]
+- merge-check (with --merge-check): the runs of merge-check.yml (board.py pr-merge's one-job `check` of main plus a
+  PR, #402) in the window, the biggest runner cost outside PR runs. Runs, outcomes and minutes (run start to end: one
+  job, so its queue wait is in it), PRs checked (each batch member counts) and runs per PR, and rechecks: the runs
+  that checked a PR again after it already had a green merge-check in the window (main moved in an overlapping
+  package before the PR merged). Each red run is read once (one jobs call) for the step it failed in: `check the
+  inputs` (stale: the PR moved, merged or closed before the run started), `merge the PR's head onto main` (a
+  conflict, which GitHub's own mergeable check also catches), or any later step (build, lint, typecheck, tests: a
+  break the PR's own CI missed, the one thing merge-check is for). Reds are split into first runs and rechecks, so
+  what a recheck buys is one number. A PR is told apart by number only: a batch's run-name gives no member heads.
+  Each `check` red is listed with its run id, PRs, step and the vitest tests that failed in it (one log read per such
+  run), and a test red in check reds of two or more different PR sets is marked a likely flake, so whether a recheck
+  caught a real break needs no manual log reading.
+
+  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--merge-check] [--json]
 
 It only reads: no rerun, no comment.
 """
@@ -216,10 +229,117 @@ def render(m: dict, window: str) -> str:
     return "\n".join(lines)
 
 
-def fetch_runs(since: str, pages: int = 10) -> list[dict]:
+STALE_STEP, CONFLICT_STEP = "check the inputs", "merge the PR's head onto main"  # merge-check.yml's step names
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# vitest's end-of-run list of failures: "<timestamp> FAIL  [project] path/x.test.ts > describe > title", or, for a
+# file that failed to load (Failed Suites), "path/x.test.ts [ path/x.test.ts ]". The project label is optional.
+VITEST_FAIL = re.compile(r"^\S+Z\s+FAIL\s+(?:\S+\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?: > (.+?)| \[ .+ \])?\s*$")
+
+
+def vitest_failures(log: str) -> list[str]:
+    """The tests that failed in one vitest job log, as "file › describe > title" (or the file alone when it failed to
+    load), in log order, each once."""
+    out: list[str] = []
+    for line in log.splitlines():
+        m = VITEST_FAIL.match(ANSI.sub("", line))
+        if m:
+            t = f"{m.group(1)} › {m.group(2)}" if m.group(2) else m.group(1)
+            if t not in out:
+                out.append(t)
+    return out
+
+
+def red_kind(step: str | None) -> str:
+    """What a red merge-check run's failing step says: stale inputs, a conflict, or a real `check` failure."""
+    return {STALE_STEP: "stale", CONFLICT_STEP: "conflict"}.get(step or "", "check")
+
+
+def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None,
+                red_tests: dict[int, list[str]] | None = None) -> dict:
+    """The merge-check numbers for `runs` (merge-check.yml workflow_dispatch runs, any order), `red_steps` (red run
+    id -> the name of its failing step, None when no step failed, e.g. a timeout) and `red_tests` (red run id -> the
+    tests that failed in it, for `check` reds): see the module doc."""
+    red_steps, red_tests = red_steps or {}, red_tests or {}
+    check_reds: list[dict] = []
+    reds = {"first": {"stale": 0, "conflict": 0, "check": 0}, "recheck": {"stale": 0, "conflict": 0, "check": 0}}
+    dur = lambda r: minutes(r.get("run_started_at") or r.get("created_at"), r.get("updated_at"))  # noqa: E731
+    done = [r for r in runs if r.get("conclusion") in ("success", "failure")]
+    mins = [d for d in map(dur, done) if d is not None]
+    green_at: dict[str, str] = {}  # PR number -> end of its first green run
+    per_pr: dict[str, int] = {}
+    sizes: dict[int, int] = {}
+    re_n, re_out, re_min = 0, {"success": 0, "failure": 0, "cancelled": 0}, 0.0
+    for r in sorted(runs, key=lambda r: r.get("created_at") or ""):
+        m = board.CHECK_TITLE.match(r.get("display_title") or "")
+        if not m:
+            continue
+        prs = m.group(2).split(",") if m.group(2) else [m.group(1)]
+        sizes[len(prs)] = sizes.get(len(prs), 0) + 1
+        for n in prs:
+            per_pr[n] = per_pr.get(n, 0) + 1
+        again = all(n in green_at and green_at[n] <= (r.get("created_at") or "") for n in prs)
+        if r.get("conclusion") == "failure":
+            kind = red_kind(red_steps.get(r["id"]))
+            reds["recheck" if again else "first"][kind] += 1
+            if kind == "check":
+                check_reds.append({"run": r["id"], "prs": prs, "recheck": again, "step": red_steps.get(r["id"]),
+                                   "tests": list(red_tests.get(r["id"], []))})
+        if again:
+            re_n += 1
+            c = r.get("conclusion")
+            if c in re_out:
+                re_out[c] += 1
+            re_min += dur(r) or 0.0
+        if r.get("conclusion") == "success":
+            for n in prs:
+                green_at.setdefault(n, r.get("updated_at") or "")
+    sets: dict[str, set[tuple[str, ...]]] = {}  # test -> the distinct PR sets whose check red it was in
+    for c in check_reds:
+        for t in c["tests"]:
+            sets.setdefault(t, set()).add(tuple(sorted(c["prs"])))
+    for c in check_reds:
+        c["likely_flake"] = [t for t in c["tests"] if len(sets[t]) >= 2]
+    dist: dict[int, int] = {}
+    for k in per_pr.values():
+        dist[k] = dist.get(k, 0) + 1
+    return {
+        "runs": len(runs),
+        "outcomes": {k: sum(1 for r in runs if r.get("conclusion") == k) for k in ("success", "failure", "cancelled")},
+        "minutes": round(sum(mins), 1), "p50": pct(mins, 50), "p75": pct(mins, 75),
+        "batch_sizes": dict(sorted(sizes.items())),
+        "prs": len(per_pr), "runs_per_pr": dict(sorted(dist.items())),
+        "rechecks_after_green": re_n, "rechecks_after_green_outcomes": re_out,
+        "rechecks_after_green_minutes": round(re_min, 1),
+        "reds_by_kind": reds,
+        "check_reds": check_reds,
+    }
+
+
+def render_merge_check(m: dict) -> str:
+    o, ro = m["outcomes"], m["rechecks_after_green_outcomes"]
+    share = f"{100 * m['rechecks_after_green'] / m['runs']:.0f}%" if m["runs"] else "-"
+    return "\n".join([
+        f"merge-check.yml runs: {m['runs']} ({o['success']} success, {o['failure']} failure, {o['cancelled']} "
+        f"cancelled), {fmt(m['minutes'])} in all (p50 {fmt(m['p50'])}, p75 {fmt(m['p75'])}; queue included)",
+        f"PRs checked: {m['prs']}; runs per PR: " + (", ".join(f"{k}x {v}" for k, v in m["runs_per_pr"].items()) or "-")
+        + "; batch sizes: " + (", ".join(f"{k}: {v}" for k, v in m["batch_sizes"].items()) or "-"),
+        f"rechecks after a green (every PR in the run already had a green merge-check): {m['rechecks_after_green']} "
+        f"runs ({share}), {fmt(m['rechecks_after_green_minutes'])}; {ro['success']} green, {ro['failure']} red, "
+        f"{ro['cancelled']} cancelled",
+    ] + [f"  {k} reds: {v['check']} failed check (build, lint, typecheck or tests), {v['conflict']} conflicted, "
+         f"{v['stale']} stale inputs" for k, v in (("first-run", m["reds_by_kind"]["first"]),
+                                                    ("recheck", m["reds_by_kind"]["recheck"]))]
+        + [f"  check red: run {c['run']} ({', '.join('#' + n for n in c['prs'])}; "
+           f"{'recheck' if c['recheck'] else 'first run'}) in {c['step'] or 'no failed step (timeout?)'}: "
+           + ("; ".join(t + (" [likely flake: red for other PRs too]" if t in c["likely_flake"] else "")
+                        for t in c["tests"]) or "no vitest failure in the log")
+           for c in m.get("check_reds", [])])
+
+
+def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str = "pull_request") -> list[dict]:
     out = []
     for page in range(1, pages + 1):
-        got = board.gh("GET", board.R(f"actions/workflows/{WORKFLOW}/runs?event=pull_request&status=completed"
+        got = board.gh("GET", board.R(f"actions/workflows/{workflow}/runs?event={event}&status=completed"
                                       f"&per_page=100&page={page}&created=>={since}")) or {}
         rs = got.get("workflow_runs", [])
         out += rs
@@ -233,6 +353,21 @@ def fetch_jobs(run_id: int) -> list[dict]:
     return got.get("jobs", [])
 
 
+def failing_job(jobs: list[dict]) -> tuple[int | None, str | None]:
+    """(job id, step name) of the first failed step of the first failed job; (None, None) when no step failed (a
+    timeout or setup)."""
+    for j in jobs:
+        for st in j.get("steps") or []:
+            if st.get("conclusion") == "failure":
+                return j.get("id"), st.get("name")
+    return None, None
+
+
+def failing_step(jobs: list[dict]) -> str | None:
+    """The name of the first failed step of the first failed job, or None (no step failed: a timeout or setup)."""
+    return failing_job(jobs)[1]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--days", type=int, default=7)
@@ -240,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jobs", action="store_true", help="also read each green or red run's jobs (one call per run)")
     ap.add_argument("--reds", action="store_true",
                     help="also read each failed e2e shard's log, rank its failing tests by branches (implies --jobs)")
+    ap.add_argument("--merge-check", action="store_true",
+                    help="also summarize board.py pr-merge's merge-check.yml runs: minutes, runs per PR, rechecks")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.since:
@@ -261,6 +398,14 @@ def main(argv: list[str] | None = None) -> int:
                   if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK]
         m["reds"] = red_tests(failed)
         text += "\n" + render_reds(m["reds"])
+    if a.merge_check:
+        mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch")
+        failed = {r["id"]: failing_job(fetch_jobs(r["id"])) for r in mc if r.get("conclusion") == "failure"}
+        steps = {rid: step for rid, (_, step) in failed.items()}
+        tests = {rid: vitest_failures(board.job_log(jid)) for rid, (jid, step) in failed.items()
+                 if jid and red_kind(step) == "check"}
+        m["merge_check"] = merge_check(mc, steps, tests)
+        text += "\n" + render_merge_check(m["merge_check"])
     print(json.dumps(m, indent=2) if a.json else text)
     return 0
 

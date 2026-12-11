@@ -978,6 +978,27 @@
 .ed-home-form { display: flex; gap: 6px; }
 .ed-home-form--doc { flex-direction: column; align-items: flex-start; }
 .ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
+/* A draft's card menu, inline rename and Recently thrown away (#1258). The ⋯ sits in the card's corner, shown on hover or focus. */
+.ed-home-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.ed-home-item > .ed-home-card { flex: 1; }
+/* The card being renamed is a div, not a button: size it the way a button is sized, so the row keeps its height. */
+.ed-home-item > div.ed-home-card, .ed-home-item > div.ed-home-line { box-sizing: border-box; }
+.ed-home-more { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-2, 6px); color: var(--ink-2); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
+.ed-home-rows .ed-home-more { top: 6px; }
+.ed-home-item:hover .ed-home-more, .ed-home-more:focus-visible, .ed-home-item[data-menu-open] .ed-home-more { opacity: 1; }
+.ed-home-more:hover, .ed-home-more[aria-expanded="true"] { background: var(--paper); color: var(--ink); }
+.ed-home-menu { position: absolute; top: 36px; right: 8px; z-index: 5; min-width: 160px; display: flex; flex-direction: column; padding: 4px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--sh-2), 0 0 0 1px var(--line); animation: ed-home-menu-in var(--dur-1) var(--ease-out); }
+.ed-home-menu > button { display: flex; align-items: center; justify-content: flex-start; height: 28px; background: transparent; padding: 0 10px; border-radius: var(--r-2, 6px); text-align: left; font-size: 13px; color: var(--ink); }
+.ed-home-menu > button:hover, .ed-home-menu > button:focus-visible { background: var(--fill); outline: none; }
+.ed-home-menu > .ed-home-menu-danger { color: var(--danger); }
+@keyframes ed-home-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ed-home-menu { animation: none; } }
+/* The rename field takes the name's own line, so the card doesn't grow while it is open. */
+.ed-home-item .ed-home-card-t { align-self: stretch; }
+.ed-home-card .ed-home-name, .ed-home-line .ed-home-name { flex: 1; width: 100%; min-width: 0; height: 18px; margin: -1px -6px; padding: 0 6px; border-radius: var(--r-2, 6px); line-height: 18px; }
+.ed-home-item .ed-home-card-t:has(> .ed-home-name) { align-items: center; }
+.ed-home-gone { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: 12px; align-items: center; min-height: 40px; padding: 0 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.ed-home-gone > b { font-weight: var(--fw-semibold); color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }
 /* The link just added (#1216): its page's title, then "Added…" or the one plain sentence when the page couldn't be read. */
 .ed-home-ctxrow { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r-2, 6px); background: var(--fill); animation: v3-isl-fade-in var(--dur-fade) linear backwards; }
@@ -1130,6 +1151,7 @@
    islands with the project's name, Share and Send to dev, panels, composer, runs, toasts) is out of sight and out of
    reach. One rule on the shell: only the sheet layer, which holds Home, is left. */
 .ed[data-home] > :not(.ed-sheet-layer, .ed-confirm-scrim),
+.ed[data-home] > .ed-chrome > *,
 .ed[data-home] .ed-toasts { visibility: hidden; pointer-events: none; }
 
 /* A card of the project that is open: the live "Open" mark (opening it resumes where the person was). */

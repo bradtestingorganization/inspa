@@ -1,12 +1,15 @@
 /**
- * OV-4 marquee (master doc › E06 Overlay: "⇧-click, or Select all like this" and the canvas's own marquee, SH-1, one
- * level down): ⇧-drag inside a frame draws a box and selects the elements it holds (the outermost ones, not their
- * insides). The result is one multi-selection on that frame; the drag ends on release, Esc drops it.
+ * OV-4 / OV-9 marquee (master doc › E06 Overlay; V3-03 Selection, "Marquee follows pointer, then snap"): a drag
+ * inside a frame draws a box and selects the elements it holds (the outermost ones, not their insides). A plain drag
+ * replaces the selection; ⇧-drag adds to what was selected before the press. A drag that starts on the one selected
+ * element stays that element's drag (ReorderDrag.tsx); a click with no movement is the canvas's (SR-4). The result is
+ * one multi-selection on that frame; the drag ends on release, Esc drops it.
  */
 import { useEffect, useRef } from "react";
 import { useDoc, useViewApi } from "../stores.js";
-import type { BoxTree } from "./hit.js";
+import { hitTest, type BoxTree } from "./hit.js";
 import type { MarqueePreview } from "./LikeRings.js";
+import { textEditingOf } from "./text-editing.js";
 import { elementKey, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
 
 const THRESHOLD = 5;
@@ -20,6 +23,23 @@ export function boxesInside(tree: BoxTree, x1: number, y1: number, x2: number, y
     return o.x >= l && o.y >= t && o.x + o.width <= r && o.y + o.height <= b && o.width > 0 && o.height > 0;
   };
   return tree.nodes.filter((n) => held(n.i) && !(n.parent !== null && held(n.parent))).map((n) => n.i);
+}
+
+/** The marquee's result: a plain drag's own hits; a ⇧-drag adds them to what was selected before the press. */
+export function marqueeResult(before: readonly ElementRef[], hits: readonly ElementRef[], add: boolean): ElementRef[] {
+  if (!add) return [...hits];
+  const out = before.filter((e) => e.frameId === hits[0]?.frameId);
+  const keys = new Set(out.map(elementKey));
+  for (const h of hits) if (!keys.has(elementKey(h))) out.push(h);
+  return out;
+}
+
+/** Whether a press at (px, py) in frame px lands on the selected element `sel` or inside it: that drag is the element's. */
+export function onSelected(tree: BoxTree, sel: ElementRef, px: number, py: number): boolean {
+  const node = tree.nodes.find((n) => n.box.src === sel.src && n.box.x === sel.box.x && n.box.y === sel.box.y && n.box.width === sel.box.width);
+  if (!node) return false;
+  for (let n = hitTest(tree, px, py, true); n; n = n.parent === null ? null : tree.nodes[n.parent]!) if (n === node) return true;
+  return false;
 }
 
 export function ElementMarquee({
@@ -49,7 +69,7 @@ export function ElementMarquee({
   useEffect(() => {
     const root = box.current?.closest(".ed-ov")?.parentElement;
     if (!root || interact) return;
-    let drag: { frameId: string; wx: number; wy: number; sx: number; sy: number; moved: boolean } | null = null;
+    let drag: { frameId: string; wx: number; wy: number; sx: number; sy: number; moved: boolean; add: boolean; before: ElementRef[] } | null = null;
     const hide = () => {
       if (box.current) box.current.hidden = true;
       previewRef.current?.(null);
@@ -63,16 +83,28 @@ export function ElementMarquee({
       const { x, y, zoom } = view.getState().camera;
       return [x + (f.x + wx) * zoom, y + (f.y + wy) * zoom] as const;
     };
+    // In the window's capture phase, before the overlay's own press selects (or ⇧-toggles) the element under the
+    // pointer: the selection as it was is what a ⇧-drag adds to, and what decides whether this drag is the element's.
     const onDown = (e: PointerEvent) => {
       drag = null;
       const t = e.target as Element | null;
-      if (e.button !== 0 || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || !t?.closest?.(".ed-frame")) return;
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || !t || !root.contains(t) || !t.closest?.(".ed-frame")) return;
+      // A press on the overlay's own handles (resize, padding, gap) or while Space pans is theirs, not a marquee.
+      if (root.dataset.space !== undefined || t.closest(".ed-ov")) return;
       const r = root.getBoundingClientRect();
       const { x, y, zoom } = view.getState().camera;
       const wx = (e.clientX - r.left - x) / zoom;
       const wy = (e.clientY - r.top - y) / zoom;
       const f = [...framesRef.current].reverse().find((f) => !f.draft && f.src && wx >= f.x && wy >= f.y && wx < f.x + f.w && wy < f.y + f.h);
-      if (f) drag = { frameId: f.id, wx: wx - f.x, wy: wy - f.y, sx: e.clientX, sy: e.clientY, moved: false };
+      if (!f) return;
+      // Text being edited in place keeps its presses (a drag there selects words).
+      if (textEditingOf(store).getState().editing !== null) return;
+      const before = [...store.getState().selection];
+      if (!e.shiftKey && before.length === 1 && before[0]!.frameId === f.id) {
+        const tree = treeOf(f.id);
+        if (tree && onSelected(tree, before[0]!, wx - f.x, wy - f.y)) return;
+      }
+      drag = { frameId: f.id, wx: wx - f.x, wy: wy - f.y, sx: e.clientX, sy: e.clientY, moved: false, add: e.shiftKey, before };
     };
     const hitsFor = (d: NonNullable<typeof drag>, clientX: number, clientY: number) => {
       const tree = treeOf(d.frameId);
@@ -119,7 +151,7 @@ export function ElementMarquee({
       hide();
       if (!d?.moved || !els.length) return;
       commitRectRef.current?.(marqRect);
-      store.getState().setSelection(els);
+      store.getState().setSelection(marqueeResult(d.before, els, d.add));
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !drag) return;
@@ -127,12 +159,12 @@ export function ElementMarquee({
       drag = null;
       hide();
     };
-    root.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("keydown", onKey, true);
     return () => {
-      root.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKey, true);
