@@ -7,6 +7,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tokenModelCommand } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startInspaServer, type InspaServer } from "../server.js";
 import { createRoutes, ROUTES } from "./index.js";
@@ -50,6 +51,7 @@ describe("route registry (#962)", () => {
     writeFileSync(join(dir, "a.css"), ".a { color: var(--brand); }\n");
     const res = await send("GET", "/api/tokens/model?usages=1", { host: `127.0.0.1:${server.port}` });
     expect(res.status).toBe(200);
+    expect(tokenModelCommand.response.safeParse(JSON.parse(res.body)).success, "reply matches the tokens.model command").toBe(true);
     expect(JSON.parse(res.body).tokens).toEqual([
       expect.objectContaining({
         name: "--brand",
