@@ -43,5 +43,54 @@ export const saveDraftSceneCommand = defineCommand({
   response: z.object({ ok: z.literal(true), where: DraftSceneWhereSchema }),
 });
 
+/** One transition on a draft element (MO-2's `MotionTransition`): a CSS property, times in ms, a CSS easing. */
+const DraftMotionTransitionSchema = z.object({
+  property: z.string().min(1),
+  durationMs: z.number().min(0).max(60_000),
+  easing: z.string().min(1).max(300),
+  delayMs: z.number().min(0).max(60_000),
+});
+
+/** One declaration in a state; `""` removes it on a change. */
+const DraftMotionDeclSchema = z.object({ prop: z.string().min(1), value: z.string().max(300) });
+
+/** MO-2's states (hover, press = `active`, focus-visible), plus `enter`: the styles a draft element appears from. */
+const DraftMotionStatesSchema = z.object({
+  hover: z.array(DraftMotionDeclSchema).optional(),
+  active: z.array(DraftMotionDeclSchema).optional(),
+  focusVisible: z.array(DraftMotionDeclSchema).optional(),
+  enter: z.array(DraftMotionDeclSchema).optional(),
+});
+
+const DraftMotionSchema = z.object({ transition: z.array(DraftMotionTransitionSchema), states: DraftMotionStatesSchema });
+
+export const readDraftMotionCommand = defineCommand({
+  name: "canvas.draftMotion",
+  group: "canvas",
+  method: "GET",
+  path: "/api/draft-scene/motion",
+  summary:
+    "The motion on a draft's elements (#1600, DX-13): per layer id, its transitions and hover / press / focus / enter states, kept in the canvas document next to the scene. The canvas-level scene, or one draft frame's with ?frame=<id>.",
+  request: z.object({ frame: DraftFrameIdSchema.optional() }),
+  response: z.object({ motion: z.record(z.string(), DraftMotionSchema), where: DraftSceneWhereSchema }),
+});
+
+export const saveDraftMotionCommand = defineCommand({
+  name: "canvas.saveDraftMotion",
+  group: "canvas",
+  method: "POST",
+  path: "/api/draft-scene/motion",
+  summary:
+    "Change one draft element's motion with the inspector's Motion-section change (MO-2's { transition?, states? }, plus `enter`): `transition` replaces the list, each state merges by property and a value of \"\" removes it. Answers the element's motion, null when none is left.",
+  request: z.object({
+    layer: z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/),
+    frame: DraftFrameIdSchema.optional(),
+    patch: z
+      .object({ transition: z.array(DraftMotionTransitionSchema).max(12).optional(), states: DraftMotionStatesSchema.optional() })
+      .refine((p) => p.transition !== undefined || p.states !== undefined, "send `transition` or `states`"),
+  }),
+  response: z.object({ ok: z.literal(true), motion: DraftMotionSchema.nullable(), where: DraftSceneWhereSchema }),
+});
+
 /** The draft scene commands, for `COMMANDS`. */
-export const draftSceneCommands = [readDraftSceneCommand, saveDraftSceneCommand];
+export const draftSceneCommands = [readDraftSceneCommand, saveDraftSceneCommand, readDraftMotionCommand, saveDraftMotionCommand];
