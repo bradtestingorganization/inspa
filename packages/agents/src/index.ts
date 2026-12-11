@@ -9,8 +9,8 @@
  * inherits (follow-up.ts) and the fake agent's sample-data fixtures (fake-fixtures.ts), then the warm Claude session and its pool
  * (claude-warm.ts), then the planners (plan.ts, edit-plan.ts) and the Claude adapter itself (claude.ts), then the Cursor
  * adapter (cursor.ts) with the working-tree snapshots it reads (git.ts), then the fake agent's open runs (fake-open.ts)
- * with the atomic writer they call (atomic-write.ts) and the write marks it sets (write-marks.ts). `@inspa/core`
- * re-exports all of this, so its callers are unchanged.
+ * with the atomic writer they call (atomic-write.ts) and the write marks it sets (write-marks.ts), then the Codex
+ * adapter (openai.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
 export * from "./atomic-write.js";
@@ -34,6 +34,7 @@ export * from "./history.js";
 export * from "./leases.js";
 export * from "./mode.js";
 export * from "./open-run.js";
+export * from "./openai.js";
 export * from "./screen.js";
 export * from "./state-rules.js";
 export * from "./paths.js";
