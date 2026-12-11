@@ -128,6 +128,15 @@ for (const fx of FIXTURES) {
       expect(changed()).toEqual([fx.pricing, ...fx.also].sort());
       expect(readFileSync(join(app, fx.pricing), "utf8")).not.toBe(pageBefore);
       expect([fx.invoices, ...fx.also].map((f) => readFileSync(join(app, f), "utf8"))).toEqual(others);
+
+      // Undo the prompt, then Make it real: one step each, so the page goes and any route tree is back byte-for-byte.
+      const alsoBefore = fx.also.map((f) => execFileSync("git", ["show", `HEAD:${f}`], { cwd: app }).toString());
+      for (let i = 0; i < 2; i++) {
+        const undo = await request.post(url("/api/session/undo"), { headers: headers(), data: {} });
+        expect(undo.status(), await undo.text()).toBe(200);
+      }
+      await expect.poll(() => changed(), { timeout: 20_000 }).toEqual([]);
+      expect(fx.also.map((f) => readFileSync(join(app, f), "utf8"))).toEqual(alsoBefore);
     });
 
     test("Replace Invoices from an explore pick changes only the invoices page; Undo restores it byte-for-byte", async ({ request }) => {
