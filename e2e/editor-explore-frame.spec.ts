@@ -77,7 +77,7 @@ test("an explore draft's frame renders the draft from the app's harness, not a n
 //   Throughout: no agent run and `git status` of the demo copy unchanged (FR-19); the drawing stays on the canvas.
 test.describe("Make this on a drawing", () => {
   test.describe.configure({ mode: "serial" });
-  type Rec = { id: string; fidelity?: string; parent?: { route?: string } | null };
+  type Rec = { id: string; fidelity?: string; parent?: { route?: string } | null; rejected?: unknown };
   const drafts = async (page: Page): Promise<Rec[]> =>
     ((await (await page.request.get(new URL("/api/explore-drafts", baseUrl).toString())).json()) as { drafts: Rec[] }).drafts;
   const runs = async (page: Page): Promise<number> => {
@@ -88,6 +88,7 @@ test.describe("Make this on a drawing", () => {
   };
   const layers = (page: Page) => page.locator("[data-layer]");
   const makeThis = (page: Page) => page.getByTestId("editor-selbar-make-this");
+  const makeThisX3 = (page: Page) => page.getByTestId("editor-selbar-make-this-x3");
 
   async function drag(page: Page, a: [number, number], b: [number, number]) {
     await page.mouse.move(a[0], a[1]);
@@ -250,6 +251,115 @@ test.describe("Make this on a drawing", () => {
     expect(made).toHaveLength(1);
     expect(made[0]!.fidelity).toBe("lo-fi");
     expect(made[0]!.parent?.route).toBe("/invoices");
+  });
+
+  // Make this ×3 (#1314; PF-Explore 02 Sketch "one lo-fi draft; ×3 when you ask", Decisions › Losing options): a frame with
+  // a box, a text line and a sticky note, marquee-picked; ×3 makes three lo-fi explore drafts A, B, C as one set, each
+  // with Pick; Pick B is the History step "Picked B", A and C are Rejected (shown with Screens › Drafts on), the older
+  // single draft from the test above is untouched, and nothing touches the working tree, the branch or the runs.
+  test("×3 on a drawing: three lo-fi drafts A, B, C as one set; Pick B leaves A and C Rejected, git unchanged", async ({ page }, info) => {
+    test.setTimeout(150_000);
+    await open(page);
+    const before = await drafts(page);
+    const statusBefore = git(app, "status", "--porcelain");
+    const headBefore = git(app, "rev-parse", "HEAD");
+    const branchBefore = git(app, "rev-parse", "--abbrev-ref", "HEAD");
+    const runsBefore = await runs(page);
+    // Pan the screen left for room to draw beside it (a wheel pans the canvas).
+    const fit = (await page.locator('[data-frame="s1"]').boundingBox())!;
+    await page.mouse.move(fit.x + fit.width / 2, fit.y + fit.height / 2);
+    await page.mouse.wheel(400, 0);
+    await expect.poll(async () => (await page.locator('[data-frame="s1"]').boundingBox())!.x).toBeLessThan(fit.x - 300);
+    await page.waitForTimeout(300);
+    const s1b = (await page.locator('[data-frame="s1"]').boundingBox())!;
+    const x0 = s1b.x + s1b.width + 40;
+    const y0 = s1b.y + 200;
+    const w = Math.min(240, 1440 - x0 - 30);
+    expect(w, "room right of the screen").toBeGreaterThan(150);
+    await page.keyboard.press("f");
+    await drag(page, [x0, y0], [x0 + w, y0 + 260]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("r");
+    await drag(page, [x0 + 15, y0 + 30], [x0 + w - 15, y0 + 90]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("t");
+    await page.mouse.click(x0 + 20, y0 + 120);
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("Sign up");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("n");
+    await drag(page, [x0 + 15, y0 + 160], [x0 + w - 15, y0 + 240]);
+    await page.keyboard.type("Big call to action");
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("v");
+    await page.keyboard.press("Escape");
+    await expect(layers(page)).toHaveCount(4);
+    // A marquee from the gap right of the screen over the whole drawing.
+    await drag(page, [x0 - 12, y0 - 20], [x0 + w + 15, y0 + 280]);
+    await expect(makeThis(page)).toBeVisible();
+    await expect(makeThisX3(page)).toBeVisible();
+    await expect(makeThisX3(page)).toHaveText("×3");
+    await page.screenshot({ path: info.outputPath("make-this-x3-bar.png") });
+    await makeThisX3(page).click();
+    await expect(page.getByTestId("editor-toast").filter({ hasText: "Made 3 lo-fi drafts to pick from" })).toBeVisible({ timeout: 45_000 });
+    const made = (await drafts(page)).filter((d) => !before.some((b) => b.id === d.id));
+    expect(made.map((d) => d.id.slice(-2)).sort()).toEqual(["-a", "-b", "-c"]);
+    const stem = made[0]!.id.slice(0, -2);
+    expect(made.every((d) => d.id.startsWith(`${stem}-`) && d.fidelity === "lo-fi" && (d.parent ?? null) === null)).toBe(true);
+    const id = (l: string) => `${stem}-${l}`;
+    const frame = (l: string) => page.locator(`[data-frame="explore:${id(l)}"]`);
+    for (const l of ["a", "b", "c"]) {
+      await expect(frame(l)).toHaveCount(1, { timeout: 30_000 });
+      await expect(frame(l).getByTestId("editor-frame-pick-explore")).toHaveCount(1);
+    }
+    // Side by side, in one row, A then B then C.
+    const boxes = await Promise.all(["a", "b", "c"].map(async (l) => (await frame(l).boundingBox())!));
+    expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(2);
+    expect(Math.abs(boxes[1]!.y - boxes[2]!.y)).toBeLessThan(2);
+    expect(boxes[0]!.x).toBeLessThan(boxes[1]!.x);
+    expect(boxes[1]!.x).toBeLessThan(boxes[2]!.x);
+    await expect(layers(page)).toHaveCount(4);
+    // The set lands in the explore row under the screens: pan down to it.
+    await page.keyboard.press("Escape");
+    const pickB = frame("b").getByTestId("editor-frame-pick-explore");
+    for (let i = 0; i < 12 && (await frame("b").boundingBox())!.y > 300; i++) {
+      await page.mouse.move(720, 450);
+      await page.mouse.wheel(0, 200);
+      await page.waitForTimeout(150);
+    }
+    // Header chips show on hover (V3-02 › Header chips).
+    const bb = (await frame("b").boundingBox())!;
+    await page.mouse.move(bb.x + bb.width / 2, bb.y + Math.min(bb.height / 2, 200));
+    await expect(pickB).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: info.outputPath("make-this-x3-set.png") });
+
+    await pickB.click();
+    await expect.poll(async () => (await drafts(page)).filter((d) => d.id.startsWith(`${stem}-`) && d.rejected).map((d) => d.id).sort(), { timeout: 30_000 }).toEqual([id("a"), id("c")]);
+    // The older single draft (no parent, from the test above) is no option of this set.
+    expect((await drafts(page)).filter((d) => !d.id.startsWith(`${stem}-`) && d.rejected)).toEqual([]);
+    await expect(frame("b")).toHaveCount(1);
+    await expect(frame("b").getByTestId("editor-frame-pick-explore")).toHaveCount(0, { timeout: 15_000 });
+    // History: "Picked B · <the set>".
+    await page.getByTestId("editor-steps").click();
+    const sheet = page.getByTestId("history");
+    await expect(sheet.getByTestId("history-entry").filter({ hasText: `Picked B · ${stem}` }).first()).toBeVisible({ timeout: 15_000 });
+    await page.screenshot({ path: info.outputPath("make-this-x3-picked-history.png") });
+    await page.keyboard.press("Escape");
+    // Screens › Drafts on: A and C carry the Rejected chip; B doesn't.
+    await page.mouse.click(720, 450);
+    await page.keyboard.press("ControlOrMeta+1");
+    const panel = page.getByTestId("editor-panel");
+    await expect(panel).toHaveAttribute("data-panel", "screens");
+    await panel.getByTestId("screens-filter-drafts").click();
+    for (const l of ["a", "c"]) await expect(frame(l).getByTestId("editor-frame-rejected")).toHaveText("Rejected", { timeout: 15_000 });
+    await expect(frame("b").getByTestId("editor-frame-rejected")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("make-this-x3-rejected.png") });
+    // No agent run; the working tree and the branch are as they were.
+    expect(await runs(page)).toBe(runsBefore);
+    expect(git(app, "status", "--porcelain")).toBe(statusBefore);
+    expect(git(app, "rev-parse", "HEAD")).toBe(headBefore);
+    expect(git(app, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branchBefore);
   });
 
   test("an arrow alone: no Make this, there is no box to lay out", async ({ page }) => {
