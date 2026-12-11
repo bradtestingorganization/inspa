@@ -764,6 +764,8 @@ export interface ContinueOptions {
     votes?: KeepInput["votes"];
     /** Why each losing option lost, by option letter. */
     rejected?: Record<string, string>;
+    /** The screen the options were made on (DX-8): the losers' explore pile sits on its frame. */
+    parent?: KeepInput["parent"];
     done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void;
   };
 }
@@ -790,7 +792,7 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     throw e;
   });
   if (opts.keepRejected) {
-    const { name, why, criteria, votes, rejected, done } = opts.keepRejected;
+    const { name, why, criteria, votes, rejected, parent, done } = opts.keepRejected;
     let kept: KeepRejectedOptionsResult | undefined;
     let error: unknown;
     try {
@@ -804,6 +806,7 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
         ...(criteria?.length ? { criteria } : {}),
         ...(votes?.length ? { votes } : {}),
         ...(rejected && Object.keys(rejected).length ? { rejected } : {}),
+        ...(parent ? { parent } : {}),
         at: new Date().toISOString(),
         step: session.cur,
       });
