@@ -37,6 +37,8 @@ export function sessionCommands(
     try {
       const r = await api.sessionAction!(action, body);
       store.getState().mirror(stepsOf(r.session));
+      // A step can change explore drafts (DX-9 Brought back, Picked instead; FR-19 Make it real): read them again.
+      if (action === "undo" || action === "redo" || action === "goto") window.dispatchEvent(new Event("inspa:drafts-changed"));
       if (done) toast(done);
     } catch (e) {
       toast(e instanceof Error && e.message ? e.message : "That didn't work");

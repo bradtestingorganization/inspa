@@ -73,6 +73,8 @@ export interface FrameFacts {
     /** What the check pass measured on a rejected option, in plain words ("92% on-system"), for the chip's tooltip. */
     metrics?: readonly string[];
     peers: readonly string[];
+    /** DX-9: an option brought back after losing a pick: its Pick re-runs that pick ("Pick it instead"). */
+    instead?: boolean;
   };
   /**
    * DX-6: the explore set this draft belongs to (the takes of one ask, or the options of one pick) when it has more

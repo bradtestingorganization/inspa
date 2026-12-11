@@ -172,7 +172,7 @@ export function withDrafts(
             },
           }
         : peers.length
-          ? { pick: { rejected: false, peers } }
+          ? { pick: { rejected: false, peers, ...(rec && broughtBack(rec, explore) ? { instead: true } : {}) } }
           : {}),
     };
     if (!place) x += EXPLORE_W + TAKE_GAP;
@@ -536,6 +536,28 @@ export async function pageFileOf(
 }
 
 /**
+ * DX-9: `rec` is an option brought back after losing a pick, so its Pick is "Pick it instead": it is a take of a set
+ * (`plans-b`) whose pick still has a loser, and that loser says another take won.
+ */
+export function broughtBack(rec: ExploreDraftRecord, explore: readonly ExploreDraftRecord[]): boolean {
+  if (rec.rejected) return false;
+  const m = /^(.+)-([a-z])$/.exec(rec.id);
+  if (!m) return false;
+  const won = explore.find((e) => e.rejected?.pick === m[1] && !!e.rejected?.won)?.rejected?.won;
+  return !!won && won.toUpperCase() !== m[2]!.toUpperCase();
+}
+
+/** Says what a DX-9 step did, or why it couldn't, in a toast. */
+async function exploreStep(path: string, done: (reply: { option?: string; instead?: string }) => string, refresh: () => void): Promise<boolean> {
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const body = (await res.json().catch(() => ({}))) as { option?: string; instead?: string; error?: string; reason?: string };
+  if (res.status === 404 && body.reason === "not-found") return false;
+  toast(res.ok ? done(body) : (body.error ?? "That didn't work"));
+  refresh();
+  return true;
+}
+
+/**
  * The frame commands drafts add: Pick on a take (`POST /api/prototypes/pick`, one session step that writes
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
  * into inspa/drafts/ or onto a page). Both reload the canvas through `refresh` after the daemon answers.
@@ -546,7 +568,7 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
@@ -577,9 +599,26 @@ export function draftCommands(
       if (take) void post("/api/prototypes/pick", { slug: take.slug, take: take.letter }).then(refresh, refresh);
     },
     pickExplore: (id) => {
-      const peers = facts.getState().frames[id]?.pick?.peers ?? [];
+      const pick = facts.getState().frames[id]?.pick;
+      const peers = pick?.peers ?? [];
       const strip = (x: string) => x.slice("explore:".length);
-      if (peers.length) void post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
+      const plain = () => post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
+      if (!peers.length) return;
+      // DX-9: an option brought back re-runs its pick as one step ("Picked B instead of A"); one never picked is a pick.
+      if (!pick?.instead) return void plain();
+      void exploreStep(
+        `/api/explore-drafts/${encodeURIComponent(strip(id))}/pick-instead`,
+        (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`,
+        refresh,
+      ).then((done) => (done ? undefined : plain()), refresh);
+    },
+    bringBack: (id) => {
+      if (!id.startsWith("explore:")) return;
+      void exploreStep(
+        `/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/bring-back`,
+        (r) => `Brought back ${r.option ?? "the option"}`,
+        refresh,
+      ).catch(refresh);
     },
     makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {
