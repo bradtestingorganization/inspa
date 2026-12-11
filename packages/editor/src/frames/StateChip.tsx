@@ -18,24 +18,55 @@
 import type { Frame } from "../doc.js";
 import { useDoc, useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
-import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
-import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
+import {
+  useFrameCommands,
+  useFrameFacts,
+  type FrameStateFact,
+} from "./facts.js";
+import {
+  registerFrameChip,
+  useChipTone,
+  type FrameChip,
+} from "./FrameHeader.js";
 import { ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
 import { isSpreadOf } from "./spread.js";
-import { chipLine, chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
+import {
+  chipLine,
+  chipText,
+  currentState,
+  menuStates,
+  stateHint,
+  stateLabelOf,
+} from "./states.js";
 import { useStateKeys } from "./useStateKeys.js";
 import "./frame-states.css";
 
 export { fixtureStates } from "./states.js";
 
 function Thumb({ state }: { state: FrameStateFact }) {
-  if (state.thumbnail) return <img className="v-tn" src={state.thumbnail} alt="" />;
+  if (state.thumbnail)
+    return <img className="v-tn" src={state.thumbnail} alt="" />;
   const err = state.id === "request-error" || state.id.includes("error");
-  return <span className={`v-tn v-tn--loading${err ? " v-tn--err" : ""}`} aria-hidden="true" />;
+  return (
+    <span
+      className={`v-tn v-tn--loading${err ? " v-tn--err" : ""}`}
+      aria-hidden="true"
+    />
+  );
 }
 
 /** A command row after the states: disabled with the tooltip when the host has no command for it. */
-function ActionRow({ id, label, keys, run }: { id: string; label: string; keys?: string; run: (() => void) | undefined }) {
+function ActionRow({
+  id,
+  label,
+  keys,
+  run,
+}: {
+  id: string;
+  label: string;
+  keys?: string;
+  run: (() => void) | undefined;
+}) {
   return (
     <div
       role="menuitem"
@@ -69,9 +100,13 @@ export function StateChip({ frame }: { frame: Frame }) {
   const simple = useView((s) => s.depth === "draft");
   const { chip, at, toggle, close } = useChipMenu();
   // Any spread row (states, sizes or themes) makes ⇧S Collapse, as the bracket's "Collapse ⇧S" says.
-  const spreadOut = useDoc((d) => d.frames.some((f) => isSpreadOf(f, frame.id)));
+  const spreadOut = useDoc((d) =>
+    d.frames.some((f) => isSpreadOf(f, frame.id)),
+  );
   const toggleSpread =
-    (spreadOut ? commands.collapseStates : commands.spreadStates) && (() => (spreadOut ? commands.collapseStates : commands.spreadStates)!(frame.id));
+    (spreadOut ? commands.collapseStates : commands.spreadStates) &&
+    (() =>
+      (spreadOut ? commands.collapseStates : commands.spreadStates)!(frame.id));
   useStateKeys(frame.id, facts, simple, commands.switchState, toggleSpread);
   if (frame.draft || !facts) return null;
   const text = chipText(facts, simple);
@@ -79,8 +114,16 @@ export function StateChip({ frame }: { frame: Frame }) {
   const cur = currentState(facts);
   const list = menuStates(facts.states, simple);
   const groups: Array<{ id: string; head: string; rows: FrameStateFact[] }> = [
-    { id: "fixtures", head: simple ? "Looks like" : "From fixtures", rows: list.filter((s) => s.kind === "fixture") },
-    { id: "pinned", head: simple ? "Saved views" : "Pinned", rows: list.filter((s) => s.kind === "pinned") },
+    {
+      id: "fixtures",
+      head: simple ? "Looks like" : "From fixtures",
+      rows: list.filter((s) => s.kind === "fixture"),
+    },
+    {
+      id: "pinned",
+      head: simple ? "Saved views" : "Pinned",
+      rows: list.filter((s) => s.kind === "pinned"),
+    },
   ];
   const pick = (s: FrameStateFact, alt: boolean) => {
     close(true);
@@ -105,19 +148,31 @@ export function StateChip({ frame }: { frame: Frame }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}
       >
-        {text.label}
+        {text.label}{" "}
         <span className="c">
           · {text.index} of {text.count}
         </span>
         <Chevron />
       </button>
       {at && (
-        <ChipMenu label={`${frame.name} ${simple ? "looks" : "states"}`} at={at} opener={chip.current} onClose={close} testId="editor-frame-state-menu">
+        <ChipMenu
+          label={`${frame.name} ${simple ? "looks" : "states"}`}
+          at={at}
+          opener={chip.current}
+          onClose={close}
+          testId="editor-frame-state-menu"
+        >
           <div className="ed-statemenu" role="none">
             {groups.map(
               (g) =>
                 g.rows.length > 0 && (
-                  <div key={g.id} role="group" aria-label={g.head} data-group={g.id} className="ed-chipmenu-group">
+                  <div
+                    key={g.id}
+                    role="group"
+                    aria-label={g.head}
+                    data-group={g.id}
+                    className="ed-chipmenu-group"
+                  >
                     <span className="v-gh">{g.head}</span>
                     {g.rows.map((s) => {
                       const on = s.id === cur;
@@ -130,10 +185,17 @@ export function StateChip({ frame }: { frame: Frame }) {
                           className={`v-li${on ? " v-li--on" : ""}`}
                           data-item={s.id}
                           title={commands.switchState ? undefined : COMING_SOON}
-                          aria-disabled={commands.switchState ? undefined : true}
-                          onClick={(e) => commands.switchState && pick(s, e.altKey)}
+                          aria-disabled={
+                            commands.switchState ? undefined : true
+                          }
+                          onClick={(e) =>
+                            commands.switchState && pick(s, e.altKey)
+                          }
                           onKeyDown={(e) => {
-                            if (commands.switchState && (e.key === "Enter" || e.key === " ")) {
+                            if (
+                              commands.switchState &&
+                              (e.key === "Enter" || e.key === " ")
+                            ) {
                               e.preventDefault();
                               pick(s, e.altKey);
                             }
@@ -153,7 +215,10 @@ export function StateChip({ frame }: { frame: Frame }) {
               <ActionRow
                 id="add-fixture"
                 label="Add a state from a fixture"
-                run={commands.addFixtureState && (() => (close(true), commands.addFixtureState!(frame.id)))}
+                run={
+                  commands.addFixtureState &&
+                  (() => (close(true), commands.addFixtureState!(frame.id)))
+                }
               />
             )}
             <ActionRow
@@ -164,7 +229,15 @@ export function StateChip({ frame }: { frame: Frame }) {
             />
             <ActionRow
               id="spread"
-              label={spreadOut ? (simple ? "Fold the looks back" : "Collapse states") : simple ? "Show all looks" : "Spread states"}
+              label={
+                spreadOut
+                  ? simple
+                    ? "Fold the looks back"
+                    : "Collapse states"
+                  : simple
+                    ? "Show all looks"
+                    : "Spread states"
+              }
               keys="⇧S"
               run={toggleSpread && (() => (close(true), toggleSpread()))}
             />
@@ -175,6 +248,11 @@ export function StateChip({ frame }: { frame: Frame }) {
   );
 }
 
-export const STATE_CHIP: FrameChip = { id: "state", order: 10, kind: "state", Chip: StateChip };
+export const STATE_CHIP: FrameChip = {
+  id: "state",
+  order: 10,
+  kind: "state",
+  Chip: StateChip,
+};
 
 registerFrameChip(STATE_CHIP);
