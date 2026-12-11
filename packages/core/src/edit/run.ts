@@ -77,6 +77,7 @@ import {
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
 import { planOpenRun, planScreens, type OpenRunContext } from "@inspa/agents";
+import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
   editRequests,
@@ -178,6 +179,11 @@ export interface RunEditOptions {
    * edits only the plan's files and their stylesheets. Fails `invalid-request` with an agent that cannot plan one.
    */
   openRun?: OpenRunContext;
+  /**
+   * Screen run (#1138, SR-2): the prompt is aimed at this screen (`screenScope`). The agent is told it, a run on its page
+   * is scoped to the page and its exclusive imports, and the `context` event names those files (`scope`).
+   */
+  screen?: ScreenScope;
   /**
    * Parallel multi-select (#1367): at most this many agent calls of one change at the same time
    * (default `MAX_PARALLEL_GROUPS`). `1` runs a multi-select as one call, as before #1367.
@@ -877,12 +883,16 @@ async function execute(
       throw new EditFailure("context-failed", `Could not build context: ${errMessage(err)}`);
     }
     if (opts.marks?.length) context.marks = opts.marks;
+    if (opts.screen && !parts.length) context.screen = opts.screen;
+    // A screen run (#1138): its first event names the files it may edit, for the editor's run card (SR-3).
+    const screenFiles = context.screen && !opts.openRun ? screenScopeFiles(context.screen, root) : undefined;
     emit({
       type: "context",
       jobId,
-      summary: parts.length ? summarizeParts(parts, context) : summarize(context),
+      summary: `${parts.length ? summarizeParts(parts, context) : summarize(context)}${screenFiles ? ` · screen ${context.screen!.route}: ${screenFiles.join(", ")}` : ""}`,
       context,
       ...(contextFiles.length ? { used: contextFiles } : {}),
+      ...(screenFiles ? { scope: screenFiles } : {}),
     });
     throwIfCancelled(signal);
 

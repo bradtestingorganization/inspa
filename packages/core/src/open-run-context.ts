@@ -40,9 +40,18 @@ function resolveImport(root: string, from: string, spec: string): string | undef
 export function entryFiles(root: string): string[] {
   const entry = ENTRY_CANDIDATES.find((f) => existsSync(join(root, f)));
   if (!entry) return [];
-  const seen = [entry];
-  let level = [entry];
-  for (let depth = 0; depth < MAX_WALK_DEPTH && level.length && seen.length < MAX_WALK_FILES; depth++) {
+  return walkImports(root, entry, { depth: MAX_WALK_DEPTH, max: MAX_WALK_FILES });
+}
+
+/**
+ * `start` (root-relative) and the project source files it reaches through relative imports, breadth first, at most
+ * `depth` hops and `max` files. Packages, stylesheets and files outside the root are not followed. Shared with the
+ * screen scope (#1138, screen-scope.ts).
+ */
+export function walkImports(root: string, start: string, limits: { depth: number; max: number }): string[] {
+  const seen = [start];
+  let level = [start];
+  for (let depth = 0; depth < limits.depth && level.length && seen.length < limits.max; depth++) {
     const next: string[] = [];
     for (const file of level) {
       let source: string;
@@ -56,7 +65,7 @@ export function entryFiles(root: string): string[] {
         if (!rel || seen.includes(rel)) continue;
         seen.push(rel);
         next.push(rel);
-        if (seen.length >= MAX_WALK_FILES) break;
+        if (seen.length >= limits.max) break;
       }
     }
     level = next;

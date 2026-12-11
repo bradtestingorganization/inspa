@@ -165,13 +165,16 @@ describe("RunScheduler lanes (#144)", () => {
 
     // The lane run finishes first, and waits for the holder's lease to land.
     g2.open();
-    await until(() => !!second.record().head, "the lane run's step");
+    await until(() => !!second.record().head && !!second.record().waitingOn, "the lane run's step");
     expect(second.record().state).toBe("running");
+    // Done working, waiting to land: still `running` (the master doc's states), saying whose lease it waits for.
+    expect(second.record().waitingOn).toEqual({ runId: first.id, holder: "fake", scope: "Both.tsx" });
     expect(onDisk()).toBe(BOTH); // its change is only in its lane so far
     g1.open();
     const [a, b] = await Promise.all([first.done, second.done]);
     expect([a.state, b.state]).toEqual(["landed", "landed"]);
     expect(b.landed?.how).toBe("merge");
+    expect(b.waitingOn).toBeUndefined();
     expect(session.checkpoints).toHaveLength(3); // two steps after the start
     const landed = onSession();
     expect(landed).toMatch(/data-inspa-edit="a"[^>]*className="top"/);
