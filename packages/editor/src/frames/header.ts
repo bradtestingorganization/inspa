@@ -13,6 +13,12 @@ import type { AppViewports } from "./facts.js";
 export const ROUTE_MIN_PX = 200;
 /** Under this many on-screen px of frame width, every chip but the state chip hides. */
 export const CHIPS_MIN_PX = 260;
+/**
+ * Under this many on-screen px of frame width the chips collapse to the state chip and the frame menu's ⋯ (AU-4 #1193):
+ * the name, the state, size and theme islands and ⋯ need about this much, so below it they would run past the frame's
+ * right edge into the next frame's header (a 1280 frame at 24% is 307 px). Size and theme stay in the inspector.
+ */
+export const CHIPS_ALL_MIN_PX = 480;
 /** Under this zoom only the name shows. */
 export const NAME_ONLY_ZOOM = 0.15;
 
@@ -38,8 +44,8 @@ export function headerLaneOnScreen(f: { x: number; y: number; w: number }, cam: 
   return { x: l.x * cam.zoom + cam.x, y: l.y * cam.zoom + cam.y, w: l.w * cam.zoom, h: l.h * cam.zoom };
 }
 
-/** Which chips show: all of them, the state chip only, or none. */
-export type ChipsShown = "all" | "state" | "none";
+/** Which chips show: all of them, the state chip and the frame menu (compact), the state chip only, or none. */
+export type ChipsShown = "all" | "compact" | "state" | "none";
 
 export interface HeaderMode {
   /** Show the route (or a draft's file) after the name. */
@@ -50,7 +56,8 @@ export interface HeaderMode {
 /** What the header shows for a frame `screenWidth` px wide on screen, at `zoom`. */
 export function headerMode(screenWidth: number, zoom: number, simple: boolean): HeaderMode {
   if (zoom < NAME_ONLY_ZOOM) return { route: false, chips: "none" };
-  return { route: !simple && screenWidth >= ROUTE_MIN_PX, chips: screenWidth >= CHIPS_MIN_PX ? "all" : "state" };
+  const chips: ChipsShown = screenWidth >= CHIPS_ALL_MIN_PX ? "all" : screenWidth >= CHIPS_MIN_PX ? "compact" : "state";
+  return { route: !simple && screenWidth >= ROUTE_MIN_PX, chips };
 }
 
 /** The mode as one string, for a store selector that re-renders only when the mode changes. */

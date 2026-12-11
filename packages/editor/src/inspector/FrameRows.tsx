@@ -33,7 +33,6 @@ export function FrameRows({ frame }: { frame: Frame }) {
   const on = currentRow(rows, width);
   const states = menuStates(facts.states, simple);
   const cur = currentState(facts);
-  const curState = facts.states.find((s) => s.id === cur);
   const out = arrows.filter((a) => a.from === frame.id);
   const nameOf = (id: string) => frames.find((f) => f.id === id)?.name ?? id;
   return (
@@ -49,7 +48,8 @@ export function FrameRows({ frame }: { frame: Frame }) {
             title={commands.switchState ? undefined : COMING_SOON}
             onChange={(e) => commands.switchState?.(frame.id, e.target.value)}
           >
-            <option value={LIVE_STATE}>{simple ? "The app" : "Live app"}</option>
+            {/* One name per control (AU-4 #1193): the same rows, in the same words, as the state chip's menu. */}
+            {!states.some((s) => s.id === LIVE_STATE) && <option value={LIVE_STATE}>{simple ? "Normal" : "Data"}</option>}
             {states.map((s) => (
               <option key={s.id} value={s.id}>
                 {stateLabelOf(s, simple)}
@@ -114,11 +114,6 @@ export function FrameRows({ frame }: { frame: Frame }) {
         />
         <span className="u">px</span>
       </Row>
-      {!frame.draft && (
-        <Row label="Data" id="fixture">
-          <span className="val">{curState ? `${curState.label}${curState.count ? ` · ${curState.count}` : ""}` : "Live data"}</span>
-        </Row>
-      )}
       {out.length > 0 && (
         <div className="v-sec" data-testid="editor-inspector-frame-links">
           <span className="v-sh">

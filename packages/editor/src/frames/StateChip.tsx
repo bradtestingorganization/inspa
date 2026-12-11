@@ -1,6 +1,7 @@
 /**
  * The state chip and its menu (FR-3; master doc › E04 Frames, anatomy callout 2 and the "Every part, specified" row):
- * "Data 5", the state showing and then how many states there are in mono, then a chevron. Its menu lists the states
+ * "Overdue · 2 of 3", the state showing and its place among the states (V3-02 › Header chips, AU-4), then a chevron;
+ * "Data" is a row of its menu, not the chip's label. Its menu lists the states
  * "From fixtures", then "Pinned", each row with a thumbnail, and after them "Add a state from a fixture", "Pin the
  * app's current state ⌘⇧S" and "Spread states ⇧S". Picking switches this frame only (`FrameCommands.switchState`);
  * ⌥-pick asks for that state as its own frame (`FrameCommands.openState`). ← → cycle the states while the frame is
@@ -21,7 +22,7 @@ import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
 import { isSpreadOf } from "./spread.js";
-import { chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
+import { chipLine, chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
 import { useStateKeys } from "./useStateKeys.js";
 import "./frame-states.css";
 
@@ -93,7 +94,7 @@ export function StateChip({ frame }: { frame: Frame }) {
         ref={chip}
         type="button"
         className="v-chip ed-chipbtn ed-statechip"
-        aria-label={`${simple ? "Looks like" : "State"}: ${text.label}, ${text.count} ${simple ? "looks" : "states"}`}
+        aria-label={`${simple ? "Looks like" : "State"}: ${chipLine(text)}`}
         aria-haspopup="menu"
         aria-expanded={at ? true : undefined}
         data-open={at ? "" : undefined}
@@ -105,7 +106,9 @@ export function StateChip({ frame }: { frame: Frame }) {
         onClick={toggle}
       >
         {text.label}
-        <span className="c">{text.count}</span>
+        <span className="c">
+          · {text.index} of {text.count}
+        </span>
         <Chevron />
       </button>
       {at && (

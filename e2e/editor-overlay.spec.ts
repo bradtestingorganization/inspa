@@ -262,8 +262,8 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   await expect(page.getByTestId("editor-frame-theme")).toHaveAttribute("data-theme-value", "system");
   // Its words, not its rendered text: header chips are hidden at rest (V3-02 T-CV-07).
   const sizeChip = ((await page.getByTestId("editor-frame-size").textContent()) ?? "").trim();
-  // "md · 1280" says "md", a preset says its name, a bare width, or width × height, says "1280 px".
-  const sizeWord = /^\d+( × \d+)?$/.test(sizeChip) ? `${sizeChip.split(" × ")[0]} px` : sizeChip.split(" · ")[0]!;
+  // "Desktop · 1280" says "Desktop" (AU-4 #1193).
+  const sizeWord = sizeChip.split(" · ")[0]!;
   await selectPill(page);
   // Record every outgoing label the chip keys in (the kit's .k-label-out, gone after its 80 ms fade).
   await page.getByTestId("editor-overlay").evaluate((el) => {

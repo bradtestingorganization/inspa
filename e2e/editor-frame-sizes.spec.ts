@@ -153,9 +153,9 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     const v = await viewports(page);
     const bps = [...v.breakpoints].sort((a, b) => a.width - b.width);
     expect(bps.map((b) => `${b.name}:${b.width}`)).toEqual(["sm:640", "md:768", "lg:1024"]);
-    // The V3 chip (#1088) shows the name and the frame's w × h; its accessible name keeps "lg · 1280".
-    await expect(sizeChip(page, "s2")).toHaveAttribute("aria-label", "Size: lg · 1280");
-    await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText(/^1280 × \d+$/);
+    // AU-4 (#1193): the chip reads the device and the width, "Desktop · 1280"; the menu keeps the breakpoint names.
+    await expect(sizeChip(page, "s2")).toHaveAttribute("aria-label", "Size: Desktop · 1280");
+    await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText("· 1280");
 
     await showChips(page, "s2");
     await sizeChip(page, "s2").click();
@@ -172,9 +172,9 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
       .click();
     await expect(page.getByTestId("editor-frame-size-menu")).toHaveCount(0);
     await expect(sizeChip(page, "s2")).toBeFocused();
-    const label = sm.name ? `${sm.name} · ${sm.width}` : String(sm.width);
+    const label = `Phone · ${sm.width}`;
     await expect(sizeChip(page, "s2")).toHaveAttribute("aria-label", `Size: ${label}`);
-    await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText(new RegExp(`^${sm.width} × \\d+$`));
+    await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText(`· ${sm.width}`);
     await expect.poll(() => frame(page, "s2").evaluate((el) => el.style.width)).toBe(`${sm.width}px`);
     await expect.poll(() => savedScreen("s2").w).toBe(sm.width);
     // The app inside lays out at that width.
@@ -194,7 +194,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await page.reload();
     await open(page, baseUrl);
     await expect(sizeChip(page, "s2")).toHaveAttribute("aria-label", `Size: ${label}`);
-    await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText(new RegExp(`^${sm.width} × \\d+$`));
+    await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText(`· ${sm.width}`);
     expect(await frame(page, "s2").evaluate((el) => el.style.width)).toBe(`${sm.width}px`);
     await showChips(page, "s2");
     await sizeChip(page, "s2").click();
@@ -221,8 +221,8 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await expect.poll(() => saved().screens.length).toBe(screens + 1);
     const added = saved().screens.find((s) => !["s1", "s2"].includes(s.id) && s.w === 834);
     expect(added, "a sibling at Tablet's 834 px").toBeTruthy();
-    await expect(sizeChip(page, added!.id)).toHaveAttribute("aria-label", "Size: Tablet");
-    await expect(sizeChip(page, added!.id).locator(".ed-sz")).toHaveText(/^834 × \d+$/);
+    await expect(sizeChip(page, added!.id)).toHaveAttribute("aria-label", "Size: Tablet · 834");
+    await expect(sizeChip(page, added!.id).locator(".ed-sz")).toHaveText("· 834");
     // s1 itself kept its size.
     expect(savedScreen("s1").w).toBe(1280);
 
