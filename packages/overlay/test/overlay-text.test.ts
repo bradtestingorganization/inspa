@@ -125,19 +125,55 @@ describe("inline text editing (#236)", () => {
     expect(clicks).toBe(0);
   });
 
+  it("no handles while typing (OV-9): the selection keeps its outline, its corner squares and design knobs hide", async () => {
+    const flush = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    fromParent({ type: "inspa:mode", mode: "design" });
+    fromParent({ type: "inspa:hello" });
+    mouse($("title"), "click");
+    await flush();
+    const box = document.querySelector<HTMLElement>('[data-inspa-overlay="select"]')!;
+    const corners = () => Array.from(box.querySelectorAll("i")).map((i) => (i as HTMLElement).style.display);
+    const knobs = () => Array.from(document.querySelectorAll<HTMLElement>('[data-inspa-overlay="handle"]')).filter((k) => k.style.display !== "none");
+    expect(box.style.display).toBe("block");
+    expect(corners()).toEqual(["", "", "", ""]);
+    expect(knobs().length).toBeGreaterThan(0);
+    mouse($("title"), "dblclick");
+    fromParent({ type: "inspa:text-begin", src: "src/App.tsx:4:7" });
+    await flush();
+    expect(box.style.display).toBe("block");
+    expect(box.hasAttribute("data-typing")).toBe(true);
+    expect(corners()).toEqual(["none", "none", "none", "none"]);
+    expect(knobs()).toHaveLength(0);
+    key($("title"), "Escape");
+    await flush();
+    expect(corners()).toEqual(["", "", "", ""]);
+    expect(knobs().length).toBeGreaterThan(0);
+  });
+
   it("Space in a non-button element is left to the browser", () => {
     startEditing();
     expect(key($("title"), " ").defaultPrevented).toBe(false);
   });
 
-  it("Escape cancels without deselecting; unchanged or empty text cancels too", () => {
+  it("Escape keeps the typed text without deselecting (OV-9); unchanged or empty text cancels", () => {
     startEditing();
-    ($("title").firstChild as Text).data = "Nope";
-    key($("title"), "Escape");
-    expect($("title").textContent).toBe("Invoices");
+    ($("title").firstChild as Text).data = "Paid";
+    const e = key($("title"), "Escape");
+    expect(e.defaultPrevented).toBe(true);
+    expect($("title").textContent).toBe("Paid");
+    expect($("title").hasAttribute("contenteditable")).toBe(false);
     expect(overlay.selected).toBe($("title"));
+    expect(sent("inspa:text-commit")).toHaveLength(1);
+    expect(sent("inspa:text-commit")[0]).toMatchObject({ src: "src/App.tsx:4:7", text: "Paid", before: "Invoices" });
+    expect(sent("inspa:text-cancel")).toHaveLength(0);
+    fromParent({ type: "inspa:text-revert", src: "src/App.tsx:4:7" }); // ⌘Z (or a failed write) puts it back
+    expect($("title").textContent).toBe("Invoices");
+
+    mouse($("title"), "dblclick");
+    fromParent({ type: "inspa:text-begin", src: "src/App.tsx:4:7" });
+    key($("title"), "Escape"); // nothing typed: nothing to keep
+    expect($("title").textContent).toBe("Invoices");
     expect(sent("inspa:text-cancel")).toHaveLength(1);
-    expect(sent("inspa:text-commit")).toHaveLength(0);
 
     mouse($("title"), "dblclick");
     fromParent({ type: "inspa:text-begin", src: "src/App.tsx:4:7" });

@@ -19,7 +19,7 @@ import {
   type ScreenRequest,
   type Selection,
 } from "@inspa/core";
-import { RunIdSchema } from "@inspa/protocol";
+import { base64Bytes, isBase64, RunIdSchema } from "@inspa/protocol";
 import { BadRequest } from "./shared.js";
 
 /** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
@@ -43,13 +43,13 @@ export function parseRequestImages(v: unknown): RequestImage[] {
     if (!(EDIT_IMAGE_TYPES as readonly unknown[]).includes(r.mediaType)) {
       throw new BadRequest(`images[${i}] must be a PNG, JPEG or WebP image`);
     }
-    if (typeof r.data !== "string" || !r.data || !/^[A-Za-z0-9+/]+={0,2}$/.test(r.data)) {
-      throw new BadRequest(`images[${i}].data must be base64`);
-    }
-    const bytes = Math.floor((r.data.length * 3) / 4) - (r.data.endsWith("==") ? 2 : r.data.endsWith("=") ? 1 : 0);
+    if (typeof r.data !== "string" || !r.data) throw new BadRequest(`images[${i}].data must be base64`);
+    // Size first, then the alphabet without a regexp: `data` runs to megabytes (#1278).
+    const bytes = base64Bytes(r.data);
     if (bytes > MAX_EDIT_IMAGE_BYTES) {
       throw new BadRequest(`images[${i}] is too large (${mb(bytes)}); images can be at most ${mb(MAX_EDIT_IMAGE_BYTES)}`);
     }
+    if (!isBase64(r.data)) throw new BadRequest(`images[${i}].data must be base64`);
     return {
       mediaType: r.mediaType as EditImage["mediaType"],
       data: r.data,

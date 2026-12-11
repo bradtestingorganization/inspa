@@ -126,6 +126,33 @@ export const MoveSelectionMessageSchema = z.object({
 });
 export type MoveSelectionMessage = z.infer<typeof MoveSelectionMessageSchema>;
 
+/**
+ * One element as the editor's box tree names it (OV-8): the `nth` (0-based) of the frame's visible stamped elements
+ * whose `data-inspa-src` is `src`, in document order, as `inspa:boxes` lists them. `usage`, when given, must match too.
+ */
+export const BoxRefSchema = z.object({
+  src: z.string(),
+  usage: z.string().optional(),
+  nth: z.number().int().min(0),
+});
+export type BoxRef = z.infer<typeof BoxRefSchema>;
+
+/**
+ * UI → app (OV-8, master doc › E06 Overlay: "neighbours make room in 180 ms"): the editor's reorder drag would drop
+ * this element next to `target` (`where` it lands). The overlay slides the element and its siblings into that order,
+ * transform only (the CSS `translate` property), 180 ms --ease-out, retargeted from where each is drawn; under reduced
+ * motion they jump. Sent on every drop-index change. No `target`: put them back (Esc, a drop where it was, a failed
+ * write), animated. No `target` and `landed`: the move was written, so hold the preview until the page re-renders
+ * (at most ~2 s), then drop it at once, so nothing jumps back first. `inspa:discard-preview` drops it too.
+ */
+export const ReorderRoomMessageSchema = BoxRefSchema.extend({
+  type: z.literal("inspa:reorder-room"),
+  version: VersionSchema,
+  target: BoxRefSchema.extend({ where: z.enum(["before", "after"]) }).optional(),
+  landed: z.boolean().optional(),
+});
+export type ReorderRoomMessage = z.infer<typeof ReorderRoomMessageSchema>;
+
 /** UI → app: drop every design-mode preview (inline styles, CSS order) the overlay applied. */
 export const DiscardPreviewMessageSchema = z.object({
   type: z.literal("inspa:discard-preview"),
@@ -180,5 +207,6 @@ export const StylesToOverlayMessageSchema = z.discriminatedUnion("type", [
   ClearOrderMessageSchema,
   MoveSelectionMessageSchema,
   StylePreviewMessageSchema,
+  ReorderRoomMessageSchema,
 ]);
 export type StylesToOverlayMessage = z.infer<typeof StylesToOverlayMessageSchema>;

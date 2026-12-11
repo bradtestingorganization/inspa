@@ -19,6 +19,7 @@ import { createProjectWatcher } from "./file-watcher.js";
 import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
 import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
+import { createDaemonRuns, type DaemonRuns } from "./scheduler-routes.js";
 
 export { readTokens } from "./routes/index.js";
 
@@ -85,6 +86,11 @@ export interface InspaServer {
   events: EventBus;
   /** Frame snapshots and the live-frame lease (#439, `/api/frames/…`). */
   frames: FrameSnapshotsApi;
+  /**
+   * The project's run scheduler and scope coordinator (#556, scheduler-routes.ts), with a design session (`edit.session`):
+   * their run, queue, question and comment events go out on `events`.
+   */
+  runs?: DaemonRuns;
   /** When the newest canvas shot of `route` was taken (ISO), for a frame on a snapshot (FR-8); undefined before one. */
   shotTakenAt: (route: string) => string | undefined;
   close: () => Promise<void>;
@@ -250,7 +256,10 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     createReadStream(file).pipe(res);
   };
   // The commands the router serves as Hono handlers given the body (command-routes.ts, #12): the project writes so far.
-  const commands = createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) });
+  // #556: one run scheduler and scope coordinator for the project, once there is a design session to land runs on.
+  const editSession = editOpts?.session;
+  const daemonRuns = editOpts && editSession ? createDaemonRuns({ root: editOpts.root, session: () => editSession.ensure(), events }) : undefined;
+  const commands = [...createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) }), ...(daemonRuns?.routes ?? [])];
   const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
   // Keep local HTTP/1.1 sockets open longer than Node's 5 s default so bursty client requests don't hit close races.
   server.keepAliveTimeout = 60_000;
@@ -288,6 +297,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       await Promise.race([guestsLeave().catch(() => undefined), new Promise((ok) => (timer = setTimeout(ok, GUESTS_LEAVE_MS)))]);
       clearTimeout(timer);
     }
+    daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref) and the lease sweep ends
     closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
     // socket drops its clients first; server.close() would otherwise wait on them.
@@ -308,6 +318,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     token,
     events,
     frames: frameSnapshots,
+    ...(daemonRuns ? { runs: daemonRuns } : {}),
     shotTakenAt: (route) => canvasShots.takenAt(route),
     close,
   };

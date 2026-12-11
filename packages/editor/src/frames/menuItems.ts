@@ -8,7 +8,8 @@
  *
  * The rows and their order are the board's FR-11 row. Simple (SY-3) has no Copy URL and no Compare with main. Make it
  * real (FR-19) shows only on an explore draft or a proposal. An explore draft gets the two places E15 names: "moves it
- * into inspa/drafts/ or onto a route", as "Make it real in Drafts" and "Make it real on a page".
+ * into inspa/drafts/ or onto a route", as "Make it real in Drafts" and "Make it real on a page". An explore draft is
+ * free to throw away (DX-6): its Remove reads "Throw away", and one in a set of several also offers "Throw away the set".
  */
 import type { FrameCommands } from "./commands.js";
 import { COMING_SOON } from "./commands.js";
@@ -30,7 +31,8 @@ export type FrameMenuItemId =
   | "makeReal"
   | "makeRealPage"
   | "lockFromAgents"
-  | "remove";
+  | "remove"
+  | "throwAwaySet";
 
 export interface FrameMenuItem {
   id: FrameMenuItemId;
@@ -60,6 +62,7 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   makeRealPage: "makeReal",
   lockFromAgents: "lockFromAgents",
   remove: "remove",
+  throwAwaySet: "throwAwaySet",
 };
 
 export interface MenuContext {
@@ -82,6 +85,8 @@ export interface MenuContext {
   locked?: boolean;
   /** DA-7: Slow data is on for the frame, so the row reads "Normal speed". */
   slow?: boolean;
+  /** DX-6: the explore set the frame is in, when it has more than one draft: "Throw away the set" shows. */
+  exploreSet?: { name: string; size: number };
 }
 
 interface Row {
@@ -121,6 +126,8 @@ const ROWS: readonly Row[] = [
   // OV-11 on the frame's root element (overlay/frame-lock.ts): it needs the page's elements, so a live page.
   { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true, page: true },
   { id: "remove", label: "Remove from canvas", danger: true },
+  // DX-6: an explore draft is free to throw away, alone (the row above reads "Throw away") or with its whole set.
+  { id: "throwAwaySet", label: "Throw away the set", danger: true },
 ];
 
 /** The rows of a frame's menu, in order, with what is live. */
@@ -131,6 +138,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     if (r.id === "comment" && !ctx.comment) continue;
     if (r.id === "makeReal" && !ctx.explore) continue;
     if (r.id === "makeRealPage" && !ctx.exploreDraft) continue;
+    if (r.id === "throwAwaySet" && !(ctx.exploreDraft && ctx.exploreSet && ctx.exploreSet.size > 1)) continue;
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
     if (r.id === "focus" || r.id === "shareLink" || r.id === "comment") live = true;
@@ -150,7 +158,11 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
               ? "Unlock from agents"
               : r.id === "makeReal" && ctx.exploreDraft
                 ? "Make it real in Drafts"
-                : r.label;
+                : r.id === "remove" && ctx.exploreDraft
+                  ? "Throw away"
+                  : r.id === "throwAwaySet" && ctx.exploreSet
+                    ? `Throw away the set (${ctx.exploreSet.size})`
+                    : r.label;
     out.push({
       id: r.id,
       label,
