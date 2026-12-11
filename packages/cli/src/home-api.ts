@@ -6,9 +6,12 @@
  *   PATCH  /api/home/folders { id, name }            → rename        → { ok, ...listing }
  *   PATCH  /api/home/folders { item, folder | null } → file an item  → { ok, ...listing }
  *   DELETE /api/home/folders?id=                     → { ok, ...listing } (its items go back to Unfiled)
+ *   GET    /api/home/drafts                          → { drafts: [{ id, name, path, lastOpened, frames, context }] } (#1182)
  *   GET    /api/context[?draft=]                     → { entries, count }
  *   POST   /api/context { kind, name, url | content | contentBase64, draft? } → { ok, entry, count }
  *   DELETE /api/context?name=[&draft=]               → { ok, count }
+ *
+ * `draft` is a draft id from the drafts listing (`drafts-home.ts`); any other is refused, so a path can't escape.
  *
  * {@link handleHomeApi} answers true when it handled the request. Registering it in the project server is one line in
  * engine's route table (asked for on #314). Bodies are validated with the protocol's zod schemas. Refusals are plain
@@ -20,23 +23,31 @@ import {
   createHomeFolderCommand,
   deleteHomeFolderCommand,
   listContextCommand,
+  listHomeDraftsCommand,
   removeContextCommand,
   updateHomeFolderCommand,
 } from "@inspa/protocol";
-import { isDraftName } from "@inspa/core";
 import { ContextError, MAX_CONTEXT_FILE_BYTES, addContextIn, draftContextDir, listContextIn, projectContextDir, removeContextIn } from "./context-store.js";
+import { findDraft, listDrafts } from "./drafts-home.js";
 import { MAX_BODY, readBody, sendJson } from "./edit-routes/shared.js";
+import { projectsRoot } from "./launcher/clone.js";
 import { HomeFolderError, attachContextToFolder, createFolder, deleteFolder, fileItem, homeFoldersPath, listFolders, renameFolder } from "./home-folders.js";
 
 export const HOME_FOLDERS_PATH = "/api/home/folders";
 export const CONTEXT_API_PATH = "/api/context";
+export const HOME_DRAFTS_PATH = "/api/home/drafts";
 
 export interface HomeApiOptions {
   /** The open project's root. */
   root: string;
   /** The folders file; default `<configDir>/home-folders.json`. */
   foldersFile?: string;
+  /** The folder that holds the drafts; default the projects folder (`projectsRoot()`, `INSPA_PROJECTS_DIR`). */
+  draftsRoot?: string;
 }
+
+/** The refusal of a `draft` that is not in the drafts listing. */
+export const UNKNOWN_DRAFT_REFUSAL = "There is no draft with that name on this computer.";
 
 /** Room for the largest upload as base64, plus the rest of the body. */
 const MAX_CONTEXT_BODY = Math.ceil((MAX_CONTEXT_FILE_BYTES * 4) / 3) + MAX_BODY;
@@ -82,8 +93,11 @@ async function jsonBody(req: IncomingMessage, max = MAX_BODY): Promise<unknown> 
   }
 }
 
-function contextDir(root: string, draft: string | undefined): string {
-  return draft === undefined ? projectContextDir(root) : draftContextDir(root, draft);
+/** The context folder: the open project's, or a listed draft's own (undefined for a draft that isn't listed). */
+function contextDir(opts: HomeApiOptions, draft: string | undefined): string | undefined {
+  if (draft === undefined) return projectContextDir(opts.root);
+  const root = opts.draftsRoot ?? projectsRoot();
+  return findDraft(draft, root) ? draftContextDir(root, draft) : undefined;
 }
 
 export async function handleHomeApi(req: IncomingMessage, res: ServerResponse, opts: HomeApiOptions): Promise<boolean> {
@@ -91,6 +105,12 @@ export async function handleHomeApi(req: IncomingMessage, res: ServerResponse, o
   const method = req.method ?? "GET";
   if (url.pathname === HOME_FOLDERS_PATH) return homeFolders(req, res, url, method, opts);
   if (url.pathname === CONTEXT_API_PATH) return context(req, res, url, method, opts);
+  if (url.pathname === HOME_DRAFTS_PATH) {
+    if (method !== "GET") return refuse(res, 405, "method-not-allowed", "Home's drafts can only be listed here.");
+    const reply = listHomeDraftsCommand.response.parse({ drafts: listDrafts(opts.draftsRoot ?? projectsRoot()) });
+    sendJson(res, 200, reply);
+    return true;
+  }
   return false;
 }
 
@@ -136,16 +156,18 @@ async function context(req: IncomingMessage, res: ServerResponse, url: URL, meth
     if (url.searchParams.has("folder")) attachContextToFolder();
     if (method === "GET") {
       const q = listContextCommand.request.safeParse({ draft: draftParam });
-      if (!q.success || (q.data.draft !== undefined && !isDraftName(q.data.draft)))
-        return refuse(res, 400, "invalid-request", "That draft name can't be used.");
-      const entries = listContextIn(contextDir(opts.root, q.data.draft));
+      if (!q.success) return refuse(res, 400, "invalid-request", UNKNOWN_DRAFT_REFUSAL);
+      const dir = contextDir(opts, q.data.draft);
+      if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
+      const entries = listContextIn(dir);
       sendJson(res, 200, { entries, count: entries.length });
       return true;
     }
     if (method === "DELETE") {
       const q = removeContextCommand.request.safeParse({ name: url.searchParams.get("name") ?? undefined, draft: draftParam });
-      if (!q.success || (q.data.draft !== undefined && !isDraftName(q.data.draft))) return refuse(res, 400, "invalid-request", "Say which context to remove.");
-      const dir = contextDir(opts.root, q.data.draft);
+      if (!q.success) return refuse(res, 400, "invalid-request", "Say which context to remove.");
+      const dir = contextDir(opts, q.data.draft);
+      if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
       removeContextIn(dir, q.data.name);
       sendJson(res, 200, { ok: true, count: listContextIn(dir).length });
       return true;
@@ -154,11 +176,10 @@ async function context(req: IncomingMessage, res: ServerResponse, url: URL, meth
     const body = await jsonBody(req, MAX_CONTEXT_BODY);
     if (body && typeof body === "object" && "folder" in body) attachContextToFolder();
     const b = addContextCommand.request.safeParse(body);
-    if (!b.success || (b.data.draft !== undefined && !isDraftName(b.data.draft))) {
-      return refuse(res, 400, "invalid-request", "Context is a file, a link, a transcript or a doc, with a name.");
-    }
+    if (!b.success) return refuse(res, 400, "invalid-request", "Context is a file, a link, a transcript or a doc, with a name.");
     const { kind, name, draft } = b.data;
-    const dir = contextDir(opts.root, draft);
+    const dir = contextDir(opts, draft);
+    if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
     let entry;
     if (kind === "link") {
       if (!b.data.url) return refuse(res, 400, "invalid-request", "A link needs its web address.");

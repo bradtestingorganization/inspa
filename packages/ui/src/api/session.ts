@@ -286,6 +286,8 @@ export interface SessionStep {
   files?: string[];
   /** #879: the run (edit job) that made the step; a run's steps are one prompt turn in History (C11). */
   runId?: string;
+  /** #879: a revert step's earlier steps it took back. */
+  reverts?: number[];
   /** The check pass the step landed with (#444, RN-11/RN-12): its last look, on-system score and "needs a look". */
   check?: StepCheck;
   /** ISO time. */
@@ -352,6 +354,7 @@ export function parseSession(v: unknown): SessionInfo | null {
       ...(timing ? { timing } : {}),
       ...(Array.isArray(r.files) ? { files: strings(r.files) } : {}),
       ...(typeof r.runId === "string" && r.runId ? { runId: r.runId } : {}),
+      ...(Array.isArray(r.reverts) && r.reverts.some((x) => Number.isInteger(x)) ? { reverts: r.reverts.filter((x): x is number => Number.isInteger(x)) } : {}),
       ...(check?.success ? { check: check.data } : {}),
       at: typeof r.at === "string" ? r.at : "",
     });

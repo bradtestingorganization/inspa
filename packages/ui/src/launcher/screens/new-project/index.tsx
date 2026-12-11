@@ -10,6 +10,7 @@ import "./new-project.css";
 import { useState, type FormEvent } from "react";
 import { useLauncher } from "../../context.js";
 import type { LauncherScreen } from "../index.js";
+import { draftKindOf, PROMPT_DRAFT_COPY, promptDraftName } from "../../../modes/promptDrafts.js";
 
 /** The starter kits (change list C2), as the launcher's POST /api/launcher/new takes them. */
 const KITS = [
@@ -27,7 +28,10 @@ interface Made {
 }
 
 /** `?draft=blank` (the editor's Home: Blank draft): a new standalone project with an empty canvas, named, no prompt. */
-export const isBlankDraft = (search: string): boolean => new URLSearchParams(search).get("draft") === "blank";
+export const isBlankDraft = (search: string): boolean => draftKindOf(search) === "blank";
+
+/** `?draft=prompt` (Home: From a prompt, #1195): a draft like a blank one, whose first screens the agent writes as drafts. */
+export const isPromptDraft = (search: string): boolean => draftKindOf(search) === "prompt";
 
 /** Where a draft lands when no folder is chosen. */
 export const draftHome = (name: string): string => `~/Inspa/${name.trim().replace(/[\\/]+/g, "-") || "<name>"}`;
@@ -38,7 +42,8 @@ function NewProject() {
   const [location, setLocation] = useState("");
   const [prompt, setPrompt] = useState("");
   const blankDraft = isBlankDraft(window.location.search);
-  const [kit, setKit] = useState<Kit>(blankDraft ? "blank" : "kit");
+  const promptDraft = isPromptDraft(window.location.search);
+  const [kit, setKit] = useState<Kit>(blankDraft || promptDraft ? "blank" : "kit");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
@@ -50,10 +55,11 @@ function NewProject() {
     try {
       const made = await api.post<Made>("/api/launcher/new", {
         ...(blankDraft ? { name: text } : { prompt: text }),
-        kit,
+        kit: promptDraft ? "blank" : kit,
         ...(location.trim() ? { location: location.trim() } : {}),
       });
-      open(made.path, { build: made.prompt });
+      // A prompt draft starts its first drafts run by itself (#1195); Start from zero only fills the composer.
+      open(made.path, promptDraft ? { drafts: made.prompt || text } : { build: made.prompt });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -63,21 +69,25 @@ function NewProject() {
   return (
     <form className="ipl-new" onSubmit={(e) => void submit(e)} data-testid="launcher-new">
       <div className="ipl-new-head">
-        <h2 className="ipl-section-title">{blankDraft ? "New draft" : "Starting from zero?"}</h2>
+        <h2 className="ipl-section-title">{promptDraft ? PROMPT_DRAFT_COPY.title : blankDraft ? "New draft" : "Starting from zero?"}</h2>
         <p className="ipl-new-line">
-          {blankDraft
-            ? `A draft is a canvas not linked to a repo, saved in ${draftHome(prompt)} with a fresh session. Make it real later links it to your repository.`
-            : kit === "html"
-              ? "Describe it. inspa starts a folder of HTML pages, tokens.css and partials, with no build step, and your agent designs the first page. Send to engineers hands it to their repository."
-              : "Describe it and pick a starter kit. inspa starts a React + Vite project from it, and your agent writes the first screen as a route in a new repo, so nothing gets rebuilt later."}
+          {promptDraft
+            ? PROMPT_DRAFT_COPY.line(draftHome(promptDraftName(prompt)))
+            : blankDraft
+              ? `A draft is a canvas not linked to a repo, saved in ${draftHome(prompt)} with a fresh session. Make it real later links it to your repository.`
+              : kit === "html"
+                ? "Describe it. inspa starts a folder of HTML pages, tokens.css and partials, with no build step, and your agent designs the first page. Send to engineers hands it to their repository."
+                : "Describe it and pick a starter kit. inspa starts a React + Vite project from it, and your agent writes the first screen as a route in a new repo, so nothing gets rebuilt later."}
         </p>
       </div>
       <div className="ipl-new-composer">
         <textarea
           className="ipl-new-text"
-          aria-label={blankDraft ? "Name this draft" : "Describe what you are making"}
+          aria-label={promptDraft ? PROMPT_DRAFT_COPY.label : blankDraft ? "Name this draft" : "Describe what you are making"}
           rows={blankDraft ? 1 : 2}
-          placeholder={blankDraft ? "Untitled draft" : "A habit tracker for small teams, with a daily view and team streaks"}
+          placeholder={
+            promptDraft ? PROMPT_DRAFT_COPY.placeholder : blankDraft ? "Untitled draft" : "A habit tracker for small teams, with a daily view and team streaks"
+          }
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
@@ -89,23 +99,26 @@ function NewProject() {
           disabled={busy || opening !== null}
         />
         <div className="ipl-new-bar">
-          <span className="ipl-new-hint">{kit === "html" ? "HTML + CSS ·" : "React + Vite ·"}</span>
-          <span className="ip-seg ipl-new-kits" role="radiogroup" aria-label="Starter kit">
-            {KITS.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                role="radio"
-                aria-checked={kit === k.id}
-                className="ip-toggle"
-                title={k.title}
-                onClick={() => setKit(k.id)}
-                disabled={busy || opening !== null}
-              >
-                {k.label}
-              </button>
-            ))}
-          </span>
+          {!promptDraft && <span className="ipl-new-hint">{kit === "html" ? "HTML + CSS ·" : "React + Vite ·"}</span>}
+          {!promptDraft && (
+            <span className="ip-seg ipl-new-kits" role="radiogroup" aria-label="Starter kit">
+              {KITS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={kit === k.id}
+                  className="ip-toggle"
+                  title={k.title}
+                  onClick={() => setKit(k.id)}
+                  disabled={busy || opening !== null}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </span>
+          )}
+          {promptDraft && <span className="ipl-new-hint">Drafts only</span>}
           <button type="submit" className="ip-submit" disabled={!prompt.trim() || busy || opening !== null}>
             {busy ? "Starting…" : "Start"}
           </button>
@@ -121,7 +134,9 @@ function NewProject() {
           autoComplete="off"
           spellCheck={false}
           value={location}
-          placeholder={blankDraft ? `Default: ${draftHome(prompt)}` : "Default: your Inspa folder"}
+          placeholder={
+            blankDraft ? `Default: ${draftHome(prompt)}` : promptDraft ? `Default: ${draftHome(promptDraftName(prompt))}` : "Default: your Inspa folder"
+          }
           onChange={(e) => setLocation(e.target.value)}
           disabled={busy || opening !== null}
           data-testid="launcher-new-where"

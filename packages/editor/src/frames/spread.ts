@@ -6,6 +6,7 @@
  * so they neither count nor stretch the bracket.
  */
 import type { Frame } from "../doc.js";
+import type { FrameFacts } from "./facts.js";
 
 export interface SpreadRow {
   /** The screen the states were spread from: Collapse folds them back into it. */
@@ -24,11 +25,15 @@ export interface SpreadRow {
 }
 
 /** Whether a frame is one of `screen`'s spread frames: a state, a size or a theme (not a pinned state). */
+/** A states × sizes cell (`<screen>~state-<s>~size-<w>`): it counts as neither a state nor a size on the bracket. */
+const isCell = (rest: string) => rest.startsWith("state-") && rest.includes("~size-");
+
 export const isSpreadOf = (f: Pick<Frame, "id" | "stateOf">, screen: string) =>
   f.stateOf === screen && (f.id.startsWith(`${screen}~state-`) || f.id.startsWith(`${screen}~size-`) || f.id.startsWith(`${screen}~theme-`));
 
-const axisOf = (f: Pick<Frame, "id" | "stateOf">): "state" | "size" | "theme" => {
+const axisOf = (f: Pick<Frame, "id" | "stateOf">): "state" | "size" | "theme" | "cell" => {
   const rest = f.id.slice((f.stateOf ?? "").length + 1);
+  if (isCell(rest)) return "cell";
   return rest.startsWith("size-") ? "size" : rest.startsWith("theme-") ? "theme" : "state";
 };
 
@@ -48,7 +53,7 @@ export function spreadRows(frames: readonly Frame[]): SpreadRow[] {
     const all = [f, ...spread];
     const x = Math.min(...all.map((s) => s.x));
     const right = Math.max(...all.map((s) => s.x + s.w));
-    const n = (a: "state" | "size" | "theme") => spread.filter((s) => axisOf(s) === a).length;
+    const n = (a: "state" | "size" | "theme" | "cell") => spread.filter((s) => axisOf(s) === a).length;
     const sizes = n("size");
     const themes = n("theme");
     rows.push({
@@ -88,3 +93,24 @@ export const collapseLabel = (simple: boolean) => (simple ? "Fold back" : "Colla
  * the frame, FR-2) plus the bracket's 10 px legs and a 12 px gap, so the label never covers a header.
  */
 export const SPREAD_LIFT = 22 + 6 + 10 + 12;
+
+/**
+ * Spreading states × sizes asks first when it would make more than this many frames (E04 FR-7: "Spreading states ×
+ * sizes asks first if it would make more than 12 frames").
+ */
+export const SPREAD_CONFIRM_OVER = 12;
+
+/** The fixture states a states × sizes Spread puts in rows under the size row: every one but the state the frame shows. */
+export function gridStates(facts: Pick<FrameFacts, "states" | "current"> | null): string[] {
+  if (!facts) return [];
+  return [...new Set(facts.states.filter((s) => s.kind === "fixture" && s.id && s.id !== facts.current).map((s) => s.id))].slice(0, 8);
+}
+
+/**
+ * How many frames a states × sizes Spread makes: the states row (each grid state), the size row (the screen's own
+ * state at every width), and each grid state at every width under it.
+ */
+export const gridFrameCount = (states: number, sizes: number) => states + sizes + states * sizes;
+
+/** Whether that Spread asks first. */
+export const gridNeedsConfirm = (frames: number) => frames > SPREAD_CONFIRM_OVER;

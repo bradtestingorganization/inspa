@@ -9,6 +9,7 @@
  */
 import {
   chromeCheckFor,
+  gridStates,
   openCompare,
   toast,
   toasts,
@@ -203,6 +204,12 @@ export function useHostFrameOps(
         }),
       // Sizes and themes spread the same way, your view only: the screen at each width, or in Light and Dark.
       spreadSizes: (id, widths) => void view(id, () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], sizes: [...widths] }), null)),
+      // States × sizes in one Spread: the states row, the size row, and each state at each width under it.
+      spreadGrid: (id, widths) =>
+        void view(
+          id,
+          () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], sizes: [...widths], grid: true }), gridStates(store.getState().frames[id] ?? null)),
+        ),
       spreadThemes: (id) => void view(id, () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], themes: ["light", "dark"] }), null)),
       // ⌥-pick: a fixture state as its own frame. A pinned state already is one, so it is never saved as a data state.
       openState: (id, state) =>

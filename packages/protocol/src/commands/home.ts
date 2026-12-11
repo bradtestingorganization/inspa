@@ -77,8 +77,31 @@ export const deleteHomeFolderCommand = defineCommand({
 const ContextKindSchema = z.enum(["file", "link", "transcript", "doc"]);
 const ContextEntrySchema = z.object({ name: z.string(), kind: ContextKindSchema, title: z.string(), size: z.number().int().min(0) });
 
-/** A draft folder name (core `isDraftName`): the draft whose own context this is. */
-const DraftNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+/**
+ * A draft id from `/api/home/drafts` (its folder name under the projects folder, #1182): the draft whose own context
+ * this is. The route refuses an id that is not in the listing, so a path can't escape.
+ */
+const DraftNameSchema = z.string().min(1).max(255);
+
+/** One draft on Home (#1182): a folder under the projects folder with no repo. */
+const HomeDraftSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  path: z.string().min(1),
+  lastOpened: z.string(),
+  frames: z.number().int().min(0),
+  context: z.number().int().min(0),
+});
+
+export const listHomeDraftsCommand = defineCommand({
+  name: "project.listHomeDrafts",
+  group: "project",
+  method: "GET",
+  path: "/api/home/drafts",
+  summary: "Every draft on this computer (no-repo folders under the projects folder), with frames, last opened and context count.",
+  request: NoRequestSchema,
+  response: z.object({ drafts: z.array(HomeDraftSchema) }),
+});
 
 export const listContextCommand = defineCommand({
   name: "project.listContext",
@@ -123,6 +146,7 @@ export const removeContextCommand = defineCommand({
 /** The Home folder and context commands, for `COMMANDS`. */
 export const homeCommands = [
   listHomeFoldersCommand,
+  listHomeDraftsCommand,
   createHomeFolderCommand,
   updateHomeFolderCommand,
   deleteHomeFolderCommand,

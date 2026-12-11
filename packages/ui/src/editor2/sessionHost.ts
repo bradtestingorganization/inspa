@@ -48,10 +48,11 @@ export function sessionCommands(
     redo: () => void act("redo"),
     gotoStep: (n) => void act("goto", { n }),
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
-    revertSteps: async (ns) => {
+    // `quiet`: the caller shows its own toast (Restore to here, ⌘Z's "Undid …"), so there is one toast per action.
+    revertSteps: async (ns, opts) => {
       const r = await api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] });
       store.getState().mirror(stepsOf(r.session));
-      toast(ns.length === 1 ? "Reverted the change" : `Reverted ${ns.length} changes`);
+      if (!opts?.quiet) toast(ns.length === 1 ? "Reverted the change" : `Reverted ${ns.length} changes`);
     },
     forkSession: () => void act("fork", {}, "Forked this session"),
     renameSession: () => {

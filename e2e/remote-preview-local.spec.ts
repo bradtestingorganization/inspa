@@ -7,8 +7,10 @@
 //   (e2e/self-signed.ts), trusted through `--ca`. It serves one static page.
 // - "The clone" is a copy of the demo (makeDemoCopy: its own git repo) with `node_modules` linked to the workspace's,
 //   so it is a Vite app with a dev script and installed packages: one that can run here.
+// - Fixtures (#242): the clone has a recorded `inspa/fixtures/default.json`; the local dev server's proxy answers from it
+//   in the mode /api/fixtures/mode sets, as the preview's proxy does (one store).
 import { type ChildProcess, spawn } from "node:child_process";
-import { appendFileSync, readFileSync, symlinkSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -44,6 +46,18 @@ test.beforeAll(async () => {
   symlinkSync(join(product, "node_modules"), join(clone, "node_modules"), isWindows ? "junction" : "dir");
   appendFileSync(join(clone, ".git", "info", "exclude"), "node_modules\n");
   seedWorkspace(clone);
+  // What a recording against the preview left (an API behind a VPN or sign-in): one fixture, in the clone.
+  mkdirSync(join(clone, "inspa", "fixtures"), { recursive: true });
+  const recorded = {
+    method: "GET",
+    urlPattern: "/api/me",
+    status: 200,
+    headers: { "content-type": "application/json" },
+    body: { name: "Ada", from: "fixture" },
+    recordedAt: "2026-12-10T00:00:00.000Z",
+    from: previewUrl,
+  };
+  writeFileSync(join(clone, "inspa", "fixtures", "default.json"), `${JSON.stringify({ version: 1, name: "default", fixtures: [recorded] }, null, 2)}\n`);
 
   const { NODE_EXTRA_CA_CERTS: _unused, ...env } = process.env;
   inspa = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
@@ -150,4 +164,34 @@ test("a clone that can run here: nothing starts until asked; then its dev server
   expect(res.status(), await res.text()).toBe(200);
   expect(readFileSync(join(clone, "src/layout/PageHeader.tsx"), "utf8")).toMatch(/<h1 data-inspa-edit="a"/);
   await expect(heading).toHaveAttribute("data-inspa-edit", "a", { timeout: 30_000 });
+});
+
+test("the clone's dev server answers the API from the same fixtures as the preview, in the mode set while it runs", async ({ page }) => {
+  test.setTimeout(120_000);
+  const origin = { origin: new URL(baseUrl).origin };
+  await page.goto(`${baseUrl}/api/health`);
+  const health = (await page.evaluate(async () => (await fetch("/api/health")).json())) as { appUrl: string };
+  const started = await page.request.post(`${baseUrl}/api/frame-updates/local`, { headers: origin, data: {}, timeout: 120_000 });
+  expect(started.status(), await started.text()).toBe(200);
+  const { url } = (await started.json()) as { url: string };
+  const me = (base: string) => page.request.get(new URL("/api/me", base).href);
+
+  // --fixtures left at off: the local server's /api/me goes to the dev server, which has no such API.
+  expect((await me(url)).headers()["x-inspa-fixture"]).toBeUndefined();
+
+  // Replay, set once while Inspa runs: the preview's proxy and the local server's both answer from the fixture.
+  const mode = await page.request.post(`${baseUrl}/api/fixtures/mode`, { headers: origin, data: { mode: "replay" } });
+  expect(mode.status(), await mode.text()).toBe(200);
+  expect(await mode.json()).toMatchObject({ mode: "replay", name: "default", count: 1 });
+  for (const base of [health.appUrl, url]) {
+    const res = await me(base);
+    expect(res.status(), base).toBe(200);
+    expect(res.headers()["x-inspa-fixture"], base).toBe("default");
+    expect(await res.json()).toEqual({ name: "Ada", from: "fixture" });
+  }
+
+  // Off again: the local server's API goes back to the dev server.
+  const off = await page.request.post(`${baseUrl}/api/fixtures/mode`, { headers: origin, data: { mode: "off" } });
+  expect(off.status(), await off.text()).toBe(200);
+  expect((await me(url)).headers()["x-inspa-fixture"]).toBeUndefined();
 });

@@ -8,7 +8,7 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import { type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, toast } from "@inspa/editor";
+import { type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, sketchDraftName, type SketchDraftMark, toast } from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
@@ -321,6 +321,27 @@ export async function makeExploreDraftReal(
 }
 
 /**
+ * Make this on a drawing (P0-12, #449, #1149; PF-Explore "Sketch to lo-fi draft"): `POST /api/sketch-drafts` makes one
+ * lo-fi explore draft (`takes: 1`, Decisions › Defaults) from the marks, built from the project's components (the
+ * starter kit when it has none), with no agent run. Drawn over a screen it carries the screen's route as its parent, so
+ * it sits beside it. The canvas reloads and the toast names the draft; a refusal says why in the route's own words and
+ * nothing changes. The drawing stays on the canvas: it is the reference (E16). Resolves true when the draft was made.
+ */
+export async function makeSketchDraft(marks: readonly SketchDraftMark[], over: { name: string; route?: string }, refresh: () => void): Promise<boolean> {
+  const name = sketchDraftName(over.name);
+  let reply: Record<string, unknown>;
+  try {
+    reply = await call("POST", "/api/sketch-drafts", { marks, name, takes: 1, ...(over.route ? { parent: { route: over.route } } : {}) });
+  } catch (e) {
+    toast(sentence(e));
+    return false;
+  }
+  refresh();
+  toast(`Made a lo-fi draft, ${typeof reply.name === "string" ? reply.name : name}`);
+  return true;
+}
+
+/**
  * The frame commands drafts add: Pick on a take (`POST /api/prototypes/pick`, one session step that writes
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
  * into inspa/drafts/ or onto a page). Both reload the canvas through `refresh` after the daemon answers.
@@ -331,10 +352,16 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove" | "makeSketch"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
+    makeSketch: (marks, over) => {
+      const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
+      // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
+      const route = over && facts.getState().frames[over]?.kind === "route" ? f?.route : undefined;
+      return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}) }, refresh);
+    },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     remove: (id: string) => {
       if (id.startsWith("bd:") && blank) blank.removeDraft(id);

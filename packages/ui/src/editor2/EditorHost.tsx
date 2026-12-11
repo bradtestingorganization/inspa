@@ -67,6 +67,7 @@ import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts } from "./hostDrafts.js";
+import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
@@ -181,7 +182,18 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
     }
     // Spread sizes and themes (FR-7), right of the states and pins: the screen at each width, or in each theme.
     for (const r of axisFrames(s, axes[s.id]))
-      withRows.push({ id: r.id, name: r.label, route: s.route, x: r.x, y: r.y, w: r.w, h: r.h, src: f.src, stateOf: s.id });
+      withRows.push({
+        id: r.id,
+        name: r.label,
+        route: s.route,
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        // A states × sizes cell shows its state (FR-7); a size or theme frame shows the screen as it is.
+        src: r.state ? frameSrc(appUrl, screenRoute({ ...s, dataState: r.state }, null)) : f.src,
+        stateOf: s.id,
+      });
   }
   frames.splice(0, frames.length, ...withBoxes(withRows));
   for (const d of ws.scratch ?? []) {
@@ -239,6 +251,7 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
     ...(s.direct ? { direct: true } : {}),
     ...(s.runId ? { runId: s.runId } : {}),
     ...(s.check ? { check: s.check } : {}),
+    ...(s.reverts?.length ? { reverts: s.reverts } : {}),
   };
 }
 
@@ -461,8 +474,10 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
       // Start something new is a new project (its own folder and session): the launcher's New project screen.
       startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
+      // A draft (#1182) is its own folder (HomeDraft.project is its path): the launcher opens that folder.
       openItem: (item) => {
-        if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
+        if (item.kind === "draft") void toLauncher({ open: item.project });
+        else if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
       },
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
       pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
@@ -555,6 +570,21 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       }
     }, 250);
     return () => clearInterval(t);
+  }, [query]);
+  // Home › From a prompt (#1195): `?drafts=<prompt>` starts the first run by itself, drafts only, once.
+  const firstDrafts = useRef<string | null>(null);
+  useEffect(() => {
+    const text = firstDraftsPrompt(query);
+    if (!text || firstDrafts.current === text) return;
+    firstDrafts.current = text;
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete(FIRST_DRAFTS_PARAM);
+      window.history.replaceState(null, "", u);
+    } catch {
+      // no address to tidy
+    }
+    void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
   }, [query]);
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);

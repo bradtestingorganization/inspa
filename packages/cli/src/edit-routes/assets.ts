@@ -33,7 +33,6 @@ import {
   addFont,
   FontError,
   fontStepPrompt,
-  MAX_FONT_BYTES,
   parseAddFont,
   searchFonts,
   isEditRunning,
@@ -41,8 +40,9 @@ import {
   snapshot,
 } from "@inspa/core";
 import type { EditApiOptions } from "../edit-api.js";
+import { ADD_FONT_BODY_MAX } from "./font-body.js";
 import { parseRoute } from "./request.js";
-import { sendJson, readBody, BadRequest, MAX_BODY, MAX_EDIT_BODY, editState } from "./shared.js";
+import { sendJson, readBody, BadRequest, MAX_EDIT_BODY, editState } from "./shared.js";
 import { failure } from "../scope-refusal.js";
 
 /** The request handler for assets and fonts: `GET`/`POST /api/assets` and `GET`/`POST /api/fonts`; returns true when it handled the request. */
@@ -90,7 +90,6 @@ export function createAssetsApi(opts: EditApiOptions) {
     }
   }
 
-
   /** Font library (#341): add a font + `--font-<name>` token to the tokens file, as a design-system step. */
   async function handleAddFont(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let font: ReturnType<typeof parseAddFont>;
@@ -98,7 +97,7 @@ export function createAssetsApi(opts: EditApiOptions) {
     try {
       let raw: unknown;
       try {
-        raw = JSON.parse(await readBody(req, MAX_BODY + Math.ceil((MAX_FONT_BYTES * 4) / 3)));
+        raw = JSON.parse(await readBody(req, ADD_FONT_BODY_MAX));
       } catch (e) {
         throw e instanceof BadRequest ? e : new BadRequest("Body must be JSON: { source, family }");
       }
@@ -152,7 +151,6 @@ export function createAssetsApi(opts: EditApiOptions) {
       st.busy = false;
     }
   }
-
 
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (path === "/api/assets") {

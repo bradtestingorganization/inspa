@@ -92,11 +92,17 @@ export function progressLine(e: {
   file?: string;
   state?: string;
   message?: string;
+  items?: Array<{ file: string; screen?: string }>;
 }): string | null {
   const name = (file: string | undefined) => (file ? file.split("/").pop()! : "");
   switch (e.type) {
     case "started":
       return "Starting your agent…";
+    case "plan":
+      // An open run's plan (#1133): one line, each file with its screen.
+      return e.items?.length
+        ? `Plan: ${e.items.map((i) => `${name(i.file)}${i.screen ? ` (${i.screen === "*" ? "every screen" : i.screen})` : ""}`).join(", ")}`
+        : null;
     case "context":
       return e.summary ? `Context: ${e.summary}` : "Built the context";
     case "agent-output":

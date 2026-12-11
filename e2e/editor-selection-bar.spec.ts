@@ -152,7 +152,7 @@ test("a drawn rectangle gets the shape bar", async ({ page }) => {
   await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 160, c.y + 380]);
   await expect(bar(page)).toHaveAttribute("data-source", "scene");
   await expect(bar(page)).toHaveAttribute("data-kind", "shape");
-  expect(await order(page)).toEqual(["fill", "stroke", "weight", "radius", "ask", "comment", "lock", "more"]);
+  expect(await order(page)).toEqual(["fill", "stroke", "weight", "radius", "makeThis", "ask", "comment", "lock", "more"]);
   // the bar writes the layer: Radius from its menu
   await ctl(page, "radius").click();
   await page.getByRole("menuitem").first().click();

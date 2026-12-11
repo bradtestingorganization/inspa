@@ -5,6 +5,7 @@
  * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
  */
 import type { BlankCommands } from "../drafts/blank.js";
+import type { SketchDraftMark } from "../drafts/sketchDraft.js";
 import type { DataResult } from "./dataGaps.js";
 import type { FrameTheme } from "./facts.js";
 
@@ -30,6 +31,8 @@ export interface FrameCommands {
   collapseStates?: (id: string) => void;
   /** FR-7: "Spread sizes" in the size menu: this frame at each of these widths (every breakpoint), side by side. */
   spreadSizes?: (id: string, widths: readonly number[]) => void;
+  /** FR-7: "Spread states × sizes" in the size menu: each state at each of these widths, one row per state. */
+  spreadGrid?: (id: string, widths: readonly number[]) => void;
   /** FR-7: "Spread themes" in the theme menu: this frame in Light and in Dark, side by side. */
   spreadThemes?: (id: string) => void;
   /** FR-10: pin the app's current state as a frame. */
@@ -69,6 +72,12 @@ export interface FrameCommands {
   setDataSlow?: (id: string, on: boolean) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
+  /**
+   * P0-12 (PF-Explore "Sketch to lo-fi draft", E16 OV-12): Make this on a drawing. One lo-fi explore draft built from the
+   * project's components (the starter kit when it has none), beside `over` (the frame the drawing sits on, or null);
+   * no agent run. Resolves true when it was made; false when the host said why it couldn't (in a toast).
+   */
+  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null) => Promise<boolean>;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */

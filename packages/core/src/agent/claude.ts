@@ -368,6 +368,14 @@ export class ClaudeAgent implements AgentAdapter {
       return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options.model, env);
     });
   }
+
+  /** Open run (#1133): the same read-only planning query, answered with the plan's `PLAN:` lines. */
+  planOpen(_task: EditTask, prompt: string, opts: RunOptions): Promise<string> {
+    return withAgentErrors("claude", async () => {
+      const env = this.childEnv();
+      return runPlan(await this.query(), prompt, "finding what to change", opts, this.options.model, env);
+    });
+  }
 }
 
 /** Read-only tools the planner may use to look at the component and its CSS. */

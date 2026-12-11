@@ -514,6 +514,10 @@ export const AppRouteSchema = z.object({
   /** Where it is declared, root-relative. */
   file: z.string(),
   line: z.number(),
+  /** The component that draws it (SR-1): project-relative file, line and name. Unset when unresolved. */
+  page: z.object({ file: z.string(), line: z.number(), component: z.string().optional() }).optional(),
+  /** Layout files that wrap the page, shared with sibling routes, outer first. */
+  layouts: z.array(z.string()).optional(),
 });
 
 export const appRoutesCommand = defineCommand({

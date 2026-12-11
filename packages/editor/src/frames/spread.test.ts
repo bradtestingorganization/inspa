@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
-import { collapseLabel, isSpreadOf, spreadLabel, spreadRows } from "./spread.js";
+import { collapseLabel, gridFrameCount, gridNeedsConfirm, gridStates, isSpreadOf, SPREAD_CONFIRM_OVER, spreadLabel, spreadRows } from "./spread.js";
 
 const frame = (id: string, x: number, extra: Partial<Frame> = {}): Frame => ({ id, name: id, route: "/", x, y: 100, w: 400, h: 300, src: null, ...extra });
 
@@ -58,5 +58,38 @@ describe("Spread's bracket (FR-7)", () => {
     expect(spreadLabel({ name: "Invoices", count: 4 }, true)).toBe("All looks · Invoices");
     expect(collapseLabel(false)).toBe("Collapse");
     expect(collapseLabel(true)).toBe("Fold back");
+  });
+});
+
+describe("Spread states × sizes (FR-7)", () => {
+  it("counts every frame it makes (the states row, the size row and the grid) and asks first over 12", () => {
+    expect(SPREAD_CONFIRM_OVER).toBe(12);
+    expect(gridFrameCount(2, 3)).toBe(11);
+    expect(gridNeedsConfirm(gridFrameCount(2, 3))).toBe(false);
+    expect(gridFrameCount(2, 4)).toBe(14);
+    expect(gridNeedsConfirm(gridFrameCount(2, 4))).toBe(true);
+    expect(gridFrameCount(3, 4)).toBe(19);
+    expect(gridNeedsConfirm(gridFrameCount(3, 4))).toBe(true);
+  });
+
+  it("grid states are the fixture states but the one the frame shows, never pins", () => {
+    const st = (id: string, kind: "fixture" | "pinned" = "fixture") => ({ id, label: id, kind, count: 0 });
+    expect(gridStates({ current: "data", states: [st("data"), st("empty"), st("loading"), st("p1", "pinned")] })).toEqual(["empty", "loading"]);
+    expect(gridStates(null)).toEqual([]);
+  });
+
+  it("a grid cell is a spread frame, but the bracket counts only the state row and the size row", () => {
+    const frames = [
+      frame("inv", 0, { name: "Invoices" }),
+      frame("inv~state-empty", 460, { stateOf: "inv" }),
+      frame("inv~size-640", 920, { stateOf: "inv" }),
+      frame("inv~size-768", 1640, { stateOf: "inv" }),
+      frame("inv~state-empty~size-640", 920, { stateOf: "inv", y: 480 }),
+      frame("inv~state-empty~size-768", 1640, { stateOf: "inv", y: 480 }),
+    ];
+    expect(isSpreadOf(frames[4]!, "inv")).toBe(true);
+    const [row] = spreadRows(frames);
+    expect(row).toMatchObject({ count: 2, sizes: 2 });
+    expect(spreadLabel(row!, false)).toBe("Spread · Invoices · 2 states · 2 sizes");
   });
 });

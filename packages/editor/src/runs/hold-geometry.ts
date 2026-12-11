@@ -48,6 +48,16 @@ export function wasHeld(run: Pick<Run, "id">, prev: readonly Run[]): boolean {
   return !!p && holdsNow(p);
 }
 
+/**
+ * Whose run it is, for the chip (E11 RN-4): "You" on your own, else the teammate's name and their initial for the
+ * avatar. A teammate's run with no name says nothing rather than a guess.
+ */
+export function runWho(run: Pick<Run, "by" | "byName">, you: string | null): { who: string; avatar: string | null } {
+  if (run.by === you) return { who: "You", avatar: null };
+  const name = run.byName?.trim() ?? "";
+  return { who: name, avatar: name ? name.charAt(0).toUpperCase() : null };
+}
+
 export interface HoldChip {
   /** The agent's name, drawn in plain ink (<b>). */
   agent: string;
@@ -62,11 +72,9 @@ export interface HoldChip {
  * (`simple`, SY-3) no file or step: "Agent · You · Working on the table" (E11 RN-4, Simple).
  */
 export function holdChip(run: Run, el: Pick<ElementRef, "name">, you: string | null, simple = false): HoldChip {
-  const mine = run.by === you;
-  const who = mine ? "You" : (run.byName ?? "");
+  const { who, avatar } = runWho(run, you);
   const step = !simple && run.step && run.parts ? `step ${run.step} of ${run.parts}` : "";
   const what = simple ? `Working on ${el.name}` : (run.file ?? `on ${el.name}`);
-  const avatar = !mine && run.byName ? run.byName.trim().charAt(0).toUpperCase() || null : null;
   return {
     agent: run.agent ?? "Agent",
     rest: [who, what, step].filter(Boolean).join(" · "),

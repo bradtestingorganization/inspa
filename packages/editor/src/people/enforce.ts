@@ -28,6 +28,7 @@ const EDITS = [
   "addSized",
   "spreadStates",
   "spreadSizes",
+  "spreadGrid",
   "spreadThemes",
   "addFixtureState",
   "pinState",

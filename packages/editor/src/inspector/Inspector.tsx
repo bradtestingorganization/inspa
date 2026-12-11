@@ -219,7 +219,9 @@ function RightSlotSheet({
       {tenant === "history" ? (
         <HistoryPanel onClose={onCloseHistory} runs={runs} />
       ) : tenant === "run" && runs ? (
-        <RunInspectorBody host={runs} />
+        <ThumbsContext.Provider value={snapshots}>
+          <RunInspectorBody host={runs} />
+        </ThumbsContext.Provider>
       ) : content.kind !== "none" ? (
         <>
           {viewingAt && (
