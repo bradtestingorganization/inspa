@@ -377,3 +377,53 @@ test("dragging a rectangle into a drawn frame reparents it, highlighted on the w
   expect(Math.abs(back!.y - before!.y)).toBeLessThan(1);
   await expect(page.locator('[data-layer][data-kind="frame"]')).toHaveCount(1);
 });
+
+test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes one edge, arrows nudge 1 and 10 px", async ({ page }) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await clickGap(page);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 60, cy - 30], [cx + 60, cy + 30]); // 120 × 60 on screen, left selected
+  const rect = page.locator('[data-layer][data-kind="rect"]');
+  await expect(page.locator("[data-draw-handle]")).toHaveCount(8);
+  const b0 = (await rect.boundingBox())!;
+
+  // ⇧ on the bottom-right corner: dragged mostly sideways, the height follows.
+  const se = (await page.getByTestId("editor-draw-handle-se").boundingBox())!;
+  await page.mouse.move(se.x + se.width / 2, se.y + se.height / 2);
+  await page.mouse.down();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(se.x + 30, se.y + 5, { steps: 4 });
+  await page.mouse.move(se.x + 60, se.y + 10, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  const b1 = (await rect.boundingBox())!;
+  expect(b1.width).toBeGreaterThan(b0.width + 40);
+  expect(Math.abs(b1.width / b1.height - b0.width / b0.height)).toBeLessThan(0.05);
+  expect(Math.abs(b1.x - b0.x)).toBeLessThan(1);
+  expect(Math.abs(b1.y - b0.y)).toBeLessThan(1);
+
+  // The right side alone: the height stays.
+  const e = (await page.getByTestId("editor-draw-handle-e").boundingBox())!;
+  await drag(page, [e.x + e.width / 2, e.y + e.height / 2], [e.x + e.width / 2 - 30, e.y + 40]);
+  const b2 = (await rect.boundingBox())!;
+  expect(b2.width).toBeLessThan(b1.width - 20);
+  expect(Math.abs(b2.height - b1.height)).toBeLessThan(1);
+
+  // ⌘Z undoes the side resize in one step.
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => Math.round((await rect.boundingBox())!.width)).toBe(Math.round(b1.width));
+
+  // Arrows: 1 canvas px, ⇧ 10.
+  const zoom = await page.evaluate(() => {
+    const w = document.querySelector('[data-layer][data-kind="rect"]') as HTMLElement;
+    return w.getBoundingClientRect().width / w.offsetWidth;
+  });
+  const x0 = (await rect.boundingBox())!.x;
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(1);
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(11);
+});

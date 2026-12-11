@@ -25,3 +25,17 @@
 
 /* WF-2: the drawn frame a move would drop into is outlined while the drag is over it. */
 .ed-draw-drop { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(2 * var(--ed-px, 1px)) solid var(--sel); background: var(--sel-soft); }
+
+/* WF-2: the picked layers' box with eight resize handles, at screen size whatever the zoom. Only the handles take the pointer. */
+.ed-draw-handles { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(1 * var(--ed-px, 1px)) solid var(--sel); }
+.ed-draw-handle { position: absolute; box-sizing: border-box; width: calc(8 * var(--ed-px, 1px)); height: calc(8 * var(--ed-px, 1px)); margin: calc(-4 * var(--ed-px, 1px)) 0 0 calc(-4 * var(--ed-px, 1px)); border: calc(1 * var(--ed-px, 1px)) solid var(--sel); border-radius: calc(2 * var(--ed-px, 1px)); background: var(--white); pointer-events: auto; transition: transform 120ms var(--ease-out, ease-out); }
+.ed-draw-handle:hover { transform: scale(1.25); }
+.ed-draw-handles[data-resizing] .ed-draw-handle { transition: none; }
+.ed-draw-handle[data-draw-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.ed-draw-handle[data-draw-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.ed-draw-handle[data-draw-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.ed-draw-handle[data-draw-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.ed-draw-handle[data-draw-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.ed-draw-handle[data-draw-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.ed-draw-handle[data-draw-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.ed-draw-handle[data-draw-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
