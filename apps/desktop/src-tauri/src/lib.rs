@@ -11,9 +11,9 @@
 //!    with a deadline, a launcher that dies is noticed and what it started is swept, and the next start sweeps
 //!    what a crashed run left behind.
 //!
-//! The page gets two native permissions, the folder dialog (`dialog:allow-open`) and Check in Chrome
-//! (`open_in_chrome`, chrome.rs, #224), and only on the launcher's own origin (a capability added at run time with
-//! the exact port).
+//! The page gets three native permissions, the folder dialog (`dialog:allow-open`), Check in Chrome
+//! (`open_in_chrome`, chrome.rs, #224) and system notifications (`notify`, notify.rs, #961), and only on the
+//! launcher's own origin (a capability added at run time with the exact port).
 //!
 //! A release built with an updater key also checks for updates (updater.rs, #129); without one it never does.
 
@@ -21,6 +21,7 @@ pub mod chrome;
 pub mod deep_link;
 pub mod launcher;
 pub mod lifecycle;
+pub mod notify;
 pub mod procs;
 #[cfg(target_os = "macos")]
 mod quit_hook;
@@ -43,6 +44,7 @@ use tauri::window::Color;
 use tauri::{AppHandle, Manager, RunEvent, Theme, WebviewUrl};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -58,6 +60,8 @@ struct Shell {
     link_limit: Mutex<deep_link::RateLimit>,
     /// Set when an installed update asked to restart: the next exit starts the app again instead (#129).
     relaunch: AtomicBool,
+    /// The tags of the notifications shown (#961), so a click finds its place in the editor again.
+    shown: Mutex<notify::Shown>,
 }
 
 /// An `inspa://` link (#1669), from a launch or while running. It is checked (deep_link.rs) and only then turned into
@@ -149,6 +153,37 @@ fn open_in_chrome(app: AppHandle, urls: Vec<String>) -> serde_json::Value {
         }
     }
     serde_json::json!({ "opened": opened, "refused": refused })
+}
+
+/// SF-9 (#961): the editor's `notify` host command. Shows a native notification; notify.rs checks the note first.
+/// A click on it is reported by [`on_notification_click`]. Granted only on the launcher's origin (`open_window`).
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String, tag: String) -> Result<(), String> {
+    let note = notify::check(&title, &body, &tag).map_err(str::to_string)?;
+    let id = app.state::<Shell>().shown.lock().unwrap().id_for(&note.tag);
+    let mut builder = app.notification().builder().id(id).title(&note.title);
+    if !note.body.is_empty() {
+        builder = builder.body(&note.body);
+    }
+    builder.show().map_err(|e| {
+        eprintln!("[shell] could not show a notification: {e}");
+        "the system could not show the notification".to_string()
+    })
+}
+
+/// A click on a notification this run showed: the window comes forward, then the page is told which one
+/// (`window.__inspaNotificationClick(tag)`, notify.rs), so the editor returns to its place.
+fn on_notification_click(app: &AppHandle, id: i32) {
+    let tag = app.state::<Shell>().shown.lock().unwrap().tag_of(id).map(str::to_string);
+    let Some(w) = app.get_webview_window("main") else { return };
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+    if let Some(tag) = tag {
+        if let Err(e) = w.eval(notify::click_script(&tag)) {
+            eprintln!("[shell] could not hand a notification click to the page: {e}");
+        }
+    }
 }
 
 /// Feed one event to the lifecycle and perform what it says. Returns true when an exit request must be prevented.
@@ -330,8 +365,8 @@ fn shell_link(app: &AppHandle, url: &url::Url) -> bool {
     true
 }
 
-/// The window, on the launcher's URL, with the folder dialog and Check in Chrome for the launcher's exact origin and
-/// nothing else.
+/// The window, on the launcher's URL, with the folder dialog, Check in Chrome and notifications for the launcher's
+/// exact origin and nothing else.
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let shell = app.state::<Shell>();
     let Some(l) = shell.launcher.lock().unwrap().clone() else { return Ok(()) };
@@ -349,7 +384,14 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             .window("main")
             .permission("dialog:allow-open")
             // The app's own command: build.rs declares it, so no origin reaches it without a capability naming it.
-            .permission("allow-open-in-chrome"),
+            .permission("allow-open-in-chrome")
+            .permission("allow-notify")
+            // The notification plugin puts its own `window.Notification` in every page. These three make that one
+            // work too (the web API the editor falls back to without `notify`): it shows a native notification, and a
+            // click brings the window forward. Nothing else of the plugin (listeners, actions) reaches the page.
+            .permission("notification:allow-is-permission-granted")
+            .permission("notification:allow-request-permission")
+            .permission("notification:allow-notify"),
     )?;
 
     let started_at = shell.started_at;
@@ -486,7 +528,9 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_in_chrome])
+        // Notifications (#961): the app's `notify`, and the plugin's web `Notification` (see `open_window`).
+        .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![open_in_chrome, notify])
         .on_menu_event(|app, event| {
             if event.id() == updater::MENU_ID {
                 updater::check(app, updater::Asked::ByPerson, Duration::ZERO, UPDATE_HOOKS);
@@ -520,7 +564,20 @@ pub fn run() {
                 pending_link: Mutex::new(None),
                 link_limit: Mutex::new(deep_link::RateLimit::default()),
                 relaunch: AtomicBool::new(false),
+                shown: Mutex::new(notify::Shown::default()),
             });
+            // A click on one of our notifications (`tap`; an action button would have another id, and we show none).
+            let h = app.handle().clone();
+            let listen = app.notification().on_action(move |performed| {
+                if performed.action_id() == "tap" {
+                    if let Some(n) = performed.notification() {
+                        on_notification_click(&h, n.id());
+                    }
+                }
+            });
+            if let Err(e) = listen {
+                eprintln!("[shell] notification clicks won't return to the editor: {e}");
+            }
             if let Some(settings) = update {
                 eprintln!("[shell] updater on: {}", settings.endpoints.iter().map(|u| u.as_str()).collect::<Vec<_>>().join(", "));
                 app.manage(updater::On(settings));
