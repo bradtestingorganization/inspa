@@ -37,7 +37,7 @@ describe("From a prompt: first drafts", () => {
     expect(card.changed).toEqual([proto.file]);
     expect(card.changed!.every((f) => f.startsWith("inspa/drafts/"))).toBe(true);
     expect(card.activity).toBe(`Made the draft ${proto.slug}`);
-    expect(card.prompt).toBe(`First drafts: A habit tracker with a daily view · Made the draft ${proto.slug}`);
+    expect(card.prompt).toBe(`First drafts · Made the draft ${proto.slug}`);
     expect(refresh).toHaveBeenCalled();
   });
 

@@ -85,14 +85,14 @@ export async function startFirstDrafts(
     for (const m of made) await opts.place?.(m).catch(() => undefined);
     // The card's title says which drafts it made, at every depth (a draft file's card shows no steps feed).
     runs.getState().patch(id, {
-      prompt: `${title} · ${madeDraftsLine(made)}`,
+      prompt: `First drafts · ${madeDraftsLine(made)}`,
       state: "landed",
       activity: madeDraftsLine(made),
       changed: made.map((m) => m.file),
       log: [madeDraftsLine(made)],
       endedAt: now(),
     });
-    runs.getState().say(`${title} landed`);
+    runs.getState().say(`First drafts landed: ${madeDraftsLine(made)}`);
     opts.refresh?.();
     return made;
   } catch (err) {
