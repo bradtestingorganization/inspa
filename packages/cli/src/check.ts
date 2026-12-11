@@ -3,7 +3,9 @@
  * flags hard-coded colours, px spacing, font sizes and border radii on *added lines
  * only* (`.ts/.tsx/.css`), against the project's discovered design tokens (MISSION
  * principle 2), and raw `<button>`/`<a>`/`<input>`… where a shared component wraps
- * that element (#753).
+ * that element (#753). It also checks the draft import boundary across the whole project
+ * (#819, master doc › drafts stay out of the app until made real): an app file importing
+ * `inspa/drafts/…`, or a draft importing what the app couldn't, fails the check.
  *
  * The engine is `checkDiff` in @inspa/core; this module only gathers the
  * before/after contents from git and formats the result.
@@ -24,12 +26,15 @@ import {
   loadConfig,
   readHouseRules,
   applyHouseRules,
+  checkDraftImports,
+  formatDraftImportFinding,
   renderComment,
   severityFor,
   sortFindings,
   suggestLine,
   upsertComment,
   type CommentClient,
+  type DraftImportFinding,
   type Finding,
 } from "@inspa/core";
 
@@ -97,6 +102,12 @@ export interface CheckReport {
    * file matches `ignore`, their kind is `"off"`, or their value is on the `allow` list.
    */
   config?: TeamRulesReport;
+  /**
+   * The draft import boundary (#819): every import across it in the whole project (not only the
+   * diff), as core's `checkDraftImports` finds them. Present only when there are any; any at all
+   * fails the check (exit 1) whatever `--fail-on` says.
+   */
+  draftImports?: DraftImportFinding[];
 }
 
 export interface TeamRulesReport {
@@ -115,6 +126,9 @@ else the workspace root's) set a level per kind, skip folders and allow values.
 Diffs the working tree (committed + uncommitted + untracked changes) against the base.
 Run it from your app's folder; tokens are discovered there (tokens.css, *.tokens.css,
 theme.css, tokens.json, or "tokens" in inspa.config.json).
+Drafts: across the whole project, an app file that imports from inspa/drafts/, or a draft
+that imports something the app couldn't (an undeclared package, a path outside the project),
+is a finding that always fails the check: drafts stay out of the app until made real.
 
 Options:
       --base <ref>      Compare against this ref (default: merge-base of HEAD with the
@@ -129,7 +143,7 @@ Options:
                         with pull-requests: write; unchanged results are not re-posted)
   -h, --help            Show this help
 
-Exit codes: 0 ok, 1 findings at the --fail-on level, 2 the check couldn't run
+Exit codes: 0 ok, 1 findings at the --fail-on level or any draft import finding, 2 the check couldn't run
 (not a git repo, unknown --base, invalid token file, invalid "check" in inspa.config.json).
 `;
 
@@ -318,11 +332,14 @@ export function runCheckReport(cwd: string, base?: string): CheckResult {
     ...(checked.rules ? { rules: checked.rules } : {}),
     ...(checked.config ? { config: checked.config } : {}),
   };
+  // The draft boundary is project-wide, not diff-only: a draft can break it without being in this diff.
+  const draftImports = checkDraftImports(cwd);
+  if (draftImports.length) report.draftImports = draftImports;
   return { report, sources: after };
 }
 
 const NO_TOKENS =
-  "No design tokens found (looked for tokens.css, *.tokens.css, theme.css, tokens.json, or \"tokens\" in inspa.config.json). Nothing to check against.";
+  'No design tokens found (looked for tokens.css, *.tokens.css, theme.css, tokens.json, or "tokens" in inspa.config.json). Nothing to check against.';
 
 function summarize(findings: readonly CheckFinding[]): CheckReport["summary"] {
   return {
@@ -400,7 +417,13 @@ export function checkContents(cwd: string, { before, after }: DiffFiles, prefix 
   const allowed = applyHouseRules(all, houseRules);
   // Inline exceptions (`inspa-ignore-next-line`, `inspa-ignore-line`) are not findings (#1376).
   // Then the team rules. Finding paths are relative to the repository root: `prefix` levels above `cwd`.
-  const base = resolve(cwd, ...prefix.split("/").filter(Boolean).map(() => ".."));
+  const base = resolve(
+    cwd,
+    ...prefix
+      .split("/")
+      .filter(Boolean)
+      .map(() => ".."),
+  );
   const ruled = applyRules(allowed, { contents: after, rules: teamRules, base });
   if (out.rules) out.rules.allowed = all.length - allowed.length;
   if (ruled.intentional.length) out.intentional = ruled.intentional.length;
@@ -425,7 +448,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function summaryLine(r: CheckReport): string {
   const { findings, errors, warnings } = r.summary;
   const base = `${r.base.ref === r.base.sha ? r.base.sha.slice(0, 7) : `${r.base.ref} (${r.base.sha.slice(0, 7)})`}`;
-  const marked = r.summary.intentional ? ` ${r.summary.intentional} marked as intentional (inspa-ignore) ${r.summary.intentional === 1 ? "is" : "are"} not counted.` : "";
+  const marked = r.summary.intentional
+    ? ` ${r.summary.intentional} marked as intentional (inspa-ignore) ${r.summary.intentional === 1 ? "is" : "are"} not counted.`
+    : "";
   if (findings === 0) return `No off-system values in added lines vs ${base} (${plural(r.files.length, "file")} checked).${marked}`;
   return `${plural(findings, "finding")} (${plural(errors, "error")}, ${plural(warnings, "warning")}) in added lines vs ${base}.${marked}`;
 }
@@ -449,24 +474,44 @@ function rulesNote(r: CheckReport): string {
   return house + (r.summary.silenced && r.config ? ` ${r.summary.silenced} silenced by ${r.config.file}.` : "");
 }
 
+/** The draft boundary findings as text: one `formatDraftImportFinding` line each, then a count. "" when clean. */
+function draftImportsText(r: CheckReport): string {
+  const found = r.draftImports ?? [];
+  if (!found.length) return "";
+  const lines = found.map(formatDraftImportFinding);
+  return `\n${lines.join("\n")}\n\n${plural(found.length, "draft import finding")}: drafts stay out of the app until made real.\n`;
+}
+
 export function formatText(r: CheckReport): string {
-  if (r.message) return `inspa check: ${r.message}\n`;
+  if (r.message) return `inspa check: ${r.message}\n` + draftImportsText(r);
   const lines = r.findings.map(findingLine);
-  return [...lines, (lines.length ? "\n" : "") + summaryLine(r) + rulesNote(r)].join("\n") + "\n";
+  return [...lines, (lines.length ? "\n" : "") + summaryLine(r) + rulesNote(r)].join("\n") + "\n" + draftImportsText(r);
 }
 
 export function formatJson(r: CheckReport): string {
   return JSON.stringify(r, null, 2) + "\n";
 }
 
+/** The draft boundary findings as a markdown section; [] when clean. */
+function draftImportsMarkdown(r: CheckReport): string[] {
+  const found = r.draftImports ?? [];
+  if (!found.length) return [];
+  return [
+    `❌ ${plural(found.length, "draft import finding")}: drafts stay out of the app until made real.`,
+    "",
+    ...found.map((f) => `- \`${formatDraftImportFinding(f)}\``),
+    "",
+  ];
+}
+
 export function formatMarkdown(r: CheckReport, sources: Readonly<Record<string, string>> = {}): string {
   const out: string[] = ["### Inspa Design Check", ""];
   if (r.message) {
-    out.push(`ℹ️ ${r.message}`, "");
+    out.push(`ℹ️ ${r.message}`, "", ...draftImportsMarkdown(r));
     return out.join("\n");
   }
   if (r.findings.length === 0) {
-    out.push(`✅ ${summaryLine(r)}${rulesNote(r)}`, "");
+    out.push(`✅ ${summaryLine(r)}${rulesNote(r)}`, "", ...draftImportsMarkdown(r));
     return out.join("\n");
   }
   out.push(
@@ -495,11 +540,13 @@ export function formatMarkdown(r: CheckReport, sources: Readonly<Record<string, 
     blocks.push(`\`${key}\``, "```suggestion", suggested, "```", "");
   }
   if (blocks.length) out.push("", "<details><summary>Suggested replacements</summary>", "", ...blocks, "</details>");
-  out.push("");
+  out.push("", ...draftImportsMarkdown(r));
   return out.join("\n");
 }
 
 export function exitCodeFor(r: CheckReport, failOn: FailOn): number {
+  // A draft crossing the import boundary always fails: it is a hard rule, not a design preference.
+  if (r.draftImports?.length) return 1;
   if (failOn === "never" || r.message) return 0;
   if (failOn === "error") return r.summary.errors > 0 ? 1 : 0;
   return r.summary.findings > 0 ? 1 : 0;

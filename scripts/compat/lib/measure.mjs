@@ -3,7 +3,7 @@
 // `inspa:select` messages the app frame posts to the Inspa page. That holds for the build plugin
 // and for the proxy alike, so a fixture's two modes are measured the same way.
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -189,6 +189,8 @@ export function changedFiles(before, after) {
 /**
  * Drive the UI at `url` and measure. Never throws for something the app or Inspa did wrong: that
  * goes into the returned object (`error`, and the phases that could not run stay empty).
+ * `diagDir`: where a run that did not pass leaves `failure.png` (the editor page as it was); what the canvas held then
+ * is `diagnostics` in the returned object (#1007: a hosted runner's failures could not be read from text alone).
  */
 export async function measure({
   url,
@@ -201,6 +203,7 @@ export async function measure({
   timeoutMs = 120_000,
   headless = true,
   log = () => {},
+  diagDir = null,
 }) {
   // A Server Component's element (`server: true`) has no source without the build plugin (#1530, #1433): it must select nothing.
   const refuses = (el) => el.server === true && via === "proxy";
@@ -221,8 +224,16 @@ export async function measure({
     },
     hydration: [],
     error: null,
+    // Set only when the run did not pass: what the canvas held at the end, and each time the app frame was opened again.
+    diagnostics: null,
   };
+  const reopened = [];
+  // Elements measured again because the app frame was replaced while they were measured (#1007, #1230). Bounded, so
+  // a canvas that keeps replacing it still ends in a result; each one is in the log and the diagnostics.
+  const remeasured = [];
   let browser;
+  let page = null;
+  let appSel = null;
   try {
     browser = await loadPlaywright()[browserName].launch({ headless });
   } catch (err) {
@@ -230,7 +241,7 @@ export async function measure({
     return out;
   }
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     // Hydration errors (#1630): a page Inspa changed so that React threw the server HTML away. Only
     // the app frame counts; the first 300 characters of each message are kept.
     const noteHydration = (text) => {
@@ -304,7 +315,7 @@ export async function measure({
     log(
       `screen ${opened.matched ? route : `${route} not on the canvas; the first one`} open after ${((Date.now() - t0) / 1000).toFixed(1)}s (${opened.screens} on the canvas)`,
     );
-    let appSel = opened.selector;
+    appSel = opened.selector;
     let app = page.frameLocator(appSel).first();
     const target = (el) => app.locator(el.selector).first();
     const isRendered = (el) =>
@@ -313,7 +324,7 @@ export async function measure({
         .catch(() => false);
 
     // No screen for the route on the canvas: navigate the first screen's app there.
-    if (!opened.matched) {
+    const navigateToRoute = async () => {
       await app.locator("body").waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
       // The frame starts as about:blank, where "/app" means Inspa's own page: wait for the app's document (#1688),
       // and for it to finish loading (#1774): a navigation while its modules are on their way cancels them, and
@@ -326,7 +337,31 @@ export async function measure({
         if (/^https?:/.test(href) && state === "complete") break;
       }
       await app.locator("body").evaluate((_, route) => window.location.assign(route), manifest.route);
-    }
+    };
+    if (!opened.matched) await navigateToRoute();
+
+    // The live app frame can go away after openScreen picked it (#1007): on a slow runner the editor can still re-key
+    // or settle its screens once it has found the app's routes, and a selector of the old screen then matches nothing,
+    // so every element reads as "not on the page". Before each phase, open the screen again when its frame is gone.
+    const reopenIfGone = async (phase) => {
+      if (
+        (await page
+          .locator(appSel)
+          .count()
+          .catch(() => 0)) > 0
+      )
+        return;
+      // Four times at most (measuring an element again can spend some, #1007), 20 s each: a canvas that keeps the screen
+      // below live zoom (#1230) must end in a result, not the cell's time limit.
+      if (reopened.length >= 4) return;
+      const was = appSel;
+      opened = await openScreen(page, route, { deadline: Math.min(deadline, Date.now() + 20_000) }).catch(() => opened);
+      appSel = opened.selector;
+      app = page.frameLocator(appSel).first();
+      if (!opened.matched) await navigateToRoute().catch(() => {});
+      reopened.push({ phase, was, now: appSel });
+      log(`the app frame was gone before ${phase}; opened the screen again (${opened.screens} on the canvas)`);
+    };
 
     // 1. First selectable: click until the app frame answers with a selection that has a source.
     let rendered = [];
@@ -411,17 +446,56 @@ export async function measure({
       return null;
     };
 
+    // The app frame's document, marked once: a new mark means the frame was replaced or reloaded (null: no document).
+    const appDoc = () =>
+      app
+        .locator("html")
+        .evaluate(() => (window.__compatDoc ??= Math.random().toString(36).slice(2)), null, { timeout: 2000 })
+        .catch(() => null);
+    // After the frame came back: its app's page loaded and the element on it again (10 s at most).
+    const settled = async (el) => {
+      for (const until = Date.now() + 10_000; Date.now() < until; await sleep(250)) {
+        const state = await app
+          .locator("body")
+          .evaluate(() => document.readyState, null, { timeout: 1000 })
+          .catch(() => "");
+        if (state === "complete" && (await isRendered(el))) return true;
+      }
+      return false;
+    };
+
     // 2. Click-to-source: every element of the manifest, located vs expected.
+    await reopenIfGone("click-to-source");
     const entries = [];
     for (const el of manifest.elements) {
-      const here = rendered.includes(el) || (await isRendered(el));
-      if (here && !rendered.includes(el)) rendered.push(el);
+      // The canvas can add a screen mid-run (a route the app prefetched, #1007) and refit the camera below the live zoom.
+      let opens = reopened.length;
+      await reopenIfGone(`locating ${el.id}`);
+      const measureOne = async () => {
+        const doc = await appDoc();
+        const here = rendered.includes(el) || (await isRendered(el));
+        const located = here ? await locate(el) : null;
+        return { here, located, replaced: doc === null || (await appDoc()) !== doc };
+      };
+      let m = await measureOne();
+      // A miss while the frame was replaced under it, or just after it was opened again (the canvas re-keying its
+      // screens, which can happen a few times in a row), says nothing about the element's source: wait for the frame
+      // and its page to come back, then measure that element again (3 times at most; 8 for the run).
+      for (let tries = 0; m.located === null && (m.replaced || reopened.length > opens) && tries < 3 && remeasured.length < 8; tries++) {
+        opens = reopened.length;
+        await reopenIfGone(`locating ${el.id} again`);
+        await settled(el);
+        remeasured.push(el.id);
+        log(`the app frame was replaced while locating ${el.id}; measured it again`);
+        m = await measureOne();
+      }
+      if (m.here && !rendered.includes(el)) rendered.push(el);
       entries.push({
         id: el.id,
         selector: el.selector,
         expected: el.source,
-        located: here ? await locate(el) : null,
-        rendered: here,
+        located: m.located,
+        rendered: m.here,
         optional: el.optional === true,
         refuse: refuses(el),
       });
@@ -436,12 +510,43 @@ export async function measure({
       if (!el) throw new Error(`the element to edit ("${wanted.id}") is not on the page`);
       out.edit.element = el.id;
       out.edit.file = manifest.edit.file ?? el.source.split(":")[0];
+      await reopenIfGone("the direct edit");
+      // Two frames, so no Locator.or: poll both until one has the field ("attached") or neither has it ("detached").
+      const editField = async (state, timeoutMs) => {
+        const count = async () =>
+          (await app
+            .locator("[contenteditable]")
+            .count()
+            .catch(() => 0)) +
+          (await page
+            .locator('[contenteditable]:not([data-testid="editor-frame"] *)')
+            .count()
+            .catch(() => 0));
+        for (const until = Date.now() + timeoutMs; ; await sleep(100)) {
+          if ((await count()) > 0 === (state === "attached")) return;
+          if (Date.now() > until) throw new Error(`no text edit field ${state === "attached" ? "appeared" : "went away"} within ${timeoutMs / 1000}s`);
+        }
+      };
       const before = snapshotFiles(workDir);
-      await locate(el); // selected
-      await sleep(600);
-      await target(el).dblclick({ timeout: 5000 });
-      out.edit.attempted = true;
-      await app.locator("[contenteditable]").first().waitFor({ state: "attached", timeout: 10_000 });
+      // A double-click that does not start the text edit (app-rsc on a hosted runner, #1007) gets one more try after
+      // an Escape and a fresh selection, as `locate` clicks twice; `gestures` says how many it took.
+      for (let gesture = 1; ; gesture++) {
+        await locate(el); // selected
+        await sleep(600);
+        await target(el).dblclick({ timeout: 5000 });
+        out.edit.attempted = true;
+        out.edit.gestures = gesture;
+        // The text edit's field is in the app frame, or on the editor page over it ("Editing text", seen on a hosted
+        // runner for app-rsc's server-rendered title, #1007): either one means the edit started.
+        const editing = await editField("attached", 10_000).then(
+          () => null,
+          (err) => err,
+        );
+        if (!editing) break;
+        if (gesture === 2) throw editing;
+        log("the double-click did not start a text edit; trying once more");
+        await page.keyboard.press("Escape").catch(() => {});
+      }
       await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
       await page.keyboard.press("Enter");
       for (const until = Date.now() + 30_000; Date.now() < until && !out.edit.fileChanged; await sleep(250)) {
@@ -458,11 +563,7 @@ export async function measure({
           .then(() => true)
           .catch(() => false);
       // The optimistic text in the page isn't proof; only look once the edit left edit mode.
-      await app
-        .locator("[contenteditable]")
-        .first()
-        .waitFor({ state: "detached", timeout: 15_000 })
-        .catch(() => {});
+      await editField("detached", 15_000).catch(() => {});
       if (out.edit.fileChanged && (await shown())) {
         // Rendered from the file, not just typed into the DOM: it must survive a reload of the app frame.
         out.edit.pageChangedVia = "hot-update";
@@ -488,7 +589,44 @@ export async function measure({
   } catch (err) {
     out.error = String(err.message ?? err).split("\n")[0];
   } finally {
+    const failed = out.error || !out.edit.success || out.sources.exact + out.sources.refused < out.sources.total;
+    if (failed && page)
+      out.diagnostics = await diagnose(page, { appSel, reopened, remeasured, diagDir }).catch((err) => ({ error: String(err?.message ?? err) }));
     await browser.close().catch(() => {});
   }
   return out;
+}
+
+/**
+ * What the editor page held when a run did not pass (#1007): its screens (`data-frame` id, aria-label, whether a live
+ * app runs in it), whether the app frame the run measured is still there and the address it shows, and a screenshot
+ * (`failure.png` in `diagDir`, which the compat workflow uploads with the results).
+ */
+async function diagnose(page, { appSel, reopened, remeasured, diagDir }) {
+  const screens = await page
+    .locator('[data-testid="editor-frame"]')
+    .evaluateAll((els) => els.map((el) => ({ id: el.dataset.frame ?? null, label: el.getAttribute("aria-label"), live: !!el.querySelector("iframe.ed-app") })))
+    .catch(() => []);
+  const attached = appSel
+    ? (await page
+        .locator(appSel)
+        .count()
+        .catch(() => 0)) > 0
+    : false;
+  const appUrl = attached
+    ? await page
+        .frameLocator(appSel)
+        .first()
+        .locator("body")
+        .evaluate(() => [window.location.href, document.readyState, (document.querySelector("h1")?.textContent ?? "").slice(0, 120)], null, { timeout: 2000 })
+        .then(([href, readyState, h1]) => ({ href, readyState, h1 }))
+        .catch(() => null)
+    : null;
+  let screenshot = null;
+  if (diagDir) {
+    mkdirSync(diagDir, { recursive: true });
+    screenshot = "failure.png";
+    await page.screenshot({ path: join(diagDir, screenshot), timeout: 10_000 }).catch(() => (screenshot = null));
+  }
+  return { appFrame: appSel, appFrameAttached: attached, app: appUrl, screens, reopened, remeasured, screenshot };
 }
