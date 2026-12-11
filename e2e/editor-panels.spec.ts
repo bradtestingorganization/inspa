@@ -399,7 +399,11 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
   await page.waitForTimeout(600);
   const { long, loaf, marks } = await page.evaluate(() => {
-    const w = window as unknown as { __long: { d: number; t: number; n: string }[]; __loaf: { t: number; end: number; s: string }[]; __marks: Record<string, number> };
+    const w = window as unknown as {
+      __long: { d: number; t: number; n: string }[];
+      __loaf: { t: number; end: number; s: string }[];
+      __marks: Record<string, number>;
+    };
     return { long: w.__long, loaf: w.__loaf, marks: w.__marks };
   });
   expect(marks.click, "the row click was seen").toBeGreaterThan(0);
@@ -411,7 +415,8 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   const click = within(marks.click!, marks.painted!);
   const flight = within(marks.painted!, marks.click! + MAX_FLIGHT_MS);
   const owner = (t: number) => loaf.find((f) => t >= f.t - 1 && t < f.end)?.s ?? "?";
-  const ms = (ls: { d: number; t: number; n: string }[]) => ls.map((l) => `${Math.round(l.d)} ms at +${Math.round(l.t - marks.click!)}, ${l.n} (${owner(l.t)})`);
+  const ms = (ls: { d: number; t: number; n: string }[]) =>
+    ls.map((l) => `${Math.round(l.d)} ms at +${Math.round(l.t - marks.click!)}, ${l.n} (${owner(l.t)})`);
   // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
   test.info().annotations.push({
     type: "long tasks",
