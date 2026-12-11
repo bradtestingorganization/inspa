@@ -382,11 +382,13 @@ export function createEditApi(opts: EditApiOptions) {
     let screenScoped: ScreenScope | undefined;
     try {
       input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
-      // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens).
+      // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens). The
+      // anchor is a selection token the server makes itself, as a screen run's is (#1387), so a zero-config app takes it.
       if (input.target) {
         const anchor = openRunContext(opts.root, input.target).anchor;
         if (!anchor) throw new BadRequest("Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
-        input = { ...input, selection: { src: anchor } };
+        const [, file = anchor, line = "1"] = /^(.+):(\d+)$/.exec(anchor) ?? [];
+        input = { ...input, selection: { src: screenSelectionSrc(opts.root, { page: { file, line: Number(line) } }) } };
       }
       // Screen run (#1138, SR-2): resolved here from route discovery, never from the client's file list. A screen target
       // (no selection, or the route's declaration) is anchored on the page that draws it; an element keeps its own src.
