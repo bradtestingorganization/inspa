@@ -118,30 +118,28 @@ for (const theme of ["light", "dark"] as const) {
 
 test("a screen focused with F, nothing else selected: the prompt goes to that screen, not open", async ({ page }) => {
   test.setTimeout(120_000);
-  // Where the app declares /invoices, as editor-composer-core.spec.ts does (a screen's own page file is SR-3, #1140).
-  const lines = readFileSync(join(app, "src/App.tsx"), "utf8").split(/\r?\n/);
-  const at = lines.findIndex((l) => l.includes("<main")) + 1;
-  const route = (path: string, label: string) => ({ path, label, dynamic: false, source: "router", file: "src/App.tsx", line: at });
-  await page.route("**/api/routes", (r) =>
-    r.fulfill({ json: { router: "react-router", routes: [route("/dashboard", "Dashboard"), route("/invoices", "Invoices")] } }),
-  );
+  // The demo's own links-only routes: the screen's page is SR-3's runtime fallback (#1140), from what the frame draws.
   await open(page);
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-testid="editor-frame"] iframe').length), { timeout: 30_000 }).toBe(2);
   await page.keyboard.press("ControlOrMeta+p");
   await page.keyboard.type("Invoices");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+  await expect(page.getByTestId("composer-target")).toHaveText(/^Invoices/);
   await page.keyboard.press("Escape");
   await page.keyboard.press("f");
   await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame-name", "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+  // SR-3: focus is the target, its chip names the screen and its route.
+  await expect(page.getByTestId("composer-target")).toHaveText(/^Invoices/);
   await page.keyboard.type("Overdue rows louder");
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   await page.keyboard.press("Enter");
-  const body = (await edit).postDataJSON() as { target?: unknown; route?: string; selection?: { src: string } };
+  const body = (await edit).postDataJSON() as { target?: unknown; route?: string; selection?: { src: string }; screen?: { route: string } };
   expect(body.target).toBeUndefined();
   expect(body.route).toBe("/invoices");
-  expect(body.selection?.src).toBe(`src/App.tsx:${at}`);
+  expect(body.screen?.route).toBe("/invoices");
+  expect(body.selection?.src).toBeTruthy();
+  expect(body.selection!.src).not.toMatch(/^src\/(?:App|layout\/Sidebar)\.tsx:/);
   await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame-name", "Invoices");
 });
 

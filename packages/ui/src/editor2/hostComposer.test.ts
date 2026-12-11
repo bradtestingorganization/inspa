@@ -146,7 +146,7 @@ describe("screen targets send the page", () => {
       mentions: [],
     } as never);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.selection.src).toBe("src/pages/Invoices.tsx:7");
+    expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:7");
     expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/pages/Invoices.tsx" });
     expect(sent[0]!.route).toBe("/invoices");
   });
@@ -162,7 +162,7 @@ describe("screen targets send the page", () => {
       mentions: [],
       pageSrcs: { s2: ["src/App.tsx:41:5", "src/pages/Invoices.tsx:12:5", "src/pages/Invoices.tsx:14:7"] },
     } as never);
-    expect(sent[0]!.selection.src).toBe("src/pages/Invoices.tsx:12:5");
+    expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:12:5");
     expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/pages/Invoices.tsx" });
   });
 
@@ -203,7 +203,7 @@ describe("screen targets send the page", () => {
       mentions: [],
       pageSrcs: { s1: ["src/App.tsx:41:5", "src/dashboard/DashboardPage.tsx:12:5"], s2: ["src/App.tsx:41:5", "src/billing/InvoicesPage.tsx:20:5"] },
     } as never);
-    expect(sent[0]!.selection.src).toBe("src/billing/InvoicesPage.tsx:20:5");
+    expect(sent[0]!.selection?.src).toBe("src/billing/InvoicesPage.tsx:20:5");
     expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/billing/InvoicesPage.tsx", own: ["src/billing/InvoicesPage.tsx"] });
   });
 
@@ -238,7 +238,7 @@ describe("screen targets send the page", () => {
       landed: "/customers",
     } as never);
     expect(sent[0]!.route).toBe("/customers");
-    expect(sent[0]!.selection.src).toBe("src/pages/Customers.tsx:3");
+    expect(sent[0]!.selection?.src).toBe("src/pages/Customers.tsx:3");
     expect(sent[0]!.screen).toEqual({ route: "/customers", page: "src/pages/Customers.tsx" });
     expect(sent[0]!.context).toContain("Screen: Invoices (/customers)");
   });
@@ -257,7 +257,7 @@ describe("screen targets send the page", () => {
       },
       mentions: [],
     } as never);
-    expect(sent[0]!.selection.src).toBe("src/ui/Button.tsx:3:1");
+    expect(sent[0]!.selection?.src).toBe("src/ui/Button.tsx:3:1");
     expect(sent[0]!.screen).toBeUndefined();
   });
 });
