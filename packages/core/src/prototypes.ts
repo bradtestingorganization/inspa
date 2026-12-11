@@ -981,3 +981,30 @@ export function htmlTakeOffToken(root: string, take: string, before?: string): F
     tokens,
   });
 }
+
+/**
+ * Page `page` as it looks with HTML take `take` in place of `target` (DX-14), for previewing a take where it shows:
+ * a page take is the page itself; a section take is put inline where the page includes the section (each
+ * `<html-include>` of its partial, its `data-*` attributes kept on a wrapper so the take reads them as before).
+ * Undefined when the page doesn't show the target.
+ */
+export function htmlTakePreview(root: string, page: string, target: HtmlTakeTarget, take: string): string | undefined {
+  if (!target.pages.includes(page)) return undefined;
+  if (target.kind === "page") return take;
+  let html: string;
+  try {
+    html = readFileSync(path.join(root, page), "utf8");
+  } catch {
+    return undefined;
+  }
+  const dir = path.posix.dirname(page);
+  const re = /<html-include\b([^>]*)>\s*<\/html-include>/gi;
+  return html.replace(re, (whole, attrs: string) => {
+    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]?.replace(/^\.\//, "");
+    if (!src) return whole;
+    const file = src.startsWith("/") ? src.slice(1) : path.posix.join(dir, src);
+    if (file !== target.file) return whole;
+    const data = [...attrs.matchAll(/\s(data-[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'))/gi)].map((m) => ` ${m[1]}`).join("");
+    return `<div data-inspa-take="${target.name}"${data} style="display: contents">${take.trim()}</div>`;
+  });
+}

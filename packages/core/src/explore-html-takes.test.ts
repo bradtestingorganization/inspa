@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkExploreDraft, createExploreDraft, listExploreDrafts, makeExploreDraftReal, parentSeedReference, pickExploreDraft } from "./explore-drafts.js";
-import { htmlTakeCss, htmlTakeOffToken, htmlTakeTarget } from "./prototypes.js";
+import { htmlTakeCss, htmlTakeOffToken, htmlTakePreview, htmlTakeTarget } from "./prototypes.js";
 import { createSession, undo, type Session } from "./session/session.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -76,6 +76,26 @@ describe("where an HTML take lands (DX-14)", () => {
   it("refuses files that aren't the project's HTML", () => {
     for (const f of ["../index.html", "/index.html", "styles/tokens.css", "missing.html", ".git/x.html", "components/../index.html"])
       expect(htmlTakeTarget(root, f)).toBeUndefined();
+  });
+});
+
+describe("previewing an HTML take where it shows (DX-14)", () => {
+  it("a section take shows on every page that includes it, inline where the include was; other sections stay", () => {
+    const target = htmlTakeTarget(root, "components/site-header.html")!;
+    const take = TAKE("B", "background: var(--leaf)");
+    for (const p of target.pages) {
+      const html = htmlTakePreview(root, p, target, take)!;
+      expect(html).toContain(`<div data-inspa-take="site-header" style="display: contents">${take.trim()}</div>`);
+      expect(html).not.toContain('src="components/site-header.html"');
+      expect(html).toContain('<html-include src="components/site-footer.html"></html-include>');
+    }
+    expect(htmlTakePreview(root, "missing.html", target, take)).toBeUndefined();
+  });
+
+  it("a page take is the page", () => {
+    const target = htmlTakeTarget(root, "shop.html")!;
+    expect(htmlTakePreview(root, "shop.html", target, "<p>x</p>")).toBe("<p>x</p>");
+    expect(htmlTakePreview(root, "index.html", target, "<p>x</p>")).toBeUndefined();
   });
 });
 
