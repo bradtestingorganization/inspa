@@ -226,6 +226,22 @@ describe("data service worker", () => {
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 2 }]);
   });
 
+  it.each([403, 404])("unregisters itself and passes through when the daemon answers %i (another session)", async (status) => {
+    const s = setup();
+    s.endpoint.status = status;
+    const res = (await request(s, "http://x.test/api/invoices")) as Response;
+    expect(await res.text()).toBe("from the network");
+    expect(s.unregistered()).toBe(true);
+    expect(await request(s, "http://x.test/api/invoices")).toBe("passed");
+  });
+
+  it("unregisters itself when the daemon is unreachable", async () => {
+    const s = setup();
+    s.endpoint.fail = true;
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).text()).toBe("from the network");
+    expect(s.unregistered()).toBe(true);
+  });
+
   it("a page load re-reads the fixtures, so a state saved a moment ago answers its first request (#1147)", async () => {
     const s = setup();
     s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=three`);
@@ -243,22 +259,6 @@ describe("data service worker", () => {
     // Requests within the page still re-check at most every REFRESH_MS.
     await request(s, "http://x.test/api/invoices");
     expect(s.fixturesFetches()).toBe(2);
-  });
-
-  it.each([403, 404])("unregisters itself and passes through when the daemon answers %i (another session)", async (status) => {
-    const s = setup();
-    s.endpoint.status = status;
-    const res = (await request(s, "http://x.test/api/invoices")) as Response;
-    expect(await res.text()).toBe("from the network");
-    expect(s.unregistered()).toBe(true);
-    expect(await request(s, "http://x.test/api/invoices")).toBe("passed");
-  });
-
-  it("unregisters itself when the daemon is unreachable", async () => {
-    const s = setup();
-    s.endpoint.fail = true;
-    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).text()).toBe("from the network");
-    expect(s.unregistered()).toBe(true);
   });
 
   it("static mode (a snapshot): reads the fixtures file once, without a token, and matches under the Pages subpath", async () => {
