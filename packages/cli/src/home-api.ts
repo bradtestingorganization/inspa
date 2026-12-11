@@ -6,8 +6,8 @@
  *   PATCH  /api/home/folders { id, name }            → rename        → { ok, ...listing }
  *   PATCH  /api/home/folders { item, folder | null } → file an item  → { ok, ...listing }
  *   DELETE /api/home/folders?id=                     → { ok, ...listing } (its items go back to Unfiled)
- *   GET    /api/home/drafts                          → { drafts: [{ id, name, path, lastOpened, frames, context }] } (#1182)
- *   GET    /api/context[?draft=]                     → { entries, count }
+ *   GET    /api/home/drafts                          → { drafts: [{ id, name, path, lastOpened, frames, context, contextEntries }] } (#1182)
+ *   GET    /api/context[?draft=]                     → { entries, count } (a transcript's or doc's entry has an `excerpt`, #1242)
  *   POST   /api/context { kind, name, url | content | contentBase64, draft? } → { ok, entry, count }
  *   DELETE /api/context?name=[&draft=]               → { ok, count }
  *
@@ -27,7 +27,17 @@ import {
   removeContextCommand,
   updateHomeFolderCommand,
 } from "@inspa/protocol";
-import { ContextError, MAX_CONTEXT_FILE_BYTES, addContextIn, draftContextDir, listContextIn, projectContextDir, removeContextIn } from "./context-store.js";
+import {
+  ContextError,
+  MAX_CONTEXT_FILE_BYTES,
+  MAX_HOME_CONTEXT,
+  addContextIn,
+  draftContextDir,
+  listContextForHome,
+  listContextIn,
+  projectContextDir,
+  removeContextIn,
+} from "./context-store.js";
 import { findDraft, listDrafts } from "./drafts-home.js";
 import { MAX_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { projectsRoot } from "./launcher/clone.js";
@@ -107,7 +117,10 @@ export async function handleHomeApi(req: IncomingMessage, res: ServerResponse, o
   if (url.pathname === CONTEXT_API_PATH) return context(req, res, url, method, opts);
   if (url.pathname === HOME_DRAFTS_PATH) {
     if (method !== "GET") return refuse(res, 405, "method-not-allowed", "Home's drafts can only be listed here.");
-    const reply = listHomeDraftsCommand.response.parse({ drafts: listDrafts(opts.draftsRoot ?? projectsRoot()) });
+    const root = opts.draftsRoot ?? projectsRoot();
+    // Each draft carries its own context with excerpts (#1242), so Home's search finds it without a call per key.
+    const drafts = listDrafts(root).map((d) => ({ ...d, contextEntries: listContextForHome(draftContextDir(root, d.id)).slice(0, MAX_HOME_CONTEXT) }));
+    const reply = listHomeDraftsCommand.response.parse({ drafts });
     sendJson(res, 200, reply);
     return true;
   }
@@ -159,7 +172,7 @@ async function context(req: IncomingMessage, res: ServerResponse, url: URL, meth
       if (!q.success) return refuse(res, 400, "invalid-request", UNKNOWN_DRAFT_REFUSAL);
       const dir = contextDir(opts, q.data.draft);
       if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
-      const entries = listContextIn(dir);
+      const entries = listContextForHome(dir);
       sendJson(res, 200, { entries, count: entries.length });
       return true;
     }

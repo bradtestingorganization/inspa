@@ -19,7 +19,7 @@
  * `-2`, `-3`. Text is checked with core's credential scan ({@link redactString}): a hit is refused with a plain
  * sentence and nothing is written.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DESIGN_DIR, redactString } from "@inspa/core";
 
@@ -47,6 +47,17 @@ export interface ContextEntry {
   title: string;
   size: number;
 }
+
+/** What Home's listing carries of one piece of context (#1242): an entry, with a transcript's or doc's excerpt. */
+export interface HomeContextEntry extends ContextEntry {
+  /** The first {@link CONTEXT_EXCERPT_BYTES} of a transcript's or doc's text; never for a file or a link. */
+  excerpt?: string;
+}
+
+/** How much of a transcript or doc Home reads for search. */
+export const CONTEXT_EXCERPT_BYTES = 2048;
+/** How many pieces of context per project or draft carry an excerpt to Home. */
+export const MAX_HOME_CONTEXT = 50;
 
 export interface RunContextEntry extends ContextEntry {
   /** Relative to the project root, POSIX (`inspa/context/brief.md`). */
@@ -226,6 +237,40 @@ export function listContextIn(dir: string): ContextEntry[] {
       const kind = kindOf(name);
       return { name, kind, title: titleOf(abs, name, kind), size: statSync(path.join(abs, name)).size };
     });
+}
+
+/**
+ * The first {@link CONTEXT_EXCERPT_BYTES} of a text file as plain text: whitespace folded, a cut character at the end
+ * dropped. Reads only that much of the file.
+ */
+export function contextExcerpt(file: string): string {
+  const buf = Buffer.alloc(CONTEXT_EXCERPT_BYTES);
+  let n = 0;
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, "r");
+    n = readSync(fd, buf, 0, CONTEXT_EXCERPT_BYTES, 0);
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  let text = buf.subarray(0, n).toString("utf8");
+  // A multi-byte character cut by the bound decodes as U+FFFD at the very end: drop it.
+  if (n === CONTEXT_EXCERPT_BYTES) text = text.replace(/\uFFFD+$/, "");
+  return text.replace(/\s+/g, " ").trim().slice(0, CONTEXT_EXCERPT_BYTES);
+}
+
+/**
+ * Context for Home's listing and search (#1242): the folder's entries (all of them, so counts stay true), the first
+ * {@link MAX_HOME_CONTEXT} by name with a transcript's or doc's excerpt. An uploaded file (even a `.txt`) or a link
+ * gives its name only: Home never gets a file body.
+ */
+export function listContextForHome(dir: string, entries: ContextEntry[] = listContextIn(dir)): HomeContextEntry[] {
+  const abs = path.resolve(dir);
+  return entries.map((e, i) =>
+    i < MAX_HOME_CONTEXT && (e.kind === "transcript" || e.kind === "doc") ? { ...e, excerpt: contextExcerpt(path.join(abs, e.name)) } : e,
+  );
 }
 
 /** Removes one piece of context by its name in the folder. */

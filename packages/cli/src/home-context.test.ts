@@ -7,8 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   addContext,
   addDraftContext,
+  CONTEXT_EXCERPT_BYTES,
+  MAX_HOME_CONTEXT,
   contextCount,
   contextForRun,
+  draftContextDir,
+  listContextForHome,
   listContext,
   listDraftContext,
   moveDraftContextToProject,
@@ -176,6 +180,42 @@ describe("Draft context", () => {
   });
 });
 
+describe("Context in Home's listing (#1242)", () => {
+  it("gives a transcript or doc a bounded plain-text excerpt; a file or link only its name", () => {
+    const root = path.join(dir, "ledgerly");
+    addContext(root, { kind: "transcript", name: "Kickoff call", content: "We need   overdue\nreminders " + "x".repeat(5000) });
+    addContext(root, { kind: "link", name: "Spec", url: "https://example.test/spec" });
+    addContext(root, { kind: "file", name: "notes.txt", content: new TextEncoder().encode("a text upload body") });
+    addContext(root, { kind: "file", name: "shot.png", content: new Uint8Array([137, 80, 78, 71, 0, 1, 2]) });
+    const byName = Object.fromEntries(listContextForHome(projectContextDir(root)).map((e) => [e.name, e]));
+    const call = byName["kickoff-call.transcript.md"];
+    expect(call?.excerpt?.startsWith("We need overdue reminders x")).toBe(true);
+    expect(call?.excerpt?.length).toBeLessThanOrEqual(CONTEXT_EXCERPT_BYTES);
+    expect(byName["spec.link.md"]).not.toHaveProperty("excerpt");
+    expect(byName["notes.txt"]).not.toHaveProperty("excerpt");
+    expect(byName["shot.png"]).toEqual({ name: "shot.png", kind: "file", title: "shot", size: 7 });
+  });
+
+  it("drops a character cut by the bound and caps how many entries carry an excerpt", () => {
+    const root = path.join(dir, "p");
+    addContext(root, { kind: "doc", name: "accents", content: "a" + "é".repeat(CONTEXT_EXCERPT_BYTES) });
+    const [one] = listContextForHome(projectContextDir(root));
+    expect(one?.excerpt).not.toMatch(/\uFFFD/);
+    expect(Buffer.byteLength(one?.excerpt ?? "")).toBeLessThanOrEqual(CONTEXT_EXCERPT_BYTES);
+    for (let i = 0; i < MAX_HOME_CONTEXT + 2; i++) addContext(root, { kind: "doc", name: `d${String(i).padStart(3, "0")}`, content: "text" });
+    const all = listContextForHome(projectContextDir(root));
+    expect(all).toHaveLength(MAX_HOME_CONTEXT + 3);
+    expect(all.filter((e) => e.excerpt !== undefined)).toHaveLength(MAX_HOME_CONTEXT);
+  });
+
+  it("a draft's context comes from its own folder", () => {
+    const drafts = path.join(dir, "Inspa");
+    addDraftContext(drafts, "payment-email", { kind: "doc", name: "Brief", content: "Friendly tone for late payers" });
+    addContext(path.join(dir, "other"), { kind: "doc", name: "Other", content: "nothing to do with it" });
+    expect(listContextForHome(draftContextDir(drafts, "payment-email"))).toMatchObject([{ name: "brief.md", excerpt: "Friendly tone for late payers" }]);
+  });
+});
+
 describe("Home folder and context routes (handlers on a real server, free port)", () => {
   let server: Server;
   let base: string;
@@ -243,5 +283,13 @@ describe("Home folder and context routes (handlers on a real server, free port)"
     expect(readdirSync(path.join(draftsRoot, "welcome", "inspa", "context"))).toEqual(["notes.md"]);
     expect((await call("GET", "/api/home/drafts")).json).toMatchObject({ drafts: [{ id: "welcome", name: "welcome", frames: 0, context: 1 }] });
     expect((await call("POST", "/api/home/drafts", {})).status).toBe(405);
+  });
+
+  it("drafts and context listings carry each entry's excerpt for Home's search (#1242)", async () => {
+    await call("POST", "/api/context", { kind: "transcript", name: "Kickoff call", content: "overdue reminders" });
+    await call("POST", "/api/context", { kind: "doc", name: "Brief", content: "late payers", draft: "welcome" });
+    expect((await call("GET", "/api/context")).json).toMatchObject({ count: 1, entries: [{ name: "kickoff-call.transcript.md", excerpt: "overdue reminders" }] });
+    const drafts = (await call("GET", "/api/home/drafts")).json.drafts as Array<Record<string, unknown>>;
+    expect(drafts).toMatchObject([{ id: "welcome", context: 1, contextEntries: [{ name: "brief.md", kind: "doc", excerpt: "late payers" }] }]);
   });
 });

@@ -75,7 +75,17 @@ export const deleteHomeFolderCommand = defineCommand({
 });
 
 const ContextKindSchema = z.enum(["file", "link", "transcript", "doc"]);
-const ContextEntrySchema = z.object({ name: z.string(), kind: ContextKindSchema, title: z.string(), size: z.number().int().min(0) });
+/**
+ * One piece of context. `excerpt` (#1242): for a transcript or doc, the first 2 KB of its text, so Home's search can
+ * find context without a call per key; never sent for an uploaded file or a link.
+ */
+const ContextEntrySchema = z.object({
+  name: z.string(),
+  kind: ContextKindSchema,
+  title: z.string(),
+  size: z.number().int().min(0),
+  excerpt: z.string().max(2048).optional(),
+});
 
 /**
  * A draft id from `/api/home/drafts` (its folder name under the projects folder, #1182): the draft whose own context
@@ -91,6 +101,8 @@ const HomeDraftSchema = z.object({
   lastOpened: z.string(),
   frames: z.number().int().min(0),
   context: z.number().int().min(0),
+  /** Its context, with excerpts for search (#1242; at most 50, by name). */
+  contextEntries: z.array(ContextEntrySchema).max(50).optional(),
 });
 
 export const listHomeDraftsCommand = defineCommand({
