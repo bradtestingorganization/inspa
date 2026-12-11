@@ -437,10 +437,10 @@ describe("ClaudeAgent (no real AI: checks and a stubbed SDK)", () => {
         yield { type: "result", subtype: "success", result: "Done." };
       })();
     };
-    let found: string | undefined;
-    const agent = new ClaudeAgent({ query, executable: () => found });
+    const found: { path?: string } = {};
+    const agent = new ClaudeAgent({ query, executable: () => found.path });
     await agent.plan({ prompt: "x", n: 2, context: task(6).context }, { cwd: dir }).catch(() => undefined);
-    found = "/home/d/.local/bin/claude";
+    found.path = "/home/d/.local/bin/claude";
     await agent.plan({ prompt: "x", n: 2, context: task(6).context }, { cwd: dir }).catch(() => undefined);
     expect(seen).toEqual([undefined, "/home/d/.local/bin/claude"]);
   });
