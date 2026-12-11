@@ -22,12 +22,14 @@
  * chain-editing history are shared with the other edit routes (see shared.ts).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 import {
   checkpoint,
   handEditedFiles,
   editJsxText,
   inspectText,
   TextEditError,
+  warmTextParser,
   historyStep,
   isEditRunning,
   recordEdit,
@@ -48,8 +50,49 @@ export function textStepPrompt(oldText: string, text: string): string {
   return `Text: "${clip(oldText)}" → "${clip(text)}"`;
 }
 
+let warmed = false;
+/** How long the server's event loop was held up, at worst, since the last `GET /api/text` (#1285). */
+let loopDelay: IntervalHistogram | undefined;
+
+/**
+ * #1285: warm the text parser once per process, off the request path, so the first `GET /api/text` (a designer's first
+ * double-click, often while the app's other screens are still compiling) does not pay for it; and start watching the
+ * event loop, so a slow answer can say whether the server was blocked.
+ */
+function warmOnce(): void {
+  if (warmed) return;
+  warmed = true;
+  setTimeout(warmTextParser, 0).unref?.();
+  try {
+    loopDelay = monitorEventLoopDelay({ resolution: 20 });
+    loopDelay.enable();
+  } catch {
+    loopDelay = undefined;
+  }
+}
+
+/**
+ * `Server-Timing` for `GET /api/text` (#1285): how long the lookup took in the server (`text`), and the longest the
+ * server's event loop was held up since the previous lookup (`loop`, when known). A slow answer seen by the editor or
+ * the compat harness then tells a slow lookup, a blocked server and a request that waited elsewhere (the browser's
+ * connection pool, a proxy) apart.
+ */
+export function textServerTiming(ms: number, loopMaxMs?: number): string {
+  const text = `text;desc="text lookup";dur=${Math.max(0, ms).toFixed(1)}`;
+  return loopMaxMs === undefined || !Number.isFinite(loopMaxMs) ? text : `${text}, loop;desc="longest event loop delay";dur=${Math.max(0, loopMaxMs).toFixed(1)}`;
+}
+
+/** The longest event-loop delay since the last call, in ms (the histogram's ns), then start over. */
+function takeLoopMax(): number | undefined {
+  if (!loopDelay || loopDelay.count === 0) return undefined;
+  const max = loopDelay.max / 1e6;
+  loopDelay.reset();
+  return max;
+}
+
 /** The request handler for inline text editing: `GET /api/text` and `POST /api/text-edit`; returns true when it handled the request. */
 export function createTextEditApi(opts: EditApiOptions) {
+  warmOnce();
   const st = editState(opts);
   const { history } = st;
 
@@ -150,9 +193,11 @@ export function createTextEditApi(opts: EditApiOptions) {
         return true;
       }
       const shown = q.get("text");
+      const started = performance.now();
+      const timed = () => res.setHeader("server-timing", textServerTiming(performance.now() - started, takeLoopMax()));
       inspectText(opts.root, src, q.get("usage") || undefined, shown === null ? undefined : shown).then(
-        (info) => sendJson(res, 200, info),
-        (e: unknown) => sendJson(res, 500, { error: (e as Error).message }),
+        (info) => (timed(), sendJson(res, 200, info)),
+        (e: unknown) => (timed(), sendJson(res, 500, { error: (e as Error).message })),
       );
       return true;
     }

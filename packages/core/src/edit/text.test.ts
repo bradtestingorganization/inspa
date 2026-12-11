@@ -10,6 +10,7 @@ import {
   readJsxText,
   rewriteJsxText,
   TextEditError,
+  warmTextParser,
 } from "../index.js";
 
 /** Line:column (1-based) of the first `needle` in `code`. */
@@ -151,5 +152,13 @@ describe("editJsxText (on disk)", () => {
     await expect(editJsxText(root, { src: "src/App.tsx:1:26", text: "x", expect: "Payments" })).rejects.toMatchObject({ reason: "stale" });
     const outside = await inspectText(root, "../etc/passwd:1:1");
     expect(outside).toMatchObject({ editable: false, reason: "not-found" });
+  });
+});
+
+describe("warmTextParser (#1285)", () => {
+  it("parses its own snippets without throwing, and leaves later lookups unchanged", () => {
+    expect(() => warmTextParser()).not.toThrow();
+    const code = `export const A = () => <h1>Invoices</h1>;\n`;
+    expect(readJsxText(code, "src/A.tsx", 1, 24)).toMatchObject({ editable: true, text: "Invoices", form: "jsx-text" });
   });
 });

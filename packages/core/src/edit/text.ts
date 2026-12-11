@@ -212,6 +212,20 @@ export function readJsxText(code: string, file: string, line: number, column = 1
   };
 }
 
+/**
+ * Warm the parser for the first text lookup (#1285). The first `readJsxText` of a process pays for compiling
+ * TypeScript's scanner and JSX parser; a server calls this once it is up (off the request path), so a designer's
+ * first double-click does not. Parses a small TSX snippet that exercises the same paths; never throws.
+ */
+export function warmTextParser(): void {
+  try {
+    readJsxText('export function A() {\n  return <h1 className="x">{"Hi"} &amp; there</h1>;\n}\n', "warm.tsx", 2, 10);
+    readJsxText('export const B = () => <p>\n  Hello\n</p>;\n', "warm.jsx", 1, 24);
+  } catch {
+    /* warming is best effort */
+  }
+}
+
 /** Collapse whitespace the way the DOM shows it, for comparing with what the designer saw. */
 export function normalizeText(s: string): string {
   return s.replace(/[\s\u00a0]+/g, " ").trim();
