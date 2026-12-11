@@ -16,6 +16,11 @@ export function launcherLink(base: string, intent: LauncherIntent): string {
   return u.toString();
 }
 
+/** Whether `s` is a folder's full path (macOS and Linux `/…`, Windows `C:\\…` or `\\\\server\\…`), which `?open=` can take. */
+export function isFolderPath(s: string): boolean {
+  return s.startsWith("/") || s.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(s);
+}
+
 interface TauriGlobal {
   dialog?: { open?: (options: object) => Promise<unknown> };
   core?: { invoke?: (cmd: string, args: object) => Promise<unknown> };
