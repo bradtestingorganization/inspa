@@ -264,6 +264,26 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
   return { ref, takes, intent };
 }
 
+/**
+ * An option's files as an explore draft keeps them (#1309): what it changed (`git diff base..branch`, deletions and
+ * `inspa/`, `.inspa/` left out), read from the branch, at their repo-relative paths, relative imports re-pointed as
+ * if the draft lived in `inspa/drafts/<id>/` except imports of files the same option holds. Reads git only.
+ */
+export async function optionDraftFiles(root: string, option: Pick<FlowOption, "baseCommit" | "branch">): Promise<Record<string, Buffer>> {
+  const files = await changedFiles(path.resolve(root), option as FlowOption);
+  const set = new Set(files.map((f) => f.rel));
+  const body: Record<string, Buffer> = {};
+  for (const { rel, data } of files) {
+    body[rel] = SOURCE_EXT.test(rel)
+      ? Buffer.from(
+          repointImports(data.toString("utf8"), rel, `${AS_IF_IN}/${rel}`, (spec) => sameTake(rel, spec, set)),
+          "utf8",
+        )
+      : data;
+  }
+  return body;
+}
+
 /** The files an option changed, relative to `root`, with their content on the option's branch. */
 async function changedFiles(root: string, option: FlowOption): Promise<Array<{ rel: string; data: Buffer }>> {
   const base = await commitOf(root, option.baseCommit, "base commit");

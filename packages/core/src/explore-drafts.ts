@@ -397,6 +397,61 @@ export async function readPickIntent(root: string, sessionId: string, name: stri
   return r.code === 0 ? parseIntent(r.out.toString("utf8")) : undefined;
 }
 
+// ---- open option sets (#1309) --------------------------------------------
+
+/**
+ * The folder of the explore ref that keeps each open ×3 option set (OP-3, #1309): `_options/<name>.json`, written by
+ * `open-option-drafts.ts`. `_` can't start a draft id, so listing skips it like `_picks`.
+ */
+export const EXPLORE_OPTIONS_DIR = "_options";
+
+/** Write option set `name`'s record (`_options/<name>.json`) on the explore ref as one change. Never touches the working tree. */
+export async function writeExploreOptionSet(root: string, sessionId: string, name: string, text: string): Promise<void> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(name)) throw new ExploreDraftError("bad-input", `Not a draft name: ${JSON.stringify(name)}`);
+  const top = await topOf(root);
+  await commitChange(top, ref, `inspa explore: options ${name}`, async (env) => {
+    await addBlob(top, env, `${EXPLORE_OPTIONS_DIR}/${name}.json`, text);
+    return true;
+  });
+}
+
+/** Option set `name`'s record from the explore ref, as text; undefined when the session has none. */
+export async function readExploreOptionSet(root: string, sessionId: string, name: string): Promise<string | undefined> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(name)) return undefined;
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return undefined;
+  const tip = await tipOf(top, ref);
+  if (!tip) return undefined;
+  const r = await run(top, ["cat-file", "blob", `${tip}:${EXPLORE_OPTIONS_DIR}/${name}.json`]);
+  return r.code === 0 ? r.out.toString("utf8") : undefined;
+}
+
+/**
+ * Mark explore draft `id` as an option that lost a pick (#1309): its record gets `rejected`, its files stay. One
+ * change to the ref. Undefined when the session has no draft by that id.
+ */
+export async function markExploreDraftRejected(root: string, sessionId: string, id: string, rejected: ExploreRejected): Promise<ExploreDraftRecord | undefined> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(id)) return undefined;
+  const r = ExploreRejectedSchema.safeParse(rejected);
+  if (!r.success) throw new ExploreDraftError("bad-input", `Not a rejected option: ${r.error.issues[0]?.message ?? "bad block"}`);
+  const top = await topOf(root);
+  let record: ExploreDraftRecord | undefined;
+  await commitChange(top, ref, `inspa explore: reject ${id}`, async (env, tip) => {
+    record = undefined;
+    if (!tip) return false;
+    const at = (await listTree(top, tip, id)).find((e) => e.path === `${id}/${EXPLORE_RECORD_FILE}`);
+    const current = at && parseRecord((await blob(top, at.sha)).toString("utf8"));
+    if (!current || current.id !== id) return false;
+    record = { ...current, rejected: r.data };
+    await addBlob(top, env, `${id}/${EXPLORE_RECORD_FILE}`, `${JSON.stringify(record, null, 2)}\n`);
+    return true;
+  });
+  return record;
+}
+
 // ---- the canvas document (#1150) ----------------------------------------
 
 /**
