@@ -350,7 +350,7 @@ iframe{display:block;max-width:100%;border:1px solid GrayText;border-radius:6px;
 .side figure{flex:1 1 280px;max-width:640px}
 .lofi img{filter:grayscale(1) contrast(1.15);border:1.5px dashed GrayText;width:100%}
 .shot{position:relative}
-.pin{position:absolute;transform:translate(-4px,-20px);min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px 10px 10px 2px;background:CanvasText;color:Canvas;font-size:11px;font-weight:600;line-height:20px;text-align:center}
+.pin{position:absolute;transform:translate(-6px,-6px);min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px 10px 10px 2px;background:CanvasText;color:Canvas;font-size:11px;font-weight:600;line-height:20px;text-align:center}
 .notes h3{font-size:12px;margin:12px 0 4px;color:GrayText;font-weight:600}
 .notes ol{margin:0;padding-left:22px;font-size:13px;line-height:19px}
 .tag{font-weight:500;font-size:11px;padding:1px 6px;margin-left:6px;border:1px dashed GrayText;border-radius:4px;color:GrayText}

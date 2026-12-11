@@ -83,7 +83,12 @@ export function spotOfNote(
     return { x: x + o.x * zoom, y: y + o.y * zoom, detached: false };
   }
   const f = frameOfNote(frames, n);
-  return f ? noteSpot(view, f, n.src, srcs?.[f.id], slot, n.nth ?? 0) : null;
+  if (!f) return null;
+  const spot = noteSpot(view, f, n.src, srcs?.[f.id], slot, n.nth ?? 0);
+  // A draft frame whose page the overlay doesn't track yet (an explore draft's harness page) has no element boxes:
+  // its notes wait at its top-left corner, on that frame, rather than nowhere.
+  if (!spot && !srcs?.[f.id] && noteRouteOf(f) !== f.route) return { x: x + f.x * zoom + slot * 28, y: y + f.y * zoom, detached: false };
+  return spot;
 }
 
 /** Runs `fn` every animation frame while mounted (the camera and the elements move without React knowing). */

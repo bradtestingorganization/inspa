@@ -322,3 +322,105 @@ test("5. an explore set of three: Share › Snapshot sends three drafts and the 
   await guest.screenshot({ path: info.outputPath("explore-set-snapshot.png"), fullPage: true });
   await guest.close();
 });
+
+test("6. a note on option B's button comes back on B's frame, and Include my notes shows it read-only on the snapshot", async ({ page, browser }, info) => {
+  test.setTimeout(180_000);
+  const posts = await snapshotRoute(page, { ok: true, siteUrl: "https://example.test/" });
+  await open(page, true);
+  const frames = SET.map((t) => page.locator(`[data-frame="explore:crit-${t}"]`));
+  for (const f of frames) await expect(f.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const b = frames[1]!;
+  const bApp = b.locator("iframe.ed-app");
+  await expect(page.frameLocator('[data-frame="explore:crit-b"] iframe.ed-app').locator("button")).toBeVisible({ timeout: 30_000 });
+  // The overlay doesn't track an explore draft's harness page yet (no hover or selection inside it: editor lane), so
+  // the note is pinned the way the comment box does it: the element's source and B's own page as its route.
+  const src = await page.frameLocator('[data-frame="explore:crit-b"] iframe.ed-app').locator("button").getAttribute("data-inspa-src");
+  const bSrc = new URL((await bApp.getAttribute("src"))!);
+  const route = `${bSrc.pathname}${bSrc.search}`;
+  const made = await page.request.post(new URL("/api/session/notes", baseUrl).toString(), {
+    headers: { origin: new URL(baseUrl).origin },
+    data: { src, text: "Pay now reads as a link: make it the primary button", component: "CritB", route },
+  });
+  expect(made.status(), await made.text()).toBe(200);
+  await page.reload();
+  await expect(page.locator('[data-frame="s1"]')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-make-real")).toHaveText(/Make it real/, { timeout: 15_000 });
+  await page.keyboard.press("Shift+Digit1");
+  await page.waitForTimeout(600);
+  // The pin sits on B's button, inside B's frame, not on A's or on the Invoices screen.
+  const pin = page.getByTestId("comment-pin");
+  await expect(pin).toHaveCount(1);
+  await expect(pin).toBeVisible();
+  const at = (await pin.boundingBox())!;
+  const bBox = (await b.boundingBox())!;
+  const aBox = (await frames[0]!.boundingBox())!;
+  const centreX = at.x + at.width / 2;
+  expect(centreX).toBeGreaterThanOrEqual(bBox.x - 4);
+  expect(centreX).toBeLessThanOrEqual(bBox.x + bBox.width);
+  expect(centreX).toBeGreaterThan(aBox.x + aBox.width);
+  expect(at.y + at.height).toBeGreaterThanOrEqual(bBox.y - 4);
+  expect(at.y).toBeLessThanOrEqual(bBox.y + bBox.height);
+  // It was saved against B's own page, so it comes back onto B after a reload too.
+  const notes = (await (await page.request.get(new URL("/api/session/notes", baseUrl).toString())).json()) as {
+    notes: Array<{ route?: string; src: string }>;
+  };
+  expect(notes.notes.at(-1)!.route).toBe(route);
+  await page.screenshot({ path: info.outputPath("draft-note-on-b.png") });
+
+  // Share › Include my notes › Snapshot: B goes with its note, read-only.
+  await page.getByTestId("editor-share").click();
+  const toggle = page.getByTestId("editor-share-notes-toggle");
+  await expect(toggle).toBeVisible();
+  const words = await allWords(page);
+  expect(words).toContain("Include my notes");
+  expect(words).not.toMatch(HOSTING);
+  expect(words).not.toMatch(GIT_WORDS);
+  await toggle.check();
+  await page.screenshot({ path: info.outputPath("share-include-notes.png") });
+  await page.getByTestId("editor-share-snapshot").click();
+  await page.getByTestId("editor-share-notice-ok").click();
+  await expect(page.getByTestId("editor-share-link")).toBeVisible();
+  const post = posts.at(-1)! as {
+    drafts: Array<{ id: string; name: string; route: string; width: number; height: number; notes?: Array<{ n: number; text: string; x: number; y: number }> }>;
+  };
+  const sent = post.drafts.find((d) => d.id === "explore-crit-b")!;
+  expect(sent.notes).toHaveLength(1);
+  expect(sent.notes![0]!.text).toMatch(/Pay now reads as a link/);
+  for (const d of post.drafts.filter((d) => d.id !== "explore-crit-b")) expect(d.notes).toBeUndefined();
+
+  // The host's part, as in test 5: real shots, core's files, opened as a guest.
+  const shots = [];
+  for (const d of post.drafts) {
+    const q = new URLSearchParams({ route: d.route, w: String(d.width), h: String(d.height) });
+    const res = await page.request.get(new URL(`/api/canvas/shot?${q}`, baseUrl).toString(), { timeout: 90_000 });
+    expect(res.status(), `shot of ${d.id}`).toBe(200);
+    shots.push({ id: d.id, name: d.name, png: Buffer.from(await res.body()), width: d.width, height: d.height, ...(d.notes ? { notes: d.notes } : {}) });
+  }
+  const files = assembleSnapshot({
+    record: { id: "crit0001", title: "Crit", createdAt: new Date().toISOString(), frames: [] },
+    app: [{ path: "index.html", data: "<!doctype html><html><head></head><body></body></html>" }],
+    drafts: shots,
+  });
+  const site = mkdtempSync(join(tmpdir(), "inspa-crit-notes-"));
+  for (const f of files) {
+    mkdirSync(join(site, f.path, ".."), { recursive: true });
+    writeFileSync(join(site, f.path), f.data);
+  }
+  const guest = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await guest.goto(pathToFileURL(join(site, "index.html")).toString());
+  const optB = guest.locator('figure.lofi[data-draft="explore-crit-b"]');
+  await expect(optB.locator(".pin")).toHaveText("1");
+  await expect(optB.locator(".notes li")).toHaveText(/Pay now reads as a link/);
+  await expect(guest.locator(".pin")).toHaveCount(1);
+  // The pin sits on B's picture (at its corner while the editor has no element boxes for an explore draft).
+  const img = (await optB.locator("img").boundingBox())!;
+  const gp = (await optB.locator(".pin").boundingBox())!;
+  expect(gp.x).toBeGreaterThan(img.x - 10);
+  expect(gp.x).toBeLessThan(img.x + img.width);
+  expect(gp.y + gp.height).toBeGreaterThanOrEqual(img.y - 1);
+  expect(gp.y).toBeLessThan(img.y + img.height);
+  // Read-only: nothing on the page takes a comment.
+  await expect(guest.locator("form, textarea, input, button")).toHaveCount(0);
+  await guest.screenshot({ path: info.outputPath("explore-set-snapshot-notes.png"), fullPage: true });
+  await guest.close();
+});

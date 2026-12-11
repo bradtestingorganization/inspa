@@ -329,15 +329,17 @@ export function ShareLinks() {
       {hasNotes ? (
         <label className="ed-li" data-testid="editor-share-notes" title="Your notes on the drafts show on the link as pins anyone can read; no one can reply">
           <span className="ed-li-t">Include my notes</span>
-          <input
-            type="checkbox"
-            role="switch"
-            className="ed-switch"
-            checked={withNotes}
-            disabled={busy}
-            data-testid="editor-share-notes-toggle"
-            onChange={(e) => setWithNotes(e.target.checked)}
-          />
+          <span className="ed-li-r">
+            <input
+              type="checkbox"
+              role="switch"
+              className="ed-switch"
+              checked={withNotes}
+              disabled={busy}
+              data-testid="editor-share-notes-toggle"
+              onChange={(e) => setWithNotes(e.target.checked)}
+            />
+          </span>
         </label>
       ) : null}
       {snap.at === "notice" && (
