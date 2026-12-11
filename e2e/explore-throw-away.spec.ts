@@ -69,12 +69,29 @@ const settle = (page: Page) =>
       }),
   );
 
-/** The page's clock (fake once installed): what the toast timer counts in. */
-const pageNow = (page: Page) => page.evaluate(() => Date.now());
+/**
+ * When (page clock, which the toast timer counts in) a toast with `text` mounts. Call it before the action that makes
+ * the toast and await it after: a MutationObserver sees the mount at once, where polling a locator can see it a second
+ * late on a loaded runner, and that second would come out of the toast's 10 s.
+ */
+const toastShownAt = (page: Page, text: string) =>
+  page.evaluate(
+    (text) =>
+      new Promise<number>((resolve) => {
+        const there = () => Array.from(document.querySelectorAll('[data-testid="editor-toast"]')).some((el) => el.textContent?.includes(text));
+        const mo = new MutationObserver(() => {
+          if (!there()) return;
+          mo.disconnect();
+          resolve(Date.now());
+        });
+        mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }),
+    text,
+  );
 
 /**
  * Moves the pointer off the toasts (hovering them pauses their timer), jumps the page clock to `ms` after `since` (a
- * `pageNow`), firing every timer due on the way without waiting it out, and holds it there until `page.clock.resume()`.
+ * `toastShownAt`), firing every timer due on the way without waiting it out, and holds it there until `page.clock.resume()`.
  * Counting from `since` keeps the real time the spec spent meanwhile (a screenshot, git calls) inside the budget, and
  * holding keeps the real time Playwright spends acting next (finding and clicking Undo) out of it.
  */
@@ -128,12 +145,13 @@ test("Throw away takes option C off the canvas and out of the explore drafts; Un
   await expect(menu(page).locator('[data-item="throwAwaySet"]')).toHaveText(/Throw away the set \(3\)/);
   await expect(rows).not.toContainText([/\b(delete|ref|branch)\b/i]);
   await page.screenshot({ path: info.outputPath("throw-away-menu.png") });
+  const shownAt = toastShownAt(page, "Threw away plans-c");
   await menu(page).locator('[data-item="remove"]').click();
 
   await expect(frame(page, "plans-c")).toHaveCount(0, { timeout: 15_000 });
   const t = toast(page).filter({ hasText: "Threw away plans-c" });
   await expect(t).toBeVisible();
-  const shown = await pageNow(page);
+  const shown = await shownAt;
   await page.screenshot({ path: info.outputPath("throw-away-toast.png") });
   // AC1: the explore ref no longer reaches C; nothing in the project moved.
   expect(exploreTree()).not.toContain("plans-c");
@@ -164,11 +182,12 @@ test("Throw away the set after a pick: every take goes in one change, and Decisi
 
   await open(page, "plans-b");
   await openMenu(page, "plans-b");
+  const shownAt = toastShownAt(page, "Threw away plans: 3 drafts");
   await menu(page).locator('[data-item="throwAwaySet"]').click();
   await expect(frame(page, "plans-b")).toHaveCount(0, { timeout: 15_000 });
   const t = toast(page).filter({ hasText: "Threw away plans: 3 drafts" });
   await expect(t).toBeVisible();
-  const shown = await pageNow(page);
+  const shown = await shownAt;
   await page.screenshot({ path: info.outputPath("throw-away-set-toast.png") });
   // Its Undo stays 10 s (THROW_AWAY_UNDO_MS, the same toast as C's above, which was still there 8.5 s on), then goes.
   await jumpTo(page, shown, 10_000);
