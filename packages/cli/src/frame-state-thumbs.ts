@@ -48,6 +48,9 @@ export interface StateThumbs {
   close(): void;
 }
 
+/** A render that failed (the app not up yet, say) is tried again after this long, in ms. */
+const RETRY_FAILED_MS = 30_000;
+
 /** The width a screen is laid out at when it has none. */
 const DEFAULT_WIDTH = 1280;
 
@@ -56,9 +59,9 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
   const source = new Map<string, string>();
   /** Per route: how many edits landed on it. */
   const landed = new Map<string, number>();
-  /** Renders running, by key; renders that failed, by key (not retried until the build changes). */
+  /** Renders running, by key; renders that failed, by key, with when (tried again after a while or a landed edit). */
   const rendering = new Map<string, Promise<Buffer | null>>();
-  const failed = new Set<string>();
+  const failed = new Map<string, number>();
   const readyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const debounce = opts.readyDebounceMs ?? 150;
 
@@ -118,7 +121,7 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
           return png;
         },
         () => {
-          failed.add(key);
+          failed.set(key, Date.now());
           return null;
         },
       )
@@ -137,8 +140,11 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
       const spec = specOf(screen, state);
       const b = await build(shots, routePath(screen.route));
       const key = keyOf(spec, b);
+      // Rendering: not ready, and never wait for it (a report must not hang on a shot or a replay).
+      if (rendering.has(key)) return undefined;
       if (await shots.peekThumb(spec, b)) return urlFor(screen, state, key);
-      if (!failed.has(key)) void render(shots, screen, spec, b, key);
+      const failedAt = failed.get(key);
+      if (failedAt === undefined || Date.now() - failedAt > RETRY_FAILED_MS) void render(shots, screen, spec, b, key);
       return undefined;
     },
     async png(screen, state) {

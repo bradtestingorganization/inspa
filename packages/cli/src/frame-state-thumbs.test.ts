@@ -23,6 +23,7 @@ let events: DaemonEvent[];
 let shots: CanvasShotRequest[];
 let running = 0;
 let maxRunning = 0;
+let slowMs = 30;
 
 /** Ledgerly's invoices fixtures: a data answer and an empty one. */
 const fixture = (body: unknown): Fixture => ({
@@ -61,6 +62,7 @@ beforeEach(async () => {
   shots = [];
   running = 0;
   maxRunning = 0;
+  slowMs = 30;
   const late: { server?: InspaServer } = {};
   thumbs = createStateThumbs({ shots: () => late.server?.shots, events: bus, onReady: (id) => void api.thumbsReady(id), readyDebounceMs: 20 });
   api = createFrameStatesApi({ root, events: bus, thumbs });
@@ -68,7 +70,7 @@ beforeEach(async () => {
     shots.push(r);
     running++;
     maxRunning = Math.max(maxRunning, running);
-    await new Promise((res) => setTimeout(res, 30));
+    await new Promise((res) => setTimeout(res, r.scaleTo ? slowMs : 30));
     running--;
     return r.scaleTo ? png(r.scaleTo.width, r.scaleTo.height) : png(r.width, r.height);
   };
@@ -170,6 +172,16 @@ describe("state thumbnails (FR-3, #1456)", () => {
     const shot = shots.find((r) => r.recipe);
     expect(shot?.recipe?.steps).toHaveLength(1);
     expect(new URL(shot!.url).searchParams.get("__inspa_state")).toBe("default");
+  });
+
+  it("a report never waits for a render that is running", async () => {
+    slowMs = 800;
+    await states();
+    const t0 = Date.now();
+    const second = await states();
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(second.states.every((s) => s.thumbnail === undefined)).toBe(true);
+    await untilThumbs(3000);
   });
 
   it("at most 2 renders at a time; an unknown state is a 404", async () => {
