@@ -309,7 +309,12 @@ test("5. an explore set of three: Share › Snapshot sends three drafts and the 
   await expect(options).toHaveCount(3);
   await expect(options.locator("figcaption")).toHaveText(SET.map((t) => new RegExp(`Option ${t.toUpperCase()}`)));
   for (let i = 0; i < 3; i++) await expect(options.nth(i).locator("img")).toHaveJSProperty("complete", true);
-  expect(await options.nth(0).locator("img").evaluate((img) => getComputedStyle(img).filter)).toContain("grayscale");
+  expect(
+    await options
+      .nth(0)
+      .locator("img")
+      .evaluate((img) => getComputedStyle(img).filter),
+  ).toContain("grayscale");
   // Side by side: the three share one row at this width.
   const tops = await options.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);

@@ -141,7 +141,11 @@ export function snapshotDrafts(frames: readonly Frame[], selection: readonly str
       continue;
     }
     if (!HARNESS.test(route) || route.length > 2000) continue;
-    let id = f.id.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120) || "draft";
+    let id =
+      f.id
+        .replace(/[^A-Za-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 120) || "draft";
     for (let n = 2; used.has(id); n++) id = `${id.replace(/-\d+$/, "")}-${n}`;
     used.add(id);
     const size = (n: number) => Math.min(10_000, Math.max(1, Math.round(n)));

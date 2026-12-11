@@ -294,9 +294,7 @@ export function viewerHtml(record: SnapshotRecord): string {
         `<figure class="lofi" data-draft="${escapeHtml(d.id)}"><figcaption>${escapeHtml(d.name)} <span class="tag">Draft</span></figcaption><img src="${escapeHtml(d.image)}" width="${d.width}" height="${d.height}" alt="${escapeHtml(d.name)}" loading="lazy"></figure>`,
     )
     .join("\n");
-  const draftsSection = drafts
-    ? `\n<section aria-labelledby="drafts"><h2 id="drafts">Drafts</h2>\n<div class="side">\n${drafts}\n</div>\n</section>`
-    : "";
+  const draftsSection = drafts ? `\n<section aria-labelledby="drafts"><h2 id="drafts">Drafts</h2>\n<div class="side">\n${drafts}\n</div>\n</section>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>

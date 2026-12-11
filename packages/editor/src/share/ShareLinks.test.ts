@@ -91,7 +91,16 @@ describe("draft frames in a snapshot (DX-3, #1197)", () => {
     src: `${app}/__inspa/component?name=Dense${t.toUpperCase()}&file=x&single=1`,
   });
   const set = ["a", "b", "c"].map(explore);
-  const take: Frame = { id: "take:plans:A", name: "Plans · A", route: "inspa/drafts/plans/A.tsx", x: 0, y: 0, w: 390, h: 844, src: `${app}/__inspa/proto/plans?take=A` };
+  const take: Frame = {
+    id: "take:plans:A",
+    name: "Plans · A",
+    route: "inspa/drafts/plans/A.tsx",
+    x: 0,
+    y: 0,
+    w: 390,
+    h: 844,
+    src: `${app}/__inspa/proto/plans?take=A`,
+  };
   const blank: Frame = { id: "bd:1", name: "New", route: "", x: 0, y: 0, w: 400, h: 300, src: null, draft: true };
 
   it("an explore set of three goes in as three drafts at their harness pages; screens stay frames", () => {
@@ -109,7 +118,9 @@ describe("draft frames in a snapshot (DX-3, #1197)", () => {
 
   it("follows the selection, takes a screen draft's take, and skips a draft with no page or a page off the harness", () => {
     expect(snapshotDrafts([screen, ...set], ["explore:dense-b"]).map((d) => d.id)).toEqual(["explore-dense-b"]);
-    expect(snapshotDrafts([take, blank], [])).toEqual([{ id: "take-plans-A", name: "Plans · A", route: "/__inspa/proto/plans?take=A", width: 390, height: 844 }]);
+    expect(snapshotDrafts([take, blank], [])).toEqual([
+      { id: "take-plans-A", name: "Plans · A", route: "/__inspa/proto/plans?take=A", width: 390, height: 844 },
+    ]);
     expect(snapshotDrafts([{ ...explore("d"), src: `${app}/admin` }], [])).toEqual([]);
     expect(snapshotDrafts([screen], [])).toEqual([]);
   });

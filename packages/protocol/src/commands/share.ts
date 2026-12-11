@@ -45,11 +45,7 @@ export const SnapshotDraftSchema = z.object({
     .string()
     .max(2000)
     .regex(/^\/__inspa\/(proto\/|component\?)/, "a draft's harness page")
-    .refine(
-      (r) =>
-        !r.includes("//") && !r.includes("\\") && !/\/\.\.?(\/|$|\?)/.test(r),
-      "a draft's harness page",
-    ),
+    .refine((r) => !r.includes("//") && !r.includes("\\") && !/\/\.\.?(\/|$|\?)/.test(r), "a draft's harness page"),
   width: z.number().int().min(1).max(10_000).optional(),
   height: z.number().int().min(1).max(10_000).optional(),
 });
@@ -88,8 +84,7 @@ export const shareSnapshotSupportCommand = defineCommand({
   group: "share",
   method: "GET",
   path: "/api/share/snapshot",
-  summary:
-    "Can this project publish a snapshot link to GitHub Pages, and was the one-time public notice accepted.",
+  summary: "Can this project publish a snapshot link to GitHub Pages, and was the one-time public notice accepted.",
   request: NoRequestSchema,
   response: z.object({
     support: SnapshotSupportSchema,
@@ -107,8 +102,7 @@ export const shareSnapshotPublishCommand = defineCommand({
   group: "share",
   method: "POST",
   path: "/api/share/snapshot",
-  summary:
-    "Build, scan and push a static snapshot of the chosen frames and states to the repo's inspa-pages branch.",
+  summary: "Build, scan and push a static snapshot of the chosen frames and states to the repo's inspa-pages branch.",
   request: z
     .object({
       title: z.string().trim().min(1).max(200),
@@ -182,7 +176,4 @@ export const shareSnapshotPublishCommand = defineCommand({
 });
 
 /** The share commands, for `COMMANDS`. */
-export const shareCommands = [
-  shareSnapshotSupportCommand,
-  shareSnapshotPublishCommand,
-];
+export const shareCommands = [shareSnapshotSupportCommand, shareSnapshotPublishCommand];
