@@ -15,16 +15,7 @@
  *   listed in `offToken`, so "ships with 0 off-token values" is a check, not a hope.
  * - **One way.** Scene to code, once; there is no code-to-scene round trip.
  */
-import {
-  type Layer,
-  type Layout,
-  type Scene,
-  type Style,
-  type ValueRef,
-  isCanvasOnly,
-  isSafeHref,
-  ROOT,
-} from "@inspa/protocol";
+import { type Layer, type Layout, type Scene, type Style, type ValueRef, isCanvasOnly, isSafeHref, ROOT } from "@inspa/protocol";
 import { type DraftLayoutNode, type DraftPlacement, inferDraftLayout } from "./draft-layout.js";
 
 export type MakeRealFormat = "tsx" | "html";
@@ -91,7 +82,11 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /** A screen's component name from its layer name: `New invoice` → `NewInvoice`; never empty, never a digit first. */
 export function componentName(name: string | undefined, fallback: string): string {
-  const words = (name ?? "").replace(/[^A-Za-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const words = (name ?? "")
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   let out = words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join("");
   if (!out) out = fallback;
   if (!/^[A-Za-z]/.test(out)) out = `Screen${out}`;
@@ -189,7 +184,15 @@ function tidy(ctx: Ctx, frame: Layer, kids: Layer[]): Node[] | { css: Css; nodes
     ctx.untidy.push({ frame: frame.id, name: frame.name ?? frame.id, reason: "Some layers overlap, so no stack or grid keeps it looking the same." });
     if (ctx.opts.allowAbsolute) return { css: { position: "relative" }, nodes: kids.map((k) => layerNode(ctx, k, true)) };
   }
-  const placements: DraftPlacement[] = kids.map((k) => ({ id: k.id, component: k.id, importPath: "", x: k.box.x, y: k.box.y, width: k.box.w, height: k.box.h }));
+  const placements: DraftPlacement[] = kids.map((k) => ({
+    id: k.id,
+    component: k.id,
+    importPath: "",
+    x: k.box.x,
+    y: k.box.y,
+    width: k.box.w,
+    height: k.box.h,
+  }));
   const { root, offToken } = inferDraftLayout(placements, ctx.opts.tokens ?? []);
   // A space with no spacing token is left out of the tree: say so, as a raw gap the designer can fix.
   for (const o of offToken) ctx.offToken.push({ layer: frame.id, field: `layout.${o.property}`, value: `${o.px}px` });
@@ -224,7 +227,12 @@ function frameNode(ctx: Ctx, l: Extract<Layer, { kind: "frame" }>, absolute: boo
   if (l.clip) css.overflow = "hidden";
   const kids = kidsOf(ctx, l.id);
   if (l.layout && l.layout.mode !== "free") {
-    return el("div", { ...css, ...layoutCss(ctx, l, l.layout) }, kids.map((k) => layerNode(ctx, k, false)), { "data-layer": l.name });
+    return el(
+      "div",
+      { ...css, ...layoutCss(ctx, l, l.layout) },
+      kids.map((k) => layerNode(ctx, k, false)),
+      { "data-layer": l.name },
+    );
   }
   const t = tidy(ctx, l, kids);
   if (Array.isArray(t)) return el("div", { ...css, display: "flex", flexDirection: "column" }, t, { "data-layer": l.name });
@@ -243,7 +251,13 @@ function textNode(ctx: Ctx, l: Extract<Layer, { kind: "text" }>, absolute: boole
   if (l.align) css.textAlign = l.align;
   const List = l.listStyle === "number" ? "ol" : l.listStyle === "bullet" ? "ul" : null;
   const words: Node[] = List
-    ? [el(List, { margin: 0, paddingLeft: "1.25em" }, l.text.split("\n").map((t) => el("li", {}, [{ text: t }])))]
+    ? [
+        el(
+          List,
+          { margin: 0, paddingLeft: "1.25em" },
+          l.text.split("\n").map((t) => el("li", {}, [{ text: t }])),
+        ),
+      ]
     : [{ text: l.text }];
   const href = l.href && isSafeHref(l.href) ? l.href : undefined;
   const body = href ? [el("a", { color: "inherit", textDecoration: "inherit" }, words, { href })] : words;
@@ -281,7 +295,13 @@ function layerNode(ctx: Ctx, l: Layer, absolute: boolean): Node {
       if (!IDENT.test(l.component)) throw new MakeRealError(`${JSON.stringify(l.component)} isn't a component name.`);
       ctx.imports.set(l.component, l.from ?? WIREFRAME_KIT);
       const sized = l.sizing && (l.sizing.w !== "hug" || l.sizing.h !== "hug");
-      return { tag: l.component, css: sized ? size(l, absolute) : absolute ? { position: "absolute", left: `${l.box.x}px`, top: `${l.box.y}px` } : {}, attrs: l.props ?? {}, children: [], component: true };
+      return {
+        tag: l.component,
+        css: sized ? size(l, absolute) : absolute ? { position: "absolute", left: `${l.box.x}px`, top: `${l.box.y}px` } : {},
+        attrs: l.props ?? {},
+        children: [],
+        component: true,
+      };
     }
     default:
       // Notes and pencil marks are canvas-only; kidsOf never hands them here.
@@ -350,7 +370,10 @@ function toHtml(n: Node, depth: number, rules: string[], cls: string): string {
 function importFrom(dir: string, from: string): string {
   if (!from.startsWith(".") && !from.startsWith("/") && !/\.(tsx?|jsx?)$/.test(from)) return from; // a package or alias
   const target = from.replace(/^\.?\//, "").replace(/\.(tsx?|jsx?)$/, "");
-  const up = dir.split("/").filter(Boolean).map(() => "..");
+  const up = dir
+    .split("/")
+    .filter(Boolean)
+    .map(() => "..");
   return [...up, target].join("/");
 }
 

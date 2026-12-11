@@ -22,14 +22,56 @@ const t = (token: string) => ({ token });
 const NEW_INVOICE = {
   version: 1,
   layers: [
-    { id: "f", kind: "frame", name: "New invoice", parent: null, box: { x: 100, y: 100, w: 390, h: 300 }, layout: { mode: "free" }, style: { fill: t("--color-surface"), radius: t("--radius-lg") } },
+    {
+      id: "f",
+      kind: "frame",
+      name: "New invoice",
+      parent: null,
+      box: { x: 100, y: 100, w: 390, h: 300 },
+      layout: { mode: "free" },
+      style: { fill: t("--color-surface"), radius: t("--radius-lg") },
+    },
     { id: "title", kind: "text", name: "Title", parent: "f", box: { x: 16, y: 16, w: 200, h: 24 }, text: "New invoice", color: t("--color-ink"), bold: true },
-    { id: "card", kind: "frame", name: "Customer card", parent: "f", box: { x: 16, y: 52, w: 358, h: 120 }, layout: { mode: "free" }, style: { fill: t("--color-surface-muted"), stroke: t("--color-border"), strokeWidth: 1, radius: t("--radius-md") } },
+    {
+      id: "card",
+      kind: "frame",
+      name: "Customer card",
+      parent: "f",
+      box: { x: 16, y: 52, w: 358, h: 120 },
+      layout: { mode: "free" },
+      style: { fill: t("--color-surface-muted"), stroke: t("--color-border"), strokeWidth: 1, radius: t("--radius-md") },
+    },
     { id: "due", kind: "text", parent: "card", box: { x: 16, y: 16, w: 120, h: 20 }, text: "Due in 14 days", color: t("--color-ink-muted") },
-    { id: "add", kind: "component", parent: "card", box: { x: 16, y: 48, w: 140, h: 36 }, component: "Button", from: "src/components/Button.tsx", props: { variant: "secondary", children: "Add customer" } },
-    { id: "pay", kind: "component", name: "Pay button", parent: "f", box: { x: 16, y: 184, w: 120, h: 40 }, component: "Button", from: "src/components/Button.tsx", props: { variant: "primary", children: "Pay" } },
+    {
+      id: "add",
+      kind: "component",
+      parent: "card",
+      box: { x: 16, y: 48, w: 140, h: 36 },
+      component: "Button",
+      from: "src/components/Button.tsx",
+      props: { variant: "secondary", children: "Add customer" },
+    },
+    {
+      id: "pay",
+      kind: "component",
+      name: "Pay button",
+      parent: "f",
+      box: { x: 16, y: 184, w: 120, h: 40 },
+      component: "Button",
+      from: "src/components/Button.tsx",
+      props: { variant: "primary", children: "Pay" },
+    },
     { id: "note", kind: "note", parent: null, box: { x: 520, y: 100, w: 200, h: 80 }, text: "Option B wins: searchable select" },
-    { id: "sketch", kind: "pencil", parent: null, box: { x: 520, y: 220, w: 40, h: 40 }, points: [[0, 0], [40, 40]] },
+    {
+      id: "sketch",
+      kind: "pencil",
+      parent: null,
+      box: { x: 520, y: 220, w: 40, h: 40 },
+      points: [
+        [0, 0],
+        [40, 40],
+      ],
+    },
   ],
 };
 
@@ -78,7 +120,7 @@ test("Ledgerly's New invoice, drawn, ships as one TSX screen with 0 off-token va
   expect(code).toContain('<Button variant={"primary"} children={"Pay"}');
   expect(code).toContain('gap: "var(--space-');
   expect(code).toContain('background: "var(--color-surface)"');
-  expect(code).not.toContain("position: \"absolute\"");
+  expect(code).not.toContain('position: "absolute"');
   expect(code).not.toContain("Option B wins");
   // Drawing never wrote code; Make it real wrote it once, beside the drawing, which is still there.
   expect(existsSync(join(app, "inspa", "canvas.json"))).toBe(true);

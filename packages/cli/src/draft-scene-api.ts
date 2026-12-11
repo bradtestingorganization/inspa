@@ -22,16 +22,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import {
-  DraftSceneError,
-  discoverTokens,
-  loadConfig,
-  MakeRealError,
-  makeRealFromScene,
-  readDraftScene,
-  type SceneHome,
-  writeDraftScene,
-} from "@inspa/core";
+import { DraftSceneError, discoverTokens, loadConfig, MakeRealError, makeRealFromScene, readDraftScene, type SceneHome, writeDraftScene } from "@inspa/core";
 import { sceneFromJson } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";

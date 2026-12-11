@@ -16,7 +16,15 @@ const scene = (layers: Layer[]): Scene => sceneFromJson({ version: 1, layers });
  * a Ledgerly Select and Button inside, a Pay button; a note and a pencil mark beside it on the canvas. */
 function newInvoice(extra: Layer[] = []): Scene {
   return scene([
-    { id: "f", kind: "frame", name: "New invoice", parent: null, box: { x: 100, y: 100, w: 390, h: 300 }, layout: { mode: "free" }, style: { fill: t("--color-surface"), radius: t("--radius-lg") } },
+    {
+      id: "f",
+      kind: "frame",
+      name: "New invoice",
+      parent: null,
+      box: { x: 100, y: 100, w: 390, h: 300 },
+      layout: { mode: "free" },
+      style: { fill: t("--color-surface"), radius: t("--radius-lg") },
+    },
     { id: "title", kind: "text", name: "Title", parent: "f", box: { x: 16, y: 16, w: 200, h: 24 }, text: "New invoice", color: t("--color-ink"), bold: true },
     {
       id: "card",
@@ -28,10 +36,36 @@ function newInvoice(extra: Layer[] = []): Scene {
       style: { fill: t("--color-surface-muted"), stroke: t("--color-border"), strokeWidth: 1, radius: t("--radius-md") },
     },
     { id: "due", kind: "text", parent: "card", box: { x: 16, y: 16, w: 120, h: 20 }, text: "Due in 14 days", color: t("--color-ink-muted") },
-    { id: "add", kind: "component", parent: "card", box: { x: 16, y: 48, w: 140, h: 36 }, component: "Button", from: "src/components/Button.tsx", props: { variant: "secondary", children: "Add customer" } },
-    { id: "pay", kind: "component", name: "Pay button", parent: "f", box: { x: 16, y: 184, w: 120, h: 40 }, component: "Button", from: "src/components/Button.tsx", props: { variant: "primary", children: "Pay" } },
+    {
+      id: "add",
+      kind: "component",
+      parent: "card",
+      box: { x: 16, y: 48, w: 140, h: 36 },
+      component: "Button",
+      from: "src/components/Button.tsx",
+      props: { variant: "secondary", children: "Add customer" },
+    },
+    {
+      id: "pay",
+      kind: "component",
+      name: "Pay button",
+      parent: "f",
+      box: { x: 16, y: 184, w: 120, h: 40 },
+      component: "Button",
+      from: "src/components/Button.tsx",
+      props: { variant: "primary", children: "Pay" },
+    },
     { id: "note", kind: "note", parent: null, box: { x: 520, y: 100, w: 200, h: 80 }, text: "Use the Pay button from the kit." },
-    { id: "sketch", kind: "pencil", parent: null, box: { x: 520, y: 220, w: 40, h: 40 }, points: [[0, 0], [40, 40]] },
+    {
+      id: "sketch",
+      kind: "pencil",
+      parent: null,
+      box: { x: 520, y: 220, w: 40, h: 40 },
+      points: [
+        [0, 0],
+        [40, 40],
+      ],
+    },
     ...extra,
   ]);
 }
@@ -77,7 +111,15 @@ describe("makeRealFromScene (DR-9)", () => {
 
   it("lists every raw value that reaches the code", () => {
     const s = scene([
-      { id: "f", kind: "frame", name: "Raw", parent: null, box: { x: 0, y: 0, w: 300, h: 200 }, layout: { mode: "stack", direction: "row", gap: { value: "10" } }, style: { fill: { value: "#ff0000" } } },
+      {
+        id: "f",
+        kind: "frame",
+        name: "Raw",
+        parent: null,
+        box: { x: 0, y: 0, w: 300, h: 200 },
+        layout: { mode: "stack", direction: "row", gap: { value: "10" } },
+        style: { fill: { value: "#ff0000" } },
+      },
       { id: "r", kind: "rect", parent: "f", box: { x: 0, y: 0, w: 40, h: 40 }, style: { radius: { value: "4" } } },
     ]);
     const out = makeRealFromScene(s);
@@ -104,7 +146,13 @@ describe("makeRealFromScene (DR-9)", () => {
 
   it("turns equal tiles into a grid", () => {
     const tiles = [0, 1, 2, 3].map(
-      (i): Layer => ({ id: `t${i}`, kind: "rect", parent: "f", box: { x: 16 + (i % 2) * 116, y: 16 + Math.floor(i / 2) * 116, w: 100, h: 100 }, style: { fill: t("--color-accent") } }),
+      (i): Layer => ({
+        id: `t${i}`,
+        kind: "rect",
+        parent: "f",
+        box: { x: 16 + (i % 2) * 116, y: 16 + Math.floor(i / 2) * 116, w: 100, h: 100 },
+        style: { fill: t("--color-accent") },
+      }),
     );
     const s = scene([{ id: "f", kind: "frame", name: "Tiles", parent: null, box: { x: 0, y: 0, w: 248, h: 248 }, layout: { mode: "free" } }, ...tiles]);
     const out = makeRealFromScene(s, { tokens: ledgerlyTokens() });
