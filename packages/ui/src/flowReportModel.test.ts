@@ -64,7 +64,12 @@ describe("flow report (#1379)", () => {
     expect(dead.steps[0]!.live).toBe("unknown");
     expect(dead.steps[0]!.deadEnd).toBe(false);
     // A screen that itself shows a state has no column for that state.
-    const own = buildFlowReport({ doc: { ...doc, screens: doc.screens.map((s) => (s.id === "s1" ? { ...s, dataState: "empty" } : s)) }, flow, dataStates: decl, facts });
+    const own = buildFlowReport({
+      doc: { ...doc, screens: doc.screens.map((s) => (s.id === "s1" ? { ...s, dataState: "empty" } : s)) },
+      flow,
+      dataStates: decl,
+      facts,
+    });
     expect(own.steps[0]!.cells.empty).toBe("n/a");
   });
 
@@ -91,10 +96,20 @@ describe("flow report (#1379)", () => {
     expect(flowTouched(doc, flow, ["/settings"])).toBe(true);
     expect(flowTouched(doc, flow, ["/help"])).toBe(false);
     expect(flowTouched(doc, flow, [])).toBe(false);
-    const p = flowReportPayload(buildFlowReport({ doc, flow, dataStates: decl, facts: { ...facts, s3: { answered: true, links: [] } }, changedRoutes: ["/invoices"] }));
+    const p = flowReportPayload(
+      buildFlowReport({ doc, flow, dataStates: decl, facts: { ...facts, s3: { answered: true, links: [] } }, changedRoutes: ["/invoices"] }),
+    );
     expect(p.name).toBe("Pay an invoice");
     expect(p.summary).toEqual({ steps: 3, branches: 1, deadEnds: 1 });
-    expect(p.rows[0]).toEqual({ step: "Invoices", live: "shown", loading: "missing", empty: "shown", error: "shown", offSystem: 2, changed: "in this session" });
+    expect(p.rows[0]).toEqual({
+      step: "Invoices",
+      live: "shown",
+      loading: "missing",
+      empty: "shown",
+      error: "shown",
+      offSystem: 2,
+      changed: "in this session",
+    });
     expect(p.rows[1]).toMatchObject({ step: "Invoice | 42", error: "not checked", deadEnd: true });
     // A cell still being checked is sent as not checked, never as a guess.
     expect(p.rows[2]).toMatchObject({ loading: "not checked", empty: "not checked", offSystem: null });

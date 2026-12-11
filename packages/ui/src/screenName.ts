@@ -44,7 +44,10 @@ export function nameFromRoute(route: string): string {
   } catch {
     // A malformed escape: keep the segment as written.
   }
-  const words = seg.replace(/\.[a-z0-9]+$/i, "").replace(/[-_+.]+/g, " ").trim();
+  const words = seg
+    .replace(/\.[a-z0-9]+$/i, "")
+    .replace(/[-_+.]+/g, " ")
+    .trim();
   if (!words) return "Home";
   return words[0]!.toUpperCase() + words.slice(1);
 }

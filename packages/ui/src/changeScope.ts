@@ -17,7 +17,8 @@ import { screenName, typedName } from "./screenName.js";
 export type ChangeScope = { kind: "system" } | { kind: "screen"; route: string } | { kind: "app" };
 
 /** Files that style or configure the whole app, not one page. */
-const SYSTEM_STYLE = /(^|\/)(tokens?|theme|themes|globals?|variables|design-tokens)[^/]*\.(css|scss|sass|less|json|ts|js)$|(^|\/)(index|app|main|styles?|base|reset)\.(css|scss|sass|less)$|(^|\/)tailwind\.config\.[cm]?[jt]s$/i;
+const SYSTEM_STYLE =
+  /(^|\/)(tokens?|theme|themes|globals?|variables|design-tokens)[^/]*\.(css|scss|sass|less|json|ts|js)$|(^|\/)(index|app|main|styles?|base|reset)\.(css|scss|sass|less)$|(^|\/)tailwind\.config\.[cm]?[jt]s$/i;
 /** Shared component definitions: `components/`, `ui/`, `design-system/` at the top of the source tree (or a package). */
 const SHARED_COMPONENT = /^(?:(?:src|app|lib|packages\/[^/]+(?:\/src)?)\/)?(?:lib\/)?(components|ui|design-system|ds)\//i;
 

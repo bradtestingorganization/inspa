@@ -9,7 +9,9 @@ describe("changeScopes", () => {
     expect(changeScopes(step(2, { route: "/pricing", files: ["src/styles/tokens.css", "tailwind.config.ts"] }))).toEqual([{ kind: "system" }]);
     expect(changeScopes(step(3, { route: "/pricing", files: ["src/index.css"] }))).toEqual([{ kind: "system" }]);
     expect(changeScopes(step(4, { route: "/pricing", files: ["src/components/Button.tsx"] }))).toEqual([{ kind: "system" }]);
-    expect(changeScopes(step(5, { route: "/pricing?__inspa_state=empty#plans", files: ["src/pages/Pricing.tsx"] }))).toEqual([{ kind: "screen", route: "/pricing" }]);
+    expect(changeScopes(step(5, { route: "/pricing?__inspa_state=empty#plans", files: ["src/pages/Pricing.tsx"] }))).toEqual([
+      { kind: "screen", route: "/pricing" },
+    ]);
     // A prompt on a screen that also edited a shared component: in both.
     expect(changeScopes(step(6, { route: "/pricing", files: ["src/pages/Pricing.tsx", "src/components/Button.tsx"] }))).toEqual([
       { kind: "system" },
@@ -43,7 +45,14 @@ describe("changeScopes", () => {
 
 describe("groupChanges", () => {
   it("the design system first, then screens in order of first change, then the whole app; step 0 left out", () => {
-    const groups = groupChanges([step(5, { route: "/a" }), step(4, { kind: "tokens" }), step(3, { route: "/b" }), step(2, { route: "/a?x=1" }), step(1, { files: ["src/x.ts"] }), step(0)]);
+    const groups = groupChanges([
+      step(5, { route: "/a" }),
+      step(4, { kind: "tokens" }),
+      step(3, { route: "/b" }),
+      step(2, { route: "/a?x=1" }),
+      step(1, { files: ["src/x.ts"] }),
+      step(0),
+    ]);
     expect(groups.map((g) => [g.label, g.steps.map((s) => s.n)])).toEqual([
       ["Design system", [4]],
       ["/a", [5, 2]],
@@ -65,7 +74,10 @@ describe("groupChanges", () => {
     ]);
     // AU-1: an unnamed screen reads as its readable default, beside its route.
     expect(screenLabel("/about", titles)).toBe("About · /about");
-    const groups = groupChanges([step(2, { route: "/pricing", files: ["src/pages/Pricing.tsx", "src/pages/About.tsx", "src/components/Nav.tsx"] }), step(1, { route: "/about" })], { titles });
+    const groups = groupChanges(
+      [step(2, { route: "/pricing", files: ["src/pages/Pricing.tsx", "src/pages/About.tsx", "src/components/Nav.tsx"] }), step(1, { route: "/about" })],
+      { titles },
+    );
     expect(groups.map((g) => [g.label, g.steps.map((s) => s.n), [...g.also]])).toEqual([
       ["Design system", [2], [[2, "Also on 2 screens"]]],
       ["Pricing · /pricing", [2], [[2, "Also on 1 other screen and in the design system"]]],
