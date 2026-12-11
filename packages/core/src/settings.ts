@@ -22,6 +22,7 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { OPENAI_MODELS } from "./agent/openai.js";
+import { currentClientWorkspace } from "./client-workspaces.js";
 
 export const SETTINGS_FILE = "settings.json";
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -117,6 +118,8 @@ export interface ResolvedAgentSettings {
   plan: string;
   /** Which values the environment set (the UI shows them as locked). */
   env: { provider?: string; model?: string; optionsModel?: string; planModel?: string };
+  /** The client workspace these runs are under (#1014, client-workspaces.ts); its provider and model replace the project's. */
+  workspace?: { id: string; name: string };
 }
 
 export type ModelRole = "edit" | "options" | "plan";
@@ -207,9 +210,22 @@ export async function writeSettings(root: string, patch: unknown): Promise<Agent
   return next;
 }
 
-/** The provider and models each agent call uses: env over the settings file over the defaults. */
+/**
+ * The provider and models each agent call uses: env over the client workspace the project is under (#1014) over the
+ * settings file over the defaults. A workspace's model replaces every saved model (edit, options and plan), so no
+ * run under a client uses a model picked for the project.
+ */
 export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = process.env): ResolvedAgentSettings {
-  const s = readSettings(root);
+  const ws = currentClientWorkspace(root, { env });
+  const saved = readSettings(root);
+  const wsProvider = ws?.provider && PROVIDERS.includes(ws.provider as Provider) ? (ws.provider as Provider) : undefined;
+  // A workspace that switches the provider without naming a model runs the provider's default, not a model saved for another agent.
+  const models = ws?.model
+    ? { model: ws.model, optionsModel: undefined, planModel: undefined }
+    : wsProvider && wsProvider !== (saved.provider ?? "claude")
+      ? { model: undefined, optionsModel: undefined, planModel: undefined }
+      : {};
+  const s: AgentSettings = ws ? { ...saved, ...(wsProvider ? { provider: wsProvider } : {}), ...models } : saved;
   const e = (k: string) => {
     const v = env[k]?.trim();
     return v ? v : undefined;
@@ -231,5 +247,6 @@ export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = proc
       ...(envOptions ? { optionsModel: envOptions } : {}),
       ...(envPlan ? { planModel: envPlan } : {}),
     },
+    ...(ws ? { workspace: { id: ws.id, name: ws.name } } : {}),
   };
 }

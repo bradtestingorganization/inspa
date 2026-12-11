@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { readAgentControls, readHouseRules, writeHouseRules, HOUSE_RULES_FILE } from "@inspa/core";
+import { readAgentControls, readProjectHouseRules, writeHouseRules, HOUSE_RULES_FILE } from "@inspa/core";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody } from "../http.js";
 import { isRead, reply, type RouteFactory } from "./types.js";
 
@@ -12,7 +12,7 @@ async function body(req: IncomingMessage): Promise<[number, unknown] | { value: 
 }
 
 const rulesBody = (root: string) => {
-  const r = readHouseRules(root);
+  const r = readProjectHouseRules(root); // the dialog edits the repo's file, not a client workspace's rules (#1014)
   return { file: HOUSE_RULES_FILE, text: r?.text ?? "", truncated: r?.truncated ?? false, allow: r?.allow ?? [] };
 };
 

@@ -19,6 +19,7 @@ import path from "node:path";
 import { writeFileAtomicSync } from "./atomic-write.js";
 import { DESIGN_DIR, DESIGN_RULES_FILE } from "./design-workspace.js";
 import { HOUSE_RULES_FILE } from "@inspa/agents";
+import { currentClientWorkspace } from "./client-workspaces.js";
 
 /** Moved to `@inspa/agents` (#200) with the edit prompt, which builds on them. */
 export { describeHouseRules, HOUSE_RULES_FILE, VISUAL_ONLY_RULE } from "@inspa/agents";
@@ -77,10 +78,19 @@ export function parseHouseRules(source: string, file: string = HOUSE_RULES_FILE)
 }
 
 /**
- * Read the house rules under `root`: `inspa/rules.md`, or `.inspa/rules.md` when the workspace file
+ * Read the house rules under `root`: the client workspace's rules when the project is under one that has
+ * them (#1014, client-workspaces.ts), else `inspa/rules.md`, or `.inspa/rules.md` when the workspace file
  * does not exist ({@link houseRulesFile}). Undefined when there are none (or the file is empty or unreadable).
  */
-export function readHouseRules(root: string): HouseRules | undefined {
+export function readHouseRules(root: string, env: NodeJS.ProcessEnv = process.env): HouseRules | undefined {
+  // #1014: a project under a client workspace with house rules runs on the client's rules, in place of the repo's.
+  const ws = currentClientWorkspace(root, { env });
+  if (ws?.rules) return parseHouseRules(ws.rules, `${ws.name} (client workspace rules)`);
+  return readProjectHouseRules(root);
+}
+
+/** The project's own house rules file ({@link houseRulesFile}), whatever client workspace it is under: what the House rules dialog edits. */
+export function readProjectHouseRules(root: string): HouseRules | undefined {
   const file = houseRulesFile(root);
   let source: string;
   try {
