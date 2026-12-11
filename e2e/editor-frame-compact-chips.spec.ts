@@ -26,6 +26,9 @@ const WORKSPACE = {
 };
 
 test.use({ video: process.env.INSPA_SHOTS ? "on" : "off" });
+// Each test opens the editor more than once (light, then dark) and waits on the app's states: more than the default 30 s
+// under a loaded runner.
+test.describe.configure({ timeout: 90_000 });
 
 let app = "";
 let inspa: ChildProcess | undefined;
