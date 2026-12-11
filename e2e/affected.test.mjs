@@ -426,7 +426,6 @@ group("e2e/affected.mjs", () => {
       "packages/ui/src/main.tsx",
       "packages/core/src/index.ts",
       "e2e/helpers.ts",
-      "e2e/affected.mjs",
       "e2e/projects.mjs",
       "package-lock.json",
       ".github/workflows/ci.yml",
@@ -496,6 +495,21 @@ group("e2e/affected.mjs", () => {
   it("ci plan output: one line per key, project names checked", () => {
     expect(() => ciPlanOutput({ all: false, shards: 1, projects: ["ok", "$(nope)"], summary: "x" })).toThrow(/unexpected project name/);
     expect(ciPlanOutput({ all: false, shards: 1, projects: ["a"], summary: "two\nlines" }).split("\n")).toHaveLength(4);
+  });
+
+  it("the planner's own files run the always-run project on 1 shard and skip perf, but still the whole unit suite (#1135)", () => {
+    // Nothing in a Playwright run loads e2e/affected.mjs or affected.json (playwright.config.ts reads e2e/projects.mjs,
+    // which stays shared), so the full suite on 4 shards plus perf (about 45 runner-minutes) tested nothing they change.
+    for (const f of ["e2e/affected.mjs", "e2e/affected.json", "e2e/affected.test.mjs"]) {
+      const plan = ciPlan([f]);
+      expect(plan, f).toMatchObject({ all: false, shards: 1, projects: ["check-pass"] });
+      expect(perfPlan([f]), f).toEqual({ run: false, summary: "perf skipped: no path it measures changed" });
+      expect(unitPlan([f]), f).toMatchObject({ run: true, all: true });
+    }
+    expect(select(["e2e/affected.mjs"]).unmapped).toEqual([]);
+    // next to a shared file, that file still runs everything
+    expect(ciPlan(["e2e/affected.mjs", "e2e/projects.mjs"]).all).toBe(true);
+    expect(ciPlan(["e2e/affected.json", "packages/cli/src/server.ts"]).all).toBe(true);
   });
 
   it("globs and kebab-case", () => {
