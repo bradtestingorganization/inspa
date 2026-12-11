@@ -983,11 +983,11 @@
 .ed-home-item > .ed-home-card { flex: 1; }
 /* The card being renamed is a div, not a button: size it the way a button is sized, so the row keeps its height. */
 .ed-home-item > div.ed-home-card, .ed-home-item > div.ed-home-line { box-sizing: border-box; }
-.ed-home-more { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-2, 6px); color: var(--ink-2); opacity: 0; transition: opacity var(--dur-1, 120ms) var(--ease-out, ease-out), background var(--dur-1, 120ms) var(--ease-out, ease-out); }
+.ed-home-more { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-2, 6px); color: var(--ink-2); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
 .ed-home-rows .ed-home-more { top: 6px; }
 .ed-home-item:hover .ed-home-more, .ed-home-more:focus-visible, .ed-home-item[data-menu-open] .ed-home-more { opacity: 1; }
 .ed-home-more:hover, .ed-home-more[aria-expanded="true"] { background: var(--paper); color: var(--ink); }
-.ed-home-menu { position: absolute; top: 36px; right: 8px; z-index: 5; min-width: 160px; display: flex; flex-direction: column; padding: 4px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--sh-2), 0 0 0 1px var(--line); animation: ed-home-menu-in var(--dur-1, 120ms) var(--ease-out, ease-out); }
+.ed-home-menu { position: absolute; top: 36px; right: 8px; z-index: 5; min-width: 160px; display: flex; flex-direction: column; padding: 4px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--sh-2), 0 0 0 1px var(--line); animation: ed-home-menu-in var(--dur-1) var(--ease-out); }
 .ed-home-menu > button { display: flex; align-items: center; justify-content: flex-start; height: 28px; background: transparent; padding: 0 10px; border-radius: var(--r-2, 6px); text-align: left; font-size: 13px; color: var(--ink); }
 .ed-home-menu > button:hover, .ed-home-menu > button:focus-visible { background: var(--fill); outline: none; }
 .ed-home-menu > .ed-home-menu-danger { color: var(--danger); }
