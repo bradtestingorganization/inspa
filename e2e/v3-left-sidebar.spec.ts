@@ -479,7 +479,8 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   // Fix clears the finding on every screen at once (clearChecks), and the rail counts a finding several screens share
   // once, so the count drops by one; a later sweep that still found it would put it back.
   await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - 1);
-  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - 1} issues?$`));
+  // With nothing left the button is plain "Checks" (Ledgerly's only other finding was a false auto margin, #1464).
+  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", before - 1 ? new RegExp(`, ${before - 1} issues?$`) : "Checks");
 });
 
 test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {

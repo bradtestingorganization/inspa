@@ -6,9 +6,12 @@
 //   2. With a screen selected (it runs live), the panel's count and the rail's badge agree: a finding several screens
 //      share is one issue.
 //   3. A `margin-top: auto` (the Sidebar's Help, pushed to the bottom) is not an off-token value (#1464).
+// Ledgerly is all on-token, so the copy gets one real off-token value (a 13px margin-bottom on the Sidebar's Help)
+// for the panel to list.
 // A screenshot of the loaded panel goes to the test's output folder (the polish pass).
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
 
@@ -21,6 +24,7 @@ test.describe.configure({ mode: "default" });
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-checks-first-open-");
+  appendFileSync(join(app, "src/layout/Sidebar.css"), "\n.sidebar__help {\n  margin-bottom: 13px;\n}\n");
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
@@ -85,7 +89,7 @@ test("first open: ⌘5 with nothing selected lists every screen's findings, and 
   const loaded = Date.now() - t0;
   await expect(page.getByTestId("checks-none-live")).toHaveCount(0);
   const c = await agreed(page, list);
-  expect(c.head, "Ledgerly has at least one finding to list").toBeGreaterThan(0);
+  expect(c.head, "the planted off-token margin is listed").toBeGreaterThan(0);
   test.info().annotations.push({ type: "first open", description: `${frames} snapshot screens, list in ${loaded} ms, ${JSON.stringify(c)}` });
   // The hidden readers are gone once read.
   await expect(page.locator("iframe[data-inspa-reader]")).toHaveCount(0, { timeout: 30_000 });
@@ -115,5 +119,7 @@ test("margin-top: auto is layout, not an off-token spacing", async ({ page }) =>
   const list = page.getByTestId("checks-list");
   await expect(list).toBeVisible({ timeout: 10_000 });
   await agreed(page, list);
+  // The list has loaded the Sidebar's findings: the planted px margin is there, the auto one is not.
+  await expect(list.getByTestId("checks-row").filter({ hasText: /13px margin-bottom on Sidebar/ }).first()).toBeVisible();
   await expect(list.getByTestId("checks-row").filter({ hasText: /margin-top on Sidebar/ })).toHaveCount(0);
 });
