@@ -301,7 +301,10 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
       const { id } = parsed.data;
       if (!scheduler.get(id)) return [404, { error: `No run ${id}.`, reason: "not-found" }];
       if (!scheduler.runInLane(id)) {
-        return [409, { error: "That run can't take a lane now: it isn't waiting on another run, lanes are off in Settings, or every lane is in use.", reason: "no-lane" }];
+        return [
+          409,
+          { error: "That run can't take a lane now: it isn't waiting on another run, lanes are off in Settings, or every lane is in use.", reason: "no-lane" },
+        ];
       }
       return [200, { ok: true, run: scheduler.get(id)! }];
     }),

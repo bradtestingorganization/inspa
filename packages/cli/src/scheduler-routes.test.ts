@@ -102,7 +102,8 @@ describe("the daemon's run scheduler (#556)", () => {
       runInLane: runInLaneCommand.path,
       answer: answerQuestionCommand.path,
     });
-    for (const c of [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, runInLaneCommand, answerQuestionCommand]) expect(COMMANDS).toContain(c);
+    for (const c of [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, runInLaneCommand, answerQuestionCommand])
+      expect(COMMANDS).toContain(c);
     expect(server.runs).toBeDefined();
   });
 

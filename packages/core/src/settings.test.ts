@@ -73,8 +73,7 @@ describe("lanes (#144)", () => {
     expect(readSettings(root).lanes).toBeUndefined();
     await writeSettings(root, { lanes: 3 });
     expect(readSettings(root).lanes).toBe(3);
-    for (const bad of [0, 9, 2.5, "3", true, -1])
-      await expect(writeSettings(root, { lanes: bad })).rejects.toThrow(/lanes/);
+    for (const bad of [0, 9, 2.5, "3", true, -1]) await expect(writeSettings(root, { lanes: bad })).rejects.toThrow(/lanes/);
     expect(readSettings(root).lanes).toBe(3);
     await writeSettings(root, { lanes: null });
     expect(readSettings(root).lanes).toBeUndefined();
