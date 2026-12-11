@@ -1531,3 +1531,95 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
     await context.close();
   }
 });
+
+// T-MO-08 on a long History (#1178): the case the test above no longer reads (its demo copy starts with an empty
+// History, #1131). A person with an afternoon's session has ~130 turns, and History must still open and close without a
+// main-thread task over 50 ms. The shared daemon holds the budgets test's fake-agent edits; this tops it up to
+// HISTORY_TURNS through the same edit API, so the test also stands alone (`-g "long History"`).
+const HISTORY_TURNS = 130;
+test("T-MO-08: opening and closing History on a long History (130 turns) five times runs no main-thread task over 50 ms", async ({ browser }) => {
+  test.setTimeout(240_000 + 120_000 * rules.rounds);
+  const api = (path: string) => new URL(path, baseUrl).toString();
+  const headers = { origin: new URL(baseUrl).origin };
+  const file = "src/billing/InvoiceTable.tsx";
+  // The budgets test's fake-agent edits run first on this same demo copy and rewrite the tag's attributes
+  // (`data-inspa-edit`, `style`), so find the Customer header by its text, not its exact source.
+  const line =
+    readFileSync(join(app, file), "utf8")
+      .split(/\r?\n/)
+      .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
+  expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
+  const context = await browser.newContext({
+    reducedMotion: "no-preference",
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
+  try {
+    const stepsNow = async () =>
+      ((await (await page.request.get(api("/api/session"))).json()) as { session: { steps: unknown[] } | null }).session?.steps.length ?? 0;
+    // Step 0 is the session's start, not a turn.
+    for (let have = Math.max(0, (await stepsNow()) - 1), i = 0; have < HISTORY_TURNS; have++, i++) {
+      const res = await page.request.post(api("/api/edit"), {
+        headers,
+        data: { selection: { src: `${file}:${line}:11`, component: "InvoiceTable" }, prompt: `- gap: ${i + 1}px` },
+      });
+      expect(res.status(), await res.text()).toBe(200);
+    }
+    await page.goto(api("/"));
+    await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
+    // Keys go to the canvas, not a field: one click on bare canvas left of the frame, below the rail.
+    await page.mouse.click(150, 820);
+    await expect(page.getByTestId("composer-input")).not.toBeFocused();
+    // Waits in the page (one MutationObserver, no protocol polling: see the test above) for the slot to reach `state`.
+    const reach = (want: string | null) =>
+      page.evaluate(
+        (w) =>
+          new Promise<void>((resolve, reject) => {
+            const at = () => {
+              const el = document.querySelector<HTMLElement>('[data-testid="editor-inspector"]');
+              return w === null ? !el : el?.dataset.state === w;
+            };
+            if (at()) return resolve();
+            const done = (ok: boolean) => {
+              obs.disconnect();
+              clearTimeout(timer);
+              if (ok) resolve();
+              else reject(new Error(`History did not reach ${w ?? "gone"}`));
+            };
+            const obs = new MutationObserver(() => at() && done(true));
+            obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
+            const timer = setTimeout(() => done(at()), 10_000);
+          }),
+        want,
+      );
+    // Every turn is listed once the open has settled (the list may finish mounting after the first frame).
+    await page.keyboard.press("Shift+H");
+    await reach("open");
+    await expect(page.getByTestId("history-turns-count")).toContainText(/\d+ turns/);
+    const count = Number((await page.getByTestId("history-turns-count").innerText()).match(/\d+/)![0]);
+    expect(count, "History holds the long session").toBeGreaterThanOrEqual(HISTORY_TURNS);
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { timeout: 10_000 });
+    await page.keyboard.press("Escape");
+    await reach(null);
+    const result = await motionLongTask(`History with ${count} turns opened and closed five times`, async () => {
+      const ms: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        await longTasksStart(page);
+        await page.keyboard.press("Shift+H");
+        await reach("open");
+        // Read through the whole mount, not only the open's first frame: the later turns land in the same watch.
+        await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { polling: 100 });
+        await page.keyboard.press("Escape");
+        await reach(null);
+        ms.push(await longTasksStop(page));
+      }
+      console.log(`T-MO-08 longest task per open and close, History with ${count} turns (ms): ${JSON.stringify(ms)}`);
+      for (const r of longTaskRecords) console.log(`T-MO-08 long task: ${JSON.stringify(r)}`);
+      return Math.max(...ms);
+    });
+    await conclude("T-MO-08, a long History (#1178):", [result], test.info());
+  } finally {
+    await context.close();
+  }
+});
