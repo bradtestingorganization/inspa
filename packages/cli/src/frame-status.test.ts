@@ -557,6 +557,60 @@ describe("webpack rebuilds (FR-8, #950)", () => {
     ctrl.abort();
   });
 
+  it("Next with Turbopack: connect clears nothing, a broken build keeps the crash, an update clears it and its built clears nothing", async () => {
+    await tracker.report({ frameId: "invoices", status: crash });
+    const ws = await socketAt("/_next/webpack-hmr");
+    await until(() => app.hmr.size === 1, "the socket");
+    // What hot-reloader-turbopack.js (Next 15.5) says on connect: turbopack-connected, then sync with hash "".
+    app.broadcast({ action: "turbopack-connected", data: { sessionId: 7 } });
+    app.broadcast({ action: "sync", errors: [], warnings: [], hash: "", versionInfo: {}, debug: {}, devIndicator: {} });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
+    // A compile that broke: Turbopack holds the updates back and says built with formatIssue's text.
+    const issue = { message: "./src/InvoiceTable.tsx:3:1\nModule not found: Can't resolve './Missing'\n" };
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "built", hash: "1", errors: [issue], warnings: [] });
+    await until(() => !tracker.build().ok, "the broken build");
+    expect(tracker.build()).toMatchObject({ ok: false, source: { file: "src/InvoiceTable.tsx", line: 3, column: 1 } });
+    expect(tracker.status("invoices")).toEqual(crash);
+    // A compile that changed nothing in the page (a server-only change): building then built, no update.
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "built", hash: "2", errors: [], warnings: [] });
+    await until(() => tracker.build().ok, "the fixed build");
+    expect(tracker.status("invoices")).toEqual(crash);
+    // The fix reaches the page as a turbopack-message: that clears the crash.
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "turbopack-message", data: [{ resource: { path: "src/InvoiceTable.tsx", headers: {} }, type: "partial", instruction: {} }] });
+    await until(() => tracker.status("invoices") === undefined, "the crash cleared");
+    // The page throws again and the overlay posts it: the built that follows the update must not clear it.
+    await tracker.report({ frameId: "invoices", status: crash });
+    app.broadcast({ action: "built", hash: "3", errors: [], warnings: [] });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
+    ws.close();
+  });
+
+  it("Next webpack: a rebuild whose hash did not move clears nothing", () => {
+    void tracker.report({ frameId: "invoices", status: crash });
+    return tracker.idle().then(() => {
+      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "sync", hash: "a1", errors: [] } });
+      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "a1", errors: [] } });
+      expect(tracker.status("invoices")).toEqual(crash);
+      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "b2", errors: [] } });
+      expect(tracker.status("invoices")).toBeUndefined();
+      // A socket that closed forgets it was Turbopack's: a new socket with that number is read as webpack again.
+      tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "turbopack-connected", data: {} } });
+      tracker.signal({ kind: "relay-lost", via: "next", socket: 6 });
+      return tracker.report({ frameId: "invoices", status: crash });
+    }).then(() => {
+      tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "building" } });
+      tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "built", hash: "c3", errors: [] } });
+      expect(tracker.status("invoices")).toBeUndefined();
+    });
+  });
+
   it("reads a rebuild per socket: a build started on one socket and ended on another is no rebuild, and a lost socket forgets its start", () => {
     tracker.signal({ kind: "hmr", via: "next", socket: 1, message: { action: "building" } });
     void tracker.report({ frameId: "invoices", status: crash });

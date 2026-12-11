@@ -77,6 +77,20 @@ describe("build status from the dev server's hot-reload messages (FR-8, #442)", 
     expect(buildStatusOf("next", { action: "building" }, root)).toBeNull();
   });
 
+  it("reads Turbopack's built and sync (Next 15.5's formatIssue text), and its other messages as nothing about the build", () => {
+    const issue = {
+      message: "./src/billing/InvoiceTable.tsx:42:13\nParsing ecmascript source code failed\n  40 | export function InvoiceTable() {\n",
+      details: "Expected '}', got '<eof>'",
+    };
+    expect(buildStatusOf("next", { action: "built", hash: "4", errors: [issue], warnings: [] }, root)).toMatchObject({
+      ok: false,
+      source: { file: "src/billing/InvoiceTable.tsx", line: 42, column: 13 },
+    });
+    expect(buildStatusOf("next", { action: "sync", hash: "", errors: [], warnings: [], versionInfo: {} }, root)).toEqual({ ok: true });
+    expect(buildStatusOf("next", { action: "turbopack-connected", data: { sessionId: 1 } }, root)).toBeNull();
+    expect(buildStatusOf("next", { action: "turbopack-message", data: [{ type: "partial" }] }, root)).toBeNull();
+  });
+
   it("reads webpack-dev-server's errors and ok", () => {
     expect(buildStatusOf("webpack", { type: "errors", data: ["./src/billing/InvoiceTable.tsx 4:2\nModule not found"] }, root)).toMatchObject({ ok: false });
     expect(buildStatusOf("webpack", { type: "ok" }, root)).toEqual({ ok: true });

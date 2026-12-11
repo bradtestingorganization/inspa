@@ -133,6 +133,52 @@ describe("inspa:hot-update in proxy mode (FR-8, #950)", () => {
     expect(hotUpdates).toBe(3);
   });
 
+  it("Turbopack: a turbopack-message makes an identical throw post again, once; building, built and sync fire nothing", async () => {
+    const ws = open(`ws://127.0.0.1:53586/_next/webpack-hmr`);
+    // Next's client applies a Turbopack update when its turbopack-message comes (Next 15.5 hot-reloader-app.js).
+    ws.addEventListener("message", (e) => {
+      if (JSON.parse((e as MessageEvent).data as string).action === "turbopack-message") throwSame();
+    });
+    throwSame();
+    await flush();
+    expect(posted.filter((m) => m.type === "inspa:frame-error")).toHaveLength(1);
+    // What the socket says on connect, in the order hot-reloader-turbopack.js sends it.
+    ws.receive({ action: "turbopack-connected", data: { sessionId: 1 } });
+    ws.receive({ action: "sync", errors: [], warnings: [], hash: "", versionInfo: {} });
+    // A compile that changed nothing in this page (a server-only change): building then built, no update.
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "1", errors: [], warnings: [] });
+    throwSame();
+    await flush();
+    expect(hotUpdates).toBe(0);
+    expect(posted.filter((m) => m.type === "inspa:frame-error")).toHaveLength(1);
+    // A compile with an update for this page: the overlay forgets as the update comes, so the throw posts, once.
+    ws.receive({ action: "building" });
+    ws.receive({ action: "turbopack-message", data: [{ resource: { path: "app/invoices/page.tsx", headers: {} }, type: "partial", instruction: {} }] });
+    ws.receive({ action: "built", hash: "2", errors: [], warnings: [] });
+    throwSame();
+    await flush();
+    expect(hotUpdates).toBe(1);
+    expect(posted.filter((m) => m.type === "inspa:frame-error")).toHaveLength(2);
+    // An empty update list ran nothing.
+    ws.receive({ action: "turbopack-message", data: [] });
+    expect(hotUpdates).toBe(1);
+  });
+
+  it("Next webpack: a rebuild whose hash did not move ran nothing and fires nothing", () => {
+    const ws = open(`ws://127.0.0.1:53586/_next/webpack-hmr`);
+    ws.receive({ action: "sync", hash: "a1", errors: [], warnings: [] });
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "a1", errors: [], warnings: [] });
+    expect(hotUpdates).toBe(0);
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "b2", errors: [], warnings: [] });
+    expect(hotUpdates).toBe(1);
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "b2", errors: [], warnings: [] });
+    expect(hotUpdates).toBe(1);
+  });
+
   it("leaves the app's own sockets alone, and the wrapped constructors behave as the real ones", () => {
     const own = open("ws://127.0.0.1:53586/api/live");
     own.receive({ action: "building" });

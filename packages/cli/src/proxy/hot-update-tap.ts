@@ -11,7 +11,11 @@
  *
  * - Vite (`vite-hmr` socket): an `update`.
  * - Next's webpack socket (`/_next/webpack-hmr`) and webpack-hot-middleware's Server-Sent Events (`/__webpack_hmr`):
- *   `building`, then `built` or `sync` with no errors, on the same channel.
+ *   `building`, then `built` or `sync` with no errors and a `hash` that moved, on the same channel (the page's
+ *   client applies an update only when the hash moved).
+ * - Next with Turbopack (the same socket, once it said `turbopack-connected`): a `turbopack-message` with updates,
+ *   which the page applies as it comes; its `building`/`built` come for every compile and fire nothing (Next 15.5's
+ *   dist/server/dev/hot-reloader-turbopack.js, dist/client/dev/hot-reloader/app/hot-reloader-app.js).
  * - webpack-dev-server (`/ws`, `/sockjs-node`): `invalid`, then `ok` or `warnings`, on the same socket (`still-ok`:
  *   nothing new was emitted, so nothing ran).
  *
@@ -64,8 +68,10 @@ export function tapHotUpdates(win: object, eventName: string): void {
     };
     const listen = (channel: { addEventListener?: (t: string, f: (e: { data?: unknown }) => void) => void }, kind: string): void => {
       let building = false;
+      let turbopack = false;
+      let lastHash: unknown;
       channel.addEventListener?.("message", (e) => {
-        let msg: { type?: unknown; action?: unknown; errors?: unknown } | null;
+        let msg: { type?: unknown; action?: unknown; errors?: unknown; hash?: unknown; data?: unknown } | null;
         try {
           msg = typeof e.data === "string" ? JSON.parse(e.data) : null;
         } catch {
@@ -77,15 +83,24 @@ export function tapHotUpdates(win: object, eventName: string): void {
           return;
         }
         const what = kind === "next" ? msg.action : msg.type;
+        if (kind === "next" && what === "turbopack-connected") turbopack = true;
+        if (turbopack) {
+          if (what === "turbopack-message" && Array.isArray(msg.data) && msg.data.length > 0) fire();
+          return;
+        }
         if (what === "building" || what === "invalid") {
           building = true;
           return;
         }
         const ended = kind === "next" ? what === "built" || what === "sync" : what === "ok" || what === "still-ok" || what === "warnings" || what === "errors";
-        if (!ended || !building) return;
+        if (!ended) return;
+        const hash = kind === "next" && typeof msg.hash === "string" && msg.hash ? msg.hash : undefined;
+        const sameHash = hash !== undefined && hash === lastHash;
+        if (hash !== undefined) lastHash = hash;
+        if (!building) return;
         building = false;
         const failed = kind === "next" ? Array.isArray(msg.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
-        if (!failed) fire();
+        if (!failed && !sameHash) fire();
       });
     };
     const wrap = (name: string, sse: boolean): void => {
