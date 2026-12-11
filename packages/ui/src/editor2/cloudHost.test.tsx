@@ -17,7 +17,7 @@ import {
 import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudApi, CloudBundle, CloudInfo } from "../api/controls.js";
-import { accountOf, CLOUD_PUBLIC_KEY, keyBytes, useCloudHost } from "./cloudHost.js";
+import { accountOf, builtInKey, CLOUD_PUBLIC_KEY, keyBytes, useCloudHost } from "./cloudHost.js";
 
 let keys: CryptoKeyPair;
 let wrong: CryptoKeyPair;
@@ -102,6 +102,14 @@ describe("Cloud host (#953 part 2, SY-8)", () => {
     expect(keyBytes(keyB64)?.length).toBeGreaterThan(60);
     expect(keyBytes("not base64 !!")).toBeNull();
     expect(keyBytes("")).toBeNull();
+  });
+
+  it("takes the built-in key from the build's VITE_INSPA_CLOUD_PUBLIC_KEY; unset or blank is no key", () => {
+    expect(builtInKey(undefined)).toBeNull();
+    expect(builtInKey("")).toBeNull();
+    expect(builtInKey("   ")).toBeNull();
+    expect(builtInKey(42)).toBeNull();
+    expect(builtInKey(` ${keyB64}\n`)).toBe(keyB64);
   });
 
   it("ships no key: without one there is no cloud prop and the daemon is never asked", () => {

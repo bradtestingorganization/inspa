@@ -10,7 +10,10 @@
  * - Folders never hold context (`home-folders.ts`).
  *
  * How each kind is stored, by name (the kind is read back from the name):
- * - `link`: `<slug>.link.md`, a small Markdown file with the title and the URL.
+ * - `link`: `<slug>.link.md`, a small Markdown file with the title and the URL. Added from Home it is fetched once
+ *   ({@link addLinkContextIn}, #1216): the page's title, when it was fetched and a readable excerpt (credentials
+ *   redacted) go below the URL; a page that can't be read keeps the URL and {@link LINK_UNREAD}. Re-adding the same URL
+ *   replaces that file.
  * - `transcript`: `<slug>.transcript.md`, the text.
  * - `doc`: `<slug>.md`, the text.
  * - `file`: `<slug>.<ext>`, the uploaded bytes as they are, at most {@link MAX_CONTEXT_FILE_BYTES}.
@@ -22,6 +25,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DESIGN_DIR, redactString } from "@inspa/core";
+import { fetchLinkPage, type LinkFetchOptions, type LinkPage } from "./link-fetch.js";
 
 export const CONTEXT_DIR = "context";
 export const CONTEXT_PATH = `${DESIGN_DIR}/${CONTEXT_DIR}`;
@@ -35,7 +39,7 @@ export const MAX_CONTEXT_TEXT = 2 * 1024 * 1024;
 const MAX_SLUG = 60;
 
 export type ContextInput =
-  | { kind: "link"; name: string; url: string }
+  | { kind: "link"; name: string; url: string; page?: LinkPage }
   | { kind: "transcript" | "doc"; name: string; content: string }
   | { kind: "file"; name: string; content: Uint8Array };
 
@@ -46,7 +50,12 @@ export interface ContextEntry {
   /** What Home and a run show: the link's title, or the name without its suffix. */
   title: string;
   size: number;
+  /** A link whose page couldn't be read: the one plain sentence Home shows ({@link LINK_UNREAD}). */
+  note?: string;
 }
+
+/** What Home's row and the `.link.md` say when a link's page couldn't be read (DX-5 State). */
+export const LINK_UNREAD = "Couldn't read this page; the agent gets the link only.";
 
 export interface RunContextEntry extends ContextEntry {
   /** Relative to the project root, POSIX (`inspa/context/brief.md`). */
@@ -132,8 +141,32 @@ function writeInto(dir: string, name: string, data: string | Uint8Array): void {
   }
 }
 
-function linkFile(title: string, url: string): string {
-  return `# ${title.replace(/[\r\n]+/g, " ").trim()}\n\n<${url}>\n`;
+function linkFile(title: string, url: string, page?: LinkPage): string {
+  const head = `# ${title.replace(/[\r\n]+/g, " ").trim()}\n\n<${url}>\n`;
+  if (!page) return head;
+  if (!page.ok) return `${head}\n${LINK_UNREAD}\n`;
+  // The excerpt is the page's words, not the designer's: credentials in it are redacted, never refused.
+  return `${head}\nFetched ${page.fetchedAt}.\n\n${redactString(page.text)}\n`;
+}
+
+/** The `.link.md` in `dir` that already holds `url` (re-adding a link refreshes it). */
+function linkFileFor(dir: string, url: string): string | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(dir)
+      .filter((n) => n.endsWith(".link.md"))
+      .sort();
+  } catch {
+    return undefined;
+  }
+  const line = `<${url}>`;
+  return names.find((n) => {
+    try {
+      return readFileSync(path.join(dir, n), "utf8").split("\n", 4).includes(line);
+    } catch {
+      return false;
+    }
+  });
 }
 
 function checkUrl(url: string): string {
@@ -157,10 +190,13 @@ export function addContextIn(dir: string, input: ContextInput): ContextEntry {
     const url = checkUrl(input.url);
     // Only the query is scanned: a path segment such as a Google Docs id is long and mixed-case but not a secret.
     if (hasSecret(new URL(url).search) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
-    const name = freeName(abs, contextSlug(title), ".link.md");
-    const body = linkFile(title, url);
+    const page = input.page;
+    // A fetched page's own title wins; the designer's name stays the file's name.
+    const shown = page?.ok && page.title ? redactString(page.title).replace(/\s+/g, " ").trim() || title : title;
+    const name = linkFileFor(abs, url) ?? freeName(abs, contextSlug(title), ".link.md");
+    const body = linkFile(shown, url, page);
     writeInto(abs, name, body);
-    return { name, kind: "link", title, size: Buffer.byteLength(body) };
+    return { name, kind: "link", title: shown, size: Buffer.byteLength(body), ...(page && !page.ok ? { note: LINK_UNREAD } : {}) };
   }
   if (input.kind === "transcript" || input.kind === "doc") {
     if (typeof input.content !== "string") throw new ContextError("Context text is missing.", "invalid");
@@ -189,6 +225,19 @@ export function addContextIn(dir: string, input: ContextInput): ContextEntry {
   throw new ContextError("Context is a file, a link, a transcript or a doc.", "invalid");
 }
 
+/**
+ * Adds a link and fetches its page once (#1216): checked like {@link addContextIn} first, so a refused link is never
+ * fetched; then the excerpt (or {@link LINK_UNREAD}) is written with it.
+ */
+export async function addLinkContextIn(dir: string, input: { name: string; url: string }, opts?: LinkFetchOptions): Promise<ContextEntry> {
+  const title = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
+  if (!title) throw new ContextError("Context needs a name.", "invalid");
+  const url = checkUrl(input.url);
+  if (hasSecret(new URL(url).search) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
+  const page = await fetchLinkPage(url, opts);
+  return addContextIn(dir, { kind: "link", name: title, url, page });
+}
+
 function titleOf(dir: string, name: string, kind: ContextKind): string {
   if (kind === "link") {
     try {
@@ -201,6 +250,14 @@ function titleOf(dir: string, name: string, kind: ContextKind): string {
   }
   if (kind === "transcript") return name.slice(0, -".transcript.md".length);
   return stem(name);
+}
+
+function unread(dir: string, name: string): boolean {
+  try {
+    return readFileSync(path.join(dir, name), "utf8").split("\n", 6).includes(LINK_UNREAD);
+  } catch {
+    return false;
+  }
 }
 
 /** The context in one folder, by name. A missing folder is no context. */
@@ -224,7 +281,9 @@ export function listContextIn(dir: string): ContextEntry[] {
     .sort()
     .map((name) => {
       const kind = kindOf(name);
-      return { name, kind, title: titleOf(abs, name, kind), size: statSync(path.join(abs, name)).size };
+      const entry: ContextEntry = { name, kind, title: titleOf(abs, name, kind), size: statSync(path.join(abs, name)).size };
+      if (kind === "link" && unread(abs, name)) entry.note = LINK_UNREAD;
+      return entry;
     });
 }
 
