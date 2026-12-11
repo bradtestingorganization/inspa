@@ -362,6 +362,8 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
       data-testid="run-card"
       data-run={run.id}
       data-status={status}
+      // The landed run's History step, once it is known (it is read just after the run lands): See changes opens on it.
+      data-step={run.stepN}
       data-need={status === "need" ? "" : undefined}
       data-open={open ? "" : undefined}
       aria-label={`${word}, ${run.prompt}`}
@@ -604,6 +606,7 @@ function StackControls({ host, you, showing }: { host: RunsHost; you: string | n
               data-testid="run-card"
               data-run={r.id}
               data-status={lineStatus(r)}
+              data-step={r.stepN}
               aria-label={`${lineWord(r, simple)}, ${r.prompt}`}
             >
               {r.options ? <OptionsCard run={r} commands={commands} /> : <PlainRunCard run={r} host={host} you={you} />}

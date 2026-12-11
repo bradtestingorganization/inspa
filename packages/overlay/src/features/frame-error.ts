@@ -7,8 +7,9 @@
  *
  * - **Once per error per load.** The same error from the same place (its name and message, and its first frame's
  *   script, line and column) posts once; a page load starts over, and so does a hot update (`inspa:hot-update`, which
- *   the Vite plugin's client fires): the updated code may throw the same error again, and the daemon may have
- *   cleared the crash. At most {@link MAX_FRAME_ERRORS} per load or update.
+ *   the Vite plugin's client fires, and behind the proxy its early script on a dev server's rebuild,
+ *   packages/cli/src/proxy/hot-update-tap.ts, #950): the updated code may throw the same error again, and the daemon
+ *   may have cleared the crash. At most {@link MAX_FRAME_ERRORS} per load or update.
  * - **Only to the editor.** An error message can carry page text, so it goes to the origin that said `inspa:hello`
  *   only. Errors from before the hello wait (at most {@link MAX_FRAME_ERRORS}) and go when it comes, for at most
  *   {@link WAIT_FOR_HELLO_MAX_MS}; a page that is not in a frame keeps none and never waits.

@@ -635,6 +635,28 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
 });
 
+test("OV-9: Esc keeps the typed text (written to the source), ⌘Z reverts it (#906)", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  expect(before).toContain('title="Invoices"');
+  await doubleClickText(page, "PageHeader", "h1");
+  const app2 = page.frameLocator("iframe.ed-app");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Bills");
+  const typed = editAnswer(page, /^\/api\/text-edit$/);
+  await page.keyboard.press("Escape");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
+  await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
+  await expect(app2.locator("h1")).toHaveText("Bills", { timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
+  await undoAfter(page, typed);
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
+  await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
+});
+
 test("OV-9: double-click text that comes from data says so, and nothing becomes editable", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
@@ -803,7 +825,7 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug �
   expect(before).not.toMatch(/\.page-header__actions \{[^}]*width/);
   try {
     await selectActionsGap(page);
-    const handle = page.locator("[data-testid=editor-resize-handle][data-edge=e]");
+    const handle = page.locator("[data-testid=editor-resize-edge][data-edge=e]");
     await expect(handle).toHaveCount(1);
     const css = await page
       .frameLocator("iframe.ed-app")
@@ -1042,7 +1064,8 @@ async function selectHeader(page: Page) {
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "PageHeader");
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByTestId("editor-selchip")).toContainText("PageHeader");
+  // The ring names the selection (a locked one's chip says only "Locked").
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "PageHeader");
   // The inspector may ease the camera: wait for the header to stop moving.
   await expect
     .poll(async () => {
@@ -1112,7 +1135,7 @@ test("OV-11: L locks the PageHeader from agents: grey chip on selection and hove
   await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
 
   await page.keyboard.press("l");
-  await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
   await expect(page.getByTestId("editor-selchip")).toHaveClass(/k-selchip--lock/);
   await expect(page.getByTestId("editor-overlay-live")).toHaveText("PageHeader locked from agents");
   await expect.poll(() => controls(page)).toHaveLength(1);
@@ -1142,7 +1165,7 @@ test("OV-11: L locks the PageHeader from agents: grey chip on selection and hove
   await page.mouse.move(head.x + 4, head.y + head.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveClass(/k-hover--lock/);
   await expect(page.getByTestId("editor-lockchip-hover")).toBeVisible();
-  await expect(page.getByTestId("editor-lockchip-hover")).toHaveText("PageHeader · locked");
+  await expect(page.getByTestId("editor-lockchip-hover")).toHaveText("Locked");
   await page.screenshot({ path: test.info().outputPath("lock-hover.png") });
   // An unlocked element's hover stays blue, with no lock chip.
   const pill = center((await inApp(page, ".pill", 3)).screen);
@@ -1153,7 +1176,7 @@ test("OV-11: L locks the PageHeader from agents: grey chip on selection and hove
 
   // L again unlocks.
   await selectHeader(page);
-  await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
   await page.keyboard.press("l");
   await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
   await expect(page.getByTestId("editor-overlay-live")).toHaveText("PageHeader unlocked for agents");
@@ -1217,7 +1240,7 @@ test("OV-11: a locked element is still yours: its text is edited by hand", async
   await zoomTo(page, 0.75);
   await selectTh(page);
   await page.keyboard.press("l");
-  await expect(page.getByTestId("editor-selchip")).toHaveText("th · locked");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
   await expect.poll(() => controls(page)).toHaveLength(1);
 
   const src = await page.frameLocator("iframe.ed-app").locator("th").first().getAttribute("data-inspa-src");

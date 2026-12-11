@@ -98,6 +98,8 @@ import type {
 import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
+import { handoffIdProblem } from "./handoff-body.js";
+import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
 import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
@@ -358,50 +360,6 @@ export function worktreePreview(start: DevServerStarter = frameworkDevServer()):
       throw e;
     }
   };
-}
-
-/**
- * `flowReports` (#1379): the canvas's reports of the flows the session touched, for the PR body.
- * Only the report's own words are accepted for a state cell; anything else is a 400.
- */
-function flowReportList(v: unknown): core.FlowReportInput[] {
-  if (v === undefined || v === null) return [];
-  const bad = () => new HttpError(400, `"flowReports" must be a list of { name, summary, rows }`);
-  if (!Array.isArray(v)) throw bad();
-  const cells = core.FLOW_REPORT_CELLS as readonly string[];
-  const count = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : 0);
-  return (v as unknown[]).slice(0, core.MAX_FLOW_REPORTS).map((x) => {
-    const o = x as Record<string, unknown> | null;
-    if (!o || typeof o.name !== "string" || !Array.isArray(o.rows)) throw bad();
-    const s = (o.summary ?? {}) as Record<string, unknown>;
-    const rows = (o.rows as unknown[]).slice(0, core.MAX_FLOW_REPORT_ROWS + 1).map((y) => {
-      const r = y as Record<string, unknown> | null;
-      if (!r || typeof r.step !== "string") throw bad();
-      const cell = (c: unknown) => {
-        if (typeof c !== "string" || !cells.includes(c)) throw bad();
-        return c as core.FlowReportCellText;
-      };
-      return {
-        step: r.step,
-        live: cell(r.live),
-        loading: cell(r.loading),
-        empty: cell(r.empty),
-        error: cell(r.error),
-        offSystem: typeof r.offSystem === "number" && Number.isInteger(r.offSystem) && r.offSystem >= 0 ? r.offSystem : null,
-        changed: typeof r.changed === "string" ? r.changed : "—",
-        ...(r.deadEnd === true ? { deadEnd: true } : {}),
-      };
-    });
-    return { name: o.name, summary: { steps: count(s.steps), branches: count(s.branches), deadEnds: count(s.deadEnds) }, rows };
-  });
-}
-
-function excludeList(v: unknown): number[] {
-  if (v === undefined || v === null) return [];
-  if (!Array.isArray(v) || !v.every((n) => typeof n === "number" && Number.isInteger(n) && n > 0)) {
-    throw new HttpError(400, `"exclude" must be a list of step numbers`);
-  }
-  return v as number[];
 }
 
 export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
@@ -710,10 +668,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     let kept: { ref: string; takes: core.KeptTake[] } | undefined;
     let keptError: string | undefined;
     try {
-      // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
+      // Ask first (#142, #848) and Visual only (#239): an option the ask-first rules stop (too many files, a new
+      // dependency, a locked element, a change to behaviour) is held for approval, not applied (approve lands it).
       // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
       const controls = core.readAgentControls(opts.root);
-      if (hold && (core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange) || core.holdsForFiles(controls.approval, picked.changedFiles))) {
+      const asked = hold ? await core.optionAskFirst(opts.root, picked, controls) : undefined;
+      if (asked?.verdict.needsApproval) {
         const needsApproval = await core.holdOption({
           session,
           variant: picked,
@@ -722,6 +682,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
           ...(lastSource?.component ? { component: lastSource.component } : {}),
           rules: controls.approval,
+          ...asked,
         });
         variants = [];
         lastPlan = undefined;
@@ -852,7 +813,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   }
 
   async function postHandoff(body: Record<string, unknown>) {
-    const id = str(body, "id", true)!;
+    // The same rule the router's command check refuses with (handoff-body.ts, #12).
+    const idProblem = handoffIdProblem(body);
+    if (idProblem) throw new HttpError(400, idProblem);
+    const id = body.id as string;
     const picked = variants.find((v) => v.id === id);
     if (!picked) throw new HttpError(404, `No live variant "${id}". Create variants first.`);
     const handoff = opts.handoff ?? core.handoff;
@@ -893,20 +857,20 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     if (state.isBusy() || core.isEditRunning(opts.root)) {
       throw new HttpError(409, "An edit is still running. Wait for it to finish, then try again.");
     }
-    const exclude = excludeList(body.exclude);
+    // The body's rules (session-handoff-body.ts) are the router's command check's too (#12): it refuses a body here
+    // in these words before the route runs. Which steps the session has is the route's alone.
+    let read: SessionHandoffBody;
+    try {
+      read = readSessionHandoffBody(body);
+    } catch (e) {
+      if (e instanceof SessionHandoffBodyError) throw new HttpError(400, e.message);
+      throw e;
+    }
+    const { exclude, notes, flowReports, prototypes } = read;
     const bad = exclude.filter((n) => n > session.cur);
     if (bad.length) throw new HttpError(400, `No step ${bad.join(", ")} in this session (steps 1..${session.cur}).`);
-    if (body.commitPerStep !== undefined && typeof body.commitPerStep !== "boolean") {
-      throw new HttpError(400, `"commitPerStep" must be true or false`);
-    }
-    const notes = str(body, "notes");
-    const flowReports = flowReportList(body.flowReports);
-    const prototypes = promotionList(body.prototypes);
     // Pinned designer notes (#290): all ticked by default; `excludeNotes` lists unticked note ids.
-    if (body.excludeNotes !== undefined && (!Array.isArray(body.excludeNotes) || body.excludeNotes.some((x) => typeof x !== "string"))) {
-      throw new HttpError(400, `"excludeNotes" must be a list of note ids`);
-    }
-    const skipNotes = new Set((body.excludeNotes as string[] | undefined) ?? []);
+    const skipNotes = new Set(read.excludeNotes);
     const pinnedNotes = (await core.listNotes(session)).filter((x) => !skipNotes.has(x.id));
     // A session opened from a pull request (#1668, launcher/pull-request.ts) adds to that PR's branch.
     const fromPr = await pullRequestOfBranch();
@@ -928,7 +892,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         ...(pinnedNotes.length ? { pinnedNotes } : {}),
         ...(flowReports.length ? { flowReports } : {}),
         exclude,
-        ...(body.commitPerStep ? { commitPerStep: true } : {}),
+        ...(read.commitPerStep ? { commitPerStep: true } : {}),
         ...(prototypes.length ? { prototypes } : {}),
         ...(before && afterUrl ? { beforeUrl: before.url, afterUrl } : {}),
         // Tickets (#1359): a session started from an issue says `Closes #n` in its PR.
@@ -949,25 +913,6 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     } finally {
       await before?.stop().catch(() => undefined);
     }
-  }
-
-  /** `prototypes` (#437): `[{ slug, file, route }]`, the prototype screens to promote to real pages. */
-  function promotionList(v: unknown): core.PrototypePromotion[] {
-    if (v === undefined) return [];
-    if (!Array.isArray(v)) throw new HttpError(400, `"prototypes" must be a list of { slug, file, route }`);
-    const out: core.PrototypePromotion[] = [];
-    for (const x of v as unknown[]) {
-      const o = x as Record<string, unknown> | null;
-      if (!o || typeof o.slug !== "string" || typeof o.file !== "string" || typeof o.route !== "string")
-        throw new HttpError(400, `"prototypes" must be a list of { slug, file, route }`);
-      const file = o.file.trim().replace(/^\.\//, "");
-      const route = o.route.trim();
-      if (!core.validPromotionFile(file)) throw new HttpError(400, `"${o.file}" isn't a page file path (a .tsx or .jsx file inside the project).`);
-      if (!core.validPromotionRoute(route)) throw new HttpError(400, `"${o.route}" isn't a route like /billing.`);
-      if (out.some((p) => p.slug === o.slug || p.file === file)) throw new HttpError(400, `Each prototype and page file can be promoted once.`);
-      out.push({ slug: o.slug, file, route });
-    }
-    return out;
   }
 
   /**
@@ -1155,11 +1100,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       throw new HttpError(500, `Couldn't start a design session: ${e instanceof Error ? e.message : String(e)}`);
     }
     try {
-      // Visual only (#239): a preview whose edit changes behaviour is held for approval, not kept (approve lands it).
-      // Only when the client says it can show the held answer: otherwise it is kept flagged, as before.
+      // Ask first (#142, #848) and Visual only (#239): a preview the ask-first rules stop is held for approval, not
+      // kept (approve lands it). Only when the client says it can show the held answer: otherwise it is kept flagged.
       const controls = core.readAgentControls(opts.root);
-      if (hold && (core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange) || core.holdsForFiles(controls.approval, p.variant.changedFiles))) {
-        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval });
+      const asked = hold ? await core.optionAskFirst(opts.root, p.variant, controls) : undefined;
+      if (asked?.verdict.needsApproval) {
+        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval, ...asked });
         preview = undefined;
         return { ok: true, needsApproval, session: publicSession(session) };
       }

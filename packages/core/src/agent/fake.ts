@@ -590,6 +590,39 @@ export function fakeSortLine(file: string): string {
 }
 
 /**
+ * The check pass's type check (#1143, QH-1): in a prompt, makes the FakeAgent also add a type error to the selected
+ * element's file when it is TypeScript ({@link FAKE_TYPE_ERROR_LINE}). Vite strips types, so the app still renders; the
+ * check pass's retry takes the line out again (unless `fake:stubborn`).
+ */
+export const FAKE_TYPE_ERROR_HINT = "fake:type-error";
+
+/** The line a `fake:type-error` run adds: a string where a number is declared (TS2322). */
+export const FAKE_TYPE_ERROR_LINE = 'const fakeTypeError: number = "inspa";';
+
+/**
+ * Ask first (#848): in a prompt, makes the FakeAgent also add {@link FAKE_DEP_NAME} to the project's `package.json`
+ * dependencies (creating the file when there is none), so tests can see a step or a pick held for a new dependency.
+ */
+export const FAKE_DEP_HINT = "fake:dep";
+
+/** The package a `fake:dep` run adds. Never installed or imported, so the app still runs. */
+export const FAKE_DEP_NAME = "inspa-fake-dep";
+
+/** `package.json`'s text with {@link FAKE_DEP_NAME} in its dependencies; `null` when it is there or the text is not JSON. */
+export function withFakeDep(text: string | null): string | null {
+  let pkg: Record<string, unknown>;
+  try {
+    pkg = text === null ? {} : (JSON.parse(text) as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+  if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return null;
+  const deps = pkg["dependencies"] && typeof pkg["dependencies"] === "object" ? (pkg["dependencies"] as Record<string, unknown>) : {};
+  if (FAKE_DEP_NAME in deps) return null;
+  return `${JSON.stringify({ ...pkg, dependencies: { ...deps, [FAKE_DEP_NAME]: "1.0.0" } }, null, 2)}\n`;
+}
+
+/**
  * The check pass (#444): in a prompt, makes the FakeAgent ignore the findings it is sent back with, so its retry writes
  * the same values again and the step lands marked. Without it, a retry uses the token each finding suggests.
  */
@@ -858,6 +891,8 @@ export class FakeAgent implements AgentAdapter {
     for (const t of targets) byFile.set(t.file, [...(byFile.get(t.file) ?? []), t]);
     const done: string[] = [];
     const sorts = new RegExp(`(^|[^\\w:])${FAKE_SORT_HINT}(?![\\w-])`).test(task.prompt);
+    // #1143: `fake:type-error` adds a type error to a TypeScript target's file; the check's retry takes it out.
+    const typeErrs = new RegExp(`(^|[^\\w:])${FAKE_TYPE_ERROR_HINT}(?![\\w-])`).test(task.prompt);
     let first: { tag: string; edit: FakeEdit } | undefined;
     // What each target was shown as (#1592): the source around it, from its context.
     const shownOf = new Map<unknown, { source?: string | undefined; startLine?: number | undefined }>([
@@ -896,12 +931,30 @@ export class FakeAgent implements AgentAdapter {
         const line = fakeSortLine(rel);
         if (!source.includes(line)) source = `${source}${source.endsWith("\n") ? "" : "\n"}${line}\n`;
       }
+      if (typeErrs && file === target.file && /\.[cm]?tsx?$/i.test(rel)) {
+        const has = source.includes(FAKE_TYPE_ERROR_LINE);
+        if (checkFixed && has) source = source.replace(`${FAKE_TYPE_ERROR_LINE}\n`, "").replace(FAKE_TYPE_ERROR_LINE, "");
+        else if (!checkFixed && !has) source = `${source}${source.endsWith("\n") ? "" : "\n"}${FAKE_TYPE_ERROR_LINE}\n`;
+      }
       throwIfAborted(opts.signal);
       announce(abs, source);
       await writeFileAtomic(abs, source, "utf8");
       wrote(abs);
       if (!changed.includes(rel)) changed.push(rel);
       emit({ type: "file-changed", message: `Edited ${rel}`, file: rel });
+    }
+    // #848: `fake:dep` also adds a dependency to the project's package.json, once.
+    if (new RegExp(`(^|[^\\w:])${FAKE_DEP_HINT}(?![\\w-])`).test(task.prompt)) {
+      const { abs, rel } = resolveInside(opts.cwd, "package.json");
+      const next = withFakeDep(await readFile(abs, "utf8").catch(() => null));
+      if (next !== null) {
+        throwIfAborted(opts.signal);
+        announce(abs, next);
+        await writeFileAtomic(abs, next, "utf8");
+        wrote(abs);
+        if (!changed.includes(rel)) changed.push(rel);
+        emit({ type: "file-changed", message: `Edited ${rel}`, file: rel });
+      }
     }
     const { tag, edit } = first!;
     const rel = resolveInside(opts.cwd, target.file).rel;

@@ -184,6 +184,18 @@ test("Create invoice shows the new row; Reset restores it; Save as state writes 
   await state.click();
   await expect(page.frameLocator(APP_FRAME).first().getByText("3 invoices")).toBeVisible({ timeout: 30_000 });
   await expect(page.frameLocator(APP_FRAME).first().getByText("Saved Co")).toBeVisible();
+
+  // Back to Data: picking a state is saved in the layout, and the next tests share this app and its layout.
+  const layout = async () => (await page.request.get(new URL("/api/workspace", baseUrl).toString())).text();
+  await expect.poll(async () => (await layout()).includes("three-invoices"), { timeout: 10_000 }).toBe(true);
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
+  await page.locator('[data-frame="s1"]').getByTestId("editor-frame-state").click();
+  await page.getByTestId("editor-frame-state-menu").locator('[data-item=""]').click();
+  await expect(page.frameLocator(APP_FRAME).first().getByText("2 invoices")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => (await layout()).includes("three-invoices"), { timeout: 10_000 }).toBe(false);
 });
 
 test("sign-in answers the fake user; the Signed out state answers 401", async ({ page }, info) => {

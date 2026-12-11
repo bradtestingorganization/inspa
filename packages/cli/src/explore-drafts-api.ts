@@ -14,8 +14,12 @@
  *   POST   /api/explore-drafts/<id>/prompt { prompt, takes?, name? } → { ok, explore: ExploreDraftRecord[] }
  *                                                      (a prompt on an explore draft: the agent starts from it and
  *                                                      keeps new explore drafts beside it; it never changes, #721)
- *   DELETE /api/explore-drafts/<id>                  → { ok, id }
+ *   DELETE /api/explore-drafts/<id>                  → { ok, id, ids }   (throws it away: one change to the ref)
+ *   DELETE /api/explore-drafts?set=<name>            → { ok, set, ids }  (a whole set: the takes of one ask, or the
+ *                                                      options that lost pick <name>, in one change; DX-6)
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
+ *   POST   /api/explore-drafts/_restore { ids }      → { ok, drafts }  (undoes a throw-away of several, in one change;
+ *                                                      `_restore` can't be a draft's id)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
  *                                                    → { ok, winner, rejected, intent }
  *   POST   /api/explore-drafts/<id>/make-real { to: "draft", name? } | { to: "route", take?, file?, route? }
@@ -36,6 +40,8 @@ import path from "node:path";
 import {
   createExploreDraft,
   deleteExploreDraft,
+  deleteExploreDrafts,
+  exploreSetIds,
   checkExploreDraft,
   type ExploreCheck,
   type ExploreCopy,
@@ -54,10 +60,12 @@ import {
   readExploreDraft,
   reconcileMadeReal,
   restoreExploreDraft,
+  restoreExploreDrafts,
   writeExploreDraftFiles,
   type ExploreDraftInput,
   type MakeItRealTarget,
   type Session,
+  withOriginPage,
 } from "@inspa/core";
 import { FIDELITIES, type Fidelity } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
@@ -286,6 +294,17 @@ export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck
   };
 }
 
+/** The path segment of the undo for a set (`POST /api/explore-drafts/_restore`): no draft's id starts with `_`. */
+export const EXPLORE_RESTORE_SEGMENT = "_restore";
+
+/** The body of `POST /api/explore-drafts/_restore { ids }`, checked: the explore drafts to bring back. */
+export function parseRestoreRequest(raw: unknown): string[] {
+  const ids = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>).ids : undefined;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_EXPLORE_FILES || !ids.every(isDraftName))
+    throw new BadRequest("ids must be a list of the explore drafts to bring back");
+  return ids as string[];
+}
+
 const NO_SESSION = new ExploreDraftError("no-history", "Explore drafts need a design open on this project");
 
 export function createExploreDraftsApi(opts: EditApiOptions) {
@@ -306,6 +325,15 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
     const [id, action, ...extra] = rest ? rest.split("/") : [];
     const method = req.method ?? "GET";
+
+    // DX-6: Undo a throw-away of several, in one change to the ref.
+    if (id === EXPLORE_RESTORE_SEGMENT && action === undefined) {
+      if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
+      const ids = parseRestoreRequest(await body(req));
+      const drafts = await restoreExploreDrafts(opts.root, (await session()).id, ids);
+      if (!drafts.length) return sendJson(res, 404, { ok: false, error: "There is nothing thrown away to bring back", reason: "not-found" });
+      return sendJson(res, 200, { ok: true, drafts });
+    }
     if (
       extra.length ||
       (action !== undefined &&
@@ -320,10 +348,21 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
 
     if (id === undefined) {
       if (method === "GET") return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, (await session()).id) });
-      if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET or POST", reason: "invalid-request" });
+      if (method === "DELETE") {
+        // DX-6: throw a whole set away, in one change to the ref.
+        const set = new URLSearchParams((req.url ?? "").split("?")[1] ?? "").get("set") ?? "";
+        if (!isDraftName(set)) throw new BadRequest("Say which set to throw away: ?set=<name>");
+        const sid = (await session()).id;
+        const ids = await deleteExploreDrafts(opts.root, sid, exploreSetIds(await listExploreDrafts(opts.root, sid), set));
+        if (!ids.length) return sendJson(res, 404, { ok: false, error: `There is no explore set "${set}" to throw away`, reason: "not-found" });
+        return sendJson(res, 200, { ok: true, set, ids });
+      }
+      if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET, POST or DELETE", reason: "invalid-request" });
       const raw = await body(req);
       if (raw && typeof raw === "object" && !Array.isArray(raw) && "prompt" in raw) {
         const ask = parseExplorePromptRequest(raw);
+        // SR-8: beside a screen, the draft remembers the page that draws it, so Make it real can replace that page.
+        if (ask.parent) ask.parent = withOriginPage(opts.root, ask.parent);
         const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
         const explore = await exploreFromPrompt(opts.root, (await session()).id, ask, agent);
         return sendJson(res, 200, { ok: true, explore });
@@ -343,7 +382,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       if (method !== "DELETE") return sendJson(res, 405, { ok: false, error: "Use GET or DELETE", reason: "invalid-request" });
       if (!(await deleteExploreDraft(opts.root, (await session()).id, id)))
         return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}" to throw away`, reason: "not-found" });
-      return sendJson(res, 200, { ok: true, id });
+      return sendJson(res, 200, { ok: true, id, ids: [id] });
     }
 
     if (action === "render") {

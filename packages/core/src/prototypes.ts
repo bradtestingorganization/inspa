@@ -28,6 +28,7 @@ import { DRAFT_FIRST_TAKE, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, screenDr
 import { PICKED_MIX, pickedTake, readIntent, type IntentRecord, type IntentTake } from "./draft-intent.js";
 import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
+import { screenScope } from "./screen-scope.js";
 import { clipText, safeText } from "./pr-body.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
@@ -100,6 +101,17 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
   }
   const base = isDir(path.join(root, "src")) ? "src/pages" : "pages";
   return { slug, file: `${base}/${pascalCase(slug)}.tsx`, route };
+}
+
+/**
+ * SR-8: the screen an explore draft is made beside, with the page file that draws it (SR-1's route → page, through
+ * {@link screenScope}) when the client named none, so Make it real can put a pick back onto that page. A screen with
+ * no page of its own (a links-only router, a placeholder screen) keeps no file. A file already named is kept as it is.
+ */
+export function withOriginPage<P extends { route: string; file?: string }>(root: string, parent: P | null | undefined): P | null | undefined {
+  if (!parent || parent.file) return parent;
+  const file = screenScope(root, { route: parent.route })?.page.file;
+  return file ? { ...parent, file } : parent;
 }
 
 /** A root-relative page path a promotion may use: inside the root, a `.tsx`/`.jsx` file, never in `.inspa/` or `inspa/drafts/`. */
