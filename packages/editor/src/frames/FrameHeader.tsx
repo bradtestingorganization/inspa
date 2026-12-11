@@ -85,7 +85,8 @@ function useAllChips(): readonly FrameChip[] {
 function chipsShown<C extends Pick<FrameChip, "kind" | "collapses">>(all: readonly C[], shown: ChipsShown): readonly C[] {
   if (shown === "all") return all;
   if (shown === "compact") return all.filter((c) => !c.collapses);
-  return shown === "state" ? all.filter((c) => c.kind === "state") : [];
+  // Narrower still (#1412) the state chip draws itself as its badge (StateChip.tsx reads the same mode).
+  return shown === "state" || shown === "badge" ? all.filter((c) => c.kind === "state") : [];
 }
 
 export function FrameHeader({ frame: f }: { frame: Frame }) {

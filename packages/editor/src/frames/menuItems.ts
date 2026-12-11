@@ -10,12 +10,18 @@
  * real (FR-19) shows only on an explore draft or a proposal. An explore draft gets the two places E15 names: "moves it
  * into inspa/drafts/ or onto a route", as "Make it real in Drafts" and "Make it real on a page". An explore draft is
  * free to throw away (DX-6): its Remove reads "Throw away", and one in a set of several also offers "Throw away the set".
+ *
+ * Size and Theme lead the menu while the header has no room for their chips (compact, under 440 px of frame on
+ * screen; #1412, AU-4): each row says the current value and opens that chip's own menu in its place, so picking a
+ * size or a theme works the same from ⋯ or a right-click at any zoom. Theme only where the theme chip would show.
  */
 import type { FrameCommands } from "./commands.js";
 import { COMING_SOON } from "./commands.js";
 import type { ExploreOrigin } from "./facts.js";
 
 export type FrameMenuItemId =
+  | "size"
+  | "theme"
   | "focus"
   | "interact"
   | "openInChrome"
@@ -41,6 +47,10 @@ export interface FrameMenuItem {
   label: string;
   /** The key shown on the right (kbd text), if the row has one. */
   keys?: string;
+  /** The current value shown on the right, muted ("Desktop · 1280" for Size). */
+  hint?: string;
+  /** The row opens a menu of its own (Size, Theme). */
+  submenu?: boolean;
   /** Not live yet: drawn with aria-disabled and `title`. */
   disabled: boolean;
   /** The tooltip of a disabled row. */
@@ -94,6 +104,10 @@ export interface MenuContext {
   exploreSet?: { name: string; size: number };
   /** SR-8: the screen an explore draft was made beside: "Replace <name>" leads its Make it real rows. */
   origin?: ExploreOrigin;
+  /** #1412: the size chip's words ("Desktop · 1280") while the header has no room for the chip: a Size row leads. */
+  size?: string;
+  /** #1412: the theme chip's word ("Light") while the header has no room for it and the app has a dark mode. */
+  theme?: string;
 }
 
 interface Row {
@@ -142,6 +156,10 @@ const ROWS: readonly Row[] = [
 /** The rows of a frame's menu, in order, with what is live. */
 export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): FrameMenuItem[] {
   const out: FrameMenuItem[] = [];
+  // The chips the header had no room for (#1412). They open their own menus, which say when a pick isn't live yet.
+  if (ctx.size !== undefined) out.push({ id: "size", label: "Size", hint: ctx.size, submenu: true, disabled: false });
+  if (ctx.theme !== undefined) out.push({ id: "theme", label: "Theme", hint: ctx.theme, submenu: true, disabled: false });
+  const lead = out.length > 0;
   for (const r of ROWS) {
     if (r.pro && ctx.simple) continue;
     if (r.id === "comment" && !ctx.comment) continue;
@@ -197,7 +215,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
                     ? "This frame has no page yet"
                     : COMING_SOON,
           }),
-      ...(r.sep ? { sep: true } : {}),
+      ...(r.sep || (lead && r.id === "focus") ? { sep: true } : {}),
       ...(r.danger ? { danger: true } : {}),
     });
   }
