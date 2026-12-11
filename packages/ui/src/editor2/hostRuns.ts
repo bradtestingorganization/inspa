@@ -1211,7 +1211,7 @@ export function pickView(v: PromptDetail["view"] | undefined): { view?: { width:
   return { view: { width: v.width, height: v.height, ...(typeof v.theme === "string" ? { theme: v.theme } : {}) } };
 }
 
-/** OP-3: at most this many screens per option are drawn (each is a live frame); the rest are on the option's card. */
+/** OP-3: at most this many screens per option are drawn (each is a live frame, and ×3 makes three rows of them). */
 export const OPEN_OPTION_SCREENS = 4;
 
 type CanvasFrame = { id: string; route?: string; draft?: unknown; x: number; y: number; w: number; h: number };
