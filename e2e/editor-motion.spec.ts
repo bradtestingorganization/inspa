@@ -4,7 +4,7 @@
 // and a pressed scale set in the inspector land in Sidebar.css and show live in the frame; pinning a state writes
 // nothing; ⌘Z takes back exactly one step.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -199,4 +199,174 @@ test("MO-1: a hover transition and a pressed scale set in the inspector land in 
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(read, { timeout: 15_000 }).toBe(afterHover);
   await expect.poll(activeRule, { timeout: 30_000 }).toBe(null);
+});
+
+// Polish pass (POL-Motion, POL-Feel; .claude/skills/polish-pass): runs only with INSPA_POLISH_DIR set, after the test
+// above has left a 200 ms ease-out transition and a hover fill in Sidebar.css. Saves the Motion section at 1x and 2x,
+// light and dark, with reduced motion, and with keyboard focus; records a short video of pinning states and Play; and
+// writes the measurements (long tasks, hit targets, labels, focus ring, contrast, animated properties) to motion-polish.json.
+test("polish: Motion section, light and dark, 1x and 2x, reduced motion, keyboard focus, video", async ({ browser }) => {
+  const out = process.env.INSPA_POLISH_DIR;
+  test.skip(!out, "set INSPA_POLISH_DIR to save the polish evidence");
+  test.setTimeout(300_000);
+  const runs = [
+    { name: "light-1x", theme: "light", dsf: 1, reduced: false, video: true },
+    { name: "light-2x", theme: "light", dsf: 2, reduced: false, video: false },
+    { name: "dark-1x", theme: "dark", dsf: 1, reduced: false, video: false },
+    { name: "dark-2x", theme: "dark", dsf: 2, reduced: false, video: false },
+    { name: "reduced-2x", theme: "light", dsf: 2, reduced: true, video: false },
+  ] as const;
+  const report: Record<string, unknown> = {};
+  for (const run of runs) {
+    const ctx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: run.dsf,
+      reducedMotion: run.reduced ? "reduce" : "no-preference",
+      ...(run.video ? { recordVideo: { dir: `${out}/video`, size: { width: 1440, height: 900 } } } : {}),
+    });
+    const page = await ctx.newPage();
+    await page.addInitScript((t) => {
+      localStorage.setItem("inspa:chrome-theme", t);
+      const w = window as unknown as { __lt: number[] };
+      w.__lt = [];
+      try {
+        new PerformanceObserver((l) => {
+          for (const e of l.getEntries()) w.__lt.push(Math.round(e.duration));
+        }).observe({ type: "longtask", buffered: false });
+      } catch {
+        /* no longtask support */
+      }
+    }, run.theme);
+    await open(page);
+    await selectToggle(page);
+    const head = page.getByTestId("editor-design-motion-head");
+    await expect(head).toBeVisible({ timeout: 15_000 });
+    if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+    const section = page.getByTestId("editor-motion");
+    // The click can land on the help toggle's <button> instead of the Sidebar: give whichever it is a transition.
+    const add = page.getByTestId("editor-motion-add");
+    await expect(add.or(page.getByTestId("editor-motion-transition"))).toBeVisible({ timeout: 15_000 });
+    if (await add.isVisible()) {
+      await add.click();
+      await page.getByTestId("editor-motion-property").locator("select").selectOption("background-color");
+      const dur = page.getByTestId("editor-motion-duration").locator("input");
+      await dur.fill("200");
+      await dur.press("Enter");
+      await expect(dur).toHaveValue("200");
+    }
+    report[`${run.name}-selection`] = await page
+      .getByTestId("editor-hover")
+      .getAttribute("data-name")
+      .catch(() => null);
+    await section.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    // Long tasks are counted from here: the interaction, not the app's first load.
+    await page.evaluate(() => ((window as unknown as { __lt: number[] }).__lt = []));
+    await page.screenshot({ path: `${out}/motion-${run.name}-before.png` });
+
+    // Hover over the pins (same-frame hover), pin Hover, Play, pin Press, unpin.
+    for (const id of ["hover", "active", "focusVisible"]) await page.getByTestId(`editor-motion-pin-${id}`).hover();
+    await page.getByTestId("editor-motion-pin-hover").click();
+    await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing hover on the frame");
+    const fill = page.getByTestId("editor-motion-hover-background-color").locator("input");
+    if (!(await fill.inputValue())) {
+      await fill.fill("var(--color-accent)");
+      await fill.press("Enter");
+      await expect(page.getByTestId("editor-motion-play")).toBeVisible({ timeout: 15_000 });
+    }
+    await page.waitForTimeout(1500);
+    await page.getByTestId("editor-motion-state").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${out}/motion-${run.name}-hover-pinned.png` });
+    await section.screenshot({ path: `${out}/motion-${run.name}-section-hover-pinned.png` });
+    if (run.name === "light-1x" || run.name === "reduced-2x") {
+      await page.getByTestId("editor-motion-pin-hover").click();
+      await expect(page.getByTestId("editor-motion-pinned")).toHaveCount(0);
+      await page.getByTestId("editor-motion-play").click();
+      await page.waitForTimeout(700);
+      await page.getByTestId("editor-motion-pin-active").click();
+      await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing press on the frame");
+      await page.waitForTimeout(400);
+      await page.getByTestId("editor-motion-state").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${out}/motion-${run.name}-press-pinned.png` });
+      await page.getByTestId("editor-motion-pin-active").click();
+      // A camera move with the section open: ⌃-wheel out and back in.
+      await page.mouse.move(600, 400);
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, 30);
+      await page.mouse.wheel(0, -30);
+      await page.keyboard.up("Control");
+      await page.waitForTimeout(300);
+    }
+    // Keyboard focus: focus the duration field, then Tab to the next control.
+    await page.getByTestId("editor-motion-property").locator("select").focus();
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(150);
+    const focus = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return {
+        tag: el.tagName,
+        testid: el.closest("[data-testid]")?.getAttribute("data-testid"),
+        outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`,
+        boxShadow: cs.boxShadow,
+      };
+    });
+    await section.screenshot({ path: `${out}/motion-${run.name}-keyboard-focus.png` });
+    const audit = await section.evaluate((root) => {
+      const lum = (c: string) => {
+        const m = c.match(/[\d.]+/g);
+        if (!m) return null;
+        const [r = 0, g = 0, b = 0, a] = m.map(Number);
+        if (a === 0) return null;
+        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const bgOf = (el: Element | null): number => {
+        for (let e = el; e; e = e.parentElement) {
+          const l = lum(getComputedStyle(e).backgroundColor);
+          if (l !== null) return l;
+        }
+        return 1;
+      };
+      const small: string[] = [];
+      const unlabeled: string[] = [];
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>("button, select, input, [role=button]"))) {
+        const r = el.getBoundingClientRect();
+        if (r.width && (r.height < 24 || r.width < 24))
+          small.push(`${el.tagName} ${el.getAttribute("data-testid") ?? el.textContent?.trim()} ${Math.round(r.width)}x${Math.round(r.height)}`);
+        const name = el.getAttribute("aria-label") || el.textContent?.trim() || el.closest("label")?.textContent?.trim() || el.getAttribute("title");
+        if (!name) unlabeled.push(`${el.tagName} ${el.getAttribute("data-testid") ?? ""}`);
+      }
+      const lowContrast: string[] = [];
+      let minContrast = 21;
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
+        const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim());
+        if (!own || !el.getClientRects().length) continue;
+        const fg = lum(getComputedStyle(el).color);
+        if (fg === null) continue;
+        const bg = bgOf(el);
+        const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        minContrast = Math.min(minContrast, ratio);
+        if (ratio < 4.5) lowContrast.push(`${el.tagName}.${el.className} "${el.textContent!.trim().slice(0, 30)}" ${ratio.toFixed(2)}`);
+      }
+      const layoutAnimated: string[] = [];
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
+        const cs = getComputedStyle(el);
+        const props = cs.transitionProperty.split(",").map((s) => s.trim());
+        const durs = cs.transitionDuration.split(",").map((s) => parseFloat(s));
+        props.forEach((p, i) => {
+          if ((durs[i % durs.length] ?? 0) > 0 && ["all", "width", "height", "top", "left"].includes(p))
+            layoutAnimated.push(`${el.tagName}.${el.className}: ${p} ${cs.transitionDuration}`);
+        });
+      }
+      return { small, unlabeled, minContrast: Number(minContrast.toFixed(2)), lowContrast, layoutAnimated };
+    });
+    const longTasks = await page.evaluate(() => (window as unknown as { __lt: number[] }).__lt);
+    report[run.name] = { focus, longTasks, ...audit };
+    const video = page.video();
+    await ctx.close();
+    if (video) report[`${run.name}-video`] = await video.path();
+  }
+  writeFileSync(`${out}/motion-polish.json`, JSON.stringify(report, null, 2));
 });
