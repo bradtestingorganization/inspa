@@ -129,7 +129,10 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
               const target = (a.effect as KeyframeEffect | null)?.target;
               return !(target instanceof Element && target.closest(".ed-roll"));
             });
-            const isLoop = (a: Animation) => a instanceof CSSAnimation && (a.effect as KeyframeEffect | null)?.getTiming().iterations === Infinity;
+            // Only with motion on: V3-01 M8 stops every loop under reduced motion, so there a running loop stays in the
+            // sample and fails T-MO-07's checks as before.
+            const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const isLoop = (a: Animation) => !reduced && a instanceof CSSAnimation && (a.effect as KeyframeEffect | null)?.getTiming().iterations === Infinity;
             const anims = all.filter((a) => !isLoop(a));
             const props = new Set<string>();
             let transformKeyframe = false;
