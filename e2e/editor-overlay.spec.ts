@@ -617,6 +617,28 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
 });
 
+test("OV-9: Esc keeps the typed text (written to the source), ⌘Z reverts it (#906)", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  expect(before).toContain('title="Invoices"');
+  await doubleClickText(page, "PageHeader", "h1");
+  const app2 = page.frameLocator("iframe.ed-app");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Bills");
+  const typed = editAnswer(page, /^\/api\/text-edit$/);
+  await page.keyboard.press("Escape");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
+  await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
+  await expect(app2.locator("h1")).toHaveText("Bills", { timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
+  await undoAfter(page, typed);
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
+  await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
+});
+
 test("OV-9: double-click text that comes from data says so, and nothing becomes editable", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
