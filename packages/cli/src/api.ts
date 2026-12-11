@@ -21,6 +21,11 @@
  *     that only reads `step` keeps working; a client opts in once it can show the held answer.
  *   POST /api/variants/regenerate { id, mode: "retry" | "more" } → { variants, replaced, failures, plan }  (#444)
  *   POST /api/variants/combine { picks: [{ id, hunks }], note? } → { variants, combined, plan }  (#472)
+ *   POST /api/variants/keep-all                              → { ok, optionSet }  (#1309: nothing selected, every
+ *                                                              option stays an explore draft set; none is picked)
+ * With nothing selected (#1309, OP-3), POST/GET /api/variants also answer `optionSet`: each option kept as an explore
+ * draft set on refs/inspa/explore/<session> ({ label, draft, screens: [{ route, files }], files, plan, metrics }), and
+ * a pick lands the option as one step and marks the others Rejected (`kept`).
  *
  * Regenerate (#444): `retry` rebuilds one option with its same direction on a new branch and
  * removes the old one; `more` keeps option `id` and replaces every other option with a close
@@ -397,6 +402,63 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   let lastOpenRun: OpenRunContext | undefined;
   /** Decision memory (#686, E15 › RN-13): the criteria set in the composer before ×3, kept with the live set. */
   let lastCriteria: string[] | undefined;
+  /**
+   * OP-3 drafts (#1309): the live open set's name on the explore ref. Each option of an open ×3 is kept as an explore
+   * draft set (`core.keepOpenOptions`) as soon as it is made, so the decide strip can preview it across screens.
+   */
+  let lastOptionSet: string | undefined;
+  let lastOptionSetError: string | undefined;
+
+  /**
+   * Keep the live open options as explore draft sets (#1309), replacing the set's earlier drafts (after a Retry or a
+   * Combine). Best effort: a failure is reported with the options, never fails them. Never touches the working tree.
+   */
+  async function keepOpenSet(): Promise<void> {
+    lastOptionSetError = undefined;
+    if (!lastOpenRun || !opts.session || variants.length === 0) return;
+    try {
+      const session = await opts.session.ensure();
+      let name = lastOptionSet;
+      if (name) {
+        const old = await core.readOptionSet(opts.root, session.id, name);
+        const ids = (old?.options ?? []).map((o) => o.draft).filter((d): d is string => !!d);
+        if (ids.length) await core.deleteExploreDrafts(opts.root, session.id, ids);
+      } else {
+        const base = core.slugify(lastPrompt).slice(0, 40).replace(/-+$/, "") || "options";
+        name = base;
+        for (let i = 2; await core.readOptionSet(opts.root, session.id, name); i++) name = `${base}-${i}`;
+      }
+      await core.keepOpenOptions(opts.root, {
+        session: session.id,
+        name,
+        prompt: lastPrompt,
+        options: variants.map((v) => ({
+          letter: v.letter,
+          baseCommit: v.baseCommit,
+          branch: v.branch,
+          ...(v.openPlan ? { openPlan: v.openPlan } : {}),
+          ...(v.direction ? { direction: v.direction } : {}),
+          ...(v.summary ? { summary: v.summary } : {}),
+          ...(v.headline ? { headline: v.headline } : {}),
+          ...(v.metrics ? { metrics: v.metrics } : {}),
+        })),
+        ...(lastCriteria?.length ? { criteria: lastCriteria } : {}),
+      });
+      lastOptionSet = name;
+    } catch (e) {
+      lastOptionSetError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** `{ optionSet }` for the live open set (#1309): per option its label, screens with their takes, files and metrics. */
+  async function optionSetField(): Promise<Record<string, unknown>> {
+    if (lastOptionSetError) return { optionSetError: lastOptionSetError };
+    if (!lastOptionSet || !opts.session) return {};
+    const session = opts.session.current();
+    if (!session) return {};
+    const set = await core.readOptionSet(opts.root, session.id, lastOptionSet).catch(() => undefined);
+    return set ? { optionSet: set } : {};
+  }
   let busy = false;
   /** Options being retried / made more like (#444), by id: they run outside `busy`. */
   const regenerating = new Map<string, "retry" | "more">();
@@ -638,8 +700,15 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     lastApproved = approved;
     lastOpenRun = openRun;
     lastCriteria = criteria;
+    lastOptionSet = undefined;
+    await keepOpenSet();
     publishMeasured("made");
-    return { variants: variants.map(publicVariant), plan: publicPlan(plan), ...uncommittedField(lastUncommitted, lastFrom) };
+    return {
+      variants: variants.map(publicVariant),
+      plan: publicPlan(plan),
+      ...uncommittedField(lastUncommitted, lastFrom),
+      ...(await optionSetField()),
+    };
   }
 
   /** Retry one option, or More like this (#444). Runs outside the board lock; see `handle`. */
@@ -673,7 +742,15 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       const fresh = new Map(r.variants.map((v) => [v.id, v]));
       variants = variants.map((v) => (r.replaced[v.id] ? fresh.get(r.replaced[v.id]!)! : v));
       if (Object.keys(r.replaced).length) publishMeasured(mode === "retry" ? "retried" : "more");
-      return { variants: variants.map(publicVariant), replaced: r.replaced, failures: r.failures, plan: publicPlan(lastPlan) };
+      // OP-3 drafts (#1309): the open set's explore drafts follow the replaced options.
+      if (Object.keys(r.replaced).length) await keepOpenSet();
+      return {
+        variants: variants.map(publicVariant),
+        replaced: r.replaced,
+        failures: r.failures,
+        plan: publicPlan(lastPlan),
+        ...(await optionSetField()),
+      };
     } finally {
       for (const x of ids) regenerating.delete(x);
     }
@@ -705,7 +782,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       });
       variants = r.variants;
       publishMeasured("combined");
-      return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan) };
+      await keepOpenSet();
+      return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan), ...(await optionSetField()) };
     } catch (e) {
       if (e instanceof core.CombineError) throw new HttpError(400, e.message);
       throw e;
@@ -730,7 +808,9 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const pickConditions = shotConditions(parseShotView(body.view), pickRoute);
     // Flow-level options (#258): `keepRejected: true` (the session's name as the pick's name) or a name keeps
     // the options that lost as Rejected explore drafts on `refs/inspa/explore/<session>`, never in the tree.
-    const keepName = keepRejectedName(body["keepRejected"], session.name);
+    // OP-3 drafts (#1309): an open set's options are already explore drafts; the pick marks the losers below instead.
+    const openSet = lastOptionSet;
+    const keepName = openSet ? undefined : keepRejectedName(body["keepRejected"], session.name);
     const why = str(body, "why");
     // Decision memory (#686): criteria added at the pick replace the composer's; the votes and why each loser lost.
     const decision = decisionFields({ criteria: body["criteria"], votes: body["votes"], rejected: body["rejected"] });
@@ -811,6 +891,32 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       variants = [];
       lastPlan = undefined;
       lastCriteria = undefined;
+      if (openSet) {
+        // OP-3 drafts (#1309): the pick landed as one step; its explore draft goes, the others stay Rejected with the
+        // criteria and reasons, and the pick's record lists every take. Best effort: the pick already happened.
+        lastOptionSet = undefined;
+        try {
+          const set = await core.pickOpenOption(opts.root, session.id, openSet, {
+            picked: picked.letter,
+            ...(why ? { why } : {}),
+            ...(criteria?.length ? { criteria } : {}),
+            ...(decision.rejected ? { rejected: decision.rejected } : {}),
+            step: session.cur,
+          });
+          kept = {
+            ref: core.exploreRef(session.id),
+            takes: set.options.map((o) => ({
+              option: o.label,
+              letter: o.label,
+              verdict: o.verdict === "picked" ? "picked" : "rejected",
+              ...(o.draft && o.verdict !== "picked" ? { explore: o.draft } : {}),
+              files: o.verdict === "picked" ? [] : o.files,
+            })),
+          };
+        } catch (e) {
+          keptError = e instanceof Error ? e.message : String(e);
+        }
+      }
       const note = await keepPickNote(session, picked, str(body, "notes"));
       return {
         ok: true,
@@ -824,6 +930,21 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       throw e;
     }
+  }
+
+  /**
+   * Keep all (#1309, OP-3): every option of the live open set stays an explore draft set, none is picked, and the
+   * options' sandboxes are removed. The working tree is untouched. 404 when there is no live open set.
+   */
+  async function postKeepAll(_body: Record<string, unknown>) {
+    const name = lastOptionSet;
+    const session = opts.session?.current();
+    if (!name || !session || variants.length === 0) throw new HttpError(404, "No live options to keep. Create options with nothing selected first.");
+    const set = await core.keepAllOpenOptions(opts.root, session.id, name);
+    lastOptionSet = undefined;
+    lastCriteria = undefined;
+    await close();
+    return { ok: true, optionSet: set };
   }
 
   /** #258: the pick's name its losing options are kept under: a name as given, or the session's name for `true`. */
@@ -1252,6 +1373,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       "/api/variants/continue": postContinue,
       "/api/variants/regenerate": postRegenerate,
       "/api/variants/combine": postCombine,
+      "/api/variants/keep-all": postKeepAll,
       "/api/handoff": postHandoff,
       "/api/component-preview": postPreview,
       "/api/component-preview/keep": postPreviewKeep,
@@ -1265,6 +1387,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           variants: variants.map(publicVariant),
           plan: publicPlan(lastPlan),
           ...uncommittedField(variants.length ? lastUncommitted : 0, lastFrom),
+          ...(variants.length ? await optionSetField() : {}),
         });
         return true;
       }
