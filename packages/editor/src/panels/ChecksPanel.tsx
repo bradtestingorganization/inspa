@@ -221,7 +221,13 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
   const listRef = useRef<HTMLDivElement>(null);
   // A row put back (⌘Z after a Fix) comes in from 8 px left, where it left.
   useRowFlip(listRef, "[data-row-key]", "row-key", "translateX(-8px)");
-  const select = (g: Group) => audits[g.frameId]?.bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: g.row.src });
+  const viewApi = useViewApi();
+  const select = (g: Group) => {
+    const bridge = audits[g.frameId]?.bridge;
+    // A screen read hidden has no page on the canvas to select in: select the screen, so the camera brings it live.
+    if (bridge) bridge.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: g.row.src });
+    else viewApi.getState().select(g.frameId);
+  };
   const writeFixes = async (gs: readonly Group[]): Promise<boolean> => {
     if (!writeStyle) return false;
     setBusy(true);

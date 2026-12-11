@@ -1,7 +1,7 @@
 /**
  * The Checks badge without opening the panel (master doc › E08 PN-1): each live screen is read once for its
  * off-token values and contrast, in its own frame (`inspa:get-audit`, then off again), and again every 20 s and
- * whenever the screens change. A screen with no live frame (a snapshot at far zoom) is read hidden (screenReader.ts,
+ * whenever the screens change. A screen with no live frame (a snapshot at far zoom) is read hidden once (screenReader.ts,
  * #1225), so the badge is known on the first open. The screen the open Checks panel keeps reading is skipped here: its own bridge is on.
  */
 import { PROTOCOL_VERSION, type AuditMessage } from "@inspa/protocol";
@@ -58,6 +58,10 @@ export function useBackgroundChecks(open: PanelId | null): void {
         for (const f of frames) {
           if (!live) return;
           if (f.draft || !f.src || f.id === skip) continue;
+          // A snapshot screen is loaded hidden only until it has been read once: reloading every far screen's app every
+          // sweep would run the user's pages nonstop behind the canvas. A Fix still clears its findings (clearChecks), and
+          // it is read again when it runs live (zoomed in or selected).
+          if (!iframeOf(f.id) && railCounts.getState().checksBy[f.id]) continue;
           const els = await readFrame(f);
           if (!els || !live) continue;
           const rows = await auditPage(els).catch(() => null);
