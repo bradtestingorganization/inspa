@@ -145,11 +145,15 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
   const lastFit = useRef<CamState | null>(null);
-  // First open (and the pages' own fit): the camera starts at the fit, no motion.
+  // First open (and the pages' own fit): the camera starts at the fit, no motion. Once the camera is placed, an
+  // automatic refit (screens the scan or a run added, the pages bar arriving) that would take a live canvas below live
+  // zoom keeps the camera where it is (#1230): the screen in use stays live, and the new screens wait for ⇧1.
   const fit = useCallback(() => {
     const el = root.current;
     if (!el) return;
     const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
+    const cam = view.getState();
+    if (cam.placed && lastFit.current && refitLeavesLive(cam.camera.zoom, next.zoom)) return;
     lastFit.current = next;
     view.getState().setCamera(next);
   }, [frames, view, safe]);
@@ -207,20 +211,10 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   }, [loaded, frames, fit, view]);
 
   usePinKey();
-  // The pages' own fit (the first open's scan, a run that added pages): while the camera is still untouched. Once the
-  // camera is placed, a refit that would take a live canvas below live zoom keeps the camera where it is (#1230): the
-  // screen in use stays live under the pointer, and the new screens wait beside it for ⇧1.
   const fitKey = useDoc((s) => s.pages.fit ?? 0);
   useEffect(() => {
-    if (!fitKey || touched.current) return;
-    const el = root.current;
-    const cam = view.getState();
-    if (el && cam.placed && lastFit.current) {
-      const next = fitFrames(framesRef.current, el.clientWidth, el.clientHeight, safe());
-      if (refitLeavesLive(cam.camera.zoom, next.zoom)) return;
-    }
-    fit();
-  }, [fitKey, fit, view, safe]);
+    if (fitKey && !touched.current) fit();
+  }, [fitKey, fit]);
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
