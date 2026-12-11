@@ -503,7 +503,7 @@ describe("figmaFrameToTsx with hostile Figma names (#1280)", () => {
   // Every string here comes from a shared Figma file, so any of them may be written to break out of the draft's code.
   const HOSTILE = [
     'quote " inside',
-    "back\\slash and \\\" escaped quote",
+    'back\\slash and \\" escaped quote',
     'x" data-x={globalThis.pwned = 1} y="',
     "{braces} and {globalThis.pwned = 1}",
     "ends */ a comment {globalThis.pwned = 1} /* again",
@@ -535,7 +535,14 @@ describe("figmaFrameToTsx with hostile Figma names (#1280)", () => {
     return {
       entry,
       mapping: {
-        mapped: names.map((n, i) => ({ id: `hit-${i}`, name: n, type: "INSTANCE", component: "Button", file: "src/components/Button.tsx", via: "layer-name" as const })),
+        mapped: names.map((n, i) => ({
+          id: `hit-${i}`,
+          name: n,
+          type: "INSTANCE",
+          component: "Button",
+          file: "src/components/Button.tsx",
+          via: "layer-name" as const,
+        })),
         unmapped: names.map((n, i) => ({ id: `miss-${i}`, name: n, type: "VECTOR" })),
         score: 0.5,
       },
@@ -567,7 +574,9 @@ describe("figmaFrameToTsx with hostile Figma names (#1280)", () => {
   /** What a `<p>` renders: its text and string-literal children, in order. */
   const pText = (el: ts.JsxElement) =>
     el.children
-      .map((c) => (ts.isJsxText(c) ? c.text : ts.isJsxExpression(c) && c.expression && ts.isStringLiteral(c.expression) ? c.expression.text : `<${ts.SyntaxKind[c.kind]}>`))
+      .map((c) =>
+        ts.isJsxText(c) ? c.text : ts.isJsxExpression(c) && c.expression && ts.isStringLiteral(c.expression) ? c.expression.text : `<${ts.SyntaxKind[c.kind]}>`,
+      )
       .join("");
 
   it("writes code that compiles cleanly and has the same shape as with plain names: no name can add code", () => {
