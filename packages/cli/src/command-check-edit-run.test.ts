@@ -15,25 +15,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FakeAgent } from "@inspa/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  CHECKED_BODY_LIMITS,
-  CHECKED_WRITES,
-  EMPTY_AS_OBJECT,
-  MAX_CHECKED_BODY,
-  ROUTE_REFUSALS,
-} from "./command-check.js";
+import { CHECKED_BODY_LIMITS, CHECKED_WRITES, EMPTY_AS_OBJECT, MAX_CHECKED_BODY, ROUTE_REFUSALS } from "./command-check.js";
 import { createEditApi } from "./edit-api.js";
-import {
-  EDIT_BODY_NOT_JSON,
-  EDIT_BODY_NOT_OBJECT,
-  EDIT_RUN_REFUSALS,
-} from "./edit-routes/request.js";
+import { EDIT_BODY_NOT_JSON, EDIT_BODY_NOT_OBJECT, EDIT_RUN_REFUSALS } from "./edit-routes/request.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
-const fakeUi = fileURLToPath(
-  new URL("../test/fixtures/fake-ui/", import.meta.url),
-);
+const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
 const PATH = "/api/edit";
 /** A selection no file holds: a body both sides take fails at the job's context build, before the agent is called. */
 const NOWHERE = "src/Missing.tsx:3:5";
@@ -47,8 +35,7 @@ const prevAgent = process.env.INSPA_AGENT;
 beforeAll(async () => {
   process.env.INSPA_AGENT = "fake";
   root = mkdtempSync(join(tmpdir(), "inspa-checked-edit-run-"));
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   git("init", "-q", "-b", "main");
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
@@ -89,37 +76,29 @@ function send(port: number, body: string): Promise<Reply> {
       "content-type": "application/json",
       "x-inspa-token": server.token,
     };
-    const req = request(
-      { host: "127.0.0.1", port, method: "POST", path: PATH, headers },
-      (res) => {
-        let text = "";
-        res.setEncoding("utf8");
-        res.on("data", (c) => (text += c));
-        res.on("end", () => {
-          try {
-            ok({
-              status: res.statusCode ?? 0,
-              json: JSON.parse(text) as Record<string, unknown>,
-            });
-          } catch {
-            // Reject rather than throw inside 'end', so a non-JSON reply fails the test instead of hanging it.
-            fail(
-              new Error(`${res.statusCode}: not JSON: ${text.slice(0, 200)}`),
-            );
-          }
-        });
-      },
-    );
+    const req = request({ host: "127.0.0.1", port, method: "POST", path: PATH, headers }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (text += c));
+      res.on("end", () => {
+        try {
+          ok({
+            status: res.statusCode ?? 0,
+            json: JSON.parse(text) as Record<string, unknown>,
+          });
+        } catch {
+          // Reject rather than throw inside 'end', so a non-JSON reply fails the test instead of hanging it.
+          fail(new Error(`${res.statusCode}: not JSON: ${text.slice(0, 200)}`));
+        }
+      });
+    });
     req.on("error", fail);
     req.end(body);
   });
 }
 
 /** Send `body` as JSON; `{ raw }` sends that text as it is. */
-const text = (body: unknown) =>
-  body && typeof body === "object" && "raw" in body
-    ? String(body.raw)
-    : JSON.stringify(body);
+const text = (body: unknown) => (body && typeof body === "object" && "raw" in body ? String(body.raw) : JSON.stringify(body));
 const routed = (body: unknown) => send(server.port, text(body));
 const own = (body: unknown) => send(barePort, text(body));
 
@@ -129,10 +108,7 @@ const sel = { src: NOWHERE };
 /** The route's own answer to a selection no file holds: the job starts, and its context build fails before the agent. */
 const MISSING = /Source file not found: src\/Missing\.tsx/;
 /** A reply without what differs per job (its id and thread entry), for comparing a started job's two replies. */
-const settled = ({
-  status,
-  json: { jobId: _job, thread: _thread, ...json },
-}: Reply) => ({ status, json });
+const settled = ({ status, json: { jobId: _job, thread: _thread, ...json } }: Reply) => ({ status, json });
 const png = (bytes: number) => ({
   mediaType: "image/png",
   data: Buffer.alloc(bytes, 1).toString("base64"),
@@ -141,9 +117,7 @@ const png = (bytes: number) => ({
 describe("The agent edit is checked by the router, at the route's own limit and in its words (#12)", () => {
   it("lists the write as checked, read up to the route's limit, with the route's refusal; an empty body is not {}", () => {
     expect(CHECKED_WRITES.has("edit.run")).toBe(true);
-    expect(ROUTE_REFUSALS.get("edit.run")).toBe(
-      EDIT_RUN_REFUSALS.get("edit.run"),
-    );
+    expect(ROUTE_REFUSALS.get("edit.run")).toBe(EDIT_RUN_REFUSALS.get("edit.run"));
     expect(EMPTY_AS_OBJECT.has("edit.run")).toBe(false);
     expect(CHECKED_BODY_LIMITS.get("edit.run")).toBe(MAX_EDIT_BODY);
     expect(MAX_EDIT_BODY).toBeGreaterThan(MAX_CHECKED_BODY);
@@ -154,50 +128,29 @@ describe("The agent edit is checked by the router, at the route's own limit and 
     [{ prompt: "make it blue" }, "selection is required"],
     [{ selection: "x", prompt: "make it blue" }, "selection is required"],
     [{ selection: {}, prompt: "make it blue" }, "selection.src is required"],
-    [
-      { selection: { src: "  " }, prompt: "make it blue" },
-      "selection.src is required",
-    ],
-    [
-      { selection: { src: 7 }, prompt: "make it blue" },
-      "selection.src is required",
-    ],
+    [{ selection: { src: "  " }, prompt: "make it blue" }, "selection.src is required"],
+    [{ selection: { src: 7 }, prompt: "make it blue" }, "selection.src is required"],
     [{ selection: sel }, "prompt is required"],
     [{ selection: sel, prompt: "   " }, "prompt is required"],
     [{ selection: sel, prompt: 5 }, "prompt is required"],
-    [
-      { selection: { ...sel, also: "x" }, prompt: "p" },
-      "selection.also must be an array",
-    ],
-    [
-      { selection: { ...sel, also: [{}] }, prompt: "p" },
-      "selection.also[].src is required",
-    ],
+    [{ selection: { ...sel, also: "x" }, prompt: "p" }, "selection.also must be an array"],
+    [{ selection: { ...sel, also: [{}] }, prompt: "p" }, "selection.also[].src is required"],
     [{ selection: sel, prompt: "p", images: "x" }, "images must be an array"],
-    [
-      { selection: sel, prompt: "p", fromHeldStep: "not a run" },
-      "fromHeldStep must be the id of the failed run whose step was held back",
-    ],
-    [
-      { selection: sel, prompt: "p", target: { kind: "nope" } },
-      'target.kind must be "open"',
-    ],
+    [{ selection: sel, prompt: "p", fromHeldStep: "not a run" }, "fromHeldStep must be the id of the failed run whose step was held back"],
+    [{ selection: sel, prompt: "p", target: { kind: "nope" } }, 'target.kind must be "open"'],
     [{ target: { kind: "open" } }, "prompt is required"],
     [[], "selection is required"],
     [null, EDIT_BODY_NOT_OBJECT],
     [7, EDIT_BODY_NOT_OBJECT],
     ["edit", EDIT_BODY_NOT_OBJECT],
-  ])(
-    "refuses %j as the route does: 400 with its sentence",
-    async (body, error) => {
-      const reply = await routed(body);
-      expect(reply).toEqual({
-        status: 400,
-        json: { ok: false, error, reason: "invalid-request" },
-      });
-      expect(reply).toEqual(await own(body));
-    },
-  );
+  ])("refuses %j as the route does: 400 with its sentence", async (body, error) => {
+    const reply = await routed(body);
+    expect(reply).toEqual({
+      status: 400,
+      json: { ok: false, error, reason: "invalid-request" },
+    });
+    expect(reply).toEqual(await own(body));
+  });
 
   it("never quotes a sent prop name or value back (#1572)", async () => {
     for (const body of [
