@@ -27,7 +27,10 @@ export interface MotionReadResponse {
 
 export interface MotionWriteRequest {
   sel: string;
-  patch: { transition?: MotionTransitionWire[]; states?: Partial<Record<MotionStateWire, MotionDeclWire[]>> };
+  patch: {
+    transition?: MotionTransitionWire[];
+    states?: Partial<Record<MotionStateWire, MotionDeclWire[]>>;
+  };
   route?: string;
 }
 
@@ -74,7 +77,11 @@ export function motionApi({ base, fetchImpl }: Http): MotionApi {
     },
     async motionWrite(req) {
       const body = await failOr(
-        await fetchImpl(base + "/api/motion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) }),
+        await fetchImpl(base + "/api/motion", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(req),
+        }),
       );
       return {
         files: strings(body.files),

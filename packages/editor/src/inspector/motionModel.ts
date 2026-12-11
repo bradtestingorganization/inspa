@@ -33,19 +33,43 @@ export function transitionProperties(system: MotionInfo["system"]): readonly str
 }
 
 /** A new transition when there is none: POL-Motion's 140 ms ease-out on everything. */
-export const DEFAULT_TRANSITION: MotionTransition = { property: "all", durationMs: 140, easing: "ease-out", delayMs: 0 };
+export const DEFAULT_TRANSITION: MotionTransition = {
+  property: "all",
+  durationMs: 140,
+  easing: "ease-out",
+  delayMs: 0,
+};
 
 /** The states, in the pins' order, with the words the section uses (Terms: "press", not "active"). */
-export const MOTION_STATES: ReadonlyArray<{ id: MotionState; label: string; forced: "hover" | "active" | "focus-visible" }> = [
+export const MOTION_STATES: ReadonlyArray<{
+  id: MotionState;
+  label: string;
+  forced: "hover" | "active" | "focus-visible";
+}> = [
   { id: "hover", label: "Hover", forced: "hover" },
   { id: "active", label: "Press", forced: "active" },
   { id: "focusVisible", label: "Focus", forced: "focus-visible" },
 ];
 
 /** The style rows each state offers: the CSS property, its label and a placeholder. */
-export const STATE_PROPS: ReadonlyArray<{ prop: string; label: string; name: string; placeholder: string }> = [
-  { prop: "background-color", label: "Fill", name: "Fill", placeholder: "var(--color-accent)" },
-  { prop: "color", label: "Text", name: "Text colour", placeholder: "var(--color-text)" },
+export const STATE_PROPS: ReadonlyArray<{
+  prop: string;
+  label: string;
+  name: string;
+  placeholder: string;
+}> = [
+  {
+    prop: "background-color",
+    label: "Fill",
+    name: "Fill",
+    placeholder: "var(--color-accent)",
+  },
+  {
+    prop: "color",
+    label: "Text",
+    name: "Text colour",
+    placeholder: "var(--color-text)",
+  },
   { prop: "scale", label: "Scale", name: "Scale", placeholder: "0.97" },
   { prop: "opacity", label: "Op", name: "Opacity", placeholder: "0.8" },
 ];

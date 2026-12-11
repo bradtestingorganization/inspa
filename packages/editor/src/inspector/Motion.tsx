@@ -238,7 +238,13 @@ export function MotionSection({
                   aria-label="Transition property"
                   value={t.property}
                   disabled={!editable}
-                  onChange={(e) => void write(transitionPatch(info.transition, { property: e.target.value }))}
+                  onChange={(e) =>
+                    void write(
+                      transitionPatch(info.transition, {
+                        property: e.target.value,
+                      }),
+                    )
+                  }
                 >
                   {!props.includes(t.property) && <option value={t.property}>{t.property}</option>}
                   {props.map((p) => (
@@ -285,7 +291,13 @@ export function MotionSection({
                   aria-label="Easing"
                   value={presetHit?.value ?? t.easing}
                   disabled={!editable}
-                  onChange={(e) => void write(transitionPatch(info.transition, { easing: e.target.value }))}
+                  onChange={(e) =>
+                    void write(
+                      transitionPatch(info.transition, {
+                        easing: e.target.value,
+                      }),
+                    )
+                  }
                 >
                   {!presetHit && <option value={t.easing}>{easingLabel(t.easing)}</option>}
                   {EASING_PRESETS.map((p) => (
@@ -302,7 +314,11 @@ export function MotionSection({
             </div>
             {info.transition.length > 1 && (
               <p className="v-note" data-testid="editor-motion-more">
-                And {info.transition.length - 1} more: {info.transition.slice(1).map((x) => x.property).join(", ")}
+                And {info.transition.length - 1} more:{" "}
+                {info.transition
+                  .slice(1)
+                  .map((x) => x.property)
+                  .join(", ")}
               </p>
             )}
           </div>

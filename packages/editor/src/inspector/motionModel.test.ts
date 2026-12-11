@@ -28,28 +28,53 @@ const info = (over: Partial<MotionInfo> = {}): MotionInfo => ({
 
 describe("Motion section model (MO-1)", () => {
   it("adds POL-Motion's 140 ms ease-out on everything when there is no transition", () => {
-    expect(transitionPatch([], {})).toEqual({ transition: [DEFAULT_TRANSITION] });
-    expect(DEFAULT_TRANSITION).toEqual({ property: "all", durationMs: 140, easing: "ease-out", delayMs: 0 });
+    expect(transitionPatch([], {})).toEqual({
+      transition: [DEFAULT_TRANSITION],
+    });
+    expect(DEFAULT_TRANSITION).toEqual({
+      property: "all",
+      durationMs: 140,
+      easing: "ease-out",
+      delayMs: 0,
+    });
   });
 
   it("changes the first transition and keeps the rest as the source has them", () => {
     const cur = [
-      { property: "background-color", durationMs: 200, easing: "ease-out", delayMs: 0 },
+      {
+        property: "background-color",
+        durationMs: 200,
+        easing: "ease-out",
+        delayMs: 0,
+      },
       { property: "opacity", durationMs: 80, easing: "linear", delayMs: 0 },
     ];
-    expect(transitionPatch(cur, { durationMs: 120 })).toEqual({ transition: [{ ...cur[0], durationMs: 120 }, cur[1]] });
+    expect(transitionPatch(cur, { durationMs: 120 })).toEqual({
+      transition: [{ ...cur[0], durationMs: 120 }, cur[1]],
+    });
   });
 
   it("sets one declaration in one state, and removes it with an empty value", () => {
-    expect(statePatch("active", "scale", " 0.97 ")).toEqual({ states: { active: [{ prop: "scale", value: "0.97" }] } });
-    expect(statePatch("hover", "background-color", "")).toEqual({ states: { hover: [{ prop: "background-color", value: "" }] } });
+    expect(statePatch("active", "scale", " 0.97 ")).toEqual({
+      states: { active: [{ prop: "scale", value: "0.97" }] },
+    });
+    expect(statePatch("hover", "background-color", "")).toEqual({
+      states: { hover: [{ prop: "background-color", value: "" }] },
+    });
   });
 
   it("reads a state's value, and a Tailwind state's classes", () => {
-    const css = info({ states: { hover: [{ prop: "background-color", value: "var(--color-accent)" }] } });
+    const css = info({
+      states: {
+        hover: [{ prop: "background-color", value: "var(--color-accent)" }],
+      },
+    });
     expect(stateValue(css, "hover", "background-color")).toBe("var(--color-accent)");
     expect(stateValue(css, "active", "scale")).toBe("");
-    const tw = info({ system: "tailwind", states: { hover: [{ prop: "class", value: "hover:bg-blue-600" }] } });
+    const tw = info({
+      system: "tailwind",
+      states: { hover: [{ prop: "class", value: "hover:bg-blue-600" }] },
+    });
     expect(stateClasses(tw, "hover")).toEqual(["hover:bg-blue-600"]);
   });
 
@@ -85,7 +110,20 @@ describe("Motion section model (MO-1)", () => {
   it("summarises the folded section", () => {
     expect(motionSummary(null)).toBe("No motion");
     expect(motionSummary(info())).toBe("No motion");
-    expect(motionSummary(info({ transition: [{ property: "all", durationMs: 200, easing: "ease-out", delayMs: 0 }] }))).toBe("200 ms · Ease out");
+    expect(
+      motionSummary(
+        info({
+          transition: [
+            {
+              property: "all",
+              durationMs: 200,
+              easing: "ease-out",
+              delayMs: 0,
+            },
+          ],
+        }),
+      ),
+    ).toBe("200 ms · Ease out");
   });
 
   it("offers Tailwind's groups only in a Tailwind project", () => {
@@ -94,7 +132,13 @@ describe("Motion section model (MO-1)", () => {
   });
 
   it("says when a state moves, for people who reduce motion; colour alone keeps quiet", () => {
-    expect(reducedNote(info({ states: { hover: [{ prop: "background-color", value: "red" }] } }))).toBeNull();
+    expect(
+      reducedNote(
+        info({
+          states: { hover: [{ prop: "background-color", value: "red" }] },
+        }),
+      ),
+    ).toBeNull();
     expect(reducedNote(info({ states: { active: [{ prop: "scale", value: "0.97" }] } }))).toMatch(/fade/);
   });
 });

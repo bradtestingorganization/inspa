@@ -70,7 +70,13 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
     out.readMotion = (src) => a.motionRead!(src);
     out.writeMotion = async (req) => {
       try {
-        return (await a.motionWrite!({ sel: req.src, patch: req.patch, ...(req.route ? { route: req.route } : {}) })).motion;
+        return (
+          await a.motionWrite!({
+            sel: req.src,
+            patch: req.patch,
+            ...(req.route ? { route: req.route } : {}),
+          })
+        ).motion;
       } catch (e) {
         if (e instanceof ApiError && (e.reason === "no-rule" || e.reason === "ambiguous" || e.reason === "unsupported")) {
           sendMotionToAgent(req);
@@ -86,10 +92,16 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
 /** MO-1: a motion change the daemon can't write for certain, as a prompt on the selection ("make this feel snappier" lands the same way). */
 export function motionPrompt(name: string, patch: MotionPatch): string {
   const parts: string[] = [];
-  for (const t of patch.transition ?? []) parts.push(`a transition on ${t.property} of ${t.durationMs} ms, easing ${t.easing}${t.delayMs ? `, delay ${t.delayMs} ms` : ""}`);
-  const words = { hover: "on hover", active: "while pressed", focusVisible: "on keyboard focus" } as const;
+  for (const t of patch.transition ?? [])
+    parts.push(`a transition on ${t.property} of ${t.durationMs} ms, easing ${t.easing}${t.delayMs ? `, delay ${t.delayMs} ms` : ""}`);
+  const words = {
+    hover: "on hover",
+    active: "while pressed",
+    focusVisible: "on keyboard focus",
+  } as const;
   for (const [state, decls] of Object.entries(patch.states ?? {})) {
-    for (const d of decls ?? []) parts.push(d.value ? `${d.prop}: ${d.value} ${words[state as keyof typeof words]}` : `no ${d.prop} ${words[state as keyof typeof words]}`);
+    for (const d of decls ?? [])
+      parts.push(d.value ? `${d.prop}: ${d.value} ${words[state as keyof typeof words]}` : `no ${d.prop} ${words[state as keyof typeof words]}`);
   }
   return `Give <${name || "this element"}> ${parts.join("; ")}. Write it in the styling this element already uses (its CSS rule, CSS module or Tailwind classes), and respect prefers-reduced-motion.`;
 }
@@ -135,7 +147,11 @@ function sendToAgent(req: DesignWrite): void {
     ...(req.usage ? { usage: req.usage } : {}),
     component: req.isComponent ? name : "",
     tag: req.isComponent ? "" : name,
-    changes: req.changes.map((c) => ({ prop: c.prop, value: c.value, ...(c.token ? { token: c.token } : {}) })),
+    changes: req.changes.map((c) => ({
+      prop: c.prop,
+      value: c.value,
+      ...(c.token ? { token: c.token } : {}),
+    })),
   };
   const lead = [reach, scopeLine(req)].filter(Boolean).join(" ");
   const sel = {
@@ -150,7 +166,10 @@ function sendToAgent(req: DesignWrite): void {
     ...(req.usage ? { usage: req.usage } : {}),
   } as unknown as Selection;
   const detail: PromptDetail = {
-    prompt: designPrompt([group], { ...(req.appliesTo === "component" ? { component: { key: group.key } } : {}), ...(lead ? { lead } : {}) }),
+    prompt: designPrompt([group], {
+      ...(req.appliesTo === "component" ? { component: { key: group.key } } : {}),
+      ...(lead ? { lead } : {}),
+    }),
     selection: editTarget(sel, req.appliesTo === "component" ? "component" : "instance"),
     ...(req.route ? { route: req.route } : {}),
   };
@@ -171,7 +190,10 @@ export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdi
   const tailwind = /tailwind/i.test(styling ?? "");
   try {
     if (tailwind && api.tailwindEdit) {
-      await api.tailwindEdit({ items: [{ src: req.src, changes: tailwindChanges(req) }], ...(req.route ? { route: req.route } : {}) });
+      await api.tailwindEdit({
+        items: [{ src: req.src, changes: tailwindChanges(req) }],
+        ...(req.route ? { route: req.route } : {}),
+      });
     } else if (api.styleEdit) {
       // IN-3: the scope chip's media query and themes (#703); left out, the element's own rule.
       await api.styleEdit({

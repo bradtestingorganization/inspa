@@ -21,17 +21,41 @@
   bottom: 12px;
   z-index: 1;
 }
-.ed-insp.v-insp { border-radius: var(--r-isl, 14px); transition: none; }
+.ed-insp.v-insp {
+  border-radius: var(--r-isl, 14px);
+  transition: none;
+}
 
 /*
  * V3-07 Tabs and Applies to (MO-INS-4, MO-INS-5; V3-01 M7): a 3 px padded --fill track, 26 px items, and ONE paper
  * chip, the thumb ([data-glide="seg-thumb"]), that glides between them on snap (segThumb.tsx, transform only). The items
  * carry no chip of their own; hover changes their label colour in the same frame.
  */
-.ed-seg { position: relative; padding: 3px; border-radius: 8px; }
-.ed-seg > :not(.ed-seg-thumb) { position: relative; z-index: 1; height: 26px; background: none; }
-.ed-seg.v-iseg > :is(.on, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background: none; box-shadow: none; }
-.ed-seg.v-iseg > :is([aria-checked="true"], [aria-selected="true"]):focus-visible { box-shadow: var(--focus-ring-inset); }
+.ed-seg {
+  position: relative;
+  padding: 3px;
+  border-radius: 8px;
+}
+.ed-seg > :not(.ed-seg-thumb) {
+  position: relative;
+  z-index: 1;
+  height: 26px;
+  background: none;
+}
+.ed-seg.v-iseg
+  > :is(
+    .on,
+    [aria-pressed="true"],
+    [aria-checked="true"],
+    [aria-selected="true"]
+  ) {
+  background: none;
+  box-shadow: none;
+}
+.ed-seg.v-iseg
+  > :is([aria-checked="true"], [aria-selected="true"]):focus-visible {
+  box-shadow: var(--focus-ring-inset);
+}
 .ed-seg-thumb {
   position: absolute;
   top: 3px;
@@ -43,7 +67,10 @@
   box-shadow: var(--sh-1);
   pointer-events: none;
 }
-.ed-tabs { flex: none; margin: 2px var(--pad-panel) 6px; }
+.ed-tabs {
+  flex: none;
+  margin: 2px var(--pad-panel) 6px;
+}
 .ed-tabs > [role="tab"] {
   box-sizing: border-box;
   display: inline-flex;
@@ -57,20 +84,42 @@
   font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
   cursor: default;
 }
-.ed-tabs > [role="tab"]:hover, .ed-tabs > [aria-selected="true"] { color: var(--ink); }
-.ed-tabs > [aria-selected="true"] { font-weight: var(--fw-semibold); }
-.ed-applies .c { margin-left: 2px; font-size: 10.5px; }
+.ed-tabs > [role="tab"]:hover,
+.ed-tabs > [aria-selected="true"] {
+  color: var(--ink);
+}
+.ed-tabs > [aria-selected="true"] {
+  font-weight: var(--fw-semibold);
+}
+.ed-applies .c {
+  margin-left: 2px;
+  font-size: 10.5px;
+}
 
 /* MO-INS-3, MO-INS-6: text that changes in place (the name, the source line, a count) crossfades on the fade. */
-.ed-xfade { animation: k-fade var(--dur-fade) linear; }
+.ed-xfade {
+  animation: k-fade var(--dur-fade) linear;
+}
 
 /*
  * V3-07 Sections (Fold.tsx, MO-INS-7): a 44 px header button with a chevron (it turns on snap), the title in 12/600 and,
  * folded, a summary of the values in --muted on the right. The body's reveal is a clip-path in script, never height.
  */
-.ed-fold { gap: 0; padding-top: 0; padding-bottom: 0; }
-.ed-fold-h { display: flex; align-items: center; gap: 6px; min-width: 0; height: 44px; }
-.ed-fold-h > .n { flex: none; }
+.ed-fold {
+  gap: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.ed-fold-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+}
+.ed-fold-h > .n {
+  flex: none;
+}
 .ed-fold-head {
   display: flex;
   flex: 1 1 auto;
@@ -89,11 +138,26 @@
   text-align: left;
   cursor: default;
 }
-.ed-fold-head:hover { background: var(--fill-hover); }
-.ed-fold-head:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed-fold-head .ch { flex: none; width: 12px; height: 12px; color: var(--muted); transition: transform var(--dur-snap) var(--spring-snap); }
-.ed-fold-head[aria-expanded="true"] .ch { transform: rotate(90deg); }
-.ed-fold-head .t { flex: none; }
+.ed-fold-head:hover {
+  background: var(--fill-hover);
+}
+.ed-fold-head:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.ed-fold-head .ch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+  transition: transform var(--dur-snap) var(--spring-snap);
+}
+.ed-fold-head[aria-expanded="true"] .ch {
+  transform: rotate(90deg);
+}
+.ed-fold-head .t {
+  flex: none;
+}
 .ed-fold-head .sum {
   flex: 1 1 auto;
   min-width: 0;
@@ -104,33 +168,99 @@
   white-space: nowrap;
   animation: k-fade var(--dur-fade) linear;
 }
-.ed-fold-body { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
-.ed-fold-body[hidden] { display: none; }
+.ed-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+.ed-fold-body[hidden] {
+  display: none;
+}
 
 /* MO-INS-17: reading the component, skeleton rows breathe (the loop recipe, opacity only) until the values crossfade in. */
-.ed-insp-skel { display: flex; flex-direction: column; gap: 10px; padding: 14px var(--pad-panel); }
-.ed-insp-skel .r { display: block; height: 30px; border-radius: 6px; background: var(--fill); animation: k-breathe var(--agent-breathe, 1.8s) var(--ease-in-out) infinite alternate; }
-.ed-insp-skel .r:nth-child(1) { width: 40%; height: 12px; }
-.ed-insp-skel .r:nth-child(3) { width: 70%; }
+.ed-insp-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px var(--pad-panel);
+}
+.ed-insp-skel .r {
+  display: block;
+  height: 30px;
+  border-radius: 6px;
+  background: var(--fill);
+  animation: k-breathe var(--agent-breathe, 1.8s) var(--ease-in-out) infinite
+    alternate;
+}
+.ed-insp-skel .r:nth-child(1) {
+  width: 40%;
+  height: 12px;
+}
+.ed-insp-skel .r:nth-child(3) {
+  width: 70%;
+}
 
 /*
  * MO-INS-18 (V3-01 M6): every control in the sheet sinks to scale .97 on press and springs back on snap when let go.
  * Hover changes colour in the same frame; only the press moves, and only by transform.
  */
-.ed-insp :is(.ed-seg > button, .ed-fold-head, .v-sh > button.n, .ip-kit-btn, .ed-insp-pin, .v-blast > button) {
+.ed-insp
+  :is(
+    .ed-seg > button,
+    .ed-fold-head,
+    .v-sh > button.n,
+    .ip-kit-btn,
+    .ed-insp-pin,
+    .v-blast > button
+  ) {
   transition: transform var(--dur-snap) var(--spring-snap);
 }
-.ed-insp :is(.ed-seg > button, .ed-fold-head, .v-sh > button.n, .ip-kit-btn, .ed-insp-pin, .v-blast > button):active {
+.ed-insp
+  :is(
+    .ed-seg > button,
+    .ed-fold-head,
+    .v-sh > button.n,
+    .ip-kit-btn,
+    .ed-insp-pin,
+    .v-blast > button
+  ):active {
   transform: scale(0.97);
   transition-duration: var(--dur-1);
   transition-timing-function: var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ed-xfade, .ed-fold-head .sum, .ed-insp-skel .r { animation: none; }
-  .ed-fold-head .ch { transition: none; }
-  .ed-insp :is(.ed-seg > button, .ed-fold-head, .v-sh > button.n, .ip-kit-btn, .ed-insp-pin, .v-blast > button) { transition: none; }
-  .ed-insp :is(.ed-seg > button, .ed-fold-head, .v-sh > button.n, .ip-kit-btn, .ed-insp-pin, .v-blast > button):active { transform: none; }
+  .ed-xfade,
+  .ed-fold-head .sum,
+  .ed-insp-skel .r {
+    animation: none;
+  }
+  .ed-fold-head .ch {
+    transition: none;
+  }
+  .ed-insp
+    :is(
+      .ed-seg > button,
+      .ed-fold-head,
+      .v-sh > button.n,
+      .ip-kit-btn,
+      .ed-insp-pin,
+      .v-blast > button
+    ) {
+    transition: none;
+  }
+  .ed-insp
+    :is(
+      .ed-seg > button,
+      .ed-fold-head,
+      .v-sh > button.n,
+      .ip-kit-btn,
+      .ed-insp-pin,
+      .v-blast > button
+    ):active {
+    transform: none;
+  }
 }
 
 /* IN-1: the left edge drags the width; a 10 px band inside the panel's edge (its 14 px padding), the resize cursor on it. */
@@ -144,13 +274,31 @@
   cursor: ew-resize;
   touch-action: none;
 }
-.ed-insp-grip:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--sel); }
+.ed-insp-grip:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--sel);
+}
 
-.ed-insp-body { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: auto; }
+.ed-insp-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
 
 /* The header's kind icon and pin: 14 px glyphs in the title row, muted; the pin a 24 px target. */
-.ed-insp-kind { display: inline-flex; flex: none; width: 14px; height: 14px; color: var(--muted); }
-.ed-insp-kind svg { width: 14px; height: 14px; }
+.ed-insp-kind {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.ed-insp-kind svg {
+  width: 14px;
+  height: 14px;
+}
 .ed-insp-pin {
   display: inline-flex;
   flex: none;
@@ -166,17 +314,33 @@
   color: var(--muted);
   cursor: default;
 }
-.ed-insp-pin svg { width: 14px; height: 14px; }
-.ed-insp-pin:hover { background: var(--fill-hover); color: var(--ink); }
-.ed-insp-pin[aria-pressed="true"] { background: var(--fill-on); color: var(--ink); }
-.ed-insp-pin:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-insp-pin svg {
+  width: 14px;
+  height: 14px;
+}
+.ed-insp-pin:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.ed-insp-pin[aria-pressed="true"] {
+  background: var(--fill-on);
+  color: var(--ink);
+}
+.ed-insp-pin:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 
 /*
  * A source line with no editor app wired (aria-disabled): the path is still information, so it keeps its full muted
  * colour (a host's dimmed-disabled button rule would take it under 4.5:1), and hovering doesn't ink it.
  */
-.v-ih button.src[aria-disabled="true"] { opacity: 1; }
-.v-ih button.src[aria-disabled="true"]:hover { color: var(--muted); }
+.v-ih button.src[aria-disabled="true"] {
+  opacity: 1;
+}
+.v-ih button.src[aria-disabled="true"]:hover {
+  color: var(--muted);
+}
 
 /* Pinned with nothing selected: the one line, and the pin. */
 .ed-insp-empty {
@@ -187,18 +351,32 @@
   color: var(--muted);
   font-size: var(--fs-small);
 }
-.ed-insp-empty p { flex: 1 1 auto; margin: 0; }
+.ed-insp-empty p {
+  flex: 1 1 auto;
+  margin: 0;
+}
 
 /* A plain sentence in a section or a tab (the Code tab's placeholder, Used on in Simple, a Check in Chrome failure). */
-.ed-insp-note { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
-.ed-insp-body > .ed-insp-note { padding: 12px var(--pad-panel); }
+.ed-insp-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+.ed-insp-body > .ed-insp-note {
+  padding: 12px var(--pad-panel);
+}
 
 /*
  * IN-11 Used on (#233): each kit tile holds its screen's snapshot, cropped from the top left. The tile's own outline
  * (rest, .hit, hover) is redrawn over the picture by ::after, which inherits the kit's box-shadow, so the orange "this
  * edit changes it" ring is never hidden under the image.
  */
-.ed-insp .v-blast > button { position: relative; overflow: hidden; min-height: 0; }
+.ed-insp .v-blast > button {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+}
 .ed-insp .v-blast > button > img {
   position: absolute;
   inset: 0;
@@ -216,7 +394,9 @@
   box-shadow: inherit;
   pointer-events: none;
 }
-.ed-insp .ed-insp-blast { margin-top: 6px; }
+.ed-insp .ed-insp-blast {
+  margin-top: 6px;
+}
 .ed-insp-link {
   margin: 0;
   padding: 0;
@@ -228,35 +408,124 @@
   cursor: default;
 }
 
-.ed-insp-actions { flex-flow: row wrap; gap: 6px; border-top: 0; }
-.ed-insp-actions > .ed-insp-note { flex: 1 1 100%; }
+.ed-insp-actions {
+  flex-flow: row wrap;
+  gap: 6px;
+  border-top: 0;
+}
+.ed-insp-actions > .ed-insp-note {
+  flex: 1 1 100%;
+}
 
 /* IN-3: the scope menu, placed under its chip in window coordinates. */
 /* Its rows are <button>s: the label starts at the left whatever a page's button rules say. */
-.ed-insp-menu { position: fixed; z-index: 4; }
-.ed-insp-menu .v-li { justify-content: flex-start; }
+.ed-insp-menu {
+  position: fixed;
+  z-index: 4;
+}
+.ed-insp-menu .v-li {
+  justify-content: flex-start;
+}
 
 /* Inline forms (Add label, Create component): a field and its buttons, in a section. */
-.ed-insp-form { display: flex; flex: 1 1 100%; flex-flow: column; gap: 6px; }
-.ed-insp-form .v-f > input { flex: 1 1 auto; min-width: 0; }
-.ed-insp-form > .ip-kit-btn { align-self: flex-start; }
+.ed-insp-form {
+  display: flex;
+  flex: 1 1 100%;
+  flex-flow: column;
+  gap: 6px;
+}
+.ed-insp-form .v-f > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ed-insp-form > .ip-kit-btn {
+  align-self: flex-start;
+}
 
 /* IN-12 Code: the diff's hunks, and the nothing-selected summary's rows. */
-.ed-insp-diff { max-height: 260px; margin: 0 var(--pad-panel); overflow: auto; }
-.ed-insp-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: var(--fs-small); }
-.ed-insp-grid dt { color: var(--muted); }
-.ed-insp-grid dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ed-insp-check { display: flex; flex-flow: column; gap: 6px; align-items: flex-start; }
+.ed-insp-diff {
+  max-height: 260px;
+  margin: 0 var(--pad-panel);
+  overflow: auto;
+}
+.ed-insp-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: var(--fs-small);
+}
+.ed-insp-grid dt {
+  color: var(--muted);
+}
+.ed-insp-grid dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ed-insp-check {
+  display: flex;
+  flex-flow: column;
+  gap: 6px;
+  align-items: flex-start;
+}
 
 /* Pickers (Swap, Replace image, a slot's components) and slot items. */
-.ed-insp-pick { display: flex; flex: 1 1 100%; flex-flow: column; max-height: 180px; overflow: auto; border-radius: var(--r-2); background: var(--fill); }
-.ed-insp-pick-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-small); text-align: left; cursor: default; }
-.ed-insp-pick-row:hover, .ed-insp-pick-row[aria-selected="true"] { background: var(--fill-hover); }
-.ed-insp-pick-row img { flex: none; object-fit: cover; border-radius: var(--r-1, 2px); }
-.ed-insp-slot { display: flex; flex-flow: column; gap: 4px; }
-.ed-insp-slot-item { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; font-size: var(--fs-small); }
-.ed-insp-slot-item .val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-insp-slot-item input { flex: 1 1 auto; min-width: 0; }
+.ed-insp-pick {
+  display: flex;
+  flex: 1 1 100%;
+  flex-flow: column;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: var(--r-2);
+  background: var(--fill);
+}
+.ed-insp-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: default;
+}
+.ed-insp-pick-row:hover,
+.ed-insp-pick-row[aria-selected="true"] {
+  background: var(--fill-hover);
+}
+.ed-insp-pick-row img {
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--r-1, 2px);
+}
+.ed-insp-slot {
+  display: flex;
+  flex-flow: column;
+  gap: 4px;
+}
+.ed-insp-slot-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 12px;
+  font-size: var(--fs-small);
+}
+.ed-insp-slot-item .val {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-insp-slot-item input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 
 /* SF-10: viewing a History step. One plain line over the fields, which are read-only until Back to now. */
 .ed-insp-viewing {
@@ -270,18 +539,68 @@
 }
 
 /* MO-1 Motion (#1507): the transition's rows, the easing with its curve beside it, and the state pins. */
-[data-testid="editor-motion"] { display: flex; flex-flow: column; gap: 6px; }
-.ed-motion-t { display: flex; flex-flow: column; gap: 6px; }
-.ed-motion-t .v-f > input, .ed-motion-t .v-f > select,
-[data-testid="editor-motion-state"] .v-f > input { flex: 1 1 auto; min-width: 0; }
-.ed-motion-ease { display: flex; align-items: center; gap: 8px; }
-.ed-motion-ease > .v-f { flex: 1 1 auto; min-width: 0; }
-.ed-motion-ease > .v-f > select { flex: 1 1 auto; min-width: 0; }
-.ed-motion-curve { flex: none; border-radius: var(--r-2); background: var(--fill); }
-.ed-motion-curve .g { fill: none; stroke: var(--line); stroke-width: 2; }
-.ed-motion-curve .c { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
-.ed-motion-states { display: flex; align-items: center; gap: 8px; }
-.ed-motion-states > .v-iseg { flex: 1 1 auto; }
-.ed-motion-play { flex: none; }
-[data-testid="editor-motion-state"] { display: flex; flex-flow: column; gap: 6px; }
-.ed-motion-cls { font-family: var(--mono); overflow-wrap: anywhere; }
+[data-testid="editor-motion"] {
+  display: flex;
+  flex-flow: column;
+  gap: 6px;
+}
+.ed-motion-t {
+  display: flex;
+  flex-flow: column;
+  gap: 6px;
+}
+.ed-motion-t .v-f > input,
+.ed-motion-t .v-f > select,
+[data-testid="editor-motion-state"] .v-f > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ed-motion-ease {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ed-motion-ease > .v-f {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ed-motion-ease > .v-f > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ed-motion-curve {
+  flex: none;
+  border-radius: var(--r-2);
+  background: var(--fill);
+}
+.ed-motion-curve .g {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+.ed-motion-curve .c {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.ed-motion-states {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ed-motion-states > .v-iseg {
+  flex: 1 1 auto;
+}
+.ed-motion-play {
+  flex: none;
+}
+[data-testid="editor-motion-state"] {
+  display: flex;
+  flex-flow: column;
+  gap: 6px;
+}
+.ed-motion-cls {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}

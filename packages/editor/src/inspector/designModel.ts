@@ -132,7 +132,21 @@ export function cssOf(v: FieldValue): string {
  * The Design tab's sections (master doc › V3-07 Inspector › Sections): each folds under a 44 px header. Applies to and
  * Props belong to a component instance; an element has neither.
  */
-export type SectionId = "applies" | "props" | "text" | "layout" | "spacing" | "margin" | "type" | "colour" | "border" | "a11y" | "image" | "swap" | "slots" | "motion";
+export type SectionId =
+  | "applies"
+  | "props"
+  | "text"
+  | "layout"
+  | "spacing"
+  | "margin"
+  | "type"
+  | "colour"
+  | "border"
+  | "a11y"
+  | "image"
+  | "swap"
+  | "slots"
+  | "motion";
 export type SectionKind = "component" | "element";
 
 /**
@@ -271,8 +285,7 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       styles,
       a11y,
       preview,
-      forceState: (state: "hover" | "active" | "focus-visible" | null) =>
-        bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state }),
+      forceState: (state: "hover" | "active" | "focus-visible" | null) => bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state }),
       refresh: () => setTick((n) => n + 1),
       settle: () => {
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
