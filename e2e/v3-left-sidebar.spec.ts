@@ -401,10 +401,11 @@ const screensRendering = async (page: Page, selector: string, prop: string, valu
     const doc = await el.contentFrame();
     if (!doc) continue;
     const has = await doc
-      .evaluate(
-        ([s, p, v]) => Array.from(document.querySelectorAll(s)).some((e) => getComputedStyle(e).getPropertyValue(p) === v),
-        [selector, prop, value] as const,
-      )
+      .evaluate(([s, p, v]) => Array.from(document.querySelectorAll(s)).some((e) => getComputedStyle(e).getPropertyValue(p) === v), [
+        selector,
+        prop,
+        value,
+      ] as const)
       .catch(() => false);
     if (has) n++;
   }
