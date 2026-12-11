@@ -387,7 +387,8 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
   await page.keyboard.press("r");
   await drag(page, [cx - 60, cy - 30], [cx + 60, cy + 30]); // 120 × 60 on screen, left selected
   const rect = page.locator('[data-layer][data-kind="rect"]');
-  await expect(page.locator("[data-draw-handle]")).toHaveCount(8);
+  await expect(page.locator("[data-draw-handle]:not([data-draw-handle=rotate])")).toHaveCount(8);
+  await expect(page.getByTestId("editor-draw-handle-rotate")).toHaveCount(1);
   const b0 = (await rect.boundingBox())!;
 
   // ⇧ on the bottom-right corner: dragged mostly sideways, the height follows.
