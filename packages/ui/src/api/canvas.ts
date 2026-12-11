@@ -35,6 +35,8 @@ export interface AppRoute {
   source: "router" | "file" | "link";
   file: string;
   line: number;
+  /** Layout files that wrap the page, shared with sibling routes (SR-1): the shell until frames report theirs (SR-4). */
+  layouts?: string[];
 }
 
 export interface RouteList {
@@ -59,6 +61,7 @@ export function parseRoutes(v: unknown): RouteList {
       source: r.source === "router" || r.source === "file" ? r.source : "link",
       file: typeof r.file === "string" ? r.file : "",
       line: typeof r.line === "number" ? r.line : 0,
+      ...(Array.isArray(r.layouts) ? { layouts: r.layouts.filter((l): l is string => typeof l === "string" && l.length > 0) } : {}),
     });
   }
   return { router, routes };
