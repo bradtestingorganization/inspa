@@ -3,11 +3,23 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DecisionSchema } from "@inspa/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { foldText, listDecisions, searchDecisions } from "./decisions.js";
 import { parseIntent, formatIntent, readIntent } from "./draft-intent.js";
 import { recordDraftAsked, recordDraftPick, recordDraftStage } from "./draft-record.js";
 import { createExploreDraft, writePickIntent } from "./explore-drafts.js";
+
+// Every git process decisions.ts spawns, by its subcommand (#1304): the flow-level test proves "nothing moved, nothing
+// re-read" by what ran (no `ls-tree`, no `cat-file`), not by comparing two millisecond timings on a shared runner.
+const spawned = vi.hoisted(() => [] as string[]);
+vi.mock("node:child_process", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:child_process")>();
+  const spawn = ((cmd: string, args: readonly string[], ...rest: unknown[]) => {
+    if (cmd === "git") spawned.push(args[0] ?? "");
+    return (real.spawn as (...a: unknown[]) => unknown)(cmd, args, ...rest);
+  }) as typeof real.spawn;
+  return { ...real, spawn };
+});
 
 type Timed = { result: Awaited<ReturnType<typeof listDecisions>>; cpu: number; wall: number };
 /** Runs `work` and returns what it gave, the CPU time (user + system) and the wall time it took, in ms. */
@@ -296,7 +308,7 @@ describe("listDecisions (#657)", () => {
     expect(d!.about).toEqual({ component: "StatCardDense" });
   });
 
-  it("builds 200 picks in under 100 ms, and faster again when nothing changed", async () => {
+  it("builds 200 picks in under 100 ms, and re-parses none when nothing changed", async () => {
     for (let i = 0; i < 200; i++) {
       const dir = path.join(root, "inspa", "drafts", `screen-${i}`);
       mkdirSync(dir, { recursive: true });
@@ -329,10 +341,11 @@ describe("listDecisions (#657)", () => {
         `decisions, 200 draft picks: cold cpu ${best(cold, "cpu")} ms (wall ${best(cold, "wall")}), warm cpu ${best(warm, "cpu")} ms (wall ${best(warm, "wall")})`,
       );
       expect(best(cold, "cpu")).toBeLessThan(100);
-      // Nothing changed, so nothing is parsed again: every pick is the one the cold build made.
+      // Nothing changed, so nothing is parsed again: every pick is the very object the cold build made (a re-parse
+      // makes new ones). Counted, not timed (#1304): "warm CPU under cold + 5 ms" read 65.4 against 63.2 on a hosted
+      // runner, where the few ms a warm call still spends (two git spawns) are as noisy as the gap it measured.
       const built = new Set(index);
       expect(warm.every((w) => w.result.length === 200 && w.result.every((d) => built.has(d)))).toBe(true);
-      expect(best(warm, "cpu")).toBeLessThan(best(cold, "cpu") + 5);
       // A search stays well under SY-6's 50 ms per key.
       const t = performance.now();
       expect(searchDecisions(index, { q: "reason 17" }).map((d) => d.name)).toContain("screen-17");
@@ -342,7 +355,7 @@ describe("listDecisions (#657)", () => {
     }
   });
 
-  it("builds 200 flow-level picks from the explore ref in under 100 ms, and faster again when nothing moved", async () => {
+  it("builds 200 flow-level picks from the explore ref in under 100 ms, and re-reads nothing when nothing moved", async () => {
     // One real loser, cloned 400 times (two per pick), so every record is what createExploreDraft writes.
     await flowPick(ago(1));
     const tip = sh(root, "rev-parse", "refs/inspa/explore/s1");
@@ -384,21 +397,32 @@ describe("listDecisions (#657)", () => {
       // default `forks` pool, as in runtime-source.test.ts); the few ms git itself spends in its own processes
       // are not counted.
       const cold: Timed[] = [];
+      spawned.length = 0;
       for (const fresh of roots) {
         const run = await timed(() => listDecisions(fresh));
         cold.push(run);
         expect(run.result).toHaveLength(200);
       }
+      // A cold build reads the ref: one ls-tree and one cat-file --batch per root (and the spy is wired).
+      expect(spawned.filter((c) => c === "ls-tree")).toHaveLength(3);
+      expect(spawned.filter((c) => c === "cat-file")).toHaveLength(3);
       const index = cold[0]!.result;
       expect(index.every((d) => d.kind === "flow" && d.losers.length === 2 && d.losers.every((l) => l.lives.kind === "explore-draft"))).toBe(true);
       expect(index.find((d) => d.name === "flow-17")?.links).toEqual({ step: 18, session: "s1" });
       const warm: Timed[] = [];
+      spawned.length = 0;
       for (let r = 0; r < 3; r++) warm.push(await timed(() => listDecisions(roots[0]!)));
+      const warmGit = [...spawned];
       console.log(
         `decisions, 200 flow picks: cold cpu ${best(cold, "cpu")} ms (wall ${best(cold, "wall")}), warm cpu ${best(warm, "cpu")} ms (wall ${best(warm, "wall")})`,
       );
       expect(best(cold, "cpu")).toBeLessThan(100);
-      expect(best(warm, "cpu")).toBeLessThan(best(cold, "cpu") + 5);
+      // The tip didn't move, so the ref isn't read again: each warm call only asks where the ref points, and every
+      // pick is the very object the cold build made. Counted, not timed (#1304): "warm CPU under cold + 5 ms" read
+      // 65.4 against 63.2 on a hosted runner, where the warm call's two git spawns are as noisy as the gap it measured.
+      expect(warmGit).toEqual(Array.from({ length: 3 }, () => ["rev-parse", "for-each-ref"]).flat());
+      const built = new Set(index);
+      expect(warm.every((w) => w.result.length === 200 && w.result.every((d) => built.has(d)))).toBe(true);
       const t = performance.now();
       expect(searchDecisions(index, { q: "loud 17" }).map((d) => d.name)).toContain("flow-17"); // "17" is a prefix of 170 to 179 too
       expect(performance.now() - t).toBeLessThan(50);
