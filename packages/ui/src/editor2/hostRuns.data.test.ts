@@ -82,7 +82,7 @@ describe("a sample-data run in the tray", () => {
       id: "data-1",
       prompt: "Generated sample data (1 fixture)",
       state: "failed",
-      agent: "fake",
+      agent: "Fake agent",
       cost: 0.04,
       stepN: 2,
       error: expect.stringContaining("body[0].due missing"),
