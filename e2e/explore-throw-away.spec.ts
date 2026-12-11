@@ -91,18 +91,24 @@ test("Throw away takes option C off the canvas and out of the explore drafts; Un
   await expect(menu(page).locator('[data-item="throwAwaySet"]')).toHaveText(/Throw away the set \(3\)/);
   await expect(rows).not.toContainText([/\b(delete|ref|branch)\b/i]);
   await page.screenshot({ path: info.outputPath("throw-away-menu.png") });
+  // The toast's 10 s run from the DELETE's answer (the page raises it right after), so the 8.5 s below count from
+  // there, not from after the git checks, which take seconds of their own under CI load (#1521).
+  const thrown = page.waitForResponse((r) => r.request().method() === "DELETE" && new URL(r.url()).pathname === "/api/explore-drafts/plans-c");
   await menu(page).locator('[data-item="remove"]').click();
+  await thrown;
+  const shownAt = Date.now();
 
-  await expect(frame(page, "plans-c")).toHaveCount(0, { timeout: 15_000 });
+  // The toast first: it is up from the answer on, while the frame can take seconds to leave under load.
   const t = toast(page).filter({ hasText: "Threw away plans-c" });
   await expect(t).toBeVisible();
+  await expect(frame(page, "plans-c")).toHaveCount(0, { timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("throw-away-toast.png") });
   // AC1: the explore ref no longer reaches C; nothing in the project moved.
   expect(exploreTree()).not.toContain("plans-c");
   expect(untouched()).toEqual(before);
 
   // AC2: Undo within 10 s brings the same C back. Past the default 8 s the toast is still there.
-  await page.waitForTimeout(8_500);
+  await page.waitForTimeout(Math.max(0, shownAt + 8_500 - Date.now()));
   await expect(t).toBeVisible();
   await t.getByRole("button", { name: "Undo" }).click();
   await expect(frame(page, "plans-c")).toHaveCount(1, { timeout: 15_000 });
