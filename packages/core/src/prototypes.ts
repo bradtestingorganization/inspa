@@ -544,11 +544,13 @@ function titleOfSlug(slug: string): string {
  * or `&&` to the ternary's `:`, or to where the enclosing bracket closes, at the same depth. Strings, template
  * literals and comments are skipped while scanning. Only the first test of the state counts.
  */
-export function stateBranchOf(source: string, state: string): { start: number; end: number } | undefined {
+export function stateBranchOf(source: string, state: string): { start: number; end: number; subject?: string } | undefined {
   const esc = state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const test = new RegExp(`[!=]==?\\s*(["'])${esc}\\1\\s*(\\?|&&)`).exec(source);
-  if (!test || test[0].startsWith("!")) return undefined;
+  const test = new RegExp(`([A-Za-z_$][\\w$]*)?\\s*([!=])==?\\s*(["'])${esc}\\3\\s*(\\?|&&)`).exec(source);
+  if (!test || test[2] === "!") return undefined;
   const start = test.index + test[0].length;
+  // The plain name the state is tested on (`state` in `state === "empty"`): a page prop the render can set.
+  const subject = test[1] && source[test.index - 1] !== "." ? test[1] : undefined;
   let depth = 0;
   for (let i = start; i < source.length; i++) {
     const c = source[i]!;
@@ -572,9 +574,9 @@ export function stateBranchOf(source: string, state: string): { start: number; e
     }
     if (c === "(" || c === "[" || c === "{") depth++;
     else if (c === ")" || c === "]" || c === "}") {
-      if (depth === 0) return { start, end: i };
+      if (depth === 0) return { start, end: i, ...(subject ? { subject } : {}) };
       depth--;
-    } else if (c === ":" && depth === 0) return { start, end: i };
+    } else if (c === ":" && depth === 0) return { start, end: i, ...(subject ? { subject } : {}) };
   }
   return undefined;
 }

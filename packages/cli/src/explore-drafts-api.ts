@@ -61,6 +61,7 @@ import {
   reconcileMadeReal,
   restoreExploreDraft,
   restoreExploreDrafts,
+  stateBranchOf,
   writeExploreDraftFiles,
   type ExploreDraftInput,
   type MakeItRealTarget,
@@ -68,6 +69,7 @@ import {
   withOriginPage,
 } from "@inspa/core";
 import { FIDELITIES, type Fidelity } from "@inspa/protocol";
+import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import type { EditApiOptions } from "./edit-api.js";
 import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
@@ -276,10 +278,19 @@ export function defaultExportName(source: string): string | undefined {
  */
 export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck) {
   const pages: Record<string, string> = {};
+  const state = copy.record.parent?.state;
   for (const take of copy.takes) {
     const file = `${copy.dir}/${take}.tsx`;
-    const name = defaultExportName(readFileSync(path.join(root, file), "utf8"));
-    if (name) pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams({ name, file, single: "1" })}`;
+    const source = readFileSync(path.join(root, file), "utf8");
+    const name = defaultExportName(source);
+    if (!name) continue;
+    // DX-11 (#1539): a take of a screen pinned to a state renders in that state: the page prop its branch tests
+    // (`state === "empty"` → `props={"state":"empty"}`) and the frame state its data comes from (the proxy's fixtures).
+    const subject = state ? stateBranchOf(source, state)?.subject : undefined;
+    const query: Record<string, string> = { name, file, single: "1" };
+    if (subject && state) query.props = JSON.stringify({ [subject]: state });
+    if (state) query[FRAME_STATE_PARAM] = state;
+    pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams(query)}`;
   }
   return {
     ok: true as const,

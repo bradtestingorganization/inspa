@@ -758,6 +758,11 @@ describe("Make this x3 on a screen pinned to a state (DX-11, #1539)", () => {
     const take = ((await call("GET", "/api/explore-drafts/invoices-empty-b")).body.files as Record<string, string>)["A.tsx"]!;
     expect(take).toMatch(/<p data-inspa-edit="b"[^\n]*>No invoices yet/);
     expect(take).toContain("<main>\n");
+    // Its render shows the empty state: the page's state prop, and the frame state its data comes from.
+    const pages = (await call("GET", "/api/explore-drafts/invoices-empty-b/render")).body.pages as Record<string, string>;
+    const q = new URL(pages.A!, "http://x").searchParams;
+    expect(JSON.parse(q.get("props")!)).toEqual({ state: "empty" });
+    expect(q.get("__inspa_state")).toBe("empty");
 
     const picked = await call("POST", "/api/explore-drafts/invoices-empty-b/pick", { losers: ["invoices-empty-a", "invoices-empty-c"] });
     expect(picked.status, JSON.stringify(picked.body)).toBe(200);
