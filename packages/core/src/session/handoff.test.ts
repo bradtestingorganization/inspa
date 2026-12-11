@@ -4,18 +4,28 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunner, HandoffError, type CommandRunner, type ScreenshotRequest, type Screenshotter } from "../handoff.js";
-import { behaviourChangeLine, type FlowReportInput, flowReportSection, forcedRequestState, handoffSession, MAX_FLOW_REPORT_ROWS, reachedRemote, sessionDesignCheck, sessionPrBody, sessionShots, srcSelector, stepCreditLine, stepElement } from "./handoff.js";
+import {
+  behaviourChangeLine,
+  type FlowReportInput,
+  flowReportSection,
+  forcedRequestState,
+  handoffSession,
+  MAX_FLOW_REPORT_ROWS,
+  reachedRemote,
+  sessionDesignCheck,
+  sessionPrBody,
+  sessionShots,
+  srcSelector,
+  stepCreditLine,
+  stepElement,
+} from "./handoff.js";
 import { checkpoint, createSession, loadSession, type Session } from "./session.js";
 import { parseIntent, writeIntent } from "../draft-intent.js";
 import { MAX_PR_BODY } from "../pr-body.js";
 
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-const sh = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 interface Call {
   cmd: string;
@@ -105,7 +115,12 @@ beforeAll(async () => {
   write("src/Button.tsx", "export const Button = () => <button>Pay now</button>;\n");
   await checkpoint(s, { kind: "inspector", summary: "Button label: Pay now", src: "src/Button.tsx:1:29", component: "Button", direct: true });
   write("src/tokens.css", ":root { --space-2: 8px; --space-3: 12px; }\n");
-  await checkpoint(s, { kind: "variant", prompt: "add a roomier spacing step (option b)", author: { agent: "fake", model: "fake" }, vote: { votes: 3, of: 4 } });
+  await checkpoint(s, {
+    kind: "variant",
+    prompt: "add a roomier spacing step (option b)",
+    author: { agent: "fake", model: "fake" },
+    vote: { votes: 3, of: 4 },
+  });
 }, 60_000);
 
 afterAll(() => {
@@ -149,8 +164,12 @@ describe("handoffSession", () => {
     expect(body).toContain(
       "1. rename the header to All invoices\n   - Element: `Header · src/Header.tsx:1:29`\n   - By: Dee Signer · Claude Code · sonnet · $0.04\n   - Files: `src/Header.tsx`",
     );
-    expect(body).toContain("2. Button label: Pay now\n   - Element: `Button · src/Button.tsx:1:29`\n   - By: Dee Signer · Direct write\n   - Files: `src/Button.tsx`");
-    expect(body).toContain("3. add a roomier spacing step (option b)\n   - By: Dee Signer · Fake agent · fake\n   - Vote: picked with 3 of 4 votes\n   - Files: `src/tokens.css`");
+    expect(body).toContain(
+      "2. Button label: Pay now\n   - Element: `Button · src/Button.tsx:1:29`\n   - By: Dee Signer · Direct write\n   - Files: `src/Button.tsx`",
+    );
+    expect(body).toContain(
+      "3. add a roomier spacing step (option b)\n   - By: Dee Signer · Fake agent · fake\n   - Vote: picked with 3 of 4 votes\n   - Files: `src/tokens.css`",
+    );
     expect(res.steps.map((x) => x.author)).toEqual([
       { person: "Dee Signer", agent: "claude", model: "sonnet" },
       { person: "Dee Signer" },
@@ -412,7 +431,15 @@ describe("session handoff helpers", () => {
 });
 
 describe("credit on every step in the PR body (#141)", () => {
-  const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const base = {
+    name: "S",
+    excluded: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
 
   it("names the person, the agent and model, the prompt and the cost of each step", () => {
     const body = sessionPrBody({
@@ -442,7 +469,15 @@ describe("credit on every step in the PR body (#141)", () => {
 });
 
 describe("behaviour change in the PR body (#239)", () => {
-  const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const base = {
+    name: "S",
+    excluded: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
   const sort = 'src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"';
 
   it("marks each flagged step and says so at the top; a visual session says nothing", () => {
@@ -450,7 +485,13 @@ describe("behaviour change in the PR body (#239)", () => {
       ...base,
       steps: [
         { n: 1, kind: "prompt", text: "tint overdue rows", files: ["src/InvoiceTable.tsx"] },
-        { n: 2, kind: "prompt", text: "sort overdue first", files: ["src/InvoiceTable.tsx"], behaviourChange: { reasons: [sort, "src/InvoiceTable.tsx: new event handler onClick"] } },
+        {
+          n: 2,
+          kind: "prompt",
+          text: "sort overdue first",
+          files: ["src/InvoiceTable.tsx"],
+          behaviourChange: { reasons: [sort, "src/InvoiceTable.tsx: new event handler onClick"] },
+        },
       ],
     });
     expect(body).toContain("**Behaviour change** in 1 of 2 steps: it changes logic, not only how things look. Each is marked below; review it as code.");
@@ -467,7 +508,9 @@ describe("behaviour change in the PR body (#239)", () => {
 
   it("keeps agent-written code from breaking the markdown or pinging anyone", () => {
     expect(behaviourChangeLine({})).toBeUndefined();
-    expect(behaviourChangeLine({ behaviourChange: { reasons: ["a.tsx: logic: \"`@octocat` <b>\""] } })).toBe('**Behaviour change**: a.tsx: logic: "\\`@‍octocat\\` &lt;b>"');
+    expect(behaviourChangeLine({ behaviourChange: { reasons: ['a.tsx: logic: "`@octocat` <b>"'] } })).toBe(
+      '**Behaviour change**: a.tsx: logic: "\\`@‍octocat\\` &lt;b>"',
+    );
     expect(behaviourChangeLine({ behaviourChange: { reasons: [] } })).toBe("**Behaviour change**: changes logic, not only how it looks");
   });
 });
@@ -482,7 +525,15 @@ describe("forced request states in the PR body (#307)", () => {
   });
 
   it("says which state a step designed", () => {
-    const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+    const base = {
+      name: "S",
+      excluded: [],
+      shots: [],
+      branch: "inspa/s",
+      screenshots: [],
+      screenshotsSkipped: "none",
+      designCheck: { error: "n/a" },
+    } as unknown as Parameters<typeof sessionPrBody>[0];
     const body = sessionPrBody({
       ...base,
       steps: [
@@ -496,7 +547,16 @@ describe("forced request states in the PR body (#307)", () => {
 });
 
 describe("intent section in the PR body (#564)", () => {
-  const base = { name: "S", excluded: [], steps: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const base = {
+    name: "S",
+    excluded: [],
+    steps: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
   const section = (n: number) => [
     "## Why these pages look this way",
     "",
@@ -533,7 +593,16 @@ describe("intent section in the PR body (#564)", () => {
 });
 
 describe("flow reports in the PR body (#1379)", () => {
-  const base = { name: "S", excluded: [], steps: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const base = {
+    name: "S",
+    excluded: [],
+    steps: [],
+    shots: [],
+    branch: "inspa/s",
+    screenshots: [],
+    screenshotsSkipped: "none",
+    designCheck: { error: "n/a" },
+  } as unknown as Parameters<typeof sessionPrBody>[0];
   const report: FlowReportInput = {
     name: "Pay an invoice",
     summary: { steps: 2, branches: 1, deadEnds: 1 },
