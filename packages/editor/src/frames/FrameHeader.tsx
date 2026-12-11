@@ -31,6 +31,8 @@ import "./frame-parts.css";
 
 /** A press that moves less than this (screen px) is a click, not a move. */
 const MOVE_SLOP = 4;
+/** Two presses this close in time (ms) and place (MOVE_SLOP) are one double-click. */
+const DOUBLE_MS = 500;
 
 export interface FrameChip {
   id: string;
@@ -116,11 +118,17 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const drag = useRef<((commit: boolean) => void) | null>(null);
   // Whether the last press began on the name and did not move: only then is a double-click a rename.
   const onName = useRef(false);
+  // The last press, so the second press of a double-click keeps the first's answer: the first selects the frame, and
+  // its state chip can grow into the island over where the name was before the second lands (#1418).
+  const lastPress = useRef<{ t: number; x: number; y: number; onName: boolean } | null>(null);
   useEffect(() => () => drag.current?.(false), []);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const target = e.target as Element;
-    onName.current = !!target.closest(".v-fh > b");
+    const prev = lastPress.current;
+    const repeat = !!prev && e.timeStamp - prev.t < DOUBLE_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < MOVE_SLOP;
+    onName.current = !!target.closest(".v-fh > b") || (repeat && !!prev?.onName);
+    lastPress.current = { t: e.timeStamp, x: e.clientX, y: e.clientY, onName: onName.current };
     const move = commands.move;
     if (!move || e.button !== 0 || editing || target.closest("button, input, [role=button]")) return;
     const head = e.currentTarget;
@@ -220,7 +228,14 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   };
 
   return (
-    <div className="v-fh" data-testid="editor-frame-header" data-mode={modeKey(mode)} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
+    <div
+      className="v-fh"
+      data-testid="editor-frame-header"
+      data-mode={modeKey(mode)}
+      data-renaming={editing ? "" : undefined}
+      onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
+    >
       {editing ? (
         <RenameField
           name={f.name}
@@ -279,7 +294,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   );
 }
 
-/** The canvas label being renamed: Enter or leaving the field keeps it, Escape puts the old one back. */
+/**
+ * The canvas label being renamed: Enter or leaving the field keeps it, Escape puts the old one back. As wide as the
+ * name it holds and never under 120 px on screen, whatever the frame's width at this zoom (#1418): the header is drawn
+ * at screen size, so its px are screen px. While it is open the route and the chips give way (frame-parts.css).
+ */
 function RenameField({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
   const [value, setValue] = useState(name);
   const done = useRef(false);
@@ -304,6 +323,8 @@ function RenameField({ name, onDone }: { name: string; onDone: (name: string | n
       data-testid="editor-frame-rename"
       value={value}
       size={Math.max(4, value.length)}
+      // The name's own width plus room for the caret; frame-parts.css holds it between 120 px and the lane or 320 px.
+      style={{ width: `calc(${Math.max(4, value.length) + 1}ch + 8px)` }}
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setValue(e.currentTarget.value)}
