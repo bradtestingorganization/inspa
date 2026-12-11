@@ -825,7 +825,7 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug â†
   expect(before).not.toMatch(/\.page-header__actions \{[^}]*width/);
   try {
     await selectActionsGap(page);
-    const handle = page.locator("[data-testid=editor-resize-handle][data-edge=e]");
+    const handle = page.locator("[data-testid=editor-resize-edge][data-edge=e]");
     await expect(handle).toHaveCount(1);
     const css = await page
       .frameLocator("iframe.ed-app")

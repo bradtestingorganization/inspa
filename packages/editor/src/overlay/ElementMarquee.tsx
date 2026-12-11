@@ -90,7 +90,8 @@ export function ElementMarquee({
       drag = null;
       const t = e.target as Element | null;
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || !t || !root.contains(t) || !t.closest?.(".ed-frame")) return;
-      if (root.dataset.space !== undefined) return;
+      // A press on the overlay's own handles (resize, padding, gap) or while Space pans is theirs, not a marquee.
+      if (root.dataset.space !== undefined || t.closest(".ed-ov")) return;
       const r = root.getBoundingClientRect();
       const { x, y, zoom } = view.getState().camera;
       const wx = (e.clientX - r.left - x) / zoom;

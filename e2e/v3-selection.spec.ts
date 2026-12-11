@@ -249,6 +249,23 @@ test.describe("reduced motion", () => {
     await page.screenshot({ path: test.info().outputPath("marquee-shift-added.png") });
   });
 
+  test("OV-6: a selected StatusPill shows 4 corner handles, no edge handles drawn", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    await expect(page.getByTestId("editor-sel").locator(":scope > i")).toHaveCount(4);
+    await expect(page.getByTestId("editor-resize-handle")).toHaveCount(4);
+    // The edges stay grabbable (#561) but draw nothing.
+    const edges = page.getByTestId("editor-resize-edge");
+    for (let i = 0; i < (await edges.count()); i++) {
+      const paint = await edges.nth(i).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return `${cs.backgroundColor}|${cs.borderTopWidth}|${cs.boxShadow}`;
+      });
+      expect(paint).toBe("rgba(0, 0, 0, 0)|0px|none");
+    }
+    await page.screenshot({ path: test.info().outputPath("handles-pill.png") });
+  });
+
   test("OV-9: a drag that starts on the selected element is its own drag, not a marquee", async ({ page }) => {
     await open(page);
     await select(page, ".pill", "StatusPill");
@@ -348,9 +365,9 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", /^(entering|open)$/);
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", "open", { timeout: 2000 });
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).toContainText("locked");
+    await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).not.toContainText("locked");
+    await expect(page.getByTestId("editor-selchip")).not.toHaveText("Locked");
     await page.keyboard.press("ControlOrMeta+Shift+a");
     await expect(page.getByTestId("editor-overlay").locator("[data-like]").first()).toBeVisible();
     const delays = await page
@@ -395,7 +412,7 @@ test.describe("motion on", () => {
       await page.getByTestId("editor-selbar-just-one").click();
       // 4. locked
       await page.keyboard.press("l");
-      await expect(page.getByTestId("editor-selchip")).toContainText("locked");
+      await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
       await page.screenshot({ path: info.outputPath(`sel-${theme}-4-locked.png`) });
       await page.keyboard.press("l");
       // 5. measure (hold Alt over second pill)
