@@ -50,7 +50,7 @@ export interface SnapOptions {
 }
 
 /** Which part of the moving box a drag moves on one axis: all of it (a move), or only its low or high edge (a resize). */
-export type SnapEdge = "move" | "lo" | "hi";
+export type SnapEdge = "move" | "lo" | "hi" | "fixed";
 
 export interface SnapBoxOptions extends SnapOptions {
   /**
@@ -113,6 +113,7 @@ function existingGaps(others: readonly Rect[], axis: "x" | "y"): { gap: number; 
 
 function best(moving: Rect, others: readonly Rect[], axis: "x" | "y", threshold: number, opts: SnapBoxOptions): Candidate | null {
   const edge = opts.edges?.[axis] ?? "move";
+  if (edge === "fixed") return null; // a side handle leaves this axis alone
   const a0 = lo(moving, axis);
   const len = size(moving, axis);
   const all: [Role, number][] = [

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
-import { absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, rectBetween, type Tool } from "./draw.js";
+import { absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, rectBetween, resizeBox, resizeOps, type Tool } from "./draw.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 // frame f (100,100 200x200) holding frame g (20,20 100x100, so 120..220 on the draft) holding rect r (10,10 30x30, so 130..160)
@@ -106,5 +106,42 @@ describe("dragging layers into and out of frames (WF-2)", () => {
   });
   it("a move inside the same parent only moves, and a child rides with its dragged parent", () => {
     expect(moveOps(s2, ["r", "g"], { x: 5, y: 0 }, "f")).toEqual([{ op: "update", id: "g", patch: { box: box(25, 20, 100, 100) } }]);
+  });
+});
+
+describe("resizing drawn layers (WF-2)", () => {
+  const b = box(100, 100, 200, 100);
+  it("a corner moves its two edges; the opposite corner stays", () => {
+    expect(resizeBox(b, "se", { x: 20, y: 10 })).toEqual(box(100, 100, 220, 110));
+    expect(resizeBox(b, "nw", { x: 20, y: 10 })).toEqual(box(120, 110, 180, 90));
+  });
+  it("a side moves one edge only", () => {
+    expect(resizeBox(b, "e", { x: 30, y: 50 })).toEqual(box(100, 100, 230, 100));
+    expect(resizeBox(b, "n", { x: 30, y: -50 })).toEqual(box(100, 50, 200, 150));
+  });
+  it("⇧ keeps the aspect, following the larger change", () => {
+    const r = resizeBox(b, "se", { x: 100, y: 10 }, { aspect: true });
+    expect(r).toEqual(box(100, 100, 300, 150));
+    expect(r.w / r.h).toBe(b.w / b.h);
+    // A side handle with ⇧ grows the other axis about its centre.
+    expect(resizeBox(b, "e", { x: 200, y: 0 }, { aspect: true })).toEqual(box(100, 50, 400, 200));
+  });
+  it("⌥ resizes from the centre", () => {
+    expect(resizeBox(b, "e", { x: 10, y: 0 }, { centre: true })).toEqual(box(90, 100, 220, 100));
+    expect(resizeBox(b, "se", { x: 10, y: 10 }, { centre: true })).toEqual(box(90, 90, 220, 120));
+  });
+  it("never goes below 1 px", () => {
+    expect(resizeBox(b, "e", { x: -500, y: 0 })).toMatchObject({ w: 1 });
+  });
+  it("scales each picked layer with the union box, in its parent's coordinates", () => {
+    // r is at 130,130 (30×30) inside g: doubling a box anchored at 130,130 doubles r in place.
+    const ops = resizeOps(scene, ["r"], box(130, 130, 30, 30), box(130, 130, 60, 60));
+    expect(ops).toEqual([{ op: "update", id: "r", patch: { box: box(10, 10, 60, 60) } }]);
+  });
+  it("an arrow-key nudge keeps each layer in its parent", () => {
+    expect(moveOps(scene, ["r", "n"], { x: 1, y: 0 }, undefined)).toEqual([
+      { op: "update", id: "r", patch: { box: box(11, 10, 30, 30) } },
+      { op: "update", id: "n", patch: { box: { ...box(401, 0, 50, 50) } } },
+    ]);
   });
 });
