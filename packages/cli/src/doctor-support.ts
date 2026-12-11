@@ -4,8 +4,13 @@
  * ("What doctor knows works"); the docs drift test (doctor-support.test.ts, next to the docs) fails when the docs, this table or the compat
  * fixtures (scripts/compat/test/fixtures/<name>/compat.json) disagree.
  *
- * Every row is proven by the compat fixture it names, except rows with `fixture: null`, which record a
- * known limit stated in https://inspa.app/docs/cli.html. A combination that has no row is "untested", never "unsupported".
+ * Every row is proven by the fixture it names (a compat fixture, scripts/compat/test/fixtures/<name>, or with
+ * `fixtureIn: "e2e"` an e2e fixture, e2e/fixtures/<name>), except rows with `fixture: null`, which record a known limit
+ * stated in https://inspa.app/docs/cli.html, or say in their note that nothing has run them yet. A combination that has
+ * no row is "untested", never "unsupported".
+ *
+ * The note the CLI prints and the launcher answers when a project opens (./support-note.ts) is derived from this table,
+ * so what doctor, the launcher and the docs say about a stack cannot drift apart (#1532).
  */
 import type { DetectedProject, ProjectFramework } from "./detect/index.js";
 
@@ -33,13 +38,17 @@ export interface SupportRow {
   react: string;
   plugin: ModeSupport;
   zeroConfig: ModeSupport;
-  /** The compat fixture that proves the row; null for a documented limit. */
+  /** The fixture that proves the row; null for a documented limit or a combination nothing has run yet. */
   fixture: string | null;
+  /** Where `fixture` lives: "compat" (the default, scripts/compat/test/fixtures/) or "e2e" (e2e/fixtures/). */
+  fixtureIn?: "compat" | "e2e";
 }
 
 const ok: ModeSupport = { status: "supported" };
 const noPlugin: ModeSupport = { status: "no-plugin" };
 const REACT_19_0 = "React 19.0 does not record where an element was written; React 19.1 or later does";
+/** No fixture runs @inspa/next on Turbopack yet: its Turbopack rules exist (packages/next), but nothing measures them. */
+const TURBOPACK_PLUGIN: ModeSupport = { status: "untested", note: "no fixture runs the Next.js plugin on Turbopack yet" };
 
 export const SUPPORT: readonly SupportRow[] = [
   { framework: "vite", variant: "babel", react: "18", plugin: ok, zeroConfig: ok, fixture: "vite-react18" },
@@ -62,6 +71,32 @@ export const SUPPORT: readonly SupportRow[] = [
     plugin: ok,
     zeroConfig: { status: "partial", note: "elements a Server Component renders cannot be selected without the plugin" },
     fixture: "next-app-client",
+  },
+  // Next 16's default dev server (#1532, ON-2). What e2e/fixtures/next16-app measures, zero-config through the launcher
+  // and the CLI: the frame opens and its overlay is ready (onboarding-fixtures.spec.ts); a Client Component's element
+  // is selected and a direct edit lands in its file (first-change.spec.ts). Not measured, so not claimed: Server
+  // Components (the webpack row's limit), the frame's build status (#950: Turbopack's build messages are not read), and
+  // the plugin on Turbopack.
+  {
+    framework: "next",
+    variant: "app-turbopack",
+    react: "19",
+    plugin: TURBOPACK_PLUGIN,
+    zeroConfig: {
+      status: "partial",
+      ticket: 950,
+      note: "selecting and direct edits work in Client Components; elements a Server Component renders cannot be selected without the plugin, and the frame does not show build errors, because Inspa does not read Turbopack's build messages yet",
+    },
+    fixture: "next16-app",
+    fixtureIn: "e2e",
+  },
+  {
+    framework: "next",
+    variant: "pages-turbopack",
+    react: "19",
+    plugin: TURBOPACK_PLUGIN,
+    zeroConfig: { status: "untested", note: "no fixture opens a Pages Router app on Turbopack yet; the Pages Router on webpack is supported (next dev --webpack)" },
+    fixture: null,
   },
   { framework: "cra", react: "18", plugin: noPlugin, zeroConfig: ok, fixture: "cra5-react18" },
   { framework: "webpack", react: "18", plugin: noPlugin, zeroConfig: ok, fixture: "webpack-babel-react18" },
@@ -131,7 +166,7 @@ export function supportLabel(framework: SupportRow["framework"], variant: string
 export function supportTableMarkdown(): string {
   const cell = (m: ModeSupport) => describeSupport(m).replace(/\|/g, "\\|");
   const rows = SUPPORT.map(
-    (r) => `| ${supportLabel(r.framework, r.variant)} | ${r.react} | ${cell(r.plugin)} | ${cell(r.zeroConfig)} | ${r.fixture ? `\`${r.fixture}\`` : "documented limit"} |`,
+    (r) => `| ${supportLabel(r.framework, r.variant)} | ${r.react} | ${cell(r.plugin)} | ${cell(r.zeroConfig)} | ${r.fixture ? `\`${r.fixtureIn === "e2e" ? `e2e/fixtures/${r.fixture}` : r.fixture}\`` : "documented limit"} |`,
   );
   return ["| Framework and build | React | Plugin mode | Zero-config mode | Proven by |", "| --- | --- | --- | --- | --- |", ...rows].join("\n");
 }

@@ -238,8 +238,8 @@ describe("inspa start: attach to a dev server that is already running", () => {
 
 describe("inspa --help", () => {
   it("does not say a vite.config is required", async () => {
-    const { HELP, NEXT_PREVIEW_NOTE } = await import("../src/index.js");
-    expect(HELP + NEXT_PREVIEW_NOTE).not.toMatch(/vite\.config\.\*|the one with|next\.config/);
+    const { HELP } = await import("../src/index.js");
+    expect(HELP).not.toMatch(/vite\.config\.\*|the one with|next\.config/);
     expect(HELP).toContain("Attaches to your dev server when it is already running");
   });
 });
@@ -270,10 +270,12 @@ describe("inspa run: friendly errors", () => {
     expect(log.err).toContain("Run `npm run build` in product/ first.");
   });
 
-  it("accepts a Next.js app and says Next support is in preview", async () => {
+  it("accepts a Next 16 app and says what the support matrix says about Turbopack (#1532)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "inspa-next-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     writeFileSync(join(dir, "next.config.mjs"), "export default {};\n");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { dev: "next dev" }, dependencies: { next: "16.0.0", react: "19.2.0", "react-dom": "19.2.0" } }));
+    mkdirSync(join(dir, "app"));
     const noUi = mkdtempSync(join(tmpdir(), "inspa-noui-"));
     cleanups.push(() => rmSync(noUi, { recursive: true, force: true }));
     process.env.INSPA_UI_DIR = noUi;
@@ -281,7 +283,11 @@ describe("inspa run: friendly errors", () => {
     const { log, sink } = io();
     // Past framework detection, it stops at the (deliberately) missing UI build.
     expect(await run(["--no-open", "--url", "http://localhost:3000"], sink, dir)).toBe(1);
-    expect(log.out).toContain("Next.js support is in preview");
+    const { supportSentence } = await import("../src/support-note.js");
+    const said = supportSentence({ framework: "next", vite: null, next: { router: "app", turbopack: true } }, "19", false);
+    expect(said).toMatch(/^Next\.js, App Router, Turbopack, React 19, without a build plugin: partly supported \(#950\)/);
+    expect(log.out).toContain(said);
+    expect(log.out).not.toContain("in preview");
     expect(log.out).not.toMatch(/needs `withInspa`|vite\.config/);
     expect(log.err).not.toContain("No vite.config found");
     expect(log.err).toContain("Run `npm run build` in product/ first.");

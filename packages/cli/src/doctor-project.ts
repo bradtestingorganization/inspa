@@ -259,7 +259,7 @@ function checkSource(
   const configured = viaPlugin.ok;
   const imported = configured ? pluginPackage(viaPlugin.message) : null;
   const modes = `Plugin mode: ${describeSupport(plugin)}. Zero-config mode: ${describeSupport(zeroConfig)}.`;
-  const proof = fixture ? ` (compat fixture \`${fixture}\`)` : "";
+  const proof = fixture ? ` (${row?.fixtureIn === "e2e" ? "e2e" : "compat"} fixture \`${fixture}\`)` : "";
   const result = (line: DoctorLine) => ({ line, plugin, zeroConfig, fixture, configured, imported });
   if (project.framework === "unknown") return result(warn("source", `Source: not checked, the framework is unknown. ${modes}`));
   if (imported && installedVersion(deps.fs, project.dir, imported) === null) {

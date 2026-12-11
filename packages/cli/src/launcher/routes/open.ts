@@ -15,11 +15,16 @@
  * (`remembered` is the `path` of the app chosen last, or null), and the caller sends the request again
  * with `app` (a name or a `path` from that list). `app` that names no app is a 422 with the list in words.
  * The session runs in the app's folder; when that is not the folder that was sent, the answer names it: `{ editorUrl, root }`.
+ *
+ * `note` (#1532, ON-2): what the support matrix says about the app's stack when it is not plain "supported", e.g. Next 16
+ * on Turbopack, or React 19.0 with no build plugin (then with `fix` and the `inspa init` diff as `init`): `{ text, fix?,
+ * init? }`, exactly what the CLI prints when it starts (../../support-note.ts). Left out for a supported stack.
  */
 import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { PickError, rememberApp, rememberedAppsPath, resolveApp } from "../../workspace/pick.js";
 import type { LauncherRoute } from "../server.js";
+import { openNote } from "../../support-note.js";
 import { checkSessionCa, OpenError } from "../session.js";
 
 const isFolder = (p: string): boolean => {
@@ -95,6 +100,8 @@ export const route: LauncherRoute = {
       if (e instanceof OpenError && (e as { askUrl?: boolean }).askUrl) return { status: e.status, body: { error: e.message, askUrl: true } };
       throw e;
     }
-    return { body: { editorUrl: session.editorUrl, ...(target === folder ? {} : { root: target }) } };
+    // What the support matrix says about the app's stack (#1532): the same note the CLI prints on start, none when supported.
+    const note = isFolder(target) ? openNote(realpathSync(target)) : null;
+    return { body: { editorUrl: session.editorUrl, ...(target === folder ? {} : { root: target }), ...(note ? { note } : {}) } };
   },
 };
