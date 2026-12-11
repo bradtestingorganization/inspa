@@ -24,11 +24,17 @@ export function stateSelector(base: string, state: string): string {
 
 /** The resting selector of a state selector: `.btn--secondary:hover` → `.btn--secondary`; null when it has no trailing state. */
 export function restSelector(selector: string): string | null {
-  const m = /^(.+?)(?::(?:hover|focus-visible|focus|active|disabled|checked|invalid)|\[aria-(?:expanded|selected|checked|invalid)=["']?true["']?\])$/.exec(selector.trim());
+  const m = /^(.+?)(?::(?:hover|focus-visible|focus|active|disabled|checked|invalid)|\[aria-(?:expanded|selected|checked|invalid)=["']?true["']?\])$/.exec(
+    selector.trim(),
+  );
   return m ? m[1]!.trim() : null;
 }
 
-const norm = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+const norm = (s: string) =>
+  s
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /** One top-level style rule: its selector list, and offsets of its body and closing brace. */
 interface TopRule {
