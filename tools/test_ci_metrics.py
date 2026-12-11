@@ -205,6 +205,29 @@ class CheckStopped(unittest.TestCase):
         self.assertIn("1 (red on check, counted as failure); 3 e2e/perf jobs cancelled, ~21.0 runner-minutes saved", text)
         self.assertIn("typical = 8 min, no --jobs", text)
 
+    def test_reds_skips_stopped_shards_and_jobs_skips_a_pushed_over_run(self):
+        logs = []
+
+        def gh(method, path, body=None, ok404=False):
+            if path.endswith("/runs/6/jobs?per_page=100"):
+                return {"jobs": [{**j, "id": 60 + i} for i, j in enumerate(STOP_JOBS)]}
+            if path.endswith("/runs/4/jobs?per_page=100"):
+                return {"jobs": [{**j, "id": 40 + i} for i, j in enumerate(PUSHED_JOBS)]}
+            if "/jobs" in path:
+                return {"jobs": [{**job("e2e (1)", "success", T(1), T(8)), "id": 50}]}
+            return {"workflow_runs": [GREEN_D, CANCEL_C, STOP_E]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", lambda jid: logs.append(jid) or ""), redirect_stdout(out):
+            self.assertEqual(cm.main(["--since", "2026-12-10T23:30:00Z", "--reds", "--json"]), 0)
+        self.assertEqual(logs, [])  # the stopped run's cancelled shards are not e2e reds; run 4's are not read at all
+        m = __import__("json").loads(out.getvalue())
+        self.assertEqual(m["job_queue_p75"], 1.0)  # run 5 only: run 4 (a newer push) and 6 (stopped) are left out
+        self.assertEqual(m["red_runs_by_job"], {"check": 1})
+        # e2e (1): p50 7 from run 5, minus the 3 it ran; e2e (2) and perf: no green time in the window, 8 each.
+        self.assertEqual(m["check_stopped"]["minutes_saved"], 4.0 + 8.0 + 8.0)
+
 
 # Playwright's list-reporter tail: numbered headers for every red test (flaky ones too), then the summary blocks.
 # One failed test in the whole-suite project `e2e`, one flaky test that must not count.

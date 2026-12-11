@@ -464,7 +464,8 @@ def main(argv: list[str] | None = None) -> int:
     read = ("success", "failure", "cancelled") if a.jobs or a.reds else ("failure", "cancelled")
     known = {r["id"]: fetch_jobs(r["id"]) for r in runs if r.get("conclusion") in read}
     runs = classify(runs, known)
-    jobs = known if a.jobs or a.reds else None
+    decided = {r["id"]: r for r in runs if r.get("conclusion") in ("success", "failure")}
+    jobs = {rid: js for rid, js in known.items() if rid in decided} if a.jobs or a.reds else None
     m = summarize(runs, jobs)
     if jobs is None:  # no --jobs: the saved minutes still come from the check-stopped runs' own jobs
         m["check_stopped"] = {**saved_minutes(runs, known, {}), "typical_from_window": []}
@@ -473,7 +474,8 @@ def main(argv: list[str] | None = None) -> int:
         by_id = {r["id"]: r for r in runs}
         failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"])))
                   for rid, js in jobs.items() for j in js
-                  if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK]
+                  if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK
+                  and not (by_id[rid].get("stopped_by_check") and j.get("conclusion") == "cancelled")]
         m["reds"] = red_tests(failed)
         text += "\n" + render_reds(m["reds"])
     if a.merge_check:
