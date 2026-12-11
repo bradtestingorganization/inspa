@@ -332,33 +332,101 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+// The longest F flight (camera.ts: 280 to 520 ms, longer for farther).
+const MAX_FLIGHT_MS = 520;
+
 test("no long task over 50 ms while the edge drags or a row's flight runs; popovers draw over the rail", async ({ page }, info) => {
   await open(page);
-  await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
-    w.__long = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ type: "longtask" });
-  });
+  // SY-6 times three moments here, each against its own budget (#933). Long-animation-frame attribution showed what
+  // the old single window also caught: the page still settling after open() (http reads, the first renders), ⌘1
+  // opening the panel (a key, so the 100 ms click budget), the row click itself (React's click dispatch plus the
+  // detail plan that makes the selected frame live, in the frame the click paints: 100 ms too), the user's app
+  // booting inside a frame (attributed to the frame, not the editor: SY-6's budgets are the editor's) and, after the
+  // flight lands, the frames going live (their apps' ready messages). Only the editor's own tasks during the drag and
+  // the flight's later frames are held to 50 ms; the click's own tasks to 100 ms; the rest is recorded, not asserted.
   await page.keyboard.press("ControlOrMeta+1");
   const edge = page.getByRole("separator", { name: "Panel width" });
+  await expect(edge).toBeVisible();
+  // Settled: every frame has painted, then two quiet animation frames.
+  await expect(page.locator("[data-frame]:not([data-painted])")).toHaveCount(0, { timeout: 30_000 });
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        type W = { __long: { d: number; t: number; n: string }[]; __loaf: { t: number; end: number; s: string }[]; __marks: Record<string, number> };
+        const w = window as unknown as W;
+        w.__long = [];
+        w.__loaf = [];
+        w.__marks = {};
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) w.__long.push({ d: e.duration, t: e.startTime, n: e.name });
+        }).observe({ type: "longtask" });
+        // Which scripts ran in each long animation frame (#776), so a failure names its owner.
+        type Script = { duration: number; invoker: string; sourceFunctionName: string };
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) {
+            const scripts = ((e as unknown as { scripts?: Script[] }).scripts ?? []).filter((x) => x.duration >= 5);
+            const s = scripts.map((x) => `${x.invoker} ${x.sourceFunctionName} ${Math.round(x.duration)} ms`).join("; ");
+            w.__loaf.push({ t: e.startTime, end: e.startTime + e.duration, s: s || "no script: style, layout, paint or a frame's own work" });
+          }
+        }).observe({ type: "long-animation-frame" });
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));
+      }),
+  );
+  const mark = (name: string) => page.evaluate((n) => ((window as unknown as { __marks: Record<string, number> }).__marks[n] = performance.now()), name);
   const e = await box(edge);
   await page.mouse.move(e.x + e.width / 2, e.y + 300);
+  await mark("dragStart");
   await page.mouse.down();
   for (let i = 1; i <= 12; i++) await page.mouse.move(e.x + i * 8, e.y + 300);
   await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await mark("dragEnd");
+  // Set after the drag, whose mouse up is a click too. The click's moment ends when the frame after its first paint
+  // starts (a capture listener runs before React's, so its frame callback runs first in the click's frame and its
+  // nested one in the next).
+  await page.evaluate(() => {
+    const marks = (window as unknown as { __marks: Record<string, number> }).__marks;
+    document.addEventListener(
+      "click",
+      () => {
+        marks.click = performance.now();
+        requestAnimationFrame(() => requestAnimationFrame(() => (marks.painted = performance.now())));
+      },
+      { capture: true, once: true },
+    );
+  });
   await rows(page).filter({ hasText: "Customers" }).click();
   await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
   await page.waitForTimeout(600);
-  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
+  const { long, loaf, marks } = await page.evaluate(() => {
+    const w = window as unknown as {
+      __long: { d: number; t: number; n: string }[];
+      __loaf: { t: number; end: number; s: string }[];
+      __marks: Record<string, number>;
+    };
+    return { long: w.__long, loaf: w.__loaf, marks: w.__marks };
+  });
+  expect(marks.click, "the row click was seen").toBeGreaterThan(0);
+  expect(marks.painted, "the click's frame painted").toBeGreaterThan(0);
+  // A task attributed to a frame ("cross-origin-descendant" and the like) is the user's app running in it.
+  const editor = long.filter((l) => !l.n.includes("descendant"));
+  const within = (from: number, to: number) => editor.filter((l) => l.t >= from && l.t < to);
+  const drag = within(marks.dragStart!, marks.dragEnd!);
+  const click = within(marks.click!, marks.painted!);
+  const flight = within(marks.painted!, marks.click! + MAX_FLIGHT_MS);
+  const owner = (t: number) => loaf.find((f) => t >= f.t - 1 && t < f.end)?.s ?? "?";
+  const ms = (ls: { d: number; t: number; n: string }[]) =>
+    ls.map((l) => `${Math.round(l.d)} ms at +${Math.round(l.t - marks.click!)}, ${l.n} (${owner(l.t)})`);
   // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
-  test.info().annotations.push({ type: "long tasks", description: JSON.stringify(long.map(Math.round)) });
-  if (!process.env.INSPA_E2E_SKIP_PERF)
-    expect(
-      long.filter((d) => d > 50),
-      `long tasks ${long.join(", ")}`,
-    ).toEqual([]);
+  test.info().annotations.push({
+    type: "long tasks",
+    description: JSON.stringify({ drag: ms(drag), click: ms(click), flight: ms(flight), all: ms(long) }),
+  });
+  if (!process.env.INSPA_E2E_SKIP_PERF) {
+    expect(ms(drag.filter((l) => l.d > 50)), "long tasks while the edge drags").toEqual([]);
+    expect(ms(flight.filter((l) => l.d > 50)), "long tasks while the row's flight runs").toEqual([]);
+    expect(ms(click.filter((l) => l.d > 100)), "the row click's own tasks (100 ms click budget)").toEqual([]);
+  }
 
   // The island popovers drop over the rail's corner: they draw on top of it, with a panel open or not.
   await page.getByTestId("editor-mark").click();

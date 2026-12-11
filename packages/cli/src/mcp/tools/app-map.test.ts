@@ -52,6 +52,24 @@ describe("app-map MCP tools", () => {
       expect(t).toContain("/invoices/:id");
       expect(t).toContain("[dynamic]");
     });
+
+    it("says which page file draws each route and its layouts (SR-1)", async () => {
+      const root = tmpProject();
+      mkdirSync(path.join(root, "src/pages"), { recursive: true });
+      writeFileSync(
+        path.join(root, "src/App.tsx"),
+        [
+          `import { Routes, Route } from "react-router-dom";`,
+          `import Shell from "./Shell";`,
+          `import Invoices from "./pages/Invoices";`,
+          `export default () => <Routes><Route element={<Shell />}><Route path="/invoices" element={<Invoices />} /></Route></Routes>;`,
+        ].join("\n"),
+      );
+      writeFileSync(path.join(root, "src/Shell.tsx"), "export default function Shell() { return null; }\n");
+      writeFileSync(path.join(root, "src/pages/Invoices.tsx"), "export default function Invoices() { return null; }\n");
+      const t = text(await getCanvas.run({}, { root }));
+      expect(t).toContain("(src/App.tsx:4)  drawn by src/pages/Invoices.tsx:1 (Invoices)  in src/Shell.tsx");
+    });
   });
 
   describe("find_usages", () => {

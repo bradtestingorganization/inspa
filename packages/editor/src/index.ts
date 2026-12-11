@@ -183,6 +183,7 @@ export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
+export { drawnOver, hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
 export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
@@ -307,3 +308,4 @@ export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type Syste
 export { SLOT_API_VERSION, type MenuItemFill, type MountFn, type RailPanelFill, type ShareButtonFill, type SlotApi } from "./cloud/slots.js";
 export { cloudStatusText, signedBytes, verifyBundle, type BundleCache, type BundleMount, type CloudStatus, type SignedBundle } from "./cloud/loader.js";
 export type { CloudHost } from "./cloud/useCloud.js";
+export { gridStates } from "./frames/spread.js";

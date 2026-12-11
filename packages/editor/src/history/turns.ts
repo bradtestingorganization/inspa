@@ -175,7 +175,62 @@ export function entriesOf(steps: readonly Step[], cur: number, you: string | nul
     groups.push(g);
     if (turn) byRun.set(s.runId!, g);
   }
-  return groups.map((g) => entryOf(g, cur, you)).reverse();
+  // Oldest first, so a revert reads the entries it took back (an Undo restore reads the restore's own line).
+  const out: HistoryEntry[] = [];
+  for (const g of groups) {
+    const e = entryOf(g, cur, you);
+    if (e.kind === "revert") {
+      const ns = e.steps.flatMap(revertedSteps);
+      // Its change row reads the same words: a revert entry is one step, and its label is the daemon's numbers.
+      if (ns.length) {
+        e.line = revertLine(ns, out);
+        e.steps = e.steps.map((s) => ({ ...s, label: e.line }));
+      }
+    }
+    out.push(e);
+  }
+  return out.reverse();
+}
+
+/**
+ * The step numbers a revert step took back: #879's `reverts` once the editor's Step carries it, else read from the
+ * daemon's summary ("Undid change 2: …", "Undid changes 2, 3"). Empty when neither says.
+ */
+export function revertedSteps(s: Step): number[] {
+  const r = (s as Step & { reverts?: unknown }).reverts;
+  if (Array.isArray(r) && r.length && r.every((n) => Number.isInteger(n))) return r as number[];
+  const m = /^Undid changes? (\d+(?:,\s*\d+)*)/.exec(s.label);
+  return m ? m[1]!.split(/,\s*/).map(Number) : [];
+}
+
+const titleOf = (e: HistoryEntry): string => e.prompt ?? e.line;
+const changes = (n: number): string => (n === 1 ? "1 change" : `${n} changes`);
+
+/**
+ * A revert card's line in the designer's words (V3-10 Kinds, state 5), never the daemon's step numbers. `earlier` is
+ * the entries before it, oldest first. One turn taken back: `Undid "<its prompt>"` (or `Undid a change in "…"` when
+ * only some of its changes were). Several: a restore, `Restored to "<the turn before them>" · Undid 2 turns · 3 changes`.
+ */
+export function revertLine(reverted: readonly number[], earlier: readonly HistoryEntry[]): string {
+  const ns = new Set(reverted);
+  const hit = earlier.filter((e) => e.steps.some((s) => ns.has(s.n)));
+  if (hit.length === 1) {
+    const e = hit[0]!;
+    // Taking back a revert: an Undo restore, or the toast's Undo after Undo this change.
+    if (e.kind === "revert") {
+      const restore = /^Restored to (".*?") · /.exec(e.line);
+      if (restore) return `Undid the restore to ${restore[1]}`;
+      const undo = /^Undid (?:a change in )?(".*")$/.exec(e.line);
+      if (undo) return `Brought back ${undo[1]}`;
+    }
+    return e.steps.every((s) => ns.has(s.n)) ? `Undid "${titleOf(e)}"` : `Undid a change in "${titleOf(e)}"`;
+  }
+  if (hit.length > 1) {
+    const counts = `Undid ${hit.length} turns · ${changes(ns.size)}`;
+    const before = earlier[earlier.indexOf(hit[0]!) - 1];
+    return before ? `Restored to "${titleOf(before)}" · ${counts}` : counts;
+  }
+  return ns.size > 1 ? `Undid ${changes(ns.size)}` : "Undid a change";
 }
 
 function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEntry {

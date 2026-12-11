@@ -68,6 +68,8 @@ export interface Step {
   runId?: string;
   /** The check pass the step landed with (RN-11), whose on-system score History and Send to dev show (RN-12). */
   check?: StepCheck;
+  /** A revert step (#879): the earlier steps it took back. History's ⌘Z walks past them to the turn before. */
+  reverts?: readonly number[];
 }
 
 /** A person (or an agent) in the room. `color` is their place in the kit's fixed set (--person-1..8, in the order they join). */

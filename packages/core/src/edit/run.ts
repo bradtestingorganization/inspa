@@ -75,6 +75,7 @@ import {
   type PartRun,
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
+import { planOpenRun, planScreens, type OpenRunContext } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
   editRequests,
@@ -170,6 +171,12 @@ export interface RunEditOptions {
   queuedAt?: number;
   /** Scoped mode (#1370): `open` forces the open task. A new screen (`seed`) always runs open. */
   mode?: "open";
+  /**
+   * Open run (#1133): the prompt was sent with nothing selected; `selection` is only the run's anchor (the app's entry or
+   * routes file). The agent is told these screens, states its plan (streamed as the `plan` event before it edits) and
+   * edits only the plan's files and their stylesheets. Fails `invalid-request` with an agent that cannot plan one.
+   */
+  openRun?: OpenRunContext;
   /**
    * Parallel multi-select (#1367): at most this many agent calls of one change at the same time
    * (default `MAX_PARALLEL_GROUPS`). `1` runs a multi-select as one call, as before #1367.
@@ -1289,7 +1296,7 @@ async function execute(
       };
     } else {
       const wrote = new Set<string>();
-      const task: EditTask = {
+      let task: EditTask = {
         prompt: agentPrompt,
         context,
         ...(rulesText ? { rules: rulesText } : {}),
@@ -1306,6 +1313,7 @@ async function execute(
         ...design,
         // Scoped mode (#1370): a new screen is built from the whole project, never scoped to its seed file.
         ...(opts.mode === "open" || opts.seed ? { mode: "open" as const } : {}),
+        ...(opts.openRun ? { openRun: opts.openRun } : {}),
       };
       /** How one agent call is run: its landing guard, and the set its writes go into. */
       const runOptions = (guard: LandingGuard, into: Set<string>) => ({
@@ -1403,6 +1411,31 @@ async function execute(
           throw agentFailure(`The ${opts.agent.name} agent's fix failed too: ${errMessage(err)}`, err);
         }
       };
+      if (task.openRun) {
+        // Open run (#1133): the plan first, as the run's first step; the edit is then scoped to its files.
+        const planOpen = opts.agent.planOpen?.bind(opts.agent);
+        if (!planOpen)
+          throw new EditFailure("invalid-request", `The ${opts.agent.name} agent can't take a prompt with nothing selected yet. Select what to change first.`);
+        // A guest's run is sandboxed (#240); its planning turn is not yet, so a guest selects what to change.
+        if (task.sandbox) throw new EditFailure("invalid-request", "A guest's prompt needs something selected. Select what to change first.");
+        const planning = task;
+        try {
+          task = await withAbort(
+            planOpenRun(
+              planning,
+              // Read-only, and quiet: the plan is the run's first event (the editor's contract), not the reads before it.
+              (prompt) => planOpen(planning, prompt, { ...runOptions(guards[0]!, wrote), onEvent: undefined }),
+              (plan) => emit({ type: "plan", jobId, screens: planScreens(plan), items: plan.items }),
+            ),
+            signal,
+          );
+        } catch (err) {
+          if (err instanceof EditFailure) throw err;
+          const c = getCancelReason();
+          if (c) throw new EditFailure(c.reason, c.message);
+          throw agentFailure(errMessage(err), err);
+        }
+      }
       const agentRun = opts.agent.run(task, runOptions(guards[0]!, wrote));
       let ran: EditResult;
       /** RN-10 one fix (#443): the guard the fix ran under, when the agent's first try failed and the fix worked. */

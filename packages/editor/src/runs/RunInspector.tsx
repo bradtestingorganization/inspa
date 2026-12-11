@@ -16,6 +16,7 @@ import "./runs.css";
 import { useSession, useView } from "../stores.js";
 import { checkRows, checkWord, scoreText } from "./check.js";
 import { runInspector } from "./inspector.js";
+import { RunBlast } from "./RunBlast.js";
 import { CheckRows, Mark, type RunsHost } from "./Runs.js";
 import { SOLO } from "./store.js";
 
@@ -109,6 +110,8 @@ export function RunInspectorBody({ host, onClose }: { host: RunsHost; onClose?: 
             )}
           </section>
         )}
+        {/* P0-8: while the plan or a held step waits, the screens it would change (its own section: a held step may have no plan). */}
+        {(run.plan || run.needs) && <RunBlast files={run.plan?.files ?? run.needs?.files} route={run.route} testId="run-inspector-blast" section />}
         {check && (
           <section className="v-sec" data-testid="run-inspector-check" aria-label="Check pass">
             <span className="v-sh">

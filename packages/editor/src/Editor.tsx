@@ -47,7 +47,8 @@ import { watchOsThemeCrossfade } from "./settings/theme.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
 import { Tools } from "./present/Tools.js";
-import type { SnapshotSource } from "./snapshots.js";
+import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
+import { ThumbsContext } from "./inspector/thumbs.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { createViewStore, type ViewStore } from "./view.js";
@@ -154,7 +155,11 @@ export function Editor({
                 <ChromeHint />
                 <Tools />
                 <FlowPlay />
-                {runs && <Runs host={runs} />}
+                {runs && (
+                  <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
+                    <Runs host={runs} />
+                  </ThumbsContext.Provider>
+                )}
                 <CloudUpdateNotice />
                 {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
                 <Regions />

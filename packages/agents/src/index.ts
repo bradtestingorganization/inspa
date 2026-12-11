@@ -24,6 +24,7 @@ export * from "./headline.js";
 export * from "./history.js";
 export * from "./leases.js";
 export * from "./mode.js";
+export * from "./open-run.js";
 export * from "./paths.js";
 export * from "./plan-requests.js";
 export * from "./prompt.js";

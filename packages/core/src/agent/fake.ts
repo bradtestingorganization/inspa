@@ -20,6 +20,8 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { applyMediaRule, parseMediaStyles } from "../breakpoints.js";
 import { applyStateRule } from "../state-rules.js";
 import { parseFixturesBrief, writeFakeFixtures } from "./fake-fixtures.js";
+import { fakeOpenEdit, fakeOpenPlan } from "./fake-open.js";
+import { formatOpenPlan } from "@inspa/agents";
 import { addUnionMember, copyVariantRules, parseAddVariant } from "../add-variant.js";
 
 /** Fallback colours for `--inspa-fake-<letter>`, by variant index (cycles). */
@@ -669,6 +671,13 @@ export class FakeAgent implements AgentAdapter {
 
   private runModes(task: EditTask, opts: RunOptions): Promise<EditResult> {
     return runWithModes(task, opts, async (attempt) => {
+      // Open run (#1133): planned first (`planOpen`), then scoped to the plan; FAKE_WIDER_HINT asks to write outside it.
+      if (task.openRun) {
+        if (attempt.mode === "scoped" && task.prompt.includes(FAKE_WIDER_HINT)) {
+          return { changedFiles: [], summary: `${WIDER_MARKER}: a file outside the plan (${FAKE_WIDER_HINT} in the prompt)`, usage: { ...FAKE_USAGE } };
+        }
+        return fakeOpenEdit(task, opts, { ...FAKE_USAGE });
+      }
       const stuck = fakeStuckFiles(task.prompt).includes(task.context.target.file);
       if (attempt.mode === "scoped" && (stuck || task.prompt.includes(FAKE_WIDER_HINT))) {
         (opts.onEvent ?? (() => {}))({ type: "status", message: `FakeAgent: scoped to ${attempt.files?.join(", ")}, asking for a wider search` });
@@ -964,5 +973,13 @@ export class FakeAgent implements AgentAdapter {
     throwIfAborted(opts.signal);
     opts.onEvent?.({ type: "status", message: "FakeAgent: planning the change" });
     return `Here's my plan before I edit anything:\n${JSON.stringify(fakeEditPlanFor(req))}`;
+  }
+
+  /** Open run (#1133): `fakeOpenPlan`'s plan as `PLAN:` lines (nothing at all when it finds no file). */
+  async planOpen(task: EditTask, _prompt: string, opts: RunOptions): Promise<string> {
+    throwIfAborted(opts.signal);
+    opts.onEvent?.({ type: "status", message: "FakeAgent: finding what to change" });
+    const plan = fakeOpenPlan(task);
+    return plan ? `Here's what I'll change:\n${formatOpenPlan(plan)}` : "I couldn't tell what to change.";
   }
 }

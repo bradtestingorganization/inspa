@@ -581,6 +581,11 @@ test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it b
   await page.mouse.click(720, 880);
   await liveInvoices(page);
   await page.keyboard.press("ControlOrMeta+4");
+  // The raw press below must land on the card. While the island is still `opening`, its clip-path (useSideMorph) has
+  // not revealed the panel to hit-testing yet, so a press at the card's spot falls through to the screen under it
+  // (it selects App on /dashboard and no drag starts: #1147, main-e2e on a loaded runner). `open` is set when the
+  // clip has finished and been let go.
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
   const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
   await expect(card).toBeVisible({ timeout: 30_000 });
   // The card is draggable once the host can insert components (`panels.insertComponent`); a drag before that does

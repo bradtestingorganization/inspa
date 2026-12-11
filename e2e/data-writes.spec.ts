@@ -114,7 +114,7 @@ async function refetch(page: Page, frame: FrameLocator): Promise<void> {
       dispatchEvent(new PopStateEvent("popstate"));
     }, path);
   await go("/customers");
-  await expect(frame.getByText("Nothing here yet.")).toBeVisible();
+  await expect(frame.getByRole("heading", { level: 1, name: "Customers" })).toBeVisible();
   await go("/invoices");
 }
 

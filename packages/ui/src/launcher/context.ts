@@ -20,7 +20,8 @@ export interface LauncherContextValue {
    * `app` is sent with the open call: the app of a workspace that was chosen (#1608, steps/choose-app).
    */
   /** `build` (Ink v8, Start from zero): the editor asks the agent for a first screen from it once the project is open. */
-  open(path: string, opts?: { url?: string; app?: string; build?: string }): void;
+  /** `drafts` (#1195, From a prompt): the editor starts the first drafts run from it by itself once the project is open. */
+  open(path: string, opts?: { url?: string; app?: string; build?: string; drafts?: string }): void;
   /** The folder being opened right now, else null. */
   opening: string | null;
   /** Why the last open failed; null once another open starts. The shell shows it above the home screens. */

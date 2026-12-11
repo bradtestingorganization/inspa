@@ -18,6 +18,7 @@ import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { currentRow, parseCustomWidth, sizeLabel, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import { gridFrameCount, gridNeedsConfirm, gridStates } from "./spread.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";
 
@@ -268,6 +269,11 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
   // pinned frame (`stateOf`) is part of a row already, so only a screen's own frame offers it.
   const spreadWidths = spreadSizeWidths(rows);
   const spreadable = !!commands.spreadSizes && !frame.stateOf && spreadWidths.length > 1;
+  // FR-7: states × sizes in one Spread, for a screen with states besides the one it shows.
+  const facts = useFrameFacts(frame.id);
+  const gridCount = gridFrameCount(gridStates(facts).length, spreadWidths.length);
+  const gridable = spreadable && !!commands.spreadGrid && gridStates(facts).length > 0;
+  const [confirmGrid, setConfirmGrid] = useState(false);
   return (
     <div title={disabled ? COMING_SOON : undefined} aria-disabled={disabled ? true : undefined} className="ed-chipmenu-body">
       {groups
@@ -292,6 +298,19 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
               commands.spreadSizes?.(frame.id, spreadWidths);
             }}
           />
+          {gridable && (
+            <ChipAction
+              id="spread-grid"
+              label={confirmGrid ? `Make ${gridCount} frames?` : simple ? "Show all looks at all sizes" : "Spread states × sizes"}
+              hint={confirmGrid ? "Spread" : `${gridCount}`}
+              run={() => {
+                // More than 12 frames asks first (FR-7): the row says how many, and a second pick spreads them.
+                if (gridNeedsConfirm(gridCount) && !confirmGrid) return setConfirmGrid(true);
+                close(true);
+                commands.spreadGrid?.(frame.id, spreadWidths);
+              }}
+            />
+          )}
         </>
       )}
       {!simple && (
