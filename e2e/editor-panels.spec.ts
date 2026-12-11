@@ -364,6 +364,9 @@ async function cameraStill(page: Page, ms: number) {
 }
 
 test("no long task over 50 ms while the edge drags or a row's flight runs; popovers draw over the rail", async ({ page }, info) => {
+  // Opening the demo, waiting for a still camera and the live mount, all on a loaded runner: more than the default
+  // 30 s harness timeout (#1520). Not a budget: the moments below keep theirs.
+  test.setTimeout(90_000);
   // The config reduces motion for every test, and with it a row's click jumps the camera (no flight at all): this
   // test is about the flight, so it runs with motion on.
   await page.emulateMedia({ reducedMotion: "no-preference" });

@@ -213,9 +213,24 @@ test.describe("motion on", () => {
     // sample-only check of "it passes through opening" failed while the panel did pass through it.
     await page.evaluate(() => {
       const states: string[] = [];
-      (window as unknown as { __sideStates: string[] }).__sideStates = states;
+      // And, the moment it turns opening, what it animates and on which motion: so the compositor-only and glide
+      // checks below see the opening even when no animation frame fell inside it.
+      const atOpening: { motion: string; props: string[] }[] = [];
+      Object.assign(window, { __sideStates: states, __sideAtOpening: atOpening });
       const watch = (el: HTMLElement) =>
-        new MutationObserver(() => states.push(el.dataset.state ?? "")).observe(el, { attributes: true, attributeFilter: ["data-state"] });
+        new MutationObserver(() => {
+          states.push(el.dataset.state ?? "");
+          if (el.dataset.state !== "opening") return;
+          const props = new Set<string>();
+          for (const a of el.getAnimations({ subtree: true })) {
+            const target = (a.effect as KeyframeEffect | null)?.target;
+            if (target instanceof Element && target.closest(".ed-roll")) continue;
+            if (a instanceof CSSTransition) props.add(a.transitionProperty);
+            for (const k of (a.effect as KeyframeEffect | null)?.getKeyframes() ?? [])
+              for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
+          }
+          atOpening.push({ motion: el.dataset.motion ?? "", props: [...props] });
+        }).observe(el, { attributes: true, attributeFilter: ["data-state"] });
       const side = document.querySelector<HTMLElement>('[data-testid="editor-side"]');
       if (side) return watch(side);
       // Not mounted yet: its first state is whatever it mounts with.
@@ -236,6 +251,11 @@ test.describe("motion on", () => {
     const states = await page.evaluate(() => (window as unknown as { __sideStates: string[] }).__sideStates);
     expect(states, "it passes through opening, then open").toEqual(expect.arrayContaining(["opening", "open"]));
     expect(states.indexOf("opening"), "opening comes before open").toBeLessThan(states.lastIndexOf("open"));
+    const atOpening = await page.evaluate(() => (window as unknown as { __sideAtOpening: { motion: string; props: string[] }[] }).__sideAtOpening);
+    for (const o of atOpening) {
+      expect(o.motion, "on glide as it turns opening").toBe("glide");
+      for (const p of o.props) expect(COMPOSITOR.has(p), `animated property ${p} as it turns opening`).toBe(true);
+    }
     // The panel grows out of the rail: a surface that changes shape, so glide (V3-01 › The springs).
     for (const s of samples) expect(s.motion).toBe("glide");
     const props = new Set(samples.flatMap((s) => s.props));
