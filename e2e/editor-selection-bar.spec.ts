@@ -95,9 +95,16 @@ async function click(page: Page, css: string, opts: { deep?: boolean; shift?: bo
     .toBeLessThan(0.5);
   const mods = [...(opts.deep ? (["Control"] as const) : []), ...(opts.shift ? (["Shift"] as const) : [])];
   for (const m of mods) await page.keyboard.down(m);
-  // The hover is the overlay's proof that it has the frame's boxes under the pointer.
-  await page.mouse.move(c.x, c.y);
-  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  // The hover is the overlay's proof that it has the frame's boxes under the pointer. It hit-tests once per pointer
+  // move, on the boxes it last had from the frame (asked again when the pointer comes in, then at most once a second
+  // while it stays over it), so one move can land on boxes from before the page settled, and a still pointer never
+  // tests again (#1498: a hidden hover for 10 s after a single move, in CI). Move again, as a hand does, until it shows.
+  let nudge = 0;
+  await expect(async () => {
+    c = await centre(page, css, opts.n ?? 0);
+    await page.mouse.move(c.x + (nudge++ % 2), c.y);
+    await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
   await page.mouse.down();
   await page.mouse.up();
   for (const m of mods) await page.keyboard.up(m);

@@ -505,7 +505,16 @@ test.describe("T-CV-11: the design stages, light and dark", () => {
   for (const scheme of ["light", "dark"] as const) {
     test(`${scheme}: rest, hover, selected and error; axe on the canvas`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-      await open(page);
+      // At the fit (under 40%) every frame is a snapshot tile. The daemon's tiles depend on timing: for its first 5 s
+      // the canvas only asks for a tile the daemon already kept (hostSnapshots.ts BOOT_MS), so a frame was white or a
+      // tile depending on whether an earlier test's page had lived long enough to get one shot (#1498: 37% of the
+      // picture differed). The fake source gives every frame its tile at once; the test waits until each has loaded.
+      await open(page, "?snapshots=fake");
+      const tiles = page.locator("[data-frame] img.ed-snap");
+      await expect(tiles).toHaveCount(4);
+      await expect
+        .poll(() => tiles.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0)))
+        .toBe(true);
       await cameraStill(page);
       // The apps inside the frames change as they load and their data moves, and the islands are other boards' (the
       // session name, the history count); the canvas is what is under test. Settings' crash is found only while it runs
