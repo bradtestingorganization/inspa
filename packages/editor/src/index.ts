@@ -3,7 +3,11 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
-export type { BeforeShot, ExportImageRequest, ToolsHost } from "./present/host.js";
+export type {
+  BeforeShot,
+  ExportImageRequest,
+  ToolsHost,
+} from "./present/host.js";
 export type {
   AgentConnection,
   ClientChoice,
@@ -40,7 +44,10 @@ export type {
   StartKind,
 } from "./stores.js";
 export { HomeSheet } from "./home/HomeSheet.js";
-export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
+export {
+  MCP_COMMAND,
+  type ExtraSettingsSection,
+} from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
 export { type RunsHost } from "./runs/Runs.js";
@@ -134,7 +141,11 @@ export {
 } from "./flow/routes.js";
 export { PagesBar } from "./flow/PagesBar.js";
 export { chromeCheckFor } from "./frames/chromeCheck.js";
-export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
+export {
+  createDetailStore,
+  type DetailClock,
+  type DetailStore,
+} from "./detail.js";
 export {
   BLOCK_BELOW,
   CROSSFADE_MS,
@@ -150,9 +161,29 @@ export {
   type LodInput,
   type LodPlan,
 } from "./lod.js";
-export { createFakeSnapshotSource, fakeTile, NO_SNAPSHOTS, type FakeSnapshotSource, type SnapshotSource } from "./snapshots.js";
-export { createViewStore, type Popover, type ViewData, type ViewState, type ViewStore } from "./view.js";
-export { affectedScreens, parseSrcLocation, planTargets, rendersTarget, usedOn, type BlastTarget, type UsedOn } from "./usedOn.js";
+export {
+  createFakeSnapshotSource,
+  fakeTile,
+  NO_SNAPSHOTS,
+  type FakeSnapshotSource,
+  type SnapshotSource,
+} from "./snapshots.js";
+export {
+  createViewStore,
+  type Popover,
+  type ViewData,
+  type ViewState,
+  type ViewStore,
+} from "./view.js";
+export {
+  affectedScreens,
+  parseSrcLocation,
+  planTargets,
+  rendersTarget,
+  usedOn,
+  type BlastTarget,
+  type UsedOn,
+} from "./usedOn.js";
 export {
   CHROME_FAILED,
   checkInChrome,
@@ -182,23 +213,50 @@ export {
   type FramesProp,
   type FramesStore,
 } from "./frames/facts.js";
+export type { SketchPage } from "./frames/commands.js";
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
-export { drawnOver, hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
+export {
+  drawnOver,
+  hasBox,
+  sketchDraftName,
+  toSketchDraftMarks,
+  type SketchDraftMark,
+} from "./drafts/sketchDraft.js";
 export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
-export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
+export {
+  FrameMenuChip,
+  frameMenuItems,
+  type FrameMenuItem,
+} from "./frames/FrameMenu.js";
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
 export { setSampleData, SampleChip } from "./frames/SampleChip.js";
 export { DataGapChip } from "./frames/DataGapChip.js";
 export { DataEditChip } from "./frames/DataEditChip.js";
-export { clearFrameDirty, setFrameDirty, setFrameSlow, type DirtyFile } from "./frames/dataWrites.js";
-export { clearFrameGaps, setFrameGaps, type DataGap, type DataResult } from "./frames/dataGaps.js";
+export {
+  clearFrameDirty,
+  setFrameDirty,
+  setFrameSlow,
+  type DirtyFile,
+} from "./frames/dataWrites.js";
+export {
+  clearFrameGaps,
+  setFrameGaps,
+  type DataGap,
+  type DataResult,
+} from "./frames/dataGaps.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
-export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
+export {
+  matchingComponent,
+  matchingCount,
+  matchingText,
+  plainName,
+  type MatchingCount,
+} from "./layers/matchingCount.js";
 export {
   Composer,
   registerCommand,
@@ -251,12 +309,40 @@ export {
   type FieldValue,
   type Token,
 } from "./inspector/fieldModel.js";
-export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
+export {
+  cssScope,
+  flattens,
+  scopedClasses,
+  sizePrefix,
+  type CssScope,
+} from "./inspector/write.js";
 export type { DesignChange, DesignWrite } from "./inspector/commands.js";
-export type { PanelsApi, LibComponent, LibToken, LibAsset, PinNote, SystemAuditLite, CheckRow } from "./panels/commands.js";
-export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
+export type {
+  PanelsApi,
+  LibComponent,
+  LibToken,
+  LibAsset,
+  PinNote,
+  SystemAuditLite,
+  CheckRow,
+} from "./panels/commands.js";
+export type {
+  InstanceProps,
+  PropInput,
+  PropRow,
+  PropRowKind,
+  PropWrite,
+  SlotRow,
+} from "./inspector/propsCommands.js";
 export { PropsPanel, type PropsPanelProps } from "./inspector/Props.js";
-export { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./inspector/propsModel.js";
+export {
+  applied,
+  readOnly,
+  shownValue,
+  slotText,
+  stepNumber,
+  toggleShown,
+} from "./inspector/propsModel.js";
 export {
   createToastQueue,
   MAX_TOASTS,
@@ -269,15 +355,65 @@ export {
   type ToastOptions,
   type ToastQueue,
 } from "./surfaces/toasts.js";
-export { entriesOf, filterEntries, groupByDay, historySummary, type HistoryEntry, type HistoryFilter, type StepShotsView } from "./history/turns.js";
-export { BANNER_ORDER, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
-export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
-export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
+export {
+  entriesOf,
+  filterEntries,
+  groupByDay,
+  historySummary,
+  type HistoryEntry,
+  type HistoryFilter,
+  type StepShotsView,
+} from "./history/turns.js";
+export {
+  BANNER_ORDER,
+  banners,
+  pickBanner,
+  sessionSignals,
+  type Banner,
+  type BannerKind,
+  type BannerSignals,
+} from "./surfaces/banners.js";
+export {
+  emptyCanvasItems,
+  filterItems,
+  menuItems,
+  registerMenu,
+  type MenuItem,
+  type MenuItems,
+  type MenuTarget,
+} from "./surfaces/menu.js";
+export {
+  createSurfaceStack,
+  type OpenSurface,
+  type SurfaceKind,
+  type SurfaceStack,
+} from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
-export { placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay, type TipSide } from "./surfaces/tips.js";
-export { dropTarget, dropText, droppedFolder, type DropTarget } from "./surfaces/drop.js";
-export { closeCompare, openCompare, type CompareTarget } from "./surfaces/compare.js";
-export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
+export {
+  placeTip,
+  tip,
+  TIP_DELAY,
+  TIP_WARM,
+  tipDelay,
+  type TipSide,
+} from "./surfaces/tips.js";
+export {
+  dropTarget,
+  dropText,
+  droppedFolder,
+  type DropTarget,
+} from "./surfaces/drop.js";
+export {
+  closeCompare,
+  openCompare,
+  type CompareTarget,
+} from "./surfaces/compare.js";
+export {
+  boundaryOf,
+  type BoundaryState,
+  type BoundaryStore,
+  type Inside,
+} from "./overlay/boundary-geometry.js";
 export {
   addMark,
   arrowFrom,
@@ -304,12 +440,40 @@ export {
   type Point,
   type Rect,
 } from "./overlay/drawModel.js";
-export type { NoticeOffer, OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
+export type {
+  NoticeOffer,
+  OverlayCommands,
+  OverlayFeed,
+  OverlayRect,
+  OverlayRedline,
+  OverlayTarget,
+} from "./overlay/commands.js";
 export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
-export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";
+export {
+  inBackground,
+  runNotes,
+  type NoteTarget,
+  type NotifyCommand,
+  type SystemNote,
+} from "./surfaces/notify.js";
 // SY-8 UI surface (#953): the slot API Cloud's signed bundle is mounted with, and what the host passes to load it.
-export { SLOT_API_VERSION, type MenuItemFill, type MountFn, type RailPanelFill, type ShareButtonFill, type SlotApi } from "./cloud/slots.js";
-export { cloudStatusText, signedBytes, verifyBundle, type BundleCache, type BundleMount, type CloudStatus, type SignedBundle } from "./cloud/loader.js";
+export {
+  SLOT_API_VERSION,
+  type MenuItemFill,
+  type MountFn,
+  type RailPanelFill,
+  type ShareButtonFill,
+  type SlotApi,
+} from "./cloud/slots.js";
+export {
+  cloudStatusText,
+  signedBytes,
+  verifyBundle,
+  type BundleCache,
+  type BundleMount,
+  type CloudStatus,
+  type SignedBundle,
+} from "./cloud/loader.js";
 export type { CloudHost } from "./cloud/useCloud.js";
 export { gridStates } from "./frames/spread.js";

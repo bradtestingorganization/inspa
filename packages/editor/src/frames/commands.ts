@@ -10,6 +10,11 @@ import type { DataResult } from "./dataGaps.js";
 import type { FrameTheme } from "./facts.js";
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
+/** What Make this ×3 knows of the screens it may be drawn over (#1366): each live frame's page srcs, by frame id. */
+export interface SketchPage {
+  srcs: Readonly<Record<string, readonly string[]>>;
+}
+
 export const COMING_SOON = "Coming in the new editor";
 
 export interface FrameCommands {
@@ -66,11 +71,20 @@ export interface FrameCommands {
   /** DA-6: the Missing data chip's Generate: the designer's agent makes fixtures for these calls (`POST /api/data/generate`). */
   generateData?: (id: string, keys: string[]) => Promise<DataResult>;
   /** DA-6: the chip's Paste JSON: write this body as the call's fixture (`POST /api/data/fixture`), then the frame loads again. */
-  saveFixture?: (id: string, key: string, body: unknown, status?: number) => Promise<DataResult>;
+  saveFixture?: (
+    id: string,
+    key: string,
+    body: unknown,
+    status?: number,
+  ) => Promise<DataResult>;
   /** DA-7: Reset data: drop the frame's in-memory writes and load it again on the files as they are. */
   resetData?: (id: string) => void;
   /** DA-7: Save as state: write the frame's edited collections into a new state folder (`POST /api/data/save-state`). */
-  saveDataState?: (id: string, name: string, files: { key: string; body: unknown }[]) => Promise<DataResult>;
+  saveDataState?: (
+    id: string,
+    name: string,
+    files: { key: string; body: unknown }[],
+  ) => Promise<DataResult>;
   /** DA-7: Slow on adds 1.5 s to every request this frame makes (for this editor session). */
   setDataSlow?: (id: string, on: boolean) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
@@ -79,9 +93,16 @@ export interface FrameCommands {
    * P0-12 (PF-Explore "Sketch to lo-fi draft", E16 OV-12): Make this on a drawing. One lo-fi explore draft built from the
    * project's components (the starter kit when it has none), beside `over` (the frame the drawing sits on, or null);
    * no agent run. `takes` 3 (×3, #1314) asks for three takes, kept as one explore set (A, B, C, each with Pick).
-   * Resolves true when it was made; false when the host said why it couldn't (in a toast).
+   * Resolves true when it was made; false when the host said why it couldn't (in a toast). With ×3 over a frame, `page`
+   * carries every live frame's page srcs (`inspa:page-srcs`, by frame id), so the host can find the screen's own page
+   * when route discovery names none (a links-only router, #1366) and seed the takes from it.
    */
-  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null, takes?: 1 | 3) => Promise<boolean>;
+  makeSketch?: (
+    marks: readonly SketchDraftMark[],
+    over: string | null,
+    takes?: 1 | 3,
+    page?: SketchPage,
+  ) => Promise<boolean>;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */
