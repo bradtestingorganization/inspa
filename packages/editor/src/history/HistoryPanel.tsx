@@ -54,7 +54,7 @@ import {
   type SkippedRun,
   type StepShotsView,
 } from "./turns.js";
-import { bornAtTop, flipFrom } from "./born.js";
+import { bornAtTop, flipFrom, followBorn } from "./born.js";
 import "./history.css";
 
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
@@ -228,14 +228,20 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   const allIds = useMemo(() => all.map((e) => e.id), [all]);
   const prevAllIds = useRef<readonly number[] | null>(null);
   const cardTops = useRef<Map<number, number>>(new Map());
+  // Set by the person's own Restore, Undo, ⌘Z or the toast's Undo: the turn it adds scrolls into view at the top.
+  const followNext = useRef(false);
   useLayoutEffect(() => {
     const born = bornAtTop(prevAllIds.current, allIds);
     prevAllIds.current = allIds;
     const before = cardTops.current;
-    const cards = listRef.current ? [...listRef.current.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
+    const list = listRef.current;
+    const cards = list ? [...list.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
     cardTops.current = new Map(cards.map((c) => [Number(c.dataset.entry), c.offsetTop]));
     if (!born.length || !cards.length) return;
     const calm = reduced || prefersReducedMotion();
+    const to = followBorn(born, followNext.current, list?.scrollTop ?? 0);
+    followNext.current = false;
+    if (to !== null) list?.scrollTo({ top: to, behavior: calm ? "auto" : "smooth" });
     for (const card of cards) {
       const id = Number(card.dataset.entry);
       if (born.includes(id)) {
@@ -302,7 +308,12 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
             label: revertToastAction(info.undoneCount),
             run: () => {
               const undoNums = undoRestorePlan({ steps: [newest] }, newest.n);
-              if (undoNums) void revertSteps(undoNums);
+              if (!undoNums) return;
+              followNext.current = true;
+              revertSteps(undoNums).catch((err: unknown) => {
+                followNext.current = false;
+                toast(err instanceof Error && err.message ? err.message : "Couldn't undo that");
+              });
             },
           }
         : undefined,
@@ -317,12 +328,14 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       setRestoring(true);
       view.getState().viewStep(null);
       pendingRestoreToast.current = { undoneCount: plan.undoneCount, prevStepCount: steps.length };
+      followNext.current = true;
       revertSteps(plan.stepsToRevert, { quiet: true }).then(
         () => {
           setRestoring(false);
           setOpened(null);
         },
         (err: unknown) => {
+          followNext.current = false;
           pendingRestoreToast.current = null;
           setRestoring(false);
           toast(err instanceof Error && err.message ? err.message : "Couldn't restore to that turn");
@@ -359,9 +372,11 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     setOpened(null);
     closeCompare();
     pendingRestoreToast.current = { undoneCount: 1, prevStepCount: steps.length, text: undoTurnLabel(plan) };
+    followNext.current = true;
     revertSteps(plan.steps, { quiet: true }).then(
       () => setRestoring(false),
       (err: unknown) => {
+        followNext.current = false;
         pendingRestoreToast.current = null;
         setRestoring(false);
         toast(err instanceof Error && err.message ? err.message : "Couldn't undo that turn");
