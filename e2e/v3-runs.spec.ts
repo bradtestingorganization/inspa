@@ -625,3 +625,87 @@ test.describe("T-RN-15: reduced motion keeps all states reachable without aura d
     expect(lives.some((t) => t.includes("landed"))).toBe(true);
   });
 });
+
+// AU-10 (#1311, audit #1299): a held run shows where and how far it is: four step segments on its line, the agent tag
+// "<agent> · step n of 4", and a run-skeleton over what it rewrites, gone once it lands. The expanded deck says why a
+// line stays past its 4 s. Screenshots of working, landing and the expanded deck, light and dark, for polish evidence.
+test("AU-10: a held run has 4 step segments, a step n of 4 agent tag and a skeleton over its region; landing clears it; the deck says why lines stay", async ({
+  page,
+}, info) => {
+  test.setTimeout(180_000);
+  if (inspa) {
+    await killTree(inspa);
+    inspa = undefined;
+  }
+  seedWorkspace(app, {
+    schemaVersion: 2,
+    screens: [
+      { id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+      { id: "s2", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    ],
+  });
+  const started = await startInspa(app, { ...hold!.env, INSPA_FAKE_FAIL_FILE: failFile });
+  inspa = started.child;
+  baseUrl = started.url;
+  await open(page);
+  const editedFrame = page.locator('[data-testid="editor-frame"][data-frame="s1"]');
+  await expect(editedFrame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const shots = process.env.INSPA_SHOTS;
+  const shoot = async (name: string) => {
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const path = info.outputPath(`au10-${name}-${scheme}.png`);
+      await page.screenshot({ path });
+      if (shots) await page.screenshot({ path: join(shots, `au10-${name}-${scheme}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+  hold!.hold();
+  try {
+    await send(page, "Status header louder");
+    const l = line(page, "Status header louder");
+    await expect(l).toHaveAttribute("data-status", "running", { timeout: 5000 });
+    // RN-3: four segments (plan, edit, check, land); the held fake agent is editing, so step 2 is active.
+    await expect(l.locator(".ed-line-seg")).toHaveCount(4);
+    await expect(l.locator('.ed-line-seg[data-seg="active"]')).toHaveCount(1, { timeout: 10_000 });
+    const tag = editedFrame.getByTestId("agent-tag");
+    await expect(tag).toBeVisible({ timeout: 5000 });
+    await expect(tag).toHaveText(/^Fake agent ?step [1-4] of 4$/, { timeout: 10_000 });
+    expect(await tag.innerText()).not.toMatch(/\bYou\b|\.tsx\b|\bfake\b/);
+    // The skeleton covers what the run rewrites, inside the edited frame only.
+    const skel = editedFrame.getByTestId("run-skeleton").first();
+    await expect(skel).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('[data-frame="s2"] [data-testid="run-skeleton"]')).toHaveCount(0);
+    const [fb, sb] = await Promise.all([box(editedFrame.getByTestId("editor-frame-body")), box(skel)]);
+    expect(sb.x).toBeGreaterThanOrEqual(fb.x - 1);
+    expect(sb.y).toBeGreaterThanOrEqual(fb.y - 1);
+    expect(sb.x + sb.width).toBeLessThanOrEqual(fb.x + fb.width + 1);
+    expect(sb.y + sb.height).toBeLessThanOrEqual(fb.y + fb.height + 1);
+    expect(sb.width * sb.height).toBeGreaterThan(0);
+    // MO-RN-3: a 1.8 s linear loop; a static tint with reduced motion (this config's default).
+    expect(await skel.evaluate((n) => getComputedStyle(n, "::before").animationName)).toBe("none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await skel.evaluate((n) => getComputedStyle(n, "::before").animationDuration)).toBe("1.8s");
+    expect(await skel.evaluate((n) => getComputedStyle(n, "::before").animationTimingFunction)).toBe("linear");
+    await shoot("working");
+  } finally {
+    hold!.release();
+  }
+  const l = line(page, "Status header louder");
+  await expect(l).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(page.getByTestId("run-skeleton")).toHaveCount(0, { timeout: 5000 });
+  // The landed line says so (MO-RN-11): "Landed · title" with See changes, its steps over.
+  await expect(l).toContainText("Landed · Status header louder");
+  // Looking at it (keyboard focus) keeps it past its 4 s (MO-RN-12).
+  await l.focus();
+  await shoot("landing");
+  // The deck, expanded with ⌘J: past its 4 s the kept line says why it stays.
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-expanded", "");
+  await l.focus();
+  await expect(page.getByTestId("runs-kept")).toHaveText("Kept while you look · ⌘J to fold", { timeout: 8000 });
+  await expect(l).toHaveCount(1);
+  await shoot("expanded-deck");
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(page.getByTestId("runs-kept")).toHaveCount(0);
+});

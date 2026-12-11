@@ -102,8 +102,8 @@ export function Runs({ host }: { host: RunsHost }) {
 
   const stack = stackOf(runs, showing, filter, you);
   // V3-09 C: an expanded deck keeps the lines you look at past their 4 s (hover or focus); it says so.
-  const [now, setNow] = useState(() => Date.now());
-  const kept = expanded && keptPast(stack.all, now);
+  const [, tick] = useState(0);
+  const kept = expanded && keptPast(stack.all, Date.now());
   useEffect(() => {
     if (!expanded || kept) return;
     const next = stack.all
@@ -112,7 +112,7 @@ export function Runs({ host }: { host: RunsHost }) {
       .filter((ms) => ms >= 0)
       .sort((a, b) => a - b)[0];
     if (next === undefined) return;
-    const t = setTimeout(() => setNow(Date.now()), next + 20);
+    const t = setTimeout(() => tick((n) => n + 1), next + 20);
     return () => clearTimeout(t);
   });
   // MO-RN-8: hovering the summary expands the stack; leaving folds it after 600 ms.

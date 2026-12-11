@@ -207,18 +207,27 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
           seen.add("frame");
           continue;
         }
+        // The edited element itself when the frame's boxes have it; else what else its file stamps; else the selection.
+        const exact = link?.resolve(a.frameId, r.src, 0);
+        const candidates: ElementRef[] = exact ? [exact] : [];
         const sources = runSources(r);
-        const candidates: ElementRef[] = [];
-        if (link?.boxesFor && sources.length) candidates.push(...link.boxesFor(a.frameId, sources));
+        if (!exact && link?.boxesFor && sources.length) candidates.push(...link.boxesFor(a.frameId, sources));
         for (const el of washTargets(r, selection)) {
           if (el.frameId === a.frameId && !candidates.some((c) => sameElement(c, el))) candidates.push(el);
         }
+        let drawn = false;
         for (const c of candidates) {
           if (c.box.width <= 0 || c.box.height <= 0) continue;
+          drawn = true;
           const bkey = `${Math.round(c.box.x)}:${Math.round(c.box.y)}:${Math.round(c.box.width)}:${Math.round(c.box.height)}`;
           if (seen.has(bkey)) continue;
           seen.add(bkey);
           boxes.push({ key: `${r.id}:${bkey}`, x: c.box.x, y: c.box.y, width: c.box.width, height: c.box.height });
+        }
+        // No box for it yet (the frame hasn't sent its boxes): the frame it is rewriting shimmers until one comes.
+        if (!drawn && !seen.has("frame")) {
+          boxes.push({ key: `${r.id}:frame`, x: 0, y: 0, width: 0, height: 0, fill: true });
+          seen.add("frame");
         }
       }
       if (boxes.length) nextSkels[a.frameId] = boxes;
