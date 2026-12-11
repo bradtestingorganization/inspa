@@ -66,7 +66,16 @@ describe("GET /api/workspaces, POST /api/workspaces/current (#1014)", () => {
       join(cfg, "workspaces.json"),
       JSON.stringify({
         schemaVersion: 1,
-        workspaces: [{ id: "acme", name: "Acme", provider: "claude", model: "opus", rules: "- Visual only", agentProvider: { kind: "vertex", projectId: "acme-prod", region: "us-east5" } }],
+        workspaces: [
+          {
+            id: "acme",
+            name: "Acme",
+            provider: "claude",
+            model: "opus",
+            rules: "- Visual only",
+            agentProvider: { kind: "vertex", projectId: "acme-prod", region: "us-east5" },
+          },
+        ],
       }),
     );
     const list = await send("GET", "/api/workspaces");

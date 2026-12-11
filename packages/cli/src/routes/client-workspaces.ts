@@ -26,7 +26,8 @@ export const createClientWorkspacesRoutes: RouteFactory = (ctx) => (req, res, pa
   void readJsonBody(req, { maxBytes: 10_000 })
     .then(
       async (v) => {
-        if (!v || typeof v !== "object" || Array.isArray(v) || !("id" in v)) return reply(res, { error: 'Send { "id": "<workspace id>" } or { "id": null }' }, 400);
+        if (!v || typeof v !== "object" || Array.isArray(v) || !("id" in v))
+          return reply(res, { error: 'Send { "id": "<workspace id>" } or { "id": null }' }, 400);
         try {
           return reply(res, await setCurrentClientWorkspace(root, (v as { id: unknown }).id));
         } catch (e) {
