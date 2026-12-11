@@ -147,6 +147,12 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
       screens: Array<{ id: string; x: number; w: number; h: number; theme?: string }>;
     };
   const savedScreen = (id: string) => saved().screens.find((s) => s.id === id)!;
+  /** Zooms to frame `id`, so a narrow frame's header is wide enough for every chip (AU-4: under 480 px they collapse). */
+  const zoomOn = async (page: Page, id: string) => {
+    await frame(page, id).getByTestId("editor-frame-header").locator("b").click();
+    await page.keyboard.press("Shift+@");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  };
 
   test("the size chip lists the breakpoints then the devices; picking sm resizes the frame and survives a reload", async ({ page }) => {
     await open(page, baseUrl);
@@ -157,6 +163,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await expect(sizeChip(page, "s2")).toHaveAttribute("aria-label", "Size: Desktop · 1280");
     await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText("· 1280");
 
+    await zoomOn(page, "s2");
     await showChips(page, "s2");
     await sizeChip(page, "s2").click();
     const rows = await menuRows(page, "editor-frame-size-menu");
@@ -193,6 +200,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
 
     await page.reload();
     await open(page, baseUrl);
+    await zoomOn(page, "s2");
     await expect(sizeChip(page, "s2")).toHaveAttribute("aria-label", `Size: ${label}`);
     await expect(sizeChip(page, "s2").locator(".ed-sz")).toHaveText(`· ${sm.width}`);
     expect(await frame(page, "s2").evaluate((el) => el.style.width)).toBe(`${sm.width}px`);
@@ -221,8 +229,9 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await expect.poll(() => saved().screens.length).toBe(screens + 1);
     const added = saved().screens.find((s) => !["s1", "s2"].includes(s.id) && s.w === 834);
     expect(added, "a sibling at Tablet's 834 px").toBeTruthy();
-    await expect(sizeChip(page, added!.id)).toHaveAttribute("aria-label", "Size: Tablet · 834");
-    await expect(sizeChip(page, added!.id).locator(".ed-sz")).toHaveText("· 834");
+    // At this zoom an 834 px frame's header is compact (AU-4), so its size is read from the frame (sizes.test.ts has
+    // the chip's words, "Tablet · 834").
+    await expect.poll(() => frame(page, added!.id).evaluate((el) => el.style.width)).toBe("834px");
     // s1 itself kept its size.
     expect(savedScreen("s1").w).toBe(1280);
 
@@ -341,7 +350,8 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
         )
         .toBe(w);
     }
-    await expect(sizeChip(page, `s1~size-${bps[0]}`)).toHaveText(new RegExp(`${bps[0]}`));
+    // At this zoom a 640 px spread frame's header is compact (AU-4): its size is the frame's own width.
+    expect(await frame(page, `s1~size-${bps[0]}`).evaluate((el) => (el as HTMLElement).style.width)).toBe(`${bps[0]}px`);
     const bracket = page.getByTestId("editor-spread");
     await expect(bracket).toHaveAttribute("data-spread", "s1");
     await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes`);

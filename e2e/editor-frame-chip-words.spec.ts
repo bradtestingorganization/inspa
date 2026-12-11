@@ -3,10 +3,10 @@
 // V3-02 › Header chips) on examples/ledgerly, behind ?editor=2, INSPA_AGENT=fake:
 //   1. the selected /invoices frame's chips read "<state> · i of n" ("Empty · 2 of 5") and "Desktop · 1280";
 //   2. the inspector's State field uses the chip's words and has one row per state (no "Live app", no "Data: Data");
-//   3. at 25% (the zoom preset nearest the ticket's 24%) the selected frame's chips collapse to the state chip and ⋯,
+//   3. at 24% the selected frame's chips collapse to the state chip and ⋯,
 //      and no chip's box crosses its frame's right edge or the next frame's header (boxes measured).
 // The crashed frame's one fix action (AC4) is in editor-frame-status.spec.ts and editor-frame-one-fix.spec.ts.
-// INSPA_SHOTS=<dir> saves light and dark screenshots at 100% and 25% for the polish pass.
+// INSPA_SHOTS=<dir> saves light and dark screenshots, fitted and at 24%, for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +22,9 @@ const WORKSPACE = {
     { id: "s2", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 1360, y: 0, w: 1280, h: 800 },
   ],
 };
+
+// The polish pass records a video of each test when INSPA_SHOTS is set.
+test.use({ video: process.env.INSPA_SHOTS ? "on" : "off" });
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -62,6 +65,24 @@ async function open(page: Page, scheme: "light" | "dark" = "light") {
 async function selectFrame(page: Page, id: string) {
   await header(page, id).locator("b").click();
   await expect(frame(page, id)).toHaveAttribute("data-selected", "");
+}
+
+const zoomOf = async (page: Page) => Number(((await page.getByTestId("editor-zoom-pct").textContent()) ?? "").replace("%", "")) / 100;
+
+/** Wheel-zooms (Ctrl) about the viewport centre until the zoom is in [lo, hi] (as editor-screen-names.spec.ts does). */
+async function zoomInto(page: Page, lo: number, hi: number) {
+  const target = (lo + hi) / 2;
+  await page.mouse.move(720, 450);
+  for (let i = 0; i < 40; i++) {
+    const z = await zoomOf(page);
+    if (z >= lo && z <= hi) return z;
+    const dy = Math.max(-50, Math.min(50, Math.log(z / target) * 100));
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, dy);
+    await page.keyboard.up("Control");
+    await expect.poll(() => zoomOf(page)).not.toBe(z);
+  }
+  throw new Error(`could not reach a zoom in [${lo}, ${hi}]: at ${await zoomOf(page)}`);
 }
 
 async function shot(page: Page, name: string) {
@@ -110,12 +131,10 @@ test("AC1 and AC2: the selected frame's chips read the state and its place, and 
   await expect(c).toHaveAttribute("aria-label", "State: Data · 1 of 5", { timeout: 15_000 });
 });
 
-test("AC3: at 25% a selected frame's chips collapse to the state chip and ⋯ and never reach the next frame's header", async ({ page }) => {
+test("AC3: at 24% a selected frame's chips collapse to the state chip and ⋯ and never reach the next frame's header", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await open(page, scheme);
-    const pct = page.getByTestId("editor-zoom-pct");
-    for (let i = 0; i < 4 && (await pct.textContent()) !== "25%"; i++) await page.keyboard.press("Control+-");
-    await expect(pct).toHaveText("25%");
+    expect(await zoomInto(page, 0.235, 0.245)).toBeCloseTo(0.24, 1);
     await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
     await selectFrame(page, "s1");
     await expect(header(page, "s1")).toHaveAttribute("data-mode", /compact$/);
@@ -137,7 +156,7 @@ test("AC3: at 25% a selected frame's chips collapse to the state chip and ⋯ an
       const overlaps = b.x < next.x + next.width && b.x + b.width > next.x && b.y < next.y + next.height && b.y + b.height > next.y;
       expect(overlaps, `${await chip.getAttribute("data-testid")} overlaps the next header`).toBe(false);
     }
-    await shot(page, `chips-25-${scheme}.png`);
+    await shot(page, `chips-24-${scheme}.png`);
 
     // Zoomed to the selected frame in this scheme, for the polish pass: every chip is back.
     await page.keyboard.press("Shift+@");
