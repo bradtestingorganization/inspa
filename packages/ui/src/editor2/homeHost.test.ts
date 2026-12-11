@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { HOME_RECENTS_PATH, loadRecent } from "./homeHost.js";
 
-const reply = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+const reply = (status: number, body: unknown) =>
+  (async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
 
 describe("loadRecent (#1087): the project popover's Switch to", () => {
   it("lists the launcher's recent projects by folder, newest first, without the open one or folders that are gone", async () => {
@@ -21,14 +22,16 @@ describe("loadRecent (#1087): the project popover's Switch to", () => {
         { status: 200 },
       );
     }) as unknown as typeof fetch;
-    expect(await loadRecent("ledgerly", f)).toEqual([
+    expect(await loadRecent({ name: "Ledgerly" }, f)).toEqual([
       { id: "/work/acme", name: "acme", kind: "Next.js" },
       { id: "/sites/spring", name: "spring", kind: "HTML/CSS" },
     ]);
     expect(seen).toEqual([HOME_RECENTS_PATH]);
+    // The open project by its folder when the daemon says it: another folder of the same name stays on the list.
+    expect((await loadRecent({ name: "acme", root: "/work/ledgerly" }, f)).map((r) => r.id)).toEqual(["/work/acme", "/sites/spring"]);
   });
   it("is empty when the daemon doesn't serve the route yet, or can't be reached", async () => {
-    expect(await loadRecent("ledgerly", reply(404, { error: "not found" }))).toEqual([]);
-    expect(await loadRecent(null, (async () => Promise.reject(new Error("offline"))) as unknown as typeof fetch)).toEqual([]);
+    expect(await loadRecent({ name: "ledgerly" }, reply(404, { error: "not found" }))).toEqual([]);
+    expect(await loadRecent({ name: null }, (async () => Promise.reject(new Error("offline"))) as unknown as typeof fetch)).toEqual([]);
   });
 });

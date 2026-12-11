@@ -338,7 +338,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
         if (!live) return;
         store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
         // The project popover's Switch to and Home's other projects: the launcher's recent projects (#1087).
-        void loadRecent(c.project ?? null).then((recent) => live && store.getState().mirror({ recent }));
+        void loadRecent({ name: c.project ?? null, root: c.root }).then((recent) => live && store.getState().mirror({ recent }));
       },
       () => undefined,
     );

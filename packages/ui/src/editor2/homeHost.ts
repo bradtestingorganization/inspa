@@ -36,14 +36,14 @@ const FRAMEWORK: Record<string, string> = { vite: "Vite", next: "Next.js", stati
  * on every open the launcher starts), newest first, without the open one and without folders that are gone. Each id is
  * the project's folder, which the launcher opens (`?open=`). A daemon that doesn't serve the route yet reads as none.
  */
-export async function loadRecent(current: string | null, f: Fetch = (...a) => fetch(...a)): Promise<RecentProject[]> {
+export async function loadRecent(current: { name: string | null; root?: string | null }, f: Fetch = (...a) => fetch(...a)): Promise<RecentProject[]> {
   type Listed = { path?: unknown; name?: unknown; framework?: unknown; missing?: unknown };
   const r = await call<{ projects?: Listed[] }>(f, HOME_RECENTS_PATH).catch(() => ({ projects: [] as Listed[] }));
   const out: RecentProject[] = [];
   for (const p of Array.isArray(r.projects) ? r.projects : []) {
     if (typeof p.path !== "string" || !p.path || typeof p.name !== "string" || !p.name || p.missing === true) continue;
-    // The open project goes by its name (the config carries no folder), as Home's own project list does.
-    if (p.name === current) continue;
+    // The open project: by its folder when the daemon says it, else by its name (shown capitalised: "Ledgerly").
+    if (current.root ? p.path === current.root : p.name.toLowerCase() === current.name?.toLowerCase()) continue;
     const kind = typeof p.framework === "string" ? (FRAMEWORK[p.framework] ?? p.framework) : undefined;
     out.push(kind ? { id: p.path, name: p.name, kind } : { id: p.path, name: p.name });
   }
