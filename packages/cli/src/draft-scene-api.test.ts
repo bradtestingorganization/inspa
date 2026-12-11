@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { EditHistory, EXPLORE_CANVAS_FILE, exploreRef } from "@inspa/core";
 import { SCENE_VERSION } from "@inspa/protocol";
-import { createDraftSceneApi, DRAFT_SCENE_PATH } from "./draft-scene-api.js";
+import { createDraftSceneApi, DRAFT_MOTION_PATH, DRAFT_SCENE_PATH } from "./draft-scene-api.js";
 import { createEditRoutes } from "./edit-routes.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -120,6 +120,61 @@ describe("/api/draft-scene", () => {
     expect(badFrame.status).toBe(400);
     expect((await badFrame.json()).error).toMatch(/no draft frame/);
     expect((await fetch(base + DRAFT_SCENE_PATH, { method: "DELETE" })).status).toBe(405);
+    expect(existsSync(path.join(dir, "inspa", "canvas.json"))).toBe(false);
+  });
+});
+
+describe("/api/draft-scene/motion (#1600)", () => {
+  const change = {
+    transition: [{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }],
+    states: { hover: [{ prop: "background-color", value: "#1d4ed8" }] },
+  };
+  const post = (body: unknown) => fetch(base + DRAFT_MOTION_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("takes the Motion section's change on a draft element and returns it with the draft", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-draft-motion-api-"));
+    await start(dir, false);
+    expect((await put({ scene: drawing, frame: "draft-a" })).status).toBe(200);
+    expect(await (await fetch(`${base}${DRAFT_MOTION_PATH}?frame=draft-a`)).json()).toEqual({ motion: {}, where: "folder" });
+    const saved = await post({ layer: "r1", frame: "draft-a", patch: change });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ ok: true, motion: change, where: "folder" });
+    expect(await (await fetch(`${base}${DRAFT_MOTION_PATH}?frame=draft-a`)).json()).toEqual({ motion: { r1: change }, where: "folder" });
+    // The drawing is untouched, and saving it again keeps the motion.
+    expect((await (await fetch(`${base}${DRAFT_SCENE_PATH}?frame=draft-a`)).json()).scene).toEqual(drawing);
+    expect((await put({ scene: drawing, frame: "draft-a" })).status).toBe(200);
+    expect((await (await fetch(`${base}${DRAFT_MOTION_PATH}?frame=draft-a`)).json()).motion).toEqual({ r1: change });
+    const cleared = await post({ layer: "r1", frame: "draft-a", patch: { transition: [], states: { hover: [{ prop: "background-color", value: "" }] } } });
+    expect((await cleared.json()).motion).toBeNull();
+  });
+
+  it("keeps a repo design's motion on the explore ref, git status clean", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-draft-motion-api-"));
+    await writeFile(path.join(dir, "package.json"), JSON.stringify({ name: "app" }));
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "t@example.com");
+    git(dir, "config", "user.name", "Maya");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "init");
+    await start(dir, true);
+    expect(await (await post({ layer: "r1", frame: "f-1", patch: change })).json()).toEqual({ ok: true, motion: change, where: "explore" });
+    expect(git(dir, "status", "--porcelain")).toBe("");
+    const id = (await session!.ensure()).id;
+    expect(JSON.parse(git(dir, "cat-file", "blob", `${exploreRef(id)}:${EXPLORE_CANVAS_FILE}`)).motion.scenes["f-1"].r1).toEqual(change);
+  });
+
+  it("refuses bad changes in plain sentences and writes nothing", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-draft-motion-api-"));
+    await start(dir, false);
+    expect((await fetch(base + DRAFT_MOTION_PATH, { method: "POST", body: "{" })).status).toBe(400);
+    const noLayer = await post({ patch: change });
+    expect(noLayer.status).toBe(400);
+    expect((await noLayer.json()).error).toMatch(/^Send the change as JSON/);
+    const injected = await post({ layer: "r1", patch: { states: { hover: [{ prop: "color", value: "red} body{x:y" }] } } });
+    expect(injected.status).toBe(400);
+    expect((await injected.json()).error).toMatch(/^That motion can't be saved: /);
+    expect((await post({ layer: "r1", frame: "../x", patch: change })).status).toBe(400);
+    expect((await fetch(base + DRAFT_MOTION_PATH, { method: "DELETE" })).status).toBe(405);
     expect(existsSync(path.join(dir, "inspa", "canvas.json"))).toBe(false);
   });
 });
