@@ -46,6 +46,18 @@ const repoState = () => ({
 const frame = (page: Page, id: string) => page.locator(`[data-frame="explore:${id}"]`);
 const pile = (page: Page) => page.locator('[data-frame="s1"]').getByTestId("explore-pile");
 
+/** Pans the canvas until `f`'s top is mid-screen. */
+async function panTo(page: Page, f: ReturnType<Page["locator"]>) {
+  for (let i = 0; i < 10; i++) {
+    const b = (await f.boundingBox())!;
+    const [dx, dy] = [b.x + Math.min(b.width / 2, 300) - 720, b.y - 250];
+    if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
+    await page.waitForTimeout(200);
+  }
+}
+
 /** Pans explore draft `id` to mid-screen and hovers it: header chips show on hover (V3-02 › Header chips). */
 async function hoverFrame(page: Page, id: string) {
   const f = frame(page, id);
@@ -69,8 +81,10 @@ async function drafts(request: APIRequestContext): Promise<Record<string, string
   return Object.fromEntries(list.map((d) => [d.id, d.rejected ? `rejected (${d.rejected.won} won)` : "candidate"]));
 }
 
+test.use({ actionTimeout: 20_000 });
+
 test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no working tree change", async ({ page, request }, info) => {
-  test.setTimeout(300_000);
+  test.setTimeout(200_000);
   const headers = { origin: new URL(baseUrl).origin };
   for (const [name, take, look] of [
     ["plans-a", "A", "Stat first"],
@@ -110,6 +124,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   expect(await drafts(request)).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
 
   // 2. Unfold the pile; Bring back B.
+  await panTo(page, page.locator('[data-frame="s1"]'));
   await pile(page).click();
   await expect(frame(page, "plans-b")).toHaveCount(1, { timeout: 15_000 });
   await hoverFrame(page, "plans-b");
