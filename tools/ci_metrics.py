@@ -232,8 +232,8 @@ def render(m: dict, window: str) -> str:
 STALE_STEP, CONFLICT_STEP = "check the inputs", "merge the PR's head onto main"  # merge-check.yml's step names
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # vitest's end-of-run list of failures: "<timestamp> FAIL  [project] path/x.test.ts > describe > title", or, for a
-# file that failed to load, the path alone. The project label (vitest workspace name) is optional.
-VITEST_FAIL = re.compile(r"^\S+Z\s+FAIL\s+(?:\S+\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?: > (.+?))?\s*$")
+# file that failed to load (Failed Suites), "path/x.test.ts [ path/x.test.ts ]". The project label is optional.
+VITEST_FAIL = re.compile(r"^\S+Z\s+FAIL\s+(?:\S+\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?: > (.+?)| \[ .+ \])?\s*$")
 
 
 def vitest_failures(log: str) -> list[str]:

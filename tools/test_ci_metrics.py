@@ -316,6 +316,7 @@ class MergeCheck(unittest.TestCase):
         self.assertEqual(cm.vitest_failures(log), [
             "packages/core/src/decisions.test.ts › listDecisions (#657) > builds 200 picks",
             "src/editor2/x.test.tsx › a > b",
+            "packages/ui/src/broken.test.ts",
         ])
 
     def test_main_reads_the_log_of_check_reds_only(self):
