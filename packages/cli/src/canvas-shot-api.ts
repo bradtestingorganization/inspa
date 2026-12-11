@@ -496,7 +496,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       scaleTo: { width: FRAME_STATE_THUMB_WIDTH, height: FRAME_STATE_THUMB_HEIGHT },
       ...(recipe ? { recipe } : {}),
     };
-    return { req, recipe, ...keyOf(url, view.width, view.height, null, null, `thumb:${spec.state}`, build, recipe) };
+    return { req, ...keyOf(url, view.width, view.height, null, null, `thumb:${spec.state}`, build, recipe) };
   };
   const frames: FrameShots = {
     fingerprint: (fresh) => fingerprint(fresh),
@@ -506,18 +506,10 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     },
     async thumb(spec, build) {
       if (closed) throw new Error("the canvas shots are closed");
-      const { req, recipe, key, etag } = await thumbRequest(spec, build);
-      return get(key, etag, req).then(
-        (p) => {
-          if (recipe) opts.onReplay?.(spec.state, { ok: true });
-          return p;
-        },
-        (e: unknown) => {
-          if (e instanceof StateReplayError && recipe)
-            opts.onReplay?.(spec.state, { ok: false, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
-          throw e;
-        },
-      );
+      // A pin's replay here never changes its reachability: that is the live frame's and the canvas shot's to say, and
+      // a background render must not race the frame the designer is looking at. A failed one just has no picture.
+      const { req, key, etag } = await thumbRequest(spec, build);
+      return get(key, etag, req);
     },
     async peek(spec, source) {
       const req = frameRequest(spec);
