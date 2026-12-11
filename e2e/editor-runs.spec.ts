@@ -1609,7 +1609,11 @@ test("RN-3 Landing: once its step is written the run's line says Landing, then L
     new MutationObserver((list) => {
       for (const m of list) {
         if (m.type === "attributes" && m.target instanceof Element) note(m.target);
-        for (const n of m.addedNodes) if (n instanceof Element) [n, ...n.querySelectorAll('[data-testid="run-card"]')].forEach(note);
+        m.addedNodes.forEach((n) => {
+          if (!(n instanceof Element)) return;
+          note(n);
+          n.querySelectorAll('[data-testid="run-card"]').forEach(note);
+        });
       }
     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-label"] });
   });
@@ -1625,7 +1629,7 @@ test("RN-3 Landing: once its step is written the run's line says Landing, then L
   await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   const seen = (await page.evaluate(() => (window as unknown as { __runLabels: string[] }).__runLabels)).filter((l) => l.includes("Landing pill tighter"));
   const words = seen.map((l) => l.split(",")[0]);
-  expect(words.indexOf("Landing")).toBeGreaterThan(words.findIndex((w) => w.startsWith("Working")));
+  expect(words.indexOf("Landing")).toBeGreaterThan(words.findIndex((w) => !!w?.startsWith("Working")));
   expect(words.indexOf("Landing")).toBeLessThan(words.indexOf("Landed"));
   expect(seen.join(" ")).not.toMatch(GIT_WORDS);
 });
