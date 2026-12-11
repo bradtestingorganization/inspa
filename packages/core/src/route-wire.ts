@@ -465,12 +465,12 @@ export function planRouteDeclaration(root: string, route: string, file: string, 
 export function addRouteDeclaration(root: string, route: string, file: string, component: string): RouteWireResult {
   const plan = planRouteDeclaration(root, route, file, component);
   if (!plan.changed || !plan.file || plan.after === undefined || plan.before === undefined) return { router: plan.router, changed: false };
-  return writeAndReadBack(root, plan, route, file);
+  return writeAndReadBack(root, { ...plan, file: plan.file, after: plan.after }, route, file);
 }
 
 /** Writes the plan's router file and checks `discoverRoutes` reads `route` back drawn by `file`; else puts it back. */
-function writeAndReadBack(root: string, plan: RouteWirePlan, route: string, file: string): RouteWireResult {
-  const abs = path.join(path.resolve(root), plan.file!);
+function writeAndReadBack(root: string, plan: RouteWirePlan & { file: string; after: string }, route: string, file: string): RouteWireResult {
+  const abs = path.join(path.resolve(root), plan.file);
   const raw = readFileSync(abs);
   writeFileSync(abs, plan.after);
   const p = checkRoutePath(route);
@@ -485,7 +485,7 @@ function writeAndReadBack(root: string, plan: RouteWirePlan, route: string, file
     writeFileSync(abs, raw);
     throw new RouteWireError("inspa changed the route but couldn't read it back, so it put the router file back as it was", "unsupported");
   }
-  return { router: plan.router, changed: true, file: plan.file! };
+  return { router: plan.router, changed: true, file: plan.file };
 }
 
 /** A route declaration found by its full path: a JSX `<Route>` or a route object, and whether it has child routes. */
@@ -590,5 +590,5 @@ export function planRouteRepoint(root: string, route: string, file: string, comp
 export function repointRouteDeclaration(root: string, route: string, file: string, component: string): RouteWireResult {
   const plan = planRouteRepoint(root, route, file, component);
   if (!plan.changed || !plan.file || plan.after === undefined) return { router: plan.router, changed: false };
-  return writeAndReadBack(root, plan, route, file);
+  return writeAndReadBack(root, { ...plan, file: plan.file, after: plan.after }, route, file);
 }
