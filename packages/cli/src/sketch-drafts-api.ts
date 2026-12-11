@@ -51,6 +51,7 @@ import {
   sketchTakeFiles,
   type SketchMark,
   type SketchPoint,
+  withOriginPage,
 } from "@inspa/core";
 import type { ExploreDraftRecord, ExploreParent } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
@@ -258,7 +259,8 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Bad request", reason: "invalid-request" });
     }
     const name = request.name ?? "sketch";
-    const parent = request.parent;
+    // SR-8: over a screen, the page that draws it (when the client named none), so its draft can replace that page.
+    const parent = withOriginPage(opts.root, request.parent) ?? undefined;
     const screenFile = parent?.file && fileInProject(parent.file) ? parent.file : undefined;
     if (parent && screenFile) {
       try {

@@ -91,6 +91,25 @@ describe("frame menu: Make it real (FR-19)", () => {
     }
   });
 
+  it("SR-8: beside a screen it leads with Replace <screen>, then Drafts, then a new screen, in plain words", () => {
+    for (const simple of [false, true]) {
+      const rows = ids({ simple, explore: true, exploreDraft: true, live: false, origin: { route: "/invoices", name: "Invoices", page: true } });
+      expect(rows.map((r) => [r.id, r.label, r.disabled])).toEqual([
+        ["makeRealOnto", "Replace Invoices", false],
+        ["makeReal", "Make it real in Drafts", false],
+        ["makeRealPage", "Make it a new screen", false],
+      ]);
+      for (const r of rows) expect(r.label).not.toMatch(/\b(PR|branch|commit|push|merge)\b/i);
+    }
+  });
+
+  it("SR-8: a screen with no page of its own holds Replace disabled with its one-sentence reason; a new screen still works", () => {
+    const why = "Ledger has no page of its own to replace, so this can only be a new screen";
+    const rows = ids({ simple: true, explore: true, exploreDraft: true, live: false, origin: { route: "/ledger", name: "Ledger", page: false, why } });
+    expect(rows[0]).toMatchObject({ id: "makeRealOnto", label: "Replace Ledger", disabled: true, title: why });
+    expect(rows.find((r) => r.id === "makeRealPage")).toMatchObject({ label: "Make it a new screen", disabled: false });
+  });
+
   it("gives a proposal its one Make it real", () => {
     expect(ids({ simple: false, explore: true, live: false }).map((r) => [r.id, r.label])).toEqual([["makeReal", "Make it real"]]);
   });

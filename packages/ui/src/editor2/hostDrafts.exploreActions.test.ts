@@ -2,7 +2,7 @@
 // real says where the draft landed, or why it couldn't go onto a page and offers to keep it as a draft instead.
 import { toasts } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeExploreDraftReal, removeExploreDraft, throwAwayExploreSet } from "./hostDrafts.js";
+import { exploreOrigin, makeExploreDraftReal, removeExploreDraft, throwAwayExploreSet } from "./hostDrafts.js";
 
 type Answer = { status: number; body: Record<string, unknown> };
 
@@ -82,6 +82,16 @@ describe("explore draft actions in editor 2 (FR-19)", () => {
     expect(last()!.text).toBe("Made plans real at /plans");
   });
 
+  it("SR-8: Make it a new screen names the draft's own route, so a draft made beside a screen doesn't go back onto it", async () => {
+    const calls = stubFetch([
+      { status: 200, body: { ok: true, made: { id: "invoices-b", to: "route", page: { file: "src/pages/InvoicesB.tsx", route: "/invoices-b" } } } },
+    ]);
+    const refresh = vi.fn();
+    await makeExploreDraftReal("invoices-b", refresh, "new");
+    expect(calls[0]).toEqual({ method: "POST", url: "/api/explore-drafts/invoices-b/make-real", body: { to: "route", route: "/invoices-b" } });
+    expect(last()!.text).toBe("Made invoices-b real at /invoices-b");
+  });
+
   it("when it can't go onto a page, the toast says why and Keep as a draft moves it into the project's drafts", async () => {
     const calls = stubFetch([
       {
@@ -109,5 +119,32 @@ describe("explore draft actions in editor 2 (FR-19)", () => {
     await makeExploreDraftReal("calm", vi.fn());
     expect(last()!.text).toBe("Couldn't make calm real: Something went wrong with explore drafts");
     expect(last()!.action).toBeUndefined();
+  });
+});
+
+describe("SR-8: the screen an explore draft was made beside", () => {
+  const screens = [{ route: "/invoices", name: "Invoices" }];
+  const seeded = (route: string, file: string) => `started from screen ${route} (${file}, version ${"a".repeat(64)})`;
+
+  it("can replace the page it started from, named as its frame is", () => {
+    const rec = { parent: { route: "/invoices", file: "src/pages/Invoices.tsx" }, intent: { references: [seeded("/invoices", "src/pages/Invoices.tsx")] } };
+    expect(exploreOrigin(rec, screens)).toEqual({ route: "/invoices", name: "Invoices", page: true });
+  });
+
+  it("says why it can't when the screen had no page of its own (links-only router, placeholder screen)", () => {
+    const rec = {
+      parent: { route: "/ledger-entries" },
+      intent: { references: ["screen /ledger-entries has no file to start from, so this started from a blank page"] },
+    };
+    expect(exploreOrigin(rec, screens)).toEqual({
+      route: "/ledger-entries",
+      name: "Ledger entries",
+      page: false,
+      why: "Ledger entries has no page of its own to replace, so this can only be a new screen",
+    });
+  });
+
+  it("has none when it wasn't made beside a screen", () => {
+    expect(exploreOrigin({ parent: null, intent: {} }, screens)).toBeUndefined();
   });
 });
