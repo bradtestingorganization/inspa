@@ -162,6 +162,17 @@ export interface EditorCommands {
   deleteFolder?: (id: string) => Promise<HomeFolderListing>;
   /** Files a design or draft into a folder, or back to Unfiled with null. Never changes code. */
   fileItem?: (item: HomeItem, folder: string | null) => Promise<HomeFolderListing>;
+  /**
+   * Looking after drafts on Home (#1258, protocol `updateHomeDraft`, `duplicateHomeDraft`, `throwAwayHomeDraft` on
+   * `/api/home/drafts`). Each resolves once the change is saved (Home loads again after it) and rejects with the
+   * route's own sentence.
+   */
+  renameDraft?: (id: string, name: string) => Promise<void>;
+  /** A copy named "<name> copy" with its drawing, intent and context, filed in the same folder. */
+  duplicateDraft?: (id: string) => Promise<void>;
+  /** Into Recently thrown away for 30 days, restorable. */
+  throwAwayDraft?: (id: string) => Promise<void>;
+  restoreDraft?: (id: string) => Promise<void>;
   /** Opens a design or draft from Home. */
   openItem?: (item: HomeItem) => void;
   /** Home › Start something new. */
@@ -314,7 +325,12 @@ export interface HomeProject {
   detail?: string;
   /** Context · N: what is in its inspa/context/. */
   context: number;
-  designs: Array<{ id: string; name: string; detail?: string; lastOpened?: string }>;
+  designs: Array<{
+    id: string;
+    name: string;
+    detail?: string;
+    lastOpened?: string;
+  }>;
 }
 
 /** A draft: a canvas not linked to a repo. */
@@ -327,9 +343,17 @@ export interface HomeDraft {
   context?: number;
 }
 
+/** A draft in Recently thrown away (#1258): restorable until `expiresAt`. */
+export interface ThrownAwayDraft extends HomeDraft {
+  thrownAwayAt: string;
+  expiresAt: string;
+}
+
 export interface HomeInfo extends HomeFolderListing {
   projects: HomeProject[];
   drafts: HomeDraft[];
+  /** Recently thrown away (#1258); absent from a host that can't throw drafts away. */
+  thrownAway?: ThrownAwayDraft[];
 }
 
 export type StartKind = "blank" | "prompt" | "import" | "open";
@@ -346,7 +370,12 @@ export interface AddedContext {
 /** What Add context sends (protocol `addContextCommand`). */
 export type ContextInput =
   | { kind: "link"; name: string; url: string; draft?: string }
-  | { kind: "transcript" | "doc"; name: string; content: string; draft?: string }
+  | {
+      kind: "transcript" | "doc";
+      name: string;
+      content: string;
+      draft?: string;
+    }
   | { kind: "file"; name: string; contentBase64: string; draft?: string };
 
 /** One agent inspa can drive (C10): Claude Code, Codex, Cursor. */
@@ -502,7 +531,11 @@ export interface FigmaFileFrames {
 export interface FigmaImported {
   draft: string;
   name: string;
-  mapped: Array<{ name: string; component: string; via: "code-connect" | "component" | "component-set" | "layer-name" }>;
+  mapped: Array<{
+    name: string;
+    component: string;
+    via: "code-connect" | "component" | "component-set" | "layer-name";
+  }>;
   unmapped: Array<{ name: string; type: string }>;
   score: number;
 }

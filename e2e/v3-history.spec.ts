@@ -61,6 +61,8 @@ async function open(page: Page) {
 }
 
 async function send(page: Page, prompt: string, route?: string) {
+  const stepsButton = page.getByTestId("editor-steps");
+  const stepsBefore = (await stepsButton.getAttribute("aria-label")) ?? "";
   await page.evaluate(([p, sel, r]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt: p, selection: sel, route: r } })), [
     prompt,
     selection,
@@ -69,6 +71,26 @@ async function send(page: Page, prompt: string, route?: string) {
   const title = prompt.split("\n")[0]!;
   const card = page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(title)}]`);
   await expect(card).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  // "Landed" shows before the editor has read the run's step back (#1339): the card learns its step, and the session
+  // its count, a moment later. Wait for both, so See changes opens on the turn (MO-HI-8) and History opens on a list
+  // that already holds it, rather than seeing it land after History opened (MO-HI-9, MO-HI-10).
+  // The landed line can leave the stack on a busy machine before this reads it; only a line still there must know its step.
+  await expect
+    .poll(
+      async () =>
+        (await card.count()) === 0 ||
+        /^\d+$/.test(
+          (await card
+            .first()
+            .getAttribute("data-step", { timeout: 500 })
+            .catch(() => null)) ?? "",
+        ),
+      {
+        timeout: 10_000,
+      },
+    )
+    .toBe(true);
+  await expect(stepsButton).not.toHaveAttribute("aria-label", stepsBefore, { timeout: 10_000 });
 }
 
 async function selectStatusPill(page: Page) {
@@ -474,13 +496,24 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
     // Sample every frame from the click until the new card has settled.
     const sampling = page.evaluate(
       (old) =>
-        new Promise<{ born: string[]; motions: string[]; states: string[]; moved: string[]; props: string[]; tops: Record<string, number[]> }>((resolve) => {
+        new Promise<{
+          born: string[];
+          motions: string[];
+          states: string[];
+          moved: string[];
+          props: string[];
+          tops: Record<string, number[]>;
+          fromY: Record<string, number>;
+        }>((resolve) => {
           const born = new Set<string>();
           const motions: string[] = [];
           const states: string[] = [];
           const moved = new Set<string>();
           const props = new Set<string>();
           const tops: Record<string, number[]> = {};
+          // Where each older card's FLIP starts (its first keyframe's translateY): read off the animation itself, so a busy
+          // machine that draws few frames of the glide still shows it started from the old spot (#1339).
+          const fromY: Record<string, number> = {};
           const t0 = performance.now();
           const tick = () => {
             for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
@@ -494,7 +527,11 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
               for (const a of el.getAnimations()) {
                 const eff = a.effect as KeyframeEffect | null;
                 if (!eff || a instanceof CSSAnimation || a instanceof CSSTransition) continue;
-                if (old.includes(id)) moved.add(id);
+                if (old.includes(id)) {
+                  moved.add(id);
+                  const m = /translate\([^,]+,\s*(-?[\d.]+)px\)/.exec(String(eff.getKeyframes()[0]?.transform ?? ""));
+                  if (m && !(id in fromY)) fromY[id] = Number(m[1]);
+                }
                 for (const kf of eff.getKeyframes()) {
                   for (const k of Object.keys(kf)) if (!["offset", "easing", "composite", "computedOffset"].includes(k)) props.add(k);
                 }
@@ -508,7 +545,7 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
                 return !el?.getAnimations().some((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
               });
             if (settled || performance.now() - t0 > 8000) {
-              return resolve({ born: [...born], motions, states, moved: [...moved], props: [...props], tops });
+              return resolve({ born: [...born], motions, states, moved: [...moved], props: [...props], tops, fromY });
             }
             requestAnimationFrame(tick);
           };
@@ -526,14 +563,16 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
     expect(res.motions).toContain("soft");
     expect(res.states).toContain("opening");
     await expect(first).toHaveAttribute("data-state", "open");
-    // Both older cards glided down with a FLIP on transform only, never a jump: each frame's top is at or below the last.
+    // Both older cards glided down with a FLIP on transform only, never a jump: each starts from where it was drawn (a
+    // translate up by the new card's height), and each frame's top is at or below the last.
     expect(res.moved.sort()).toEqual([...ids].sort());
     for (const p of res.props) expect(["transform", "opacity"]).toContain(p);
     for (const id of ids) {
       const t = res.tops[id]!;
       expect(t.length).toBeGreaterThan(3);
       for (let i = 1; i < t.length; i++) expect(t[i]!).toBeGreaterThanOrEqual(t[i - 1]! - 1);
-      expect(new Set(t).size).toBeGreaterThan(2);
+      expect(t.at(-1)! - t[0]!).toBeGreaterThan(20);
+      expect(res.fromY[id]).toBeLessThan(-20);
     }
   });
 
@@ -570,6 +609,87 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
     expect(new Set(res.motions)).toEqual(new Set(["fade"]));
   });
 });
+
+for (const motion of ["reduce", "no-preference"] as const) {
+  test(`MO-HI-9 (${motion}): a Restore from a card lower in a scrolled list brings the list to the top, so the new card is in view`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ reducedMotion: motion });
+    await open(page);
+    await send(page, "Scroll turn one\n- color: var(--color-danger)");
+    await send(page, "Scroll turn two\n- font-weight: 700");
+    await send(page, "Scroll turn three\n- letter-spacing: 1px");
+    // A shorter window, so three turns overflow the timeline and the oldest card sits below the fold.
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    const list = page.getByTestId("history-entries");
+    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 40)).toBe(true);
+    const oldest = page.getByTestId("history-entry").nth(2);
+    await oldest.scrollIntoViewIfNeeded();
+    await oldest.click();
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    // Keyboard only (AC6): the Restore is pressed with Enter from its focused button.
+    await oldest.getByTestId("history-revert-turn").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("history-entry")).toHaveCount(4);
+    const first = page.getByTestId("history-entry").first();
+    await expect(first).toHaveAttribute("data-born", "");
+    // The list glides back to the top and the Restore card is drawn inside it.
+    await expect.poll(() => list.evaluate((el) => el.scrollTop), { timeout: 5000 }).toBe(0);
+    await expect
+      .poll(() =>
+        first.evaluate((card) => {
+          const box = card.closest('[data-testid="history-entries"]')!.getBoundingClientRect();
+          const r = card.getBoundingClientRect();
+          return r.top >= box.top - 1 && r.top < box.bottom;
+        }),
+      )
+      .toBe(true);
+    // Focus follows the list to the new card (never left on the Restore button now below the fold), and it is the
+    // selected turn, so the arrows, Enter and Esc carry on from there.
+    await expect(first).toBeFocused();
+    await expect(first).toHaveAttribute("data-selected", "true");
+    await expect(oldest.getByTestId("history-revert-turn")).not.toBeFocused();
+    if (process.env.INSPA_POLISH_DIR) await page.screenshot({ path: join(process.env.INSPA_POLISH_DIR, `880-restore-focus-${motion}.png`) });
+    await page.keyboard.press("ArrowDown");
+    const second = page.getByTestId("history-entry").nth(1);
+    await expect(second).toHaveAttribute("data-selected", "true");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("history-change-opened")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("history-change-opened")).toHaveCount(0);
+    await expect(first).toBeFocused();
+
+    // Undo by keyboard too: ⌘Z (Ctrl+Z here) from the oldest card in the scrolled list adds an Undo turn at the top;
+    // the list goes back up to it and focus follows.
+    const entries = page.getByTestId("history-entry");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await expect(entries.nth(3)).toBeFocused();
+    await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press("Control+z");
+    await expect(entries).toHaveCount(5, { timeout: 15_000 });
+    const undid = entries.first();
+    await expect(undid).toHaveAttribute("data-born", "");
+    await expect(undid).toHaveAttribute("data-kind", "revert");
+    await expect.poll(() => list.evaluate((el) => el.scrollTop), { timeout: 5000 }).toBe(0);
+    await expect
+      .poll(() =>
+        undid.evaluate((card) => {
+          const box = card.closest('[data-testid="history-entries"]')!.getBoundingClientRect();
+          const r = card.getBoundingClientRect();
+          return r.top >= box.top - 1 && r.top < box.bottom;
+        }),
+      )
+      .toBe(true);
+    await expect(undid).toBeFocused();
+    await expect(undid).toHaveAttribute("data-selected", "true");
+  });
+}
 
 test("T-HI-12: light and dark screenshots and axe audit across History open, viewing, and opened change", async ({ page }, info) => {
   test.setTimeout(180_000);

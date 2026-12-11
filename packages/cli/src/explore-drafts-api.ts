@@ -65,6 +65,7 @@ import {
   type ExploreDraftInput,
   type MakeItRealTarget,
   type Session,
+  withOriginPage,
 } from "@inspa/core";
 import { FIDELITIES, type Fidelity } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
@@ -360,6 +361,8 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       const raw = await body(req);
       if (raw && typeof raw === "object" && !Array.isArray(raw) && "prompt" in raw) {
         const ask = parseExplorePromptRequest(raw);
+        // SR-8: beside a screen, the draft remembers the page that draws it, so Make it real can replace that page.
+        if (ask.parent) ask.parent = withOriginPage(opts.root, ask.parent);
         const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
         const explore = await exploreFromPrompt(opts.root, (await session()).id, ask, agent);
         return sendJson(res, 200, { ok: true, explore });

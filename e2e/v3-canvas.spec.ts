@@ -358,8 +358,18 @@ test.describe("motion on", () => {
     await cameraStill(page);
     await selectFrame(page, "s2");
     await cameraStill(page);
+    // The world layer says "moving" while the spring runs, which can be well under a second; on a busy runner the
+    // key lands seconds late and the spring's frames are hundreds of ms apart, so a poll of the attribute can miss it
+    // entirely (#1147: 23 reads of "still"). Record each state the layer takes in the page, from before the key.
+    await page.evaluate(() => {
+      const w = document.querySelector<HTMLElement>("[data-world]")!;
+      const states: string[] = [];
+      (window as unknown as { __worldStates: string[] }).__worldStates = states;
+      new MutationObserver(() => states.push(w.dataset.state ?? "")).observe(w, { attributes: true, attributeFilter: ["data-state"] });
+    });
     await page.keyboard.press("Shift+Digit2");
-    await expect(page.locator("[data-world]")).toHaveAttribute("data-state", "moving");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __worldStates: string[] }).__worldStates)).toContain("moving");
+    await expect(page.locator("[data-world]")).toHaveAttribute("data-state", "still");
     await cameraStill(page);
     const safe = await safeRect(page);
     const f = await boxOf(frame(page, "s2"));

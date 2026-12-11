@@ -16,6 +16,7 @@ import {
   promotePrototypeSource,
   promotePrototypesInTree,
   promotionTarget,
+  withOriginPage,
   prototypePromotions,
   recordDraftsHandedOff,
   screenDraftSlugs,
@@ -277,5 +278,20 @@ describe("makeDraftPage on an app with no router config", () => {
     writeFileSync(path.join(root, "src/App.tsx"), 'export function App() {\n  return <a href="/invoices">Invoices</a>;\n}\n');
     expect(() => makeDraftPage(root, { name: "Pricing" })).toThrow(expect.objectContaining({ reason: "no-router" }));
     expect(existsSync(path.join(root, "src/pages"))).toBe(false);
+  });
+});
+
+describe("withOriginPage (SR-8)", () => {
+  const fixture = path.resolve(__dirname, "../../../e2e/fixtures/react-router-app");
+
+  it("names the page that draws the screen an explore draft is made beside (SR-1's route → page)", () => {
+    expect(withOriginPage(fixture, { route: "/projects" })).toEqual({ route: "/projects", file: "src/screens/ProjectsPage.tsx" });
+    expect(withOriginPage(fixture, { route: "/projects/orchard" })?.file).toBe("src/screens/ProjectPage.tsx");
+  });
+
+  it("keeps a file the client named, and names none for a screen with no page of its own", () => {
+    expect(withOriginPage(fixture, { route: "/projects", file: "src/x.tsx" })).toEqual({ route: "/projects", file: "src/x.tsx" });
+    expect(withOriginPage(fixture, { route: "/nowhere" })).toEqual({ route: "/nowhere" });
+    expect(withOriginPage(fixture, null)).toBeNull();
   });
 });

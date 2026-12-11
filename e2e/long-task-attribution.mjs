@@ -13,15 +13,15 @@ const r1 = (n) => Math.round(n * 10) / 10;
 /**
  * The entry a round's reading `value` (the longest of its measured gestures' longest tasks) came from: the entry whose
  * duration is closest to it, within 0.5 ms (warm-up gestures are observed too, and their entries are not the
- * reading). A `longtask` entry is paired with the long animation frame it ran in (same document, overlapping), which
+ * reading). `by` reads the value an entry stands for (its `duration`; T-MO-08 passes `owned`). A `longtask` entry is paired with the long animation frame it ran in (same document, overlapping), which
  * carries the scripts. `undefined` when the value is not a long task or no entry matches it.
  */
-export function attributed(entries, value) {
+export function attributed(entries, value, by = (e) => e.duration) {
   if (!(value > LONG_MS)) return undefined;
   let best;
   for (const e of entries) {
-    const d = Math.abs(e.duration - value);
-    if (d <= 0.5 && (!best || d < Math.abs(best.duration - value) || (d === Math.abs(best.duration - value) && e.entryType === LOAF))) best = e;
+    const d = Math.abs(by(e) - value);
+    if (d <= 0.5 && (!best || d < Math.abs(by(best) - value) || (d === Math.abs(by(best) - value) && e.entryType === LOAF))) best = e;
   }
   if (!best) return undefined;
   if (best.entryType === LOAF) return { entry: best };
@@ -41,6 +41,20 @@ export function split(frame) {
   // the frame attributes to no script, or time in another document).
   const other = Math.max(0, frame.duration - script - render);
   return { script: r1(script), styleAndLayout: r1(styleAndLayout), render: r1(render), other: r1(other) };
+}
+
+/**
+ * The part of an entry the page owns, ms (#1135, T-MO-08): a `longtask` is a task, all of it; a long animation frame is
+ * its scripts (forced style and layout included) plus its render (rAF callbacks, style, layout, paint), at most its
+ * duration. What is left of a frame (`split`'s `other`) is time no script or render of the page accounts for: on CI's
+ * small runners, frames of 130-490 ms with 0 ms of script and ~1 ms of render, the browser or the runner stalling.
+ * T-MO-08 ("no long task over 50 ms", master doc › V3-01 Motion › Tests, PerformanceObserver `longtask`) is judged on
+ * this. perf.spec.ts's in-page observer computes the same sum (it can't import this): keep the two in step.
+ */
+export function owned(entry) {
+  if (entry.entryType !== LOAF) return entry.duration;
+  const s = split(entry);
+  return r1(Math.min(entry.duration, s.script + s.render));
 }
 
 /** `http://127.0.0.1:5173/src/App.tsx?t=1` → `/src/App.tsx`; empty stays empty. */

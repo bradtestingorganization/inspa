@@ -28,7 +28,7 @@ import { expect, type Frame, type Locator, type Page, test } from "@playwright/t
 import { canvasWorkspace } from "./canvas-screens.mjs";
 import { isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { startFakePresenceRoom } from "./fake-presence-room";
-import { attributed, attributionLine, type LongTaskEntry } from "./long-task-attribution.mjs";
+import { attributed, attributionLine, type LongTaskEntry, owned } from "./long-task-attribution.mjs";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -248,6 +248,7 @@ const LONG_TASKS_KEPT = 6;
  * PerformanceObserver in `doc`. The browser reports only tasks over 50 ms, so what it collects is the long tasks.
  * Where the browser has it, the same observer also takes `long-animation-frame` entries (frames over 50 ms, counting
  * the style, layout and paint a `longtask` leaves out; QA's note on #437), and the reading is the longest of both.
+ * It also keeps the longest owned time (`owned` in e2e/long-task-attribution.mjs, #1135), which T-MO-08 reads.
  */
 const longTasksStart = (doc: Doc) =>
   doc.evaluate((keep) => {
@@ -256,13 +257,24 @@ const longTasksStart = (doc: Doc) =>
       __lt?: {
         obs: PerformanceObserver;
         max: number;
+        ownedMax: number;
         take: (e: PerformanceEntry) => void;
+        top: () => Rec | undefined;
         kept: Rec[];
       };
     };
     w.__lt?.obs.disconnect();
     // Each entry over 50 ms is also kept as a plain record (the `keep` longest), so the reading can name its script
     // (#416): a live PerformanceEntry does not come back through evaluate with its fields.
+    // `owned` in e2e/long-task-attribution.mjs, which can't be imported here (#1135): a longtask's whole duration, a
+    // long animation frame's scripts plus its render, at most its duration. Its unit tests hold the formula.
+    const ownedOf = (e: PerformanceEntry): number => {
+      if (e.entryType !== "long-animation-frame") return e.duration;
+      const x = e as PerformanceEntry & { scripts?: Array<{ duration: number }>; renderStart?: number };
+      const script = (x.scripts ?? []).reduce((t, sc) => t + Number(sc.duration ?? 0), 0);
+      const render = Number(x.renderStart ?? 0) > 0 ? e.startTime + e.duration - Number(x.renderStart) : 0;
+      return Math.round(Math.min(e.duration, script + render) * 10) / 10;
+    };
     const rec = (e: PerformanceEntry): Rec => {
       const x = e as PerformanceEntry & Record<string, unknown>;
       const base = {
@@ -283,6 +295,7 @@ const longTasksStart = (doc: Doc) =>
         }));
         return {
           ...base,
+          owned: ownedOf(e),
           blockingDuration: Number(x.blockingDuration ?? 0),
           renderStart: Number(x.renderStart ?? 0),
           styleAndLayoutStart: Number(x.styleAndLayoutStart ?? 0),
@@ -293,24 +306,35 @@ const longTasksStart = (doc: Doc) =>
       return a
         ? {
             ...base,
+            owned: e.duration,
             container: {
               type: String(a.containerType ?? ""),
               src: String(a.containerSrc ?? ""),
               name: String(a.containerName ?? ""),
             },
           }
-        : base;
+        : { ...base, owned: e.duration };
     };
+    // `ownedTop` is the entry `ownedMax` came from, kept even when `keep` longer ones push it out of `kept`, so T-MO-08's
+    // reading can always name its entry.
+    let ownedTop: Rec | undefined;
     const state = {
       max: 0,
+      ownedMax: 0,
       kept: [] as Rec[],
       take: (e: PerformanceEntry) => {
         state.max = Math.max(state.max, e.duration);
         if (e.duration <= 50) return;
-        state.kept.push(rec(e));
+        const r = rec(e);
+        if ((r.owned as number) > state.ownedMax) {
+          state.ownedMax = r.owned as number;
+          ownedTop = r;
+        }
+        state.kept.push(r);
         state.kept.sort((p, q) => q.duration - p.duration);
         state.kept.length = Math.min(state.kept.length, keep);
       },
+      top: () => ownedTop,
       obs: new PerformanceObserver((list) => {
         for (const e of list.getEntries()) state.take(e);
       }),
@@ -329,13 +353,25 @@ const longTaskRecords: LongTaskEntry[] = [];
  * the observer has not delivered yet (delivery is low priority and can lag the task). Its records go to
  * `longTaskRecords`.
  */
-const longTasksStop = async (doc: Doc) => {
-  const { max, kept } = await doc.evaluate(() => {
+const longTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).max;
+/**
+ * T-MO-08's `longTasksStop` (#1135): the longest time the page owned in one task or frame, ms (`owned` in
+ * e2e/long-task-attribution.mjs), not the frame's whole duration. The reading's entry is in `longTaskRecords`.
+ */
+const motionTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).owned;
+const longTasksEnd = async (doc: Doc) => {
+  const {
+    max,
+    owned: ownedMax,
+    kept,
+  } = await doc.evaluate(() => {
     const w = window as unknown as {
       __lt?: {
         obs: PerformanceObserver;
         max: number;
+        ownedMax: number;
         take: (e: PerformanceEntry) => void;
+        top: () => unknown;
         kept: unknown[];
       };
     };
@@ -344,10 +380,11 @@ const longTasksStop = async (doc: Doc) => {
     for (const e of state.obs.takeRecords()) state.take(e);
     state.obs.disconnect();
     delete w.__lt;
-    return { max: state.max, kept: state.kept };
+    const top = state.top();
+    return { max: state.max, owned: state.ownedMax, kept: top && !state.kept.includes(top) ? [...state.kept, top] : state.kept };
   });
   longTaskRecords.push(...(kept as LongTaskEntry[]));
-  return max;
+  return { max, owned: ownedMax };
 };
 
 /**
@@ -1230,20 +1267,24 @@ const MOTION_LONG_TASK_MS = 50;
  * and an over-budget median fails only when the machine was fit to measure on (busy: "perf not measured", a skip).
  * Before, each T-MO-08 test read once and failed on any frame over 50 ms, busy machine or not. Each round over 50 ms
  * names the entry it read and the scripts that ran in it, after the table (#416).
+ * A round reads the time the page owns (`motionTasksStop`, #1135): a long animation frame's scripts and render, not the
+ * rest of its duration. On CI that rest was 130-490 ms frames with 0 ms of script and ~1 ms of render, read on PRs
+ * that cannot touch the editor (#1135, 11 Dec 02:26), while a frame the page spends in its own work, as #1178's
+ * History mount (91 ms of script), still reads over 50. A `longtask` still counts whole, as the board names it.
  */
 const motionLongTask = (name: string, round: () => Promise<number>): Promise<Result> =>
   measureMetric(
     {
       key: `T-MO-08 ${name}`,
-      label: `T-MO-08, ${name}: longest main-thread task (longtask and long-animation-frame observer; 0 = none over 50 ms)`,
+      label: `T-MO-08, ${name}: longest main-thread task the page owns (longtask; long-animation-frame script + render; 0 = none over 50 ms)`,
       budget: MOTION_LONG_TASK_MS,
     },
     async () => {
       longTaskRecords.length = 0;
       const value = await round();
-      const a = attributed(longTaskRecords, value);
+      const a = attributed(longTaskRecords, value, (e) => e.owned ?? owned(e));
       longTaskRecords.length = 0;
-      return { value, samples: 1, ...(a ? { detail: { line: attributionLine(a), data: a } } : {}) };
+      return { value, samples: 1, ...(a ? { detail: { line: `owned ${value} ms; ${attributionLine(a)}`, data: a } } : {}) };
     },
   );
 
@@ -1356,7 +1397,7 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
             await s.open();
             await s.close();
           }
-          return longTasksStop(page);
+          return motionTasksStop(page);
         }),
       );
     }
@@ -1401,8 +1442,8 @@ test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread
         places.add(await ring.evaluate((el) => el.style.transform));
       }
       await page.waitForTimeout(500);
-      const worst = await longTasksStop(page);
-      console.log(`T-MO-08 longest task while the ring glides (ms): ${worst}; places seen: ${places.size}`);
+      const worst = await motionTasksStop(page);
+      console.log(`T-MO-08 longest owned task while the ring glides (ms): ${worst}; places seen: ${places.size}`);
       expect(places.size, "the ring moved between elements").toBeGreaterThanOrEqual(10);
       await expect(ring).toHaveCount(1);
       return worst;
@@ -1517,9 +1558,9 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
             await longTasksStart(page);
             await s.open();
             await s.close();
-            ms.push(await longTasksStop(page));
+            ms.push(await motionTasksStop(page));
           }
-          console.log(`T-MO-08 longest task per open and close, ${s.name} (ms): ${JSON.stringify(ms)}`);
+          console.log(`T-MO-08 longest owned task per open and close, ${s.name} (ms): ${JSON.stringify(ms)}`);
           // What ran in each task over 50 ms (the script, for a long-animation-frame), so a failure names its cause.
           for (const r of longTaskRecords) console.log(`T-MO-08 long task: ${JSON.stringify(r)}`);
           return Math.max(...ms);
@@ -1612,9 +1653,9 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
         await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { polling: 100 });
         await page.keyboard.press("Escape");
         await reach(null);
-        ms.push(await longTasksStop(page));
+        ms.push(await motionTasksStop(page));
       }
-      console.log(`T-MO-08 longest task per open and close, History with ${count} turns (ms): ${JSON.stringify(ms)}`);
+      console.log(`T-MO-08 longest owned task per open and close, History with ${count} turns (ms): ${JSON.stringify(ms)}`);
       for (const r of longTaskRecords) console.log(`T-MO-08 long task: ${JSON.stringify(r)}`);
       return Math.max(...ms);
     });
