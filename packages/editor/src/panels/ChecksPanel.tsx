@@ -174,6 +174,7 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
           changes: [...props.values()].map((r) => ({ prop: r.prop, value: `var(${r.token})`, token: r.token!, from: r.from })),
         });
         if (ok === false) throw new Error("This element's style can't be changed from here.");
+        railCounts.getState().clearChecks(gs.filter((g) => g.row.src === src).flatMap((g) => g.rows.map(rowId)));
       }
       setNote(gs.length === 1 ? `Used ${gs[0]!.row.token}` : `Fixed ${gs.length} values`);
       return true;
@@ -327,6 +328,8 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
         for (const [src, list] of bySrc) {
           const ok = await writeStyle({ src, changes: list.map((r) => ({ prop: r.prop, value: `var(${r.token})`, token: r.token!, from: r.from })) });
           if (ok === false) throw new Error("This element's style can't be changed from here.");
+          // The element is the same on every screen: the rail loses the finding on each (MO-LS-12, the count rolls down).
+          railCounts.getState().clearChecks(list.map(rowId));
         }
         setNote(rows.length === 1 ? `Used ${rows[0]!.token}` : `Fixed ${rows.length} values`);
         return true;

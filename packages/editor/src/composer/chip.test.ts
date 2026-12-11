@@ -3,7 +3,7 @@
 // sketches. Its glyph (◇ component, ▢ frame, ✎ marks) is its kind, drawn by CSS, so the words are only the name.
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
-import { chipFor, chipsFor, isFrameRoot } from "./chip.js";
+import { chipFor, chipsFor, focusLabel, isFrameRoot } from "./chip.js";
 import type { PromptTarget } from "./Composer.js";
 
 const INV = { id: "inv", name: "Invoices", w: 1280, h: 800 } as Frame;
@@ -45,5 +45,25 @@ describe("T-CM-03 the selection chip", () => {
     expect(chipsFor([el("StatusPill", true), el("Button", true)], FRAMES).map((c) => c.label)).toEqual(["StatusPill", "Button"]);
     expect(chipsFor([el("StatusPill", true), el("StatusPill", true)], FRAMES).map((c) => c.label)).toEqual(["StatusPill · 2"]);
     expect(chipsFor([el("App", true, { x: 0, y: 0, width: 1280, height: 800 })], FRAMES).map((c) => c.label)).toEqual(["Invoices"]);
+  });
+});
+
+// SR-3 (#1140): Focus = scope. The focused screen, as a whole-screen target, reads its route.
+describe("focused screen chip", () => {
+  const frames = [
+    { id: "s2", name: "Invoices", route: "/invoices", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "d1", name: "Idea", route: "", draft: true, x: 0, y: 0, w: 400, h: 300 },
+  ] as never;
+  it("reads Name · /route only while that screen is focused", () => {
+    expect(chipsFor([{ frameId: "s2", name: "Invoices" }], frames, "s2")[0]!.label).toBe("Invoices · /invoices");
+    expect(chipsFor([{ frameId: "s2", name: "Invoices" }], frames, null)[0]!.label).toBe("Invoices");
+    expect(focusLabel({ frameId: "d1", name: "Idea" }, frames, "d1")).toBeNull();
+    // An element inside the focused screen keeps its own chip.
+    const el = {
+      frameId: "s2",
+      name: "StatusPill",
+      element: { src: "a.tsx:1:1", name: "StatusPill", isComponent: true, box: { x: 40, y: 40, width: 20, height: 10 } },
+    };
+    expect(chipsFor([el], frames, "s2")[0]!.label).toBe("StatusPill");
   });
 });
