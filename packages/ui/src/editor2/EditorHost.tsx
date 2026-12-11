@@ -34,6 +34,7 @@ import {
   type Frame,
   type Person,
   type SessionData,
+  type RunsStore,
   type SessionStore,
   type SnapshotSource,
   type Step,
@@ -278,6 +279,24 @@ export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" 
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
 }
 
+/**
+ * Calls `onLand` each time a run lands (a run seen as landed for the first time), so the session's steps are read then
+ * and not on the next poll: a Landed card with History's count and Send to dev still at their old values reads as
+ * if the change went nowhere. Returns the unsubscribe.
+ */
+export function watchLandings(runs: Pick<RunsStore, "getState" | "subscribe">, onLand: () => void): () => void {
+  const seen = new Set(runs.getState().runs.flatMap((r) => (r.state === "landed" ? [r.id] : [])));
+  return runs.subscribe((s) => {
+    let landed = false;
+    for (const r of s.runs) {
+      if (r.state !== "landed" || seen.has(r.id)) continue;
+      seen.add(r.id);
+      landed = true;
+    }
+    if (landed) onLand();
+  });
+}
+
 /** The presence room as the editor's people: you first, then the others, in the kit's four colours by order. */
 export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
   const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
@@ -435,6 +454,21 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   depthRef.current = depth;
   const draftFile = useCallback(() => depthRef.current === "draft", []);
   const runs = useHostRuns(api, store, doc, draftFile);
+  // A run that lands is a new step: History's count and Send to dev take it as the card says Landed (E11, SH-17).
+  useEffect(() => {
+    if (!api.getSession) return;
+    let live = true;
+    const stop = watchLandings(runs.store, () =>
+      api.getSession!().then(
+        (s) => live && store.getState().mirror(stepsOf(s)),
+        () => undefined,
+      ),
+    );
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [api, runs.store, store]);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   // "Check again" after signing in: read the setup fresh (GET /api/setup) and let the composer connect.
   const recheckAgent = useCallback(
