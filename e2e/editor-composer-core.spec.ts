@@ -428,12 +428,15 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
   // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
   await page.keyboard.press("Escape");
   const saved = page.waitForRequest((rq) => rq.url().endsWith("/api/workspace") && rq.method() === "PUT");
-  await header.getByTestId("editor-frame-keep").click();
-  const ws = (await saved).postDataJSON() as { screens: Array<{ id: string; route: string }> };
-  expect(ws.screens.find((x) => x.id === "s2")!.route).toBe("/customers");
-  await expect(header.getByTestId("editor-frame-landed")).toHaveCount(0);
-  // Put the layout back for the tests after this one.
-  seedWorkspace(app, WORKSPACE);
+  try {
+    await header.getByTestId("editor-frame-keep").click();
+    const ws = (await saved).postDataJSON() as { screens: Array<{ id: string; route: string }> };
+    expect(ws.screens.find((x) => x.id === "s2")!.route).toBe("/customers");
+    await expect(header.getByTestId("editor-frame-landed")).toHaveCount(0);
+  } finally {
+    // Put the layout back for the tests after this one, whatever happened.
+    seedWorkspace(app, WORKSPACE);
+  }
 });
 
 test("two selected screens and one prompt start two runs", async ({ page }) => {
