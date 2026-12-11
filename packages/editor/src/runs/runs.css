@@ -139,3 +139,30 @@
 .ed-run-dismissable { position: relative; }
 .ed-run-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .ed-run-x svg { width: 12px; height: 12px; }
+
+/*
+ * P0-8 on a run (#918): the screens a plan or a held step changes, as IN-11's kit tiles (.v-blast), each holding its
+ * screen's snapshot cropped from the top left, with the orange ring redrawn over the picture (as inspector.css does
+ * for Used on). The caption is muted small text under the tiles.
+ */
+.ed-run-blast { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ed-run-blast .v-blast > button { position: relative; overflow: hidden; min-height: 0; cursor: pointer; }
+.ed-run-blast .v-blast > button > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
+.ed-run-blast .v-blast > button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inherit;
+  pointer-events: none;
+}
+.ed-run-blast .v-blast > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-run-blast-words { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }

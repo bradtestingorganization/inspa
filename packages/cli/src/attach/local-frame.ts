@@ -1,23 +1,24 @@
 /**
  * See edits at once while fronting a deployed preview (#851, P0-1 part 2, item 1): start the clone's own dev server.
  *
- *   const local = createLocalFrame({ cwd, frameUpdates, startDevServer: app.startDevServer });
+ *   const local = createLocalFrame({ cwd, frameUpdates, startDevServer: app.startLocalDevServer });
  *   POST /api/frame-updates/local   // 200 { url } — the clone's dev server, behind its own proxy with the overlay
  *   GET  /api/frame-updates/local   // 200 { running: false } | { running: true, url }
  *   local.frameUpdates()            // frameUpdates as /api/config says it: `local: { url }` once the server runs
  *
  * `inspa --url https://…` in a clone keeps fronting the preview: a designer with no Node gets `redeploy`
  * (./frame-updates.ts), and nothing starts at startup. When the clone can run a dev server (`via: "local"`), this
- * starts it on request only, through the same starter as option and Compare dev servers (../app-proxy.ts
- * `startDevServer`): its own proxy, the clone as the overlay's root, so an edit hot-reloads there and selection
+ * starts it on request only, through the app's local starter (../app-proxy.ts `startLocalDevServer`): its own proxy,
+ * the clone as the overlay's root, so an edit hot-reloads there and selection
  * resolves to the clone's files. The app's own frame stays on the preview; the editor opens the new URL (editor lane).
  *
  * - 409 when the app is not a deployed preview, or the clone can't run a dev server (`redeploy`).
  * - Asked twice (or while it starts): the same server, never a second one.
  * - A start that fails answers 502 with the reason, and a later request tries again.
  * - `close()` stops it; the session's stop calls it, so no dev server is left running.
- * - Known gap: proxies from that starter never record or replay fixtures (#242), so the local server's API calls go
- *   wherever the app sends them.
+ * - Fixtures (#242): its proxy shares the app proxy's store (`OpenedApp.startLocalDevServer`, ../app-proxy.ts), so the
+ *   local server's API calls are recorded, replayed or fall back from `inspa/fixtures/<name>.json` in whatever mode
+ *   `--fixtures` or `/api/fixtures/mode` set, exactly as the preview's are.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getFreePort, type DevServerStarter, type RunningDevServer } from "@inspa/core";
@@ -31,7 +32,7 @@ export interface LocalFrameOptions {
   cwd: string;
   /** What ./frame-updates.ts said for this run; undefined for a dev server. */
   frameUpdates: FrameUpdates | undefined;
-  /** `OpenedApp.startDevServer`: a dev server with a proxy in front of it. Undefined when the app is opened directly. */
+  /** `OpenedApp.startLocalDevServer`: a dev server with a proxy in front of it. Undefined when the app is opened directly. */
   startDevServer: DevServerStarter | undefined;
   /** A free port for the dev server (default: the OS's). Tests inject one. */
   port?: () => Promise<number>;

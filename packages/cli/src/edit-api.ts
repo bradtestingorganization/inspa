@@ -146,6 +146,7 @@ import {
   isDraftName,
   screenDraftSlugs,
   getAgentFor,
+  openRunContext,
   getGuestAgent,
   DEFAULT_MODEL,
   historyStep,
@@ -362,6 +363,12 @@ export function createEditApi(opts: EditApiOptions) {
     let asset: PreparedAsset | undefined;
     try {
       input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
+      // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens).
+      if (input.target) {
+        const anchor = openRunContext(opts.root, input.target).anchor;
+        if (!anchor) throw new BadRequest("Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
+        input = { ...input, selection: { src: anchor } };
+      }
       // The selection is held to the files before anything starts (#1422): the agent is told where
       // the element is, so a location that is out of date must not reach it.
       resolveSelection(opts.root, input.selection);
@@ -688,6 +695,7 @@ export function createEditApi(opts: EditApiOptions) {
       selection: input.selection,
       prompt: input.prompt,
       agent,
+      ...(input.target ? { openRun: openRunContext(opts.root, input.target).openRun } : {}),
       ...(steps.length ? { history: steps } : {}),
       ...(input.images.length ? { images: input.images } : {}),
       ...(input.token ? { token: input.token } : {}),

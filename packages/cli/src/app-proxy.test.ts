@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { chooseAppProxy, openApp, pluginConfigured, proxyObstacle, stripComments, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError } from "./args.js";
-import { CLIENT_PATH, SCRIPT_TAG } from "./proxy/index.js";
+import { serializeFixturesFile } from "@inspa/core";
+import { CLIENT_PATH, FIXTURE_HEADER, SCRIPT_TAG } from "./proxy/index.js";
 
 const PAGE = "<!doctype html><html><head><title>app</title></head><body><div id=root></div></body></html>";
 const WITH_PLUGIN = `import react from "@vitejs/plugin-react";\nimport inspa from "@inspa/vite-plugin";\nexport default { plugins: [react(), inspa()] };\n`;
@@ -191,6 +192,86 @@ describe("openApp", () => {
     const left = await app2.startDevServer!({ cwd: worktree, port: 0 });
     await app2.close();
     expect(await reachable(left.url)).toBe(false);
+  });
+
+  it("the clone's own dev server beside a preview shares the app proxy's fixtures; option servers never do (#851)", async () => {
+    // A dev server whose API answers JSON, as the clone's would through its own /api.
+    const api = (name: string) =>
+      http.createServer((req, res) => {
+        if (req.url?.startsWith("/api/")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ from: name, url: req.url }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(PAGE);
+      });
+    const listen = async (server: Server): Promise<{ url: string; stop: () => Promise<void> }> => {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      let stopped: Promise<void> | undefined;
+      const stop = () =>
+        (stopped ??= new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections();
+        }));
+      cleanups.push(stop);
+      return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, stop };
+    };
+    const preview = await listen(api("preview"));
+    const local = await listen(api("local"));
+    const option = await listen(api("option"));
+    const cwd = project({ "vite.config.ts": WITHOUT_PLUGIN });
+    mkdirSync(join(cwd, "inspa", "fixtures"), { recursive: true });
+    const fixture = {
+      method: "GET",
+      urlPattern: "/api/me",
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: { from: "fixture" },
+      recordedAt: "2026-12-10T00:00:00.000Z",
+      from: "https://preview.example.dev",
+    };
+    writeFileSync(join(cwd, "inspa", "fixtures", "default.json"), serializeFixturesFile("default", [fixture]));
+    const servers = [local, option];
+    const app = await opened({
+      cwd,
+      devUrl: preview.url,
+      out: () => {},
+      overlayDir: overlayDir(),
+      fixtures: { mode: "replay" },
+      startDevServer: async () => {
+        const next = servers.shift()!;
+        return { url: next.url, stop: next.stop };
+      },
+    });
+    const localServer = await app.startLocalDevServer!({ cwd, port: 0 });
+    const optionServer = await app.startDevServer!({ cwd, port: 0 });
+    const ask = async (base: string, path: string) => {
+      const res = await fetch(new URL(path, base));
+      return { fixture: res.headers.get(FIXTURE_HEADER), body: (await res.json()) as { from: string } };
+    };
+
+    // replay (--fixtures replay): the preview's proxy and the local server's answer from the fixture; an option's never.
+    expect(await ask(app.url, "/api/me")).toEqual({ fixture: "default", body: { from: "fixture" } });
+    expect(await ask(localServer.url, "/api/me")).toEqual({ fixture: "default", body: { from: "fixture" } });
+    expect(await ask(optionServer.url, "/api/me")).toEqual({ fixture: null, body: { from: "option", url: "/api/me" } });
+
+    // One store: a mode switch through the app's fixtures (what /api/fixtures/mode calls) reaches the local server too.
+    app.fixtures!.setMode("off");
+    expect(await ask(localServer.url, "/api/me")).toEqual({ fixture: null, body: { from: "local", url: "/api/me" } });
+
+    // record: the local server's API answers land in the same file; an option server's don't.
+    app.fixtures!.setMode("record");
+    expect((await ask(localServer.url, "/api/invoices?b=2&a=1")).body.from).toBe("local");
+    await expect.poll(() => app.fixtures!.list().map((f) => f.urlPattern)).toContain("/api/invoices?a=1&b=2");
+    await ask(optionServer.url, "/api/options");
+    expect(app.fixtures!.list().map((f) => f.urlPattern)).not.toContain("/api/options");
+
+    // fallback: with the local dev server gone, the fixtures answer.
+    app.fixtures!.setMode("fallback");
+    await local.stop();
+    expect(await ask(localServer.url, "/api/me")).toEqual({ fixture: "default", body: { from: "fixture" } });
+    expect(await ask(localServer.url, "/api/invoices?a=1&b=2")).toEqual({ fixture: "default", body: { from: "local", url: "/api/invoices?b=2&a=1" } });
   });
 
   it("falls back to the direct URL, saying why, when the proxy can't serve the app; --proxy makes that an error", async () => {

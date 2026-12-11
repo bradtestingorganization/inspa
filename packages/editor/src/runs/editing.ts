@@ -9,7 +9,7 @@
 import { isLocked } from "../overlay/locks.js";
 import type { ElementRef } from "../overlay/selection.js";
 import type { Frame } from "../doc.js";
-import { holdsNow } from "./hold-geometry.js";
+import { holdsNow, runWho } from "./hold-geometry.js";
 import { washTargets } from "./landed.js";
 import type { Run } from "./store.js";
 
@@ -44,6 +44,10 @@ export interface AgentTag {
   parts?: number;
   state: "working" | "waiting";
   simple?: boolean;
+  /** RN-4: whose run, "You" or the teammate's name; empty when that isn't known. */
+  who?: string;
+  /** RN-4: a teammate's initial for the chip's avatar; null on your own runs. */
+  avatar?: string | null;
 }
 
 export interface FrameAuraTarget {
@@ -126,6 +130,7 @@ export function frameAuras(
   frameSrcs: Readonly<Record<string, readonly string[]>> = {},
   locks: readonly string[] = [],
   keyOf?: (src: string) => string,
+  you: string | null = null,
 ): FrameAuraTarget[] {
   const byFrame = new Map<string, { working: boolean; agents: string[]; tags: AgentTag[] }>();
   const touch = (frameId: string, run: Run, phase: "working" | "waiting", el: ElementRef | null) => {
@@ -145,6 +150,7 @@ export function frameAuras(
         ...(run.step !== undefined ? { step: run.step } : {}),
         ...(run.parts !== undefined ? { parts: run.parts } : {}),
         state: phase,
+        ...runWho(run, you),
       });
     }
   };

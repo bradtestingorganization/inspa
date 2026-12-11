@@ -72,7 +72,7 @@ export interface EditorCommands {
    * History and changes (C11, SF-10 rules): revert these steps' changes, keeping every later step. Always one new step
    * (`POST /api/session/revert`), never a rewind. Resolves once the session is read again; rejects with the reason.
    */
-  revertSteps?: (ns: readonly number[]) => Promise<void>;
+  revertSteps?: (ns: readonly number[], opts?: { quiet?: boolean }) => Promise<void>;
   undo?: () => void;
   redo?: () => void;
   /** Presence: where your pointer is on the canvas, in canvas px (null: it left). Throttled by the editor. */

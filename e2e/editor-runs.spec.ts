@@ -598,6 +598,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect(tag).toBeVisible();
     await expect(tag.locator("b")).toHaveText("fake");
     await expect(tag).toContainText("th");
+    // RN-4: the chip says whose run it is; your own run carries no avatar (a teammate's carries their initial).
+    await expect(tag.locator(".ed-agenttag-what")).toHaveText(/^You · /);
+    await expect(tag.getByTestId("agent-tag-avatar")).toHaveCount(0);
     expect(await tag.textContent()).not.toMatch(GIT_WORDS);
     const [fb, tb] = await Promise.all([frame.boundingBox(), tag.boundingBox()]);
     expect(tb!.x).toBeGreaterThanOrEqual(fb!.x - 1);

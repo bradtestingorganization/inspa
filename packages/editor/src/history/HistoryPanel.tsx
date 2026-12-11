@@ -26,7 +26,7 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
-import { restorePlan, undoRestorePlan } from "./restore.js";
+import { restorePlan, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
   FILTERS,
   changeViews,
@@ -244,7 +244,8 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   // Restore to here (T-HI-04, T-HI-09).
   const [restoring, setRestoring] = useState(false);
-  const pendingRestoreToast = useRef<{ undoneCount: number; prevStepCount: number } | null>(null);
+  // `text` is set for ⌘Z's Undo turn ("Undid …", with Undo); otherwise it is Restore's toast.
+  const pendingRestoreToast = useRef<{ undoneCount: number; prevStepCount: number; text?: string } | null>(null);
 
   useEffect(() => {
     const info = pendingRestoreToast.current;
@@ -253,10 +254,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     if (!newest || newest.kind !== "revert") return;
     pendingRestoreToast.current = null;
     const word = info.undoneCount === 1 ? "1 turn undone" : `${info.undoneCount} turns undone`;
-    toast(`Restored. ${word}`, {
+    toast(info.text ?? `Restored. ${word}`, {
       action: revertSteps
         ? {
-            label: "Undo restore",
+            label: info.text ? "Undo" : "Undo restore",
             run: () => {
               const undoNums = undoRestorePlan({ steps: [newest] }, newest.n);
               if (undoNums) void revertSteps(undoNums);
@@ -274,7 +275,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       setRestoring(true);
       view.getState().viewStep(null);
       pendingRestoreToast.current = { undoneCount: plan.undoneCount, prevStepCount: steps.length };
-      revertSteps(plan.stepsToRevert).then(
+      revertSteps(plan.stepsToRevert, { quiet: true }).then(
         () => {
           setRestoring(false);
           setOpened(null);
@@ -288,6 +289,51 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     },
     [revertSteps, restoring, completed, cur, steps.length, view],
   );
+
+  // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
+  // the session's rewind: that would move "now" under the timeline, and while viewing it would write in the past.
+  const undoLastTurn = useCallback(() => {
+    if (!revertSteps || restoring) return;
+    const plan = undoLastTurnPlan(completed, cur);
+    if (!plan) return void toast("Nothing to undo");
+    setRestoring(true);
+    previewBy.current = null;
+    view.getState().viewStep(null);
+    setOpened(null);
+    closeCompare();
+    pendingRestoreToast.current = { undoneCount: 1, prevStepCount: steps.length, text: undoTurnLabel(plan) };
+    revertSteps(plan.steps, { quiet: true }).then(
+      () => setRestoring(false),
+      (err: unknown) => {
+        pendingRestoreToast.current = null;
+        setRestoring(false);
+        toast(err instanceof Error && err.message ? err.message : "Couldn't undo that turn");
+      },
+    );
+  }, [revertSteps, restoring, completed, cur, steps.length, view]);
+  const undoKeyRef = useRef(undoLastTurn);
+  undoKeyRef.current = undoLastTurn;
+  useEffect(() => {
+    const onUndoKey = (e: KeyboardEvent) => {
+      if (e.code !== "KeyZ" || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return;
+      const t = e.target as Element | null;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      )
+        return;
+      if (view.getState().popover) return;
+      // ⌘⇧Z stays the session's Redo, except while viewing the past (read-only, T-HI-03): there it does nothing.
+      if (e.shiftKey && !view.getState().historyViewing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.shiftKey) undoKeyRef.current();
+    };
+    window.addEventListener("keydown", onUndoKey, true);
+    return () => window.removeEventListener("keydown", onUndoKey, true);
+  }, [view]);
 
   const selectTurn = useCallback(
     (id: number, source: "pointer" | "key" = "key") => {
@@ -421,8 +467,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       ) : (
         <div
           className="ed-hist-tl"
-          role="list"
-          aria-label="Timeline"
+          // A role=list must own listitems (axe aria-required-children), so the
+          // empty state renders in a plain container, not an empty list.
+          role={shown.length > 0 ? "list" : undefined}
+          aria-label={shown.length > 0 ? "Timeline" : undefined}
           ref={listRef}
           onKeyDown={onListKey}
           onPointerLeave={() => {

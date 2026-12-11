@@ -497,7 +497,7 @@ function FrameAura({ frame: f }: { frame: Frame }) {
       {aura.state === "open" && aura.tags.length > 0 && (
         <div className="ed-agenttags">
           {aura.tags.map((t) => {
-            const parts: string[] = [];
+            const parts: string[] = t.who ? [t.who] : [];
             if (t.simple) {
               const label = t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
               parts.push(`Working on ${label}`);
@@ -517,6 +517,11 @@ function FrameAura({ frame: f }: { frame: Frame }) {
                 onClick={() => openFrameRun(t.runId)}
               >
                 <span className="ed-line-mark" data-mark={t.state === "waiting" ? "need" : "running"} aria-hidden="true" />
+                {t.avatar && (
+                  <span className="v-av ed-agenttag-av" data-testid="agent-tag-avatar" aria-hidden="true">
+                    {t.avatar}
+                  </span>
+                )}
                 <b>{t.agent}</b>
                 {rest && <span className="ed-agenttag-what">{rest}</span>}
               </button>

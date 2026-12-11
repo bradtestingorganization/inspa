@@ -209,6 +209,48 @@ test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Und
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterTwo);
 });
 
+test("V3-10 ⌘Z in History: undoes the last turn as a new Undo turn, even while viewing; the toast's Undo takes it back", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  const original = readFileSync(join(app, REL), "utf8");
+  await send(page, "Turn one change\n- color: var(--color-danger)");
+  const afterOne = readFileSync(join(app, REL), "utf8");
+  await send(page, "Turn two change\n- font-weight: 700");
+  const afterTwo = readFileSync(join(app, REL), "utf8");
+  expect(afterTwo).not.toBe(afterOne);
+  expect(afterOne).not.toBe(original);
+
+  await page.keyboard.press("Shift+H");
+  await expect(page.getByTestId("history-entry")).toHaveCount(2, { timeout: 10_000 });
+  // Viewing the older turn: ⌘Z still undoes the newest turn on now (never rewrites the past), and ends viewing.
+  await page.getByTestId("history-entry").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("history-viewing")).toBeVisible({ timeout: 5000 });
+  await page.keyboard.press("ControlOrMeta+z");
+
+  await expect(page.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  await expect(page.getByTestId("history-viewing")).toHaveCount(0);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Turn two change"' })).toBeVisible({ timeout: 5000 });
+  // History stays open: the Undo turn is a new card at the top.
+  await expect(page.getByTestId("history")).toBeVisible();
+
+  // A second ⌘Z walks back to the turn before (past the Undo turn), not a toggle.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(original);
+  const undidOne = page.getByTestId("editor-toast").filter({ hasText: 'Undid "Turn one change"' });
+  await expect(undidOne).toBeVisible({ timeout: 5000 });
+  await page.screenshot({ path: test.info().outputPath("history-cmd-z-undid.png") });
+
+  // The toast's Undo takes that Undo turn back as one more turn.
+  const undoBtn = undidOne.getByTestId("editor-toast-action");
+  await expect(undoBtn).toHaveText("Undo");
+  await undoBtn.click();
+  await expect(page.getByTestId("history-entry")).toHaveCount(5, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+});
+
 test("T-HI-10: landed run See changes opens History on that turn and fits the changed frame in the canvas safe area", async ({ page }) => {
   test.setTimeout(180_000);
   await open(page);

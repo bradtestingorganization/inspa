@@ -70,6 +70,7 @@ export * from "./run-questions.js";
 export * from "./guests.js";
 export * from "./run-follow-up.js";
 export * from "./run-queue.js";
+export * from "./questions.js";
 export * from "./proposals.js";
 export * from "./explore.js";
 export * from "./scratch-images.js";

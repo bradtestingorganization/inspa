@@ -50,4 +50,20 @@ describe("App", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Customers" })).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
+
+  // SR-7 (#1137): every nav route draws its own page file, so a screen's edits stay on that screen.
+  it("renders a page of its own for each nav route", () => {
+    render(<App />);
+    const go = (name: string) => fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name }));
+    go("Dashboard");
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeTruthy();
+    expect(screen.getByText("$1,276,372.88")).toBeTruthy(); // Paid: 12,500.00 + 18,304.99 + 1,234,567.89 + 11,000.00
+    go("Customers");
+    expect(screen.getByText("12 customers")).toBeTruthy();
+    expect(screen.getAllByRole("listitem").some((li) => li.textContent?.includes("Hooli Cloud"))).toBe(true);
+    go("Settings");
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+    expect((screen.getByLabelText("Company name") as HTMLInputElement).value).toBe("Ledgerly Inc.");
+    expect(screen.queryByText("Nothing here yet.")).toBeNull();
+  });
 });

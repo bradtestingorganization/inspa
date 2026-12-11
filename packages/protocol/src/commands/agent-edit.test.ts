@@ -308,3 +308,25 @@ describe("screen draft takes (#138)", () => {
     expect(ErrorReplySchema.safeParse({ ok: false, reason: "no-take", error: "This screen has no take D." }).success).toBe(true);
   });
 });
+
+describe("open runs (#1133)", () => {
+  const run = cmd("POST", "/api/edit");
+
+  it("take a prompt with no selection when the target kind is open", () => {
+    const open = { prompt: "make the invoices table header bold", target: { kind: "open", visible: ["/invoices", "/customers"], focus: "/invoices" } };
+    expect(run.request.safeParse(open).success).toBe(true);
+    expect(run.request.safeParse({ prompt: "add a footer to every screen", target: { kind: "open" } }).success).toBe(true);
+    expect(run.request.safeParse({ prompt: "x" }).success, "no selection and no open target").toBe(false);
+    expect(run.request.safeParse({ prompt: "x", target: { kind: "screen" } }).success, "unknown kind").toBe(false);
+    expect(run.request.safeParse({ prompt: "x", target: { kind: "open", focus: "//evil.example/" } }).success, "focus off-origin").toBe(false);
+    expect(run.request.safeParse({ prompt: " ", target: { kind: "open" } }).success, "blank prompt").toBe(false);
+  });
+
+  it("stream the plan as an event, after started and before the edit", () => {
+    const plan = { type: "plan", jobId: "j1", screens: ["*"], items: [{ file: "src/App.tsx", screen: "*", why: "footer on every screen" }] };
+    expect(EditEventSchema.safeParse(plan).success).toBe(true);
+    expect(EditStreamLineSchema.safeParse(plan).success).toBe(true);
+    expect(EditEventSchema.safeParse({ ...plan, items: [] }).success, "a plan names a file").toBe(false);
+    expect(EditEventSchema.safeParse({ ...plan, items: [{ screen: "/invoices" }] }).success, "each item has a file").toBe(false);
+  });
+});

@@ -9,6 +9,7 @@ import type { PlanRequest } from "./plan-requests.js";
 import type { ApprovedPlan, EditPlanRequest } from "./plan-requests.js";
 import type { AgentUsage, WriteExpectation } from "./types.js";
 import type { RunSandbox } from "./guest-sandbox.js";
+import type { OpenRunContext } from "./open-run.js";
 
 // moved to @inspa/agents
 export type { AgentUsage, WriteExpectation } from "./types.js";
@@ -220,6 +221,12 @@ export interface EditTask {
    * that can't sandbox it refuses the run instead of running it unsandboxed. Omitted: the host's own run.
    */
   sandbox?: RunSandbox;
+  /**
+   * Open run (#1133): the prompt was sent with nothing selected (`target: { kind: "open" }`). The run is told the
+   * project's screens (open-run.ts) and states a plan first; with `openRun.plan` set it runs scoped to the plan's
+   * files and their stylesheets. Not `mode: "open"`, which lifts every limit.
+   */
+  openRun?: OpenRunContext;
 }
 
 /** One of the agent calls a multi-select change runs as at once (#1367). */
@@ -395,6 +402,12 @@ export interface AgentAdapter {
    * without editing anything. Returns the agent's raw answer; `parseEditPlan` reads it.
    */
   planEdit?(req: EditPlanRequest, opts: RunOptions): Promise<string>;
+  /**
+   * Open run (#1133): answer `prompt` (open-run.ts `buildOpenPlanPrompt`, for `task`) with the plan's `PLAN:` lines,
+   * reading the project as needed and editing nothing. `planOpenRun` reads the answer. Optional: an adapter without it
+   * cannot take an open run.
+   */
+  planOpen?(task: EditTask, prompt: string, opts: RunOptions): Promise<string>;
   /**
    * Warm agent (#1371): the designer selected something in `cwd`, so an edit is likely. An adapter
    * that can keep its agent warm starts it now (no model call) and reuses it for the next edits

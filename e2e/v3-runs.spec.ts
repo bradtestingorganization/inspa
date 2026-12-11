@@ -349,6 +349,12 @@ test("T-RN-14 (axe half): axe finds nothing on the stack with a line, a grown ca
 
 test("T-RN-08: run-question opens from its line; a quick answer lets the run go on; focus returns to the line", async ({ page }) => {
   test.setTimeout(180_000);
+  // The demo copy has the token the fake agent writes (`var(--inspa-fake-a, ...)`), so the check pass finds nothing and
+  // sends nothing back. A check-pass retry starts the agent again without the designer's answer, and the fake agent
+  // asks the same question again about 70 ms after the answer (#1201): that is the engine's to fix, and
+  // this test is about the question card.
+  const tokens = join(app, "src/tokens.css");
+  writeFileSync(tokens, `${readFileSync(tokens, "utf8")}\n:root { --inspa-fake-a: #fde68a; }\n`);
   await open(page);
   await send(page, "Bolder header ask: Bold or caps?");
   const l = line(page, "Bolder header");
@@ -364,7 +370,9 @@ test("T-RN-08: run-question opens from its line; a quick answer lets the run go 
   // Folded back into a line that has focus; the run goes on.
   await expect(l).toBeFocused();
   await expect(l).not.toHaveAttribute("data-status", "need", { timeout: 30_000 });
-  // Not asserted: the landing. The fake agent asks again on its check-pass retry (reported on #610).
+  // The run went on past its question and landed, asking nothing more.
+  await expect(l).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(l).not.toHaveAttribute("data-need", "");
 });
 
 test("T-RN-06 (aura half): edited frame wears the aura and agent-tag; no other frame does; no wash while working", async ({ page }) => {
@@ -389,6 +397,9 @@ test("T-RN-06 (aura half): edited frame wears the aura and agent-tag; no other f
   expect(totalFrames).toBeGreaterThanOrEqual(2);
   const editedFrame = page.locator('[data-testid="editor-frame"][data-frame="s1"]');
   const otherFrame = page.locator('[data-testid="editor-frame"][data-frame="s2"]');
+  // The "before" read must be the frame's settled surface: while its app is still loading the body shows --paper
+  // (editor.css), which would make a wash-free run look like a background change.
+  await expect(editedFrame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const frameBgBefore = await editedFrame.getByTestId("editor-frame-body").evaluate((n) => getComputedStyle(n).backgroundColor);
   hold!.hold();
   try {
