@@ -4,6 +4,8 @@
 //   - `?open=` a folder that holds an app: the app is started and the tab lands on that project's editor
 //   - `?open=` a folder with no app: the launcher stays, and says why in plain words; nothing is listed as recent
 //   - Recent projects then lists every project opened before, newest first, and one more `?open=` puts it on top
+//   - the second project's editor lists the first under Switch to (the daemon's `/api/home/recents`, #1296), and
+//     picking it lands on the first project's editor, which puts it back on top of Recent projects
 // Each app is a few lines of node that answer on the port the launcher gives it; nothing is installed.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -120,4 +122,29 @@ test("from a cold start, ?open= a folder opens its editor, a folder with no app 
   await expect(page.getByTestId("editor-project")).toContainText(/acme.console/i, { timeout: 60_000 });
   await page.goto(launcher!.url);
   await expect.poll(() => recentPaths(page)).toEqual([acme, ledgerly]);
+
+  // 6. Switch to (#1296): the second project's editor lists the first in its project popover, from the launcher's
+  //    recent projects (`/api/home/recents` on the project daemon); itself and the folder that is no app are not there.
+  await page.goto(openLink(acme));
+  await reachEditor(page);
+  await expect(page.getByTestId("editor-project")).toContainText(/acme.console/i, { timeout: 60_000 });
+  const recents = await page.evaluate(async () => (await (await fetch("/api/home/recents")).json()) as { projects: Array<{ path: string }> });
+  expect(recents.projects?.map((p) => p.path), JSON.stringify(recents)).toEqual([acme, ledgerly]);
+  // V3-05: the name opens the project menu; Open project… opens the project popover with Switch to.
+  await page.getByTestId("editor-project").click();
+  await page.getByTestId("project-menu-open").click();
+  const pop = page.getByTestId("editor-project-pop");
+  await expect(pop).toBeVisible();
+  const switchTo = pop.locator("button.ed-li");
+  await expect(switchTo).toHaveCount(1);
+  await expect(switchTo).toContainText("ledgerly");
+  await expect(pop).not.toContainText("No other projects yet.");
+
+  // 7. Picking it goes through the launcher to the first project's editor, now the newest recent project.
+  const acmeOrigin = new URL(page.url()).origin;
+  await switchTo.click();
+  await page.waitForURL((to) => to.origin !== acmeOrigin && to.origin !== new URL(launcher!.url).origin, { timeout: 150_000, waitUntil: "commit" });
+  await expect(page.getByTestId("editor-project")).toContainText(/ledgerly/i, { timeout: 60_000 });
+  await page.goto(launcher!.url);
+  await expect.poll(() => recentPaths(page)).toEqual([ledgerly, acme]);
 });
