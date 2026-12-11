@@ -37,7 +37,13 @@ describe("draftMotionPreviewCss (#1600)", () => {
       'x"]{}': { states: { hover: [{ prop: "color", value: "red" }] } },
       ok: {
         transition: [{ property: "color;}", durationMs: 1, easing: "ease" }],
-        states: { hover: [{ prop: "color", value: "red} body{display:none" }, { prop: "BAD", value: "1" }, { prop: "color", value: "" }] },
+        states: {
+          hover: [
+            { prop: "color", value: "red} body{display:none" },
+            { prop: "BAD", value: "1" },
+            { prop: "color", value: "" },
+          ],
+        },
       },
     });
     expect(css).toBe("");

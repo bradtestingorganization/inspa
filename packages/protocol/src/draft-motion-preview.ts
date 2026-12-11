@@ -48,7 +48,9 @@ export function draftMotionPreviewCss(motion: Readonly<Record<string, DraftMotio
       .map((t) => [t.property, ms(t.durationMs), t.easing.trim(), ...(t.delayMs ? [ms(t.delayMs)] : [])].join(" "));
     if (list.length) rules.push(`${sel} { transition: ${list.join(", ")}; }`);
     for (const [state, pseudo] of PSEUDO) {
-      const decls = (entry.states?.[state] ?? []).filter((d) => d && CSS_PROP.test(d.prop) && d.prop !== "all" && typeof d.value === "string" && d.value.trim() && SAFE.test(d.value));
+      const decls = (entry.states?.[state] ?? []).filter(
+        (d) => d && CSS_PROP.test(d.prop) && d.prop !== "all" && typeof d.value === "string" && d.value.trim() && SAFE.test(d.value),
+      );
       if (decls.length) rules.push(`${sel}${pseudo} { ${decls.map((d) => `${d.prop}: ${d.value.trim()} !important;`).join(" ")} }`);
     }
   }
