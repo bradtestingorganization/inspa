@@ -178,15 +178,16 @@ describe("launcher server", () => {
     expect([res.status, await res.json()]).toEqual([500, { error: "Could not open /work/locked: Another Inspa is already open for this project." }]);
   });
 
-  it("answers 422 in plain words for a folder with no vite or next config (real sessions)", async () => {
+  it("answers 422 in the CLI's words, with askUrl, for a folder Inspa can't place (real sessions)", async () => {
     const dir = path.join(tmp, "not-an-app");
     mkdirSync(dir, { recursive: true });
     const s = await start({ sessions: undefined });
     const res = await post(s, "/api/launcher/open", { path: dir });
     expect(res.status).toBe(422);
-    expect(((await res.json()) as { error: string }).error).toBe(
-      `${dir} doesn't look like an app Inspa can open: it has no vite.config or next.config file, and no index.html. Choose the folder that has one.`,
-    );
+    const body = (await res.json()) as { error: string; askUrl?: boolean };
+    expect(body.askUrl).toBe(true);
+    expect(body.error).toContain(`${dir} doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it (no package.json in`);
+    expect(body.error).toContain("enter the address it runs on.");
     const missing = await post(s, "/api/launcher/open", { path: path.join(tmp, "missing") });
     expect(missing.status).toBe(422);
   });

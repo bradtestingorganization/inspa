@@ -136,7 +136,7 @@ export interface DevServerPlan {
 export const PASS_URL_HINT = "start your dev server yourself and pass its address with --url";
 
 /** What a project is recognised by, for the message an unknown one gets. */
-const LOOKED_FOR =
+export const LOOKED_FOR =
   "a package.json that depends on Vite, Next.js, React Router, Remix, Astro, Create React App (react-scripts) or webpack, and a vite.config.* or next.config.* file";
 
 export function unknownProjectMessage(project: DetectedProject): string {
