@@ -314,8 +314,8 @@ test("an explore draft: Explore badge, Screens › Drafts lists it, Make it real
   await expect(panel).toHaveAttribute("data-panel", "screens");
   await panel.getByTestId("screens-filter-drafts").click();
   await expect(panel.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
-  // The explore row left and the draft frame took its place: the same number of drafts, and no explore:plans row.
-  await expect(panel.getByTestId("screens-row")).toHaveCount(draftRows);
+  // The explore row left Drafts (the made-real frame is a screen now, E16): one row fewer, and no explore:plans row.
+  await expect(panel.getByTestId("screens-row")).toHaveCount(draftRows - 1);
   await expect(panel.locator('[data-testid="screens-row"][data-frame-id="explore:plans"]')).toHaveCount(0);
   await info.attach("explore-made-real.png", { body: await page.screenshot(), contentType: "image/png" });
   // Undo takes the step back: the explore draft returns and the Draft frame leaves the canvas (nothing points at a
