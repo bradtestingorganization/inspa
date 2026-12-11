@@ -99,6 +99,9 @@ test("AC1 and AC2: the selected frame's chips read the state and its place, and 
   // One name per control: no second "Data" field repeating the state.
   await expect(rows.locator('[data-row="fixture"], [data-id="fixture"]')).toHaveCount(0);
   await expect(rows).not.toContainText("Live data");
+  // The Size field says the size chip's words too.
+  const size = rows.getByRole("combobox", { name: "Size" });
+  expect(await size.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.textContent ?? "")).toBe("Desktop · 1280");
   const selected = await state.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.textContent ?? "");
   expect((await c.textContent())!.startsWith(selected)).toBe(true);
 

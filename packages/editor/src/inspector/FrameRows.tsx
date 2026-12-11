@@ -70,7 +70,7 @@ export function FrameRows({ frame }: { frame: Frame }) {
             if (r) commands.resize?.(frame.id, r.width, frame.h);
           }}
         >
-          {!on && <option value="custom">{width} px</option>}
+          {!on && <option value="custom">{sizeChipLine(width, simple)}</option>}
           {rows.map((r) => (
             <option key={r.id} value={r.id}>
               {r.label}

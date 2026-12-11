@@ -53,10 +53,7 @@ export function menuStates(states: readonly FrameStateFact[], simple: boolean): 
  * What the chip reads (V3-02 › Header chips, AU-4 #1193): the state showing and where it sits among the states,
  * "Overdue · 2 of 3", never "Data 5". `index` is 1-based in menu order. Null when the frame has no states.
  */
-export function chipText(
-  facts: Pick<FrameFacts, "states" | "current">,
-  simple: boolean,
-): { label: string; index: number; count: number } | null {
+export function chipText(facts: Pick<FrameFacts, "states" | "current">, simple: boolean): { label: string; index: number; count: number } | null {
   const list = menuStates(facts.states, simple);
   if (!list.length) return null;
   const cur = currentState(facts);

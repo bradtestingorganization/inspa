@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
-import { currentRow, deviceName, sizeChipLine, forcedTheme, hasThemeChip, parseCustomWidth, sizeLabel, sizeRows, spreadSizeWidths, themeLabel } from "./sizes.js";
+import {
+  currentRow,
+  deviceName,
+  sizeChipLine,
+  forcedTheme,
+  hasThemeChip,
+  parseCustomWidth,
+  sizeLabel,
+  sizeRows,
+  spreadSizeWidths,
+  themeLabel,
+} from "./sizes.js";
 
 const V: AppViewports = {
   breakpoints: [
