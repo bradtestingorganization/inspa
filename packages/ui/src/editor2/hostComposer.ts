@@ -5,9 +5,10 @@
  * - `prompt` (CM-10), only while an agent is connected: the fake agent, or a signed-in one (EditorHost's `GET /api/setup`). Left
  *   out, the composer shows its no-agent state and commands and Go to still work.
  * - A selected element (CM-4) is edited where the overlay found it written (its `data-inspa-src`, or its use for a
- *   component instance). A frame needs a source location for `POST /api/edit`, so its route is resolved to the file and
- *   line that declare it (`GET /api/routes`, exact match). A target that resolves to nothing fails visibly as its own
- *   run card with the reason; no made-up location is ever sent.
+ *   component instance). A frame is its page (SR-3, #1140): the route's page from discovery (`GET /api/routes`,
+ *   `page`), else the first element the screen draws in a file of its own (not the shell every screen shares), sent
+ *   with `screen` so the server scopes the run to that page. A screen with no page of its own fails visibly as its own
+ *   run card that says so; no made-up location is ever sent.
  * - Each prompt goes to the runs queue as `inspa:prompt` (hostRuns.ts), one per target, so the runs pill shows it at
  *   once, with the frame's route. The screen's name and the picked mentions (CM-5) travel as context lines the agent
  *   reads after the prompt (the card shows only the prompt), until the edit request has fields for them.
@@ -39,18 +40,68 @@ export function composerAgentOf(agent: string): string | undefined {
 }
 
 /**
- * The source location `POST /api/edit` takes for a route: where the router or the file routes declare it. Exact match
- * only. A route known only from a link to it (`source: "link"`) gives nothing: that line is the link (a nav item), not
- * the screen, and an edit scoped to it would change the link.
+ * SR-3: where a screen's page is written, from route discovery (SR-1's `AppRoute.page`): `file:line` of the component
+ * that draws the route, exact match. Never the line that declares the route (the router, usually App.tsx): an edit
+ * anchored there changed the whole app. Null when discovery found no page (links-only routers).
  */
-export function routeSrc(routes: readonly AppRoute[], route: string): string | null {
-  const r = routes.find((x) => x.path === route && x.file && x.source !== "link");
-  return r ? `${r.file}:${Math.max(1, r.line || 1)}` : null;
+export function pageSrc(routes: readonly AppRoute[], route: string): string | null {
+  const r = routes.find((x) => x.path === route && x.page?.file);
+  return r?.page ? `${r.page.file}:${Math.max(1, r.page.line || 1)}` : null;
+}
+
+/** The file of a `data-inspa-src` (`src/a.tsx:12:5`, with or without a column or a `#token`). */
+export function srcFile(src: string): string {
+  return src.split("#")[0]!.replace(/:\d+(?::\d+)?$/, "");
+}
+
+/**
+ * SR-3's runtime fallback (research screen-routing.md §3.2), for a route discovery gave no page: the screen's **shell**
+ * is the files every live screen draws (with one screen, the files that declare routes and their layouts); its **own**
+ * files are the rest of what it draws. Its page is the own file named for the screen (`/invoices` → InvoicesPage.tsx),
+ * then one named as a page, then the first in document order (a component only this screen uses, such as a Button,
+ * can come before the page's own markup). Null when the screen draws nothing of its own (a placeholder): it has no
+ * page yet.
+ */
+export function ownPage(
+  srcs: Readonly<Record<string, readonly string[]>>,
+  frameId: string,
+  liveIds: readonly string[],
+  routes: readonly AppRoute[] = [],
+  screen: { name: string; route: string } = { name: "", route: "" },
+): { src: string; own: string[] } | null {
+  const { name, route } = screen;
+  const mine = srcs[frameId];
+  if (!mine?.length) return null;
+  const others = liveIds.filter((id) => id !== frameId && srcs[id]?.length);
+  const shell = new Set<string>();
+  for (const r of routes) {
+    if (r.file && r.source !== "file") shell.add(r.file);
+    for (const l of r.layouts ?? []) shell.add(l);
+  }
+  if (others.length) {
+    const files = (id: string) => new Set(srcs[id]!.map(srcFile));
+    const sets = others.map(files);
+    for (const f of files(frameId)) if (sets.every((set) => set.has(f))) shell.add(f);
+  }
+  const own = [...new Set(mine.map(srcFile))].filter((f) => f && !shell.has(f));
+  if (!own.length) return null;
+  const words = [name, route.split("/").filter(Boolean).pop() ?? ""].map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  const rank = (f: string) => {
+    const base = (f.split("/").pop() ?? f).toLowerCase().replace(/[^a-z0-9]/g, "");
+    return (words.some((w) => base.includes(w)) ? 2 : 0) + (base.includes("page") ? 1 : 0);
+  };
+  const page = own.reduce((best, f) => (rank(f) > rank(best) ? f : best), own[0]!);
+  return { src: mine.find((x) => srcFile(x) === page)!, own };
+}
+
+/** The run card's words for a screen with no page of its own (SR-3; SR-6 later offers Make it a page). */
+export function noPageYet(screen: { name: string; route: string }): string {
+  return `This screen has no page of its own yet: everything ${screen.name} (${screen.route}) shows is shared with the other screens, so nothing was changed.`;
 }
 
 /**
  * What the agent reads after the prompt (the run card shows only the prompt): the screen it is about, since the source
- * location is where its route is declared and not the screen itself, CM-5's picked mentions (not @agent) and CM-6's
+ * location is its page and the agent should know which screen that page draws, CM-5's picked mentions (not @agent) and CM-6's
  * (Drawn layers selected on the canvas are added to the prompt's text by the composer.)
  */
 export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[]): string {
@@ -61,36 +112,25 @@ export function promptContext(screen: { name: string; route: string }, mentions:
 }
 
 /**
- * A prompt with no screen to change (nothing selected, or a draft with no route): a request about the whole project.
- * The agent is told the canvas's screens and the app's routes, and that the location it starts from is only where the
- * app declares its routes: it may add a page, its route and whatever else the prompt needs, through the same tools an
- * edit has (and Inspa's own MCP server when the agent is connected to it).
+ * What an open run's agent reads after the prompt (#1134): only what the target can't say, the draft it was sent on and
+ * the picked mentions. The screens go in the target and the daemon adds the project's, so they are not listed here (a
+ * screen's name in the prompt is how the agent tells which one is meant).
  */
-export function projectContext(
-  frames: ReadonlyArray<{ name: string; route: string; draft?: boolean }>,
-  routes: readonly { path: string; source: string }[],
-  about: { name: string } | undefined,
-  mentions: readonly Mention[],
-  anchor = "",
-): string {
+export function openContext(about: { name: string } | undefined, mentions: readonly Mention[]): { context?: string } {
   const ctx = mentions.filter((m) => m.kind !== "agent");
   const lines = [
-    "Project-level request: no screen is selected, so this is about the whole app, not one element.",
-    "Create what is asked for in the app: a new page with its route, components, styles, wherever they belong.",
-    ...(anchor ? [`Start from ${anchor}, where the app declares its routes; it is a starting point, not the only file to change.`] : []),
     ...(about ? [`Selected: ${about.name} (a draft with no code yet).`] : []),
-    ...(frames.length
-      ? [
-          `Screens on the canvas: ${frames
-            .filter((f) => !f.draft && f.route)
-            .map((f) => `${f.name} (${f.route})`)
-            .join(", ")}`,
-        ]
-      : []),
-    ...(routes.length ? [`Routes in the app: ${[...new Set(routes.filter((r) => r.source !== "link").map((r) => r.path))].join(", ")}`] : []),
+    ...(ctx.length ? [`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`] : []),
   ];
-  if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
-  return lines.join("\n");
+  return lines.length ? { context: lines.join("\n") } : {};
+}
+
+/** An open run's target (#1134): the routes of the screens on the canvas, in canvas order (drafts and options left out). */
+export function openTargetFor(frames: ReadonlyArray<{ id: string; route: string; draft?: boolean }>): NonNullable<PromptDetail["target"]> {
+  const visible = [
+    ...new Set(frames.filter((f) => !f.draft && !f.id.startsWith("option-") && f.route.startsWith("/") && !f.route.startsWith("//")).map((f) => f.route)),
+  ].slice(0, 40);
+  return { kind: "open", ...(visible.length ? { visible } : {}) };
 }
 
 /** A whole screen as the edit's selection: its route's source location, no element (the server reads only `src`). */
@@ -158,6 +198,23 @@ export interface ComposerHostDeps {
   dispatch?: (d: PromptDetail) => void;
 }
 
+/** SR-3: how long a whole-screen prompt waits for its frames to report what they draw (`inspa:page-srcs`). */
+export const SRCS_WAIT_MS = 3000;
+
+/**
+ * The page srcs for a whole-screen prompt: the live ones when the composer passed a reader, polled until each of `ids`
+ * has reported (or `until`); else the snapshot the prompt was sent with.
+ */
+async function settledSrcs(p: ComposerPrompt, ids: readonly string[], until: number): Promise<Readonly<Record<string, readonly string[]>>> {
+  const read = () => p.pageSrcsNow?.() ?? p.pageSrcs ?? {};
+  let srcs = read();
+  while (p.pageSrcsNow && Date.now() < until && ids.some((id) => !srcs[id]?.length)) {
+    await new Promise((r) => setTimeout(r, 50));
+    srcs = read();
+  }
+  return srcs;
+}
+
 /** The composer's `prompt` for a connected agent. */
 export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerHostDeps): NonNullable<ComposerCommands["prompt"]> {
   let routes: Promise<readonly AppRoute[]> | null = null;
@@ -186,36 +243,53 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
   const send = async (p: ComposerPrompt): Promise<void> => {
     const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
     if (!frame || frame.draft || !frame.route) {
-      // No screen to change: the prompt is about the whole project. It goes down the same run pipeline, anchored on the
-      // file that declares the app's routes, with the canvas and the routes in its context.
-      const all = await routeList();
-      const entry = all.find((r) => r.source === "router" && r.file) ?? all.find((r) => r.file && r.source !== "link");
-      if (!entry) return fail(p.text, "Couldn't find where this app declares its routes, so there is nowhere to start from.", p);
-      const anchor = `${entry.file}:${Math.max(1, entry.line || 1)}`;
+      // #1134: no screen to change (nothing selected, or a draft with no route) is an open run: the agent gets the
+      // project's screens from the daemon, the ones on the canvas here, and plans what to change before it edits.
+      // Never refused here: an app with no routes file still runs (the daemon scopes it to the app's entry).
       return dispatch({
         prompt: p.text,
-        selection: screenSelection(anchor, { name: "The app", w: 0, h: 0 }),
-        context: projectContext(doc.getState().frames, all, frame, p.mentions, anchor),
+        target: openTargetFor(doc.getState().frames),
+        ...openContext(frame, p.mentions),
         ...promptExtras(p),
       });
     }
+    // SR-3: the page the frame shows now (Interact followed a link): prompts are about it, until Keep makes it the route.
+    const route = p.landed?.startsWith("/") ? p.landed : frame.route;
+    const screen = { name: frame.name, route };
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
     if (el)
       return dispatch({
         prompt: p.text,
         selection: elementSelection(el),
-        context: promptContext(frame, p.mentions),
-        route: frame.route,
+        context: promptContext(screen, p.mentions),
+        route,
         ...promptExtras(p),
       });
-    const src = routeSrc(await routeList(), frame.route);
-    if (!src) return fail(p.text, `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`, p);
+    // SR-3: a whole screen is its page: where discovery says the route's component is written, else the runtime
+    // fallback (its own files, past the shell every screen shares). The server scopes the run to it (`screen`).
+    const live = doc
+      .getState()
+      .frames.filter((f) => !f.draft && f.route && !f.id.startsWith("option-"))
+      .map((f) => f.id);
+    // A frame reports what it draws a moment after it draws: a prompt sent before then waits for it (bounded), so it
+    // is anchored on the page and not on where its component is declared, or on the shell every screen shares.
+    const until = Date.now() + SRCS_WAIT_MS;
+    const [all, mine] = await Promise.all([routeList(), settledSrcs(p, [frame.id], until)]);
+    // The page's first element the frame draws (a JSX location the edit can anchor on), else where its component is declared.
+    const declared = pageSrc(all, route);
+    const pageFile = declared ? srcFile(declared) : null;
+    const found = declared ? ((mine[frame.id] ?? []).find((x) => srcFile(x) === pageFile) ?? declared) : null;
+    // The runtime fallback tells the screen's own files from the shell by the other screens': it needs theirs too.
+    const fallback = found ? null : ownPage(await settledSrcs(p, live, until), frame.id, live, all, screen);
+    const src = found ?? fallback?.src;
+    if (!src) return fail(p.text, noPageYet(screen), p);
     dispatch({
       prompt: p.text,
       selection: screenSelection(src, frame),
-      context: promptContext(frame, p.mentions),
-      route: frame.route,
+      context: promptContext(screen, p.mentions),
+      route,
+      screen: { route, page: srcFile(src), ...(fallback ? { own: fallback.own } : {}) },
       ...promptExtras(p),
     });
   };
