@@ -604,8 +604,7 @@ export function draftCommands(
       const strip = (x: string) => x.slice("explore:".length);
       const plain = () => post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
       if (!peers.length) return;
-      // DX-9: an option brought back re-runs its pick as one step ("Picked B instead of A"); one never picked is a pick.
-      if (!pick?.instead) return void plain();
+      // DX-9: an option brought back re-runs its pick as one step ("Picked B instead of A"); any other is a plain pick.
       void exploreStep(
         `/api/explore-drafts/${encodeURIComponent(strip(id))}/pick-instead`,
         (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`,
