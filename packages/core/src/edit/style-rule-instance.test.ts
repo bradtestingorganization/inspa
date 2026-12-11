@@ -127,7 +127,11 @@ describe("style edit on a component instance (#995)", () => {
       "src/pages/Page.tsx": `import "./Page.css";\n${PAGE_TSX}`,
       "src/pages/Page.css": `${PAGE_CSS}\n.button-new-invoice { color: red; }\n`,
     });
-    const result = await editStyleRule(root, { src: BUTTON, usage: "src/pages/Page.tsx:8:7", changes: [{ prop: "height", value: "40px", from: "36px" }] }, TOKENS);
+    const result = await editStyleRule(
+      root,
+      { src: BUTTON, usage: "src/pages/Page.tsx:8:7", changes: [{ prop: "height", value: "40px", from: "36px" }] },
+      TOKENS,
+    );
     expect(result.changes[0]).toMatchObject({ file: "src/pages/Page.css", selector: ".button-new-invoice-2" });
     expect(await readFile(join(root, "src/pages/Page.css"), "utf8")).toMatch(/\.button-new-invoice-2 \{\n {2}height: 40px;\n\}\n$/);
   });
@@ -144,13 +148,13 @@ describe("style edit on a component instance (#995)", () => {
     // No call site: as before, the className isn't a plain string.
     expect(await reason(editStyleRule(root, { src: BUTTON, changes: width("156px", "116px") }, TOKENS))).toBe("no-class");
     // .btn sets padding for every Button: a rule of the same weight would depend on stylesheet order.
-    expect(await reason(editStyleRule(root, { src: BUTTON, usage: NEW_INVOICE, changes: [{ prop: "padding", value: "12px", from: "8px 16px" }] }, TOKENS))).toBe(
-      "no-rule",
-    );
+    expect(
+      await reason(editStyleRule(root, { src: BUTTON, usage: NEW_INVOICE, changes: [{ prop: "padding", value: "12px", from: "8px 16px" }] }, TOKENS)),
+    ).toBe("no-rule");
     // .btn--primary (from the template `btn--${variant}`) sets the colour.
-    expect(await reason(editStyleRule(root, { src: BUTTON, usage: NEW_INVOICE, changes: [{ prop: "color", value: "red", from: "rgb(255, 255, 255)" }] }, TOKENS))).toBe(
-      "no-rule",
-    );
+    expect(
+      await reason(editStyleRule(root, { src: BUTTON, usage: NEW_INVOICE, changes: [{ prop: "color", value: "red", from: "rgb(255, 255, 255)" }] }, TOKENS)),
+    ).toBe("no-rule");
     expect(await reason(editStyleRule(root, { src: BUTTON, usage: DYNAMIC, changes: width("156px", "116px") }, TOKENS))).toBe("no-class");
     expect(await reason(editStyleRule(root, { src: BUTTON, usage: SPREAD, changes: width("156px", "116px") }, TOKENS))).toBe("no-class");
     expect(await reason(editStyleRule(root, { src: BUTTON, usage: NEW_INVOICE, media: "(min-width: 768px)", changes: width("156px", "116px") }, TOKENS))).toBe(

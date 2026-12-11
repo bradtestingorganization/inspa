@@ -1015,10 +1015,16 @@ function destructuresClassName(fn: ts.FunctionLikeDeclaration): boolean {
 }
 
 /** The call site: a component's JSX element (`<Button>`), its className (static classes, `dynamic`, or none), and where a new attribute goes. */
-function callSite(code: string, file: string, line: number, column: number): { name: string; className: "none" | "static" | "dynamic"; insertAt: number; text: string } {
+function callSite(
+  code: string,
+  file: string,
+  line: number,
+  column: number,
+): { name: string; className: "none" | "static" | "dynamic"; insertAt: number; text: string } {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, line, column);
-  if (!el) throw new StyleRuleError("not-found", `No JSX element starts at ${file}:${line}:${column}; the file may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new StyleRuleError("not-found", `No JSX element starts at ${file}:${line}:${column}; the file may have changed. Reload the app and try again.`);
   const open = ts.isJsxElement(el) ? el.openingElement : el;
   const name = open.tagName.getText(sf);
   let className: "none" | "static" | "dynamic" = "none";
@@ -1035,11 +1041,7 @@ function callSite(code: string, file: string, line: number, column: number): { n
     }
   }
   const tagEnd = (open.typeArguments ?? open.tagName).end;
-  const text = ts.isJsxElement(el)
-    ? el.children
-        .map((c) => (ts.isJsxText(c) ? c.text : "\u0000"))
-        .join("")
-    : "";
+  const text = ts.isJsxElement(el) ? el.children.map((c) => (ts.isJsxText(c) ? c.text : "\u0000")).join("") : "";
   return { name, className, insertAt: tagEnd, text: text.includes("\u0000") ? "" : text.trim() };
 }
 
@@ -1062,7 +1064,11 @@ function componentSetter(sheets: Sheet[], f: Forwarded, names: string[]): string
     const rules = [...topLevelRules(s.text), ...mediaBlocks(s.text).flatMap((b) => b.rules)];
     for (const r of rules) {
       const hit = r.selector.split(",").some((part) => {
-        const last = part.trim().split(/\s*[\s>+~]\s*/).pop() ?? "";
+        const last =
+          part
+            .trim()
+            .split(/\s*[\s>+~]\s*/)
+            .pop() ?? "";
         return !PSEUDO_ELEMENT.test(last) && pats.some((p) => p.test(last));
       });
       if (hit && declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop))) return r.selector;
@@ -1126,7 +1132,10 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   if (call.className === "dynamic")
     throw new StyleRuleError("no-class", `The className of <${call.name}> here isn't a plain string, so its rule can't be found for certain.`);
   if (req.media || req.themes?.includes("dark")) {
-    throw new StyleRuleError("ambiguous", `A change to one <${call.name}> for one size or theme isn't written directly yet, so the agent will make this change.`);
+    throw new StyleRuleError(
+      "ambiguous",
+      `A change to one <${call.name}> for one size or theme isn't written directly yet, so the agent will make this change.`,
+    );
   }
 
   const sheets = plainSheets(root);
@@ -1140,7 +1149,10 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
       );
     }
     if (!SIZING.test(change.prop) && !INHERITED.has(change.prop) && !isInitial(change.prop, change.from)) {
-      throw new StyleRuleError("no-rule", `Another rule sets the ${change.prop} of <${call.name}>, and it can't be found from here, so the agent will make this change.`);
+      throw new StyleRuleError(
+        "no-rule",
+        `Another rule sets the ${change.prop} of <${call.name}>, and it can't be found from here, so the agent will make this change.`,
+      );
     }
   }
 

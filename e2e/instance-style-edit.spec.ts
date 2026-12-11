@@ -70,7 +70,9 @@ test("sizing the New invoice button writes a rule for that button alone", async 
   expect(body.files).toEqual(["src/billing/InvoicesPage.tsx", "src/components/Button.css"]);
   expect(body.changes).toEqual([{ prop: "width", file: "src/components/Button.css", selector: ".button-new-invoice", before: null, after: "156px" }]);
   expect(typeof body.step).toBe("number");
-  expect(read("src/billing/InvoicesPage.tsx")).toBe(page.replace("<Button>New invoice</Button>\n          </>", '<Button className="button-new-invoice">New invoice</Button>\n          </>'));
+  expect(read("src/billing/InvoicesPage.tsx")).toBe(
+    page.replace("<Button>New invoice</Button>\n          </>", '<Button className="button-new-invoice">New invoice</Button>\n          </>'),
+  );
   expect(read("src/components/Button.css")).toBe(`${buttonCss.replace(/\s*$/, "")}\n\n.button-new-invoice {\n  width: 156px;\n}\n`);
   expect(read("src/components/Button.tsx")).toBe(buttonTsx);
 
