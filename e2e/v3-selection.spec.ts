@@ -224,18 +224,41 @@ test.describe("reduced motion", () => {
     const y1 = Math.min(p0.y, p1.y) - 12;
     const x2 = Math.max(p0.x + p0.width, p1.x + p1.width) + 16;
     const y2 = Math.max(p0.y + p0.height, p1.y + p1.height) + 12;
-    await page.keyboard.down("Shift");
+    // OV-9: a plain drag (no Shift) that starts on the rows' blank area draws the marquee.
     await page.mouse.move(x1, y1);
     await page.mouse.down();
     await page.mouse.move(x2, y2, { steps: 6 });
     await expect(page.getByTestId("editor-element-marquee")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("marquee-plain-drag.png") });
     await page.mouse.up();
-    await page.keyboard.up("Shift");
     await expect(page.getByTestId("editor-element-marquee")).toBeHidden();
     await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-    const members = page.getByTestId("editor-sel-bounds").locator("[data-member]");
-    const mCount = (await page.locator('[data-testid="editor-sel-bounds"][data-member]').count()) || (await members.count());
-    expect(mCount).toBeGreaterThanOrEqual(2);
+    await expect(page.locator('[data-testid="editor-sel-bounds"][data-member]')).toHaveCount(2);
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-count", "2");
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("2 layers");
+    // ⇧-drag over a pill further down adds it (clear of the selection bar, which sits under the first two).
+    const p2 = await inApp(page, ".pill", 4);
+    await page.keyboard.down("Shift");
+    await page.mouse.move(p2.x - 16, p2.y - 8);
+    await page.mouse.down();
+    await page.mouse.move(p2.x + p2.width + 16, p2.y + p2.height + 8, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect(page.locator('[data-testid="editor-sel-bounds"][data-member]')).toHaveCount(3);
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("3 layers");
+    await page.screenshot({ path: test.info().outputPath("marquee-shift-added.png") });
+  });
+
+  test("OV-9: a drag that starts on the selected element is its own drag, not a marquee", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    const p0 = await inApp(page, ".pill", 0);
+    await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(p0.x + p0.width / 2 + 40, p0.y + p0.height / 2 + 4, { steps: 6 });
+    await expect(page.getByTestId("editor-element-marquee")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
   });
 
   test("T-SEL-09: hold ⌥ over a second pill: the measure line is magenta, never blue, and its label is a number", async ({ page }) => {
