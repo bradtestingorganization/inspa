@@ -245,6 +245,7 @@ const KIND_LABEL: Record<CheckpointKind, string> = {
   delete: "Delete",
   component: "Component edit",
   revert: "Revert",
+  pick: "Explore pick",
 };
 
 function shotCount(data: ReviewData): number {
@@ -273,9 +274,7 @@ function sideBlock(stepN: number, which: "before" | "after", s: ReviewSide | und
   if (!s) inner = `<p class="muted">No ${which} screenshot for this step.</p>`;
   else if (s.skipped && !s.page && !s.element) inner = `<p class="muted">No ${which} screenshot: ${escapeHtml(s.skipped)}.</p>`;
   else {
-    inner =
-      (s.page ? figure(s.page, `Step ${stepN}, ${which}: page`) : "") +
-      (s.element ? figure(s.element, `Step ${stepN}, ${which}: element close-up`) : "");
+    inner = (s.page ? figure(s.page, `Step ${stepN}, ${which}: page`) : "") + (s.element ? figure(s.element, `Step ${stepN}, ${which}: element close-up`) : "");
   }
   return `<div class="side" data-side="${which}" role="tabpanel" aria-label="${label}"${hidden ? " hidden" : ""}>${inner}</div>`;
 }
@@ -318,8 +317,8 @@ function stepBlock(s: ReviewStep): string {
     : optionShots
       ? ""
       : `<p class="muted">No screenshots for this step${
-        s.after?.skipped ? `: ${escapeHtml(s.after.skipped)}` : s.before?.skipped ? `: ${escapeHtml(s.before.skipped)}` : ""
-      }.</p>`;
+          s.after?.skipped ? `: ${escapeHtml(s.after.skipped)}` : s.before?.skipped ? `: ${escapeHtml(s.before.skipped)}` : ""
+        }.</p>`;
   return (
     `<article class="step" id="step-${s.n}">` +
     `<header><span class="badge">${s.n}</span><span class="kind">${escapeHtml(KIND_LABEL[s.kind])}</span>` +

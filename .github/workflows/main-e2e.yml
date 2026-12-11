@@ -323,15 +323,39 @@ jobs:
           BODY="$RUNNER_TEMP/main-e2e-bug.md"
           SPECS="$RUNNER_TEMP/failing-tests.txt"
           : > "$SPECS"
+          # What the API refused, one line each (#1131): gh's stderr used to go to /dev/null, so a log the API would not
+          # serve read as "No failing test could be read" with no cause. It goes into the ticket and this step's log.
+          UNREAD="$RUNNER_TEMP/unreadable.txt"
+          ERR="$RUNNER_TEMP/gh.err"
+          : > "$UNREAD"
+          unreadable() { # <what> <stderr file>
+            echo "$1: $(tr '\n' ' ' < "$2" | head -c 300)" | tee -a "$UNREAD" >&2
+          }
+          RED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
+            --jq '.jobs[] | select((.name | startswith("e2e")) or .name == "unit" or .name == "perf") | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "\(.id)\t\(.name)"' 2>"$ERR") \
+            || { unreadable "the run's job list" "$ERR"; RED=; }
           # The list reporter ends a failing shard with one line per failed test: `  1) [project] › e2e/x.spec.ts:12:3 › title`.
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
-              --jq '.jobs[] | select((.name | startswith("e2e")) or .name == "unit" or .name == "perf") | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .id' 2>/dev/null); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" 2>/dev/null \
-              | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+|^ *FAIL +.*\.test\.[cm]?[jt]sx?' | sed -E 's/^ +[0-9]+\) //; s/^ *FAIL +//' >> "$SPECS" || true
-          done
+          # Each log gets 4 tries, 10 s apart. Timing is not the known cause (run 48669574731's old notify could not read
+          # perf's log 4 min after perf ended); the refusal's text, now in the ticket, is what will say why.
+          while IFS=$'\t' read -r id name; do
+            [ -n "$id" ] || continue
+            LOG="$RUNNER_TEMP/job-$id.log"
+            for try in 1 2 3 4; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$LOG" 2>"$ERR" && [ -s "$LOG" ]; then break; fi
+              [ -s "$ERR" ] || echo "empty log" > "$ERR"
+              : > "$LOG"
+              if [ "$try" -lt 4 ]; then sleep 10; fi
+            done
+            if [ -s "$LOG" ]; then
+              sed -E 's/^[0-9TZ:.-]+ //' "$LOG" | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+|^ *FAIL +.*\.test\.[cm]?[jt]sx?' | sed -E 's/^ +[0-9]+\) //; s/^ *FAIL +//' >> "$SPECS" || true
+            else
+              unreadable "log of \`$name\` (job $id), 4 tries" "$ERR"
+            fi
+          done <<< "$RED"
           # Which jobs were red: the e2e shards, `unit` (the whole vitest suite) or `perf` (#674).
           JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
-            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .name] | join(", ")' 2>/dev/null) || JOBS=
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .name] | join(", ")' 2>"$ERR") \
+            || { unreadable "the run's red jobs" "$ERR"; JOBS=; }
           {
             echo "**main-e2e is red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
             echo
@@ -342,6 +366,12 @@ jobs:
               sort -u "$SPECS" | head -50 | sed 's/^/- /'
             else
               echo "No failing test could be read from the shard logs (a time-out, or a step before the tests failed, or a cancel): read the run."
+            fi
+            if [ -s "$UNREAD" ]; then
+              echo
+              echo "The API refused (gh's error):"
+              echo
+              sed 's/^/- /' "$UNREAD"
             fi
             echo
             echo "Reproduce one with \`INSPA_AGENT=fake npx playwright test <spec>\`."
