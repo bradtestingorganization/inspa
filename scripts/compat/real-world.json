@@ -155,7 +155,7 @@
     },
     {
       "name": "forge42-base-stack",
-      "$comment": "CP-3 (#1525). React Router 7 framework mode (SSR through react-router-hono-server's Vite plugin), Tailwind v4, i18next. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). Swapped in for remix-run/react-router-templates, which has no licence file and pins react-router to `*`. Its vite.config reads PORT and sets `server.open`; BROWSER=none stops that open. package.json asks for Node >=24.3 (a warning only under pnpm's defaults). `verified` stays false until a harness run is green at this sha.",
+      "$comment": "CP-3 (#1525). React Router 7 framework mode (SSR through react-router-hono-server's Vite plugin), Tailwind v4, i18next. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). Swapped in for remix-run/react-router-templates, which has no licence file and pins react-router to `*`. Its vite.config reads PORT and sets `server.open`; BROWSER=none stops that open. package.json's engines ask for Node >=24.3 and pnpm refuses to install a project whose own engines do not match, so on the workflow's Node 22 the install is expected to fail: kept with `verified: false` and a lane bug (CP-3 rule), not dropped. `verified` stays false until a harness run is green at this sha.",
       "repo": "https://github.com/forge42dev/base-stack",
       "sha": "55395245b3655ffe2a1fe97c269c1f7fceaa85eb",
       "licence": "MIT",
@@ -175,7 +175,7 @@
     },
     {
       "name": "next-app-router-playground",
-      "$comment": "CP-3 (#1525). Next 16 (16.4.0-canary.12, as the repo pins it) App Router on Turbopack (`next dev --turbopack`, Next 16's default bundler), React 19.2, Tailwind v4, Cache Components. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The canvas element is the client component BuggyButton on /error: the <button> is rendered by ui/button.tsx, its text is a literal in app/error/_ui/buggy-button.tsx, which is the file the edit must change. `verified` stays false until a harness run is green at this sha.",
+      "$comment": "CP-3 (#1525). Next 16 (16.4.0-canary.12, as the repo pins it) App Router on Turbopack (`next dev --turbopack`, Next 16's default bundler), React 19.2, Tailwind v4, Cache Components. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The canvas element is the 'Playground' heading of ui/global-nav.tsx, a 'use client' component on every page; the page bodies are Server Components (with 'use cache'), which the proxy cannot give a source. `verified` stays false until a harness run is green at this sha.",
       "repo": "https://github.com/vercel/next-app-router-playground",
       "sha": "b5c0f7eaf1ed070d20aa29f435ce22a48b987684",
       "licence": "MIT",
@@ -186,9 +186,9 @@
       "dev": ["npx", "--yes", "pnpm@10.33.0", "exec", "next", "dev", "--turbopack", "--port", "{port}"],
       "routes": ["/", "/error"],
       "canvas": {
-        "route": "/error",
-        "elements": [{ "id": "trigger-error", "selector": "button:text-is(\"Trigger Error\")", "source": "ui/button.tsx:10:5" }],
-        "edit": { "element": "trigger-error", "text": "Break it", "file": "app/error/_ui/buggy-button.tsx" }
+        "route": "/",
+        "elements": [{ "id": "nav-title", "selector": "h3:text-is(\"Playground\")", "source": "ui/global-nav.tsx:28:11" }],
+        "edit": { "element": "nav-title", "text": "App Router demo", "file": "ui/global-nav.tsx" }
       },
       "verified": false
     }
