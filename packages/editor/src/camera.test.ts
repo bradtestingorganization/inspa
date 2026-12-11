@@ -538,23 +538,33 @@ describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1
     for (const f of frames) expect(onScreen(next, f).right).toBeLessThanOrEqual(VW - 332 + 0.5);
   });
 
-  it("frames that fit at this zoom only pan, by the smallest amount, and the zoom stays", () => {
+  it("frames that still fit pan by the change in the safe area's centre, and the zoom stays", () => {
+    // One screen in the middle of the window: the centre moves (329 − 80) / 2 and the screen with it.
+    const one = [{ x: 0, y: 0, w: 1300, h: 800 }];
+    const mid = { zoom: 0.5, x: 400, y: 200 };
+    const next = keepInSafe(mid, one, closed, { ...closed, left: 329 }, VW, VH)!;
+    expect(next.zoom).toBe(mid.zoom);
+    expect(next.x - mid.x).toBeCloseTo((329 - 80) / 2, 5);
+  });
+
+  it("the centre pan is topped up when it would still leave a whole frame under the panel", () => {
     const two = frames.slice(0, 2);
-    const open = { ...closed, left: 329 };
-    const next = keepInSafe(cam, two, closed, open, VW, VH)!;
+    const next = keepInSafe(cam, two, closed, { ...closed, left: 329 }, VW, VH)!;
     expect(next.zoom).toBe(cam.zoom);
-    expect(onScreen(next, two[0]!).left).toBeCloseTo(329, 5);
+    expect(onScreen(next, two[0]!).left).toBeGreaterThanOrEqual(329 - 0.5);
+    expect(onScreen(next, two[1]!).right).toBeLessThanOrEqual(VW - 24 + 0.5);
   });
 
-  it("frames that were not whole before don't count, so a camera zoomed into one screen stays on it", () => {
-    // Zoomed into the second screen: the first and third are cut by the window's edges.
-    const close = { zoom: 0.8, x: 300 - 1423 * 0.8, y: 120 };
-    const next = keepInSafe(close, frames, closed, { ...closed, left: 329 }, VW, VH);
-    expect(next).toBeNull();
+  it("frames that were not whole before don't count: a camera zoomed into one screen only pans with the centre", () => {
+    const close = { zoom: 1.2, x: 300 - 1423 * 1.2, y: 120 };
+    const next = keepInSafe(close, frames, closed, { ...closed, left: 329 }, VW, VH)!;
+    expect(next.zoom).toBe(close.zoom);
+    expect(next.x - close.x).toBeCloseTo((329 - 80) / 2, 5);
   });
 
-  it("nothing whole on screen, or already clear: no move", () => {
-    expect(keepInSafe({ zoom: 1, x: -20000, y: 0 }, frames, closed, { ...closed, left: 329 }, VW, VH)).toBeNull();
-    expect(keepInSafe({ ...cam, x: 400 }, frames.slice(0, 1), closed, { ...closed, left: 329 }, VW, VH)).toBeNull();
+  it("a close is the same move the other way, and no change is no move", () => {
+    const back = keepInSafe(cam, [], { ...closed, left: 329 }, closed, VW, VH)!;
+    expect(back.x - cam.x).toBeCloseTo(-(329 - 80) / 2, 5);
+    expect(keepInSafe(cam, frames, closed, closed, VW, VH)).toBeNull();
   });
 });

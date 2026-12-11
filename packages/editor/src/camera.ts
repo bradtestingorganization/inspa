@@ -170,10 +170,10 @@ export function fitFrames(frames: readonly Box[], vw: number, vh: number, insets
 
 /**
  * V3-02 MO-CV-3: the camera after the safe area changes from `prev` to `next` (a side panel or the right slot opening or
- * closing), so that no frame that was whole in `prev` ends under the chrome. The frames whole in `prev` keep being
- * whole: the smallest x pan that brings them inside `next`, or, when they are wider than `next` at this zoom, the fit
- * of them in `next` (never zooming in). Frames that were off screen or cut by an edge don't count, so a camera zoomed
- * into one screen stays on it. Null when nothing needs to move.
+ * closing). It pans by the change in the safe area's centre, and then makes sure no frame that was whole in `prev` ends
+ * under the chrome: a further pan that brings them inside `next`, or, when they are wider than `next` at this zoom, the
+ * fit of them in `next` (never zooming in). Frames that were off screen or cut by an edge don't count, so a camera
+ * zoomed into one screen just pans with the centre. Null when nothing needs to move.
  */
 export function keepInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number): Camera | null {
   const screen = (f: Box) => ({
@@ -184,15 +184,20 @@ export function keepInSafe(cam: Camera, frames: readonly Box[], prev: Insets, ne
   });
   const inside = (r: ReturnType<typeof screen>, s: Insets) =>
     r.left >= s.left - 1 && r.right <= vw - s.right + 1 && r.top >= s.top - 1 && r.bottom <= vh - s.bottom + 1;
+  const centre = (next.left - prev.left - (next.right - prev.right)) / 2;
   const whole = frames.filter((f) => inside(screen(f), prev));
   const box = unionBox(whole);
-  if (!box) return null;
-  const left = box.x * cam.zoom + cam.x;
-  const right = (box.x + box.w) * cam.zoom + cam.x;
-  const sl = next.left;
-  const sr = vw - next.right;
-  if (right - left > sr - sl + 1) return fitFrames(whole, vw, vh, next, cam.zoom);
-  const dx = left < sl ? sl - left : right > sr ? sr - right : 0;
+  let dx = centre;
+  if (box) {
+    const left = box.x * cam.zoom + cam.x + centre;
+    const right = (box.x + box.w) * cam.zoom + cam.x + centre;
+    const sl = next.left;
+    const sr = vw - next.right;
+    if (right - left > sr - sl + 1) return fitFrames(whole, vw, vh, next, cam.zoom);
+    // Within a pixel is inside (as `inside`), so an unchanged safe area never nudges a fitted camera.
+    if (left < sl - 1) dx += sl - left;
+    else if (right > sr + 1) dx += sr - right;
+  }
   return Math.abs(dx) < 0.5 ? null : { ...cam, x: cam.x + dx };
 }
 
