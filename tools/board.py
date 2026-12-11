@@ -418,7 +418,30 @@ def cmd_claim(a):
     print("NOTHING_TO_CLAIM")
 
 
+def release_refusal(n: int) -> str | None:
+    """#1425: why this AGENT_ID may not release ticket n, or None. The release marker resets every claim, so a
+    non-holder's release (on #1308, the loser of a claim race) put a ticket back in todo while its holder was still
+    at work, and the next `claim --lane` handed it out again. Allowed: no live claim (reaped, after pr-open, never
+    claimed), the holder itself, or the orchestrator whose engineer holds it (`<RUN>` releasing `<RUN>-eng-<i>`,
+    orchestrator skill wind-down). Unlike held_by_other this checks whatever the labels say and without AGENT_ID
+    too, and refuses when it can't read the claims: a missed release is only late (reap frees it), a wrong one
+    hands the ticket out twice."""
+    me = agent_id()
+    try:
+        holder = current_holder(n)
+    except RuntimeError as e:
+        return f"NOT_HOLDER: can't read who holds #{n} ({str(e)[:200]}); nothing changed, try again"
+    if holder is None or holder == me or (ORCHESTRATOR_ID.match(me) and holder.startswith(me + "-")):
+        return None
+    hint = "" if os.environ.get("AGENT_ID") else " (AGENT_ID is unset: export the id you claimed with)"
+    return (f"NOT_HOLDER: #{n} is held by `{holder}`, not `{me}`{hint}; nothing changed. Only its holder (or that "
+            "holder's orchestrator) releases it; a stale claim is freed by reap.")
+
+
 def cmd_release(a):
+    refusal = release_refusal(a.number)
+    if refusal:
+        sys.exit(refusal)
     comment(a.number, f"<!-- release agent={agent_id()} -->\nReleased: {a.note}")
     set_labels(a.number, add=["todo"], remove=["in-progress", "in-review"])
     print(f"released #{a.number}")
