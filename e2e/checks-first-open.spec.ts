@@ -5,8 +5,7 @@
 //      "No screen answered", and the panel's count, its rows and the rail's badge agree.
 //   2. With a screen selected (it runs live), the panel's count and the rail's badge agree: a finding several screens
 //      share is one issue.
-//   3. A `margin-top: auto` (the Sidebar's Help, pushed to the bottom) is not an off-token value: the overlay's part,
-//      #1464, so it is fixme until that lands.
+//   3. A `margin-top: auto` (the Sidebar's Help, pushed to the bottom) is not an off-token value (#1464).
 // A screenshot of the loaded panel goes to the test's output folder (the polish pass).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -109,7 +108,6 @@ test("a selected screen: the panel's count and the rail's badge agree (a shared 
 });
 
 test("margin-top: auto is layout, not an off-token spacing", async ({ page }) => {
-  test.fixme(true, "#1464: the overlay reports an auto margin as its used px");
   test.setTimeout(120_000);
   await openFresh(page);
   await page.mouse.click(720, 880);
