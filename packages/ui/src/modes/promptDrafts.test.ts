@@ -24,12 +24,12 @@ describe("From a prompt: first drafts", () => {
   it("starts by itself: a running card, one screen draft (never a route), then the card names the draft", async () => {
     const runs = createRunsStore();
     let resolve!: (p: typeof proto) => void;
-    const newPrototype = vi.fn(() => new Promise<typeof proto>((r) => (resolve = r)));
+    const newPrototype = vi.fn((_req: { prompt: string }) => new Promise<typeof proto>((r) => (resolve = r)));
     const refresh = vi.fn();
     const done = startFirstDrafts({ newPrototype }, runs, "A habit tracker with a daily view", { id: "r1", refresh });
     expect(runs.getState().runs[0]).toMatchObject({ id: "r1", state: "running", prompt: "First drafts: A habit tracker with a daily view" });
     expect(newPrototype).toHaveBeenCalledTimes(1);
-    expect(newPrototype.mock.calls[0]![0].prompt).toMatch(/^A habit tracker with a daily view\n\nWrite the first screen of this as a draft\./);
+    expect(newPrototype.mock.calls[0]![0]!.prompt).toMatch(/^A habit tracker with a daily view\n\nWrite the first screen of this as a draft\./);
     resolve(proto);
     expect(await done).toEqual([proto]);
     const card = runs.getState().runs[0]!;

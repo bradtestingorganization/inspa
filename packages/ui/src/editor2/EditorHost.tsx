@@ -67,7 +67,7 @@ import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts } from "./hostDrafts.js";
-import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, startFirstDrafts } from "../modes/promptDrafts.js";
+import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
@@ -570,7 +570,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
     } catch {
       // no address to tidy
     }
-    void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts });
+    void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
   }, [query]);
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);

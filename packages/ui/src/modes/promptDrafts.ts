@@ -11,8 +11,12 @@
  *
  * Every word here is a drafts word: no route, repo or git words (Decisions › No git words; Terms).
  */
-import { SOLO, type Run, type RunsStore } from "@inspa/editor";
+import { type DocStore, type FramesStore, SOLO, type Run, type RunsStore } from "@inspa/editor";
+import type { CanvasApi } from "../api/canvas.js";
 import type { PrototypeInfo, PrototypesApi } from "../api/prototypes.js";
+import { addScreen, type WorkspaceDoc } from "../canvasModel.js";
+import { docOf } from "../editor2/EditorHost.js";
+import { factsOf } from "../editor2/hostFrames.js";
 
 /** The editor address parameter that starts the first drafts run. */
 export const FIRST_DRAFTS_PARAM = "drafts";
@@ -65,7 +69,7 @@ export async function startFirstDrafts(
   api: Pick<PrototypesApi, "newPrototype">,
   runs: Pick<RunsStore, "getState">,
   prompt: string,
-  opts: { id?: string; refresh?: () => void; now?: () => number } = {},
+  opts: { id?: string; refresh?: () => void; now?: () => number; place?: (made: PrototypeInfo) => Promise<void> } = {},
 ): Promise<PrototypeInfo[]> {
   const now = opts.now ?? Date.now;
   const id = opts.id ?? `first-drafts-${now()}`;
@@ -78,6 +82,7 @@ export async function startFirstDrafts(
   }
   try {
     const made = [await api.newPrototype({ prompt: `${prompt}\n\nWrite the first screen of this as a draft.` })];
+    for (const m of made) await opts.place?.(m).catch(() => undefined);
     runs.getState().patch(id, {
       state: "landed",
       activity: madeDraftsLine(made),
@@ -92,4 +97,30 @@ export async function startFirstDrafts(
     runs.getState().patch(id, { state: "failed", error: err instanceof Error ? err.message : String(err), endedAt: now() });
     return [];
   }
+}
+
+/** The layout with a draft frame for screen draft `made` (its harness route), right of everything; the same if one shows it. */
+export function withFirstDraft(ws: WorkspaceDoc, made: Pick<PrototypeInfo, "route" | "slug">): { ws: WorkspaceDoc; id: string | null } {
+  if (ws.screens.some((s) => s.route === made.route)) return { ws, id: null };
+  const added = addScreen(ws, made.route, "desktop");
+  return { ws: { ...added.doc, screens: added.doc.screens.map((s) => (s.id === added.id ? { ...s, label: made.slug } : s)) }, id: added.id };
+}
+
+/** Saves a draft frame for a new screen draft in the layout and draws it at once (the doc and its facts). */
+export async function placeFirstDraft(
+  api: Pick<CanvasApi, "getWorkspace" | "saveWorkspace">,
+  doc: Pick<DocStore, "getState">,
+  facts: Pick<FramesStore, "getState">,
+  appUrl: () => Promise<string | null>,
+  made: PrototypeInfo,
+): Promise<void> {
+  if (!api.getWorkspace || !api.saveWorkspace) return;
+  const [{ workspace }, url] = await Promise.all([api.getWorkspace(), appUrl()]);
+  const next = withFirstDraft(workspace, made);
+  if (!next.id) return;
+  const saved = await api.saveWorkspace(next.ws);
+  const frame = docOf(saved, url).frames.find((f) => f.id === next.id);
+  if (frame) doc.getState().mirror({ frames: [...doc.getState().frames.filter((f) => f.id !== frame.id), frame] });
+  const mine = factsOf(saved)[next.id];
+  if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [next.id]: mine } });
 }
