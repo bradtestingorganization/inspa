@@ -658,15 +658,16 @@ test("with nothing selected, an image dropped on the composer rides the open run
   expect(body.images).toHaveLength(1);
   expect(body.images?.[0]?.mediaType).toBe("image/png");
   expect(body.images?.[0]?.data).toBe(png);
-  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
-  const stream = await page.evaluate(() => Promise.all((window as unknown as { __editStreams: Promise<string>[] }).__editStreams));
-  expect(stream.join("\n")).toContain("received 1 image");
-  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
+  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count). Watched before
+  // the stream is read to its end: a landed line folds away after a while, and under load that came first (#1521).
   const line = page
     .getByTestId("runs-stack")
     .getByTestId("runs-lines")
     .locator('[data-testid="run-card"][aria-label*="Match the overdue rows to this reference"]');
   await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
+  const stream = await page.evaluate(() => Promise.all((window as unknown as { __editStreams: Promise<string>[] }).__editStreams));
+  expect(stream.join("\n")).toContain("received 1 image");
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("composer-unselected-image-landed.png") });
 });
