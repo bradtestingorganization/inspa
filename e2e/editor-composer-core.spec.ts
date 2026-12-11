@@ -468,10 +468,13 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
   expect(sent!.selection.src).toMatch(/^src\/customers\/CustomersPage\.tsx:\d+/);
   // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
   await page.keyboard.press("Escape");
-  const saved = page.waitForRequest((rq) => rq.url().endsWith("/api/workspace") && rq.method() === "PUT");
+  // The response, not the request (#1368): the server writes the layout before it answers, so the reseed in
+  // `finally` comes after that write. Waiting on the request alone let the write land after the reseed, and the next
+  // test in this worker found the Invoices screen on /customers.
+  const saved = page.waitForResponse((rs) => rs.url().endsWith("/api/workspace") && rs.request().method() === "PUT");
   try {
     await header.getByTestId("editor-frame-keep").click();
-    const ws = (await saved).postDataJSON() as { screens: Array<{ id: string; route: string }> };
+    const ws = (await saved).request().postDataJSON() as { screens: Array<{ id: string; route: string }> };
     expect(ws.screens.find((x) => x.id === "s2")!.route).toBe("/customers");
     await expect(header.getByTestId("editor-frame-landed")).toHaveCount(0);
   } finally {
@@ -546,23 +549,28 @@ for (const theme of ["light", "dark"] as const) {
     await expect(iframe).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
     const pillEl = page.frameLocator('[data-testid="editor-frame"] >> nth=1 >> iframe.ed-app').locator(".pill").first();
     await expect(pillEl).toBeVisible({ timeout: 60_000 });
-    const f = await iframe.evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await pillEl.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left, y: b.top, width: b.width, height: b.height };
-    });
-    // ⌘-click (Ctrl) reaches the deepest element: the pill itself, not the table round it.
-    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
-    await page.mouse.move(at.x, at.y);
-    await page.keyboard.down("Control");
-    await page.mouse.move(at.x + 1, at.y);
-    await page.mouse.down();
-    await page.mouse.up();
-    await page.keyboard.up("Control");
-    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
+    // The app can still be swapping its loading card for the table (#1368: locally this selected InvoicesLoadingStatus,
+    // or nothing, 2 runs in 4), so the pill's box is measured again and the click repeated until it selects the pill,
+    // as editor-runs' selectHeader does.
+    await expect(async () => {
+      const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+      });
+      const r = await pillEl.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, width: b.width, height: b.height };
+      });
+      // ⌘-click (Ctrl) reaches the deepest element: the pill itself, not the table round it.
+      const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+      await page.mouse.move(at.x, at.y);
+      await page.keyboard.down("Control");
+      await page.mouse.move(at.x + 1, at.y);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up("Control");
+      await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill", { timeout: 3000 });
+    }).toPass({ timeout: 30_000 });
     await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
