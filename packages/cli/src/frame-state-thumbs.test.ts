@@ -61,8 +61,8 @@ beforeEach(async () => {
   shots = [];
   running = 0;
   maxRunning = 0;
-  let late: InspaServer | undefined;
-  thumbs = createStateThumbs({ shots: () => late?.shots, events: bus, onReady: (id) => void api.thumbsReady(id), readyDebounceMs: 20 });
+  const late: { server?: InspaServer } = {};
+  thumbs = createStateThumbs({ shots: () => late.server?.shots, events: bus, onReady: (id) => void api.thumbsReady(id), readyDebounceMs: 20 });
   api = createFrameStatesApi({ root, events: bus, thumbs });
   const canvasShooter = async (r: CanvasShotRequest) => {
     shots.push(r);
@@ -82,7 +82,7 @@ beforeEach(async () => {
     fileWatch: false,
     api: (req, res) => api(req, res),
   });
-  late = server;
+  late.server = server;
 });
 
 afterEach(async () => {

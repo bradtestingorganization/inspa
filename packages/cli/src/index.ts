@@ -24,7 +24,6 @@ import { createEventBus } from "./event-bus.js";
 import { configSignInRoutes, createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createFrameStatesApi } from "./frame-states-api.js";
-import type { FrameShots } from "./canvas-shot-api.js";
 import { createStateThumbs } from "./frame-state-thumbs.js";
 import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
@@ -498,9 +497,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const frameStatusApi = createFrameStatusApi(frameStatus);
   // Frame states (FR-3, FR-10, #440): each frame's states, its pins (./frame-states-api.ts).
   // State thumbnails (#1456): rendered through the server's canvas shots once it is up, again after a landed edit.
-  let stateShots: FrameShots | undefined;
   const stateThumbs = createStateThumbs({
-    shots: () => stateShots,
+    shots: () => late.inspa?.shots,
     events,
     onReady: (frameId) => void frameStatesApi.thumbsReady(frameId),
   });
@@ -608,7 +606,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     throw new CliError(`Could not start the Inspa server: ${(e as Error).message}`);
   }
   late.inspa = inspa;
-  stateShots = inspa.shots;
   // #1448: from now on the proxied app's pages may be framed by this UI's origin only.
   app.frameUi(inspa.port);
   await lock.update({ port: inspa.port, url: inspa.url }).catch(() => undefined);
