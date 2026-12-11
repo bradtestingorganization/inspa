@@ -418,10 +418,13 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       // Open run (#1308, OP-3): each option plans in its own sandbox first, then edits only its plan's files.
       if (task.openRun) {
         const planOpen = agent.planOpen?.bind(agent);
-        if (!task.openRun.plan && !planOpen) throw new VariantError(`The ${agent.name} agent can't make options with nothing selected yet. Select what to change first.`);
+        if (!task.openRun.plan && !planOpen)
+          throw new VariantError(`The ${agent.name} agent can't make options with nothing selected yet. Select what to change first.`);
         const planning = task;
-        task = await planOpenRun(planning, (prompt) => planOpen!(planning, prompt, { cwd: m.appDir, ...(opts.signal ? { signal: opts.signal } : {}) }), (plan) =>
-          onEvent({ type: "status", message: `Plan: ${plan.items.map((i) => i.file).join(", ")}` }),
+        task = await planOpenRun(
+          planning,
+          (prompt) => planOpen!(planning, prompt, { cwd: m.appDir, ...(opts.signal ? { signal: opts.signal } : {}) }),
+          (plan) => onEvent({ type: "status", message: `Plan: ${plan.items.map((i) => i.file).join(", ")}` }),
         );
       }
       const result = await agent.run(task, { cwd: m.appDir, signal: opts.signal, onEvent });
@@ -463,9 +466,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         ...(result.headline ? { headline: result.headline } : {}),
         ...(result.usage ? { usage: result.usage } : {}),
         ...(direction ? { direction } : {}),
-        ...(openPlan
-          ? { openPlan: { screens: planScreens(openPlan), files: [...new Set(openPlan.items.map((i) => i.file))], items: openPlan.items } }
-          : {}),
+        ...(openPlan ? { openPlan: { screens: planScreens(openPlan), files: [...new Set(openPlan.items.map((i) => i.file))], items: openPlan.items } } : {}),
         ...(attempt && attempt > 1 ? { attempt } : {}),
         ...(opts.task.basedOn ? { basedOn: opts.task.basedOn.letter } : {}),
         ...(opts.combinedFrom ? { combinedFrom: opts.combinedFrom, combinePrompt: opts.task.prompt } : {}),

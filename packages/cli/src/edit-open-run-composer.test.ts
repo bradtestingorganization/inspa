@@ -106,7 +106,9 @@ describe("parseEditRequest: an open run keeps the composer's fields (#1308)", ()
 
   it("validates them as on a selection", () => {
     expect(() => parseEditRequest(JSON.stringify({ ...open, images: [{ mediaType: "image/gif", data: PNG }] }))).toThrow(/PNG, JPEG or WebP/);
-    expect(() => parseEditRequest(JSON.stringify({ ...open, images: Array.from({ length: 50 }, () => ({ mediaType: "image/png", data: PNG })) }))).toThrow(/at most/);
+    expect(() => parseEditRequest(JSON.stringify({ ...open, images: Array.from({ length: 50 }, () => ({ mediaType: "image/png", data: PNG })) }))).toThrow(
+      /at most/,
+    );
     expect(() => parseEditRequest(JSON.stringify({ ...open, marks: [{ kind: "laser" }] }))).toThrow(/pen, box, arrow or note/);
     expect(() => parseEditRequest(JSON.stringify({ ...open, plan: { steps: [] } }))).toThrow(/Bad plan/);
     expect(() => parseEditRequest(JSON.stringify({ ...open, plan: { steps: ["x"], files: ["../outside.ts"] } }))).toThrow(/inside the project/);
@@ -136,7 +138,12 @@ describe("POST /api/edit and /api/edit-plan with nothing selected (#1308)", () =
       await post(
         base,
         "/api/edit",
-        { prompt: "make the invoices table header bold", target: { kind: "open", focus: "/invoices" }, images: [{ mediaType: "image/png", data: PNG }], marks: [{ kind: "box", text: "here" }] },
+        {
+          prompt: "make the invoices table header bold",
+          target: { kind: "open", focus: "/invoices" },
+          images: [{ mediaType: "image/png", data: PNG }],
+          marks: [{ kind: "box", text: "here" }],
+        },
         true,
       ),
     );
@@ -194,7 +201,14 @@ describe("POST /api/variants with nothing selected (#1308)", () => {
     expect(createOptionsCommand.request.safeParse(body).success).toBe(true);
     const res = await post(base, "/api/variants", body);
     const out = (await res.json()) as {
-      variants: Array<{ id: string; letter: string; branch: string; changedFiles: string[]; outsideScope: string[]; openPlan?: { screens: string[]; files: string[] } }>;
+      variants: Array<{
+        id: string;
+        letter: string;
+        branch: string;
+        changedFiles: string[];
+        outsideScope: string[];
+        openPlan?: { screens: string[]; files: string[] };
+      }>;
       plan: { planned: boolean; note?: string };
       error?: string;
     };
@@ -202,8 +216,15 @@ describe("POST /api/variants with nothing selected (#1308)", () => {
     expect(createOptionsCommand.response.safeParse(out).success).toBe(true);
     expect(out.variants.map((v) => v.letter)).toEqual(["a", "b", "c"]);
     for (const v of out.variants) {
-      expect(v.openPlan).toEqual({ screens: ["/invoices"], files: ["src/billing/InvoicesPage.tsx"], items: [expect.objectContaining({ file: "src/billing/InvoicesPage.tsx" })] });
-      expect(v.changedFiles.every((f) => v.openPlan!.files.includes(f)), v.changedFiles.join()).toBe(true);
+      expect(v.openPlan).toEqual({
+        screens: ["/invoices"],
+        files: ["src/billing/InvoicesPage.tsx"],
+        items: [expect.objectContaining({ file: "src/billing/InvoicesPage.tsx" })],
+      });
+      expect(
+        v.changedFiles.every((f) => v.openPlan!.files.includes(f)),
+        v.changedFiles.join(),
+      ).toBe(true);
       // The board's "also changed": nothing outside the option's plan.
       expect(v.outsideScope).toEqual([]);
       // Each option's change lives on its own branch, in its own sandbox: only its planned file.
@@ -232,4 +253,3 @@ describe("POST /api/variants with nothing selected (#1308)", () => {
     }
   });
 });
-
