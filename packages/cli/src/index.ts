@@ -46,6 +46,9 @@ import { startSetup, type SetupOptions } from "./setup.js";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
 import { askLine, devStartFor, pickApp, PickError } from "./workspace/pick.js";
+import { feedbackRedactor, installCrashCapture } from "./feedback.js";
+import { doctorRedactor } from "./doctor-project.js";
+import { nodeWorkspaceFs } from "./workspace/index.js";
 
 const isFolder = (p: string) => {
   try {
@@ -279,6 +282,11 @@ export interface RunOptions {
   askApp?: (question: string) => Promise<string>;
   /** Where the last app chosen per workspace is remembered (tests inject it; default: the per-user config folder). */
   rememberedAppsFile?: string;
+  /**
+   * Record an uncaught daemon error, redacted, for the editor to offer as a crash report once (#1506, ./feedback.ts).
+   * Only the `inspa` bin sets it: a handler that exits the process has no place inside a test runner.
+   */
+  captureCrashes?: boolean;
 }
 
 /** Locate the built @inspa/ui (its dist/ folder). INSPA_UI_DIR overrides. */
@@ -715,6 +723,8 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
       out: io.out,
       ...(runOptions.rememberedAppsFile ? { file: runOptions.rememberedAppsFile } : {}),
     });
+    // #1506: an uncaught daemon error is recorded (redacted, never sent) for the editor to offer once.
+    if (runOptions.captureCrashes) installCrashCapture(picked.dir, feedbackRedactor(doctorRedactor(picked.dir, nodeWorkspaceFs, process.env)));
     // A project with no dev script of its own (an Nx target): the workspace's own binary, or a plain reason why not.
     const devStart = devStartFor(picked);
     session = await start(

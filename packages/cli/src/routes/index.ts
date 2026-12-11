@@ -7,6 +7,7 @@ import { createCloudRoutes } from "./cloud.js";
 import { createControlsRoutes } from "./controls.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
 import { createDraftsLocationRoutes } from "./drafts-location.js";
+import { createFeedbackRoutes } from "./feedback.js";
 import { createLauncherRoutes } from "./launcher.js";
 import { createMcpStatusRoutes } from "./mcp-status.js";
 import { createMetaRoutes } from "./meta.js";
@@ -57,6 +58,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createStaticExportRoutes, // GET/POST /api/static/export (#381: HTML/CSS projects: Export → Zip and the other targets)
   createConnectorsRoutes, // GET /api/connectors (#314 FR-12: links and redirects in the code, for the editor's connectors)
   createMcpStatusRoutes, // GET /api/mcp/status (#314 C10: whether inspa's MCP server is running for this project)
+  createFeedbackRoutes(), // GET /api/feedback, /api/feedback/crash, POST /api/feedback/url (#1506 FB-1: send feedback, crash reports; sends nothing)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */
