@@ -40,7 +40,7 @@ describe("profile", () => {
   it("puts every temp and Windows profile folder under a user name with a space and letters outside ASCII", () => {
     const win = profileEnv("D:\\a\\_temp", "win32", { browsers: "C:\\pw", compatCache: "C:\\cc" });
     expect(PROFILE_USER).toMatch(/ /);
-    expect(PROFILE_USER).toMatch(/[^\x00-\x7f]/);
+    expect([...PROFILE_USER].some((c) => c.charCodeAt(0) > 127)).toBe(true);
     expect(win.USERPROFILE).toBe(`D:\\a\\_temp\\Users\\${PROFILE_USER}`);
     for (const k of ["TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA"]) expect(win[k].startsWith(`${win.USERPROFILE}\\`), k).toBe(true);
     expect(win.PLAYWRIGHT_BROWSERS_PATH).toBe("C:\\pw");
@@ -71,7 +71,10 @@ describe("collect", () => {
   it("reads each stack's outcome and ON-8's phase times from the report", () => {
     const r = collect(
       report({
-        "first-accepted": { vite: { status: "expected", annotations: [timing("vite", ACCEPTED)] }, next16: { status: "expected", expectedStatus: "failed" } },
+        "first-accepted": {
+          vite: { status: "expected", annotations: [timing("vite", ACCEPTED)] },
+          next16: { status: "expected", expectedStatus: "failed", annotations: [{ type: "fail", description: "#1586: no selection token" }] },
+        },
         "first-change": { vite: { status: "expected", results: [{ status: "passed", annotations: [timing("vite", CHANGE)] }] } },
         other: { x: { status: "unexpected" } },
       }),
@@ -80,7 +83,7 @@ describe("collect", () => {
     );
     expect(r.rows).toEqual([
       { spec: "first-accepted", stack: "vite", outcome: "passed", ms: ACCEPTED, error: "" },
-      { spec: "first-accepted", stack: "next16", outcome: "expected failure", ms: null, error: "" },
+      { spec: "first-accepted", stack: "next16", outcome: "expected failure", ms: null, error: "#1586: no selection token" },
       { spec: "first-change", stack: "vite", outcome: "passed", ms: CHANGE, error: "" },
     ]);
     expect(isRed(r)).toBe(false);
@@ -122,6 +125,9 @@ describe("summary and bug", () => {
     expect(md).toContain("| windows | vite | failed | - | - | - | - | - | - | - | - |");
     expect(md).toContain("- windows vite: Error: no node.exe");
     expect(md).not.toContain("direct edit (ON-6)");
+    // No test reported phase times: the table still has its OS, stack, outcome and total columns.
+    const none = summaryMarkdown([{ os: "linux", rows: [{ spec: "first-change", stack: "vite", outcome: "expected failure", ms: null, error: "" }] }]);
+    expect(none).toContain("| OS | stack | outcome | total |\n| --- | --- | --- | ---: |\n| linux | vite | expected failure | - |");
   });
 
   it("writes a bug only when an OS is red", () => {

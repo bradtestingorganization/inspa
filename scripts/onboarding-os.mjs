@@ -18,6 +18,7 @@
 //       when any OS is red (nothing when all are green).
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -95,11 +96,16 @@ export function outcomeOf(test) {
 function errorOf(test) {
   const e = (test.results ?? []).flatMap((r) => r.errors ?? (r.error ? [r.error] : []))[0];
   return e?.message
-    ? (String(e.message)
-        .replace(/\u001b\[[0-9;]*m/g, "")
+    ? (stripVTControlCharacters(String(e.message))
         .split("\n")
         .find((l) => l.trim()) ?? "")
     : "";
+}
+
+/** Why a test is an expected failure: the description the spec gave `test.fail` (e.g. "#1586: …"). */
+function expectedWhy(test) {
+  const all = [...(test.annotations ?? []), ...(test.results ?? []).flatMap((r) => r.annotations ?? [])];
+  return all.find((x) => x.type === "fail" && x.description)?.description ?? "";
 }
 
 /** One OS's rows from a Playwright JSON report. */
@@ -110,7 +116,13 @@ export function collect(report, os, runsOn) {
     // The describe block is the stack's key (`vite`, `next16`), the title's last part the test.
     const stack = title.length >= 2 ? title[title.length - 2] : title[0];
     const outcome = outcomeOf(test);
-    rows.push({ spec: test.projectName, stack, outcome, ms: timingOf(test), error: outcome === "failed" ? errorOf(test) : "" });
+    rows.push({
+      spec: test.projectName,
+      stack,
+      outcome,
+      ms: timingOf(test),
+      error: outcome === "failed" ? errorOf(test) : outcome === "expected failure" ? expectedWhy(test) : "",
+    });
   }
   return { os, runsOn, rows };
 }
@@ -135,11 +147,9 @@ export function summaryMarkdown(results, { runUrl = "" } = {}) {
     if (rows.length === 0) continue;
     const phases = [...new Set(rows.flatMap((x) => Object.keys(x.ms ?? {})))].filter((p) => p !== "total");
     out.push(`### ${label}: e2e/${spec}.spec.ts, ms per phase`, "");
-    out.push(`| OS | stack | outcome | ${phases.join(" | ")} | total |`, `| --- | --- | --- | ${phases.map(() => "---:").join(" | ")} | ---: |`);
-    for (const x of rows) {
-      const ms = x.ms ? [...phases, "total"].map((p) => x.ms[p] ?? "-") : [...phases, "total"].map(() => "-");
-      out.push(`| ${x.os} | ${x.stack} | ${x.outcome} | ${ms.join(" | ")} |`);
-    }
+    const cols = [...phases, "total"];
+    out.push(`| OS | stack | outcome | ${cols.join(" | ")} |`, `| --- | --- | --- | ${cols.map(() => "---:").join(" | ")} |`);
+    for (const x of rows) out.push(`| ${x.os} | ${x.stack} | ${x.outcome} | ${cols.map((p) => x.ms?.[p] ?? "-").join(" | ")} |`);
     const why = rows.filter((x) => x.error);
     if (why.length) out.push("", ...why.map((x) => `- ${x.os} ${x.stack}: ${x.error.slice(0, 300)}`));
     out.push("");
