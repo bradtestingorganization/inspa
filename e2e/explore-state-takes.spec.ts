@@ -77,7 +77,20 @@ async function makeThisX3(page: Page, state: string, words: string): Promise<str
   // The screen shows its pinned state before the drawing.
   const inside = page.locator('[data-frame="s1"]').frameLocator("iframe.ed-app");
   await expect(inside.getByText(words).first()).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(1500);
+  // The frame has stopped moving (the canvas's fit settles) before the drawing.
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const b = await page.locator('[data-frame="s1"]').boundingBox();
+        const now = b ? [b.x, b.y, b.width, b.height].map(Math.round).join(",") : "";
+        const same = now !== "" && now === last;
+        last = now;
+        return same;
+      },
+      { intervals: [250], timeout: 15_000 },
+    )
+    .toBe(true);
   const s1b = (await page.locator('[data-frame="s1"]').boundingBox())!;
   const [cx, cy] = [s1b.x + s1b.width / 2, s1b.y + s1b.height / 2];
   await page.keyboard.press("r");
