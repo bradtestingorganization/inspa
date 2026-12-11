@@ -18,6 +18,9 @@
 //  7. A layout shift outside the selection (RN-11 › Look): against a baseline of the run's frame taken when the edit
 //     starts, wider status pills make the table's other columns give way (advice over 2% of the frame); a colour
 //     change on the same pills is no shift.
+//  8. A step that breaks the types (QH-1, #1143; `fake:type-error` adds a string where a number is declared) is sent back
+//     once with the compiler's message, and lands type-checked; `fake:stubborn` keeps the error and lands marked (held
+//     for approval, as logic is under Visual only), its finding by TypeScript.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
 import { type ChildProcess, spawn } from "node:child_process";
@@ -383,6 +386,63 @@ test("a step that changes the layout outside the selection is advice on the step
     ]);
     expect(Number(/(\d+)% of the frame/.exec(found[0]!.message!)![1])).toBeGreaterThan(2);
     console.log(`layout shift: ${found[0]!.message}; look ${wider.check!.result.durationMs} ms (no-shift look ${recolour.check!.result.durationMs} ms)`);
+  } finally {
+    if (inspa) await killTree(inspa);
+    inspa = undefined;
+    await removeDir(copy);
+  }
+});
+
+test("a step that breaks the types is sent back once with the compiler's message (QH-1)", async ({ request }) => {
+  test.setTimeout(180_000);
+  if (inspa) await killTree(inspa);
+  inspa = undefined;
+  const copy = makeDemoCopy(".e2e-check-pass-types-");
+  const TYPE_ERROR = 'const fakeTypeError: number = "inspa";';
+  try {
+    const started = await startInspa(copy, { INSPA_CHECK_PASS: "1" });
+    inspa = started.child;
+    const headers = { origin: new URL(started.url).origin };
+    const url = (path: string) => new URL(path, started.url).toString();
+    const read = () => readFileSync(join(copy, REL), "utf8");
+    type Finding = { kind: string; message: string; by?: string; blocking: boolean; file?: string };
+    const edit = async (prompt: string): Promise<Reply> => {
+      const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view: { width: 1280, height: 800 } }, timeout: 120_000 });
+      expect(res.status(), await res.text()).toBe(200);
+      return (await res.json()) as Reply;
+    };
+    const typeFindings = (r?: { findings: unknown[] }) => ((r?.findings ?? []) as Finding[]).filter((f) => f.by === "typescript");
+
+    // On a token, so the type error is the only thing found: sent back once, and the retry takes it out.
+    const fixed = await edit("make the title quieter fake:type-error\n- color: var(--color-ink-muted)");
+    expect(fixed.check).toMatchObject({ retried: true, marked: false, first: { attempt: 1, passed: false }, result: { attempt: 2, passed: true } });
+    expect(typeFindings(fixed.check!.first)).toEqual([
+      expect.objectContaining({
+        kind: "critic",
+        blocking: true,
+        file: REL,
+        message: expect.stringMatching(/^Type error TS2322: Type 'string' is not assignable to type 'number'/),
+      }),
+    ]);
+    expect(typeFindings(fixed.check!.result)).toEqual([]);
+    expect(read()).not.toContain(TYPE_ERROR);
+    console.log(`type check: first look ${fixed.check!.first?.durationMs} ms, retry look ${fixed.check!.result.durationMs} ms`);
+
+    // An agent that keeps the error: retried once, never a loop, and it lands marked with the compiler's finding.
+    const stubborn = await edit("make the title darker fake:type-error fake:stubborn\n- color: var(--color-ink)");
+    expect(stubborn.check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
+    expect(typeFindings(stubborn.check!.result)).toEqual([expect.objectContaining({ blocking: true, file: REL })]);
+    // A type error is logic, so with Visual only on the step is held for approval (as `fake:sort`'s is), carrying it.
+    const held = stubborn as Reply & { diffs?: Array<{ diff: string }>; needsApproval?: { reasons: string[] } };
+    expect(held.diffs?.[0]?.diff).toContain(`+${TYPE_ERROR}`);
+    expect(held.needsApproval?.reasons).toEqual(["behaviour"]);
+    expect(stubborn.message).toContain("Check: 1 critic finding · on-system 100%. Landed marked: needs a look.");
+
+    // The landed step in history (what the run card reads) keeps the first look's finding it was sent back with.
+    const { session } = (await (await request.get(url("/api/session"))).json()) as { session: { steps: Array<{ kind: string; check?: Reply["check"] }> } };
+    const first = session.steps.filter((s) => s.kind === "prompt")[0];
+    expect(first?.check).toMatchObject({ retried: true, marked: false });
+    expect(typeFindings(first?.check?.first)).toEqual([expect.objectContaining({ blocking: true, file: REL })]);
   } finally {
     if (inspa) await killTree(inspa);
     inspa = undefined;
