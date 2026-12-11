@@ -105,8 +105,14 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     expect(rowNames.every((t) => !t.trim().startsWith("/"))).toBe(true);
     await page.keyboard.press("ControlOrMeta+1");
 
-    // Rename Invoices, reload: the typed name stays, and the route stays beside it.
+    // ⌘P (go to a screen) lists it by its name.
     const id = inv.id!;
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect(page.getByTestId(`composer-row-place-${id}`)).toContainText("Go to Invoices");
+    await expect(page.getByTestId(`composer-row-place-${id}`)).not.toContainText("Go to /invoices");
+    await page.keyboard.press("Escape");
+
+    // Rename Invoices, reload: the typed name stays, and the route stays beside it.
     const header = page.locator(`[data-frame="${id}"]`).getByTestId("editor-frame-header");
     await header.locator("b").dblclick();
     const field = page.getByTestId("editor-frame-rename");
@@ -187,11 +193,12 @@ test.describe("an old canvas whose labels are routes", () => {
       const b = h.querySelector<HTMLElement>(":scope > b")!;
       const r = h.querySelector<HTMLElement>(':scope > [data-testid="editor-frame-route"]')!;
       const gap = parseFloat(getComputedStyle(h).columnGap) || 0;
-      // In-flow parts only: a chip at rest is out of the lane's flow (frame-parts.css).
-      const kids = (Array.from(h.children) as HTMLElement[]).filter((k) => getComputedStyle(k).position !== "absolute");
-      const others = kids.filter((k) => k !== b && k !== r).reduce((n, k) => n + k.offsetWidth, 0);
+      // The narrowest the other parts (chips at rest) get: measure them in a 1 px lane.
       const prev = h.style.width;
-      h.style.width = `${b.offsetWidth + others + gap * (kids.length - 1) + 24}px`;
+      h.style.width = "1px";
+      const kids = Array.from(h.children) as HTMLElement[];
+      const others = kids.filter((k) => k !== b && k !== r).reduce((n, k) => n + k.offsetWidth, 0);
+      h.style.width = `${b.scrollWidth + others + gap * (kids.length - 1) + 24}px`;
       const res = { nameCut: b.scrollWidth > b.clientWidth + 1, routeW: r.clientWidth, routeFull: r.scrollWidth };
       h.style.width = prev;
       return res;
@@ -224,5 +231,15 @@ test.describe("an old canvas whose labels are routes", () => {
     await expect(page.getByTestId("editor-overlay-live")).toHaveText(/^StatusPill, component, on Invoices, /);
     await expect(page.getByTestId("editor-overlay-live")).not.toContainText("/invoices");
     expect(squeezed.routeW).toBeLessThan(squeezed.routeFull);
+
+    // A chip fading out after a hover collapses in place: it never jumps onto the name (frame-parts.css).
+    await s2.hover({ position: { x: 4, y: 10 } });
+    await expect(s2.getByTestId("editor-frame-size")).toHaveCSS("opacity", "1");
+    await page.mouse.move(720, 860);
+    const fading = await s2.evaluate((h) => {
+      const name = h.querySelector<HTMLElement>(":scope > b")!.getBoundingClientRect();
+      return Array.from(h.querySelectorAll<HTMLElement>(":scope > .v-chip")).map((c) => c.getBoundingClientRect().left >= name.right - 1);
+    });
+    expect(fading.every(Boolean)).toBe(true);
   });
 });

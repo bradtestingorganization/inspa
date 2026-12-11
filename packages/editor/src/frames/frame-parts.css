@@ -67,9 +67,11 @@
 .ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-gaps"], [data-testid="editor-frame-explore"]), [data-open], :focus-visible) {
   opacity: 0;
   visibility: hidden;
-  /* AU-1: a chip at rest takes no room in the lane, so it never squeezes the name or the route (V3-02: no chips at
-     rest). Absolute with no insets keeps it where it was, so its fade-out does not jump. */
-  position: absolute;
+  /* AU-1: a chip at rest gives up its room in the lane before the route and the name do (V3-02: no chips at rest), so
+     invisible chips never squeeze the name. It stays in flow, so its fade-out collapses in place and never jumps. */
+  flex-shrink: 10000000;
+  min-width: 0;
+  overflow: hidden;
   pointer-events: none;
   transition: opacity var(--dur-1) linear, visibility 0s linear var(--dur-1);
 }
