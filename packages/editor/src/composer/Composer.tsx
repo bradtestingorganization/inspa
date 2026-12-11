@@ -30,7 +30,7 @@ import "./composer.css";
 import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
-import { OverlayContext, type ElementRef } from "../overlay/selection.js";
+import { driftOf, OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { runView, type RunView } from "../runs/checkView.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
@@ -97,6 +97,8 @@ export interface ComposerPrompt {
    * screen's own files from the shell every screen shares (the runtime fallback for routes with no page found).
    */
   pageSrcs?: Readonly<Record<string, readonly string[]>>;
+  /** SR-3: the page the target's frame landed on when it isn't the screen's route; the prompt is about that page. */
+  landed?: string;
 }
 
 /** The host's composer commands, beside the editor's own (the host passes them in the same `commands`). */
@@ -512,6 +514,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         ...(st.plan ? { plan: true } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs } : {}),
+        ...landedOf(target.frameId, frames, overlay?.getState().landed),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
@@ -1505,4 +1508,11 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean,
     };
     // A panel opening moves the capsule without resizing it, so its placement re-runs this too.
   }, [ref, hidden, left, right]);
+}
+
+/** SR-3: `{ landed }` when the target's frame shows a page other than its screen's route. */
+function landedOf(frameId: string | null, frames: readonly Frame[], landed: Readonly<Record<string, string>> | undefined): { landed?: string } {
+  const f = frameId ? frames.find((x) => x.id === frameId) : undefined;
+  const drift = f && !f.draft ? driftOf(f.route, landed?.[f.id]) : null;
+  return drift ? { landed: drift } : {};
 }

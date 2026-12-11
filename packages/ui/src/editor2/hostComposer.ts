@@ -250,14 +250,17 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
         ...promptExtras(p),
       });
     }
+    // SR-3: the page the frame shows now (Interact followed a link): prompts are about it, until Keep makes it the route.
+    const route = p.landed?.startsWith("/") ? p.landed : frame.route;
+    const screen = { name: frame.name, route };
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
     if (el)
       return dispatch({
         prompt: p.text,
         selection: elementSelection(el),
-        context: promptContext(frame, p.mentions),
-        route: frame.route,
+        context: promptContext(screen, p.mentions),
+        route,
         ...promptExtras(p),
       });
     // SR-3: a whole screen is its page: where discovery says the route's component is written, else the runtime
@@ -268,18 +271,18 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       .frames.filter((f) => !f.draft && f.route && !f.id.startsWith("option-"))
       .map((f) => f.id);
     // The page's first element the frame draws (a JSX location the edit can anchor on), else where its component is declared.
-    const declared = pageSrc(all, frame.route);
+    const declared = pageSrc(all, route);
     const pageFile = declared ? srcFile(declared) : null;
     const found = declared ? ((p.pageSrcs?.[frame.id] ?? []).find((x) => srcFile(x) === pageFile) ?? declared) : null;
-    const fallback = found ? null : ownPage(p.pageSrcs ?? {}, frame.id, live, all, frame);
+    const fallback = found ? null : ownPage(p.pageSrcs ?? {}, frame.id, live, all, screen);
     const src = found ?? fallback?.src;
-    if (!src) return fail(p.text, noPageYet(frame), p);
+    if (!src) return fail(p.text, noPageYet(screen), p);
     dispatch({
       prompt: p.text,
       selection: screenSelection(src, frame),
-      context: promptContext(frame, p.mentions),
-      route: frame.route,
-      screen: { route: frame.route, page: srcFile(src), ...(fallback ? { own: fallback.own } : {}) },
+      context: promptContext(screen, p.mentions),
+      route,
+      screen: { route, page: srcFile(src), ...(fallback ? { own: fallback.own } : {}) },
       ...promptExtras(p),
     });
   };

@@ -170,6 +170,21 @@ describe("screen targets send the page", () => {
     expect(added[0]!.error).toMatch(/^This screen has no page of its own yet/);
   });
 
+  it("a frame that landed on another page (Interact) sends that page's route", async () => {
+    const sent: PromptDetail[] = [];
+    const customers = { path: "/customers", label: "Customers", dynamic: false, source: "router" as const, file: "src/App.tsx", line: 44 };
+    await host([declared, { ...customers, page: { file: "src/pages/Customers.tsx", line: 3 } }], sent)({
+      text: "Calmer",
+      target: { frameId: "s2", name: "Invoices" },
+      mentions: [],
+      landed: "/customers",
+    } as never);
+    expect(sent[0]!.route).toBe("/customers");
+    expect(sent[0]!.selection.src).toBe("src/pages/Customers.tsx:3");
+    expect(sent[0]!.screen).toEqual({ route: "/customers", page: "src/pages/Customers.tsx" });
+    expect(sent[0]!.context).toContain("Screen: Invoices (/customers)");
+  });
+
   it("an element inside a screen keeps its own src and sends no screen scope", async () => {
     const sent: PromptDetail[] = [];
     await host([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }], sent)({
