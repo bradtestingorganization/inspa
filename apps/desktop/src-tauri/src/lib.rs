@@ -15,7 +15,8 @@
 //! (`open_in_chrome`, chrome.rs, #224) and system notifications (`notify`, notify.rs, #961), and only on the
 //! launcher's own origin (a capability added at run time with the exact port).
 //!
-//! A release built with an updater key also checks for updates (updater.rs, #129); without one it never does.
+//! A release built with an updater key also checks for updates (updater.rs, #129); without one it never does. An update
+//! the person put off is told to the editor for its update banner (update_ready.rs, #1076), with no permission.
 
 pub mod chrome;
 pub mod deep_link;
@@ -29,6 +30,7 @@ mod quit_hook;
 mod smoke;
 pub mod system;
 pub mod update_config;
+pub mod update_ready;
 mod updater;
 #[cfg(windows)]
 mod winjob;
@@ -418,7 +420,8 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
                 first_load.call_once(|| eprintln!("[shell] first page loaded {} ms after start", started_at.elapsed().as_millis()));
                 #[cfg(feature = "smoke")]
                 smoke::page_loaded(&window, payload.url());
-                let _ = &window;
+                // SF-6 (#1076): a page loaded after the updater found an update reads it too.
+                updater::page_loaded(&window);
             }
         })
         .on_navigation(move |url| {

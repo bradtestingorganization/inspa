@@ -9,16 +9,18 @@
  *
  * The options are rebuilt from git (`variantSetFromBranch`), since this process never held
  * them. The step goes into the newest design session that starts from HEAD (what `npx inspa`
- * resumes), else a new one. With Visual only on (#239), an option that changes behaviour is held for the
- * designer's approval instead (`holdOption`): the answer carries `needsApproval` and no step. A board running at the same time still shows its own copy of the
+ * resumes), else a new one. An option the Ask first rules stop (#142, #848: more than `maxFiles` files, a new
+ * dependency, or with Visual only on (#239) a change to behaviour) is held for the designer's approval instead
+ * (`holdOption`): the answer carries `needsApproval` and no step. One that changes a locked element is refused (#143). A board running at the same time still shows its own copy of the
  * options until it is reloaded.
  */
 import {
   continueWithVariant,
   createSession,
+  askFirstNote,
   holdOption,
-  holdsForBehaviour,
   listSessions,
+  optionAskFirst,
   readAgentControls,
   SessionConflictError,
   variantSetFromBranch,
@@ -86,11 +88,15 @@ export const tool: McpTool = protocolTool({
 
     const cleaned = keepOthers ? [variant] : variants;
     const prompt = variant.summary || `option ${variant.letter.toUpperCase()}`;
-    // Visual only (#239): an option that changes behaviour is held for the designer's approval, as on the board.
+    // Ask first (#142, #848) and Visual only (#239): an option the rules stop is held for the designer's approval, as
+    // an agent run is: more than `maxFiles` files, a new dependency, or a change to behaviour with Visual only on.
     let held: NeedsApproval | undefined;
+    let note = "";
     try {
-      if (holdsForBehaviour(controls.visualOnly, variant.behaviourChange)) {
-        held = await holdOption({ session, variant, variants: cleaned, prompt, rules: controls.approval });
+      const asked = await optionAskFirst(ctx.root, variant, controls);
+      if (asked.verdict.needsApproval) {
+        note = askFirstNote(asked.verdict, asked.change, controls.approval);
+        held = await holdOption({ session, variant, variants: cleaned, prompt, rules: controls.approval, ...asked });
       } else {
         await continueWithVariant({ session, variant, variants: cleaned, prompt });
       }
@@ -110,9 +116,8 @@ export const tool: McpTool = protocolTool({
     const removed = cleaned.map((v) => v.branch);
     const kept = variants.filter((v) => !removed.includes(v.branch)).map((v) => v.branch);
     if (held) {
-      const why = variant.behaviourChange!.reasons;
       const lines = [
-        `Held option ${variant.letter.toUpperCase()} (${variant.branch}) for the designer's approval: it changes how the app behaves, and Visual only is on (${why.join("; ")}).`,
+        `Held option ${variant.letter.toUpperCase()} (${variant.branch}) for the designer's approval, under the same Ask first rules as an agent run. ${note}`,
         `The working tree is unchanged. Once approved in Inspa (run ${held.id}), it lands as a step of the session.`,
         `Removed ${removed.join(", ")}.`,
         ...(kept.length ? [`Kept ${kept.join(", ")}.`] : []),

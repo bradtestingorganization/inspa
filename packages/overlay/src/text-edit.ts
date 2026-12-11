@@ -1,7 +1,8 @@
 /**
  * Inline text editing (#236) inside the overlay (./client.ts): double-click asks the UI whether the
  * selection's text is static (`inspa:text-request`); `inspa:text-begin` makes it editable in place,
- * and Enter / blur commits (`inspa:text-commit`) or Esc cancels, putting React's own text nodes back.
+ * and Enter, Esc or blur commits (`inspa:text-commit`; OV-9, master doc › E06: "Esc or a click outside keeps the
+ * text; ⌘Z reverts"). `cancelText` (a mode switch, present mode) drops the edit, putting React's own text nodes back.
  */
 import { SRC_ATTRIBUTE, USAGE_ATTRIBUTE } from "./constants.js";
 import type { MessageHandlers } from "./features.js";
@@ -63,10 +64,7 @@ export function createTextEdit(host: TextEditHost) {
     for (const o of doc.querySelectorAll(`[${SRC_ATTRIBUTE}]`)) {
       if (sameStamp(o, src, usage) && collapse(o.textContent) === text) count++;
     }
-    post(
-      { type: "inspa:text-request", version: PROTOCOL_VERSION, src, ...(usage ? { usage } : {}), text, count: Math.max(1, count) },
-      parentOrigin,
-    );
+    post({ type: "inspa:text-request", version: PROTOCOL_VERSION, src, ...(usage ? { usage } : {}), text, count: Math.max(1, count) }, parentOrigin);
   }
 
   function beginText(src: string) {

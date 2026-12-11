@@ -52,6 +52,11 @@ const GIT_WORDS = /\b(commit|branch|PR|pull|push|main|merge)\b/i;
 
 test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then the next one along the toolbar is instant", async ({ page }) => {
   await open(page);
+  // Rest only once the first screen has settled: its app loading under a resting pointer (a window blur, a scroll)
+  // ends the pending 300 ms rest, and a pointer that never moves again gets no tooltip (#880, #1322 e2e (3)).
+  const first = page.getByTestId("editor-frame").first();
+  await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
+  await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
   const steps = page.getByTestId("editor-steps");
   const mark = page.getByTestId("editor-mark");
@@ -464,6 +469,20 @@ test("SF-8: a link dropped on the canvas goes into the prompt; a drag that start
 
 test("SF-8: an image dropped on empty canvas becomes an image note where it landed, and stays after a reload", async ({ page }) => {
   await open(page);
+  // The drop point is read in window px: wait for the late pages bar, whose arrival refits the first open's camera
+  // (#1327: on CI the drop beat it at 88%, the refit to 82% moved the note 42 px), and for the camera to hold still.
+  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
+  const frame = page.getByTestId("editor-frame").first();
+  let last = "";
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const now = JSON.stringify(await box(frame));
+      const still = now === last;
+      last = now;
+      return still;
+    })
+    .toBe(true);
   const png = tinyPng();
   const at = await emptyPoint(page);
   await drag(page, "dragenter", at.x, at.y, undefined, png);

@@ -16,6 +16,7 @@ import { FakeAgent, type CommandRunner } from "@inspa/core";
 import { createVariantsApi, type VariantsApi } from "./api.js";
 import { createEditApi } from "./edit-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
+import { tool as pickOption } from "./mcp/tools/pick-variant.js";
 
 const TABLE = `import React from "react";
 
@@ -223,5 +224,54 @@ describe("Visual only: options carry the Behaviour change flag to their hand-off
     expect(cont).toMatchObject({ status: 409, body: { reason: "conflict", files: [REL] } });
     expect(((await (await fetch(`${base}/api/runs/held`)).json()) as { runs: unknown[] }).runs).toEqual([]);
     expect(((await (await fetch(`${base}/api/variants`)).json()) as { variants: unknown[] }).variants).toHaveLength(1);
+  });
+});
+
+describe("Ask first: a pick is held under the same rules as an agent run (#848)", () => {
+  const DEP = "inspa-fake-dep";
+  const deps = async () => (JSON.parse(await readFile(path.join(repo, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies;
+
+  beforeEach(async () => {
+    await writeFile(path.join(repo, "package.json"), `${JSON.stringify({ name: "app", private: true }, null, 2)}\n`);
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "package.json");
+  });
+
+  it("continuing with an option that adds a dependency is held with reason dependency; approved, it lands the variant step", async () => {
+    const made = await post("/api/variants", { selection: TABLE_EL, prompt: "tint the table fake:dep", n: 2 });
+    expect(made.status).toBe(200);
+    const picked = (made.body["variants"] as Option[])[1]!;
+    const cont = await post("/api/variants/continue", { id: picked.id, holdForApproval: true });
+    expect(cont.status).toBe(200);
+    const needs = cont.body["needsApproval"] as { id: string; reasons: string[]; dependencies?: string[] };
+    expect(needs.reasons).toContain("dependency");
+    expect(needs.dependencies).toEqual([DEP]);
+    expect(cont.body["step"]).toBeUndefined();
+    expect(await deps()).toBeUndefined();
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
+
+    const ok = await post("/api/runs/approve", { id: needs.id });
+    expect(ok).toMatchObject({ status: 200, body: { ok: true, id: needs.id, step: 1 } });
+    expect(await deps()).toEqual({ [DEP]: "1.0.0" });
+    expect((await steps()).at(-1)).toMatchObject({ n: 1, kind: "variant", prompt: "tint the table fake:dep" });
+  });
+
+  it("MCP pick_option holds it and leaves the files untouched; POST /api/runs/approve lands it as the variant step", async () => {
+    core.writeAgentControls(repo, { visualOnly: false });
+    const made = await post("/api/variants", { selection: TABLE_EL, prompt: "tint the table fake:dep", n: 2 });
+    expect(made.status).toBe(200);
+    const branch = git(repo, "branch", "--list", "--format=%(refname:short)", "inspa/*").split("\n").sort()[0]!;
+    const picked = await pickOption.run({ branch }, { root: repo });
+    expect(picked.isError).toBeFalsy();
+    const out = JSON.parse(picked.content[1]!.text!) as { needsApproval: { id: string; reasons: string[]; dependencies: string[] } };
+    expect(out.needsApproval).toMatchObject({ reasons: ["dependency"], dependencies: [DEP] });
+    expect(await deps()).toBeUndefined();
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
+
+    const ok = await post("/api/runs/approve", { id: out.needsApproval.id });
+    expect(ok).toMatchObject({ status: 200, body: { ok: true, id: out.needsApproval.id } });
+    expect(ok.body["step"]).toEqual(expect.any(Number));
+    expect(await deps()).toEqual({ [DEP]: "1.0.0" });
+    expect((await steps()).at(-1)).toMatchObject({ kind: "variant" });
   });
 });

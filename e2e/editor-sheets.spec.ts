@@ -56,6 +56,9 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    // The first open's pages bar ("Add N more") mounts after the frames and refits the camera under it (Canvas.tsx,
+    // useSafeAreaCamera), moving every frame down; a header hovered before that loses its hover and hides its chips.
+    await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
   }
 
   async function noGitWords(scope: Locator): Promise<void> {
@@ -223,14 +226,14 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await page.locator('[data-testid^="editor-home-project-"]').first().click();
     await expect(page.getByTestId("editor-home-context-count")).toHaveText("Context · 0");
     await page.getByRole("button", { name: "Paste a link" }).click();
-    await page.getByTestId("editor-home-context-url").fill("https://example.com/brief");
+    await page.getByTestId("editor-home-context-url").fill("https://example.test/brief");
     await page.getByTestId("editor-home-context-add").click();
     await expect(page.getByTestId("editor-home-context-count")).toHaveText("Context · 1");
     const dir = join(app, "inspa", "context");
     expect(existsSync(dir)).toBe(true);
     const files = readdirSync(dir).filter((f) => !f.startsWith("."));
     expect(files).toHaveLength(1);
-    expect(readFileSync(join(dir, files[0]!), "utf8")).toContain("https://example.com/brief");
+    expect(readFileSync(join(dir, files[0]!), "utf8")).toContain("https://example.test/brief");
   });
 
   test("5. Share › Snapshot shows the public notice once, posts, and shows the link", async ({ page, context }) => {

@@ -25,8 +25,9 @@ import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import type { BehaviourChange } from "./guardrails/visual-only.js";
 import { behaviourChangeOf } from "./edit/behaviour.js";
 import type { NeedsApproval } from "./edit/events.js";
-import { holdBehaviourStep, holdsForFiles } from "./edit/hold-step.js";
+import { holdBehaviourStep } from "./edit/hold-step.js";
 import type { AskFirstRules } from "./controls.js";
+import type { AskFirstVerdict, StepChangeSet } from "./guardrails/ask-first.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
 import { slugify, variantCommitMessage } from "./naming.js";
 import { outsideScope, type VariantDirection } from "./plan.js";
@@ -870,26 +871,30 @@ function optionStep(opts: Pick<ContinueOptions, "variant" | "variants" | "prompt
 export interface HoldOptionOptions extends Pick<ContinueOptions, "session" | "variant" | "variants" | "prompt" | "src" | "component" | "vote"> {
   /** The designer's ask-first rules (`readAgentControls(root).approval`). */
   rules: AskFirstRules;
+  /** Why it is held and what it changes (`optionAskFirst`, `edit/hold-step.ts`); `verdict.needsApproval` must be true. */
+  verdict: AskFirstVerdict;
+  change: StepChangeSet;
 }
 
 /**
- * Visual only (#239): with it on, a picked option that changes behaviour is held for approval (reason
- * `"behaviour"`, `edit/hold-step.ts`) instead of applied. The files and the session are not touched; approved
+ * Ask first (#142, #848) and Visual only (#239): a picked option the ask-first rules stop (`optionAskFirst`: more than
+ * `maxFiles` files, a new dependency, a changed locked element, or a change to behaviour with Visual only on) is held
+ * for approval (`edit/hold-step.ts`) instead of applied. The files and the session are not touched; approved
  * (`POST /api/runs/approve`), it lands as the `variant` step {@link continueWithVariant} would have made, with its
  * flag. Every option is then removed, as after a pick. On conflict it throws `SessionConflictError`, holds nothing
  * and keeps the options live.
  */
 export async function holdOption(opts: HoldOptionOptions): Promise<NeedsApproval> {
   const { session, variant } = opts;
-  if (!variant.behaviourChange && !holdsForFiles(opts.rules, variant.changedFiles))
-    throw new Error("Only an option that changes behaviour or more files than the ask-first rules allow is held.");
+  if (!opts.verdict.needsApproval) throw new Error("Only an option the ask-first rules stop is held.");
   const patch = await variantPatch(session.root, variant);
   const held = await holdBehaviourStep({
     root: session.root,
     patch,
     files: variant.changedFiles,
     step: optionStep(opts),
-    behaviourChange: variant.behaviourChange,
+    verdict: opts.verdict,
+    change: opts.change,
     rules: opts.rules,
     idPrefix: "pick",
   });
