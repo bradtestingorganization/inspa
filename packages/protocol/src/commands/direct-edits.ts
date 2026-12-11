@@ -94,8 +94,8 @@ export const structureEditCommand = defineCommand({
   }),
 });
 
-/** Where an element's text lives (core `TextSourceKind`): its own JSX, a prop at a call site, a constant, seed data. */
-const TextSourceKindSchema = z.enum(["jsx-text", "prop", "constant", "data"]);
+/** Where an element's text lives (core `TextSourceKind`): its own JSX, a prop at a call site, a constant, seed data, a locale file string (#1005). */
+const TextSourceKindSchema = z.enum(["jsx-text", "prop", "constant", "data", "locale"]);
 
 /** One literal that renders as the text (core `TextSource`). */
 export const TextSourceSchema = z.object({

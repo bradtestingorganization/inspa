@@ -9,7 +9,12 @@
  *     attribute is a hit, an expression attribute is traced on from the call site's file;
  *   - a constant or a label map: `const X = "…"`, `MAP[key]`, `MAP.key`, also through imports;
  *   - seed / fixture data: `inv.customer` where `inv` can't be resolved (a `.map` callback
- *     parameter) → every `customer: "<the rendered text>"` property in the project.
+ *     parameter) → every `customer: "<the rendered text>"` property in the project;
+ *   - a translation (#1005): `t("invoices.title")`, `i18n.t(…)`, `$t(…)`, `formatMessage({ id })`
+ *     with a literal key → that key's string in the project's locale files
+ *     (`src/locales/en.json`, `public/locales/en/common.json`, `messages/en.json`; nested or
+ *     dotted keys, an i18next `ns:key` prefix). Only the locale whose value is the rendered text
+ *     is a hit, which picks the current locale; the same value in two files is `ambiguous`.
  *
  * A literal is only ever a hit when its value **is** the rendered string (exact match after
  * whitespace normalization), so the tracer never proposes editing a literal that isn't what the
@@ -25,7 +30,7 @@ import ts from "typescript";
 import { decodeJsxEntities, findJsxElement, normalizeText } from "./text.js";
 
 /** Where the literal sits, for the editor chip. */
-export type TextSourceKind = "jsx-text" | "prop" | "constant" | "data";
+export type TextSourceKind = "jsx-text" | "prop" | "constant" | "data" | "locale";
 
 /** One literal that renders as the designer's text. */
 export interface TextSource {
@@ -39,7 +44,7 @@ export interface TextSource {
   at: string;
   /** The literal's value as it renders. */
   text: string;
-  /** How it was reached, for the chip: `<PageHeader title>`, `STATUS_LABEL`, `customer`. */
+  /** How it was reached, for the chip: `<PageHeader title>`, `STATUS_LABEL`, `customer`, a locale key `invoices.title`. */
   via?: string;
 }
 
@@ -59,7 +64,13 @@ export type TextTrace =
 export interface TextProject {
   files(): readonly string[];
   read(file: string): string | undefined;
+  /** Locale JSON files (#1005), kept apart from `files()` so prop and data searches never parse them. */
+  localeFiles?(): readonly string[];
 }
+
+/** A locale file in a common layout: `<dir>/<lang>.json` or `<dir>/<lang>/<ns>.json` under a locale directory. */
+const LOCALE_FILE_RE = /(^|\/)(locales?|messages|i18n|lang|langs|translations)\/([^/]+\/)?[^/]+\.json$/i;
+const MAX_LOCALE_FILES = 200;
 
 const SOURCE_RE = /\.(tsx?|jsx?|mjs|cjs)$/i;
 const SKIP_FILE_RE = /(\.d\.ts|\.(test|spec|stories)\.[cm]?[jt]sx?)$/i;
@@ -89,7 +100,33 @@ export function diskProject(root: string): TextProject {
       }
     }
   };
+  let locales: string[] | undefined;
+  const walkLocales = (rel: string, depth: number, out: string[]) => {
+    if (out.length >= MAX_LOCALE_FILES || depth > 6) return;
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(join(root, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.name.startsWith(".")) continue;
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name)) walkLocales(child, depth + 1, out);
+      } else if (e.isFile() && LOCALE_FILE_RE.test(child)) {
+        out.push(child);
+      }
+    }
+  };
   return {
+    localeFiles() {
+      if (!locales) {
+        locales = [];
+        walkLocales("", 0, locales);
+      }
+      return locales;
+    },
     files() {
       if (!list) {
         list = [];
@@ -113,7 +150,11 @@ export function diskProject(root: string): TextProject {
 
 /** An in-memory project, for tests. */
 export function memoryProject(files: Record<string, string>): TextProject {
-  return { files: () => Object.keys(files), read: (f) => files[f] };
+  return {
+    files: () => Object.keys(files).filter((f) => !f.endsWith(".json")),
+    read: (f) => files[f],
+    localeFiles: () => Object.keys(files).filter((f) => LOCALE_FILE_RE.test(f)),
+  };
 }
 
 type Lit = ts.StringLiteral | ts.NoSubstitutionTemplateLiteral | ts.JsxText;
@@ -165,7 +206,8 @@ export class TextTracer {
   parse(file: string): ts.SourceFile | undefined {
     if (this.parsed.has(file)) return this.parsed.get(file) ?? undefined;
     const code = this.project.read(file);
-    const sf = code === undefined ? null : ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
+    const kind = /\.json$/i.test(file) ? ts.ScriptKind.JSON : scriptKind(file);
+    const sf = code === undefined ? null : ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, kind);
     this.parsed.set(file, sf);
     if (sf) this.sfFile.set(sf, file);
     return sf ?? undefined;
@@ -221,6 +263,27 @@ export class TextTracer {
     }
     if (ts.isIdentifier(e)) return this.identifier(sf, e, rank, depth, via);
     if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return this.member(sf, e, rank, depth, via);
+    // A translation with a literal key: its string in the locale files. One element's trace only,
+    // so find and replace (#402) keeps to source literals.
+    if (ts.isCallExpression(e) && this.text !== null) {
+      const key = translationKey(e);
+      if (key !== undefined) this.locale(key, rank);
+    }
+  }
+
+  /** The string `key` names in each locale file (#1005); `ns:key` looks only in `<ns>.json`. */
+  private locale(key: string, rank: number): void {
+    const files = this.project.localeFiles?.() ?? [];
+    const colon = key.indexOf(":");
+    const ns = colon > 0 ? key.slice(0, colon) : undefined;
+    for (const file of files) {
+      const base = posix.basename(file, ".json");
+      const lookup = ns !== undefined && base === ns ? key.slice(colon + 1) : key;
+      const sf = this.parse(file);
+      const top = sf?.statements[0];
+      if (!sf || !top || !ts.isExpressionStatement(top) || !ts.isObjectLiteralExpression(top.expression)) continue;
+      for (const node of jsonKey(top.expression, lookup)) this.literal(sf, node, rank + 1, key, "locale");
+    }
   }
 
   private identifier(sf: ts.SourceFile, id: ts.Identifier, rank: number, depth: number, via?: string): void {
@@ -398,6 +461,40 @@ function unwrap(e: ts.Expression): ts.Expression {
     else if (ts.isSatisfiesExpression(e)) e = e.expression;
     else return e;
   }
+}
+
+/** Translation functions, as the editor's `LOCALE_CALL` names them: `t`, `i18n.t`, `$t`, `translate`, `formatMessage`. */
+const TRANSLATE_FNS = new Set(["t", "$t", "translate", "formatMessage"]);
+
+/** The literal key of a translation call (`t("a.b")`, `formatMessage({ id: "a.b" })`); undefined when computed. */
+function translationKey(e: ts.CallExpression): string | undefined {
+  const callee = unwrap(e.expression);
+  const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+  if (!name || !TRANSLATE_FNS.has(name) || !e.arguments.length) return undefined;
+  const arg = unwrap(e.arguments[0]!);
+  if (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) return arg.text || undefined;
+  if (ts.isObjectLiteralExpression(arg)) {
+    const id = arg.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propName(p.name) === "id");
+    const v = id && unwrap(id.initializer);
+    if (v && (ts.isStringLiteral(v) || ts.isNoSubstitutionTemplateLiteral(v))) return v.text || undefined;
+  }
+  return undefined;
+}
+
+/** The string values `key` names in a locale object: nested (`{a: {b}}`), flat (`{"a.b"}`) or mixed. */
+function jsonKey(obj: ts.ObjectLiteralExpression, key: string, depth = 0): ts.StringLiteral[] {
+  if (depth > 16) return [];
+  const out: ts.StringLiteral[] = [];
+  for (const p of obj.properties) {
+    if (!ts.isPropertyAssignment(p)) continue;
+    const name = propName(p.name);
+    if (name === undefined) continue;
+    if (name === key && ts.isStringLiteral(p.initializer)) out.push(p.initializer);
+    else if (key.startsWith(`${name}.`) && ts.isObjectLiteralExpression(p.initializer)) {
+      out.push(...jsonKey(p.initializer, key.slice(name.length + 1), depth + 1));
+    }
+  }
+  return out;
 }
 
 function keyOf(e: ts.Expression): string | undefined {

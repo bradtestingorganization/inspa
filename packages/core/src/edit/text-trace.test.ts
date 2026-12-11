@@ -193,3 +193,134 @@ describe("inspectText / editJsxText with the tracer (on disk)", () => {
     expect(await readFile(join(root, "src/Page.tsx"), "utf8")).toBe(files["src/Page.tsx"]);
   });
 });
+
+describe("translated text: a locale file string (#1005)", () => {
+  const APP = `import { t } from "./i18n";
+export function App() {
+  return (
+    <main>
+      <h1>{t("title")}</h1>
+      <h2>{i18n.t("invoices.heading")}</h2>
+      <p>{$t("invoices.empty")}</p>
+      <span>{intl.formatMessage({ id: "common:save" })}</span>
+      <em>{t(key)}</em>
+    </main>
+  );
+}
+`;
+  const EN = `{
+  "title": "Invoices",
+  "invoices": {
+    "heading": "All invoices",
+    "empty": "Nothing here"
+  }
+}
+`;
+  const DE = `{\n  "title": "Rechnungen",\n  "invoices.heading": "Alle Rechnungen"\n}\n`;
+  const base = { "src/App.tsx": APP, "src/locales/en.json": EN, "src/locales/de.json": DE };
+
+  it("resolves a flat, nested or dotted key in the locale whose value is the rendered text", () => {
+    expect(trace(base, "src/App.tsx", "<h1", "Invoices")).toMatchObject({
+      found: true,
+      source: { kind: "locale", file: "src/locales/en.json", line: 2, at: "src/locales/en.json:2:12", text: "Invoices", via: "title" },
+    });
+    expect(trace(base, "src/App.tsx", "<h2", "All invoices")).toMatchObject({
+      found: true,
+      source: { kind: "locale", file: "src/locales/en.json", line: 4, via: "invoices.heading" },
+    });
+    // The German locale keeps the same key flat: the rendered text picks the file.
+    expect(trace(base, "src/App.tsx", "<h2", "Alle Rechnungen")).toMatchObject({
+      found: true,
+      source: { kind: "locale", file: "src/locales/de.json", line: 3 },
+    });
+    expect(trace(base, "src/App.tsx", "<p", "Nothing here")).toMatchObject({ found: true, source: { via: "invoices.empty" } });
+  });
+
+  it("an i18next ns:key looks in <lang>/<ns>.json under public/locales", () => {
+    const files = { ...base, "public/locales/en/common.json": `{ "save": "Save" }\n`, "public/locales/en/other.json": `{ "save": "Save" }\n` };
+    expect(trace(files, "src/App.tsx", "<span", "Save")).toMatchObject({
+      found: true,
+      source: { kind: "locale", file: "public/locales/en/common.json", via: "common:save" },
+    });
+  });
+
+  it("stays untraced for a computed key, a value that isn't the rendered text, or no locale files", () => {
+    expect(trace(base, "src/App.tsx", "<em", "Invoices")).toMatchObject({ found: false, reason: "untraced", expr: "t(key)" });
+    expect(trace(base, "src/App.tsx", "<h1", "Bills")).toMatchObject({ found: false, reason: "untraced", expr: `t("title")` });
+    expect(trace({ "src/App.tsx": APP }, "src/App.tsx", "<h1", "Invoices")).toMatchObject({ found: false, reason: "untraced" });
+  });
+
+  it("the same value in two locale files is ambiguous, so the agent handles it", () => {
+    const files = { ...base, "src/locales/en-GB.json": `{ "title": "Invoices" }\n` };
+    const t = trace(files, "src/App.tsx", "<h1", "Invoices");
+    expect(t).toMatchObject({ found: false, reason: "ambiguous" });
+    expect(t.found ? [] : t.candidates.map((c) => c.file).sort()).toEqual(["src/locales/en-GB.json", "src/locales/en.json"]);
+  });
+
+  it("locale JSON never feeds prop or data searches", () => {
+    const project = memoryProject({ "src/data/seed.json": `{ "customer": "Acme" }`, ...base });
+    expect(project.files()).toEqual(["src/App.tsx"]);
+    expect(project.localeFiles?.()).toEqual(["src/locales/en.json", "src/locales/de.json"]);
+  });
+
+  describe("on disk", () => {
+    let dir: string;
+    afterEach(async () => {
+      if (dir) await rm(dir, { recursive: true, force: true });
+    });
+    async function project(files: Record<string, string>): Promise<string> {
+      dir = await mkdtemp(join(tmpdir(), "inspa-locale-"));
+      for (const [f, body] of Object.entries(files)) {
+        await mkdir(join(dir, f, ".."), { recursive: true });
+        await writeFile(join(dir, f), body);
+      }
+      return dir;
+    }
+
+    it("finds locale files in the common layouts, not in node_modules", async () => {
+      const root = await project({
+        ...base,
+        "public/locales/fr/common.json": "{}",
+        "messages/en.json": "{}",
+        "node_modules/x/locales/en.json": "{}",
+        "src/config.json": "{}",
+      });
+      expect([...(diskProject(root).localeFiles?.() ?? [])].sort()).toEqual([
+        "messages/en.json",
+        "public/locales/fr/common.json",
+        "src/locales/de.json",
+        "src/locales/en.json",
+      ]);
+    });
+
+    it("inspects as a locale string and edits only that JSON value", async () => {
+      const root = await project(base);
+      const h1 = "src/App.tsx:5:7";
+      expect(await inspectText(root, h1, undefined, "Invoices")).toMatchObject({
+        editable: true,
+        kind: "locale",
+        file: "src/locales/en.json",
+        at: "src/locales/en.json:2:12",
+        via: "title",
+      });
+      const r = await editJsxText(root, { src: h1, text: "Bills", expect: "Invoices", at: "src/locales/en.json:2:12" });
+      expect(r).toMatchObject({ file: "src/locales/en.json", oldText: "Invoices", text: "Bills" });
+      expect(r.diff.diff).toContain(`+  "title": "Bills",`);
+      expect(await readFile(join(root, "src/locales/en.json"), "utf8")).toBe(EN.replace(`"Invoices"`, `"Bills"`));
+      expect(await readFile(join(root, "src/locales/de.json"), "utf8")).toBe(DE);
+      expect(await readFile(join(root, "src/App.tsx"), "utf8")).toBe(APP);
+      // Quotes and backslashes stay valid JSON.
+      await editJsxText(root, { src: "src/App.tsx:6:7", text: `All "open" \\ paid`, expect: "All invoices" });
+      expect(JSON.parse(await readFile(join(root, "src/locales/en.json"), "utf8"))).toMatchObject({ invoices: { heading: `All "open" \\ paid` } });
+    });
+
+    it("refuses when the value no longer matches what the designer saw, changing nothing", async () => {
+      const root = await project(base);
+      await expect(editJsxText(root, { src: "src/App.tsx:5:7", text: "Bills", expect: "Receipts" })).rejects.toMatchObject({ reason: "untraced" });
+      await expect(
+        editJsxText(root, { src: "src/App.tsx:5:7", text: "Bills", expect: "Invoices", at: "src/locales/de.json:2:12" }),
+      ).rejects.toMatchObject({ reason: "stale" });
+      expect(await readFile(join(root, "src/locales/en.json"), "utf8")).toBe(EN);
+    });
+  });
+});

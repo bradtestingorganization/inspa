@@ -341,7 +341,8 @@ function traced(root: string, project: TextProject, src: string, usage: string |
  * e.g. `<Button>Save</Button>`.
  *
  * With `text` (what the element renders), text that comes from an expression is traced to
- * its source literal (#337): a prop at a call site, a constant or label map, or seed data.
+ * its source literal (#337): a prop at a call site, a constant or label map, seed data, or a
+ * translation's string in a locale file (#1005, `kind: "locale"`, the key in `via`).
  * No single literal is `untraced` / `ambiguous` with `agent: true`, so the UI hands the
  * change to the agent. Without `text`, an expression is refused as before (`expression`).
  */

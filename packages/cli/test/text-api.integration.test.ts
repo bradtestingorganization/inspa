@@ -3,7 +3,7 @@
  * real Inspa server with a design session, on a temp git copy of examples/ledgerly. No agent runs.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -114,6 +114,38 @@ describe("inline text editing API (#236)", () => {
 
     expect((await post("/api/text-edit", { text: "x" })).status).toBe(400);
     expect((await get("/api/text")).status).toBe(400);
+    expect(git("status", "--porcelain")).toBe("");
+    expect(agentRuns).toBe(0);
+  });
+
+  it("edits translated text in its locale file (#1005) as a `text` step that undo reverts", async () => {
+    const HELLO = "src/Hello.tsx";
+    const EN = "src/locales/en.json";
+    const en = `{\n  "hello": {\n    "title": "Invoices"\n  }\n}\n`;
+    writeFileSync(join(dir, HELLO), `const t = (key: string) => key;\nexport function Hello() {\n  return <h1>{t("hello.title")}</h1>;\n}\n`);
+    mkdirSync(join(dir, "src/locales"), { recursive: true });
+    writeFileSync(join(dir, EN), en);
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "i18n fixture");
+
+    const h1 = loc(HELLO, "<h1");
+    const info = (await (await get(`/api/text?src=${encodeURIComponent(h1)}&text=Invoices`)).json()) as Record<string, unknown>;
+    expect(info).toMatchObject({ editable: true, kind: "locale", file: EN, via: "hello.title", at: `${EN}:3:14` });
+
+    // The value no longer what the designer saw: refused, nothing written.
+    let res = await post("/api/text-edit", { src: h1, text: "Bills", expect: "Receipts" });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ ok: false, reason: "untraced" });
+
+    res = await post("/api/text-edit", { src: h1, text: "Bills", expect: "Invoices", at: info.at });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, file: EN, files: [EN], message: 'Text: "Invoices" → "Bills"' });
+    expect(read(EN)).toBe(en.replace('"Invoices"', '"Bills"'));
+    const s = (await (await get("/api/session")).json()) as { session: { steps: Array<{ kind: string; files?: string[] }> } };
+    expect(s.session.steps.at(-1)).toMatchObject({ kind: "text", files: [EN] });
+
+    expect((await post("/api/undo")).status).toBe(200);
+    expect(read(EN)).toBe(en);
     expect(git("status", "--porcelain")).toBe("");
     expect(agentRuns).toBe(0);
   });
