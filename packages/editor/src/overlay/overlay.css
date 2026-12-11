@@ -33,6 +33,22 @@
   translate: -50% 0;
   z-index: 30;
 }
+/* C07 (#1413): the shared-section note, once per project; the quiet banner's place and entrance (SF-6). */
+.ed-section-note {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  max-width: calc(100% - 32px);
+  translate: -50% 0;
+  z-index: 30;
+  transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out);
+}
+@starting-style {
+  .ed-section-note { opacity: 0; translate: -50% -4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-section-note { transition: none; }
+}
 /* OV-10: the boundary's clip is the frame's rect, its edge the instance's box inside it (both placed by the layer). */
 .ed-ov .k-boundary-clip { position: absolute; }
 .ed-ov .k-boundary { position: absolute; left: 0; top: 0; }

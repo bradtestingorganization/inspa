@@ -6,6 +6,8 @@
 //   2. A section row's click (or Enter) selects the first page frame that has it and flies the camera there.
 //   3. A press inside the header on pricing.html selects the section: chip `<site-header>`, inspector `<site-header>`,
 //      "all pages", components/site-header.html, Used on 2 pages; composer chip site-header, "Describe a change to every page".
+//      The first time a section is selected, C07's canvas note says so, once per project (gone after Got it and on
+//      the next selection, and after a reload).
 //   4. A repo project (examples/ledgerly) has no Shared sections group.
 //   5. Polish: the group and the selected section in light and dark (screenshots in test-results/editor-shared-sections-shots).
 import type { ChildProcess } from "node:child_process";
@@ -181,6 +183,8 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByTestId("editor-selchip")).toHaveText("<site-header>");
+  // C07's canvas note, the first time a section is selected in this project.
+  await expect(page.getByTestId("editor-section-note")).toContainText("<site-header> is a shared section. Edit it once, it changes on all 2 pages.");
   // The inspector: `<site-header>`, the scope "all pages", the partial's path, and Used on lists both pages.
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-header>");
   await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
@@ -193,6 +197,32 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await page.screenshot({ path: path.join(SHOTS, "site-header-selected-light.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: path.join(SHOTS, "site-header-selected-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  // Once per project: Got it closes it, and selecting the section again (or after a reload) doesn't bring it back.
+  await page.getByTestId("editor-section-note-ok").click();
+  await expect(page.getByTestId("editor-section-note")).toHaveCount(0);
+  // Select the page's own heading, then the header again.
+  const sel = `[data-frame="${id}"] iframe.ed-app`;
+  const f = await page.locator(sel).evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const h = await page
+    .frameLocator(sel)
+    .locator("main h1")
+    .first()
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+  await page.mouse.click(f.x + h.x * f.k, f.y + h.y * f.k);
+  await expect(page.getByTestId("editor-selchip")).not.toHaveText("<site-header>");
+  const again = await headerLinkRect(page, id);
+  await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toHaveText("<site-header>");
+  await expect(page.getByTestId("editor-section-note")).toHaveCount(0);
 });
 
 test("dark: the group reads the same", async ({ page }) => {

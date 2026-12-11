@@ -16,6 +16,7 @@ import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { sectionHit } from "./sectionHit.js";
+import { SectionNote } from "./SectionNote.js";
 import { linkOverlay } from "../layers/overlayLink.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
@@ -979,6 +980,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         ringState={ringState}
         onDoneText={doneTextEdit}
       />
+      {!interact && <SectionNote store={store} />}
       {interact && (
         <div className="v-banner v-banner--quiet ed-interact-banner" role="status" data-testid="editor-interact-banner">
           {INTERACT_BANNER}

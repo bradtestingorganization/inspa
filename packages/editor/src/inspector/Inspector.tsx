@@ -743,7 +743,7 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
       {/* P0-8: before the edit lands, how many screens it changes (the outlined ones), the current one included. */}
       {u.changes.length > 1 && (
         <p className="ed-insp-note ed-insp-blast" data-testid="editor-usedon-changes">
-          Changes {u.changes.length} screens
+          Changes {u.changes.length} {el.section ? "pages" : "screens"}
         </p>
       )}
     </div>
