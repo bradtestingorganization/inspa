@@ -240,7 +240,8 @@ test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banne
   await expect(list.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
   await expect(list.getByTestId("history-entry").first()).toContainText('Undid "Banner two change');
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
-  await expect(page.getByTestId("editor-toast").filter({ hasText: "Restored. 1 turn undone" })).toBeVisible({ timeout: 5000 });
+  // The toast reads the Restore card's own line (#1233), as T-HI-09 asserts.
+  await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Banner two change"' })).toBeVisible({ timeout: 5000 });
   await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo restore");
   // Focus goes to the turn restored to, rather than falling to the page as the banner leaves.
   await expect(list.getByTestId("history-entry").filter({ hasText: "Banner one change" })).toBeFocused();
