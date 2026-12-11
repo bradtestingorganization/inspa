@@ -238,7 +238,11 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
     host: overlayHost(options_, beforeContents),
     oldProgram: afterProgram,
   });
-  const before = errorsIn(beforeProgram, root, targets.filter((f) => beforeContents.get(f) !== undefined));
+  const before = errorsIn(
+    beforeProgram,
+    root,
+    targets.filter((f) => beforeContents.get(f) !== undefined),
+  );
   if (overBudget()) return [tooSlow()];
   const found = newErrors(before, after).sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
   return found.slice(0, MAX_TYPE_FINDINGS).map((e) => ({

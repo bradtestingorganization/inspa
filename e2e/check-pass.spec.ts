@@ -407,7 +407,11 @@ test("a step that breaks the types is sent back once with the compiler's message
     const read = () => readFileSync(join(copy, REL), "utf8");
     type Finding = { kind: string; message: string; by?: string; blocking: boolean; file?: string };
     const edit = async (prompt: string): Promise<Reply> => {
-      const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view: { width: 1280, height: 800 } }, timeout: 120_000 });
+      const res = await request.post(url("/api/edit"), {
+        headers,
+        data: { prompt, selection: SELECTION, view: { width: 1280, height: 800 } },
+        timeout: 120_000,
+      });
       expect(res.status(), await res.text()).toBe(200);
       return (await res.json()) as Reply;
     };

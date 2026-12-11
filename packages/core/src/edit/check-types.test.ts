@@ -53,7 +53,15 @@ describe("checkTypes (#1143, QH-1)", () => {
 
   it("blocks a second copy of an error the file had once", () => {
     const e = { file: "a.ts", line: 1, code: 2322, message: "m" };
-    expect(newErrors([e], [{ ...e, line: 3 }, { ...e, line: 9 }])).toEqual([{ ...e, line: 9 }]);
+    expect(
+      newErrors(
+        [e],
+        [
+          { ...e, line: 3 },
+          { ...e, line: 9 },
+        ],
+      ),
+    ).toEqual([{ ...e, line: 9 }]);
   });
 
   it("checks a new file the step makes", async () => {
@@ -74,7 +82,7 @@ describe("checkTypes (#1143, QH-1)", () => {
     expect(checkTypes(step("src/app.css", "a{}", "b{}"))).toEqual([]);
   });
 
-  it("a TypeScript file with no tsconfig is a non-blocking \"couldn't check types\"", async () => {
+  it('a TypeScript file with no tsconfig is a non-blocking "couldn\'t check types"', async () => {
     await writeFile(join(root, "src/total.ts"), GOOD);
     const findings = checkTypes(step("src/total.ts", GOOD, `${GOOD}${BAD_LINE}\n`));
     expect(findings).toEqual([expect.objectContaining({ blocking: false, by: TYPE_CHECK_NAME })]);

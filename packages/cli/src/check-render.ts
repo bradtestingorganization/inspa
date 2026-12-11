@@ -237,7 +237,11 @@ async function sinceLastWrite(root: string, files: readonly string[]): Promise<n
 
 /** The overlay's text as one finding line: its first line, at most 200 characters. */
 export function overlayLine(text: string): string {
-  const first = text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? "";
+  const first =
+    text
+      .split(/\r?\n/)
+      .find((l) => l.trim())
+      ?.trim() ?? "";
   const line = first.replace(/\s+/g, " ") || "the error overlay is showing";
   return line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line;
 }
