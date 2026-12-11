@@ -54,6 +54,8 @@ export interface PromptDetail {
   context?: string;
   /** The app route the prompt was made on (#264): the step records it and is shot there. */
   route?: string;
+  /** SR-3 (#1140): a whole screen as the target: the server scopes the run to its page (`POST /api/edit { screen }`). */
+  screen?: EditRequest["screen"];
   /** CM-3e: the run's leash. Left out, the project's own controls apply. */
   mode?: "ask" | "visual" | "auto";
   /** CM-6: the reference images attached to the prompt. */
@@ -418,6 +420,7 @@ export function createRunsController(
           // #1134: an open run is sent open every time (Retry and Resume too): the agent plans afresh.
           ...(p.target ? { target: p.target } : {}),
           ...(p.route ? { route: p.route } : {}),
+          ...(p.screen ? { screen: p.screen } : {}),
           ...(p.view ? { view: p.view } : {}),
           ...(p.images?.length ? { images: p.images } : {}),
           ...(p.approved ? { plan: p.approved } : {}),
@@ -1144,6 +1147,17 @@ export function openTarget(t: Partial<OpenEditTarget>): OpenEditTarget {
 }
 
 /** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
+/** SR-3: a prompt event's `screen`, kept to a route and string hints (the server re-derives the rest). */
+export function screenOf(v: unknown): { screen: NonNullable<PromptDetail["screen"]> } | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const r = v as { route?: unknown; page?: unknown; own?: unknown };
+  if (typeof r.route !== "string" || !r.route.startsWith("/")) return undefined;
+  const own = Array.isArray(r.own) ? r.own.filter((f): f is string => typeof f === "string" && f.length > 0) : [];
+  return {
+    screen: { route: r.route, ...(typeof r.page === "string" && r.page ? { page: r.page } : {}), ...(own.length ? { own } : {}) },
+  };
+}
+
 export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<DocStore, "getState">, draftFile?: () => boolean): RunsHost {
   const [controller] = useState(() => createRunsController(api, session, undefined, undefined, doc, undefined, draftFile));
   useEffect(() => {
@@ -1157,6 +1171,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(open ? { target: open } : { selection: d.selection! }),
         ...(typeof d.context === "string" && d.context ? { context: d.context } : {}),
         ...(typeof d.route === "string" && d.route.startsWith("/") ? { route: d.route } : {}),
+        ...(screenOf(d.screen) ?? {}),
         ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
         ...(d.x3 ? { x3: true } : {}),
         ...(d.plan ? { plan: true } : {}),

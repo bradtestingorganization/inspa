@@ -4,7 +4,8 @@
  *
  * - Hovering or arrowing along turns moves the single scrub dot (`[data-glide="history-scrub"]`) and crossfades the
  *   canvas to that moment (`viewStep`), read-only, with the Viewing banner at top centre.
- * - Restore to here adds a new Restore turn without modifying earlier turns, with an Undo restore toast.
+ * - Restore to here adds a new Restore turn without modifying earlier turns, with a toast to Undo it (Undo restore when it
+ *   undid several turns).
  * - Opening a change shows the in-slot detail view and opens the canvas Compare slider (`[data-testid="compare-slider"]`)
  *   on the changed frame.
  * - Esc walks back one level at a time: opened change -> clear viewing back to now -> close History.
@@ -26,7 +27,7 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
-import { landedRevertLine, restorePlan, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
+import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
   FILTERS,
   changeViews,
@@ -260,7 +261,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     toast(landedRevertLine(completed, newest.n) ?? info.text ?? `Restored. ${word}`, {
       action: revertSteps
         ? {
-            label: info.text ? "Undo" : "Undo restore",
+            label: revertToastAction(info.undoneCount),
             run: () => {
               const undoNums = undoRestorePlan({ steps: [newest] }, newest.n);
               if (undoNums) void revertSteps(undoNums);

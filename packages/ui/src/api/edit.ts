@@ -32,6 +32,11 @@ export interface EditRequest {
   asset?: AssetUploadRequest;
   /** Pages (#264): the app route the designer is on; the session step records it. */
   route?: string;
+  /**
+   * Screen run (#1138 SR-2, #1140 SR-3): the prompt is aimed at this screen. `page` and `own` are hints the server
+   * re-derives from route discovery; `own` is the files the editor saw only this screen draw (the runtime fallback).
+   */
+  screen?: { route: string; page?: string; own?: string[] };
   /** Before / after (#1369): the designer's frame (CSS px) and the theme forced in it, so the step is shot in the same conditions. */
   view?: ShotView;
   /** Make token (#409): a new design token the edit adds to the tokens file first (same step). */
