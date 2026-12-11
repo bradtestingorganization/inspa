@@ -16,8 +16,10 @@
   // and saved between CI runs by the `check` job's cache step. Entries older than a week are evicted.
   "cacheDir": "node_modules/.cache/turbo",
   "cacheMaxAge": "7d",
-  // Tasks see the whole environment (INSPA_*, CI, PATH...). No build reads one (no VITE_* or process.env at build
-  // time), so no variable is part of a cache key; a task that starts reading one lists it in its `env`.
+  // Tasks see the whole environment (INSPA_*, CI, PATH...). Only a variable a task reads at build time belongs in a
+  // cache key, and a task that reads one lists it in its `env`. One does: @inspa/ui#build inlines
+  // VITE_INSPA_CLOUD_PUBLIC_KEY (the Cloud bundle key, #1541). turbo's Vite inference hashes VITE_* into the key
+  // already; the task names it too, so a build with another key (or none) never restores the wrong bundle.
   "envMode": "loose",
   "globalDependencies": ["tsconfig.base.json", "scripts/tsc-cached.mjs"],
   "tasks": {
@@ -72,9 +74,10 @@
     },
     // The UI compiles parts of @inspa/core, @inspa/vite-plugin and @inspa/overlay (the overlay protocol, #140) from
     // their source (tsconfig paths and protocolAlias.ts) and imports @inspa/kit's CSS, which has no build task to
-    // carry its files into the key.
+    // carry its files into the key. It inlines VITE_INSPA_CLOUD_PUBLIC_KEY (packages/ui/src/editor2/cloudHost.ts).
     "@inspa/ui#build": {
       "dependsOn": ["^build"],
+      "env": ["VITE_INSPA_CLOUD_PUBLIC_KEY"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/core/src/**",

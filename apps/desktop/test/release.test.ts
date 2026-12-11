@@ -143,4 +143,19 @@ describe("release workflow", () => {
     expect(yml.match(/--config tauri\.updater\.json/g)?.length).toBe(2);
     expect(yml).toContain("updater-manifest.mjs --dir out");
   });
+
+  it("builds with the Cloud bundle key from the Actions variable and checks it reached the app (#1541)", () => {
+    // Job-level, so the build and anything Tauri builds again see it; a variable (a public key), never a secret.
+    const build = yml.slice(yml.indexOf("  build:\n"), yml.indexOf("    steps:\n"));
+    expect(build).toContain("      VITE_INSPA_CLOUD_PUBLIC_KEY: ${{ vars.VITE_INSPA_CLOUD_PUBLIC_KEY }}\n");
+    expect(yml).not.toMatch(/secrets\.VITE_/);
+    expect(yml.slice(0, yml.indexOf("name: release"))).toContain("VITE_INSPA_CLOUD_PUBLIC_KEY");
+    // The check runs right after the build, before anything is bundled, on every leg (plain node: no shell needed).
+    const after = yml.slice(yml.indexOf("      - run: npm run build\n"));
+    expect(after.indexOf("- name: Cloud bundle key\n")).toBeGreaterThan(0);
+    expect(after.indexOf("- name: Cloud bundle key\n")).toBeLessThan(after.indexOf("node apps/desktop/scripts/bundle-runtime.mjs"));
+    const step = after.slice(after.indexOf("- name: Cloud bundle key\n"), after.indexOf("\n      - ", after.indexOf("- name: Cloud bundle key\n")));
+    expect(step).not.toContain("if:");
+    expect(step).toContain("run: node apps/desktop/scripts/check-cloud-key.mjs packages/ui/dist");
+  });
 });
