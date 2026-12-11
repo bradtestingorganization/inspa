@@ -32,6 +32,35 @@ import {
 const product = fileURLToPath(new URL("..", import.meta.url));
 
 /**
+ * #514's guard for a kit file only the editor's specs see: it selects exactly the always-run projects and every
+ * editor-* spec, never "shared file changed". How many shards that takes is not the guard (#1079): it grows with
+ * every editor spec. The plan runs that selection, unless it is half the suite or more, when ciPlan's own
+ * half-the-suite rule runs it all and says so. Returns the plan.
+ */
+function expectEditorOnlyPlan(file, map, editorSpecs) {
+  const selected = [...loadHandWritten().always, ...editorSpecs].sort();
+  const sel = select([file], map);
+  expect(sel.all, file).toBe(false);
+  expect(sel.unmapped, file).toEqual([]);
+  expect([...sel.projects].sort(), file).toEqual(selected);
+  const plan = ciPlan([file], map);
+  expect(plan.summary, file).not.toContain("shared file changed");
+  expect(plan.summary, file).not.toContain("no project maps");
+  const run = selected.filter((p) => !CI_SKIP.includes(p));
+  const total = Object.keys(map.projects).length;
+  if (run.length * 2 >= total) {
+    expect(plan.all, file).toBe(true);
+    expect(plan.summary, file).toContain(`${run.length} of ${total} projects affected`);
+  } else {
+    expect(plan.all, file).toBe(false);
+    expect([...plan.projects].sort(), file).toEqual(run);
+    expect(plan.projects.length, file).toBeLessThan(total);
+    expect(plan.shards, file).toBe(Math.min(CI_SHARDS, Math.ceil(run.length / CI_PER_SHARD)));
+  }
+  return plan;
+}
+
+/**
  * A small synthetic tree for the selector's own rules (spec, name, name-prefix, manual, a perf-style glob): the
  * classic editor's specs and sources that used to illustrate them went with it (#312), the rules did not.
  */
@@ -256,14 +285,8 @@ group("e2e/affected.mjs", () => {
       .filter((f) => !editorSheets.includes(f));
     expect(kitOnly.length).toBeGreaterThan(0);
     for (const f of [...kitOnly, "packages/kit/motion.js", "packages/kit/reorder.d.ts", "packages/kit/fidelity.js"]) {
-      const sel = select([f], map);
-      expect(sel.all, f).toBe(false);
-      expect(sel.unmapped, f).toEqual([]);
-      expect(sel.projects.sort(), f).toEqual([...loadHandWritten().always, ...editorSpecs].sort());
-      const plan = ciPlan([f], map);
-      expect(plan.all, f).toBe(false);
-      expect(plan.shards, f).toBeLessThan(CI_SHARDS);
-      expect(plan.projects, f).toEqual(expect.arrayContaining(editorSpecs));
+      expectEditorOnlyPlan(f, map, editorSpecs);
+      expect(ciPlan([f], map).all, f).toBe(false); // the real tree is far from the half-the-suite rule
     }
     // The overlay imports tokens, fonts and canvas.css (overlay/src/kit-css.ts); the sheets the editor imports reach
     // packages/ui's built CSS through the @inspa/editor root (editor2/EditorHost.tsx imports it); kit's exports
@@ -272,6 +295,34 @@ group("e2e/affected.mjs", () => {
       expect(select([f], map).all, f).toBe(true);
       expect(ciPlan([f], map).all, f).toBe(true);
     }
+  });
+
+  it("a kit-only change stays editor-only however many editor-* specs there are, even on all 4 shards (#1079)", () => {
+    // #514's guard used to be `shards < CI_SHARDS`: with 1 always-run project, 29 editor-* specs and CI_PER_SHARD 10
+    // the next editor spec made it 4 of 4 and failed, though the plan was still editor-only (#1079). The guard is
+    // what the plan selects, not how many shards that takes. A synthetic suite: today's specs plus extra editor specs.
+    const real = configProjects().map((p) => p.spec.slice("e2e/".length));
+    const kitOnly = ["bar.css", "runs.css", "frames.css", "composer.css"].map((s) => `packages/kit/${s}`).find((f) => !editorKitSheets().includes(f));
+    expect(kitOnly).toBeTruthy();
+    const suite = (extra) => {
+      const files = [...real, ...Array.from({ length: extra }, (_, i) => `editor-zz${String(i).padStart(3, "0")}.spec.ts`)];
+      const projects = configProjects(files);
+      const map = { ...loadMap(), projects: computeProjects(projects) };
+      return { map, editorSpecs: projects.map((p) => p.name).filter((n) => n.startsWith("editor-")) };
+    };
+    // Enough editor specs to need every shard, still under half the suite: editor-only on 4 of 4 shards.
+    const always = loadHandWritten().always.filter((p) => !CI_SKIP.includes(p)).length;
+    const realEditor = suite(0).editorSpecs.length;
+    const extra = Math.max(1, CI_PER_SHARD * (CI_SHARDS - 1) + 1 - always - realEditor);
+    const four = suite(extra);
+    const plan = expectEditorOnlyPlan(kitOnly, four.map, four.editorSpecs);
+    expect(plan.all, kitOnly).toBe(false);
+    expect(plan.shards, kitOnly).toBe(CI_SHARDS);
+    // So many editor specs that they are half the suite: the half-the-suite rule runs it all, and says why.
+    const total = real.length;
+    const half = suite(total);
+    const big = expectEditorOnlyPlan(kitOnly, half.map, half.editorSpecs);
+    expect(big.all, kitOnly).toBe(true);
   });
 
   it("the kit sheets @inspa/editor imports are found in its sources: packages/ui imports the editor root (#514)", () => {
