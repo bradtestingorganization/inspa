@@ -96,7 +96,7 @@ jobs:
   # Affected-only (#322): each shard plans for itself. `node e2e/affected.mjs --ci-plan` maps the PR's changed paths
   # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a .github/
   # change, or a source no project maps runs the whole suite on all 4 shards; a small change runs its projects plus
-  # the always-run loop on 1 shard (one more per 10 projects); a PR with no product file (only tools/, .claude/, a
+  # the always-run loop on 1 shard (one more per 20 projects, CI_PER_SHARD); a PR with no product file (only tools/, .claude/, a
   # root *.md) runs none. Any failure while planning runs everything. main runs every spec every 2 hours
   # (main-e2e.yml). A shard the plan doesn't need skips its steps and succeeds in seconds, so the required checks
   # `e2e (1)` .. `e2e (4)` (tools/board.py REQUIRED_CHECKS) exist and pass on every PR.
