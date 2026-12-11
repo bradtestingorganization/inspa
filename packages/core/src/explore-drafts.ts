@@ -41,14 +41,7 @@ import type { OnSystemScore } from "@inspa/protocol";
 import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
-import {
-  promotePrototypeSource,
-  promotionTarget,
-  stateBranchOf,
-  validPromotionFile,
-  validPromotionRoute,
-  withStateBranch,
-} from "./prototypes.js";
+import { promotePrototypeSource, promotionTarget, stateBranchOf, validPromotionFile, validPromotionRoute, withStateBranch } from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 

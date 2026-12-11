@@ -268,10 +268,7 @@ const COMPONENT_HARNESS = "/__inspa/component";
  * take seeded from a screen with only named exports re-exports as its default (`export { InvoicesPage as default }`).
  */
 export function defaultExportName(source: string): string | undefined {
-  return (
-    /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1] ??
-    /export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}/.exec(source)?.[1]
-  );
+  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1] ?? /export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}/.exec(source)?.[1];
 }
 
 /**

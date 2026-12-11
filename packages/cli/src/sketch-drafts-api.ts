@@ -126,7 +126,12 @@ export function stateFileOf(root: string, route: string, state: string, sent?: s
     }
   };
   if (sent && draws(sent)) return sent;
-  const last = route.split("/").filter(Boolean).pop()?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const last = route
+    .split("/")
+    .filter(Boolean)
+    .pop()
+    ?.toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
   if (!last) return undefined;
   const found: string[] = [];
   const walk = (dir: string, depth: number): void => {

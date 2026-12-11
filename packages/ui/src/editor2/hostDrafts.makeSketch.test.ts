@@ -219,8 +219,7 @@ describe("Make this ×3 on a screen pinned to a state (DX-11, #1539)", () => {
     { id: "empty", label: "Empty", kind: "fixture" as const, count: 0 },
     { id: "pin-a1", label: "Menu open", kind: "pinned" as const, count: 0 },
   ];
-  const factsIn = (current: string | null) =>
-    ({ getState: () => ({ frames: { s1: { kind: "route", states, current } } }) }) as unknown as FramesStore;
+  const factsIn = (current: string | null) => ({ getState: () => ({ frames: { s1: { kind: "route", states, current } } }) }) as unknown as FramesStore;
   const place = {
     doc: { getState: () => ({ frames: [{ id: "s1", name: "Invoices", route: "/invoices", x: 0, y: 0, w: 1280, h: 800, src: null }] }) },
     appUrl: async () => null,

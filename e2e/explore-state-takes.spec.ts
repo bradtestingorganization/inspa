@@ -53,7 +53,11 @@ async function api(page: Page, method: "GET" | "POST" | "PUT", p: string, data?:
   const url = new URL(p, baseUrl).toString();
   const headers = { origin: new URL(baseUrl).origin };
   const res =
-    method === "GET" ? await page.request.get(url) : method === "PUT" ? await page.request.put(url, { data, headers }) : await page.request.post(url, { data, headers });
+    method === "GET"
+      ? await page.request.get(url)
+      : method === "PUT"
+        ? await page.request.put(url, { data, headers })
+        : await page.request.post(url, { data, headers });
   return { status: res.status(), body: (await res.json()) as Record<string, unknown> };
 }
 

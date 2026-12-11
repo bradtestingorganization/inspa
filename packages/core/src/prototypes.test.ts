@@ -304,7 +304,7 @@ describe("a page's state branch (DX-11, #1539)", () => {
     "  return (",
     "    <main>",
     '      {state === "error" ? (',
-    "        <p title=\"x: y\">We couldn't load it</p>",
+    '        <p title="x: y">We couldn\'t load it</p>',
     '      ) : state === "empty" ? (',
     "        <p>No invoices yet</p>",
     "      ) : (",
@@ -322,13 +322,13 @@ describe("a page's state branch (DX-11, #1539)", () => {
       return b && PAGE.slice(b.start, b.end).trim();
     };
     expect(at("empty")).toBe("(\n        <p>No invoices yet</p>\n      )");
-    expect(at("error")).toBe("(\n        <p title=\"x: y\">We couldn't load it</p>\n      )");
+    expect(at("error")).toBe('(\n        <p title="x: y">We couldn\'t load it</p>\n      )');
     expect(at("loading")).toBe('<Spinner label={"a)b"} />');
     expect(at("request-error")).toBeUndefined();
   });
 
   it("takes only the state's branch from a take", () => {
-    const take = PAGE.replace("<main>", "<main className=\"loud\">").replace("<p>No invoices yet</p>", "<p data-x>Nothing here</p>");
+    const take = PAGE.replace("<main>", '<main className="loud">').replace("<p>No invoices yet</p>", "<p data-x>Nothing here</p>");
     const merged = withStateBranch(PAGE, take, "empty")!;
     expect(merged).toBe(PAGE.replace("<p>No invoices yet</p>", "<p data-x>Nothing here</p>"));
     expect(withStateBranch(PAGE, take, "request-error")).toBeUndefined();
@@ -338,7 +338,10 @@ describe("a page's state branch (DX-11, #1539)", () => {
 describe("a page's state branch on Ledgerly's Invoices page (DX-11, #1539)", () => {
   const PAGE = readFileSync(new URL("../../../examples/ledgerly/src/billing/InvoicesPage.tsx", import.meta.url), "utf8");
   it("finds the card body for empty and error, not the subtitle or the query parse", () => {
-    for (const [state, words] of [["empty", "No invoices yet"], ["error", "We couldn't load your invoices"]] as const) {
+    for (const [state, words] of [
+      ["empty", "No invoices yet"],
+      ["error", "We couldn't load your invoices"],
+    ] as const) {
       const b = stateBranchOf(PAGE, state)!;
       expect(PAGE.slice(b.start, b.end), state).toContain(words);
       expect(PAGE.slice(b.start, b.end).trim().startsWith("(")).toBe(true);

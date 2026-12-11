@@ -499,9 +499,7 @@ export async function makeSketchDraft(
   takes: 1 | 3 = 1,
 ): Promise<boolean> {
   const name = sketchDraftName(over.state ? `${over.name}-${over.state}` : over.name);
-  const parent = over.route
-    ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}), ...(over.state ? { state: over.state } : {}) } }
-    : {};
+  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}), ...(over.state ? { state: over.state } : {}) } } : {};
   let reply: Record<string, unknown>;
   try {
     reply = await call("POST", "/api/sketch-drafts", { marks, name, takes, ...parent });

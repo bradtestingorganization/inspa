@@ -117,7 +117,11 @@ describe("draftFrames", () => {
 
 describe("a take explored from a screen pinned to a state (DX-11, #1539)", () => {
   it("is named for the screen and the state, with its take's letter in a set", () => {
-    const b = explore({ id: "invoices-empty-b", parent: { route: "/invoices", file: "src/billing/InvoicesPage.tsx", state: "empty" }, intent: { asked: "make this (take B)", references: [] } });
+    const b = explore({
+      id: "invoices-empty-b",
+      parent: { route: "/invoices", file: "src/billing/InvoicesPage.tsx", state: "empty" },
+      intent: { asked: "make this (take B)", references: [] },
+    });
     expect(stateNameOf(b)).toBe("Invoices · empty · B");
     expect(exploreDraftFrame(b, { showDrafts: false }).name).toBe("Invoices · empty · B");
     const one = explore({ parent: { route: "/invoices", state: "error" }, intent: { asked: "make this", references: [] } });
