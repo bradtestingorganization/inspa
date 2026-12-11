@@ -34,7 +34,7 @@
  * `invalid-request` for a malformed body, 422 `nothing-to-make` when the selection has no box.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 import {
   createExploreDraft,
@@ -50,6 +50,7 @@ import {
   SketchDraftError,
   sketchLibrary,
   sketchTakeFiles,
+  stateBranchOf,
   type SketchMark,
   type SketchPoint,
   withOriginPage,
@@ -102,6 +103,52 @@ function mark(v: unknown, i: number): SketchMark {
     default:
       throw new BadRequest(`${what}.kind must be box, arrow, pen or note`);
   }
+}
+
+/** Folders a state's page is never looked for in. */
+const SKIP_DIRS = new Set(["node_modules", "inspa", ".inspa", ".git", "dist", "build", ".next"]);
+
+/**
+ * DX-11 (#1539): the page file that draws frame state `state` of the screen at `route`. `sent` when it draws it (the
+ * file the canvas found); else the one module under `src/` named for the screen (`/invoices` → `InvoicesPage.tsx`,
+ * `Invoices.tsx`) whose code draws that state (core `stateBranchOf`). The canvas learns a screen's page from what it
+ * draws, and a screen in its empty or error state may draw nothing from its own page file but shared components.
+ * Undefined when none is found: the file sent stays.
+ */
+export function stateFileOf(root: string, route: string, state: string, sent?: string): string | undefined {
+  const draws = (rel: string): boolean => {
+    try {
+      const text = readFileSync(nodePath.join(root, rel), "utf8");
+      const b = stateBranchOf(text, state);
+      return !!b && /<[A-Za-z]/.test(text.slice(b.start, b.end));
+    } catch {
+      return false;
+    }
+  };
+  if (sent && draws(sent)) return sent;
+  const last = route.split("/").filter(Boolean).pop()?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!last) return undefined;
+  const found: string[] = [];
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 6 || found.length > 1) return;
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(nodePath.join(root, dir), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(rel, depth + 1);
+        continue;
+      }
+      const stem = /^(.+)\.(?:tsx|jsx)$/.exec(e.name)?.[1]?.toLowerCase();
+      if (stem && (stem === last || stem === `${last}page`) && draws(rel)) found.push(rel);
+    }
+  };
+  walk("src", 0);
+  return found.length === 1 ? found[0] : undefined;
 }
 
 export interface SketchDraftRequest {
@@ -263,7 +310,10 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
     }
     const name = request.name ?? "sketch";
     // SR-8: over a screen, the page that draws it (when the client named none), so its draft can replace that page.
-    const parent = withOriginPage(opts.root, request.parent) ?? undefined;
+    const origin = withOriginPage(opts.root, request.parent) ?? undefined;
+    // DX-11: pinned to a state, the take starts from the file that draws that state, when the one sent doesn't.
+    const stateFile = origin?.state ? stateFileOf(opts.root, origin.route, origin.state, origin.file) : undefined;
+    const parent = origin && stateFile ? { ...origin, file: stateFile } : origin;
     const screenFile = parent?.file && fileInProject(parent.file) ? parent.file : undefined;
     if (parent && screenFile) {
       try {

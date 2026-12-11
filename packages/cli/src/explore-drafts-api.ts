@@ -263,9 +263,15 @@ async function body(req: IncomingMessage): Promise<unknown> {
 /** The app's isolated component page (the Vite plugin's harness, #211), which renders a take from its copy. */
 const COMPONENT_HARNESS = "/__inspa/component";
 
-/** The name of a module's `export default function Name`, which the component page renders by. */
+/**
+ * The name of a module's `export default function Name`, which the component page renders by; or of the component a
+ * take seeded from a screen with only named exports re-exports as its default (`export { InvoicesPage as default }`).
+ */
 export function defaultExportName(source: string): string | undefined {
-  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1];
+  return (
+    /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1] ??
+    /export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}/.exec(source)?.[1]
+  );
 }
 
 /**
