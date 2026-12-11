@@ -10,7 +10,9 @@
  * asks the host to `move` it. Double-click the name to rename the canvas label (`rename`); the route never changes.
  *
  * Chips: the other frame tickets add theirs with `registerFrameChip` (state FR-3, size FR-5, theme FR-6, menu FR-11)
- * and never edit this file. Under 260 px of frame only the `state` chip shows; under 15% zoom none does. A chip's
+ * and never edit this file. Under 440 px of frame on screen the chips that `collapses` (size, theme) hide, so the
+ * chips never run into the next frame's header at low zoom (AU-4 #1193); under 260 px only the `state` chip; under 15%
+ * zoom none does. A chip's
  * `Host` part is mounted in every header at every size, so what it holds (the frame menu a right-click opens) still
  * works where its chip hides.
  */
@@ -23,7 +25,7 @@ import { useFrameEditing } from "../runs/editingFrames.js";
 import "../runs/editing.css";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
-import { headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
+import { cleanRoute, headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
 import "@inspa/kit/frames.css";
 import "./frame-parts.css";
 
@@ -36,6 +38,12 @@ export interface FrameChip {
   order: number;
   /** "state" stays when the frame is narrow (under 260 px on screen). */
   kind: "state" | "other";
+  /**
+   * A control the inspector also carries (size, theme): it gives way while the header is compact (AU-4 #1193), so a
+   * selected frame's chips don't run into the next frame's header at low zoom. Labels (Explore, Sample, a take's
+   * chip) and the frame menu's ⋯ stay.
+   */
+  collapses?: boolean;
   Chip: ComponentType<{ frame: Frame }>;
   /** Mounted in every header whether or not the chip shows: draws nothing in the header itself. */
   Host?: ComponentType<{ frame: Frame }>;
@@ -73,8 +81,11 @@ function useAllChips(): readonly FrameChip[] {
   );
 }
 
-function chipsShown(all: readonly FrameChip[], shown: ChipsShown): readonly FrameChip[] {
-  return shown === "all" ? all : shown === "state" ? all.filter((c) => c.kind === "state") : [];
+/** The chips a header of this mode shows. Compact (AU-4): every chip but the ones that collapse (size, theme). */
+function chipsShown<C extends Pick<FrameChip, "kind" | "collapses">>(all: readonly C[], shown: ChipsShown): readonly C[] {
+  if (shown === "all") return all;
+  if (shown === "compact") return all.filter((c) => !c.collapses);
+  return shown === "state" ? all.filter((c) => c.kind === "state") : [];
 }
 
 export function FrameHeader({ frame: f }: { frame: Frame }) {
@@ -250,6 +261,8 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           {sub}
         </span>
       )}
+      {/* SR-6: a new screen's route, the one Make it real gives its page; the designer can change it here. */}
+      {draft && !facts?.take && facts?.route !== undefined && mode.route && <ProposedRoute id={f.id} route={facts.route} propose={commands.proposeRoute} />}
       {/* A pinned frame (FR-10); a screen showing one of its pins through the state chip is still its screen. */}
       {f.recipe !== undefined && f.stateOf && (
         <span className="v-chip v-chip--pin" data-testid="editor-frame-pinned">
@@ -301,6 +314,52 @@ function RenameField({ name, onDone }: { name: string; onDone: (name: string | n
 }
 
 const NO_LANDED = { subscribe: () => () => undefined, getState: () => ({ landed: {} as Readonly<Record<string, string>> }) };
+
+/**
+ * SR-6: a new screen's proposed route in its header (`/pricing`), muted mono like a route. A click (or Enter) edits
+ * it in place; Enter or leaving keeps what was typed, Escape puts it back. Read-only when the host can't take it.
+ */
+function ProposedRoute({ id, route, propose }: { id: string; route: string; propose?: (id: string, route: string) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const done = (keep: boolean) => {
+    if (text === null) return;
+    const next = cleanRoute(text);
+    setText(null);
+    if (keep && next && next !== route) propose?.(id, next);
+  };
+  if (text !== null)
+    return (
+      <input
+        className="m ed-fh-route ed-fh-route-edit"
+        data-testid="editor-frame-proposed-route-input"
+        aria-label="Route for this screen"
+        value={text}
+        // biome-ignore lint/a11y/noAutofocus: the person just asked to edit it.
+        autoFocus
+        // As wide as the route it edits plus room for the caret, so opening it barely moves the chips after it.
+        style={{ width: `calc(${Math.max(4, text.length) + 1}ch + 8px)` }}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => done(true)}
+        onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+          e.stopPropagation();
+          if (e.key === "Enter") done(true);
+          else if (e.key === "Escape") done(false);
+        }}
+      />
+    );
+  return (
+    <button
+      type="button"
+      className="m ed-fh-route ed-fh-route-proposed"
+      data-testid="editor-frame-proposed-route"
+      title={propose ? "The route this screen gets when you make it real. Click to change it" : "The route this screen gets when you make it real"}
+      disabled={!propose}
+      onClick={() => setText(route)}
+    >
+      {route}
+    </button>
+  );
+}
 
 /** SR-3: the frame's landed path when it drifted from `route`, else null. */
 function useLanded(id: string, route: string | undefined): string | null {

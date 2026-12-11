@@ -9,7 +9,8 @@
  *   arrows walk, ↵ runs, Esc closes it alone (it stops there, so an open island popover stays) and focus goes back.
  *
  * Motion (master doc › V3-01 Motion): a toast and the banner arrive on their own, so they enter on liquid's soft spring
- * (`useLiquid`, data-state/data-motion); reduced motion makes that the 120 ms fade. Both leave on the 120 ms fade
+ * (`useLiquid`, data-state/data-motion), except the Viewing banner, which comes down from the top edge on glide
+ * (V3-10 MO-HI-5); reduced motion makes that the 120 ms fade. Both leave on the 120 ms fade
  * (useLeaving), reduced motion included. The menu scales .97 → 1 and fades
  * from the pointer corner in 80 ms, with no animation when a second menu replaces the first.
  */
@@ -69,6 +70,12 @@ export function Surfaces() {
     </>
   );
 }
+
+/**
+ * V3-10 MO-HI-5: the Viewing banner enters from the top edge, on glide: translateY -12 → 0, scale .96 → 1, opacity
+ * 0 → 1, origin top centre. Every other banner and the toasts keep soft from y 6. Reduced motion: liquid's 120 ms fade.
+ */
+const VIEWING_ENTER = { spring: "glide", origin: "50% 0%", y: -12 } as const;
 
 function BannerSlot() {
   const signals = useSession((s) => s.banners);
@@ -151,6 +158,7 @@ function BannerSlot() {
         <Soft
           key={b.kind}
           closing={closing}
+          {...(b.kind === "viewing" ? VIEWING_ENTER : {})}
           className={`v-banner v-banner--${b.tone}`}
           role={closing ? undefined : "status"}
           data-testid={closing ? "editor-banner-leaving" : "editor-banner"}
@@ -234,10 +242,17 @@ function BannerText({ text, testId }: { text: string; testId: string | undefined
 function Soft({
   children,
   closing = false,
+  spring = "soft",
+  origin,
+  y,
   ...props
 }: {
   children: ReactNode;
   closing?: boolean;
+  /** The enter's spring, origin and from offset (liquid.enter): soft from y 6 unless a surface's board says otherwise. */
+  spring?: "soft" | "glide";
+  origin?: string;
+  y?: number;
   className: string;
   role?: string | undefined;
   style?: CSSProperties;
@@ -251,7 +266,7 @@ function Soft({
   "data-surface": "toast" | "banner";
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  useLiquid(ref, closing, { spring: "soft" });
+  useLiquid(ref, closing, { spring, ...(origin ? { origin } : {}), ...(y !== undefined ? { y } : {}) });
   return (
     <span ref={ref} {...props} inert={closing || props.inert || undefined} aria-hidden={closing || props.inert || undefined}>
       {children}

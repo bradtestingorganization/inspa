@@ -65,11 +65,11 @@ import { repoPaths } from "../edit/git.js";
 import { RUN_REF_PREFIX } from "../edit/held-runs.js";
 import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
-import { ACTIVE_RUN_STATES, type RunState } from "./follow-up.js";
+import { ACTIVE_RUN_STATES, type RunState } from "@inspa/agents";
 import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
 import type { AgentUsage, DrawnMark, MentionRefs } from "./types.js";
 
-export type { RunState } from "./follow-up.js";
+export type { RunState } from "@inspa/agents";
 export type { RunMerge, RunMergeVersion } from "./merge-card.js";
 
 /** Runs at once on the main tree (master doc › AG-Runtime › Lease rules › Limits). */

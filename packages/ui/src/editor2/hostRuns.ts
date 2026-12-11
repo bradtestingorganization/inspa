@@ -18,6 +18,8 @@ import {
   arriveOptions,
   createRunsStore,
   flipPick,
+  explorePileStore,
+  setExplorePiles,
   fixPrompt,
   TRYING_FIX,
   parseApproval,
@@ -37,6 +39,7 @@ import type { EditRequest, EditStreamEvent, InspaApi, OpenEditTarget } from "../
 import { optionHunks } from "../combine.js";
 import { DATA_RUN_EVENT, type DataRunDetail, generateAsRun } from "./hostDataGaps.js";
 import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
+import { addedRoutes, type ListedRoute } from "../modes/screenPages.js";
 
 /** The window event a prompt arrives on until the composer sends it (#609). */
 export const PROMPT_EVENT = "inspa:prompt";
@@ -66,6 +69,8 @@ export interface PromptDetail {
   approved?: {
     steps: string[];
     answers?: Array<{ question: string; answer: string }>;
+    /** An open run's plan (#1270): the files the agent proposed; the approved run edits only these (#1308). */
+    files?: string[];
   };
   /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
   x3?: boolean;
@@ -239,6 +244,30 @@ function heldErrorText(err: unknown): string {
   return (err as Error).message || "That didn't go through.";
 }
 
+/** SR-6: the window event a landed run's new pages go out on; the pages host adds a screen for each (`usePagesHost`). */
+export const ROUTES_ADDED_EVENT = "inspa:routes-added";
+
+/** The app's routes now (`GET /api/routes`), or null when they can't be read. */
+async function routesNow(api: InspaApi): Promise<ListedRoute[] | null> {
+  if (!api.getRoutes) return null;
+  return api.getRoutes().then(
+    (l) => l.routes as ListedRoute[],
+    () => null,
+  );
+}
+
+/** SR-6: the routes a landed open run added (`addedRoutes` of before and after), sent out as {@link ROUTES_ADDED_EVENT}. */
+export async function announceAddedRoutes(
+  api: InspaApi,
+  before: readonly ListedRoute[],
+  target: EventTarget | undefined = globalThis.window,
+): Promise<string[]> {
+  const after = await routesNow(api);
+  const added = after ? addedRoutes(before, after) : [];
+  if (added.length && target) target.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: added } }));
+  return added;
+}
+
 /** The newest History step number the session has now (0 when none or unknown). */
 async function lastStep(api: InspaApi): Promise<number> {
   try {
@@ -365,13 +394,14 @@ export function createRunsController(
     });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
-    if (p.plan && !p.approved && p.selection) {
+    if (p.plan && !p.approved && (p.selection || p.target)) {
       // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
+      // #1270: with nothing selected the plan is asked for the open target (`POST /api/edit-plan { prompt, target }`).
       patch(run.id, { activity: "Planning the change…" });
       try {
         const plan = await variants.planEdit!({
           prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
-          selection: p.selection,
+          ...(p.selection ? { selection: p.selection } : { target: p.target! }),
         });
         // ⌘. while planning: there is no edit to cancel, so the plan is dropped and the card is Stopped (Resume plans again).
         if (stopping.has(run.id)) patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
@@ -401,8 +431,11 @@ export function createRunsController(
     /** The edit said `done` or `error`: nothing more goes Landing. */
     let settled = false;
     const oneFix = asksOneFix(draftFile(), p);
+    // SR-6 (#1386): an open run may add pages; the routes before it are what its new pages are told apart from.
+    const routesAsked = p.target?.kind === "open" ? routesNow(api) : Promise.resolve(null);
     const restore = await leash(p.mode);
     const stepsBefore = await lastStep(api);
+    const routesBefore = await routesAsked;
     if (p.mode)
       patch(run.id, {
         leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
@@ -411,7 +444,8 @@ export function createRunsController(
       // ⌘. between the card going running and the edit being posted: the server has no edit to cancel yet, so the
       // stop is honoured here and nothing is sent (a stop lost in that window used to land the run).
       if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
-      if (p.x3 && p.selection) {
+      // #1270: ×3 with nothing selected asks for three open options, each planning its own screens and files.
+      if (p.x3 && (p.selection || p.target)) {
         await makeOptions(run, p);
         return;
       }
@@ -537,6 +571,7 @@ export function createRunsController(
           question: undefined,
         });
         store.getState().say(`${run.prompt} landed`);
+        if (routesBefore) void announceAddedRoutes(api, routesBefore);
         // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
         void api.getSession?.().then(
           (s) => {
@@ -652,7 +687,7 @@ export function createRunsController(
 
 ${p.context}`
         : run.prompt,
-      selection: p.selection!,
+      ...(p.selection ? { selection: p.selection } : { target: p.target! }),
       n: 3,
       ...(p.approved ? { plan: p.approved } : {}),
     });
@@ -768,7 +803,9 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       const p = pending.get(id);
       if (!r?.plan || !p) return;
-      pending.set(id, { ...p, approved });
+      // #1270: an open run's approval names the files its plan proposed; the server edits only those (#1308).
+      const files = p.target && !p.selection ? r.plan.files : undefined;
+      pending.set(id, { ...p, approved: files?.length ? { ...approved, files: [...files] } : approved });
       patch(id, { plan: undefined });
       requeue(id);
     },
@@ -903,6 +940,14 @@ ${p.context}`
           // Held by the house rules, nothing landed yet, so nothing moves.
           if (!held && winner) {
             const orig = doc?.getState().frames.find((f) => f.route && f.route === p?.route && !f.id.startsWith("option-"));
+            const losers = o.items.filter((i) => i.id !== optionId).map((i) => i.frameId);
+            // DX-8: the original's explore pile chip is there before the losers fly into it (the drafts reload then
+            // reads the real pile from the explore ref).
+            if (orig && losers.length) {
+              const piles = explorePileStore.getState().piles;
+              setExplorePiles({ ...piles, [orig.id]: [...(piles[orig.id] ?? []), ...losers] });
+              await new Promise<void>((resolve) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => resolve()) : resolve()));
+            }
             // The step has landed: motion that can't play never turns that into an error.
             await flipPick(
               winner.frameId,

@@ -511,6 +511,110 @@ test("with nothing selected, a prompt on an app with no router config starts an 
   await page.screenshot({ path: info.outputPath("composer-unselected-landed.png") });
 });
 
+test("with nothing selected, Plan first shows the plan and waits; Run plan lands within the planned files (#1270)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-plan").click();
+  await expect(page.getByTestId("composer-plan")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Make the overdue rows louder");
+  const planned = page.waitForResponse((r) => r.url().endsWith("/api/edit-plan") && r.request().method() === "POST");
+  let edits = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/edit") && r.method() === "POST") edits++;
+  });
+  await page.keyboard.press("Enter");
+  const res = await planned;
+  const asked = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string } };
+  expect(asked.selection).toBeUndefined();
+  expect(asked.target?.kind).toBe("open");
+  const { plan } = (await res.json()) as { plan: { files: string[] } };
+  // The plan waits for the designer: the run needs you, and nothing is edited yet.
+  const line = page.getByTestId("runs-stack").getByTestId("runs-lines").locator('[data-testid="run-card"][aria-label*="Make the overdue rows louder"]');
+  await expect(line).toHaveAttribute("data-status", "need", { timeout: 30_000 });
+  await line.getByTestId("run-line-open").click();
+  const card = page.getByTestId("run-plan");
+  await expect(card).toBeVisible();
+  expect(edits).toBe(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-plan.png") });
+  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+  await card.getByTestId("run-plan-run").click();
+  const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string }; plan?: { steps: string[]; files?: string[] } };
+  expect(body.selection).toBeUndefined();
+  expect(body.target?.kind).toBe("open");
+  expect(body.plan?.files).toEqual(plan.files);
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+  await expect(stack).not.toHaveAttribute("data-failed", "1");
+});
+
+test("with nothing selected, ×3 asks for three open options and the run doesn't fail (#1270)", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-x3").click();
+  await expect(page.getByTestId("composer-x3")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Make the overdue rows louder");
+  const made = page.waitForResponse((r) => r.url().endsWith("/api/variants") && r.request().method() === "POST", { timeout: 120_000 });
+  await page.keyboard.press("Enter");
+  const res = await made;
+  const asked = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; n?: number };
+  expect(asked.selection).toBeUndefined();
+  expect(asked.target?.kind).toBe("open");
+  expect(asked.n).toBe(3);
+  expect(res.status()).toBeLessThan(300);
+  const { variants } = (await res.json()) as { variants: Array<{ openPlan?: { files: string[] } }> };
+  expect(variants).toHaveLength(3);
+  const line = page.getByTestId("runs-stack").getByTestId("runs-lines").locator('[data-testid="run-card"][aria-label*="Make the overdue rows louder"]');
+  await expect(line).toBeVisible();
+  await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-failed", "1");
+  await expect(page.getByTestId("run-failure")).toHaveCount(0);
+});
+
+test("with nothing selected, an image dropped on the composer rides the open run's request to the agent (#1270, OP-3)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  // A real 1×1 PNG, dropped on the composer as a file from the desktop would be.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const dropped = await page.evaluateHandle((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "reference.png", { type: "image/png" }));
+    return dt;
+  }, png);
+  await page.getByTestId("composer-input").dispatchEvent("drop", { dataTransfer: dropped });
+  // The image is read before the prompt goes, or the request would leave without it.
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("composer-attachment")).toHaveAttribute("data-status", "attached");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Match the overdue rows to this reference");
+  const edit = page.waitForResponse((r) => r.url().endsWith("/api/edit") && r.request().method() === "POST", { timeout: 60_000 });
+  await page.keyboard.press("Enter");
+  const res = await edit;
+  const body = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; images?: Array<{ mediaType: string; data: string }> };
+  expect(body.selection).toBeUndefined();
+  expect(body.target?.kind).toBe("open");
+  expect(body.images).toHaveLength(1);
+  expect(body.images?.[0]?.mediaType).toBe("image/png");
+  expect(body.images?.[0]?.data).toBe(png);
+  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
+  expect(await res.text()).toContain("received 1 image");
+  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
+  const line = page
+    .getByTestId("runs-stack")
+    .getByTestId("runs-lines")
+    .locator('[data-testid="run-card"][aria-label*="Match the overdue rows to this reference"]');
+  await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(page.getByTestId("run-failure")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-image-landed.png") });
+});
+
 test("two selected screens and one prompt start two runs", async ({ page }) => {
   test.setTimeout(180_000);
   await withRouter(page);

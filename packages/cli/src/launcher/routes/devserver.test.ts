@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startLauncherServer, type LauncherServer } from "../server.js";
 import type { ProjectSession, ProjectSessions } from "../session.js";
-import { MAX_LINE_CHARS, MAX_LOG_LINES, type DevServerView } from "./devserver.js";
+import { launcherDevCommand, MAX_LINE_CHARS, MAX_LOG_LINES, type DevServerView } from "./devserver.js";
 import { fakeSecret } from "../../../test-secrets.js";
 
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "inspa-launcher-devserver-")));
@@ -80,6 +80,35 @@ const up = (url: string) =>
     () => false,
   );
 
+describe("launcherDevCommand (#1388): the dev script the CLI would run", () => {
+  const app = (name: string, pkg: object) => {
+    const dir = path.join(tmp, "cmd-" + name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify(pkg));
+    return dir;
+  };
+
+  it("runs a Create React App's start script, its port from PORT", () => {
+    const dir = app("cra", { dependencies: { "react-scripts": "5.0.1" }, scripts: { start: "react-scripts start", build: "react-scripts build" } });
+    expect(launcherDevCommand(dir, "npm")).toEqual(["npm", "run", "start", "--"]);
+    expect(launcherDevCommand(dir, "pnpm")).toEqual(["pnpm", "run", "start"]);
+  });
+
+  it("runs webpack's and a config-less Vite app's dev script with --port", () => {
+    const webpack = app("webpack", { devDependencies: { webpack: "^5.0.0" }, scripts: { start: "webpack serve" } });
+    const vite = app("vite", { devDependencies: { vite: "^6.0.0" }, scripts: { dev: "vite" } });
+    expect(launcherDevCommand(webpack, "npm")).toEqual(["npm", "run", "start", "--", "--port", "{port}"]);
+    expect(launcherDevCommand(vite, "yarn")).toEqual(["yarn", "run", "dev", "--port", "{port}"]);
+  });
+
+  it("refuses a project with no dev script, and one with no package.json", () => {
+    expect(() => launcherDevCommand(app("none", { scripts: { build: "vite build" } }), "npm")).toThrow('no "dev" script');
+    const empty = path.join(tmp, "cmd-empty");
+    mkdirSync(empty, { recursive: true });
+    expect(() => launcherDevCommand(empty, "npm")).toThrow("has no package.json Inspa can read");
+  });
+});
+
 describe("launcher dev server routes (#1480)", () => {
   it("starts, restarts on the same URL, reports a crash without quoting output, and stops", async () => {
     const dir = project("serves", SERVES);
@@ -113,7 +142,8 @@ describe("launcher dev server routes (#1480)", () => {
   it("serves the output only from the logs route, from a cursor, and caps what is kept", async () => {
     const dir = project("logs", SERVES);
     const { post, until, get } = await start();
-    const logs = (after?: number) => get<{ lines: string[]; next: number }>(`/api/launcher/devserver/logs?path=${encodeURIComponent(dir)}${after === undefined ? "" : `&after=${after}`}`);
+    const logs = (after?: number) =>
+      get<{ lines: string[]; next: number }>(`/api/launcher/devserver/logs?path=${encodeURIComponent(dir)}${after === undefined ? "" : `&after=${after}`}`);
     expect(await logs()).toEqual({ lines: [], next: 0 });
     await post("/api/launcher/devserver/start", { path: dir });
     const { url } = await until(dir, "running");
@@ -151,7 +181,10 @@ describe("launcher dev server routes (#1480)", () => {
   }, 60_000);
 
   it("says why in plain words: a crashing dev script, no dev script, not a project", async () => {
-    const dir = project("crashes", `console.log("API_TOKEN=${SECRET}");\nconsole.error("Error: Missing environment variable: STRIPE_SECRET_KEY");\nprocess.exit(1);\n`);
+    const dir = project(
+      "crashes",
+      `console.log("API_TOKEN=${SECRET}");\nconsole.error("Error: Missing environment variable: STRIPE_SECRET_KEY");\nprocess.exit(1);\n`,
+    );
     const { sessions, post, until } = await start();
     await post("/api/launcher/devserver/start", { path: dir });
     const crashed = await until(dir, "crashed");
