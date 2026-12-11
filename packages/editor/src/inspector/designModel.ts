@@ -132,7 +132,7 @@ export function cssOf(v: FieldValue): string {
  * The Design tab's sections (master doc › V3-07 Inspector › Sections): each folds under a 44 px header. Applies to and
  * Props belong to a component instance; an element has neither.
  */
-export type SectionId = "applies" | "props" | "text" | "layout" | "spacing" | "margin" | "type" | "colour" | "border" | "a11y" | "image" | "swap" | "slots";
+export type SectionId = "applies" | "props" | "text" | "layout" | "spacing" | "margin" | "type" | "colour" | "border" | "a11y" | "image" | "swap" | "slots" | "motion";
 export type SectionKind = "component" | "element";
 
 /**
@@ -211,6 +211,8 @@ export interface DesignTarget {
   refresh: () => void;
   /** After a write lands: drops the preview once the frame has had time to show the code (unless previewed again). */
   settle: () => void;
+  /** MO-1: pin an interaction state on the selection for preview (`inspa:force-state`; null lets it go). Writes nothing. */
+  forceState: (state: "hover" | "active" | "focus-visible" | null) => void;
 }
 
 /** V3-01 / docs/polish.md --dur-settle: how long the frame's hot update gets before the preview steps aside. */
@@ -269,6 +271,8 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       styles,
       a11y,
       preview,
+      forceState: (state: "hover" | "active" | "focus-visible" | null) =>
+        bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state }),
       refresh: () => setTick((n) => n + 1),
       settle: () => {
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps

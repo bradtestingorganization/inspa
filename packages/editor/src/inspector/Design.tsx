@@ -52,6 +52,7 @@ import { displayValue, isMixed, parseLength, type FieldValue, type Token } from 
 import { TokenPicker } from "./TokenPicker.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
+import { MotionSection } from "./Motion.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
@@ -569,6 +570,16 @@ export function DesignSections({
           )}
         </div>
       </Fold>
+      {els.length === 1 && (
+        <MotionSection
+          el={els[0]!}
+          frame={frame}
+          target={target}
+          open={folds.isOpen("motion")}
+          onToggle={() => folds.toggle("motion")}
+          onEdited={() => folds.edited("motion")}
+        />
+      )}
       {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
       {els.length === 1 && <ImageSection el={els[0]!} onDone={target.refresh} />}
       {els.length === 1 && <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />}

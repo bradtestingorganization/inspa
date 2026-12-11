@@ -268,3 +268,20 @@
   font-size: var(--fs-small);
   line-height: var(--lh-small);
 }
+
+/* MO-1 Motion (#1507): the transition's rows, the easing with its curve beside it, and the state pins. */
+[data-testid="editor-motion"] { display: flex; flex-flow: column; gap: 6px; }
+.ed-motion-t { display: flex; flex-flow: column; gap: 6px; }
+.ed-motion-t .v-f > input, .ed-motion-t .v-f > select,
+[data-testid="editor-motion-state"] .v-f > input { flex: 1 1 auto; min-width: 0; }
+.ed-motion-ease { display: flex; align-items: center; gap: 8px; }
+.ed-motion-ease > .v-f { flex: 1 1 auto; min-width: 0; }
+.ed-motion-ease > .v-f > select { flex: 1 1 auto; min-width: 0; }
+.ed-motion-curve { flex: none; border-radius: var(--r-2); background: var(--fill); }
+.ed-motion-curve .g { fill: none; stroke: var(--line); stroke-width: 2; }
+.ed-motion-curve .c { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+.ed-motion-states { display: flex; align-items: center; gap: 8px; }
+.ed-motion-states > .v-iseg { flex: 1 1 auto; }
+.ed-motion-play { flex: none; }
+[data-testid="editor-motion-state"] { display: flex; flex-flow: column; gap: 6px; }
+.ed-motion-cls { font-family: var(--mono); overflow-wrap: anywhere; }

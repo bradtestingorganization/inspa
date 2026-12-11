@@ -3,7 +3,7 @@
  * Detach instance and the Code tab's diff, each over the daemon's direct-edit endpoints (no agent). Each is one History
  * step the daemon records itself; a refusal rejects with the daemon's own words.
  */
-import type { DesignWrite, EditorCommands } from "@inspa/editor";
+import type { DesignWrite, EditorCommands, MotionPatch } from "@inspa/editor";
 import { ApiError, type InspaApi } from "../api.js";
 import { designPrompt } from "../design.js";
 import { directNeedsAgent } from "../directWrite.js";
@@ -11,7 +11,10 @@ import { editTarget, type Selection } from "../protocol.js";
 import { tailwindChanges } from "./designWrites.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
-type InspectorHostApi = Pick<InspaApi, "attrInfo" | "setAttr" | "revertElementInfo" | "revertElement" | "createComponent" | "detachInstance" | "sessionDiff">;
+type InspectorHostApi = Pick<
+  InspaApi,
+  "attrInfo" | "setAttr" | "revertElementInfo" | "revertElement" | "createComponent" | "detachInstance" | "sessionDiff" | "motionRead" | "motionWrite"
+>;
 
 export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands> {
   const out: Partial<EditorCommands> = {};
@@ -61,7 +64,54 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
         .join("\n");
     };
   }
+  // MO-1 (#1507): the Motion section over MO-2's /api/motion. A refusal the agent can do (no rule it can find for
+  // certain, an ambiguous one, a className it can't edit) goes to the agent as a motion instruction, as a style edit does.
+  if (a.motionRead && a.motionWrite) {
+    out.readMotion = (src) => a.motionRead!(src);
+    out.writeMotion = async (req) => {
+      try {
+        return (await a.motionWrite!({ sel: req.src, patch: req.patch, ...(req.route ? { route: req.route } : {}) })).motion;
+      } catch (e) {
+        if (e instanceof ApiError && (e.reason === "no-rule" || e.reason === "ambiguous" || e.reason === "unsupported")) {
+          sendMotionToAgent(req);
+          return null;
+        }
+        throw e;
+      }
+    };
+  }
   return out;
+}
+
+/** MO-1: a motion change the daemon can't write for certain, as a prompt on the selection ("make this feel snappier" lands the same way). */
+export function motionPrompt(name: string, patch: MotionPatch): string {
+  const parts: string[] = [];
+  for (const t of patch.transition ?? []) parts.push(`a transition on ${t.property} of ${t.durationMs} ms, easing ${t.easing}${t.delayMs ? `, delay ${t.delayMs} ms` : ""}`);
+  const words = { hover: "on hover", active: "while pressed", focusVisible: "on keyboard focus" } as const;
+  for (const [state, decls] of Object.entries(patch.states ?? {})) {
+    for (const d of decls ?? []) parts.push(d.value ? `${d.prop}: ${d.value} ${words[state as keyof typeof words]}` : `no ${d.prop} ${words[state as keyof typeof words]}`);
+  }
+  return `Give <${name || "this element"}> ${parts.join("; ")}. Write it in the styling this element already uses (its CSS rule, CSS module or Tailwind classes), and respect prefers-reduced-motion.`;
+}
+
+function sendMotionToAgent(req: { src: string; patch: MotionPatch; route?: string; name?: string; isComponent?: boolean }): void {
+  const name = req.name ?? "";
+  const sel = {
+    src: req.src,
+    source: null,
+    component: req.isComponent ? name : "",
+    tag: req.isComponent ? "" : name,
+    props: {},
+    rect: { x: 0, y: 0, width: 0, height: 0 },
+    label: name,
+    text: "",
+  } as unknown as Selection;
+  const detail: PromptDetail = {
+    prompt: motionPrompt(name, req.patch),
+    selection: editTarget(sel, "instance"),
+    ...(req.route ? { route: req.route } : {}),
+  };
+  window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }
 
 /** The scope chip's reach in words, for the agent (a Tailwind variant list or a CSS media query and themes). */

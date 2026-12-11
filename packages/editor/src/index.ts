@@ -254,7 +254,7 @@ export {
   type Token,
 } from "./inspector/fieldModel.js";
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
-export type { DesignChange, DesignWrite } from "./inspector/commands.js";
+export type { DesignChange, DesignWrite, MotionDecl, MotionInfo, MotionPatch, MotionState, MotionTransition } from "./inspector/commands.js";
 export type { PanelsApi, LibComponent, LibToken, LibAsset, PinNote, SystemAuditLite, CheckRow } from "./panels/commands.js";
 export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
 export { PropsPanel, type PropsPanelProps } from "./inspector/Props.js";
