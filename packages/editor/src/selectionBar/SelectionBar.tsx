@@ -1208,7 +1208,20 @@ function Pick({
   }, [open]);
   const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
   return (
-    <span className="ed-sbar-pick" ref={wrap}>
+    <span
+      className="ed-sbar-pick"
+      ref={wrap}
+      onKeyDown={(e) => {
+        // V3-04 Esc ladder, rung 1: an open menu closes and focus goes back to its button; nothing else happens on this
+        // press. Here rather than on the menu so it holds wherever the focus is, the button included: a menu opened
+        // with the mouse leaves focus on the button, and the canvas would otherwise take the Esc and clear the selection (#1158).
+        if (e.key !== "Escape" || !open) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        wrap.current?.querySelector<HTMLElement>("[data-ctl]")?.focus();
+      }}
+    >
       <button
         type="button"
         className="ed-sbar-btn"
@@ -1220,7 +1233,12 @@ function Pick({
         {...tip(title ?? (disabled && options.length ? `${label} (${COMING})` : label))}
         disabled={disabled && options.length > 0}
         data-readout={options.length ? undefined : ""}
-        onClick={() => options.length && setOpen((o) => !o)}
+        onClick={(e) => {
+          if (!options.length) return;
+          // WebKit (Safari, the macOS app) doesn't focus a button on click: focus it, so the menu's keys (Esc) reach it.
+          e.currentTarget.focus({ preventScroll: true });
+          setOpen((o) => !o);
+        }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && options.length) {
             e.preventDefault();
@@ -1246,12 +1264,7 @@ function Pick({
           onKeyDown={(e) => {
             const xs = items();
             const at = xs.indexOf(document.activeElement as HTMLElement);
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              setOpen(false);
-              wrap.current?.querySelector<HTMLElement>("[data-ctl]")?.focus();
-            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               e.stopPropagation();
               xs[(at + (e.key === "ArrowDown" ? 1 : -1) + xs.length) % xs.length]?.focus();

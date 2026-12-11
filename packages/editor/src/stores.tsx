@@ -168,9 +168,10 @@ export interface EditorCommands {
   startNew?: (kind: StartKind) => void;
   /**
    * Home › Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
-   * every agent run. Resolves to the new Context · N.
+   * every agent run. Resolves to the new Context · N and the saved entry (a link's fetched page title, or `note` when
+   * its page couldn't be read, #1216).
    */
-  addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
+  addContext?: (project: string, input: ContextInput) => Promise<{ count: number; entry?: AddedContext }>;
   /**
    * The Decisions panel (E15 › PN-10, ⌘7): `GET /api/decisions?q=&screen=&component=` (protocol
    * `listDecisionsCommand`), newest first. Sent on every key; the daemon searches its cached index.
@@ -332,6 +333,15 @@ export interface HomeInfo extends HomeFolderListing {
 }
 
 export type StartKind = "blank" | "prompt" | "import" | "open";
+
+/** What Add context saved (protocol `addContextCommand` response `entry`). */
+export interface AddedContext {
+  name: string;
+  kind: ContextInput["kind"];
+  title: string;
+  /** A link whose page couldn't be read: one plain sentence. */
+  note?: string;
+}
 
 /** What Add context sends (protocol `addContextCommand`). */
 export type ContextInput =

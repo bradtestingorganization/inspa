@@ -979,6 +979,10 @@
 .ed-home-form--doc { flex-direction: column; align-items: flex-start; }
 .ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
 .ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }
+/* The link just added (#1216): its page's title, then "Added…" or the one plain sentence when the page couldn't be read. */
+.ed-home-ctxrow { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r-2, 6px); background: var(--fill); animation: v3-isl-fade-in var(--dur-fade) linear backwards; }
+.ed-home-ctxrow-title { font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-home-ctxrow-note { font-size: var(--fs-small); color: var(--muted); }
 
 /* Canvas notes (E05 FR-16): stickies over the frames, in the world layer, so they pan and zoom with the canvas. */
 .ed-notes { position: absolute; left: 0; top: 0; }
@@ -1165,7 +1169,9 @@
   overflow: visible;
   pointer-events: none;
 }
-.ed-slot-avatar { display: inline-flex; align-items: center; min-width: 0; }
+/* The avatar spot: just left of the top-right island, out of its flow, so filling or emptying it never moves zoom,
+   Share or Send to dev (the island would otherwise grow leftwards). */
+.ed-slot-avatar { position: absolute; right: calc(100% + 8px); top: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; white-space: nowrap; }
 .ed-slot-icon { display: contents; }
 .ed-slot-pan { overflow: auto; }
 .ed-slot-panbody { display: flex; flex-direction: column; min-height: 0; flex: 1; }

@@ -337,6 +337,11 @@ jobs:
           unreadable() { # <what> <stderr file>
             echo "$1: $(tr '\n' ' ' < "$2" | head -c 300)" | tee -a "$UNREAD" >&2
           }
+          # Every job log holds terminal escape sequences (the runner colours its own echo of each step's script), and
+          # newer gh refuses to print such a body: "pass --allow-escape-sequences to output it anyway" (run 48699525547,
+          # every red log unread). The first refusal that names the flag turns it on for every later read; an older gh
+          # has neither the flag nor the check, so it is never passed there.
+          ESC=()
           RED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
             --jq '.jobs[] | select((.name | startswith("e2e")) or .name == "unit" or .name == "perf") | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "\(.id)\t\(.name)"' 2>"$ERR") \
             || { unreadable "the run's job list" "$ERR"; RED=; }
@@ -347,13 +352,17 @@ jobs:
             [ -n "$id" ] || continue
             LOG="$RUNNER_TEMP/job-$id.log"
             for try in 1 2 3 4; do
-              if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$LOG" 2>"$ERR" && [ -s "$LOG" ]; then break; fi
+              if gh api "${ESC[@]}" "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$LOG" 2>"$ERR" && [ -s "$LOG" ]; then break; fi
+              if [ ${#ESC[@]} -eq 0 ] && grep -q -- '--allow-escape-sequences' "$ERR"; then
+                ESC=(--allow-escape-sequences)
+                if gh api "${ESC[@]}" "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$LOG" 2>"$ERR" && [ -s "$LOG" ]; then break; fi
+              fi
               [ -s "$ERR" ] || echo "empty log" > "$ERR"
               : > "$LOG"
               if [ "$try" -lt 4 ]; then sleep 10; fi
             done
             if [ -s "$LOG" ]; then
-              sed -E 's/^[0-9TZ:.-]+ //' "$LOG" | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+|^ *FAIL +.*\.test\.[cm]?[jt]sx?' | sed -E 's/^ +[0-9]+\) //; s/^ *FAIL +//' >> "$SPECS" || true
+              sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g; s/^[0-9TZ:.-]+ //' "$LOG" | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+|^ *FAIL +.*\.test\.[cm]?[jt]sx?' | sed -E 's/^ +[0-9]+\) //; s/^ *FAIL +//' >> "$SPECS" || true
             else
               unreadable "log of \`$name\` (job $id), 4 tries" "$ERR"
             fi
