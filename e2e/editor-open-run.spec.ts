@@ -120,7 +120,9 @@ test("a screen focused with F, nothing else selected: the prompt goes to that sc
   const lines = readFileSync(join(app, "src/App.tsx"), "utf8").split(/\r?\n/);
   const at = lines.findIndex((l) => l.includes("<main")) + 1;
   const route = (path: string, label: string) => ({ path, label, dynamic: false, source: "router", file: "src/App.tsx", line: at });
-  await page.route("**/api/routes", (r) => r.fulfill({ json: { router: "react-router", routes: [route("/dashboard", "Dashboard"), route("/invoices", "Invoices")] } }));
+  await page.route("**/api/routes", (r) =>
+    r.fulfill({ json: { router: "react-router", routes: [route("/dashboard", "Dashboard"), route("/invoices", "Invoices")] } }),
+  );
   await open(page);
   await page.keyboard.press("ControlOrMeta+p");
   await page.keyboard.type("Invoices");
