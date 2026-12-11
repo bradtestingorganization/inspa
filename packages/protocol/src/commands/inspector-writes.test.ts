@@ -51,6 +51,9 @@ describe("inspector write commands", () => {
     expect(style.request.safeParse({ src, changes: [{ ...change, prop: "Padding" }] }).success).toBe(false);
     expect(style.request.safeParse({ src, changes: [{ ...change, from: "" }] }).success).toBe(false);
     expect(style.request.safeParse({ src: "", changes: [change] }).success).toBe(false);
+    // #995: a component instance's call site.
+    expect(style.request.safeParse({ src, changes: [change], usage: "src/pages/Page.tsx:7:7" }).success).toBe(true);
+    expect(style.request.safeParse({ src, changes: [change], usage: "" }).success).toBe(false);
     // The scope chip (IN-3, #703): a media condition and the themes.
     expect(style.request.safeParse({ src, changes: [change], media: "(min-width: 768px) and (max-width: 1023px)", themes: ["light", "dark"] }).success).toBe(
       true,

@@ -67,6 +67,13 @@ export interface StyleRuleEditRequest {
   media?: string;
   /** The themes the write is for. `dark` alone writes the project's dark rule; both also update a dark rule that sets the property. */
   themes?: Array<"light" | "dark">;
+  /**
+   * #995: the call site of the component instance `src` belongs to (`data-inspa-usage`, `<Button>` in
+   * InvoicesPage.tsx). When `src`'s className is built at run time from a `className` the component forwards,
+   * the change is written for this instance only: a class on the call site and a rule of its own (see
+   * `instanceEdit`), never the component's shared rule.
+   */
+  usage?: string;
 }
 
 export interface StyleRuleEditResult {
@@ -703,6 +710,11 @@ function newScopedTarget(base: Target, scope: { media: string } | { prefix: stri
 /** Write the changes into the element's own rule, or the scope's (`media`, `themes`). Throws {@link StyleRuleError}; nothing is written on a refusal. */
 export async function editStyleRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues): Promise<StyleRuleEditResult> {
   validate(req);
+  const usage = req.usage?.trim();
+  if (usage && usage !== req.src.trim()) {
+    const done = await instanceEdit(root, req, usage, tokens);
+    if (done) return done;
+  }
   const { tag, classes, candidates, lists } = await ownRules(root, req.src);
   const media = req.media?.trim() || undefined;
   const dark = req.themes?.includes("dark") ?? false;
@@ -923,6 +935,265 @@ export function styleRuleEditSummary(result: StyleRuleEditResult): string {
     .join("; ");
 }
 
+// ── #995: a component instance's own style ──
+
+/** What a component does with the `className` it is given, read from the element it renders. */
+interface Forwarded {
+  tag: string;
+  /** Classes the component always writes (`"btn"`). */
+  classes: string[];
+  /** Heads of class names built from a template (`btn--` of `` `btn--${variant}` ``). */
+  prefixes: string[];
+}
+
+const CLASS_NAME = /^-?[_a-zA-Z][\w-]*$/;
+
+/**
+ * The element at `line:column` gets its className from an expression that holds the `className` the component is
+ * given (`["btn", className].join(" ")`, directly or through a `const`), so a class on the call site reaches it.
+ * Null when it doesn't, or when a later `{...rest}` that may hold `className` would replace it.
+ */
+function forwardedClassName(code: string, file: string, line: number, column: number): Forwarded | null {
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const el = findJsxElement(sf, line, column);
+  if (!el) return null;
+  const open = ts.isJsxElement(el) ? el.openingElement : el;
+  const props = open.attributes.properties;
+  const at = props.findIndex((p) => ts.isJsxAttribute(p) && /^(?:className|class)$/.test(p.name.getText(sf)));
+  if (at < 0) return null;
+  const attr = props[at] as ts.JsxAttribute;
+  const init = attr.initializer;
+  let expr: ts.Node | undefined = init && ts.isJsxExpression(init) ? init.expression : init;
+  const fn = enclosingFunction(open);
+  if (expr && ts.isIdentifier(expr) && fn) expr = localConst(fn, expr.text) ?? expr;
+  if (!expr) return null;
+  let forwards = false;
+  const classes: string[] = [];
+  const prefixes: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isIdentifier(n) && n.text === "className" && !(ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n)) forwards = true;
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) classes.push(...n.text.split(/\s+/).filter((c) => CLASS_NAME.test(c)));
+    if (ts.isTemplateExpression(n)) {
+      const words = n.head.text.split(/\s+/);
+      const last = words.pop() ?? "";
+      classes.push(...words.filter((c) => CLASS_NAME.test(c)));
+      if (last && CLASS_NAME.test(`${last}x`)) prefixes.push(last);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(expr);
+  if (!forwards) return null;
+  // `<button className={classes} {...rest} />`: a `className` left in `rest` would win over the forwarded one.
+  const spreadAfter = props.slice(at + 1).some((p) => ts.isJsxSpreadAttribute(p));
+  if (spreadAfter && !(fn && destructuresClassName(fn))) return null;
+  return { tag: open.tagName.getText(sf), classes: [...new Set(classes)], prefixes: [...new Set(prefixes)] };
+}
+
+function enclosingFunction(n: ts.Node): ts.FunctionLikeDeclaration | undefined {
+  for (let p: ts.Node | undefined = n.parent; p; p = p.parent) {
+    if (ts.isFunctionDeclaration(p) || ts.isArrowFunction(p) || ts.isFunctionExpression(p)) return p;
+  }
+  return undefined;
+}
+
+/** The initializer of `const <name> = …` in the function's body. */
+function localConst(fn: ts.FunctionLikeDeclaration, name: string): ts.Expression | undefined {
+  let found: ts.Expression | undefined;
+  const visit = (n: ts.Node): void => {
+    if (found) return;
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name && n.initializer) found = n.initializer;
+    else if (n === fn || !ts.isFunctionLike(n)) ts.forEachChild(n, visit);
+  };
+  if (fn.body) visit(fn.body);
+  return found;
+}
+
+/** `function Button({ className, ...rest })`: `className` is taken out of the props, so a spread of the rest can't hold it. */
+function destructuresClassName(fn: ts.FunctionLikeDeclaration): boolean {
+  const first = fn.parameters[0]?.name;
+  return !!first && ts.isObjectBindingPattern(first) && first.elements.some((e) => (e.propertyName ?? e.name).getText() === "className");
+}
+
+/** The call site: a component's JSX element (`<Button>`), its className (static classes, `dynamic`, or none), and where a new attribute goes. */
+function callSite(code: string, file: string, line: number, column: number): { name: string; className: "none" | "static" | "dynamic"; insertAt: number; text: string } {
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const el = findJsxElement(sf, line, column);
+  if (!el) throw new StyleRuleError("not-found", `No JSX element starts at ${file}:${line}:${column}; the file may have changed. Reload the app and try again.`);
+  const open = ts.isJsxElement(el) ? el.openingElement : el;
+  const name = open.tagName.getText(sf);
+  let className: "none" | "static" | "dynamic" = "none";
+  for (const p of open.attributes.properties) {
+    if (ts.isJsxSpreadAttribute(p)) {
+      throw new StyleRuleError("no-class", `<${name}> here takes spread props, which may set its className, so the agent will make this change.`);
+    }
+    const n = p.name.getText(sf);
+    if (n === "style") throw new StyleRuleError("mismatch", `<${name}> has inline styles here, which win over a stylesheet rule.`);
+    if (n === "className" || n === "class") {
+      const init = p.initializer;
+      const expr = init && ts.isJsxExpression(init) ? init.expression : init;
+      className = expr && (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) ? "static" : "dynamic";
+    }
+  }
+  const tagEnd = (open.typeArguments ?? open.tagName).end;
+  const text = ts.isJsxElement(el)
+    ? el.children
+        .map((c) => (ts.isJsxText(c) ? c.text : "\u0000"))
+        .join("")
+    : "";
+  return { name, className, insertAt: tagEnd, text: text.includes("\u0000") ? "" : text.trim() };
+}
+
+function kebab(s: string): string {
+  return s
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** A rule whose subject has one of the component's classes (`.btn`, `.btn--primary`, `.btn:hover`) and sets one of `names`. */
+function componentSetter(sheets: Sheet[], f: Forwarded, names: string[]): string | null {
+  const pats = [
+    ...f.classes.map((c) => new RegExp(`\\.${tokenNamePattern(c).source}`)),
+    ...f.prefixes.map((p) => new RegExp(`\\.${p.replace(/[-\\^$*+?.()|[\]{}]/g, "\\$&")}[\\w-]*`)),
+  ];
+  if (!pats.length) return null;
+  for (const s of sheets) {
+    const rules = [...topLevelRules(s.text), ...mediaBlocks(s.text).flatMap((b) => b.rules)];
+    for (const r of rules) {
+      const hit = r.selector.split(",").some((part) => {
+        const last = part.trim().split(/\s*[\s>+~]\s*/).pop() ?? "";
+        return !PSEUDO_ELEMENT.test(last) && pats.some((p) => p.test(last));
+      });
+      if (hit && declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop))) return r.selector;
+    }
+  }
+  return null;
+}
+
+/** The plain stylesheet `file` imports (`import "./InvoicesPage.css"`), when it imports exactly one. */
+function importedSheet(code: string, file: string, sheets: Sheet[]): Sheet | undefined {
+  const dir = path.posix.dirname(file.replace(/\\/g, "/"));
+  const found = [...code.matchAll(/^\s*import\s+(?:[^'"\n]*?\s+from\s+)?["'](\.{1,2}\/[^"'\n]+\.css)["']/gm)]
+    .map((m) => path.posix.normalize(path.posix.join(dir, m[1]!)))
+    .map((rel) => sheets.find((s) => s.rel.replace(/\\/g, "/") === rel))
+    .filter((s): s is Sheet => !!s);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+async function readAt(root: string, src: string): Promise<{ file: string; abs: string; line: number; column: number; code: string }> {
+  let loc;
+  try {
+    loc = resolveSource(root, src);
+  } catch (e) {
+    throw new StyleRuleError("invalid", (e as Error).message);
+  }
+  try {
+    return { file: loc.file, abs: loc.abs, line: loc.line, column: loc.column ?? 1, code: await readResolved(loc) };
+  } catch {
+    throw new StyleRuleError("not-found", `Can't read ${loc.file}; reload the app and try again.`);
+  }
+}
+
+/**
+ * #995 (OV-7, IN-4 "This one"): an edit on a component instance whose element gets its className at run time from
+ * the `className` the component forwards (`Button`). Returns null when `src`'s className is static (the usual path
+ * writes it). Otherwise, for this instance only:
+ *
+ * - the call site already has a plain `className="…"`: that class's own rule takes the change (the usual path, at `usage`);
+ * - it has none: it gets one (`<Button className="button-new-invoice">`), and a new rule for it goes at the end of the
+ *   stylesheet the call site's file imports, else the component's own.
+ *
+ * The new rule has the specificity of the component's, so it is only written for a property no rule of the component
+ * sets (a size on a Hug button, a padding still at 0); otherwise the order of the two would decide (`no-rule`).
+ * Never the component's shared rule: that would change every instance.
+ */
+async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: string, tokens: TokenValues): Promise<StyleRuleEditResult | null> {
+  const el = await readAt(root, req.src);
+  let refusal: StyleRuleError;
+  try {
+    staticClasses(el.code, el.file, el.line, el.column);
+    return null;
+  } catch (e) {
+    if (!(e instanceof StyleRuleError) || e.reason !== "no-class") throw e;
+    refusal = e;
+  }
+  const fwd = forwardedClassName(el.code, el.file, el.line, el.column);
+  if (!fwd) throw refusal;
+  const site = await readAt(root, usage);
+  const call = callSite(site.code, site.file, site.line, site.column);
+  if (call.className === "static") return editStyleRule(root, { ...req, src: usage, usage: undefined }, tokens);
+  if (call.className === "dynamic")
+    throw new StyleRuleError("no-class", `The className of <${call.name}> here isn't a plain string, so its rule can't be found for certain.`);
+  if (req.media || req.themes?.includes("dark")) {
+    throw new StyleRuleError("ambiguous", `A change to one <${call.name}> for one size or theme isn't written directly yet, so the agent will make this change.`);
+  }
+
+  const sheets = plainSheets(root);
+  for (const change of req.changes) {
+    const names = namesFor(change.prop);
+    const setter = componentSetter(sheets, fwd, names);
+    if (setter) {
+      throw new StyleRuleError(
+        "no-rule",
+        `${setter} sets ${change.prop} for every <${call.name}>; a rule for this one alone would depend on stylesheet order, so the agent will make this change.`,
+      );
+    }
+    if (!SIZING.test(change.prop) && !INHERITED.has(change.prop) && !isInitial(change.prop, change.from)) {
+      throw new StyleRuleError("no-rule", `Another rule sets the ${change.prop} of <${call.name}>, and it can't be found from here, so the agent will make this change.`);
+    }
+  }
+
+  const own = (s: Sheet) => topLevelRules(s.text).some((r) => fwd.classes.some((c) => r.selector === `.${c}`));
+  const sheet = importedSheet(site.code, site.file, sheets) ?? sheets.find(own);
+  if (!sheet) {
+    throw new StyleRuleError("no-rule", `No stylesheet holds the rules of <${call.name}>, so there is nowhere certain to add one for this instance.`);
+  }
+
+  // A readable class that nothing uses yet: the component and what the instance says (`button-new-invoice`).
+  const words = kebab(call.text).split("-").filter(Boolean).slice(0, 3).join("-");
+  const stem = [kebab(call.name), words || kebab(path.posix.basename(site.file).replace(/\.[^.]+$/, ""))].filter(Boolean).join("-") || "instance";
+  const taken = (c: string) => classUses(root, c) > 0 || sheets.some((s) => new RegExp(`\\.${tokenNamePattern(c).source}`).test(s.text));
+  let cls = stem;
+  for (let i = 2; taken(cls); i++) cls = `${stem}-${i}`;
+
+  const firstRule = topLevelRules(sheet.text)[0];
+  const ind = firstRule ? indentOf(sheet.text, firstRule) : "  ";
+  const body = req.changes.map((c) => `${ind}${c.prop}: ${c.value.trim()};`).join("\n");
+  const trimmed = sheet.text.replace(/\s*$/, "");
+  const cssAfter = `${trimmed}${trimmed ? "\n\n" : ""}.${cls} {\n${body}\n}\n`;
+  const jsxAfter = `${site.code.slice(0, call.insertAt)} className="${cls}"${site.code.slice(call.insertAt)}`;
+
+  const writes = [
+    { file: site.file, abs: site.abs, before: site.code, after: jsxAfter },
+    { file: sheet.rel, abs: sheet.abs, before: sheet.text, after: cssAfter },
+  ];
+  assertInDesignerScope(
+    root,
+    writes.map((w) => w.abs),
+  );
+  for (const w of writes) await writeFileAtomic(w.abs, w.after, "utf8");
+  const diffs: FileDiff[] = [];
+  const dir = await mkdtemp(join(tmpdir(), "inspa-style-diff-"));
+  try {
+    for (const w of writes) {
+      try {
+        diffs.push(await buildFileDiff(dir, w.file, Buffer.from(w.before), Buffer.from(w.after)));
+      } catch {
+        diffs.push({ file: w.file, status: "modified", diff: "", added: 0, removed: 0 });
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+  return {
+    files: writes.map((w) => w.file),
+    diffs,
+    tag: call.name,
+    changes: req.changes.map((c) => ({ prop: c.prop, file: sheet.rel, selector: `.${cls}`, before: null, after: c.value.trim() })),
+  };
+}
+
 /** Parse the API body (untrusted JSON). Throws `invalid`. */
 export function parseStyleRuleEdit(raw: unknown): StyleRuleEditRequest {
   const o = (raw ?? {}) as Record<string, unknown>;
@@ -943,6 +1214,10 @@ export function parseStyleRuleEdit(raw: unknown): StyleRuleEditRequest {
   if (o.themes !== undefined && o.themes !== null) {
     if (!Array.isArray(o.themes) || o.themes.some((t) => typeof t !== "string")) throw new StyleRuleError("invalid", "`themes` must be an array of strings.");
     req.themes = o.themes as Array<"light" | "dark">;
+  }
+  if (o.usage !== undefined && o.usage !== null) {
+    if (typeof o.usage !== "string" || !o.usage.trim()) throw new StyleRuleError("invalid", "`usage` must be a source location.");
+    req.usage = o.usage;
   }
   validate(req);
   return req;
