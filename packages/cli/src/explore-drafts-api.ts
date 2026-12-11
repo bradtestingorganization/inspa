@@ -47,6 +47,10 @@ import {
   materializeExploreDraft,
   pickExploreDraft,
   type ExplorePickInput,
+  type ExplorePickTrail,
+  pickMetricNote,
+  checkpoint,
+  handEditedFiles,
   readExploreDraft,
   reconcileMadeReal,
   restoreExploreDraft,
@@ -206,6 +210,10 @@ export function parsePickRequest(winner: string, raw: unknown): ExplorePickInput
   }
   if (o.why !== undefined) out.why = text(o.why, "why", 500);
   if (o.by !== undefined) out.by = text(o.by, "by", 200);
+  if (o.criteria !== undefined) {
+    if (!Array.isArray(o.criteria) || o.criteria.length > 10) throw new BadRequest("criteria must be a list of at most 10");
+    out.criteria = o.criteria.map((c, i) => text(c, `criterion ${i + 1}`, 120));
+  }
   if (o.reasons !== undefined) {
     if (!o.reasons || typeof o.reasons !== "object" || Array.isArray(o.reasons)) throw new BadRequest("reasons must be an object of draft to reasons");
     const reasons: Record<string, string[]> = {};
@@ -216,6 +224,20 @@ export function parsePickRequest(winner: string, raw: unknown): ExplorePickInput
     out.reasons = reasons;
   }
   return out;
+}
+
+/**
+ * The pick step's summary (its Why, in one line): the criteria, why the winner won, each loser's reasons and every
+ * option's on-system score. `Criteria: calm · B: fewer colours · A: too busy · Scores: A 80% on-system · 1 off-token; B 100% on-system · 0 off-tokens`.
+ */
+export function pickStepSummary(t: ExplorePickTrail): string {
+  const parts: string[] = [];
+  if (t.criteria.length) parts.push(`Criteria: ${t.criteria.join(", ")}`);
+  parts.push(`${t.option}: ${t.why ?? "picked"}`);
+  for (const l of t.losers) parts.push(`${l.option}: ${l.reasons.length ? l.reasons.join("; ") : "set aside"}`);
+  const scores = [...t.metrics].sort((a, b) => a.option.localeCompare(b.option)).map((m) => `${m.option} ${pickMetricNote(m)}`);
+  if (scores.length) parts.push(`Scores: ${scores.join("; ")}`);
+  return parts.join(" · ");
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {
@@ -355,9 +377,27 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     }
     if (action === "pick") {
       const input = parsePickRequest(id, await body(req));
-      const picked = await pickExploreDraft(opts.root, (await session()).id, input);
-      const { draft, status, asked, takes } = picked.intent;
-      return sendJson(res, 200, { ok: true, winner: picked.winner, rejected: picked.rejected, intent: { draft, status, asked, takes } });
+      const s = await session();
+      // PF-Explore › "It remembers": the pick is a History step, "Picked B · plans". The step is a checkpoint on the
+      // session's own ref: the working tree, the index and every branch stay as they are. Hand edits go in first.
+      if ((await handEditedFiles(s).catch(() => [])).length) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+      const picked = await pickExploreDraft(opts.root, s.id, { ...input, step: { n: s.cur + 1, session: s.id } });
+      const option = picked.trail.option;
+      await checkpoint(s, {
+        kind: "pick",
+        prompt: `Picked ${option} · ${input.name}`,
+        summary: pickStepSummary(picked.trail),
+        component: input.name,
+      });
+      const { draft, status, asked, takes, criteria } = picked.intent;
+      return sendJson(res, 200, {
+        ok: true,
+        winner: picked.winner,
+        rejected: picked.rejected,
+        intent: { draft, status, asked, takes, ...(criteria ? { criteria } : {}) },
+        trail: picked.trail,
+        step: s.cur,
+      });
     }
     const target = parseMakeRealRequest(await body(req));
     const s = await session();

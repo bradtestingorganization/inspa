@@ -258,6 +258,17 @@ async function postJson(path: string, body: unknown): Promise<void> {
   throw new Error(b.error || `${res.status}`);
 }
 
+/** RN-8 Mix sections: an option's change split into the sections the combine request takes (same keys as the server). */
+export function sectionsOf(v: Parameters<typeof optionHunks>[0]): Pick<RunOption, "sections"> {
+  const sections = optionHunks(v).map((h) => ({
+    key: h.key,
+    file: h.file,
+    label: h.label,
+    ...(h.oldStart !== undefined ? { start: h.oldStart, end: h.oldEnd ?? h.oldStart } : {}),
+  }));
+  return sections.length ? { sections } : {};
+}
+
 /** An option's check-pass numbers (protocol OptionMetrics) for its card; what the engine didn't measure is left out. */
 function metricsOf(raw: unknown): {
   metrics?: NonNullable<RunOption["metrics"]>;
@@ -572,6 +583,7 @@ export function createRunsController(
       ...(v.findings?.length ? { findings: v.findings.length } : {}),
       ...(v.changedFiles?.length ? { files: v.changedFiles.length } : {}),
       ...(v.state === "failed" ? { failed: v.error ?? "it failed" } : {}),
+      ...sectionsOf(v),
       ...metricsOf((v as { metrics?: unknown }).metrics),
     }));
     const orig = doc?.getState().frames.find((f) => f.route && f.route === route);
@@ -789,8 +801,9 @@ ${p.context}`
       const { isFix: _i, x3: _x, plan: _p, approved: _a, ...rest } = p;
       queue({ ...rest, prompt: text });
     },
-    // RN-8 Combine (#472): the chosen options' changes as one more option. Whole options for now, every change of each.
-    combine: (id, optionIds) => {
+    // RN-8 Combine (#472): the chosen options' changes as one more option. Mix sections: an option `sections` names
+    // sends only those sections; the others go whole, every change of each.
+    combine: (id, optionIds, sections) => {
       const r = store.getState().runs.find((x) => x.id === id);
       const o = r?.options;
       const set = sets.get(id);
@@ -798,7 +811,7 @@ ${p.context}`
       patch(id, { options: { ...o, busy: true, error: undefined } });
       const picks = optionIds.map((oid) => ({
         id: oid,
-        hunks: optionHunks(set.find((v) => v.id === oid) ?? {}).map((h) => h.key),
+        hunks: sections?.[oid] ? [...sections[oid]] : optionHunks(set.find((v) => v.id === oid) ?? {}).map((h) => h.key),
       }));
       variants.combine!(picks).then(
         (res) => {

@@ -13,7 +13,7 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py list --lane engine
   python3 tools/board.py claim --lane engine          # or: claim 12
   python3 tools/board.py comment 12 "took items 1-2"
-  python3 tools/board.py pr-open 12 --title "..." --body "..." --part
+  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format check first (#1135)
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
   python3 tools/board.py pr-approve 40                # optional: label qa-approved, then merge when green
@@ -73,6 +73,25 @@ LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
 
 def agent_id() -> str:
     return os.environ.get("AGENT_ID") or f"agent-{os.getpid()}"
+
+
+# An orchestrator's own id is its bare RUN (`<lane>-s<slot>-<UTC start>`, orchestrator skill); the agents it spawns
+# add a suffix (`-eng-2`, `-fix-1228`, `-plan`, `-mainfix`).
+ORCHESTRATOR_ID = re.compile(rf"^(?:{'|'.join(LANES)})-s\d+-\d{{8}}T\d{{4}}$")
+
+
+def agent_id_warning() -> str | None:
+    """#1239: why this AGENT_ID is a poor claimer, or None. Unset, every process gets its own `agent-<pid>` id, so a
+    later release or pr-open from another shell isn't recognised as the claimer's; an orchestrator's bare RUN id is
+    shared with whatever else runs under it. A warning, not a refusal: an orchestrator does claim by number itself."""
+    aid = os.environ.get("AGENT_ID")
+    if not aid:
+        return (f"board: AGENT_ID is unset, so this claim goes out as `{agent_id()}`, an id no other shell shares. "
+                "Run `export AGENT_ID=<RUN>-eng-<i>` (orchestrator skill) in every shell before you claim.")
+    if ORCHESTRATOR_ID.match(aid):
+        return (f"board: AGENT_ID `{aid}` is an orchestrator's bare RUN id; an engineer claims as `{aid}-eng-<i>` "
+                f"and a fixer as `{aid}-fix-<pr>`, so two agents never claim under one id.")
+    return None
 
 
 def repo() -> str:
@@ -154,8 +173,9 @@ def comments(n: int, since: dt.datetime | None = None) -> list:
     return out
 
 
-def comment(n: int, text: str) -> None:
-    gh("POST", R(f"issues/{n}/comments"), {"body": text})
+def comment(n: int, text: str):
+    """Post a comment; returns what the API returned (the new comment, with its `id`)."""
+    return gh("POST", R(f"issues/{n}/comments"), {"body": text})
 
 
 def set_labels(n: int, add=(), remove=()) -> None:
@@ -295,29 +315,77 @@ def last_todo_label_time(n: int, label: str = "todo") -> dt.datetime | None:
     return latest
 
 
+CLAIM = re.compile(r"<!-- claim agent=(\S+) -->")
+RESET = re.compile(r"<!-- (release|pr-open) ")
+
+
+def holder_of(cs: list, since: dt.datetime | None = None) -> str | None:
+    """Who holds the ticket by its comments: the first claim after the last release or pr-open marker. #464: a ticket
+    put back in todo without a marker (a hand-edited label) keeps its stale claim first, so claims from before
+    `since` (the latest `todo` label) don't count either."""
+    last_reset = 0
+    for idx, c in enumerate(cs):
+        if RESET.search(c["body"]):
+            last_reset = idx + 1
+    for c in cs[last_reset:]:
+        m = CLAIM.search(c["body"])
+        if m and (since is None or parse_time(c["created_at"]) >= since):
+            return m.group(1)
+    return None
+
+
+def current_holder(n: int) -> str | None:
+    return holder_of(comments(n), last_todo_label_time(n))
+
+
+def drop_claim(n: int, posted, winner: str | None) -> None:
+    """#1239: a lost claim stays on the ticket as `Claimed by X` and reads as a live claim (six editor engineers left
+    4-6 on each of #610, #880 and #1089 on 11 Dec). Rewrite it into a marker that is neither a claim nor a reset, and
+    that reap's `<!-- claim` match skips. Removing a claim that isn't first can't change who is first, so it's safe
+    against a concurrent claimer. Best effort: a claim left as it was is only noise."""
+    cid = (posted or {}).get("id") if isinstance(posted, dict) else None
+    if not cid:
+        return
+    me = agent_id()
+    try:
+        gh("PATCH", R(f"issues/comments/{cid}"),
+           {"body": f"<!-- lost agent={me} -->\n`{me}` tried to claim this but "
+                    + (f"`{winner}` claimed it first" if winner else "no claim was visible yet")
+                    + f"; `{me}` holds nothing here."})
+    except RuntimeError as e:
+        print(f"board: couldn't mark the lost claim on #{n} ({str(e)[:200]})", file=sys.stderr)
+
+
 def try_claim(i) -> bool:
     me = agent_id()
     n = i["number"]
-    comment(n, f"<!-- claim agent={me} -->\nClaimed by `{me}`.")
+    # #1239: candidates come from one listing; by the time a loser walks down to this one another engineer may hold
+    # it. Read it again, and post nothing on a ticket that is no longer todo.
+    fresh = gh("GET", R(f"issues/{n}"), ok404=True)
+    if not fresh or fresh.get("state", "open") != "open" or "todo" not in labels_of(fresh) or labels_of(fresh) & HOLDS:
+        return False
+    posted = comment(n, f"<!-- claim agent={me} -->\nClaimed by `{me}`.")
     time.sleep(3)
-    cs = comments(n)
-    last_reset = 0
-    for idx, c in enumerate(cs):
-        if re.search(r"<!-- (release|pr-open)", c["body"]):
-            last_reset = idx + 1
-    # #464: a ticket put back in todo without a marker (a hand-edited label) keeps its stale claim first, so claims
-    # from before the latest `todo` label don't count either.
     since = last_todo_label_time(n)
-    claims = [c for c in cs[last_reset:] if "<!-- claim agent=" in c["body"]
-              and (since is None or parse_time(c["created_at"]) >= since)]
-    winner = re.search(r"agent=(\S+) -->", claims[0]["body"]).group(1) if claims else None
+    winner = holder_of(comments(n), since)
     if winner != me:
+        drop_claim(n, posted, winner)
         return False
     set_labels(n, add=["in-progress"], remove=["todo"])
+    # #1239: one more read after the labels (a second or two later): a claim posted before mine that the first read
+    # missed (comment-list lag) wins. Labels stay: that claimer sets the same ones. My claim stays too: if that
+    # claimer's own reads lagged and it gave up, an in-progress ticket with no claim left is one reap never frees.
+    winner = holder_of(comments(n), since)
+    if winner != me:
+        print(f"board: #{n}: `{winner}` claimed it before me after all; leaving it to them", file=sys.stderr)
+        return False
     return True
 
 
 def cmd_claim(a):
+    warn = agent_id_warning()
+    if warn:
+        print(warn, file=sys.stderr)
     if draining():
         print("DRAINING (the status issue is labelled drain)\nNOTHING_TO_CLAIM")
         return
@@ -354,6 +422,24 @@ def cmd_comment(a):
     print("ok")
 
 
+def held_by_other(n: int, ticket=None) -> str | None:
+    """#1239: the agent that holds in-progress ticket n by its claim, when that isn't this AGENT_ID; else None. A
+    non-holder's part pr-open or `move in-review` used to put the area back in todo (a reset marker first) while its
+    holder was still at work, and the next `claim --lane` handed it out again. Without AGENT_ID this shell can't tell
+    whose claim is whose, so it says None and things go as before."""
+    if not os.environ.get("AGENT_ID"):
+        return None
+    try:
+        t = ticket or gh("GET", R(f"issues/{n}"))
+        if "in-progress" not in labels_of(t):
+            return None
+        holder = current_holder(n)
+    except RuntimeError as e:
+        print(f"board: can't read who holds #{n}, going ahead as asked: {str(e)[:200]}", file=sys.stderr)
+        return None
+    return holder if holder and holder != agent_id() else None
+
+
 def cmd_move(a):
     status = a.status
     # #787: a fixer runs `move <T> in-review` after fixing a part PR; a part leaves its area open, so in-review would
@@ -365,8 +451,16 @@ def cmd_move(a):
             mine = []
             print(f"move: can't list open PRs, moving as asked: {str(e)[:200]}")
         if mine and not any(closes_ticket(p, a.number) for p in mine):
-            status = "todo"
             names = ", ".join("#" + str(p["number"]) for p in mine)
+            other = held_by_other(a.number)
+            if other:
+                # #1239: another engineer took the area after the part PR; back to todo would hand it out again.
+                print(f"#{a.number}: its open PR {names} is a part and `{other}` holds the area (in-progress), "
+                      "so it stays with them")
+                if a.note:
+                    comment(a.number, a.note)
+                return
+            status = "todo"
             print(f"#{a.number}: its open PR {names} is a part, so the area "
                   "stays in todo (as pr-open --part leaves it), not in-review")
     # #464: moving back to todo posts a release marker (before the label, so no claim lands ahead of it); without it
@@ -385,10 +479,62 @@ def cmd_create(a):
     print(f"#{i['number']} {i['html_url']}")
 
 
+def format_preflight() -> str | None:
+    """#1135: CI's `format check (touched files)` step, run here before the PR opens. A Biome miss fails `check` in
+    seconds (4 of the 44 red PR runs, 4-11 Dec), and each costs the author a push and a whole new queue wait (p75 13 to
+    16 min). Runs `scripts/format-changed.mjs --check` against the merge base of origin/main and HEAD, as CI compares
+    with the merge commit's first parent. Returns the refusal text when the check ran and found an unformatted file (or
+    one Biome can't parse, which CI fails too) among the branch's commits; None when it passed. Fail-open: when it can't run here (no
+    node_modules, no origin/main, no node, a timeout) it warns on stderr and returns None, so pr-open never blocks on
+    tooling. Later pushes to an open PR don't come through here."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    script = pathlib.Path(top, "scripts", "format-changed.mjs") if top else None
+    if not script or not script.is_file() or not pathlib.Path(top, "node_modules", "@biomejs", "biome").is_dir():
+        print("pr-open: format check skipped (no scripts/format-changed.mjs or no node_modules; "
+              "run `npm ci` to check before CI does)", file=sys.stderr)
+        return None
+    mb = subprocess.run(["git", "merge-base", "origin/main", "HEAD"], capture_output=True, text=True, cwd=top)
+    if mb.returncode != 0 or not mb.stdout.strip():
+        print("pr-open: format check skipped (no merge base with origin/main; run `git fetch origin`)", file=sys.stderr)
+        return None
+    try:
+        r = subprocess.run(["node", str(script), "--check", "--base", mb.stdout.strip()], capture_output=True,
+                           text=True, cwd=top, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"pr-open: format check skipped ({e})", file=sys.stderr)
+        return None
+    if r.returncode == 0:
+        return None
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode != 1:  # 2: the script itself failed (a bad base, git missing): not a verdict on the files
+        print(f"pr-open: format check skipped (format-changed exited {r.returncode}):\n{out}", file=sys.stderr)
+        return None
+    # The script also checks uncommitted and untracked files (flaky.json from an e2e run is not git-ignored); CI sees
+    # only the commits. Refuse only for a committed file, and only name those, so nobody commits a test run's leftovers.
+    diff = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACMR", mb.stdout.strip(), "HEAD"],
+                          capture_output=True, text=True, cwd=top)
+    committed = set(diff.stdout.split()) if diff.returncode == 0 else set()
+    named = {line.strip() for line in out.splitlines() if line.startswith("  ")}
+    named |= {m.group(1) for m in re.finditer(r"^format-changed: ([^\s:]+): ", out, re.M)}
+    bad = sorted(named & committed)
+    if not bad:
+        print(f"pr-open: format check: only files outside this branch's commits fail it (CI won't see them):\n{out}",
+              file=sys.stderr)
+        return None
+    files = "\n".join(f"  {f}" for f in bad)
+    return (f"pr-open: CI's `check` would fail its format step on this branch's commits:\n{files}\n\n{out}\n\n"
+            "Run `npm run format` (or `npx biome format --write <file>` for just these), commit them, push, then "
+            "pr-open again (--skip-format-check opens it anyway).")
+
+
 def cmd_pr_open(a):
     branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
     if branch in ("", "HEAD", "main"):
         sys.exit("pr-open: check out your agent/<n>-<slug> branch first and push it")
+    if not getattr(a, "skip_format_check", False):
+        refusal = format_preflight()
+        if refusal:
+            sys.exit(refusal)
     t = gh("GET", R(f"issues/{a.number}"))
     closes = "" if a.part else f"\n\nCloses #{a.number}"
     body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
@@ -398,6 +544,14 @@ def cmd_pr_open(a):
     keep = [l for l in labels_of(t) if l.startswith("lane:") or l in PRIO or l in ("bug", "docs")]
     if keep:
         gh("POST", R(f"issues/{pr['number']}/labels"), {"labels": keep})
+    other = held_by_other(a.number, t) if a.part else None
+    if other:
+        # #1239: a pr-open marker resets the claims, and --part moves the area to todo: both would hand out an area
+        # `other` is still working on. Note the PR without either.
+        comment(a.number, f"<!-- part-pr pr={pr['number']} agent={agent_id()} -->\nPR #{pr['number']} opened on "
+                          f"`{branch}` for one slice; `{other}` holds the area (in-progress), so it stays with them.")
+        print(f"PR #{pr['number']} {pr['html_url']}\n#{a.number} stays in-progress: `{other}` holds it")
+        return
     comment(a.number, f"<!-- pr-open pr={pr['number']} -->\nPR #{pr['number']} opened on `{branch}`{' for one slice; the area stays open for the next' if a.part else ''}.")
     if a.part:
         set_labels(a.number, add=["todo"], remove=["in-progress"])
@@ -1775,7 +1929,7 @@ def main():
     s = sub.add_parser("comment"); s.add_argument("number", type=int); s.add_argument("text"); s.set_defaults(f=cmd_comment)
     s = sub.add_parser("move"); s.add_argument("number", type=int); s.add_argument("status", choices=["todo", "in-progress", "in-review"]); s.add_argument("--note"); s.set_defaults(f=cmd_move)
     s = sub.add_parser("create"); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--priority", choices=list(PRIO), default="P2"); s.add_argument("--label", action="append"); s.set_defaults(f=cmd_create)
-    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.set_defaults(f=cmd_pr_open)
+    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="open it even when CI's format check would fail (#1135)"); s.set_defaults(f=cmd_pr_open)
     s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
     s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)

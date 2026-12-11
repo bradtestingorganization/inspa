@@ -45,6 +45,7 @@ export * from "./doctor/node.js";
 export * from "./draft-blank.js";
 export * from "./draft-imports.js";
 export * from "./draft-location.js";
+export * from "./draft-scene.js";
 export * from "./draft-shots.js";
 export * from "./draft-sketch.js";
 export * from "./edit-plan.js";
