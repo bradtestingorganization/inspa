@@ -1101,8 +1101,8 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   expect(decisions).toContain("scans fastest");
 });
 
-// RN-8 Compare and Mix: Compare lays the original over an option under a slider; Mix takes the ticked options'
-// changes as one more option, which a Pick then lands as one step.
+// RN-8 Compare and Mix: Compare lays the original over an option under a slider; Mix takes the ticked sections of the
+// ticked options as one more option, which a Pick then lands as one step.
 test("RN-8: Compare overlays the original on an option with a slider; Mix A + B adds a combined option that Pick lands as one step", async ({ page }, info) => {
   test.setTimeout(240_000);
   hold!.release();
@@ -1149,13 +1149,41 @@ test("RN-8: Compare overlays the original on an option with a slider; Mix A + B 
   await mix.nth(1).check();
   const go = card.getByTestId("run-option-mix-go");
   await expect(go).toHaveText("Mix A + B");
+  // Mix sections (E11 RN-8 "Mix sections…"): each ticked option lists the sections of its change, all in to start.
+  const rowA = card.getByTestId("run-option").nth(0);
+  const rowB = card.getByTestId("run-option").nth(1);
+  await expect(card.getByTestId("run-option-sections")).toHaveCount(2);
+  await expect(card.getByTestId("run-option").nth(2).getByTestId("run-option-sections")).toHaveCount(0);
+  const sectionsA = rowA.getByTestId("run-option-section");
+  const keysA = await sectionsA.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.section!));
+  const keysB = await rowB.getByTestId("run-option-section").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.section!));
+  expect(keysA.length).toBeGreaterThan(0);
+  for (const k of [...keysA, ...keysB]) expect(k).toMatch(/#(\d+|all)$/);
+  for (const box of await rowA.getByTestId("run-option-section").all()) await expect(box).toBeChecked();
+  info.annotations.push({ type: "sections", description: `A: ${keysA.join(", ")} · B: ${keysB.join(", ")}` });
+  // The fake agent's options all change the same element, so A and B clash there: flagged, not blocked.
+  await expect(card.getByTestId("run-option-mix-clash")).toContainText("A and B both change");
+  await expect(go).toBeEnabled();
+  // Leaving out every section of A drops A from the Mix (one option left: no Mix button); ticking one brings it back.
+  for (const box of await sectionsA.all()) await box.uncheck();
+  await expect(go).toHaveCount(0);
+  await expect(card.getByTestId("run-option-mix-clash")).toHaveCount(0);
+  await sectionsA.first().check();
+  await expect(go).toHaveText("Mix A + B");
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
   // Polish evidence: the card with A and B ticked and the Mix button, light then dark.
   await card.screenshot({ path: info.outputPath("options-mix-light.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await card.screenshot({ path: info.outputPath("options-mix-dark.png") });
   await page.emulateMedia({ colorScheme: "light" });
+  const combineReq = page.waitForRequest((r) => r.url().includes("/api/variants/combine") && r.method() === "POST");
   await go.click();
+  // The request takes the sections left in: A's first section only (when A has more), every section of B.
+  const body = (await combineReq).postDataJSON() as { picks: { id: string; hunks: string[] }[] };
+  expect(body.picks).toEqual([
+    { id: ids[0], hunks: [keysA[0]] },
+    { id: ids[1], hunks: keysB },
+  ]);
   await expect(live).toHaveText(`${prompt}: combined option ready`, { timeout: 120_000 });
   // The combined option joins the set, last, with its own frame beside the others; nothing is in the files yet.
   const rows = card.getByTestId("run-option");
