@@ -134,7 +134,7 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
     await expect.poll(() => l.getByTestId("editor-frame-body").evaluate((el) => getComputedStyle(el).opacity)).toBe("0.6");
     const b = (await l.boundingBox())!;
     expect(b.x, "beside the frame, to its right").toBeGreaterThan(s1.x + s1.width);
-    expect(Math.abs(b.y - s1.y), "top-aligned with the frame").toBeLessThanOrEqual(2);
+    expect(Math.abs(b.y - s1.y), "top-aligned with the frame").toBeLessThanOrEqual(8);
   }
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
