@@ -43,6 +43,7 @@ import { GUEST_REFUSALS } from "./guest-runs.js";
 import { HANDOFF_REFUSALS } from "./handoff-body.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
+import { PICK_TAKE_REFUSALS } from "./pick-take-body.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
 import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-body.js";
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
@@ -83,7 +84,8 @@ const SESSION_WRITES = [
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): a blank draft's `props` and a new explore
  * draft's `files` (also up to 100 MB, over the cap). An explore pick's `reasons`, a shared selection's `revs`
- * (`presence.select`) and an insert's `props` (`edit.insert`) are such records too; they are checked, and refused in
+ * (`presence.select`), an insert's `props` (`edit.insert`) and a take pick's `rejected` (`edit.pickPrototypeTake`) are
+ * such records too; they are checked, and refused in
  * their route's words through {@link ROUTE_REFUSALS}, which never name a key.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
@@ -255,6 +257,14 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // never names a sent prop (#1572). A `route` that is no same-origin path, which the schema refuses and the route
   // drops, is still the route's. The route judged the body before its 409 busy, so no order changes (#12).
   "edit.insert",
+  // Pick a take of a screen draft (proposals-api.ts reads with edit-routes/shared.ts `readBody`, which takes the stash,
+  // up to MAX_BODY, the check's own cap; an empty body is its "Body must be JSON" 400, so it is not on EMPTY_AS_OBJECT).
+  // A refusal is the route's own, through ROUTE_REFUSALS (`PICK_TAKE_REFUSALS`, pick-take-body.ts, the reader the route
+  // itself runs): a body that is no object, or a bad `why`, `rejected`, `criteria` or `votes`, gets the route's 400
+  // sentence, which never names a sent `rejected` key (#1572). A `slug` or `take` the schema refuses is still the
+  // route's (prototypes.ts `pickTakeRefusal`, which judges them against the drafts on disk). The route judged the body
+  // before its 409 busy, so no order changes (#12).
+  "edit.pickPrototypeTake",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -323,7 +333,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and an explore pick or restore (explore-drafts-api.ts `EXPLORE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
- * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
+ * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
+ * and picking a screen draft's take (pick-take-body.ts `PICK_TAKE_REFUSALS`: the same 400, in the route's words).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -341,6 +352,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...SESSION_HANDOFF_REFUSALS,
   ...EXPLORE_REFUSALS,
   ...INSERT_REFUSALS,
+  ...PICK_TAKE_REFUSALS,
 ]);
 
 /**

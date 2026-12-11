@@ -40,4 +40,15 @@ describe("makeThis (#1314)", () => {
     expect(await makeThis(scene([arrow]), ["a"], frames, make, 3)).toBe(false);
     expect(make).toHaveBeenCalledTimes(1);
   });
+
+  it("×3 over a frame hands the host the live frames' page srcs (#1366); one take and the bare canvas do not", async () => {
+    const make = vi.fn(async () => true);
+    const srcs = { s1: ["src/billing/InvoicesPage.tsx:30:5"] };
+    await makeThis(scene([rect]), ["r"], frames, make, 3, srcs);
+    expect(make).toHaveBeenLastCalledWith(expect.any(Array), "s1", 3, { srcs });
+    await makeThis(scene([rect]), ["r"], frames, make, 1, srcs);
+    expect(make).toHaveBeenLastCalledWith(expect.any(Array), "s1");
+    await makeThis(scene([rect]), ["r"], [], make, 3, srcs);
+    expect(make).toHaveBeenLastCalledWith(expect.any(Array), null, 3);
+  });
 });
