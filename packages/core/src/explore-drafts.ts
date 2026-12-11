@@ -41,7 +41,14 @@ import type { OnSystemScore } from "@inspa/protocol";
 import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
-import { promotePrototypeSource, promotionTarget, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import {
+  promotePrototypeSource,
+  promotionTarget,
+  stateBranchOf,
+  validPromotionFile,
+  validPromotionRoute,
+  withStateBranch,
+} from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
@@ -827,7 +834,24 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     const from = `${DRAFTS_PATH}/${id}/${takeFile}`;
     const takeCode = files.get(takeFile)!.toString("utf8");
     const own = repointOwnImports(ontoParent ? takeCode.replace(SEED_DEFAULT_EXPORT, "\n") : takeCode, path.posix.dirname(from), moved);
-    const code = promotePrototypeSource(own, from, page.file, new Map()).code;
+    let code = promotePrototypeSource(own, from, page.file, new Map()).code;
+    // DX-11 (#1539): a take explored from the screen pinned to a state writes only that state's branch of the page.
+    const state = ontoParent ? record.parent?.state : undefined;
+    if (state) {
+      const now = readFileSync(path.join(root, page.file), "utf8");
+      if (!stateBranchOf(now, state))
+        throw new ExploreDraftError(
+          "bad-input",
+          `Nothing on the ${page.route} screen draws its ${state} state: it comes from the data only, so there is no part of the screen to change. Make it real as a draft instead.`,
+        );
+      const merged = withStateBranch(now, code, state);
+      if (merged === undefined)
+        throw new ExploreDraftError(
+          "bad-input",
+          `This take no longer has a ${state} state of its own, so it can't replace just that part of the ${page.route} screen. Make it real as a draft instead.`,
+        );
+      code = merged;
+    }
     writes.push({ file: page.file, data: code });
     made = { to: "route", page };
     summary = `Make it real: ${id} at ${page.route}`;

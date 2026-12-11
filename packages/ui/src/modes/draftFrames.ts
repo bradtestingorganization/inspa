@@ -14,6 +14,7 @@
 import type { FrameFacts } from "@inspa/editor";
 import type { ExploreDraftRecord, OptionMetrics } from "@inspa/protocol";
 import type { PrototypeInfo } from "../api/prototypes.js";
+import { routeLabel } from "./screenPages.js";
 
 /** How much a rejected option's frame shows (RN-8: "a Rejected chip at 60%"). */
 export const REJECTED_OPACITY = 0.6;
@@ -105,13 +106,25 @@ export function exploreDraftFrame(record: ExploreDraftRecord, opts: { showDrafts
   const take = record.files.find((f) => /\.tsx$/.test(f)) ?? record.files[0];
   const frame: DraftFrame = {
     id: `explore:${record.id}`,
-    name: nameOf(record.intent.asked) || titleOf(record.id),
+    name: stateNameOf(record) ?? (nameOf(record.intent.asked) || titleOf(record.id)),
     src: opts.src ?? null,
     facts: { kind: "explore", file: take ? `inspa/drafts/${record.id}/${take}` : `inspa/drafts/${record.id}` },
     hidden: !!rejected && !opts.showDrafts,
   };
   if (rejected) frame.rejected = rejected;
   return frame;
+}
+
+/**
+ * DX-11 (#1539): the name of a take explored from a screen pinned to a state, the screen then the state
+ * ("Invoices · empty"), with its take's letter when it is one of a set ("Invoices · empty · B"). Undefined for a draft
+ * made from a screen's default state, or with no screen.
+ */
+export function stateNameOf(record: Pick<ExploreDraftRecord, "parent" | "intent">): string | undefined {
+  const state = record.parent?.state;
+  if (!record.parent || !state) return undefined;
+  const take = /\(take ([A-Z])\)\s*$/.exec(record.intent.asked)?.[1];
+  return [routeLabel(record.parent.route), state, ...(take ? [take] : [])].join(" · ");
 }
 
 export interface DraftFramesInput {

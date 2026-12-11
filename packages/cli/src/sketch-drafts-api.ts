@@ -43,6 +43,7 @@ import {
   readExploreDraft,
   screenSketchAsk,
   isDraftName,
+  isFixturesName,
   MAX_SKETCH_TAKES,
   type Session,
   sketchDraft,
@@ -132,8 +133,10 @@ export function parseSketchDraftRequest(raw: unknown): SketchDraftRequest {
     const p = o.parent as Record<string, unknown>;
     const short = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 500;
     if (typeof p !== "object" || Array.isArray(p) || !short(p.route) || !p.route.startsWith("/") || (p.file !== undefined && !short(p.file)))
-      throw new BadRequest("parent must be a screen { route, file? }");
-    out.parent = { route: p.route, ...(p.file !== undefined ? { file: p.file as string } : {}) };
+      throw new BadRequest("parent must be a screen { route, file?, state? }");
+    // DX-11 (#1539): the frame state the screen is pinned to (empty, error, loading, a fixtures file), when not its default.
+    if (p.state !== undefined && (typeof p.state !== "string" || !isFixturesName(p.state))) throw new BadRequest("parent.state must be a state name");
+    out.parent = { route: p.route, ...(p.file !== undefined ? { file: p.file as string } : {}), ...(p.state ? { state: p.state as string } : {}) };
   }
   return out;
 }

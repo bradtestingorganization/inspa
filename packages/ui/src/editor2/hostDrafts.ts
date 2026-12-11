@@ -494,12 +494,14 @@ export async function makeExploreDraftReal(
  */
 export async function makeSketchDraft(
   marks: readonly SketchDraftMark[],
-  over: { name: string; route?: string; file?: string },
+  over: { name: string; route?: string; file?: string; state?: string },
   refresh: () => void,
   takes: 1 | 3 = 1,
 ): Promise<boolean> {
-  const name = sketchDraftName(over.name);
-  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}) } } : {};
+  const name = sketchDraftName(over.state ? `${over.name}-${over.state}` : over.name);
+  const parent = over.route
+    ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}), ...(over.state ? { state: over.state } : {}) } }
+    : {};
   let reply: Record<string, unknown>;
   try {
     reply = await call("POST", "/api/sketch-drafts", { marks, name, takes, ...parent });
@@ -511,6 +513,18 @@ export async function makeSketchDraft(
   const made = typeof reply.name === "string" ? reply.name : name;
   toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}` : `Made a lo-fi draft, ${made}`);
   return true;
+}
+
+/**
+ * The frame state a screen is pinned to, as a sketch over it names it (DX-11, #1539): the fixture state showing
+ * (`empty`, `error`, `loading`, `request-error`, a fixtures file), or undefined for the live data. A pinned recipe
+ * (FR-10, `pin-…`) is replayed clicks, not data, so it explores the default state.
+ */
+export function pinnedStateOf(facts: Pick<FrameFacts, "current" | "states"> | undefined): string | undefined {
+  const id = facts?.current;
+  if (!id || id.startsWith("pin-") || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return undefined;
+  const row = facts.states.find((s) => s.id === id);
+  return row?.kind === "pinned" ? undefined : id;
 }
 
 /**
@@ -559,7 +573,14 @@ export function draftCommands(
       // other live screens tell its own files from the shell. One take stays as it was (#1149).
       const live = () => (place?.doc.getState().frames ?? []).filter((x) => !x.draft && x.route && isRoute(x.id)).map((x) => x.id);
       const file = over && f && route && takes === 3 ? await pageFileOf(api, { id: over, name: f.name, route }, live(), page) : undefined;
-      return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}) }, refresh, takes);
+      // DX-11 (#1539): a screen pinned to a state (empty, error, loading) explores that state, not its default.
+      const state = route && over ? pinnedStateOf(facts.getState().frames[over]) : undefined;
+      return makeSketchDraft(
+        marks,
+        { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}), ...(state ? { state } : {}) },
+        refresh,
+        takes,
+      );
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     remove: (id: string) => {

@@ -534,3 +534,58 @@ function titleOfSlug(slug: string): string {
   const words = slug.replace(/-+/g, " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Page";
 }
+
+// ---- A state's branch of a page (DX-11, #1539) ----------------------------------------------------------------------
+
+/**
+ * Where a page draws frame state `state` (E04 FR-3): the arm of the conditional that tests it, as `[start, end)`
+ * offsets into `source`, or undefined when nothing in the page tests that state by name (a data-only state). The
+ * tests read are `<x> === "state"` (or `'state'`, `==`) followed by `?` or `&&`; the arm runs from just after the `?`
+ * or `&&` to the ternary's `:`, or to where the enclosing bracket closes, at the same depth. Strings, template
+ * literals and comments are skipped while scanning. Only the first test of the state counts.
+ */
+export function stateBranchOf(source: string, state: string): { start: number; end: number } | undefined {
+  const esc = state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const test = new RegExp(`[!=]==?\\s*(["'])${esc}\\1\\s*(\\?|&&)`).exec(source);
+  if (!test || test[0].startsWith("!")) return undefined;
+  const start = test.index + test[0].length;
+  let depth = 0;
+  for (let i = start; i < source.length; i++) {
+    const c = source[i]!;
+    // A quote in JSX text ("Don't") is not a string: only one that follows an operator or bracket opens one.
+    if ((c === '"' || c === "'" || c === "`") && (c === '"' || /[=(,:?[{+&|!]\s*$/.test(source.slice(Math.max(0, i - 40), i)))) {
+      const close = source.indexOf(c, i + 1);
+      if (close < 0) return undefined;
+      i = close;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "/") {
+      const nl = source.indexOf("\n", i);
+      i = nl < 0 ? source.length : nl;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "*") {
+      const close = source.indexOf("*/", i + 2);
+      if (close < 0) return undefined;
+      i = close + 1;
+      continue;
+    }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return { start, end: i };
+      depth--;
+    } else if (c === ":" && depth === 0) return { start, end: i };
+  }
+  return undefined;
+}
+
+/**
+ * DX-11 (#1539): `page` with only its `state` branch taken from `take` (a take explored from the page pinned to that
+ * state). Every other byte of `page` stays as it is. Undefined when either file has no branch for the state.
+ */
+export function withStateBranch(page: string, take: string, state: string): string | undefined {
+  const mine = stateBranchOf(page, state);
+  const theirs = stateBranchOf(take, state);
+  if (!mine || !theirs) return undefined;
+  return page.slice(0, mine.start) + take.slice(theirs.start, theirs.end) + page.slice(mine.end);
+}
