@@ -148,6 +148,23 @@ describe("liquid.enter (T-MO-04)", () => {
     expect(el.dataset.state).toBe("open");
   });
 
+  it("an exit that interrupts an enter with y leaves from where it is, not from rest", () => {
+    const { raf, step, run } = fakeRaf();
+    const el = surface();
+    void liquid.enter(el, { raf, y: -12, reduce: false });
+    step();
+    step();
+    const ty = parse(el.style.transform).ty;
+    const opacityAt = Number(el.style.opacity);
+    expect(ty).toBeLessThan(-1);
+    void liquid.exit(el, { raf, reduce: false, remove: false });
+    step();
+    expect(parse(el.style.transform).ty).toBeCloseTo(ty, 3);
+    expect(Number(el.style.opacity)).toBeLessThanOrEqual(opacityAt);
+    run();
+    expect(el.dataset.state).toBe("closed");
+  });
+
   it("names the origin it grows from", () => {
     const { raf, run } = fakeRaf();
     const el = surface();
