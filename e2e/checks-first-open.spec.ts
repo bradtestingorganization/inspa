@@ -50,15 +50,23 @@ async function openFresh(page: Page) {
 /** The panel's count, its rows and the rail's badge, once they agree (every screen has reported). */
 async function agreed(page: Page, list: Locator) {
   const counts = async () => ({
-    head: Number((await page.getByTestId("editor-panel-count").textContent({ timeout: 1000 }).catch(() => null)) ?? "-1"),
+    head: Number(
+      (await page
+        .getByTestId("editor-panel-count")
+        .textContent({ timeout: 1000 })
+        .catch(() => null)) ?? "-1",
+    ),
     rows: await list.getByTestId("checks-row").count(),
     rail: await railIssues(page),
   });
   await expect
-    .poll(async () => {
-      const c = await counts();
-      return c.head >= 0 && c.rows === c.head && c.rail === c.head;
-    }, { timeout: 40_000 })
+    .poll(
+      async () => {
+        const c = await counts();
+        return c.head >= 0 && c.rows === c.head && c.rail === c.head;
+      },
+      { timeout: 40_000 },
+    )
     .toBe(true);
   return counts();
 }
