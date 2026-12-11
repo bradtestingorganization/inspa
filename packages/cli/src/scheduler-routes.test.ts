@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { FakeAgent, writeAgentControls, type RunWork } from "@inspa/core";
+import { FakeAgent, makeSelectionToken, noteRuntimeSession, writeAgentControls, type RunWork } from "@inspa/core";
 import {
   answerQuestionCommand,
   cancelRunCommand,
@@ -174,6 +174,27 @@ describe("the daemon's run scheduler (#556)", () => {
     expect(server.runs!.scheduler.list()).toEqual([]);
     const free = await post("/api/runs/enqueue", { prompt: "bolder", targets: ["src/B.tsx:2"] });
     expect(free.status).toBe(200);
+  });
+
+  it("runs.enqueue reads targets through the resolver: in a runtime session a target must be a selection token that holds", async () => {
+    const undo = noteRuntimeSession(root);
+    try {
+      const plain = await post("/api/runs/enqueue", { prompt: "bolder", targets: ["src/B.tsx:2:10"] });
+      expect(plain).toMatchObject({ status: 409, json: { reason: "stale-source", why: "no-token" } });
+      const token = makeSelectionToken("src/A.tsx:2:10", component("A"), 2, 10)!;
+      const stale = makeSelectionToken("src/B.tsx:2:10", component("Old"), 2, 10)!;
+      expect(await post("/api/runs/enqueue", { prompt: "bolder", targets: [token, stale] })).toMatchObject({ status: 409, json: { reason: "stale-source" } });
+      expect(server.runs!.scheduler.list()).toEqual([]);
+      const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: [token] });
+      expect(res.status).toBe(200);
+      const [run] = enqueueRunsCommand.response.parse(res.json).runs;
+      // The run names the plain location: the token is the request's proof, not part of the run.
+      expect(run!.targets).toEqual(["src/A.tsx:2:10"]);
+      expect(run!.scope.files).toEqual(["src/A.tsx"]);
+      await until(() => server.runs!.scheduler.get(run!.id)?.state === "landed");
+    } finally {
+      undo();
+    }
   });
 
   it("runs.enqueue runs the daemon's own edit agent when none is passed (INSPA_AGENT=fake)", async () => {
