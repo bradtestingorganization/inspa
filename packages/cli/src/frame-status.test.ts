@@ -266,10 +266,21 @@ describe("sign-in (FR-8, #442)", () => {
   });
 
   it("keeps a provider's path alone when its query is longer than a route can be (#951)", async () => {
-    tracker.signal({ kind: "redirect", from: "/settings", to: null, status: 302, provider: "https://accounts.example.com", offsite: `/oauth/authorize?state=${"x".repeat(2100)}` });
+    tracker.signal({
+      kind: "redirect",
+      from: "/settings",
+      to: null,
+      status: 302,
+      provider: "https://accounts.example.com",
+      offsite: `/oauth/authorize?state=${"x".repeat(2100)}`,
+    });
     await tracker.idle();
     expect(frameEvents()).toEqual([
-      { type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings", to: "/oauth/authorize", provider: "https://accounts.example.com" } },
+      {
+        type: "frames.status.changed",
+        frameId: "settings",
+        status: { kind: "sign-in", from: "/settings", to: "/oauth/authorize", provider: "https://accounts.example.com" },
+      },
     ]);
   });
 
