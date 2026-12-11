@@ -348,7 +348,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
    * A webpack rebuild heard on one hot-reload socket (Next's `/_next/webpack-hmr`, webpack-dev-server's `/ws`): the
    * socket said a build started (`building`, `invalid`), then how it ended (`built`/`sync`, `ok`/`still-ok`/
    * `warnings`/`errors`). A result with no start before it on that socket is what the dev server says on connect, and
-   * clears nothing. A rebuild that ended with no errors ran the changed code again, which names no file: it clears
+   * clears nothing; nor does `still-ok` (webpack-dev-server emitted nothing new, so no code ran again). A rebuild that ended with no errors ran the changed code again, which names no file: it clears
    * every crash, and a page that still throws posts again (in proxy mode the overlay hears the same rebuild as
    * `inspa:hot-update`, ./proxy/hot-update-tap.ts, and forgets its errors).
    */
@@ -362,7 +362,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     }
     const ended = via === "next" ? what === "built" || what === "sync" : what === "ok" || what === "still-ok" || what === "warnings" || what === "errors";
     if (!ended || !rebuilding.delete(socket)) return;
-    const failed = via === "next" ? Array.isArray(msg?.errors) && msg.errors.length > 0 : what === "errors";
+    const failed = via === "next" ? Array.isArray(msg?.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
     if (!failed) clearCrashes(() => true);
   };
 

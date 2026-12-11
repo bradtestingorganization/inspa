@@ -12,7 +12,8 @@
  * - Vite (`vite-hmr` socket): an `update`.
  * - Next's webpack socket (`/_next/webpack-hmr`) and webpack-hot-middleware's Server-Sent Events (`/__webpack_hmr`):
  *   `building`, then `built` or `sync` with no errors, on the same channel.
- * - webpack-dev-server (`/ws`, `/sockjs-node`): `invalid`, then `ok`, `still-ok` or `warnings`, on the same socket.
+ * - webpack-dev-server (`/ws`, `/sockjs-node`): `invalid`, then `ok` or `warnings`, on the same socket (`still-ok`:
+ *   nothing new was emitted, so nothing ran).
  *
  * What a channel says on connect (`sync`, `ok`) has no start before it and fires nothing; a build that ended with
  * errors ran nothing. The listener is added when the socket is made, before the dev server's client adds its own,
@@ -83,7 +84,7 @@ export function tapHotUpdates(win: object, eventName: string): void {
         const ended = kind === "next" ? what === "built" || what === "sync" : what === "ok" || what === "still-ok" || what === "warnings" || what === "errors";
         if (!ended || !building) return;
         building = false;
-        const failed = kind === "next" ? Array.isArray(msg.errors) && msg.errors.length > 0 : what === "errors";
+        const failed = kind === "next" ? Array.isArray(msg.errors) && msg.errors.length > 0 : what === "errors" || what === "still-ok";
         if (!failed) fire();
       });
     };

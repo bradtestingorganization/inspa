@@ -106,6 +106,9 @@ describe("inspa:hot-update in proxy mode (FR-8, #950)", () => {
     for (const m of [{ type: "hot" }, { type: "hash", data: "a" }, { type: "ok" }]) wds.receive(m);
     expect(hotUpdates).toBe(0);
     wds.receive({ type: "invalid" });
+    wds.receive({ type: "still-ok" });
+    expect(hotUpdates).toBe(0);
+    wds.receive({ type: "invalid" });
     wds.receive({ type: "errors", data: ["Module not found"] });
     expect(hotUpdates).toBe(0);
     wds.receive({ type: "invalid" });

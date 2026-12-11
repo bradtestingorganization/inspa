@@ -510,6 +510,12 @@ describe("webpack rebuilds (FR-8, #950)", () => {
     app.broadcast({ type: "ok" });
     await until(() => tracker.all().length === 0, "the crashes cleared");
     expect(tracker.build()).toEqual({ ok: true });
+    // A rebuild that emitted nothing new (`still-ok`) ran no code: the crash stays.
+    await tracker.report({ frameId: "invoices", status: crash });
+    app.broadcast({ type: "invalid" });
+    app.broadcast({ type: "still-ok" });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
     // A second ok with no build before it (another socket connecting, a reconnect) is not a rebuild either.
     await tracker.report({ frameId: "invoices", status: crash });
     app.broadcast({ type: "ok" });
