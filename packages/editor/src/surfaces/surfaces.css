@@ -343,3 +343,39 @@
   transform: translateX(-50%) scale(var(--ed-chrome, 1));
   transform-origin: bottom center;
 }
+
+/* V3-10 MO-HI-5: the Viewing banner's words crossfade when the distance changes (BannerText in Surfaces.tsx). The old
+   words sit over the new ones, out of flow, so the banner takes the new width at once and its width morph carries it.
+   Opacity only on the fade token, so it stays under reduced motion (V3-01 M8). */
+.ed-banner-text {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+}
+.ed-banner-text-out {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ed-banner-text-out var(--dur-fade) linear forwards;
+}
+.ed-banner-text-in {
+  animation: ed-banner-text-in var(--dur-fade) linear;
+}
+@keyframes ed-banner-text-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ed-banner-text-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
