@@ -17,7 +17,7 @@ import {
 const rec = (id: string, session: string | undefined, createdAt: string, extra: Partial<ExploreDraftRecord> = {}) => ({
   id,
   parent: { route: "/invoices" },
-  intent: { asked: `Ask for ${id}` },
+  intent: { asked: `Ask for ${id}`, references: [] as string[] },
   fidelity: "lo-fi" as const,
   createdAt,
   files: ["A.tsx"],
