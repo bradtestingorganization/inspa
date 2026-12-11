@@ -223,10 +223,4 @@ export const makeDraftPageCommand = defineCommand({
 });
 
 /** The blank-canvas draft commands, for `COMMANDS`. */
-export const blankDraftsCommands = [
-  newBlankDraftCommand,
-  blankArrangementCommand,
-  arrangeBlankDraftCommand,
-  draftFileDepthCommand,
-  makeDraftPageCommand,
-];
+export const blankDraftsCommands = [newBlankDraftCommand, blankArrangementCommand, arrangeBlankDraftCommand, draftFileDepthCommand, makeDraftPageCommand];
