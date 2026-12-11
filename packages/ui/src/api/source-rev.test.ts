@@ -99,7 +99,9 @@ describe("#1586: with no tokens held, a request naming a location is proven by t
     const fetchImpl = (async (_i: unknown, init?: { body?: string; headers?: HeadersInit }) => {
       sent.push(init ?? {});
       // A project without the build plugin: a location is refused unless the body or the header carries its token.
-      return init?.body?.includes("#") || new Headers(init?.headers).get(SELECTION_TOKENS_HEADER)?.includes("%23") ? json(200, { ok: true }) : json(409, NO_TOKEN);
+      return init?.body?.includes("#") || new Headers(init?.headers).get(SELECTION_TOKENS_HEADER)?.includes("%23")
+        ? json(200, { ok: true })
+        : json(409, NO_TOKEN);
     }) as unknown as typeof fetch;
     return { sent, fetchImpl };
   };
@@ -141,7 +143,9 @@ describe("#1586: with no tokens held, a request naming a location is proven by t
     const given = { method: "POST", body: JSON.stringify({ prompt: "add a footer" }) };
     const posted = await withFrames(
       (src) => select(src, R1),
-      async (posted) => (await withSelection(async (input: RequestInfo | URL, i?: RequestInit) => (seen.push([input, i]), json(200, {})))("/api/edit", given), posted),
+      async (posted) => (
+        await withSelection(async (input: RequestInfo | URL, i?: RequestInit) => (seen.push([input, i]), json(200, {})))("/api/edit", given), posted
+      ),
     );
     expect(posted).toEqual([]);
     expect(seen).toEqual([["/api/edit", given]]);
