@@ -12,6 +12,7 @@ import {
   MAX_LIVE,
   MAX_WARM,
   planDetail,
+  refitLeavesLive,
   showSkeleton,
   SKELETON_MS,
   tierChange,
@@ -44,6 +45,19 @@ function at(zoom: number, cx: number, cy: number): Camera {
 
 const live = (plan: ReturnType<typeof planDetail>) => [...plan.detail].filter(([, d]) => d === "live").map(([id]) => id);
 const count = (plan: ReturnType<typeof planDetail>, d: string) => [...plan.detail.values()].filter((v) => v === d).length;
+
+describe("refitLeavesLive (#1230)", () => {
+  it("holds a refit that would take a live camera below live zoom", () => {
+    expect(refitLeavesLive(0.6, 0.39)).toBe(true);
+    expect(refitLeavesLive(LIVE_FROM, LIVE_FROM - 0.001)).toBe(true);
+  });
+  it("lets a refit through that stays live, starts below live, or zooms in", () => {
+    expect(refitLeavesLive(0.6, 0.45)).toBe(false);
+    expect(refitLeavesLive(0.6, LIVE_FROM)).toBe(false);
+    expect(refitLeavesLive(0.3, 0.24)).toBe(false);
+    expect(refitLeavesLive(0.3, 0.5)).toBe(false);
+  });
+});
 
 describe("zoomTier", () => {
   it("is a block below 15%, a snapshot from 15% to under 40%, live from 40%", () => {

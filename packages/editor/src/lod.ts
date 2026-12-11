@@ -56,6 +56,15 @@ export function zoomTier(zoom: number): Detail {
   return "live";
 }
 
+/**
+ * Whether an automatic refit (a screen found or added mid-session, #1230) would take the canvas from live zoom to
+ * below it, turning the screen in use into a snapshot under the person's pointer. Such a refit keeps the camera where
+ * it is: the camera moves on the person's own action (⇧1). A refit that stays live, or starts below live, goes ahead.
+ */
+export function refitLeavesLive(zoom: number, fitZoom: number): boolean {
+  return zoom >= LIVE_FROM && fitZoom < LIVE_FROM;
+}
+
 /** A frame as the policy sees it, in canvas px. */
 export interface LodFrame {
   id: string;
