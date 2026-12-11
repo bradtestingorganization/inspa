@@ -88,7 +88,7 @@ describe("classNamesOf: template-literal classNames (#285)", () => {
     // The Ledgerly StatusPill shape.
     expect(classNamesOf("<span className={`pill pill--${status.toLowerCase()}`}>")).toEqual(["pill"]);
     expect(classNamesOf("<div className={`${base}-x card ${size}`}>")).toEqual(["card"]);
-    expect(classNamesOf("<div className={`card${big ? \"--big\" : \"\"}`}>")).toEqual([]);
+    expect(classNamesOf('<div className={`card${big ? "--big" : ""}`}>')).toEqual([]);
   });
 
   it("reads plain strings inside ${…}, across lines, and ignores braces inside strings", () => {
