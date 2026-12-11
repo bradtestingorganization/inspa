@@ -1,0 +1,108 @@
+# The measured cli/core map (#1135): which packages/cli and packages/core source files each e2e project reaches, from
+# V8 coverage of a full run under the fake agent (e2e/core-map.mjs says how and what the map's sets mean). On demand
+# only, never on a pull request, so it costs no PR runner and can never be a required check:
+#
+#   gh workflow run core-map.yml                       # then download the `core-map` artifact from the run
+#
+# Each of the 4 parts runs every 4th spec project (perf and draw-perf excluded, see CI_SKIP in e2e/affected.mjs) one
+# at a time with coverage on, reduces each right after it ran and deletes the raw coverage (`--prune`), and uploads a
+# small part map. `merge` unions the parts into core-map.json. A red spec does not stop the run: it still reached
+# what it reached, so the uploads run whatever `run` exited with. Before e2e/affected.mjs's `select` trusts a map,
+# read the "Rules for whoever wires this into select" in e2e/core-map.mjs (per-daemon completeness is still open).
+name: core-map
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: core-map
+  cancel-in-progress: false
+
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    # One Playwright run per project (its dev and prod vite servers start each time), about 25 projects a part.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      INSPA_AGENT: fake
+      INSPA_E2E_SKIP_PERF: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Tests make real commits and branches and need a git identity.
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      # main's `check-*` entry (main-e2e.yml's `warm` saves it), restored after `npm ci`; with none the build runs cold.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - run: npm run build
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - timeout-minutes: 8
+        run: bash .github/scripts/playwright-install.sh chromium
+      - run: node e2e/core-map.mjs run --all --part ${{ matrix.part }}/4 --prune --out "$RUNNER_TEMP/core-map"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: core-map-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/core-map/core-map.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  merge:
+    needs: part
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # core-map.mjs imports only node: builtins and e2e/*.mjs, so no install is needed.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-map-part-*
+          path: parts
+      - run: |
+          set -euo pipefail
+          node e2e/core-map.mjs merge parts/*/core-map.json --write core-map.json | tee merge.log
+          {
+            echo "### cli/core map"
+            echo
+            echo "Parts merged: $(ls parts | wc -l) of 4. Projects mapped: $(node -p "Object.keys(require('./core-map.json').projects).length")."
+            echo
+            echo '```'
+            tail -n 3 merge.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-map
+          path: core-map.json
+          retention-days: 30

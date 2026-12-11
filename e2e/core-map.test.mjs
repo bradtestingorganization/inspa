@@ -83,7 +83,10 @@ describe("merge", () => {
   });
 
   it("keeps a project unmapped when any part had it unmapped (unmapped means it reaches everything)", () => {
-    const map = merge([{ projects: { a: { ran: ["x.ts"], loaded: ["x.ts"] } }, unmapped: [] }, { projects: {}, unmapped: ["a"] }]);
+    const map = merge([
+      { projects: { a: { ran: ["x.ts"], loaded: ["x.ts"] } }, unmapped: [] },
+      { projects: {}, unmapped: ["a"] },
+    ]);
     expect(map.projects).toEqual({});
     expect(map.unmapped).toEqual(["a"]);
   });
