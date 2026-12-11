@@ -63,7 +63,12 @@ export function appliesCounts(
   const c = node
     ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated })
     : null;
-  if (c?.isComponent) out.likeThis = c.onScreen;
+  if (c?.isComponent) {
+    out.likeThis = c.onScreen;
+    // Everywhere counts what an edit changes, like Like this: every instance, never fewer than this screen holds (AU-6:
+    // the uses count is call sites, so StatusPill read "Everywhere 1" beside "Like this 12"). Everywhere ≥ Like this.
+    if (uses !== undefined) out.uses = Math.max(uses, c.component);
+  }
   return out;
 }
 

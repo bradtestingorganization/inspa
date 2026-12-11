@@ -96,6 +96,13 @@ describe("IN-4 Applies to", () => {
       ).toEqual({ likeThis: 1, uses: 11 });
     });
 
+    it("Everywhere is never less than Like this (AU-6): a uses count of call sites is raised to the instances on the screen", () => {
+      // StatusPill is called from one place in code (uses 1) but renders three times on this screen.
+      expect(
+        appliesCounts({ nodes, truncated: false }, { src: PILL, nth: 0 }, 1),
+      ).toEqual({ likeThis: 2, uses: 3 });
+    });
+
     it("leaves a count out when it isn't known, never a 0 or a guess", () => {
       expect(appliesCounts(null, { src: PILL, nth: 0 }, undefined)).toEqual({});
       expect(appliesCounts(null, { src: PILL, nth: 0 }, 4)).toEqual({
