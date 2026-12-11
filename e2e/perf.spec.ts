@@ -1542,11 +1542,13 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
   const api = (path: string) => new URL(path, baseUrl).toString();
   const headers = { origin: new URL(baseUrl).origin };
   const file = "src/billing/InvoiceTable.tsx";
+  // The budgets test's fake-agent edits run first on this same demo copy and rewrite the tag's attributes
+  // (`data-inspa-edit`, `style`), so find the Customer header by its text, not its exact source.
   const line =
     readFileSync(join(app, file), "utf8")
       .split(/\r?\n/)
-      .findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
-  expect(line).toBeGreaterThan(0);
+      .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
+  expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
   const context = await browser.newContext({
     reducedMotion: "no-preference",
     viewport: { width: 1440, height: 900 },
