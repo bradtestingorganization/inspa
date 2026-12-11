@@ -12,8 +12,8 @@
  * an app's iframe, its layout and its skeleton timer cost 50 to 90 ms under load (#933), so while the camera moves (a
  * flight, a wheel, a drag) a frame that the plan wants live keeps its snapshot (or block) until the camera has been
  * still for STILL_MS, then goes live with the usual crossfade. Frames already live stay live. A new selection counts
- * as a move: a row's click or F selects first and starts its flight on the next frame, and the selected frame must not
- * mount in between.
+ * as a move: a row's click selects first and its flight writes the camera from the next frame on, and the selected
+ * frame must not mount in between.
  */
 import type { DocStore, Frame } from "./doc.js";
 import { planDetail, zoomTier, type Detail, type LodFrame } from "./lod.js";
@@ -83,8 +83,12 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
   let raf = 0;
   let wake: unknown = null;
   let connected = false;
-  // When the camera last moved (or the selection last changed): promotions to live wait until STILL_MS after it.
+  // When a plan last saw the camera moved (or the selection changed) since the plan before it: promotions to live
+  // wait until STILL_MS after that. Seen at plan time, not when the camera is written, so a flight's slow frame
+  // (longer than STILL_MS, under load) still counts as moving: each of its frames writes the camera again.
   let movedAt = -Infinity;
+  let plannedCamera = view.getState().camera;
+  let plannedSelected = view.getState().selected;
 
   const plan = () => {
     raf = 0;
@@ -92,6 +96,10 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
     const { frames, arrows } = doc.getState();
     const lods = frames.map((f) => lodFrame(f, snapshots));
     const camera = view.getState().camera;
+    const selected = view.getState().selected;
+    if (camera !== plannedCamera || selected !== plannedSelected) movedAt = now;
+    plannedCamera = camera;
+    plannedSelected = selected;
     const next = planDetail({
       frames: lods,
       arrows,
@@ -99,7 +107,7 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       vw: size.vw,
       vh: size.vh,
       // The selected screen is live at any zoom (the panels ask its page for layers, checks and tokens), as F's is.
-      focused: focused ?? view.getState().selected,
+      focused: focused ?? selected,
       seen,
       now,
     });
@@ -172,12 +180,10 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       const offView = view.subscribe((s) => {
         if (s.selected !== lastSelected) {
           lastSelected = s.selected;
-          movedAt = clock.now();
           schedule();
         }
         if (s.camera === lastCamera) return;
         lastCamera = s.camera;
-        movedAt = clock.now();
         schedule();
       });
       let lastFrames = doc.getState().frames;

@@ -177,6 +177,21 @@ describe("createDetailStore", () => {
     expect(detail.get("f12")).toBe("live");
   });
 
+  it("a flight's slow frame (longer than STILL_MS, under load) still counts as moving: motion is seen when the plan runs", () => {
+    const { view, detail, tick, advance } = setup({ snapshots: NO_SNAPSHOTS });
+    view.getState().setCamera(at(0.5, 2000, 700));
+    advance(STILL_MS * 2);
+    tick();
+    expect(detail.get("f12")).toBe("block");
+    view.getState().setCamera(at(0.5, 3200, 760));
+    advance(STILL_MS * 2);
+    tick();
+    expect(detail.get("f12")).toBe("block");
+    advance(STILL_MS);
+    tick();
+    expect(detail.get("f12")).toBe("live");
+  });
+
   it("a new selection waits for the camera too: its flight starts on the next frame, so it never mounts before it", () => {
     const { view, detail, tick, advance } = setup();
     view.getState().setCamera(at(0.2, 700, 200));

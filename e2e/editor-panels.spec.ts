@@ -336,6 +336,9 @@ for (const scheme of ["light", "dark"] as const) {
 const MAX_FLIGHT_MS = 520;
 
 test("no long task over 50 ms while the edge drags or a row's flight runs; popovers draw over the rail", async ({ page }, info) => {
+  // The config reduces motion for every test, and with it a row's click jumps the camera (no flight at all): this
+  // test is about the flight, so it runs with motion on.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page);
   // SY-6 times three moments here, each against its own budget (#933). Long-animation-frame attribution showed what
   // the old single window also caught: the page still settling after open() (http reads, the first renders), ⌘1
@@ -344,6 +347,8 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   // booting inside a frame (attributed to the frame, not the editor: SY-6's budgets are the editor's) and, after the
   // flight lands, the frames going live (their apps' ready messages). Only the editor's own tasks during the drag and
   // the flight's later frames are held to 50 ms; the click's own tasks to 100 ms; the rest is recorded, not asserted.
+  // The flight's window ends where the camera lands (the world's transform stops changing): the selected frame goes
+  // live only once the camera is still (detail.ts, STILL_MS), so its mount falls after it, by design (E03 › Done when).
   await page.keyboard.press("ControlOrMeta+1");
   const edge = page.getByRole("separator", { name: "Panel width" });
   await expect(edge).toBeVisible();
@@ -386,18 +391,33 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   // nested one in the next).
   await page.evaluate(() => {
     const marks = (window as unknown as { __marks: Record<string, number> }).__marks;
+    const world = document.querySelector<HTMLElement>("[data-testid=editor-world]")!;
     document.addEventListener(
       "click",
       () => {
         marks.click = performance.now();
         requestAnimationFrame(() => requestAnimationFrame(() => (marks.painted = performance.now())));
+        // Where the camera lands: the last frame whose transform differs from the one before. And when the selected
+        // frame goes live (its app mounts): only after the landing.
+        const body = document.querySelector<HTMLElement>('[role=listitem][aria-label^="Customers,"] [data-testid=editor-frame-body]')!;
+        marks.wasLive = body.dataset.detail === "live" ? 1 : 0;
+        let last = world.style.transform;
+        const watch = () => {
+          const now = world.style.transform;
+          if (now !== last) marks.landed = performance.now();
+          last = now;
+          if (!marks.live && body.dataset.detail === "live") marks.live = performance.now();
+          if (performance.now() - marks.click! < 1500) requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
       },
       { capture: true, once: true },
     );
   });
   await rows(page).filter({ hasText: "Customers" }).click();
   await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
-  await page.waitForTimeout(600);
+  // The flight lands, then the selected frame goes live (recorded below, not asserted).
+  await page.waitForTimeout(MAX_FLIGHT_MS + 1000);
   const { long, loaf, marks } = await page.evaluate(() => {
     const w = window as unknown as {
       __long: { d: number; t: number; n: string }[];
@@ -408,19 +428,25 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   });
   expect(marks.click, "the row click was seen").toBeGreaterThan(0);
   expect(marks.painted, "the click's frame painted").toBeGreaterThan(0);
+  // A real flight ran (camera.ts: 280 ms at least), so the window below measures a camera move.
+  expect(marks.landed! - marks.click!, "the row's flight ran").toBeGreaterThan(200);
+  // The selected frame was a snapshot (the camera is under 40%) and goes live only once the camera is still (#933).
+  expect(marks.wasLive, "Customers was not live before the click").toBe(0);
+  expect(marks.live, "Customers went live").toBeGreaterThan(0);
+  expect(marks.live!, "Customers went live after the camera landed, not during the flight").toBeGreaterThan(marks.landed!);
   // A task attributed to a frame ("cross-origin-descendant" and the like) is the user's app running in it.
   const editor = long.filter((l) => !l.n.includes("descendant"));
   const within = (from: number, to: number) => editor.filter((l) => l.t >= from && l.t < to);
   const drag = within(marks.dragStart!, marks.dragEnd!);
   const click = within(marks.click!, marks.painted!);
-  const flight = within(marks.painted!, marks.click! + MAX_FLIGHT_MS);
+  const flight = within(marks.painted!, marks.landed!);
   const owner = (t: number) => loaf.find((f) => t >= f.t - 1 && t < f.end)?.s ?? "?";
   const ms = (ls: { d: number; t: number; n: string }[]) =>
     ls.map((l) => `${Math.round(l.d)} ms at +${Math.round(l.t - marks.click!)}, ${l.n} (${owner(l.t)})`);
   // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
   test.info().annotations.push({
     type: "long tasks",
-    description: JSON.stringify({ drag: ms(drag), click: ms(click), flight: ms(flight), all: ms(long) }),
+    description: JSON.stringify({ drag: ms(drag), click: ms(click), flight: ms(flight), landedAt: Math.round(marks.landed! - marks.click!), liveAt: Math.round(marks.live! - marks.click!), all: ms(long) }),
   });
   if (!process.env.INSPA_E2E_SKIP_PERF) {
     expect(ms(drag.filter((l) => l.d > 50)), "long tasks while the edge drags").toEqual([]);
