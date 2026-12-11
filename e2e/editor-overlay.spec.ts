@@ -609,11 +609,11 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   // No handles while typing, and the chip says so (E06 OV-9).
   await expect(page.getByTestId("editor-selchip")).toHaveText("Editing text · ↵ keeps");
   // The chip sits on the title's box (its left edge), not at the window's corner: just above it, or, the title being at
-  // the frame's top, tucked inside its top-left so the frame's header lane stays clear (V3-02 T-CV-06).
+  // the frame's top (the header lane stays clear, V3-02 T-CV-06), below it and the bar. Never on the text (#1502).
   await expect
     .poll(async () => {
       const [c, s] = [await rectOf(page, "editor-selchip"), await rectOf(page, "editor-sel")];
-      return Math.abs(c.x - s.x) <= 2 && (Math.abs(c.y + c.height - s.y) <= 8 || (c.y >= s.y && c.y - s.y <= 6));
+      return Math.abs(c.x - s.x) <= 2 && (Math.abs(c.y + c.height - s.y) <= 8 || c.y >= s.y + s.height);
     })
     .toBe(true);
   await expect(page.getByTestId("editor-resize-handle")).toHaveCount(0);
@@ -633,6 +633,50 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await undoAfter(page, typed);
   await expect.poll(source, { timeout: 15_000 }).toBe(before);
   await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
+});
+
+function meets(a: { x: number; y: number; width: number; height: number }, b: typeof a) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+test("OV-9: at 80% (⇧2) the Editing text chip stays off the title near the frame's top, and off the bar (#1502)", async ({ page }) => {
+  await open(page);
+  // The audit's steps: select the frame by its name, ⇧2 (fit selection), which is 80% in a 1440 × 900 window.
+  await page.getByTestId("editor-frame-header").first().click();
+  await page.keyboard.press("Shift+@");
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText("80%");
+  await expect
+    .poll(async () => {
+      const a = await frameAt(page);
+      await page.waitForTimeout(50);
+      const b = await frameAt(page);
+      return Math.abs(a.k - 0.8) < 0.01 && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < 0.5;
+    })
+    .toBe(true);
+  await focusCanvas(page);
+  const before = source();
+  await doubleClickText(page, "PageHeader", "h1");
+  const app2 = page.frameLocator("iframe.ed-app");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.getByTestId("editor-selchip")).toHaveText("Editing text · ↵ keeps");
+  // The case the bug was in: the title is within 26 px of the frame's top on screen, so there is no room above.
+  const frameTop = (await frameAt(page)).y;
+  expect((await appRect(page, "h1")).y - frameTop).toBeLessThan(26);
+  const clear = async () => {
+    const [c, h, bar] = [await rectOf(page, "editor-selchip"), await appRect(page, "h1"), await rectOf(page, "editor-selbar")];
+    return !meets(c, h) && !meets(c, bar) && c.y >= h.y + h.height;
+  };
+  await expect.poll(clear).toBe(true);
+  // Type: End, then " 2026". The chip still clears what is being typed.
+  await page.keyboard.press("End");
+  await page.keyboard.type(" 2026");
+  await expect(app2.locator("h1")).toHaveText("Invoices 2026");
+  await expect.poll(clear).toBe(true);
+  const typed = editAnswer(page, /^\/api\/text-edit$/);
+  await page.keyboard.press("Enter");
+  await expect.poll(source, { timeout: 15_000 }).toContain('title="Invoices 2026"');
+  await undoAfter(page, typed);
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
 });
 
 test("OV-9: Esc keeps the typed text (written to the source), ⌘Z reverts it (#906)", async ({ page }) => {
