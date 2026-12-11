@@ -1,7 +1,20 @@
 // The new editor's canvas (#312, part 2): the doc store is a mirror the host feeds, and the geometry the canvas draws
 // with (fit, zoom about a point, where a flow arrow runs) works without a DOM.
 import { describe, expect, it, vi } from "vitest";
-import { ARROW_GAP, arrowBetween, arrowEnds, chromeScale, createDocStore, DOC_EMPTY, fitCamera, frameBounds, HEADER_ROOM, MAX_ZOOM, MIN_ZOOM, zoomAt } from "./doc.js";
+import {
+  ARROW_GAP,
+  arrowBetween,
+  arrowEnds,
+  chromeScale,
+  createDocStore,
+  DOC_EMPTY,
+  fitCamera,
+  frameBounds,
+  HEADER_ROOM,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  zoomAt,
+} from "./doc.js";
 import { createViewStore } from "./view.js";
 
 const box = (x: number, y: number, w = 100, h = 80) => ({ x, y, w, h });

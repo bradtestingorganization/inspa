@@ -8,7 +8,12 @@ describe("camera requests (CS-1)", () => {
     view.getState().setCamera({ x: 10, y: 0, zoom: 1 }, "open");
     view.getState().setCamera({ x: 40, y: 0, zoom: 1 }, "panel");
     view.getState().setCamera({ x: 40, y: 0, zoom: 2 }, "fit");
-    expect(view.getState().cameraTrace().map((m) => m.kind)).toEqual(["open", "panel", "fit"]);
+    expect(
+      view
+        .getState()
+        .cameraTrace()
+        .map((m) => m.kind),
+    ).toEqual(["open", "panel", "fit"]);
     const last = view.getState().cameraTrace().at(-1)!;
     expect(last.from).toEqual({ x: 40, y: 0, zoom: 1 });
     expect(last.to).toEqual({ x: 40, y: 0, zoom: 2 });

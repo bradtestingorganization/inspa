@@ -149,12 +149,12 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // `kind` (CS-1): "open" for the first open and its refit while untouched, "fit" when the person asked (⇧1).
   const fit = useCallback(
     (kind: CameraRequest = "open") => {
-    const el = root.current;
-    if (!el) return;
-    const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
-    lastFit.current = next;
-    view.getState().setCamera(next, kind);
-  },
+      const el = root.current;
+      if (!el) return;
+      const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
+      lastFit.current = next;
+      view.getState().setCamera(next, kind);
+    },
     [frames, view, safe],
   );
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
