@@ -120,8 +120,8 @@ describe("keepOpenOptions", () => {
 
     // B's version of every screen it changed is on the ref.
     const draft = await readExploreDraft(root, SESSION, "make-overdue-louder-b");
-    expect(Object.keys(draft!.files).sort()).toEqual([...FILES].sort());
-    expect(draft!.files["src/pages/Dashboard.tsx"]!.toString()).toContain('"b"');
+    expect([...draft!.files.keys()].sort()).toEqual([...FILES].sort());
+    expect(draft!.files.get("src/pages/Dashboard.tsx")!.toString()).toContain('"b"');
 
     expect((await listExploreDrafts(root, SESSION)).map((d) => d.id)).toEqual(["make-overdue-louder-a", "make-overdue-louder-b", "make-overdue-louder-c"]);
     expect(await readOptionSet(root, SESSION, "make-overdue-louder")).toEqual(set);
