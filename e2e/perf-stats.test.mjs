@@ -160,6 +160,10 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     // SY-6 "pan and zoom, 40 frames, 8 live: 60 fps": reported only since #885 drew every found link; #886 brings it back.
     frame40x8: 886,
     longTask40x8: 416,
+    // ARCH-Target "direct edit written to the file ≤ 300 ms" and "first sign an agent is working ≤ 1 s" (SY-6 "agent
+    // shows its plan or first step: 1 s"), rebuilt on the editor in #1414: reported only until main's runs give a baseline.
+    written: 1414,
+    agentSign: 1414,
     longTaskV2: 416,
     composerSuggest: 416,
     // SY-6 "teammate cursor, end to end: 150 ms" (#724), through the presence relay and e2e/fake-presence-room.ts.
