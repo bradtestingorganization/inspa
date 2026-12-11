@@ -282,6 +282,67 @@ class MergeCheck(unittest.TestCase):
         self.assertIn("first-run reds: 0 failed check (build, lint, typecheck or tests), 0 conflicted, 3 stale",
                       out.getvalue())
 
+    def test_check_reds_list_run_prs_step_and_tests(self):
+        m = cm.merge_check(MC_RUNS, MC_STEPS, {5: ["packages/core/src/a.test.ts › A > b"]})
+        self.assertEqual(m["check_reds"], [{"run": 5, "prs": ["12"], "recheck": False,
+                                            "step": "Run node e2e/affected.mjs --vitest",
+                                            "tests": ["packages/core/src/a.test.ts › A > b"], "likely_flake": []}])
+        self.assertIn("check red: run 5 (#12; first run) in Run node e2e/affected.mjs --vitest: "
+                      "packages/core/src/a.test.ts › A > b", cm.render_merge_check(m))
+
+    def test_a_test_red_for_two_pr_sets_is_a_likely_flake(self):
+        t = "packages/core/src/decisions.test.ts › listDecisions (#657) > builds 200 picks"
+        runs = MC_RUNS + [mc(7, f"merge-check #10 {H} onto {B} batch 10,11", "failure", T(55), T(59))]
+        steps = {**MC_STEPS, 7: "Run node e2e/affected.mjs --vitest"}
+        m = cm.merge_check(runs, steps, {5: [t], 7: [t, "x.test.ts"]})
+        by_run = {c["run"]: c for c in m["check_reds"]}
+        self.assertTrue(by_run[7]["recheck"])
+        self.assertEqual(by_run[7]["likely_flake"], [t])
+        self.assertEqual(by_run[5]["likely_flake"], [t])
+        out = cm.render_merge_check(m)
+        self.assertIn("run 7 (#10, #11; recheck)", out)
+        self.assertIn(t + " [likely flake: red for other PRs too]; x.test.ts", out)
+
+    def test_vitest_failures_reads_the_end_of_run_list(self):
+        e = "\x1b"
+        log = "\n".join([
+            f"2026-12-11T11:11:40.29Z {e}[31m     {e}[31m\u00d7{e}[31m builds 200 picks{e}[39m",  # live line: not it
+            f"2026-12-11T11:15:17.23Z {e}[41m{e}[1m FAIL {e}[22m{e}[49m {e}[30m{e}[45m packages {e}[49m{e}[39m "
+            f"packages/core/src/decisions.test.ts{e}[2m > {e}[22mlistDecisions (#657){e}[2m > {e}[22mbuilds 200 picks",
+            f"2026-12-11T11:15:17.24Z  FAIL  src/editor2/x.test.tsx > a > b",
+            f"2026-12-11T11:15:17.25Z  FAIL  packages/ui/src/broken.test.ts [ packages/ui/src/broken.test.ts ]",
+            f"2026-12-11T11:15:17.26Z  FAIL  src/editor2/x.test.tsx > a > b",
+        ])
+        self.assertEqual(cm.vitest_failures(log), [
+            "packages/core/src/decisions.test.ts › listDecisions (#657) > builds 200 picks",
+            "src/editor2/x.test.tsx › a > b",
+        ])
+
+    def test_main_reads_the_log_of_check_reds_only(self):
+        logs = []
+
+        def gh(method, path, body=None, ok404=False):
+            if "/runs/5/jobs" in path:
+                return {"jobs": [{"id": 55, "steps": [{"name": "Run node e2e/affected.mjs --vitest",
+                                                       "conclusion": "failure"}]}]}
+            if "/jobs" in path:
+                return {"jobs": [{"id": 9, "steps": [{"name": "check the inputs", "conclusion": "failure"}]}]}
+            if "merge-check.yml" in path:
+                return {"workflow_runs": MC_RUNS}
+            return {"workflow_runs": []}
+
+        def job_log(jid):
+            logs.append(jid)
+            return "2026-12-11T11:15:17.24Z  FAIL  src/a.test.ts > b"
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", job_log), redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--merge-check"]), 0)
+        self.assertEqual(logs, [55])
+        self.assertIn("check red: run 5 (#12; first run) in Run node e2e/affected.mjs --vitest: src/a.test.ts › b",
+                      out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
