@@ -1,0 +1,235 @@
+/**
+ * Arrange commands on drawn layers (master doc › PM-Specs-WF › WF-3, E16 › DR-4): align (6), distribute (2), z-order
+ * (4), group and ungroup, duplicate. Each is a pure function from the scene and the picked ids to the scene ops that do
+ * it; the caller runs them in one transaction, so each command is one undo step.
+ *
+ * Positions are compared on the canvas (a layer's box plus its parents'), and each layer moves by a delta in its own
+ * parent's coordinates, so layers in different frames align too. A group is a frame with no fill and no stroke named
+ * "Group" (the scene has only frames as parents), sized to what it holds.
+ */
+import type { Layer, Scene, SceneOp } from "@inspa/protocol";
+import { absOrigin, newLayerId, type Rect } from "./draw.js";
+
+export type AlignEdge = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
+export type Axis = "h" | "v";
+export type ZMove = "front" | "forward" | "backward" | "back";
+
+/** The name a group's frame gets; ungroup only takes groups apart, never a drawn frame. */
+export const GROUP_NAME = "Group";
+
+/** The ids that are still in the scene, in the order given, without duplicates. */
+const live = (scene: Scene, ids: readonly string[]) => [...new Set(ids)].filter((id) => scene.layers[id]);
+
+/** A layer's box on the canvas. */
+export function canvasBox(scene: Scene, id: string): Rect {
+  const l = scene.layers[id]!;
+  const o = absOrigin(scene, id);
+  return { x: o.x, y: o.y, w: l.box.w, h: l.box.h };
+}
+
+/** The smallest box around `rects`. */
+export function bounds(rects: readonly Rect[]): Rect {
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+}
+
+const moveBy = (l: Layer, dx: number, dy: number): SceneOp[] =>
+  dx || dy ? [{ op: "update", id: l.id, patch: { box: { ...l.box, x: Math.round(l.box.x + dx), y: Math.round(l.box.y + dy) } } }] : [];
+
+/**
+ * Align the picked layers to one edge or centre of the box around them. A single layer aligns to its frame (the canvas
+ * has no edge, so a top-level layer alone does nothing). Locked layers stay put.
+ */
+export function alignOps(scene: Scene, ids: readonly string[], edge: AlignEdge): SceneOp[] {
+  const picked = live(scene, ids);
+  if (!picked.length) return [];
+  let target: Rect;
+  if (picked.length === 1) {
+    const parent = scene.layers[picked[0]!]!.parent;
+    if (!parent) return [];
+    target = canvasBox(scene, parent);
+  } else target = bounds(picked.map((id) => canvasBox(scene, id)));
+  return picked.flatMap((id) => {
+    const l = scene.layers[id]!;
+    if (l.locked) return [];
+    const b = canvasBox(scene, id);
+    switch (edge) {
+      case "left":
+        return moveBy(l, target.x - b.x, 0);
+      case "right":
+        return moveBy(l, target.x + target.w - (b.x + b.w), 0);
+      case "hcenter":
+        return moveBy(l, target.x + target.w / 2 - (b.x + b.w / 2), 0);
+      case "top":
+        return moveBy(l, 0, target.y - b.y);
+      case "bottom":
+        return moveBy(l, 0, target.y + target.h - (b.y + b.h));
+      case "vcenter":
+        return moveBy(l, 0, target.y + target.h / 2 - (b.y + b.h / 2));
+    }
+  });
+}
+
+/**
+ * Distribute three or more picked layers so the gaps between them are equal along `axis`; the first and last (by
+ * position) stay where they are. Locked layers keep their place but still count.
+ */
+export function distributeOps(scene: Scene, ids: readonly string[], axis: Axis): SceneOp[] {
+  const picked = live(scene, ids);
+  if (picked.length < 3) return [];
+  const at = (r: Rect) => (axis === "h" ? r.x : r.y);
+  const size = (r: Rect) => (axis === "h" ? r.w : r.h);
+  const items = picked.map((id) => ({ id, r: canvasBox(scene, id) })).sort((a, b) => at(a.r) - at(b.r) || a.id.localeCompare(b.id));
+  const first = items[0]!.r;
+  const last = items[items.length - 1]!.r;
+  const span = at(last) + size(last) - at(first);
+  const used = items.reduce((s, i) => s + size(i.r), 0);
+  const gap = (span - used) / (items.length - 1);
+  const ops: SceneOp[] = [];
+  let pos = at(first) + size(first) + gap;
+  for (const item of items.slice(1, -1)) {
+    const l = scene.layers[item.id]!;
+    if (!l.locked) {
+      const d = pos - at(item.r);
+      ops.push(...(axis === "h" ? moveBy(l, d, 0) : moveBy(l, 0, d)));
+    }
+    pos += size(item.r) + gap;
+  }
+  return ops;
+}
+
+/**
+ * Move the picked layers in z-order among their siblings: to the front or back, or one step forward or backward
+ * (past the next sibling that isn't picked). Picked layers keep their order among themselves.
+ */
+export function zOrderOps(scene: Scene, ids: readonly string[], move: ZMove): SceneOp[] {
+  const picked = new Set(live(scene, ids));
+  const byParent = new Map<string, string[]>();
+  for (const id of picked) {
+    const p = scene.layers[id]!.parent ?? "";
+    byParent.set(p, [...(byParent.get(p) ?? []), id]);
+  }
+  const ops: SceneOp[] = [];
+  for (const [parent] of byParent) {
+    const before = scene.children[parent] ?? [];
+    let after: string[];
+    if (move === "front") after = [...before.filter((id) => !picked.has(id)), ...before.filter((id) => picked.has(id))];
+    else if (move === "back") after = [...before.filter((id) => picked.has(id)), ...before.filter((id) => !picked.has(id))];
+    else {
+      after = [...before];
+      const step = move === "forward" ? 1 : -1;
+      const order = move === "forward" ? [...after.keys()].reverse() : [...after.keys()];
+      for (const i of order) {
+        const id = after[i]!;
+        if (!picked.has(id)) continue;
+        const j = i + step;
+        if (j < 0 || j >= after.length || picked.has(after[j]!)) continue;
+        after[i] = after[j]!;
+        after[j] = id;
+      }
+    }
+    ops.push(...reorderTo(before, after));
+  }
+  return ops;
+}
+
+/** Reorder ops that turn `before` into `after` (same ids), touching only the ids whose place changed. */
+function reorderTo(before: readonly string[], after: readonly string[]): SceneOp[] {
+  const ops: SceneOp[] = [];
+  const cur = [...before];
+  after.forEach((id, i) => {
+    if (cur[i] === id) return;
+    cur.splice(cur.indexOf(id), 1);
+    cur.splice(i, 0, id);
+    ops.push({ op: "reorder", id, index: i });
+  });
+  return ops;
+}
+
+/** True for a layer `ungroupOps` takes apart. */
+export const isGroup = (l: Layer | undefined): boolean => !!l && l.kind === "frame" && l.name === GROUP_NAME;
+
+/**
+ * Group the picked layers: a new group frame in their parent, around them, at the topmost one's place, and each moved
+ * in keeping its place on the canvas and its order. They must share a parent; notes never join a group.
+ */
+export function groupOps(scene: Scene, ids: readonly string[], id: string = newLayerId()): SceneOp[] {
+  const picked = live(scene, ids).filter((i) => scene.layers[i]!.kind !== "note");
+  if (!picked.length) return [];
+  const parent = scene.layers[picked[0]!]!.parent;
+  if (picked.some((i) => scene.layers[i]!.parent !== parent)) return [];
+  const sibs = scene.children[parent ?? ""] ?? [];
+  const inOrder = sibs.filter((s) => picked.includes(s));
+  const top = Math.max(...inOrder.map((s) => sibs.indexOf(s)));
+  const b = bounds(picked.map((i) => canvasBox(scene, i)));
+  const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
+  const box = { x: Math.round(b.x - o.x), y: Math.round(b.y - o.y), w: Math.round(b.w), h: Math.round(b.h) };
+  const ops: SceneOp[] = [{ op: "create", layer: { id, kind: "frame", name: GROUP_NAME, parent, box, layout: { mode: "free" } }, index: top + 1 }];
+  for (const kid of inOrder) {
+    const l = scene.layers[kid]!;
+    ops.push({ op: "move", id: kid, parent: id });
+    ops.push({ op: "update", id: kid, patch: { box: { ...l.box, x: l.box.x - box.x, y: l.box.y - box.y } } });
+  }
+  return ops;
+}
+
+/** Ungroup each picked group: its children go to its parent at its place, keeping their place on the canvas; it goes. */
+export function ungroupOps(scene: Scene, ids: readonly string[]): SceneOp[] {
+  const ops: SceneOp[] = [];
+  for (const gid of live(scene, ids)) {
+    const g = scene.layers[gid]!;
+    if (!isGroup(g)) continue;
+    const sibs = scene.children[g.parent ?? ""] ?? [];
+    let at = sibs.indexOf(gid);
+    for (const kid of scene.children[gid] ?? []) {
+      const l = scene.layers[kid]!;
+      ops.push({ op: "move", id: kid, parent: g.parent, index: at++ });
+      ops.push({ op: "update", id: kid, patch: { box: { ...l.box, x: l.box.x + g.box.x, y: l.box.y + g.box.y } } });
+    }
+    ops.push({ op: "delete", id: gid });
+  }
+  return ops;
+}
+
+/** The ids `duplicateOps` gave the copies of the picked layers, in the order picked. */
+export interface Duplicated {
+  ops: SceneOp[];
+  ids: string[];
+}
+
+/**
+ * Duplicate the picked layers (with everything inside them), each right above its original, offset by `offset` px, so
+ * the copy is seen. Pass `{ x: 0, y: 0 }` for a copy in place (⌥-drag moves it after).
+ */
+export function duplicateOps(scene: Scene, ids: readonly string[], offset = { x: 10, y: 10 }, makeId: () => string = newLayerId): Duplicated {
+  const picked = live(scene, ids);
+  // A layer inside another picked one is copied with it, not twice.
+  const covered = (id: string) => {
+    for (let p = scene.layers[id]!.parent; p; p = scene.layers[p]?.parent ?? null) if (picked.includes(p)) return true;
+    return false;
+  };
+  const roots = picked.filter((id) => !covered(id));
+  const ops: SceneOp[] = [];
+  const copy = (id: string, parent: string | null, top: boolean, index?: number): string => {
+    const l = scene.layers[id]!;
+    const nid = makeId();
+    const box = top ? { ...l.box, x: l.box.x + offset.x, y: l.box.y + offset.y } : l.box;
+    ops.push({ op: "create", layer: { ...l, id: nid, parent, box } as Layer, ...(index !== undefined ? { index } : {}) });
+    for (const kid of scene.children[id] ?? []) copy(kid, nid, false);
+    return nid;
+  };
+  // Back to front within each parent, so each copy lands right above its original: the copies made before it in the same
+  // parent sit below it and push it up one place each.
+  const place = (id: string) => (scene.children[scene.layers[id]!.parent ?? ""] ?? []).indexOf(id);
+  const made = new Map<string, string>();
+  const done = new Map<string, number>();
+  for (const id of [...roots].sort((a, b) => place(a) - place(b))) {
+    const parent = scene.layers[id]!.parent;
+    const k = parent ?? "";
+    const n = done.get(k) ?? 0;
+    made.set(id, copy(id, parent, true, place(id) + 1 + n));
+    done.set(k, n + 1);
+  }
+  return { ops, ids: roots.map((id) => made.get(id)!) };
+}
