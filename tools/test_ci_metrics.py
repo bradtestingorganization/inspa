@@ -125,5 +125,62 @@ class Main(unittest.TestCase):
         self.assertIn("since 2026-12-10T23:30:00Z: 2 completed", out.getvalue())
 
 
+# Two log lines in each form Playwright's list reporter prints: the whole-suite project `e2e` and a selected project.
+LOG_SUITE = ("2026-12-11T06:40:01.1Z   1) [e2e] › e2e/v3-canvas.spec.ts:210:5 › reduced motion › T-CV-06: header lane "
+             "────────\n2026-12-11T06:40:01.2Z     Error: expect(received).toBe(expected)\n")
+LOG_PROJECT = ("2026-12-11T07:10:00.0Z   2) [v3-canvas] › e2e/v3-canvas.spec.ts:211:7 › reduced motion › "
+               "T-CV-06: header lane\n"
+               "2026-12-11T07:10:00.0Z   3) [editor-surfaces] › e2e/editor-surfaces.spec.ts:9:1 › SF-8: drop ───\n")
+
+
+def red(rid, branch, names, at=T(0)):
+    return ({"id": rid, "head_branch": branch, "created_at": at}, {"started_at": at}, names)
+
+
+class Reds(unittest.TestCase):
+    def test_failed_tests_reads_both_project_forms_and_drops_the_line(self):
+        cv06 = "e2e/v3-canvas.spec.ts › reduced motion › T-CV-06: header lane"
+        self.assertEqual(cm.failed_tests(LOG_SUITE), {cv06})
+        self.assertEqual(cm.failed_tests(LOG_PROJECT), {cv06, "e2e/editor-surfaces.spec.ts › SF-8: drop"})
+        self.assertEqual(cm.failed_tests("2026-12-11T07:10:00.0Z   ✓  1 [e2e] › e2e/a.spec.ts:1:1 › ok (2s)\n"), set())
+
+    def test_a_test_red_on_three_branches_is_main_red(self):
+        r = cm.red_tests([
+            red(1, "a", {"x"}, T(1)), red(2, "b", {"x"}, T(5)), red(3, "c", {"x", "y"}, T(3)),
+            red(3, "c", {"x"}, T(3)),  # a second red shard of run 3
+            red(4, "a", {"y"}, T(2)), red(5, "d", set(), T(2)),  # run 5: a red shard with no test line
+        ])
+        self.assertEqual(r["e2e_red_runs"], 5)
+        self.assertEqual(r["e2e_red_runs_only_main_red"], 2)  # runs 1 and 2; run 3 also failed y (2 branches)
+        self.assertEqual(r["unparsed_jobs"], 1)
+        top = r["tests"][0]
+        self.assertEqual((top["test"], top["branches"], top["jobs"], top["main_red"]), ("x", 3, 4, True))
+        self.assertEqual((top["first"], top["last"]), (T(1), T(5)))
+        self.assertFalse(r["tests"][1]["main_red"])
+        self.assertIn("main-red 3 branches, 4 jobs, 10:01-10:05: x", cm.render_reds(r))
+
+    def test_reds_reads_logs_of_red_e2e_shards_only(self):
+        logs = []
+
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                return {"jobs": [dict(job("e2e (3)", "failure", T(0), T(9)), id=31),
+                                 dict(job("check", "failure", T(0), T(6)), id=32),
+                                 dict(job("e2e (1)", "success", T(0), T(8)), id=33)]}
+            return {"workflow_runs": [dict(RED_B, head_branch="agent/1-x")]}
+
+        def job_log(jid):
+            logs.append(jid)
+            return LOG_SUITE
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", job_log), redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--reds"]), 0)
+        self.assertEqual(logs, [31])
+        self.assertIn("e2e-red runs: 1; failed only on likely main-red tests", out.getvalue())
+        self.assertIn("1 branches, 1 jobs", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

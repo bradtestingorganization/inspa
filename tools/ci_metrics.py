@@ -17,8 +17,12 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   queues for a runner on its own, so a run's own created_at -> run_started_at is about 0 and hides this wait.
 - red jobs (with --jobs): how many red runs each required job ended red in (failure, timed out or cancelled; the
   jobs to look at for flakes).
+- red tests (with --reds): reads the log of every failed e2e shard and lists each failing Playwright test with the
+  number of distinct branches it failed on. A test that failed on MAIN_RED_BRANCHES or more unrelated branches in the
+  window is marked likely main-red (broken on main, or a flake every PR hits), not the PR's own change; those runs are
+  counted, so the share of e2e reds that main causes is one number.
 
-  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--json]
+  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--json]
 
 It only reads: no rerun, no comment.
 """
@@ -28,6 +32,7 @@ import argparse
 import datetime as dt
 import json
 import math
+import re
 import os
 import sys
 
@@ -38,6 +43,9 @@ WORKFLOW = "ci.yml"
 SKIP_SECONDS = 60  # a required job that skips its steps (affected-only plan) finishes in well under a minute
 RAN_OK = {None, "success", "skipped", "neutral"}  # any other conclusion (failure, timed_out, cancelled) is a red job
 TARGET_MINUTES = 12  # docs/company.md: push to green under 12 min at p75
+MAIN_RED_BRANCHES = 3  # a test red on this many distinct PR branches in the window is main's, not one PR's
+# A Playwright list-reporter failure header in a job log: "<timestamp>   1) [project] › e2e/x.spec.ts:12:3 › title ───".
+FAILED_TEST = re.compile(r"^\S+Z\s+\d+\) \[[^\]]+\] › (\S+?):\d+:\d+ › (.*?)[\s─]*$")
 
 
 def ts(s: str | None) -> dt.datetime | None:
@@ -121,6 +129,56 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
     return out
 
 
+def failed_tests(log: str) -> set[str]:
+    """The failing tests in one Playwright job log, as "file › title" (project and line left out, so the same test
+    in the whole-suite project `e2e` and in its own selected project counts once)."""
+    out = set()
+    for line in log.splitlines():
+        m = FAILED_TEST.match(line)
+        if m:
+            out.add(f"{m.group(1)} › {m.group(2)}")
+    return out
+
+
+def red_tests(failed: list[tuple[dict, dict, set[str]]]) -> dict:
+    """From (run, job, failing tests) for each failed e2e job: each test's distinct branches, first and last seen, and
+    how many e2e-red runs failed only on likely main-red tests (every failing test seen on MAIN_RED_BRANCHES or more
+    branches)."""
+    tests: dict[str, dict] = {}
+    for run, job, names in failed:
+        at = job.get("started_at") or run.get("created_at") or ""
+        for t in names:
+            e = tests.setdefault(t, {"branches": set(), "jobs": 0, "first": at, "last": at})
+            e["branches"].add(run.get("head_branch") or "?")
+            e["jobs"] += 1
+            e["first"], e["last"] = min(e["first"], at), max(e["last"], at)
+    main_red = {t for t, e in tests.items() if len(e["branches"]) >= MAIN_RED_BRANCHES}
+    by_run: dict[int, list[set[str]]] = {}
+    for run, _, names in failed:
+        by_run.setdefault(run["id"], []).append(names)
+    only = sum(1 for lst in by_run.values() if all(n and n <= main_red for n in lst))
+    rows = sorted(tests.items(), key=lambda kv: (-len(kv[1]["branches"]), -kv[1]["jobs"], kv[0]))
+    return {
+        "e2e_red_runs": len(by_run),
+        "e2e_red_runs_only_main_red": only,
+        "unparsed_jobs": sum(1 for _, _, n in failed if not n),
+        "tests": [{"test": t, "branches": len(e["branches"]), "jobs": e["jobs"], "first": e["first"],
+                   "last": e["last"], "main_red": t in main_red} for t, e in rows],
+    }
+
+
+def render_reds(r: dict, top: int = 15) -> str:
+    lines = [f"e2e-red runs: {r['e2e_red_runs']}; failed only on likely main-red tests (each seen on "
+             f">= {MAIN_RED_BRANCHES} branches): {r['e2e_red_runs_only_main_red']}"
+             + (f"; {r['unparsed_jobs']} failed jobs with no test line (setup or timeout)"
+                if r["unparsed_jobs"] else "")]
+    for t in r["tests"][:top]:
+        mark = "main-red " if t["main_red"] else ""
+        lines.append(f"  {mark}{t['branches']} branches, {t['jobs']} jobs, {t['first'][11:16]}-{t['last'][11:16]}: "
+                     f"{t['test']}")
+    return "\n".join(lines)
+
+
 def fmt(v, unit=" min") -> str:
     return "-" if v is None else f"{v:.1f}{unit}"
 
@@ -172,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--since", help="ISO time to start the window at (overrides --days), e.g. a fix's merge time")
     ap.add_argument("--jobs", action="store_true", help="also read each green or red run's jobs (one call per run)")
+    ap.add_argument("--reds", action="store_true",
+                    help="also read each failed e2e shard's log, rank its failing tests by branches (implies --jobs)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.since:
@@ -182,10 +242,18 @@ def main(argv: list[str] | None = None) -> int:
         window = f"last {a.days} days (since {since})"
     runs = fetch_runs(since)
     jobs = None
-    if a.jobs:
+    if a.jobs or a.reds:
         jobs = {r["id"]: fetch_jobs(r["id"]) for r in runs if r.get("conclusion") in ("success", "failure")}
     m = summarize(runs, jobs)
-    print(json.dumps(m, indent=2) if a.json else render(m, window))
+    text = render(m, window)
+    if a.reds:
+        by_id = {r["id"]: r for r in runs}
+        failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"])))
+                  for rid, js in jobs.items() for j in js
+                  if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK]
+        m["reds"] = red_tests(failed)
+        text += "\n" + render_reds(m["reds"])
+    print(json.dumps(m, indent=2) if a.json else text)
     return 0
 
 
