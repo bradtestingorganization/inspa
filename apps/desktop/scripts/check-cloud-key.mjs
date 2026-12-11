@@ -15,7 +15,7 @@
 // It never prints the key (a public key, but nothing gains from it in a log).
 import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
 
 export const VAR = "VITE_INSPA_CLOUD_PUBLIC_KEY";
 
@@ -100,7 +100,8 @@ export async function check({ dir, value }) {
   };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// The same main check as build-windows.mjs, which runs on the Windows leg.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dir = process.argv[2];
   if (!dir) {
     console.error("usage: check-cloud-key.mjs <built ui dir>");
