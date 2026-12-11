@@ -4,14 +4,15 @@
   "apps": [
     {
       "name": "excalidraw",
+      "$comment": "pnpm since upstream left yarn (#1251). Dev runs Vite in excalidraw-app directly: the app's own `start` script runs `pnpm install` again first.",
       "repo": "https://github.com/excalidraw/excalidraw",
-      "sha": "a0d99e7191a5a0c6c08268c7a3742a36bb5c0fe6",
+      "sha": "02fbf77ded170d9405ca7c4b94f30c4652d8278a",
       "licence": "MIT",
       "framework": "vite-react",
-      "packageManager": "yarn",
-      "lockfile": "yarn.lock",
-      "install": ["npx", "--yes", "yarn@1.22.22", "install", "--frozen-lockfile", "--ignore-scripts"],
-      "dev": ["npx", "--yes", "yarn@1.22.22", "start"],
+      "packageManager": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "install": ["npx", "--yes", "pnpm@11.28.12", "install", "--frozen-lockfile", "--ignore-scripts"],
+      "dev": ["npx", "--yes", "pnpm@11.28.12", "--dir", "excalidraw-app", "exec", "vite"],
       "env": { "VITE_APP_PORT": "{port}" },
       "routes": ["/"],
       "verified": true
