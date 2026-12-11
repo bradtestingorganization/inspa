@@ -101,4 +101,115 @@ describe("draftCommands().makeSketch (#1314)", () => {
     expect(calls[0]!.body.parent).toBeUndefined();
     expect(getRoutes).not.toHaveBeenCalled();
   });
+
+  // #1366: a links-only router (the demo's hand-rolled one) names no page; every route's file is the link, in the Sidebar.
+  const links = {
+    getRoutes: async () => ({
+      router: "links",
+      routes: ["/invoices", "/customers"].map((path) => ({
+        path,
+        file: "src/layout/Sidebar.tsx",
+        line: 9,
+        source: "links",
+      })),
+    }),
+  } as unknown as InspaApi;
+  const two = {
+    doc: {
+      getState: () => ({
+        frames: [
+          {
+            id: "s1",
+            name: "Invoices",
+            route: "/invoices",
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 800,
+            src: null,
+          },
+          {
+            id: "s2",
+            name: "Customers",
+            route: "/customers",
+            x: 1400,
+            y: 0,
+            w: 1280,
+            h: 800,
+            src: null,
+          },
+        ],
+      }),
+    },
+    appUrl: async () => null,
+  } as unknown as MadeRealPlace;
+  const both = {
+    getState: () => ({
+      frames: { s1: { kind: "route" }, s2: { kind: "route" } },
+    }),
+  } as unknown as FramesStore;
+  const SRCS = {
+    s1: [
+      "src/App.tsx:20:5",
+      "src/layout/Sidebar.tsx:12:7",
+      "src/ui/StatusPill.tsx:4:3",
+      "src/billing/InvoicesPage.tsx:30:5",
+      "src/billing/InvoicesPage.tsx:41:9",
+    ],
+    s2: ["src/App.tsx:20:5", "src/layout/Sidebar.tsx:12:7", "src/customers/CustomersPage.tsx:8:5"],
+  };
+
+  it("×3 on a links-only router: the page the screen draws, named for it, past the shell (#1366)", async () => {
+    const calls = stubFetch({
+      status: 200,
+      body: { ok: true, name: "invoices-ij90" },
+    });
+    await draftCommands(both, vi.fn(), links, undefined, two).makeSketch!(MARKS, "s1", 3, { srcs: SRCS });
+    expect(calls[0]!.body).toMatchObject({
+      takes: 3,
+      parent: { route: "/invoices", file: "src/billing/InvoicesPage.tsx" },
+    });
+  });
+
+  it("×3 on a links-only router with nothing the screen draws of its own: no file is made up, the route alone (#1366)", async () => {
+    const calls = stubFetch({
+      status: 200,
+      body: { ok: true, name: "invoices-kl12" },
+    });
+    const shellOnly = {
+      s1: ["src/App.tsx:20:5", "src/layout/Sidebar.tsx:12:7"],
+      s2: SRCS.s2,
+    };
+    await draftCommands(both, vi.fn(), links, undefined, two).makeSketch!(MARKS, "s1", 3, { srcs: shellOnly });
+    expect(calls[0]!.body.parent).toEqual({ route: "/invoices" });
+  });
+
+  it("×3 on a links-only router before the frame reported what it draws: the route alone (#1366)", async () => {
+    const calls = stubFetch({
+      status: 200,
+      body: { ok: true, name: "invoices-mn34" },
+    });
+    await draftCommands(both, vi.fn(), links, undefined, two).makeSketch!(MARKS, "s1", 3);
+    expect(calls[0]!.body.parent).toEqual({ route: "/invoices" });
+  });
+
+  it("discovery's page wins over what the frame draws (#1366)", async () => {
+    const calls = stubFetch({
+      status: 200,
+      body: { ok: true, name: "invoices-op56" },
+    });
+    await draftCommands(facts, vi.fn(), api, undefined, place).makeSketch!(MARKS, "s1", 3, { srcs: SRCS });
+    expect((calls[0]!.body.parent as { file?: string }).file).toBe("src/pages/InvoicesPage.tsx");
+  });
+
+  it("one take on a links-only router: the route alone, no lookup (#1149)", async () => {
+    const calls = stubFetch({
+      status: 200,
+      body: { ok: true, name: "invoices-qr78" },
+    });
+    const getRoutes = vi.fn(links.getRoutes);
+    await draftCommands(both, vi.fn(), { getRoutes } as unknown as InspaApi, undefined, two).makeSketch!(MARKS, "s1", 1, { srcs: SRCS });
+    expect(calls[0]!.body.parent).toEqual({ route: "/invoices" });
+    expect(getRoutes).not.toHaveBeenCalled();
+  });
 });

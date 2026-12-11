@@ -412,7 +412,7 @@ const screensRendering = async (page: Page, selector: string, prop: string, valu
   return n;
 };
 
-test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count drops by the screens that share it", async ({ page }) => {
+test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count drops by one", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
   // The screen's page is read live: pick Dashboard from Screens (the camera flies to it), then Checks.
@@ -432,21 +432,54 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   const row = fixable.first();
   const what = (await row.locator(".t").textContent()) ?? "";
   // The first fixable row is the seeded gap (beforeAll). PageHeader is one component that several screens render, so
-  // Fix writes it once and that clears the finding on every screen that renders it: the rail loses one per screen
-  // (the row's own ×N is occurrences within one screen). This list is Dashboard's alone, so its row can't say how many
-  // screens share the finding ("N screens:" is the all-screens list's); the screens' live pages say it.
+  // Fix writes it once and that clears the finding on every screen that renders it. The rail counts a finding the
+  // screens share once (#1225; the board: "4 issues" to "3 issues"), so it loses one.
   expect(what, "the first fixable row is the seeded 13px gap in PageHeader").toMatch(/^13px gap on PageHeader/);
   const shares = await screensRendering(page, ".page-header", "column-gap", "13px");
   expect(shares, "Dashboard renders PageHeader, so at least its own screen shares the finding").toBeGreaterThan(0);
   test.info().annotations.push({ type: "T-LS-10", description: `before ${before}, shared by ${shares} screens` });
+  // MO-LS-12 holds the check for only 420 ms (300 ms, then a 120 ms exit): on a busy runner the first poll after the
+  // click can land after the row has left (#1147: no row at the 2 s check, the panel already saying "Used --space-3").
+  // Record the row's states in the page from before the click (listed, fixed: its check, leaving, gone), each with
+  // its page time, and the Fix click's page time, so "at once" is measured in the page, not by a test-side poll.
+  type FixLog = { states: { s: string; at: number }[]; clickAt: number | null };
+  await list.evaluate((el, t) => {
+    const log: FixLog = { states: [], clickAt: null };
+    (window as unknown as { __fixLog: FixLog }).__fixLog = log;
+    const read = () => {
+      const r = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="checks-row"]')).find((x) => x.querySelector(".t")?.textContent === t);
+      const s = !r ? "gone" : r.hasAttribute("data-leaving") ? "leaving" : r.hasAttribute("data-fixed") ? "fixed" : "listed";
+      if (log.states[log.states.length - 1]?.s !== s) log.states.push({ s, at: performance.now() });
+    };
+    read();
+    el.addEventListener(
+      "click",
+      (e) => {
+        if (log.clickAt === null && (e.target as Element).closest?.('[data-testid="checks-fix"]')) log.clickAt = performance.now();
+      },
+      true,
+    );
+    new MutationObserver(read).observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-fixed", "data-leaving"] });
+  }, what);
   await row.getByTestId("checks-fix").click();
   // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
-  await expect(list.getByTestId("checks-row").filter({ hasText: what }).first()).toHaveAttribute("data-fixed", "", { timeout: 2000 });
   await expect(list.getByTestId("checks-row").filter({ hasText: what })).toHaveCount(0, { timeout: 30_000 });
-  // Dashboard's own count drops at once (the panel keeps reading it); the other screens' drop when the rail's background
-  // sweep reads them again (every 20 s, up to 3 s a screen), so the poll gives it more than one sweep.
-  await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - shares);
-  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - shares} issues?$`));
+  const fixLog = await page.evaluate(() => (window as unknown as { __fixLog: FixLog }).__fixLog);
+  const seen = fixLog.states.map((x) => x.s);
+  const trail = seen.join(" → ");
+  expect(seen[0], `the row was listed before the click (${trail})`).toBe("listed");
+  const fixedAt = seen.indexOf("fixed");
+  const ms = Math.round((fixLog.states[fixedAt]?.at ?? Number.NaN) - (fixLog.clickAt ?? Number.NaN));
+  test.info().annotations.push({ type: "T-LS-10 check", description: `${trail}; check ${ms} ms after the click` });
+  expect(fixedAt, `its check shows (${trail})`).toBeGreaterThan(0);
+  expect(fixedAt, `its check shows before it leaves (${trail})`).toBeLessThan(seen.lastIndexOf("gone"));
+  expect(fixLog.clickAt, "the Fix click reached the list").not.toBeNull();
+  // At once: the check is drawn within its 300 ms hold of the click (fix() runs in the click handler).
+  expect(ms, `the check shows at once (${trail})`).toBeLessThan(300);
+  // Fix clears the finding on every screen at once (clearChecks), and the rail counts a finding several screens share
+  // once, so the count drops by one; a later sweep that still found it would put it back.
+  await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - 1);
+  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - 1} issues?$`));
 });
 
 test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {

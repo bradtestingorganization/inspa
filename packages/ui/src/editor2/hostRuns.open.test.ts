@@ -69,6 +69,65 @@ describe("open runs from the editor (#1134)", () => {
     expect(reqs[1]).not.toHaveProperty("selection");
   });
 
+  it("Plan first with nothing selected plans the open target, and Run plan sends the planned files (#1270)", async () => {
+    const plans: unknown[] = [];
+    const reqs: EditRequest[] = [];
+    const api = {
+      edit: async (req: EditRequest) => {
+        reqs.push(req);
+        return {};
+      },
+    } as unknown as InspaApi;
+    const variants = {
+      planEdit: async (req: unknown) => {
+        plans.push(req);
+        return { steps: ["Make the overdue rows red"], files: ["src/pages/Invoices.tsx"], components: [], tokens: [], questions: [] };
+      },
+    };
+    const c = createRunsController(api, createSessionStore(), undefined, held, undefined, variants as never);
+    const id = c.send({ prompt: "Make the overdue rows louder", target: { kind: "open", visible: ["/invoices"] }, plan: true });
+    const run = () => c.store.getState().runs.find((r) => r.id === id);
+    await until(c.store, () => !!run()?.plan);
+    expect(plans).toEqual([{ prompt: "Make the overdue rows louder", target: { kind: "open", visible: ["/invoices"] } }]);
+    expect(reqs).toHaveLength(0);
+    c.commands.runPlan!(id, { steps: ["Make the overdue rows red"] });
+    await until(c.store, () => c.store.getState().runs.some((r) => r.state === "landed"));
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0]).not.toHaveProperty("selection");
+    expect(reqs[0]!.target).toEqual({ kind: "open", visible: ["/invoices"] });
+    expect(reqs[0]!.plan).toEqual({ steps: ["Make the overdue rows red"], files: ["src/pages/Invoices.tsx"] });
+  });
+
+  it("×3 with nothing selected asks for three open options, and images ride an open edit (#1270)", async () => {
+    const created: Array<Record<string, unknown>> = [];
+    const reqs: EditRequest[] = [];
+    const api = {
+      edit: async (req: EditRequest) => {
+        reqs.push(req);
+        return {};
+      },
+    } as unknown as InspaApi;
+    const variants = {
+      create: async (req: Record<string, unknown>) => {
+        created.push(req);
+        throw new Error("no sandbox here");
+      },
+    };
+    const c = createRunsController(api, createSessionStore(), undefined, held, undefined, variants as never);
+    const id = c.send({ prompt: "Make the overdue rows louder", target: { kind: "open" }, x3: true });
+    const run = () => c.store.getState().runs.find((r) => r.id === id);
+    await until(c.store, () => run()?.state === "failed");
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ target: { kind: "open" }, n: 3 });
+    expect(created[0]).not.toHaveProperty("selection");
+    expect(reqs).toHaveLength(0);
+    const image = { name: "ref.png", mime: "image/png", data: "aGk=" };
+    c.send({ prompt: "Like this", target: { kind: "open" }, images: [image] as never });
+    await until(c.store, () => c.store.getState().runs.some((r) => r.state === "landed"));
+    expect(reqs[0]!.images).toEqual([image]);
+    expect(reqs[0]!.target).toEqual({ kind: "open" });
+  });
+
   it("openTarget keeps app routes only", () => {
     expect(openTarget({ visible: ["/a", "//evil.example/", "x", "/a"], focus: "/a" })).toEqual({ kind: "open", visible: ["/a"], focus: "/a" });
     expect(openTarget({ focus: "//evil.example/" })).toEqual({ kind: "open" });

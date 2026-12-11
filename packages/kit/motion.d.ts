@@ -139,8 +139,12 @@ export interface LiquidOptions {
  * and data-motion (snap | glide | soft | camera | fade). Each promise resolves when the motion ends or is interrupted.
  */
 export declare const liquid: {
-  /** A surface appears from its origin: scale .96, y 6 px, opacity 0 to rest; `[data-stagger]` rows fade up after it. */
-  enter(el: HTMLElement, options?: LiquidOptions & { origin?: { x: number; y: number } | string }): Promise<void>;
+  /**
+   * A surface appears from its origin: scale .96, y 6 px (or `y`, e.g. -12 from a top edge), opacity 0 to rest;
+   * `[data-stagger]` rows fade up after it. `y` applies to a fresh enter only: one that interrupts an exit reverses
+   * from where it is.
+   */
+  enter(el: HTMLElement, options?: LiquidOptions & { origin?: { x: number; y: number } | string; y?: number }): Promise<void>;
   /** A surface leaves: a 120 ms fade to scale .98 on --ease-exit, then removed (or left closed with `remove: false`). */
   exit(el: HTMLElement, options?: LiquidOptions & { remove?: boolean }): Promise<void>;
   /** FLIP from `before` into its place now; `[data-counter]` counter-scales; `radius` keeps corners with clip-path. */
