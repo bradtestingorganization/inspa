@@ -1,0 +1,78 @@
+# Builds inspa's Claude Code plugin and Claude Desktop extension (inspa.mcpb) and checks them (#1479, MCP-8), on pull
+# requests that change what goes into them. Both are generated, never kept by hand: scripts/build-claude-plugin.mjs
+# maps what `inspa init --agent claude` writes into the plugin, and scripts/build-mcpb.mjs packs the .mcpb with the
+# pinned `mcpb` CLI and validates it. `--check` then starts each one's MCP command against a temp project under
+# INSPA_AGENT=fake and compares its tools/list with `inspa mcp` run directly.
+#
+# Its own workflow with a `paths` filter, as desktop.yml: a PR that touches none of these paths gets no run and waits
+# on nothing. The paths are what the two builds read: the CLI's init and hook writers (the files init writes), the MCP
+# server and its tool definitions (tools/list), the CLI entry and version, the protocol's MCP schemas, the scripts,
+# and this file. Not a required check (tools/board.py REQUIRED_CHECKS); when it runs, a red run holds the PR like any
+# other check. The release workflow builds the same two assets for each release (release.yml, `claude` job).
+name: claude-plugin
+
+on:
+  pull_request:
+    paths:
+      - "packages/cli/src/init*.ts"
+      - "packages/cli/src/agent-hooks.ts"
+      - "packages/cli/src/index.ts"
+      - "packages/cli/src/mcp/**"
+      - "packages/cli/package.json"
+      - "packages/protocol/src/mcp/**"
+      - "scripts/build-claude-plugin.mjs"
+      - "scripts/build-mcpb.mjs"
+      - "scripts/mcp-stdio.mjs"
+      - ".github/workflows/claude-plugin.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-plugin-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  claude-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # Turborepo's and tsc's caches, read from the `check` job's entries (ci.yml) so the build is warm.
+      - uses: actions/cache/restore@v4
+        with:
+          path: node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      # The pinned mcpb CLI comes through npx (not package.json, so no other job installs it); keep its download.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm/_npx
+          key: npx-mcpb-${{ runner.os }}-${{ hashFiles('scripts/build-mcpb.mjs') }}
+      - run: npm run build
+      - name: Claude Code plugin
+        run: node scripts/build-claude-plugin.mjs --check
+      - name: Claude Desktop extension
+        run: node scripts/build-mcpb.mjs --check
+      - name: Summary
+        run: |
+          {
+            echo "### Claude plugin and .mcpb"
+            echo '```'
+            ls -l dist/claude-plugin
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: claude-plugin
+          path: |
+            dist/claude-plugin/inspa-claude-plugin.zip
+            dist/claude-plugin/inspa.mcpb
+          if-no-files-found: error

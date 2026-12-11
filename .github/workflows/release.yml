@@ -20,6 +20,12 @@
 # With them the apps carry the public key and check for updates, each update bundle (the signed .app as .tar.gz, the
 # Windows installer) gets a .sig, and the release gets latest.json. Without them the apps never check for updates and
 # the job summary says the updater was skipped.
+#
+# Claude (#1479, MCP-8): the `claude` job builds inspa's Claude Code plugin (inspa-claude-plugin.zip) and Claude Desktop
+# extension (inspa.mcpb) with the same scripts and checks as claude-plugin.yml, and the release attaches both. The
+# .mcpb is signed with `mcpb sign` when its secrets exist, else it ships unsigned with a warning:
+#   .mcpb signing        MCPB_SIGNING_CERT (PEM certificate chain), MCPB_SIGNING_KEY (its PEM private key)
+# A dry run with `claude_only` builds just these two (no desktop builds) and lists them in the job summary.
 name: release
 run-name: "release ${{ inputs.version || github.ref_name }}"
 
@@ -31,6 +37,10 @@ on:
       version:
         description: "Version to build, without the v (a dry run: builds and uploads workflow artifacts, makes no release)"
         required: true
+      claude_only:
+        description: "Dry-run only the Claude plugin and inspa.mcpb (skips the desktop builds)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,6 +55,7 @@ env:
 
 jobs:
   build:
+    if: ${{ !inputs.claude_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -241,8 +252,48 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  claude:
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: node scripts/build-claude-plugin.mjs --check
+      - run: node scripts/build-mcpb.mjs --check
+      - name: Sign the .mcpb
+        env:
+          MCPB_SIGNING_CERT: ${{ secrets.MCPB_SIGNING_CERT }}
+          MCPB_SIGNING_KEY: ${{ secrets.MCPB_SIGNING_KEY }}
+        run: |
+          if [ -n "$MCPB_SIGNING_CERT" ] && [ -n "$MCPB_SIGNING_KEY" ]; then
+            keys="$RUNNER_TEMP/mcpb-keys" && mkdir -p "$keys" && chmod 700 "$keys"
+            printf '%s\n' "$MCPB_SIGNING_CERT" > "$keys/cert.pem"
+            printf '%s\n' "$MCPB_SIGNING_KEY" > "$keys/key.pem"
+            npx -y "$(node --input-type=module -e 'import { MCPB } from "./scripts/build-mcpb.mjs"; console.log(MCPB)')" sign dist/claude-plugin/inspa.mcpb --cert "$keys/cert.pem" --key "$keys/key.pem"
+            rm -rf "$keys"
+          else
+            echo "::warning::No MCPB_SIGNING_CERT / MCPB_SIGNING_KEY: inspa.mcpb is unsigned (Claude Desktop shows it as unverified)"
+            echo "inspa.mcpb is unsigned: no MCPB_SIGNING_CERT / MCPB_SIGNING_KEY." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Collect
+        run: |
+          mkdir -p out && cp dist/claude-plugin/inspa-claude-plugin.zip dist/claude-plugin/inspa.mcpb out/
+          ls -l out
+          { echo "### Claude assets"; echo '```'; ls -l out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inspa-claude
+          path: out/*
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, claude]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
