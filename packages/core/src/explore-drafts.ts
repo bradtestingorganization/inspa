@@ -41,7 +41,17 @@ import type { OnSystemScore } from "@inspa/protocol";
 import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
-import { fileRoutedPage, HTML_TAKE_FILE, htmlTakeCss, htmlTakeTarget, promotePrototypeSource, promotionTarget, PrototypePromotionError, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import {
+  fileRoutedPage,
+  HTML_TAKE_FILE,
+  htmlTakeCss,
+  htmlTakeTarget,
+  promotePrototypeSource,
+  promotionTarget,
+  PrototypePromotionError,
+  validPromotionFile,
+  validPromotionRoute,
+} from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 

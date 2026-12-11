@@ -43,7 +43,10 @@ function htmlAgent(tasks: EditTask[]): AgentAdapter {
       const file = path.join(cwd, task.context.target.file);
       const raw = (task.variant ?? 0) === 1 && !task.check;
       const colour = raw ? "#ff00aa" : `var(--${(task.variant ?? 0) === 0 ? "paper" : "leaf"})`;
-      writeFileSync(file, readFileSync(file, "utf8").replace(/<header class="site-header"[^>]*>/, `<header class="site-header" style="background: ${colour}">`));
+      writeFileSync(
+        file,
+        readFileSync(file, "utf8").replace(/<header class="site-header"[^>]*>/, `<header class="site-header" style="background: ${colour}">`),
+      );
       return { ok: true, summary: "changed", filesChanged: [task.context.target.file] } as never;
     },
   };

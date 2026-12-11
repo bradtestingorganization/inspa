@@ -21,7 +21,10 @@ const write = (f: string, text: string) => {
   writeFileSync(path.join(root, f), text);
 };
 const read = (f: string) => readFileSync(path.join(root, f), "utf8");
-const sha = (f: string) => createHash("sha256").update(readFileSync(path.join(root, f))).digest("hex");
+const sha = (f: string) =>
+  createHash("sha256")
+    .update(readFileSync(path.join(root, f)))
+    .digest("hex");
 
 const page = (title: string) =>
   `<!doctype html>\n<html lang="en">\n  <head>\n    <link rel="stylesheet" href="styles/tokens.css" />\n  </head>\n  <body>\n    <html-include src="components/site-header.html"></html-include>\n    <main><h1>${title}</h1></main>\n    <html-include src="components/site-footer.html"></html-include>\n  </body>\n</html>\n`;
@@ -121,7 +124,12 @@ describe("the HTML take writer's token check (DX-14)", () => {
 describe("Make it real on an HTML take (DX-14)", () => {
   it("pick B: writes the section's partial only, once for every page; losers stay as rejected explore drafts; one Undo restores it", async () => {
     await headerSet();
-    const picked = await pickExploreDraft(root, s.id, { name: "site-header", winner: "site-header-b", losers: ["site-header-a", "site-header-c"], why: "calmer" });
+    const picked = await pickExploreDraft(root, s.id, {
+      name: "site-header",
+      winner: "site-header-b",
+      losers: ["site-header-a", "site-header-c"],
+      why: "calmer",
+    });
     expect(picked.rejected.map((r) => r.id).sort()).toEqual(["site-header-a", "site-header-c"]);
     const pages = ["index.html", "shop.html", "story.html"].map(read);
 

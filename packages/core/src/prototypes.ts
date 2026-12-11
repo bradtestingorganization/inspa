@@ -963,7 +963,10 @@ export function htmlTakeCss(html: string): string {
   for (let m = blocks.exec(html); m; m = blocks.exec(html)) parts.push(m[1]!.trim());
   const attrs = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
   for (let m = attrs.exec(html); m; m = attrs.exec(html)) {
-    const decl = (m[1] ?? m[2] ?? "").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+    const decl = (m[1] ?? m[2] ?? "")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .trim();
     if (decl) parts.push(`.inline { ${decl.endsWith(";") ? decl : `${decl};`} }`);
   }
   return parts.join("\n");
