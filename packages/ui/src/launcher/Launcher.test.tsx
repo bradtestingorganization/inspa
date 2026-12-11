@@ -94,7 +94,7 @@ describe("launcher home", () => {
     await waitFor(() => expect(document.activeElement).toBe(address));
 
     // Not an address: said under the field, nothing is sent.
-    fireEvent.change(address, { target: { value: "not an address" } });
+    fireEvent.change(address, { target: { value: "nope" } });
     fireEvent.submit(address.closest("form")!);
     expect(address.getAttribute("aria-invalid")).toBe("true");
     expect(page.getByText("Enter the full address, like http://localhost:3000.")).toBeTruthy();
@@ -425,6 +425,10 @@ describe("launcher helpers", () => {
     expect(addressOf("https://staging.example.test")).toBe("https://staging.example.test/");
     expect(addressOf("")).toBeNull();
     expect(addressOf("not an address")).toBeNull();
+    expect(addressOf("nope")).toBeNull();
+    expect(addressOf("http://devbox")).toBe("http://devbox/");
+    expect(addressOf("devbox:8080")).toBe("http://devbox:8080/");
+    expect(addressOf("[::1]:3000")).toBe("http://[::1]:3000/");
     expect(addressOf("ftp://localhost:21")).toBeNull();
   });
 

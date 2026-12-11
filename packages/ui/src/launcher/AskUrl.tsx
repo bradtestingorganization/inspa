@@ -13,15 +13,18 @@ const HINT_ID = "ipl-ask-url-hint";
 
 /**
  * The address as the server takes it (`http(s)://host[:port]/...`), or null when it is not one.
- * `localhost:3000` and `127.0.0.1:5173/app` are read as http, the way a browser's address bar reads them.
+ * `localhost:3000` and `127.0.0.1:5173/app` are read as http, the way a browser's address bar reads them. Without a
+ * scheme, a lone word ("nope") is not taken for a host: an address names localhost, a port or a dotted host.
  */
 export function addressOf(text: string): string | null {
   const typed = text.trim();
-  if (!typed) return null;
-  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`;
+  if (!typed || /\s/.test(typed)) return null;
+  const schemed = /^[a-z][a-z0-9+.-]*:\/\//i.test(typed);
   try {
-    const url = new URL(full);
-    return /^https?:$/.test(url.protocol) && url.hostname ? url.toString() : null;
+    const url = new URL(schemed ? typed : `http://${typed}`);
+    if (!/^https?:$/.test(url.protocol) || !url.hostname) return null;
+    if (!schemed && !url.port && url.hostname !== "localhost" && !/[.:]/.test(url.hostname)) return null;
+    return url.toString();
   } catch {
     return null;
   }
