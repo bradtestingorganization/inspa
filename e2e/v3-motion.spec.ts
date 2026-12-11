@@ -1254,22 +1254,39 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
       const card = page.getByTestId("runs-stack").getByTestId("run-card").first();
       await expect(card).toBeVisible({ timeout: 5000 });
       const title = card.getByTestId("run-line-title");
-      // Track top edge + active animations every rAF across open and quick fold interruption. Reading the animations'
-      // keyframes is the expensive part, so it runs every fourth frame; the top edge is read every frame (the jump is
-      // measured per frame, and a heavy loop of its own would starve the very frames it measures).
+      // Track the top edge and the active animations across the open and the quick fold. Reading the animations'
+      // keyframes is the expensive part, so it runs every fourth frame (a heavy loop of its own would starve the very
+      // frames it measures).
+      //
+      // The top edge is read in a task just after each frame, stamped with that frame's time: liquid writes the
+      // transform in its own rAF callback, which may run before or after this one, so a read inside rAF can see the
+      // spring one frame late and pin the move of a 64 ms frame on a 16 ms gap (34.5 px "in 16.6 ms" under 4x CPU
+      // throttling; 26.3 px in 50 ms and 31.8 px in 150 ms on main-e2e 48734236799, #1131).
       const tracking = page.evaluate(
         () =>
-          new Promise<{ samples: { t: number; top: number }[]; props: string[]; easings: string[] }>((resolve) => {
-            const samples: { t: number; top: number }[] = [];
-            const props = new Set<string>();
-            const easings = new Set<string>();
-            const t0 = performance.now();
-            let n = 0;
-            const tick = (now: number) => {
-              const c = document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
-              if (c) {
-                samples.push({ t: now, top: c.getBoundingClientRect().top });
-                if (n++ % 4 === 0) {
+          new Promise<{ samples: { t: number; top: number; h: number; esc: boolean }[]; props: string[]; easings: string[] }>(
+            (resolve) => {
+              const samples: { t: number; top: number; h: number; esc: boolean }[] = [];
+              const props = new Set<string>();
+              const easings = new Set<string>();
+              const t0 = performance.now();
+              let escAt = -1;
+              const onKey = (e: KeyboardEvent) => {
+                if (e.key === "Escape" && escAt < 0) escAt = performance.now();
+              };
+              document.addEventListener("keydown", onKey, true);
+              const query = () => document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
+              const read = () => {
+                const c = query();
+                const at = document.timeline.currentTime;
+                if (!c || typeof at !== "number") return;
+                const r = c.getBoundingClientRect();
+                samples.push({ t: at, top: r.top, h: r.height, esc: escAt >= 0 });
+              };
+              let n = 0;
+              const tick = () => {
+                const c = query();
+                if (c && n++ % 4 === 0) {
                   for (const a of c.getAnimations({ subtree: true })) {
                     const eff = a.effect as KeyframeEffect | null;
                     if (!eff) continue;
@@ -1281,28 +1298,44 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
                     }
                   }
                 }
-              }
-              if (performance.now() - t0 > 900) return resolve({ samples, props: [...props], easings: [...easings] });
+                setTimeout(read, 0);
+                const now = performance.now();
+                // Until the fold has had time to settle back into the line (glide settles in about 450 ms).
+                if ((escAt >= 0 && now - escAt > 900) || now - t0 > 8000) {
+                  document.removeEventListener("keydown", onKey, true);
+                  return setTimeout(() => resolve({ samples, props: [...props], easings: [...easings] }), 0);
+                }
+                requestAnimationFrame(tick);
+              };
               requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-          }),
+            },
+          ),
       );
       await title.click();
       await page.waitForTimeout(100);
       await page.keyboard.press("Escape");
       const res = await tracking;
       for (const p of res.props) expect(COMPOSITOR.has(p), `animated prop ${p}`).toBe(true);
-      let maxJump = 0;
-      let worstDt = 0;
+      // It really grew (40 px line to its card, about 118 px) and then folded back into the line.
+      const tallest = Math.max(...res.samples.map((s) => s.h));
+      expect(tallest, "the line grew into its card").toBeGreaterThan(60);
+      expect(res.samples.some((s) => s.esc), "Esc landed while tracking").toBe(true);
+      expect(res.samples.at(-1)!.h, "it folded back into the line").toBeLessThan(60);
+      // V3-01 T-MO-06 (which T-RN-16 names): never more than 24 px between two rAF samples, that is per 60 Hz frame.
+      // A loaded runner paints every 30 to 150 ms, and the spring keeps moving through the gap: at the glide spring's
+      // peak speed (about 600 px/s over this 78 px travel) a smooth top edge moves about 10 px a 60 Hz frame, and at
+      // most about 38 px in one paint (liquid integrates at most 64 ms a frame, MAX_DT). A snap moves it the whole way
+      // at once: 78 px opening or folding without the FLIP, 50 to 70 px folding back from a stale line rect. So a step
+      // may cover 24 px for each 60 Hz frame that really passed, and never 45 px whatever the gap (as #1306 did for
+      // the composer's T-MO-06).
       for (let i = 1; i < res.samples.length; i++) {
-        const jump = Math.abs(res.samples[i]!.top - res.samples[i - 1]!.top);
-        if (jump > maxJump) {
-          maxJump = jump;
-          worstDt = res.samples[i]!.t - res.samples[i - 1]!.t;
-        }
+        const a = res.samples[i - 1]!;
+        const b = res.samples[i]!;
+        const frames = Math.max(1, Math.round((b.t - a.t) / (1000 / 60)));
+        const jump = Math.abs(b.top - a.top);
+        const most = Math.min(24 * frames, 45);
+        expect(jump, `sample ${i}: top moved ${jump.toFixed(1)} px in ${(b.t - a.t).toFixed(1)} ms`).toBeLessThanOrEqual(most);
       }
-      expect(maxJump, `biggest step ${maxJump.toFixed(1)} px in ${worstDt.toFixed(1)} ms`).toBeLessThanOrEqual(24);
       await page.keyboard.press("ControlOrMeta+Period");
     } finally {
       hold!.release();
