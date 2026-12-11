@@ -28,7 +28,9 @@ const FRAMEWORK_RE = /\b(next|vite|react|remix|astro|svelte|vue|nuxt|angular|sol
 /** A submitted form's body as { label: value }: GitHub renders it `### <label>\n\n<value>`, `_No response_` when empty. */
 export function parseFormBody(body) {
   const out = {};
-  const parts = String(body ?? "").split(/^### /m).slice(1);
+  const parts = String(body ?? "")
+    .split(/^### /m)
+    .slice(1);
   for (const part of parts) {
     const nl = part.indexOf("\n");
     const label = (nl < 0 ? part : part.slice(0, nl)).trim();

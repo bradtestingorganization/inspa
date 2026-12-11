@@ -5,7 +5,6 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createRedactor } from "../packages/cli/src/diagnose/redact.ts";
 import { AREAS, FORM_FIELDS, ISSUE_REPO, MAX_ISSUE_URL, PASTE_HERE, TEMPLATES, issueFormUrl } from "./issue-form-url.mjs";
 import { AREA_LANES, LANES, labelsToAdd, laneFor, parseFormBody } from "./triage-from-app.mjs";
 
@@ -20,7 +19,10 @@ function formFields(file) {
     const options = m[1] === "dropdown" ? [...m[4].matchAll(/^ {8}- (.+)$/gm)].map((o) => o[1].trim()) : undefined;
     fields.push({ type: m[1], id: m[2], label: m[3].trim(), options, rest: m[4] });
   }
-  const labels = /^labels: \[(.*)\]$/m.exec(text)?.[1].split(",").map((s) => s.trim());
+  const labels = /^labels: \[(.*)\]$/m
+    .exec(text)?.[1]
+    .split(",")
+    .map((s) => s.trim());
   return { text, fields, labels };
 }
 
@@ -41,29 +43,40 @@ function openForm(url) {
 /** The body GitHub writes when the form is submitted: `### <label>\n\n<value>`, `_No response_` when empty. */
 const submitted = (fields, filled) => fields.map((f) => `### ${f.label}\n\n${filled[f.label] || "_No response_"}`).join("\n\n");
 
-// Made up at run time, so no secret scanner takes them for real keys.
-const j = (...parts) => parts.join("");
-const OPENAI = j("sk-", "proj", "AbCdEf0123456789XyZ");
-const GITHUB = j("ghp_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4");
-const AWS = j("AK", "IA", "ABCDEFGH12345678");
-const DB_PASS = j("pg", "Pass", "w0rd77");
-const ENV_VALUE = j("stripe", "Hook", "Secret", "991x");
-
-/** A recorded `inspa doctor` run on a Next app, with secrets in it as the dev server printed them. */
+/**
+ * A recorded `inspa doctor` run on a Next app, as FB-1 returns it: the dev server printed an API key, a token in the git
+ * remote, a database password, an AWS key id and an env value, and the doctor's redaction (packages/cli/src/diagnose,
+ * run with the project's env) took them out. Recorded from `createRedactor` on 11 Dec 2026.
+ */
 const RECORDED_DOCTOR = [
   "inspa doctor",
   "  ok   node 22.11.0",
   "  ok   project: next 15 (app router), npm",
   "  ok   dev server: next dev on :3000",
-  `  warn dev server said: Using OPENAI_API_KEY=${OPENAI}`,
-  `  warn git remote: https://x-access-token:${GITHUB}@github.com/acme/ledgerly.git`,
-  `  fail start: Error: connect ECONNREFUSED postgres://ledger:${DB_PASS}@db.internal:5432/ledger`,
-  `  info aws: ${AWS}`,
-  `  info webhook: ${ENV_VALUE}`,
+  "  warn dev server said: Using OPENAI_API_KEY=***",
+  "  warn git remote: https://***:***@github.com/acme/ledgerly.git",
+  "  fail start: Error: connect ECONNREFUSED postgres://***:***@db.internal:5432/ledger",
+  "  info aws: ***",
+  "  info webhook: <STRIPE_WEBHOOK_SECRET>",
 ].join("\n");
 
+/** Secret shapes no link may carry (the doctor redaction's own patterns, plus a home folder path). */
+const SECRET_SHAPES = [
+  /\bsk-[A-Za-z0-9_-]{16,}/,
+  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bxox[abeprs]-[A-Za-z0-9-]{10,}/,
+  /\bnpm_[A-Za-z0-9]{30,}/,
+  /:\/\/[^\s/@:*]+:[^\s/@*]+@/,
+  /\b(?:api[_-]?key|token|secret|passw(?:or)?d)\w*\s*[=:]\s*(?!\*\*\*|<)[^\s"']{6,}/i,
+  /(?:\/Users\/|\/home\/|C:\\Users\\)[^\s~/]+/,
+];
+const secretsIn = (url) => {
+  const text = [...new URL(url).searchParams.values()].join("\n");
+  return SECRET_SHAPES.filter((re) => re.test(text)).map(String);
+};
+
 function recordedReport(kind = "crash") {
-  const redact = createRedactor({ env: { STRIPE_WEBHOOK_SECRET: ENV_VALUE } });
   return {
     kind,
     title: "Crash (daemon): TypeError: Cannot read properties of undefined (reading 'route')",
@@ -72,7 +85,7 @@ function recordedReport(kind = "crash") {
     version: "0.9.0",
     os: "Darwin 24.1.0 arm64",
     framework: "next 15 (app router)",
-    doctor: redact(RECORDED_DOCTOR),
+    doctor: RECORDED_DOCTOR,
   };
 }
 
@@ -111,17 +124,28 @@ describe("the link from a recorded report", () => {
       Framework: "next 15 (app router)",
     });
     expect(filled["Diagnostics (inspa doctor)"]).toContain("next dev on :3000");
-    const decoded = decodeURIComponent(url);
-    for (const secret of [OPENAI, GITHUB, AWS, DB_PASS, ENV_VALUE]) {
-      expect(decoded).not.toContain(secret);
-      expect(url).not.toContain(encodeURIComponent(secret));
-    }
-    expect(decoded).not.toMatch(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})/);
-    expect(decoded).not.toMatch(/:\/\/[^\s/@:]+:[^\s/@*]+@/);
+    expect(secretsIn(url)).toEqual([]);
+  });
+
+  it("the secret check bites: the same report before redaction is caught", () => {
+    const j = (...parts) => parts.join(""); // made up at run time, so no scanner takes them for real keys
+    const raw = RECORDED_DOCTOR.replace("OPENAI_API_KEY=***", `OPENAI_API_KEY=${j("sk-", "proj", "AbCdEf0123456789XyZ")}`)
+      .replace("https://***:***@", `https://x-access-token:${j("ghp_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4")}@`)
+      .replace("aws: ***", `aws: ${j("AK", "IA", "ABCDEFGH12345678")}`)
+      .concat("\n  info cwd: /Users/ana/work/ledgerly");
+    const caught = secretsIn(issueFormUrl({ ...recordedReport(), doctor: raw }).url);
+    for (const i of [0, 1, 2, 7]) expect(caught).toContain(String(SECRET_SHAPES[i]));
   });
 
   it("feedback opens the feedback form; an unknown area and empty fields are not sent", () => {
-    const { url } = issueFormUrl({ kind: "feedback", title: "Feedback: love it", body: "More frames please", area: "Elsewhere", framework: null, version: "0.9.0" });
+    const { url } = issueFormUrl({
+      kind: "feedback",
+      title: "Feedback: love it",
+      body: "More frames please",
+      area: "Elsewhere",
+      framework: null,
+      version: "0.9.0",
+    });
     const u = new URL(url);
     expect(u.searchParams.get("template")).toBe("feedback.yml");
     expect([...u.searchParams.keys()].sort()).toEqual(["body", "template", "title", "version"]);
