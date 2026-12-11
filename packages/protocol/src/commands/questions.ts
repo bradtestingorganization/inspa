@@ -59,7 +59,7 @@ export type AnswerQuestionRequest = z.infer<typeof AnswerQuestionRequestSchema>;
 
 export const answerQuestionCommand = defineCommand({
   name: "questions.answer",
-  group: "runs",
+  group: "questions",
   method: "POST",
   path: "/api/questions/answer",
   summary: "Answer an agent's question: its ask_designer call returns the answer. 404 not-found when no such question is waiting.",
