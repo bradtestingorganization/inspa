@@ -1,0 +1,2 @@
+# The dev server's prebundle cache is never the app's source.
+/node_modules

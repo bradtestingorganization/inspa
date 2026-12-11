@@ -74,6 +74,11 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   const first = page.getByTestId("editor-frame").first();
   await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
   await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  // And only once the top island has its final layout: until the session says the project's name and that the app
+  // runs, the island reads "This project" and "Starting", and when they land History slides 20 px left, out from
+  // under a pointer resting on its old centre, which rightly hides its tooltip (#1368: main-e2e at 62ab711, e2e (4)).
+  await expect(page.getByTestId("editor-project")).toHaveText("Ledgerly", { timeout: 30_000 });
+  await expect(page.getByTestId("editor-app-state")).toHaveAttribute("data-status", "running", { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
   const steps = page.getByTestId("editor-steps");
   const mark = page.getByTestId("editor-mark");
