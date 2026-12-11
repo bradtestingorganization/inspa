@@ -56,6 +56,67 @@ describe("a prompt with no screen to change is a project-level run", () => {
     expect(sent[0]!.route).toBeUndefined();
   });
 
+  // #1224: Ledgerly's hand-rolled router: `GET /api/routes` answers `router: "links"`, every route from Sidebar.tsx.
+  const ledgerly = () => ({
+    router: "links" as const,
+    routes: ["/dashboard", "/invoices", "/customers", "/settings"].map((path, i) => ({
+      path,
+      label: path.slice(1),
+      dynamic: false,
+      source: "link" as const,
+      file: "src/layout/Sidebar.tsx",
+      line: 11 + i,
+    })),
+  });
+  const host = (routes: () => unknown) => {
+    const sent: PromptDetail[] = [];
+    const added: Array<{ state: string; error?: string }> = [];
+    const send = createPrompt({
+      api: { getRoutes: async () => routes() } as never,
+      doc: { getState: () => ({ frames: [{ id: "s1", name: "Invoices", route: "/invoices" }] }) } as never,
+      runs: { store: { getState: () => ({ add: (r: { state: string; error?: string }) => added.push(r) }) } } as never,
+      dispatch: (d) => sent.push(d),
+    });
+    return { send, sent, added };
+  };
+  const unselected = { text: "Make the overdue rows louder", target: { frameId: null, name: "" }, mentions: [] } as never;
+
+  it("an app whose routes come only from its links (#1224) runs on the nav that links them, not to a failed card", async () => {
+    const { send, sent, added } = host(ledgerly);
+    await send(unselected);
+    expect(added).toEqual([]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.selection.src).toBe("src/layout/Sidebar.tsx:11");
+    expect(sent[0]!.context).toContain("Project-level request");
+    expect(sent[0]!.context).toContain("Start from src/layout/Sidebar.tsx:11, where the app links to its pages");
+    expect(sent[0]!.context).not.toContain("where the app declares its routes");
+    expect(sent[0]!.context).toContain("Routes in the app: /dashboard, /invoices, /customers, /settings");
+  });
+
+  it("a router or file route still wins over a link to it", async () => {
+    const { send, sent } = host(() => ({
+      router: "file-routes",
+      routes: [
+        { path: "/x", label: "X", dynamic: false, source: "link", file: "src/Nav.tsx", line: 3 },
+        { path: "/", label: "Home", dynamic: false, source: "file", file: "src/pages/index.tsx", line: 1 },
+      ],
+    }));
+    await send(unselected);
+    expect(sent[0]!.selection.src).toBe("src/pages/index.tsx:1");
+    expect(sent[0]!.context).toContain("where the app declares its routes");
+    expect(sent[0]!.context).toContain("Routes in the app: /");
+    expect(sent[0]!.context).not.toContain("/x");
+  });
+
+  it("with no routes at all it still says so on a failed card", async () => {
+    const { send, sent, added } = host(() => ({ router: "none", routes: [] }));
+    await send(unselected);
+    expect(sent).toEqual([]);
+    expect(added).toHaveLength(1);
+    expect(added[0]!.state).toBe("failed");
+    expect(added[0]!.error).toContain("Couldn't find where this app declares its routes");
+  });
+
   it("a draft with no route is the same request, naming the draft", async () => {
     const sent: PromptDetail[] = [];
     const send = createPrompt({
