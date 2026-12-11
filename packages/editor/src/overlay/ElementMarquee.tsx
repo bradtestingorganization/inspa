@@ -69,8 +69,7 @@ export function ElementMarquee({
   useEffect(() => {
     const root = box.current?.closest(".ed-ov")?.parentElement;
     if (!root || interact) return;
-    let drag: { frameId: string; wx: number; wy: number; sx: number; sy: number; moved: boolean; add: boolean; before: ElementRef[] } | null =
-      null;
+    let drag: { frameId: string; wx: number; wy: number; sx: number; sy: number; moved: boolean; add: boolean; before: ElementRef[] } | null = null;
     const hide = () => {
       if (box.current) box.current.hidden = true;
       previewRef.current?.(null);
