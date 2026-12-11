@@ -314,10 +314,10 @@ export const Header = () => (
   it("adds width to the element's own rule when no rule sets it (Hug → Fixed), and writes fit-content back", async () => {
     const root = await header();
     const res = await editStyleRule(root, width("156px"), TOKENS);
-    expect(res.changes).toEqual([
-      { prop: "width", file: "src/Header.css", selector: ".page-header__actions", before: null, after: "156px" },
-    ]);
-    expect(await readFile(join(root, "src/Header.css"), "utf8")).toBe(HEADER_CSS.replace("gap: var(--space-2);\n}", "gap: var(--space-2);\n  width: 156px;\n}"));
+    expect(res.changes).toEqual([{ prop: "width", file: "src/Header.css", selector: ".page-header__actions", before: null, after: "156px" }]);
+    expect(await readFile(join(root, "src/Header.css"), "utf8")).toBe(
+      HEADER_CSS.replace("gap: var(--space-2);\n}", "gap: var(--space-2);\n  width: 156px;\n}"),
+    );
     // Back to Hug: the declaration it added now matches the page, and is changed in place.
     await editStyleRule(root, width("fit-content", "156px"), TOKENS);
     expect(await readFile(join(root, "src/Header.css"), "utf8")).toContain("  gap: var(--space-2);\n  width: fit-content;\n}");

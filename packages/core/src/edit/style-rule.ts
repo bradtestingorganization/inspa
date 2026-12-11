@@ -554,7 +554,11 @@ const PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter)\b/i;
 function otherSetter(sheets: Sheet[], classes: string[], names: string[]): string | null {
   const pats = classes.map((c) => new RegExp(`\\.${tokenNamePattern(c).source}`));
   const subject = (part: string): boolean => {
-    const last = part.trim().split(/\s*[\s>+~]\s*/).pop() ?? "";
+    const last =
+      part
+        .trim()
+        .split(/\s*[\s>+~]\s*/)
+        .pop() ?? "";
     return !PSEUDO_ELEMENT.test(last) && pats.some((p) => p.test(last));
   };
   for (const s of sheets) {
