@@ -13,6 +13,7 @@
  * adapter (openai.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
+export * from "./agent-fetch.js";
 export * from "./atomic-write.js";
 export * from "./claude.js";
 export * from "./claude-ask.js";
@@ -25,6 +26,7 @@ export * from "./edit-plan.js";
 export * from "./errors.js";
 export * from "./fake-fixtures.js";
 export * from "./fake-open.js";
+export * from "./find-agent.js";
 export * from "./figma-tools.js";
 export * from "./follow-up.js";
 export * from "./git.js";

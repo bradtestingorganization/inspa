@@ -4,9 +4,17 @@ import { CursorAgent } from "./cursor.js";
 import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
 import { OpenAIAgent } from "./openai.js";
 import type { AgentAdapter } from "./types.js";
-import type { AgentProviderConfig, ProviderConfigError } from "@inspa/agents";
+import { agentDataDir, findAgentExecutable, nodeFindAgentDeps, type AgentBinary, type AgentProviderConfig, type ProviderConfigError } from "@inspa/agents";
 import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
-import { readAgentProvider } from "../user-settings.js";
+import { readAgentProvider, userConfigDir } from "../user-settings.js";
+
+/**
+ * The agent executable a run starts (#1390): the user's own install, else the copy "Get Claude Code" fetched into
+ * inspa's data folder (find-agent.ts). Read on every run, so an install made while inspa runs is used at once.
+ */
+export function agentExecutable(bin: AgentBinary): string | undefined {
+  return findAgentExecutable(bin, nodeFindAgentDeps(agentDataDir(userConfigDir())))?.path;
+}
 
 export const AGENT_NAMES = ["claude", "fake", "openai", "cursor"] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
@@ -50,10 +58,11 @@ export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opt
         ...(model ? { model } : {}),
         ...(opts.warm && process.env.INSPA_WARM_AGENT === "1" ? { warm: true } : {}),
         ...provider,
+        executable: () => agentExecutable("claude"),
       });
     case "openai":
       // `default` is mapped to Codex's own default by `openaiModelId`; INSPA_MODEL is the fallback (#530).
-      return new OpenAIAgent({ model: opts.model ?? process.env.INSPA_MODEL, ...provider });
+      return new OpenAIAgent({ model: opts.model ?? process.env.INSPA_MODEL, ...provider, executable: () => agentExecutable("codex") });
     case "cursor":
       // `default` is mapped to Cursor's own default by `cursorModelId` (#597).
       return new CursorAgent({ model: opts.model ?? process.env.INSPA_MODEL });

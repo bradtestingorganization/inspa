@@ -576,6 +576,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await figmaApi(req, res)) ||
         (await importProjectApi(req, res)) ||
         (await localFrame.handle(req, res)) ||
+        (await setup.handle(req, res)) ||
         variantsApi.handle(req, res),
       setup: setup.info,
       ...(frameUpdates ? { frameUpdates: localFrame.frameUpdates } : {}),

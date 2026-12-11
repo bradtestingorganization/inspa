@@ -15,15 +15,24 @@ export type AgentProvider = "claude" | "openai" | "cursor";
 export const CURSOR_INSTALL_HINT =
   "Install the Cursor CLI: `curl https://cursor.com/install -fsS | bash` (see https://cursor.com/cli); then `cursor-agent login`.";
 
+/**
+ * Claude Code isn't on this computer (#1390): the desktop build ships without it, so the fix is the one-click
+ * "Get Claude Code" in setup (agent-fetch.ts) or the designer's own install, never a developer command.
+ */
+export const CLAUDE_INSTALL_HINT =
+  "Claude Code isn't installed on this computer. Choose Get Claude Code to download it, or install it from https://claude.com/claude-code, then try again.";
+
+export const CODEX_INSTALL_HINT = "The Codex CLI isn't installed on this computer. Install it (see https://developers.openai.com/codex/cli), then try again.";
+
 const HINTS: Record<AgentProvider, Record<Exclude<AgentErrorKind, "other">, string>> = {
   claude: {
-    "not-installed": "Reinstall Inspa (`npm ci` in the Inspa folder); the Claude Agent SDK ships with it.",
+    "not-installed": CLAUDE_INSTALL_HINT,
     auth: "Sign in to Claude Code: run `claude` and type /login (or set ANTHROPIC_API_KEY), then try again.",
     "rate-limited": "Claude's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
     "model-unavailable": "That Claude model isn't available to you; pick another model (or the default) in Settings.",
   },
   openai: {
-    "not-installed": "Reinstall Inspa (`npm ci` in the Inspa folder); the Codex CLI ships with it.",
+    "not-installed": CODEX_INSTALL_HINT,
     auth: "Sign in to Codex: run `npx codex login` (or set OPENAI_API_KEY), then try again.",
     "rate-limited": "OpenAI's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
     "model-unavailable": "That OpenAI model isn't available to you; pick another model (or `default`) in Settings.",
@@ -42,7 +51,8 @@ const PATTERNS: Array<{ kind: Exclude<AgentErrorKind, "other">; any: RegExp[]; o
     kind: "not-installed",
     any: [/\bENOENT\b/, /not installed/i, /not on PATH/i, /command not found/i, /could not load @/i, /install looks incomplete/i],
     only: {
-      claude: [/Claude Code (executable|native binary) not found/i],
+      // #1390: the SDK installed with --omit=optional (the desktop build) says "Native CLI binary for <os>-<arch> not found".
+      claude: [/Claude Code (executable|native binary) not found/i, /Native CLI binary for [\w-]+ not found/i],
       openai: [/Unable to locate Codex CLI/i, /codex(-\w+)?: not found/i],
     },
   },

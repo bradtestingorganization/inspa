@@ -112,6 +112,12 @@ export interface ClaudeAgentOptions {
    * (`guestEnv`). Default: `process.env`; tests pass their own.
    */
   env?: Record<string, string | undefined>;
+  /**
+   * The Claude Code executable to run (#1390): read before every process start, so a copy installed or fetched
+   * since is used at once. Undefined (or returning undefined) leaves it to the SDK, which runs the one it ships with.
+   * `getAgent` passes find-agent.ts's `findAgentExecutable`.
+   */
+  executable?: () => string | undefined;
 }
 
 /**
@@ -139,10 +145,15 @@ async function loadSdk(): Promise<{ query: QueryFn; startup?: StartupFn } & Part
   } catch (err) {
     throw new Error(
       `Inspa could not load ${SDK_PACKAGE}, which ships with Inspa; its install looks incomplete. ` +
-        `Reinstall Inspa (\`npm ci\` in the Inspa folder), then try again. (${(err as Error).message})`,
+        `Reinstall Inspa, then try again. (${(err as Error).message})`,
       { cause: err },
     );
   }
+}
+
+/** `fn` with `pathToClaudeCodeExecutable` added to its options (#1390); `fn` itself when there is no path. */
+export function withExecutable<P extends { options: Record<string, unknown> }, R>(fn: (params: P) => R, exe: string | undefined): (params: P) => R {
+  return exe ? (params) => fn({ ...params, options: { ...params.options, pathToClaudeCodeExecutable: exe } }) : fn;
 }
 
 export class ClaudeAgent implements AgentAdapter {
@@ -164,7 +175,7 @@ export class ClaudeAgent implements AgentAdapter {
   }
 
   private async query(): Promise<QueryFn> {
-    return this.options.query ?? (await loadSdk()).query;
+    return withExecutable(this.options.query ?? (await loadSdk()).query, this.options.executable?.());
   }
 
   /** The provider this adapter runs through (#241): Bedrock, Vertex, or `anthropic` (Claude Code's own login). */
@@ -219,7 +230,8 @@ export class ClaudeAgent implements AgentAdapter {
     // An injected startup (tests) prepares the pool in this same tick, before any await: a run that
     // follows prepare() at once must find the session (#1371). Only the real SDK is loaded here.
     const sdk = this.options.startup ? undefined : await loadSdk();
-    const startup = this.options.startup ?? sdk?.startup;
+    const sdkStartup = this.options.startup ?? sdk?.startup;
+    const startup = typeof sdkStartup === "function" ? withExecutable(sdkStartup, this.options.executable?.()) : undefined;
     const hasAsk = !!sdk?.tool && !!sdk.createSdkMcpServer;
     if (typeof startup !== "function") return; // an SDK without startup(): every edit runs cold
     this.pool.prepare({

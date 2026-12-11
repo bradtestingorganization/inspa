@@ -1,6 +1,6 @@
 import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { nodeDoctorDeps, type DoctorDeps, type ExecResult } from "@inspa/core";
+import { nodeDoctorDeps, SIGN_IN_FIX, type DoctorDeps, type ExecResult } from "@inspa/core";
 import { describe, expect, it } from "vitest";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -143,7 +143,7 @@ describe("inspa doctor", () => {
     expect(out).toContain("Downloading the screenshot browser, one time, ~100 MB...");
     expect(out).toContain("✓ Agent: claude (@anthropic-ai/claude-agent-sdk found)");
     expect(out).toContain("! Claude Code is not signed in");
-    expect(out).toContain("fix: Run `claude` in a terminal and sign in (once)");
+    expect(out).toContain(`fix: ${SIGN_IN_FIX}`);
     expect(out).toContain("! No screenshot browser: downloading the screenshot browser failed (offline).");
     expect(out).toContain("fix: Install Microsoft Edge or Google Chrome");
     expect(out).toContain("Ready, with 2 warnings.");

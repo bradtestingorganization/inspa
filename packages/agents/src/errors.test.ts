@@ -6,6 +6,8 @@ const CASES: Array<[AgentProvider, AgentErrorKind, string]> = [
   // Claude (Agent SDK / Claude Code)
   ["claude", "not-installed", "Inspa could not load @anthropic-ai/claude-agent-sdk, which ships with Inspa; its install looks incomplete."],
   ["claude", "not-installed", "Claude Code executable not found at /x/node_modules/@anthropic-ai/claude-agent-sdk/cli.js. Is options.pathToClaudeCodeExecutable set?"],
+  // #1390: what the SDK says in the desktop build (installed with --omit=optional), reproduced on the bundle layout.
+  ["claude", "not-installed", "Native CLI binary for linux-x64 not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable."],
   ["claude", "auth", "Claude run failed (error_during_execution): Invalid API key · Please run /login"],
   ["claude", "auth", 'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}'],
   ["claude", "rate-limited", "Claude run failed (error_during_execution): Claude AI usage limit reached|1762790400"],
@@ -47,6 +49,11 @@ describe("classifyAgentError (#1222)", () => {
     expect(classifyAgentError("openai", "401 Unauthorized").hint).toMatch(/codex login/);
     expect(classifyAgentError("cursor", "401 Unauthorized").hint).toMatch(/cursor-agent login/);
     expect(classifyAgentError("cursor", "not installed").hint).toMatch(/cursor\.com\/install/);
+  });
+
+  it("never tells a designer to run npm ci (#1390): Claude Code's fix is Get Claude Code", () => {
+    for (const p of ["claude", "openai", "cursor"] as const) expect(classifyAgentError(p, "not installed").hint).not.toMatch(/npm ci/);
+    expect(classifyAgentError("claude", "Native CLI binary for darwin-arm64 not found.").hint).toMatch(/Get Claude Code/);
   });
 
   it("reads an error's cause and ENOENT code", () => {

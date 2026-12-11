@@ -159,6 +159,8 @@ export interface OpenAIAgentOptions {
   providerError?: ProviderConfigError;
   /** The env keys and the Azure key variable are read from. Default: `process.env`. */
   env?: Record<string, string | undefined>;
+  /** The Codex executable (#1390), read on every run; undefined leaves it to the SDK (the one it ships with). */
+  executable?: () => string | undefined;
 }
 
 /** Options for the SDK's `new Codex(...)`. */
@@ -169,6 +171,8 @@ export interface CodexClientOptions {
   apiKey?: string;
   /** Guest runs (#240): the CLI's whole environment (the SDK then does not inherit `process.env`). */
   env?: Record<string, string>;
+  /** The Codex executable the user already has (#1390, find-agent.ts); the SDK's own when left out. */
+  codexPathOverride?: string;
 }
 
 /**
@@ -212,7 +216,7 @@ async function loadCodex(options: CodexClientOptions): Promise<CodexLike> {
   } catch (err) {
     throw new Error(
       `Inspa could not load ${OPENAI_SDK}, which ships with Inspa; its install looks incomplete. ` +
-        `Reinstall Inspa (\`npm ci\` in the Inspa folder), then try again. (${(err as Error).message})`,
+        `Reinstall Inspa, then try again. (${(err as Error).message})`,
       { cause: err },
     );
   }
@@ -431,6 +435,8 @@ export class OpenAIAgent implements AgentAdapter {
       throw err;
     }
     if (this.options.codex) return this.options.codex;
+    const exe = this.options.executable?.();
+    if (exe) options = { ...options, codexPathOverride: exe };
     return this.options.createCodex ? this.options.createCodex(options) : loadCodex(options);
   }
 

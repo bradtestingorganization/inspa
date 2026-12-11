@@ -429,6 +429,22 @@ describe("ClaudeAgent (no real AI: checks and a stubbed SDK)", () => {
     expect(events.map((e) => e.type)).toEqual(["status", "text", "tool", "file-changed"]);
   });
 
+  it("runs the Claude Code it found, read on every run (#1390)", async () => {
+    const seen: unknown[] = [];
+    const query = (params: { prompt: unknown; options: Record<string, unknown> }) => {
+      seen.push(params.options.pathToClaudeCodeExecutable);
+      return (async function* (): AsyncGenerator<SdkMessage> {
+        yield { type: "result", subtype: "success", result: "Done." };
+      })();
+    };
+    let found: string | undefined;
+    const agent = new ClaudeAgent({ query, executable: () => found });
+    await agent.plan({ prompt: "x", n: 2, context: task(6).context }, { cwd: dir }).catch(() => undefined);
+    found = "/home/d/.local/bin/claude";
+    await agent.plan({ prompt: "x", n: 2, context: task(6).context }, { cwd: dir }).catch(() => undefined);
+    expect(seen).toEqual([undefined, "/home/d/.local/bin/claude"]);
+  });
+
   it("classifies a sign-in failure and a rate limit (#1222)", async () => {
     const failing = (errors: string[]) => () =>
       (async function* (): AsyncGenerator<SdkMessage> {
