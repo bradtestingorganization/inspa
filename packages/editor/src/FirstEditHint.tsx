@@ -85,7 +85,7 @@ function HintCard({ onDismiss }: { onDismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useLiquid(ref, false, { spring: "soft" });
   return (
-    // ed-pop: a press on the hint is not a pan of the canvas under it. A status, not an alert: it never interrupts.
+    // ed-pop: a press on Got it is not a pan of the canvas. A status, not an alert: it never interrupts.
     <div ref={ref} className="ed-pop ed-first-hint" role="status" data-testid="editor-first-edit-hint">
       <span>{FIRST_EDIT_HINT}</span>
       <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" aria-label="Dismiss hint" onClick={onDismiss}>

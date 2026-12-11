@@ -1,0 +1,115 @@
+// Playwright project `editor-first-hint` (derived from this file, see e2e/projects.mjs): the first-edit hint (ON-5,
+// #1393; master doc › PM-Specs-ON) on examples/ledgerly's Invoices, behind `?editor=2`, with the fake agent:
+//   1. A project's first open shows one hint on the canvas, "Click anything in your app, then change it in the
+//      inspector."; it doesn't stand in the way (a click on the app under its words still selects).
+//   2. Click → edit the selection's text in place → the source file changed → the hint is gone; reopen: no hint.
+//   3. Got it dismisses it for good.
+import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [{ id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
+  sections: [],
+  flows: [],
+};
+const HINT = "Click anything in your app, then change it in the inspector.";
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-first-hint-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+const source = () => readFileSync(join(app, "src", "billing", "InvoicesPage.tsx"), "utf8");
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.frameLocator("iframe.ed-app").locator("h1")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+}
+
+/** The middle of `selector`'s first match inside the frame, on screen. */
+async function middle(page: Page, selector: string) {
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await page
+    .frameLocator("iframe.ed-app")
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+}
+
+test("first open shows the hint; click → edit in place → source changed → hint gone, and it never returns", async ({ page }) => {
+  await open(page);
+  const hint = page.getByTestId("editor-first-edit-hint");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText(HINT);
+  await page.screenshot({ path: test.info().outputPath("hint.png") });
+
+  // Click the page title: it selects, then a double-click types over it in the live app.
+  const before = source();
+  expect(before).toContain('title="Invoices"');
+  let m = await middle(page, "h1");
+  await page.mouse.move(m.x, m.y);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await page.waitForTimeout(400); // the inspector may ease the camera
+  m = await middle(page, "h1");
+  await page.mouse.dblclick(m.x, m.y);
+  const app2 = page.frameLocator("iframe.ed-app");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Bills");
+  const typed = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/text-edit");
+  await page.keyboard.press("Enter");
+  expect((await typed).status()).toBe(200);
+  await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
+  // The first landed edit: the hint leaves.
+  await expect(hint).toHaveCount(0, { timeout: 15_000 });
+
+  // Reopen the project: no hint.
+  await open(page);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(0);
+});
+
+test("Got it dismisses the hint for good", async ({ page }) => {
+  await open(page);
+  const hint = page.getByTestId("editor-first-edit-hint");
+  await expect(hint).toBeVisible();
+  await hint.getByRole("button", { name: "Dismiss hint" }).click();
+  await expect(hint).toHaveCount(0);
+  await open(page);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(0);
+});
