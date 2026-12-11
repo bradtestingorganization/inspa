@@ -168,3 +168,72 @@ test("SH-2: ⌘-wheel zoom keeps the point under the pointer within 1 px, to 363
   expect(cam.zoom).toBeLessThan(start.zoom * 3);
   expect(drift(cam), `drift at ${Math.round(cam.zoom * 100)}%`).toBeLessThanOrEqual(1);
 });
+
+test("FR-1: dragging the right edge shows the label, then a Resized toast with Undo; ⌘Z and Undo restore the width", async ({ page }, info) => {
+  await open(page);
+  await cameraStill(page);
+  const fr = page.locator('[data-frame="s1"]');
+  // In canvas px (offsetWidth ignores the camera, which may refit as the frames change size).
+  const width = () => fr.evaluate((el) => (el as HTMLElement).offsetWidth);
+  const before = await width();
+  const drag = async () => {
+    // Read where the edge is each time: the camera may have refit since.
+    await cameraStill(page);
+    const edge = (await fr.getByTestId("editor-frame-edge-right").boundingBox())!;
+    const zoom = (await camera(page)).zoom;
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width / 2 - 400 * zoom, edge.y + 100, { steps: 8 });
+    // The label while dragging.
+    await expect(page.getByTestId("editor-frame-measure")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("resize-dragging.png") });
+    await page.mouse.up();
+    await expect(page.getByTestId("editor-frame-measure")).toHaveCount(0);
+  };
+  await drag();
+  const toast = page.getByTestId("editor-toast").filter({ hasText: /^Resized to \d+ × \d+/ });
+  await expect(toast).toBeVisible();
+  await page.screenshot({ path: info.outputPath("resize-toast.png") });
+  await expect.poll(width).toBeLessThan(before - 100);
+
+  // ⌘Z puts the width back.
+  await page.getByTestId("editor-canvas").click({ position: { x: 20, y: 300 } });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(width).toBe(before);
+
+  // The toast's Undo does the same.
+  await drag();
+  await expect.poll(width).toBeLessThan(before - 100);
+  await page
+    .getByTestId("editor-toast")
+    .filter({ hasText: /^Resized to/ })
+    .last()
+    .getByRole("button", { name: "Undo" })
+    .click();
+  await expect.poll(width).toBe(before);
+});
+
+test("SH-5: the minimap jumps where it is clicked and pans when its view box is dragged", async ({ page }) => {
+  await open(page);
+  await cameraStill(page);
+  await page.getByTestId("editor-canvas").click({ position: { x: 20, y: 300 } });
+  await page.keyboard.press("m");
+  const map = page.getByTestId("editor-minimap");
+  await expect(map).toBeVisible();
+  const m = (await map.boundingBox())!;
+  const a = await camera(page);
+  // Click near the map's right edge: the camera jumps right (its x goes down).
+  await page.mouse.click(m.x + m.width - 20, m.y + m.height / 2);
+  await cameraStill(page);
+  const b = await camera(page);
+  expect(b.x).toBeLessThan(a.x - 20);
+  expect(b.zoom).toBeCloseTo(a.zoom, 5);
+  // Drag from the same point 40 px left: the view pans back left.
+  await page.mouse.move(m.x + m.width - 20, m.y + m.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(m.x + m.width - 60, m.y + m.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await cameraStill(page);
+  const c = await camera(page);
+  expect(c.x).toBeGreaterThan(b.x + 20);
+});
