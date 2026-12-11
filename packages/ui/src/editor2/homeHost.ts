@@ -9,6 +9,7 @@
  * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
 import type {
+  AddedContext,
   ContextInput,
   EditorCommands,
   HomeDraft,
@@ -171,10 +172,7 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
       ),
     // The route takes the open project's context; another project's needs a project field on it (#314).
     addContext: async (_project, input: ContextInput) => {
-      const r = await call<{ count: number }>(f, "/api/context", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      const r = await call<{ count: number; entry?: AddedContext }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
       window.dispatchEvent(new Event("inspa:context-changed"));
       return r;
     },

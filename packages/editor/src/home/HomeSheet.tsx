@@ -24,6 +24,7 @@ import {
   useDocApi,
   useSession,
   useViewApi,
+  type AddedContext,
   type ContextInput,
   type HomeFolderListing,
   type HomeInfo,
@@ -875,15 +876,9 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
               onAdd={
                 c.addContext
                   ? async (input) => {
-                      const { count } = await c.addContext!(project.id, input);
-                      setInfo((s) =>
-                        s
-                          ? {
-                              ...s,
-                              projects: s.projects.map((p) => (p.id === project.id ? { ...p, context: count } : p)),
-                            }
-                          : s,
-                      );
+                      const { count, entry } = await c.addContext!(project.id, input);
+                      setInfo((s) => (s ? { ...s, projects: s.projects.map((p) => (p.id === project.id ? { ...p, context: count } : p)) } : s));
+                      return entry;
                     }
                   : undefined
               }
@@ -985,8 +980,10 @@ export function linkName(url: string): string {
   }
 }
 
-function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (input: ContextInput) => Promise<void> }) {
+function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (input: ContextInput) => Promise<AddedContext | undefined> }) {
   const [mode, setMode] = useState<ContextMode | null>(null);
+  // The link just added (#1216): its page's title, or the plain sentence when the page couldn't be read.
+  const [added, setAdded] = useState<AddedContext | null>(null);
   const [text, setText] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -996,8 +993,10 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
     if (!onAdd) return;
     setBusy(true);
     setError(null);
+    setAdded(null);
     try {
-      await onAdd(input);
+      const entry = await onAdd(input);
+      if (input.kind === "link" && entry) setAdded(entry);
       setMode(null);
       setText("");
       setName("");
@@ -1114,6 +1113,14 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
             Add
           </button>
         </form>
+      ) : null}
+      {added ? (
+        <div className="ed-home-ctxrow" data-testid="editor-home-context-row" data-unread={added.note ? "" : undefined}>
+          <span className="ed-home-ctxrow-title">{added.title}</span>
+          <span className="ed-home-ctxrow-note" role="status">
+            {added.note ?? "Added. The agent can read this page."}
+          </span>
+        </div>
       ) : null}
       {error ? (
         <p className="ed-home-err" role="alert">

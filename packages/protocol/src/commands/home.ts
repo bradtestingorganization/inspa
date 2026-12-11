@@ -94,11 +94,13 @@ export const deleteHomeFolderCommand = defineCommand({
 });
 
 const ContextKindSchema = z.enum(["file", "link", "transcript", "doc"]);
+/** `note`: a link whose page couldn't be read (#1216): the one plain sentence Home shows. */
 const ContextEntrySchema = z.object({
   name: z.string(),
   kind: ContextKindSchema,
   title: z.string(),
   size: z.number().int().min(0),
+  note: z.string().optional(),
 });
 
 /**
