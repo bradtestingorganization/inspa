@@ -334,6 +334,8 @@ export function lineWord(r: Run, simple = false): string {
     case "running":
       if (simple) return "Working…";
       if (r.state === "waiting") return "Waiting";
+      // RN-3 Landing: the step is written and goes in with the hot reload while it is checked.
+      if (r.state === "landing") return "Landing";
       return r.step && r.parts ? `Working, step ${r.step} of ${r.parts}` : "Working";
   }
 }

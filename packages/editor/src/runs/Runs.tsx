@@ -557,7 +557,7 @@ function StackControls({ host, you, showing }: { host: RunsHost; you: string | n
   // The expanded stack's controls rise out of the stack on the glide spring (V3-01 › enter); liquid sets data-state.
   useLiquid(ctl, false, { spring: "glide", origin: "50% 100%" });
   const now = Date.now();
-  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
+  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting")).map((r) => r.id);
   const ended = (simple ? simpleList(runs, filter, you, now) : runGroups(runs, filter, you, now).ended).filter(
     (r) => (r.state === "landed" || r.state === "stopped") && !showing.has(r.id),
   );
@@ -1475,9 +1475,9 @@ function Actions({
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
+    // RN-3 Landing has no action: the step is written, and a stop can no longer take it back.
     case "running":
     case "waiting":
-    case "landing":
       return (
         <div className="a">
           {lane}
