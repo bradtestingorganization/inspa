@@ -97,6 +97,11 @@ export interface ComposerPrompt {
    * screen's own files from the shell every screen shares (the runtime fallback for routes with no page found).
    */
   pageSrcs?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * SR-3: the same srcs as they are now. A frame reports its srcs a moment after it draws, so a prompt sent (or a queued
+   * one going) before then reads them here when it leaves, instead of the snapshot's empty list.
+   */
+  pageSrcsNow?: () => Readonly<Record<string, readonly string[]>>;
   /** SR-3: the page the target's frame landed on when it isn't the screen's route; the prompt is about that page. */
   landed?: string;
 }
@@ -518,7 +523,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
-        ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs } : {}),
+        ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs, pageSrcsNow: () => overlay.getState().srcs } : {}),
         ...landedOf(target.frameId, frames, overlay?.getState().landed),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
