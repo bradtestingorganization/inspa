@@ -40,7 +40,7 @@ export function factsOf(file: WorkspaceDoc): Record<string, FrameFacts> {
       out[`${s.id}~pin-${r.pin.id}`] = { states: [], current: null, viewport: r.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "pinned" };
     // A spread size or theme frame's scope is its own viewport and theme (FR-7), for the inspector's scope chip.
     for (const r of axisFrames(s, axes[s.id]))
-      out[r.id] = { states: [], current: s.dataState || null, viewport: r.viewport, theme: r.theme, status: { kind: "live" }, kind: "route" };
+      out[r.id] = { states: [], current: r.state ?? (s.dataState || null), viewport: r.viewport, theme: r.theme, status: { kind: "live" }, kind: "route" };
   }
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;
