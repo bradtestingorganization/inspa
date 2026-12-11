@@ -10,10 +10,20 @@ import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import type { ElementRef } from "../overlay/selection.js";
 import type { A11yLite } from "./contrast.js";
-import { cssValue, fieldValueFrom, isMixed, normColour, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
+import {
+  cssValue,
+  fieldValueFrom,
+  isMixed,
+  normColour,
+  parseLength,
+  sharedValue,
+  type FieldValue,
+  type Token,
+} from "./fieldModel.js";
 
 /** A token as the project declares it (`--space-3: 12px`), and what a write puts in CSS for it. */
-export const tokenRef = (t: Token) => (t.name.startsWith("--") ? `var(${t.name})` : t.name);
+export const tokenRef = (t: Token) =>
+  t.name.startsWith("--") ? `var(${t.name})` : t.name;
 
 const KIND: Record<string, RegExp> = {
   space: /space|spacing|gap|pad/i,
@@ -23,21 +33,36 @@ const KIND: Record<string, RegExp> = {
 export { normColour };
 
 /** The tokens that fit a field kind: space tokens for padding and gap, colour tokens for fill and text. */
-export function tokensOf(kind: "space" | "colour", tokens: readonly Token[]): Token[] {
-  if (kind === "space") return tokens.filter((t) => KIND.space!.test(t.name) && parseLength(t.value) !== null);
-  return tokens.filter((t) => (KIND.colour!.test(t.name) || /^#[0-9a-f]{3,8}$/i.test(t.value.trim())) && /^(#|rgb|hsl|oklch)/i.test(t.value.trim()));
+export function tokensOf(
+  kind: "space" | "colour",
+  tokens: readonly Token[],
+): Token[] {
+  if (kind === "space")
+    return tokens.filter(
+      (t) => KIND.space!.test(t.name) && parseLength(t.value) !== null,
+    );
+  return tokens.filter(
+    (t) =>
+      (KIND.colour!.test(t.name) || /^#[0-9a-f]{3,8}$/i.test(t.value.trim())) &&
+      /^(#|rgb|hsl|oklch)/i.test(t.value.trim()),
+  );
 }
 
 /**
  * A computed value as a field value: the token whose value it is, else raw (V3-07 › Value resolution: a `var(--x)`
  * is the token x, or the variable with its computed value, never the raw `var(` text).
  */
-export function asField(value: string | undefined, tokens: readonly Token[], kind: "space" | "colour" | "raw"): FieldValue {
+export function asField(
+  value: string | undefined,
+  tokens: readonly Token[],
+  kind: "space" | "colour" | "raw",
+): FieldValue {
   const v = (value ?? "").trim();
   if (/^var\(/i.test(v)) return fieldValueFrom(v, tokens);
   if (kind === "space") {
     const px = parseLength(v);
-    const t = px === null ? undefined : tokens.find((k) => parseLength(k.value) === px);
+    const t =
+      px === null ? undefined : tokens.find((k) => parseLength(k.value) === px);
     if (t) return { token: t };
   } else if (kind === "colour") {
     const c = normColour(v);
@@ -51,7 +76,10 @@ export function asField(value: string | undefined, tokens: readonly Token[], kin
  * An element's padding as its Y and X (top and right): from the `padding` shorthand (CSS's one to four values), or
  * from the longhands the overlay's `inspa:styles` answer carries (`padding-top`, `padding-right`).
  */
-export function boxSides(s: Record<string, string | undefined>): { y: string; x: string } {
+export function boxSides(s: Record<string, string | undefined>): {
+  y: string;
+  x: string;
+} {
   const parts = (s.padding ?? "").trim().split(/\s+/).filter(Boolean);
   const t = parts[0] ?? s["padding-top"] ?? "0px";
   const r = parts[1] ?? parts[0] ?? s["padding-right"] ?? t;
@@ -69,21 +97,37 @@ export const SIDES = ["top", "right", "bottom", "left"] as const;
 export type Side = (typeof SIDES)[number];
 
 /** A box's four sides, from its shorthand (CSS's one to four values) or its longhands; a side with none is `0px`. */
-export function boxFour(s: Record<string, string | undefined>, box: Box): Record<Side, string> {
+export function boxFour(
+  s: Record<string, string | undefined>,
+  box: Box,
+): Record<Side, string> {
   const parts = (s[box] ?? "")
     .trim()
     .split(/\s+(?![^(]*\))/)
     .filter(Boolean);
   if (parts.length) {
-    const [t, r = t, b = t, l = r] = parts as [string, string?, string?, string?];
+    const [t, r = t, b = t, l = r] = parts as [
+      string,
+      string?,
+      string?,
+      string?,
+    ];
     return { top: t, right: r!, bottom: b!, left: l! };
   }
   const side = (k: Side) => s[`${box}-${k}`] ?? "0px";
-  return { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") };
+  return {
+    top: side("top"),
+    right: side("right"),
+    bottom: side("bottom"),
+    left: side("left"),
+  };
 }
 
 /** The `from` a box write checks: the shorthand, or the longhands as one (as short as CSS allows). */
-export function boxFrom(s: Record<string, string | undefined>, box: Box): string {
+export function boxFrom(
+  s: Record<string, string | undefined>,
+  box: Box,
+): string {
   const own = s[box];
   if (own) return own;
   const { top: t, right: r, bottom: b, left: l } = boxFour(s, box);
@@ -92,14 +136,20 @@ export function boxFrom(s: Record<string, string | undefined>, box: Box): string
 }
 
 /** Top and bottom, or left and right, differ: X and Y can't say it, so the four sides show (no silent flatten). */
-export function uneven(s: Record<string, string | undefined>, box: Box): boolean {
+export function uneven(
+  s: Record<string, string | undefined>,
+  box: Box,
+): boolean {
   const f = boxFour(s, box);
   const n = (x: string) => parseLength(x) ?? x.trim();
   return n(f.top) !== n(f.bottom) || n(f.left) !== n(f.right);
 }
 
 /** Any side is not zero: the margin fold opens by itself. */
-export function boxUsed(s: Record<string, string | undefined>, box: Box): boolean {
+export function boxUsed(
+  s: Record<string, string | undefined>,
+  box: Box,
+): boolean {
   const f = boxFour(s, box);
   return SIDES.some((k) => (parseLength(f[k]) ?? 0) !== 0);
 }
@@ -116,8 +166,12 @@ export function sideChange(
   tokens: readonly Token[],
 ): { prop: Box; value: string; from: string; preview: string } {
   const f = boxFour(s, box);
-  const value = SIDES.map((k) => (k === side ? cssOf(v) : cssOf(asField(f[k], tokens, "space")))).join(" ");
-  const preview = SIDES.map((k) => (k === side ? previewOf(v) : f[k])).join(" ");
+  const value = SIDES.map((k) =>
+    k === side ? cssOf(v) : cssOf(asField(f[k], tokens, "space")),
+  ).join(" ");
+  const preview = SIDES.map((k) => (k === side ? previewOf(v) : f[k])).join(
+    " ",
+  );
   return { prop: box, value, from: boxFrom(s, box), preview };
 }
 
@@ -132,7 +186,20 @@ export function cssOf(v: FieldValue): string {
  * The Design tab's sections (master doc › V3-07 Inspector › Sections): each folds under a 44 px header. Applies to and
  * Props belong to a component instance; an element has neither.
  */
-export type SectionId = "applies" | "props" | "text" | "layout" | "spacing" | "margin" | "type" | "colour" | "border" | "a11y" | "image" | "swap" | "slots";
+export type SectionId =
+  | "applies"
+  | "props"
+  | "text"
+  | "layout"
+  | "spacing"
+  | "margin"
+  | "type"
+  | "colour"
+  | "border"
+  | "a11y"
+  | "image"
+  | "swap"
+  | "slots";
 export type SectionKind = "component" | "element";
 
 /**
@@ -140,10 +207,29 @@ export type SectionKind = "component" | "element";
  * field; the rest fold. An element has no Applies to or Props, so its Spacing opens in their place (an element with
  * every section folded would show nothing to edit; the board is silent here, so this is the smallest safe reading).
  */
-export function defaultOpen(kind: SectionKind, lastEdited?: SectionId | null): Set<SectionId> {
-  const open = new Set<SectionId>(kind === "component" ? ["applies", "props"] : ["spacing"]);
+export function defaultOpen(
+  kind: SectionKind,
+  lastEdited?: SectionId | null,
+): Set<SectionId> {
+  const open = new Set<SectionId>(
+    kind === "component" ? ["applies", "props"] : ["spacing"],
+  );
   if (lastEdited) open.add(lastEdited);
   return open;
+}
+
+/** How a folded summary joins its tokens; a token never contains it. */
+export const SUMMARY_SEP = " · ";
+
+/**
+ * A folded summary that fits (AU-6, #1255): the first `keep` tokens, then "+n" for the ones left out, so it always
+ * ends on a whole token or "+n", never mid-word. `keep` 0 is "+n" alone.
+ */
+export function fitSummary(tokens: readonly string[], keep: number): string {
+  const k = Math.max(0, Math.min(keep, tokens.length));
+  const shown = tokens.slice(0, k);
+  if (k < tokens.length) shown.push(`+${tokens.length - k}`);
+  return shown.join(SUMMARY_SEP);
 }
 
 /** A folded header's summary of its values (V3-07 › Sections): up to three, joined with " · " ("space-2 · space-0"). */
@@ -172,7 +258,9 @@ export function createFoldMemory(storage: FoldStorage | null) {
         const raw = storage?.getItem(FOLD_KEY + kind);
         if (!raw) return null;
         const list = JSON.parse(raw) as unknown;
-        return Array.isArray(list) ? new Set(list.filter((x): x is SectionId => typeof x === "string")) : null;
+        return Array.isArray(list)
+          ? new Set(list.filter((x): x is SectionId => typeof x === "string"))
+          : null;
       } catch {
         return null;
       }
@@ -188,7 +276,10 @@ export function createFoldMemory(storage: FoldStorage | null) {
 }
 
 /** IN-15: several elements' styles as one, a value only where they all agree. */
-export function sharedStyles(all: readonly Record<string, string>[], read: (s: Record<string, string>) => FieldValue): FieldValue {
+export function sharedStyles(
+  all: readonly Record<string, string>[],
+  read: (s: Record<string, string>) => FieldValue,
+): FieldValue {
   return sharedValue(all.map(read));
 }
 
@@ -196,7 +287,8 @@ export function sharedStyles(all: readonly Record<string, string>[], read: (s: R
 export const previewOf = (v: FieldValue) => cssValue(v) ?? "";
 
 export function iframeOf(id: string): HTMLIFrameElement | null {
-  for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");
+  for (const f of document.querySelectorAll<HTMLElement>("[data-frame]"))
+    if (f.dataset.frame === id) return f.querySelector("iframe");
   return null;
 }
 
@@ -217,7 +309,10 @@ export interface DesignTarget {
 const SETTLE_MS = 600;
 
 /** The selected elements' frame: a bridge to it, their styles, and the preview. */
-export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[]): DesignTarget {
+export function useDesignTarget(
+  frame: Frame | null,
+  els: readonly ElementRef[],
+): DesignTarget {
   const [styles, setStyles] = useState<Record<string, string>[] | null>(null);
   const [a11y, setA11y] = useState<A11yLite | null>(null);
   const bridge = useRef<Bridge | null>(null);
@@ -238,18 +333,41 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
     };
   }, [id, src]);
   const targets = useMemo(
-    () => els.map((e) => ({ src: e.src, ...(e.usage ? { usage: e.usage } : {}), component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })),
+    () =>
+      els.map((e) => ({
+        src: e.src,
+        ...(e.usage ? { usage: e.usage } : {}),
+        component: e.isComponent ? e.name : "",
+        tag: e.isComponent ? "" : e.name,
+      })),
     [key],
   );
   useEffect(() => {
     const b = bridge.current;
     if (!b || !targets.length) return;
     let live = true;
-    const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
-    void Promise.all(uniq.map((t) => b.request({ type: "inspa:inspect", ...t } as never, "inspa:styles", 4000))).then((answers) => {
+    const uniq = [
+      ...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values(),
+    ];
+    void Promise.all(
+      uniq.map((t) =>
+        b.request(
+          { type: "inspa:inspect", ...t } as never,
+          "inspa:styles",
+          4000,
+        ),
+      ),
+    ).then((answers) => {
       if (!live) return;
-      const bySrc = new Map(uniq.map((t, i) => [`${t.src}|${t.usage ?? ""}`, answers[i]?.found ? (answers[i]?.styles ?? {}) : {}]));
-      setStyles(targets.map((t) => bySrc.get(`${t.src}|${t.usage ?? ""}`) ?? {}));
+      const bySrc = new Map(
+        uniq.map((t, i) => [
+          `${t.src}|${t.usage ?? ""}`,
+          answers[i]?.found ? (answers[i]?.styles ?? {}) : {},
+        ]),
+      );
+      setStyles(
+        targets.map((t) => bySrc.get(`${t.src}|${t.usage ?? ""}`) ?? {}),
+      );
       setA11y((answers[0]?.a11y as A11yLite | undefined) ?? null);
     });
     return () => {
@@ -262,8 +380,18 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       seq.current++;
       const b = bridge.current;
       if (!b) return;
-      const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
-      for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
+      const uniq = [
+        ...new Map(
+          targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t]),
+        ).values(),
+      ];
+      for (const t of uniq)
+        b.post({
+          type: "inspa:style-preview",
+          version: PROTOCOL_VERSION,
+          ...t,
+          changes,
+        });
     };
     return {
       styles,

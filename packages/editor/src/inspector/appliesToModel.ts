@@ -3,7 +3,7 @@
  * instance. This one, Like this (the same component and props, here and in total) and Component (the file, every use).
  * Pure; unit-tested in appliesToModel.test.ts.
  *
- * - The default is This one when a prop or className can carry the edit (an instance write at its call site), and
+ * - The default is Like this (V3-07, AU-6) when a prop or className can carry the edit (an instance write at its call site), and
  *   Component otherwise (E09 "Every part, specified").
  * - Today every Design write goes to the element's own source line, which for an instance is inside the component's
  *   file: it changes every use. So until the host can write at a call site (`canCarry`), This one and Like this are
@@ -42,7 +42,8 @@ export interface AppliesFacts {
 }
 
 /** Why This one and Like this can't be picked when nothing at the call site can carry the edit. */
-export const NO_CALL_SITE = "Editing one instance needs a write at its call site, which this editor can't make yet: edits change the component";
+export const NO_CALL_SITE =
+  "Editing one instance needs a write at its call site, which this editor can't make yet: edits change the component";
 
 /**
  * The counts for the segments, from what the editor already has: Like this from the frame's layers tree (the
@@ -57,15 +58,22 @@ export function appliesCounts(
 ): Pick<AppliesFacts, "likeThis" | "uses"> {
   const out: Pick<AppliesFacts, "likeThis" | "uses"> = {};
   if (uses !== undefined) out.uses = uses;
-  const node = tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
-  const c = node ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated }) : null;
+  const node =
+    tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
+  const c = node
+    ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated })
+    : null;
   if (c?.isComponent) out.likeThis = c.onScreen;
   return out;
 }
 
-/** IN-4's default: This one when a prop or className can carry the edit, else Component. */
+/**
+ * The default: Like this when a prop or className can carry the edit at the call site, else Component. V3-07 state 1
+ * ("At rest") draws Like this checked; never Everywhere when an instance edit can be made, so a first edit doesn't
+ * change every use (AU-6, #1255).
+ */
 export function defaultAppliesTo(canCarry: boolean): AppliesTo {
-  return canCarry ? "one" : "component";
+  return canCarry ? "like" : "component";
 }
 
 /** The segments, in the board's order. */
@@ -79,8 +87,13 @@ export function appliesOptions(f: AppliesFacts): AppliesOption[] {
 }
 
 /** The choice that holds: `chosen` when it can be picked, else the default. */
-export function validAppliesTo(chosen: AppliesTo | null, f: AppliesFacts): AppliesTo {
-  const opt = chosen ? appliesOptions(f).find((o) => o.id === chosen) : undefined;
+export function validAppliesTo(
+  chosen: AppliesTo | null,
+  f: AppliesFacts,
+): AppliesTo {
+  const opt = chosen
+    ? appliesOptions(f).find((o) => o.id === chosen)
+    : undefined;
   return opt && !opt.disabled ? opt.id : defaultAppliesTo(f.canCarry);
 }
 
@@ -88,8 +101,13 @@ export function validAppliesTo(chosen: AppliesTo | null, f: AppliesFacts): Appli
  * What an edit at this reach writes to, for Used on's outlines (IN-11): Component, the component's whole file; This
  * one and Like this, the instance's own line. Null when `src` isn't a `file:line` source.
  */
-export function appliesTarget(choice: AppliesTo, src: string): BlastTarget | null {
+export function appliesTarget(
+  choice: AppliesTo,
+  src: string,
+): BlastTarget | null {
   const loc = parseSrcLocation(src);
   if (!loc) return null;
-  return choice === "component" ? { file: loc.file } : { file: loc.file, line: loc.line };
+  return choice === "component"
+    ? { file: loc.file }
+    : { file: loc.file, line: loc.line };
 }
