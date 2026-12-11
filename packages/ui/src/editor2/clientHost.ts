@@ -51,7 +51,9 @@ export function clientCommands(api: WorkspacesApi, mirror: (patch: { client: Cli
   return {
     loadClients: async () => {
       const w = await getWorkspaces();
-      return w ? clientsInfo(w) : null;
+      // #1014: the daemon answers 200 with an empty list when the user keeps no clients; that draws no Client
+      // section, as a daemon without workspaces (404) does.
+      return w && w.workspaces.length ? clientsInfo(w) : null;
     },
     pickClient: async (id) => {
       let w: WorkspacesInfo | null;
