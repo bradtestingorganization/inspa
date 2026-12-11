@@ -125,9 +125,15 @@ describe("renameToken", () => {
     expect(read("src/tokens.css")).toBe(TOKENS_CSS);
   });
 
-  it("refuses a token from a nested JSON group it can't follow", async () => {
-    const root = project({ "tokens.json": `{ "color": { "ink": "#111" } }\n`, "a.css": `.a { color: var(--color-ink); }\n` });
-    await expect(renameToken(root, { from: "--color-ink", to: "--color-text" })).rejects.toMatchObject({ reason: "unsupported" });
+  it("renames a nested JSON token's key and its aliases, but refuses moving it out of its group (#1505)", async () => {
+    const json = `{ "color": { "ink": "#111", "text": { "$value": "{color.ink}" } } }\n`;
+    const root = project({ "tokens.json": json, "a.css": `.a { color: var(--color-ink); }\n` });
+    await expect(renameToken(root, { from: "--color-ink", to: "--brand-ink" })).rejects.toMatchObject({ reason: "unsupported" });
     expect(read("a.css")).toContain("var(--color-ink)");
+    expect(read("tokens.json")).toBe(json);
+    const r = await renameToken(root, { from: "--color-ink", to: "--color-body" });
+    expect(r.files.sort()).toEqual(["a.css", "tokens.json"]);
+    expect(read("tokens.json")).toBe(`{ "color": { "body": "#111", "text": { "$value": "{color.body}" } } }\n`);
+    expect(read("a.css")).toContain("var(--color-body)");
   });
 });

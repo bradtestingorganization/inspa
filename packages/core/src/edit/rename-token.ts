@@ -11,7 +11,9 @@
  * The plan is computed first (every file and line that will change). It's refused, not partial,
  * when it would change more than `MAX_TOKEN_REFS` lines, when the new name is invalid or already
  * in use, or when the result wouldn't define the new name and drop the old one in the tokens files
- * (e.g. a nested `{ "color": { "accent": … } }` JSON token, which no text rename can follow).
+ * (e.g. a nested JSON token moved to another group: `--color-accent` → `--brand-accent`).
+ * - In tokens JSON (#1505), a nested token's own key when the new name keeps its group
+ *   (`{"color": {"accent": …}}` → `{"color": {"primary": …}}`) and every `{color.accent}` alias.
  *
  * Callers record the write as one `tokens` session step (one Undo reverts every file).
  */
@@ -23,6 +25,7 @@ import { discoverTokens, loadConfig, parseCssTokens, parseJsonTokens } from "../
 import { MAX_TOKEN_REFS, tokenSourceFiles } from "../token-refs.js";
 import { tokenNameProblem } from "../tokens-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
+import { JsonTokenError, renameJsonTokenInText } from "./token-json.js";
 
 export type TokenRenameReason = "invalid" | "not-found" | "taken" | "same" | "too-many" | "unsupported";
 
@@ -139,7 +142,16 @@ function plan(root: string, rename: TokenRename, max: number): Planned {
     if (toRe.test(f.text)) {
       throw new TokenRenameError(`${to} is already used in ${f.rel}. Pick another name.`, "taken");
     }
-    const text = renameTokenInText(f.text, rename, f.rel);
+    let text = renameTokenInText(f.text, rename, f.rel);
+    // Tokens JSON (#1505): the nested key that defines the token and every `{group.name}` alias.
+    if (f.rel.endsWith(".json")) {
+      try {
+        text = renameJsonTokenInText(text, rename.from, rename.to);
+      } catch (e) {
+        if (e instanceof JsonTokenError) throw new TokenRenameError(`${e.message}. Ask your agent to rename it.`, "unsupported");
+        throw e;
+      }
+    }
     if (text === f.text) continue;
     changes.push(...changedLines(f.text, text, f.rel));
     writes.push({ abs: f.abs, text, original: f.text });

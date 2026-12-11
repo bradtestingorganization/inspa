@@ -112,7 +112,8 @@ function closingBrace(css: string, open: number): number {
 }
 
 /**
- * The tokens CSS with `token` added to the first `:root { … }` block: right after the
+ * The tokens CSS with `token` added to the first `:root { … }` block (else the first Tailwind v4
+ * `@theme { … }` block): right after the
  * last declaration of the same kind (a token sharing the new name's prefix, e.g.
  * `--color-`, or the kind's usual prefixes), else at the end of the block. No `:root`
  * block: a new one at the end. Throws TokenWriteError("exists") when the name is
@@ -124,7 +125,8 @@ export function addTokenToCss(css: string, token: NewToken): string {
   if (new RegExp(`(?<![A-Za-z0-9_-])${esc}\\s*:`).test(stripped)) {
     throw new TokenWriteError(`The design system already has ${token.name}`, "exists");
   }
-  const root = /:root\s*\{/.exec(css);
+  // A Tailwind v4 stylesheet with no `:root` keeps its tokens in `@theme { … }` (#1505).
+  const root = /:root\s*\{/.exec(css) ?? /@theme\b[^{;]*\{/.exec(stripped === css ? css : css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)));
   if (!root) return `${css.replace(/\s*$/, "\n")}\n:root {\n  ${token.name}: ${token.value};\n}\n`;
   const open = root.index + root[0].length - 1;
   const close = closingBrace(css, open);

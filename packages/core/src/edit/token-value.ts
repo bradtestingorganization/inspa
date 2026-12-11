@@ -5,8 +5,9 @@
  * Exactly one declaration changes: the token's first declaration inside a `:root` block
  * (else its first declaration anywhere, e.g. in `html { … }`), and only its value, so
  * the indentation, comments, `!important` and every other line stay as they were.
- * A token defined only outside a CSS tokens file (a TS theme object, tokens.json) can't
- * be edited here: `TokenValueError("not-css")`.
+ * A token defined only in a tokens JSON file (W3C `$value`, flat or nested) is edited there
+ * the same way, one value spliced in place (#1505, ./token-json.ts). A token defined
+ * anywhere else (a TS theme object) can't be edited here: `TokenValueError("not-css")`.
  *
  * Callers record the write as one `tokens` session step (one Undo).
  */
@@ -17,6 +18,7 @@ import { discoverTokens, loadConfig } from "../context.js";
 import { parseNewToken, TokenWriteError } from "../tokens-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { BASE_MODE, scanCssTokenDeclarations, type TokenBlock, type TokenDeclaration } from "../token-themes.js";
+import { JsonTokenError, scanJsonTokens, setJsonTokenValue } from "./token-json.js";
 
 export type TokenValueReason = "invalid" | "not-found" | "not-css" | "no-mode";
 
@@ -271,7 +273,7 @@ export interface TokenModeSource {
   /** `base` or a theme id. */
   mode: string;
   value: string;
-  /** Root-relative CSS file. */
+  /** Root-relative tokens file (CSS, or JSON for a JSON token). */
   file: string;
   line: number;
 }
@@ -292,6 +294,18 @@ function cssTokenFiles(root: string): string[] {
  */
 export async function tokenModeSources(root: string, name: string): Promise<TokenModeSource[]> {
   const out = new Map<string, TokenModeSource>();
+  const json = jsonTokenFile(root, name);
+  if (json) {
+    // A token defined in tokens JSON keeps every mode in that one file (#1505).
+    try {
+      const text = await readFile(path.join(root, json), "utf8");
+      for (const d of scanJsonTokens(text).declarations) {
+        if (d.name === name && !out.has(d.mode)) out.set(d.mode, { mode: d.mode, value: d.value, file: json, line: d.line });
+      }
+    } catch {
+      /* unreadable: no sources */
+    }
+  }
   for (const file of cssTokenFiles(root)) {
     let css: string;
     try {
@@ -381,6 +395,8 @@ async function setTokenModeValue(root: string, edit: TokenValueEdit & { mode: st
  * {@link setTokenModeValueInCss}.
  */
 export async function setTokenValue(root: string, edit: TokenValueEdit): Promise<TokenValueResult> {
+  const json = jsonTokenFile(root, edit.name);
+  if (json) return setJsonFileTokenValue(root, json, edit);
   if (edit.mode) return setTokenModeValue(root, { ...edit, mode: edit.mode });
   const tokensFile = tokenValueFile(root, edit.name);
   const abs = path.join(root, tokensFile);
@@ -390,6 +406,41 @@ export async function setTokenValue(root: string, edit: TokenValueEdit): Promise
   if (next !== css) assertInDesignerScope(root, [abs]);
   if (next !== css) await writeFileAtomic(abs, next, "utf8");
   return { ...edit, previous: previous ?? "", tokensFile };
+}
+
+/** The root-relative tokens JSON file that defines `name`, when no CSS tokens file does (else null). */
+function jsonTokenFile(root: string, name: string): string | null {
+  let found: ReturnType<typeof discoverTokens>;
+  try {
+    found = discoverTokens(root, loadConfig(root));
+  } catch {
+    return null;
+  }
+  const def = found.tokens.find((t) => t.name === name);
+  if (!def || !def.file.endsWith(".json")) return null;
+  return def.file;
+}
+
+/** {@link setTokenValue} for a token defined in a tokens JSON file: one value spliced in place (#1505). */
+async function setJsonFileTokenValue(root: string, file: string, edit: TokenValueEdit): Promise<TokenValueResult> {
+  const abs = path.join(root, file);
+  const text = await readFile(abs, "utf8");
+  const decls = scanJsonTokens(text).declarations.filter((d) => d.name === edit.name);
+  const mode = edit.mode ?? BASE_MODE;
+  const modes = mode === ALL_MODES ? decls.map((d) => d.mode) : [mode];
+  const prev = decls.find((d) => d.mode === modes[0]) ?? decls.find((d) => d.mode === BASE_MODE);
+  let next = text;
+  try {
+    for (const m of modes) next = setJsonTokenValue(next, edit.name, edit.value, m);
+  } catch (e) {
+    if (e instanceof JsonTokenError) throw new TokenValueError(e.message, e.reason === "no-mode" ? "no-mode" : e.reason === "not-found" ? "not-found" : "invalid");
+    throw e;
+  }
+  if (next !== text) {
+    assertInDesignerScope(root, [abs]);
+    await writeFileAtomic(abs, next, "utf8");
+  }
+  return { ...edit, previous: prev?.value ?? "", tokensFile: file, ...(edit.mode ? { files: [file] } : {}) };
 }
 
 /** History / handoff line: `Design system: --color-primary #2563eb → #ff3366`. */
