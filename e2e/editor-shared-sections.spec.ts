@@ -8,9 +8,12 @@
 //      "all pages", components/site-header.html, Used on 2 pages; composer chip site-header, "Describe a change to every page".
 //      The first time a section is selected, C07's canvas note says so, once per project (gone after Got it and on
 //      the next selection, and after a reload).
+//   AC3. A spacing token set on the section in the inspector writes components/site-header.html and nothing else, both
+//      page frames show it, and one ⌘Z puts the file back.
+//   AC4. A composer run with the section selected changes only the partial.
 //   4. A repo project (examples/ledgerly) has no Shared sections group.
 //   5. Polish: the group and the selected section in light and dark (screenshots in test-results/editor-shared-sections-shots).
-import type { ChildProcess } from "node:child_process";
+import { type ChildProcess, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -44,6 +47,11 @@ test.beforeAll(async () => {
     }
   };
   fill(siteDir);
+  // A project made from the template is a committed folder, as createStaticProject (packages/cli/src/static/project.ts) leaves it.
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: siteDir, stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("-c", "user.name=inspa", "-c", "user.email=inspa@localhost", "commit", "-q", "--no-gpg-sign", "-m", "Start Juniper Tea with inspa (HTML/CSS)");
   const started = await startInspa(siteDir);
   siteInspa = started.child;
   siteUrl = started.url;
@@ -201,7 +209,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
   // Once per project: Got it closes it, and selecting the section again (or after a reload) doesn't bring it back.
   await page.getByTestId("editor-section-note-ok").click();
   await expect(page.getByTestId("editor-section-note")).toHaveCount(0);
-  // Select the page's own heading, then the header again.
+  // Select the page's own markup (its last card, clear of the selection bar), then the header again.
   const sel = `[data-frame="${id}"] iframe.ed-app`;
   const f = await page.locator(sel).evaluate((el: HTMLIFrameElement) => {
     const r = el.getBoundingClientRect();
@@ -209,19 +217,27 @@ test("a press inside the header on pricing.html selects the section: the chip re
   });
   const h = await page
     .frameLocator(sel)
-    .locator("main h1")
-    .first()
+    .locator("main .grid > *")
+    .last()
     .evaluate((el) => {
       const b = el.getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
     });
-  await page.mouse.click(f.x + h.x * f.k, f.y + h.y * f.k);
-  await expect(page.getByTestId("editor-selchip")).not.toHaveText("<site-header>");
-  const again = await headerLinkRect(page, id);
-  await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.getByTestId("editor-selchip")).toHaveText("<site-header>");
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.move(f.x + h.x * f.k, f.y + h.y * f.k);
+        await page.mouse.down();
+        await page.mouse.up();
+        return page
+          .getByTestId("editor-selchip")
+          .textContent({ timeout: 1000 })
+          .catch(() => null);
+      },
+      { timeout: 20_000 },
+    )
+    .not.toBe("<site-header>");
+  await selectHeader(page, id);
   await expect(page.getByTestId("editor-section-note")).toHaveCount(0);
 });
 
@@ -238,4 +254,98 @@ test("a React project (Ledgerly) shows no Shared sections group", async ({ page 
   await openScreens(page, repoUrl);
   await expect(page.getByTestId("screens-row").first()).toBeVisible();
   await expect(page.getByTestId("screens-sections")).toHaveCount(0);
+});
+
+/** Every file of the site, by path: what an edit wrote. */
+function siteFiles(): Map<string, string> {
+  const root = path.join(site, "juniper-tea");
+  const out = new Map<string, string>();
+  const walk = (d: string) => {
+    for (const entry of readdirSync(d)) {
+      if (entry === "node_modules" || entry === ".inspa" || entry === ".git") continue;
+      const abs = path.join(d, entry);
+      if (statSync(abs).isDirectory()) walk(abs);
+      else out.set(path.relative(root, abs), readFileSync(abs, "utf8"));
+    }
+  };
+  walk(root);
+  return out;
+}
+
+function changedFiles(before: Map<string, string>, after: Map<string, string>): string[] {
+  const keys = new Set([...before.keys(), ...after.keys()]);
+  return [...keys].filter((k) => before.get(k) !== after.get(k)).sort();
+}
+
+/** A press inside the header of the frame `id`, until the selection is the section. */
+async function selectHeader(page: Page, id: string): Promise<void> {
+  await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header nav a").last()).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(
+      async () => {
+        const a = await headerLinkRect(page, id);
+        await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+        if ((await page.getByTestId("editor-hover").count()) === 0) return null;
+        await page.mouse.down();
+        await page.mouse.up();
+        return page
+          .getByTestId("editor-selchip")
+          .textContent({ timeout: 1000 })
+          .catch(() => null);
+      },
+      { timeout: 30_000 },
+    )
+    .toBe("<site-header>");
+}
+
+test("edit once, everywhere: an inspector edit writes the partial once, both pages show it, one undo reverts it", async ({ page }) => {
+  await openScreens(page, siteUrl);
+  const panel = page.getByTestId("editor-panel");
+  const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
+  test.setTimeout(150_000);
+  const id = (await pricing.getAttribute("data-frame-id"))!;
+  const homeId = (await panel.getByTestId("screens-row").filter({ hasText: "Home" }).getAttribute("data-frame-id"))!;
+  await pricing.click();
+  await page.keyboard.press("ControlOrMeta+1");
+  await selectHeader(page, id);
+  const before = siteFiles();
+
+  // AC3: a spacing token on the section, in the inspector.
+  const head = page.getByTestId("editor-design-spacing-head");
+  await expect(head).toBeVisible({ timeout: 15_000 });
+  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+  const padX = page.getByTestId("editor-field-pad-x").locator("input");
+  await padX.focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  // The partial is the only file written, and the token is in it.
+  await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual(["components/site-header.html"]);
+  expect(siteFiles().get("components/site-header.html")).toContain("var(--space-1)");
+  // Both page frames show it: each page pulls the partial in, so the one write reaches every frame (Home is
+  // brought on screen from Screens, so it is a live frame).
+  await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 20_000 });
+  await page.keyboard.press("ControlOrMeta+1");
+  await panel.locator(`[data-testid=screens-row][data-frame-id="${homeId}"]`).click();
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
+  // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed.
+  await page.mouse.click(720, 700);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual([]);
+});
+
+test("a run with the section selected edits only the partial", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openScreens(page, siteUrl);
+  const panel = page.getByTestId("editor-panel");
+  const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
+  const id = (await pricing.getAttribute("data-frame-id"))!;
+  await pricing.click();
+  await page.keyboard.press("ControlOrMeta+1");
+  await selectHeader(page, id);
+  const before = siteFiles();
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
+  await page.getByTestId("composer-input").fill("Make the header calmer");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 45_000 }).toEqual(["components/site-header.html"]);
 });
