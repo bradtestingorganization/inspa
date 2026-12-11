@@ -178,25 +178,21 @@ export function fitFrames(frames: readonly Box[], vw: number, vh: number, insets
  * `keep` is the selection (its frames' boxes), when something is selected. Making room for a covered selection is the
  * chrome's own (V3-06 MO-LS-4, V3-07 MO-INS-1, an x shift), so this moves only when each kept box is already clear of
  * the new chrome on x (strictly: then the chrome's shift is 0 and the two never race) and stays clear at the result;
- * otherwise null.
+ * otherwise null. With a selection the move is only what keeps the frames clear (no pan with the centre): the
+ * inspector opening over a selection moves the camera only when something would be covered (MO-INS-1, "as MO-LS-4").
  */
-export function keepInSafe(
-  cam: Camera,
-  frames: readonly Box[],
-  prev: Insets,
-  next: Insets,
-  vw: number,
-  vh: number,
-  keep: readonly Box[] = [],
-): Camera | null {
-  const clearX = (c: Camera, slack: number) =>
-    keep.every((f) => f.x * c.zoom + c.x >= next.left - slack && (f.x + f.w) * c.zoom + c.x <= vw - next.right + slack);
-  if (!clearX(cam, 0)) return null;
-  const to = moveInSafe(cam, frames, prev, next, vw, vh);
-  return to && clearX(to, 0.5) ? to : null;
+export function keepInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number, keep: readonly Box[] = []): Camera | null {
+  if (!clearOnX(cam, keep, next, vw)) return null;
+  const to = moveInSafe(cam, frames, prev, next, vw, vh, keep.length === 0);
+  return to && clearOnX(to, keep, next, vw, 0.5) ? to : null;
 }
 
-function moveInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number): Camera | null {
+/** Whether every box in `keep` is inside the safe area `next` on x at `cam` (within `slack` px). */
+export function clearOnX(cam: Camera, keep: readonly Box[], next: Insets, vw: number, slack = 0): boolean {
+  return keep.every((f) => f.x * cam.zoom + cam.x >= next.left - slack && (f.x + f.w) * cam.zoom + cam.x <= vw - next.right + slack);
+}
+
+function moveInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number, centred: boolean): Camera | null {
   const screen = (f: Box) => ({
     left: f.x * cam.zoom + cam.x,
     right: (f.x + f.w) * cam.zoom + cam.x,
@@ -205,7 +201,7 @@ function moveInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Ins
   });
   const inside = (r: ReturnType<typeof screen>, s: Insets) =>
     r.left >= s.left - 1 && r.right <= vw - s.right + 1 && r.top >= s.top - 1 && r.bottom <= vh - s.bottom + 1;
-  const centre = (next.left - prev.left - (next.right - prev.right)) / 2;
+  const centre = centred ? (next.left - prev.left - (next.right - prev.right)) / 2 : 0;
   const whole = frames.filter((f) => inside(screen(f), prev));
   const box = unionBox(whole);
   let dx = centre;

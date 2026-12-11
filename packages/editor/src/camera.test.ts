@@ -570,6 +570,18 @@ describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1
     expect(onScreen(next, frames[0]!).left).toBeGreaterThanOrEqual(closed.left - 0.5);
   });
 
+  it("with a selection, nothing moves when no whole frame would end under the chrome (no pan with the centre)", () => {
+    // Two screens, the right one ending 2 px left of where the inspector's safe area starts.
+    const two = [
+      { x: 0, y: 0, w: 1300, h: 800 },
+      { x: 1440, y: 0, w: 1280, h: 800 },
+    ];
+    const c = { zoom: 0.4, x: 1440 - 332 - 2 - 2720 * 0.4, y: 120 };
+    expect(keepInSafe(c, two, closed, { ...closed, right: 332 }, VW, VH, [two[1]!])).toBeNull();
+    // With nothing selected, the same open pans with the centre (MO-CV-3).
+    expect(keepInSafe(c, two, closed, { ...closed, right: 332 }, VW, VH)).not.toBeNull();
+  });
+
   it("a selection the new chrome covers is the chrome's to clear (MO-INS-1, MO-LS-4): no move here", () => {
     // /settings, the rightmost, runs under the inspector: MO-INS-1 shifts it, so the canvas stays out of the way.
     expect(keepInSafe(cam, frames, closed, { ...closed, right: 332 }, VW, VH, [frames[3]!])).toBeNull();

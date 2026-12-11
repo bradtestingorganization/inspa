@@ -48,6 +48,7 @@ import type { ViewStore } from "./view.js";
 import {
   boundCamera,
   boxesInMarquee,
+  clearOnX,
   fitFrames,
   gridSpacing,
   keepInSafe,
@@ -387,6 +388,12 @@ function useSafeAreaCamera(
       if (v.selected) ids.add(v.selected);
       const keep = framesRef.current.filter((f) => ids.has(f.id));
       if (ids.size > 0 && keep.length === 0) return;
+      // The selection is covered: the chrome shifts the camera for it (MO-LS-4, MO-INS-1), so the canvas's own glide,
+      // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift.
+      if (keep.length && !clearOnX(cam, keep, s, w)) {
+        if (motion.target()) motion.stop();
+        return;
+      }
       const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
       if (!to) return;
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
