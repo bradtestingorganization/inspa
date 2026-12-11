@@ -249,8 +249,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     cardTops.current = new Map(cards.map((c) => [Number(c.dataset.entry), c.offsetTop]));
     if (!born.length || !cards.length) return;
     const calm = reduced || prefersReducedMotion();
-    const to = followBorn(born, followNext.current, list?.scrollTop ?? 0);
-    followNext.current = false;
+    // Only a Restore or Undo turn answers the person's ask; a run landing first leaves the ask armed for it.
+    const asked = followNext.current && all.some((e) => born.includes(e.id) && e.steps.some((st) => st.kind === "revert"));
+    if (asked) followNext.current = false;
+    const to = followBorn(born, asked, list?.scrollTop ?? 0);
     if (to !== null) list?.scrollTo({ top: to, behavior: calm ? "auto" : "smooth" });
     for (const card of cards) {
       const id = Number(card.dataset.entry);
@@ -266,7 +268,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       const from = flipFrom(card.getBoundingClientRect(), oldTop, newTop);
       if (from) flipTo(card, from, { spring: springs.glide });
     }
-  }, [allIds, shown, drawn.length, opened, reduced]);
+  }, [all, allIds, shown, drawn.length, opened, reduced]);
 
   // Calculate turns ago index for any completed turn.
   const activeTurns = useMemo(() => completed.filter((e) => !e.undone), [completed]);
