@@ -203,8 +203,7 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       // file that declares the app's routes, with the canvas and the routes in its context.
       const all = await routeList();
       // The router config, else the file routes, else (#1224) the nav an app with no router links its pages from.
-      const entry =
-        all.find((r) => r.source === "router" && r.file) ?? all.find((r) => r.source === "file" && r.file) ?? all.find((r) => r.file);
+      const entry = all.find((r) => r.source === "router" && r.file) ?? all.find((r) => r.source === "file" && r.file) ?? all.find((r) => r.file);
       if (!entry) return fail(p.text, "Couldn't find where this app declares its routes, so there is nowhere to start from.", p);
       const anchor = `${entry.file}:${Math.max(1, entry.line || 1)}`;
       return dispatch({
