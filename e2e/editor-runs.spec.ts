@@ -1049,7 +1049,8 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   });
   await expect(stack(page).locator('[data-status="need"]')).toHaveCount(0);
   // RN-8 motion: Pick moved B onto the original (320 ms FLIP, by exactly the distance between them) and A and C folded
-  // and faded (220 ms) before the option frames left the canvas.
+  // into the original's explore pile chip before the option frames left the canvas: V3-08 MO-CM-14, they scale to 0.2
+  // and travel there on the soft spring's time (580 ms), 40 ms apart, faded out at the end.
   const picks = (await anims()).filter((x) => x.first.translate !== "0 12px");
   const move = picks.find((x) => x.frame === `option-${ids[1]}`)!;
   expect(move, "the winner moved").toBeTruthy();
@@ -1061,11 +1062,12 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   const zoom = (boxes[0]!.x - (ob.x + ob.width)) / 80;
   expect(dy).toBe(0);
   expect(Math.abs(dx! * zoom + (boxes[1]!.x - ob.x)), "it lands on the original").toBeLessThanOrEqual(2);
-  for (const id of [ids[0], ids[2]]) {
+  for (const [k, id] of [ids[0], ids[2]].entries()) {
     const fold = picks.find((x) => x.frame === `option-${id}`)!;
     expect(fold, `option ${id} folded`).toBeTruthy();
-    expect(fold.duration).toBe(220);
-    expect(fold.last).toMatchObject({ opacity: 0 });
+    expect(fold.duration).toBe(580);
+    expect(fold.delay, `option ${id} folds ${k * 40} ms after the first`).toBe(k * 40);
+    expect(fold.last).toMatchObject({ opacity: 0, scale: "0.2" });
   }
   const picked = (await landedToday(page)).getByTestId("run-options");
   await expect(picked.locator(".t")).toHaveText("Picked B");
