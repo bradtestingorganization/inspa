@@ -266,3 +266,61 @@ test("with the daemon's shots (the default source): from 15% a frame off the bud
   await expect(page.getByTestId("editor-frame-block").first()).toBeVisible();
   await expect(page.getByTestId("editor-frame-header").first()).toBeHidden();
 });
+
+// #1419 (E03 SH-3, SH-6): on a cold first open the daemon is still rendering the shots: while the frames boot it
+// answers a kept-only ask with a 404, then the real shot takes seconds. A frame waiting on its first tile shows nothing
+// for 300 ms, then the kit's skeleton, never a bare white box for seconds; when the tile loads it crossfades in over
+// the skeleton, which then goes. The shots are held here (kept-only asks get the 404 a cold daemon gives), so the
+// timing does not depend on how fast the daemon's browser is.
+test("a tile still being rendered: nothing for 300 ms, then a skeleton, then the tile crossfades in over it", async ({ page }) => {
+  test.setTimeout(90_000);
+  // 8 × 8 flat blue PNG, built at run time.
+  const png = await page.evaluate(async () => {
+    const c = new OffscreenCanvas(8, 8);
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#2a5bd7";
+    g.fillRect(0, 0, 8, 8);
+    const blob = await c.convertToBlob({ type: "image/png" });
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  let release = false;
+  const held: import("@playwright/test").Route[] = [];
+  await page.route("**/api/canvas/shot**", (route) => {
+    if (new URL(route.request().url()).searchParams.get("cache") === "only") return route.fulfill({ status: 404, body: "" });
+    if (release) return route.fulfill({ contentType: "image/png", body: Buffer.from(png) });
+    held.push(route);
+  });
+  // When the first snapshot <img> and the first skeleton enter the page.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __snapAt?: number; __skelAt?: number };
+    new MutationObserver(() => {
+      if (w.__snapAt === undefined && document.querySelector('[data-testid="editor-snapshot"]')) w.__snapAt = performance.now();
+      if (w.__skelAt === undefined && document.querySelector('[data-testid="editor-frame-skeleton"]')) w.__skelAt = performance.now();
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await open(page, "");
+  await zoomInto(page, 0.2, 0.3);
+  await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
+  // Every frame body holds a skeleton while its tile is on its way, and the tile waits under it.
+  await expect(page.getByTestId("editor-frame-skeleton")).toHaveCount(COLS * ROWS);
+  const bodies = await page.getByTestId("editor-frame-body").evaluateAll((els) =>
+    els.map((el) => ({ skel: !!el.querySelector(".ed-skel .k-skel"), bg: getComputedStyle(el).backgroundColor, img: !!el.querySelector('img[data-testid="editor-snapshot"][data-pending]') })),
+  );
+  expect(bodies.every((b) => b.skel && b.img)).toBe(true);
+  expect(bodies.every((b) => b.bg !== "rgb(255, 255, 255)")).toBe(true);
+  // Not before 300 ms: a quick tile shows no skeleton.
+  const { snapAt, skelAt } = await page.evaluate(() => {
+    const w = window as unknown as { __snapAt?: number; __skelAt?: number };
+    return { snapAt: w.__snapAt ?? NaN, skelAt: w.__skelAt ?? NaN };
+  });
+  expect(skelAt - snapAt).toBeGreaterThanOrEqual(280);
+  // The shots arrive: each tile loads and crossfades in (120 ms, opacity), and the skeletons go.
+  release = true;
+  for (const r of held.splice(0)) await r.fulfill({ contentType: "image/png", body: Buffer.from(png) });
+  await expect(page.getByTestId("editor-frame-skeleton")).toHaveCount(0);
+  const tiles = await page.getByTestId("editor-snapshot").evaluateAll((els) =>
+    els.map((el) => ({ w: (el as HTMLImageElement).naturalWidth, o: getComputedStyle(el).opacity, d: getComputedStyle(el).display, transition: getComputedStyle(el).transitionDuration })),
+  );
+  expect(tiles).toHaveLength(COLS * ROWS);
+  expect(tiles.every((t) => t.w > 0 && t.o === "1" && t.d !== "none" && t.transition === "0.12s")).toBe(true);
+});

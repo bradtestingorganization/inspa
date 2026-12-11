@@ -17,7 +17,7 @@ import "./runs/editing.css";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailStore, type DetailStore } from "./detail.js";
 import type { Frame } from "./doc.js";
-import { CROSSFADE_MS, showSkeleton, SKELETON_MS, tierChange, zoomTier, type Detail, type TierChange } from "./lod.js";
+import { CROSSFADE_MS, showSkeleton, showSnapshotSkeleton, SKELETON_MS, tierChange, zoomTier, type Detail, type TierChange } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { EditorContext, useView } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
@@ -132,6 +132,24 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
     if (fr && !fr.hasAttribute("data-painted")) fr.dataset.painted = "";
   }, []);
   const live = detail === "live" && !!f.src && !stopped;
+  // SH-3, SH-6: a tile asked for but not yet loaded (still rendering, or a 404 while the frames boot) is pending: the
+  // frame shows nothing for 300 ms, then the skeleton, and the tile crossfades in over it when it loads. Once any tile
+  // has loaded, a refresh keeps the last picture until the new one is in, so only the first tile is ever pending.
+  const pending = !!snap && settledSnap === null;
+  const snapImg = useRef<HTMLImageElement>(null);
+  const snapLate = useLateFlag(pending);
+  // Live, the same skeleton holds the frame (the 300 ms count from when the tile was first asked for, not from the tier
+  // change) until the app has loaded over it; LiveApp's own skeleton is only for a frame with no tile at all.
+  const [appIn, setAppIn] = useState<string | null>(null);
+  useEffect(() => {
+    if (!live) setAppIn(null);
+  }, [live]);
+  const snapSkeleton = showSnapshotSkeleton(snapLate.elapsed, pending, snapLate.fading) && !(live && appIn === f.src);
+  useLayoutEffect(() => {
+    // A tile the browser already had can be decoded before React listens for its load.
+    const img = snapImg.current;
+    if (pending && img?.complete && img.naturalWidth > 0) setSettledSnap(img.currentSrc || snap);
+  }, [pending, snap]);
   useLayoutEffect(() => {
     if (!live || snap) markPainted();
   }, [live, snap, markPainted]);
@@ -154,10 +172,13 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           {f.name}
         </span>
       )}
+      {snapSkeleton && <FrameSkeleton />}
       {snap && (
         <img
-          className="ed-snap"
+          ref={snapImg}
+          className="ed-snap ed-snap--tile"
           src={snap}
+          data-pending={pending && snapLate.elapsed >= SKELETON_MS ? "" : undefined}
           alt=""
           draggable={false}
           decoding="async"
@@ -169,7 +190,20 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           }}
         />
       )}
-      {live && f.src && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} onPaint={markPainted} />}
+      {live && f.src && (
+        <LiveApp
+          key={f.src}
+          frame={f}
+          src={f.src}
+          snapshot={!!snap}
+          onPaint={() => {
+            markPainted();
+            // Off the skeleton once the app has crossfaded in over it.
+            const src = f.src ?? null;
+            setTimeout(() => setAppIn(src), CROSSFADE_MS);
+          }}
+        />
+      )}
       {holdBanner && (
         <img
           className="ed-snap ed-snap--hold"
@@ -219,6 +253,42 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   );
 });
 
+/** The skeleton of a frame with nothing to show yet: the page's rough layout in the kit's skeleton bars, on paper. */
+function FrameSkeleton() {
+  return (
+    <div className="ed-skel" aria-hidden="true" data-testid="editor-frame-skeleton">
+      <span className="k-skel ed-skel-side" />
+      <span className="k-skel ed-skel-head" />
+      <span className="k-skel ed-skel-body" />
+    </div>
+  );
+}
+
+/**
+ * While `waiting`, how long it has waited, in steps the skeleton cares about (0, then SKELETON_MS once 300 ms have
+ * passed); when it stops waiting after the skeleton showed, `fading` holds for CROSSFADE_MS so what loaded crossfades
+ * in over the skeleton rather than over a bare frame.
+ */
+function useLateFlag(waiting: boolean): { elapsed: number; fading: boolean } {
+  const [late, setLate] = useState(false);
+  const [fading, setFading] = useState(false);
+  useEffect(() => {
+    if (waiting) {
+      const t = setTimeout(() => setLate(true), SKELETON_MS);
+      return () => clearTimeout(t);
+    }
+    if (!late) return;
+    setLate(false);
+    setFading(true);
+  }, [waiting, late]);
+  useEffect(() => {
+    if (!fading) return;
+    const t = setTimeout(() => setFading(false), CROSSFADE_MS);
+    return () => clearTimeout(t);
+  }, [fading]);
+  return { elapsed: waiting && late ? SKELETON_MS : 0, fading };
+}
+
 /** The live app over the snapshot: hidden until it loads, then a 120 ms crossfade. A skeleton only after 300 ms. */
 function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: string; snapshot: boolean; onPaint: () => void }) {
   const [loaded, setLoaded] = useState(false);
@@ -262,13 +332,7 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
   };
   return (
     <>
-      {skeleton && (
-        <div className="ed-skel" aria-hidden="true" data-testid="editor-frame-skeleton">
-          <span className="k-skel ed-skel-side" />
-          <span className="k-skel ed-skel-head" />
-          <span className="k-skel ed-skel-body" />
-        </div>
-      )}
+      {skeleton && <FrameSkeleton />}
       <iframe
         ref={ref}
         className="ed-app"
