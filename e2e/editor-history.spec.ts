@@ -451,6 +451,15 @@ test("one change opened: Side by side, Code view, and interactive canvas compare
   await expect(opened.getByTestId("history-view-side")).toHaveAttribute("aria-selected", "true");
   await expect(opened.getByTestId("history-before-after")).toBeVisible();
   await expect(page.getByTestId("compare-slider")).toBeVisible({ timeout: 10_000 });
+  // Style (V3-10 One change: what changed in words, tokens by name, never raw CSS): the follow-up's
+  // `font-weight: 700`, written as `fontWeight: "700"` in the style object, reads "Weight → 700".
+  const style = opened.getByTestId("history-style");
+  await expect(style).toBeVisible({ timeout: 10_000 });
+  const weight = style.locator("li").filter({ hasText: /^Weight/ });
+  await expect(weight).toHaveCount(1);
+  await expect(weight.locator(".ed-hist-tok")).toHaveText(["700"]);
+  await expect(weight.locator(".ed-hist-vh")).toHaveText("Weight to 700");
+  expect(await style.innerText()).not.toMatch(/var\(|font-weight|fontWeight|style=|#[0-9a-f]{6}/i);
   await settle(page);
   await page.screenshot({ path: info.outputPath("change-slider.png") });
 
@@ -600,6 +609,8 @@ test("a draft file: no file paths, no Code view and no git words anywhere in the
     await expect(opened.getByTestId("history-views")).toHaveCount(0);
     await expect(opened.getByTestId("history-view-code")).toHaveCount(0);
     await expect(opened.getByTestId("history-file")).toHaveCount(0);
+    // Style reads in words in a draft too, with no file names or CSS (when the change has a style to say).
+    if (await opened.getByTestId("history-style").count()) expect(await opened.getByTestId("history-style").innerText()).not.toMatch(/var\(|[a-z]+-[a-z]+:/);
     expect(await sheet.innerText()).not.toMatch(FILE_PATH);
     expect(await sheet.innerText()).not.toMatch(GIT_WORDS);
     if (i === 0) {
