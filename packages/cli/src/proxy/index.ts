@@ -120,14 +120,30 @@ import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
-import { createFixtureStore, fixturesFilePath, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+import {
+  createFixtureStore,
+  fixturesFilePath,
+  recordResponse,
+  sendFixture,
+  type FixtureControl,
+  type FixtureStore,
+  type ProxyFixturesOptions,
+} from "./fixtures.js";
 import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
 import { type AppSignalListener, redirectRoute, safeSignal } from "./app-signals.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
-export { FIXTURE_HEADER, fixturesFilePath, importHarFile, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+export {
+  createFixtureStore,
+  FIXTURE_HEADER,
+  fixturesFilePath,
+  importHarFile,
+  type FixtureControl,
+  type FixtureStore,
+  type ProxyFixturesOptions,
+} from "./fixtures.js";
 export { STATE_HEADER, STATE_PARAM, stateIdOf, stripStateParam } from "./states.js";
 export type { AppSignal, AppSignalListener, HmrKind } from "./app-signals.js";
 
@@ -195,6 +211,11 @@ export interface ProxyOptions {
   requestTimeoutMs?: number;
   /** Record, replay or fall back to fixtures (#242, ./fixtures.ts). Default: none, the plain proxy. */
   fixtures?: ProxyFixturesOptions;
+  /**
+   * Another proxy's fixtures store, shared instead of `fixtures` (#851): the clone's own dev server, started beside a
+   * deployed preview, answers from the same file in the same mode, and a mode or file switch reaches both proxies.
+   */
+  fixtureStore?: FixtureStore;
   /** How long the `loading` state holds an answer (#243, ./states.ts). Default `LOADING_DELAY_MS`; for tests. */
   stateLoadingDelayMs?: number;
   /** Hears what the proxy sees of the app, for frame status (FR-8, ./app-signals.ts). Never changes a response. */
@@ -552,7 +573,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
   setImmediate(warmUpRuntimeParser);
   const log = options.onRequestError ?? ((line: string) => console.error(line));
-  const fixtures = options.fixtures ? createFixtureStore(options.fixtures, log) : null;
+  const fixtures = options.fixtureStore ?? (options.fixtures ? createFixtureStore(options.fixtures, log) : null);
   // States per frame (#243) need no fixtures mode: without `fixtures`, they read the project's `inspa/fixtures/`
   // (only when a request names a state), and `handle.fixtures` stays null.
   const stateStore =

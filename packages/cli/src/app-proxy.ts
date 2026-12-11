@@ -28,6 +28,11 @@
  * for the fixtures routes (./fixtures-api.ts) to switch while Inspa runs; null when the app is opened directly.
  * The option and preview dev servers' proxies never record or replay.
  *
+ * One more server shares that store (#851): the clone's own dev server, started beside a deployed preview
+ * (`startLocalDevServer`, for ./attach/local-frame.ts). Its proxy answers from the same file in the same mode, records
+ * into it, and follows every mode or file switch, so the local server's API calls go through the fixtures exactly as the
+ * preview's do (a backend behind a VPN or sign-in still answers from them).
+ *
  * ## A staging CA (`--ca <file>`, #851)
  * A preview or staging URL signed by a company CA: `readCaFile` reads and checks the certificate, and every proxy of
  * the run trusts it besides the system's CAs (only proxies in front of an `https:` target use it). It replaces
@@ -41,8 +46,10 @@ import { findNextConfig, findViteConfig, frameworkDevServer } from "./devserver.
 import type { FixtureMode } from "@inspa/core";
 import {
   type AppSignalListener,
+  createFixtureStore,
   defaultOverlayDir,
   type FixtureControl,
+  type FixtureStore,
   fixturesFilePath,
   OVERLAY_BUNDLE_FILE,
   startProxy,
@@ -171,6 +178,11 @@ export interface OpenedApp {
   proxied: boolean;
   /** Set when proxied: starts a dev server with a proxy in front of it and returns the proxy's URL. */
   startDevServer?: DevServerStarter;
+  /**
+   * Set when proxied: `startDevServer` for the project folder's own dev server beside a deployed preview (#851,
+   * ./attach/local-frame.ts). Its proxy shares the app proxy's fixtures store: same file, same mode, same switches.
+   */
+  startLocalDevServer?: DevServerStarter;
   /** Close every proxy still open. Safe to call more than once. */
   close: () => Promise<void>;
   /**
@@ -215,9 +227,11 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
   const open = new Set<ProxyHandle>();
   /** Per proxy: takes back what `noteRuntimeSession` said about its root. */
   const sessions = new Map<ProxyHandle, () => void>();
-  // Only the app's own proxy gets the fixtures store.
+  // Only the app's own proxy, and the clone's own dev server beside a deployed preview (#851), get the fixtures store:
+  // one store, so a mode or file switch reaches both.
   const fixtures = { file: fixturesFilePath(cwd, options.fixtures?.name ?? "default"), mode: options.fixtures?.mode ?? "off" };
-  const front = async (target: string, root: string, onAppSignal?: AppSignalListener, main = false): Promise<ProxyHandle> => {
+  const store = createFixtureStore(fixtures, (line) => console.error(line));
+  const front = async (target: string, root: string, onAppSignal?: AppSignalListener, fixtureStore?: FixtureStore): Promise<ProxyHandle> => {
     const proxy = await startProxy({
       target,
       root,
@@ -228,7 +242,7 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
       uiPort: () => uiPort,
       ...(options.ca ? { ca: options.ca } : {}),
       ...(onAppSignal ? { onAppSignal } : {}),
-      ...(main ? { fixtures } : {}),
+      ...(fixtureStore ? { fixtureStore } : {}),
     });
     open.add(proxy);
     // No plugin in this project's config: the page's source locations are read at run time, and the
@@ -243,7 +257,7 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
     return open.delete(proxy) ? proxy.close() : Promise.resolve();
   };
 
-  const main = await front(devUrl, cwd, options.onAppSignal, true);
+  const main = await front(devUrl, cwd, options.onAppSignal, store);
   // The path and query of the dev server's URL (`--url http://localhost:5173/app`) stay as given.
   const given = new URL(devUrl);
   const url = `${main.url}${given.pathname}${given.search}`;
@@ -267,22 +281,25 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
   }
 
   const inner = options.startDevServer ?? (isStaticProject(cwd) ? staticDevServer() : frameworkDevServer());
-  const startDevServer: DevServerStarter = async (opts) => {
-    const server = await inner(opts);
-    let proxy: ProxyHandle;
-    try {
-      proxy = await front(server.url, opts.cwd);
-    } catch (e) {
-      await server.stop();
-      throw e;
-    }
-    return { url: proxy.url, stop: () => Promise.all([shut(proxy), server.stop()]).then(() => undefined) };
-  };
+  const starter =
+    (fixtureStore?: FixtureStore): DevServerStarter =>
+    async (opts) => {
+      const server = await inner(opts);
+      let proxy: ProxyHandle;
+      try {
+        proxy = await front(server.url, opts.cwd, undefined, fixtureStore);
+      } catch (e) {
+        await server.stop();
+        throw e;
+      }
+      return { url: proxy.url, stop: () => Promise.all([shut(proxy), server.stop()]).then(() => undefined) };
+    };
 
   return {
     url,
     proxied: true,
-    startDevServer,
+    startDevServer: starter(),
+    startLocalDevServer: starter(store),
     close: () => Promise.all([...open].map(shut)).then(() => undefined),
     frameUi: (port) => {
       uiPort = port;

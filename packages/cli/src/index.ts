@@ -458,7 +458,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   }
   appUrl = app.url;
   // `via: "local"` (#851): the clone's own dev server starts on request (POST /api/frame-updates/local), never here.
-  const localFrame = createLocalFrame({ cwd: opts.cwd, frameUpdates, startDevServer: app.startDevServer, out: io.out });
+  // Its proxy shares the app proxy's fixtures (#242), so its API calls record, replay and fall back as the preview's do.
+  const localFrame = createLocalFrame({ cwd: opts.cwd, frameUpdates, startDevServer: app.startLocalDevServer, out: io.out });
   // With the Vite plugin and no proxy the daemon hears no hot-reload socket: a crash is cleared when its file changes
   // instead (the plugin's overlay posts the error again if the page still throws). See ./frame-status.ts.
   const stopCrashClearing =
