@@ -21,7 +21,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -272,12 +272,10 @@ test("⌘. pressed before the edit is posted stops the run; nothing lands", asyn
   page.on("request", (r) => {
     if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit") edits.push(r.url());
   });
-  let sessionReads = 0;
-  let sessionReadsDone = 0;
-  const isSession = (r: { url(): string }) => new URL(r.url()).pathname === "/api/session";
-  page.on("request", (r) => void (isSession(r) && sessionReads++));
-  page.on("requestfinished", (r) => void (isSession(r) && sessionReadsDone++));
-  page.on("requestfailed", (r) => void (isSession(r) && sessionReadsDone++));
+  // The /api/session reads started from the send to ⌘.: the run's read is one of them.
+  const sessionReads: Request[] = [];
+  const onSessionRead = (r: Request) => void (new URL(r.url()).pathname === "/api/session" && sessionReads.push(r));
+  page.on("request", onSessionRead);
   await page.route("**/api/session", async (r) => {
     await new Promise((ok) => setTimeout(ok, 3000));
     await r.continue();
@@ -285,13 +283,15 @@ test("⌘. pressed before the edit is posted stops the run; nothing lands", asyn
   await send(page, "Quieter table header");
   await expect(lineOf(page, "Quieter table header")).toHaveAttribute("data-status", "running");
   await page.keyboard.press("ControlOrMeta+Period");
+  page.off("request", onSessionRead);
   await expect(lineOf(page, "Quieter table header")).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
   const card = (await landedToday(page)).getByTestId("run-card").filter({ hasText: "Quieter table header" });
   await expect(card).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
   await expect(card.getByTestId("run-resume")).toBeVisible();
   // It stays stopped: no edit was posted, so the session has no new step. The window the race lived in ends when the
   // host's delayed /api/session read comes back; a page round trip after that is behind any edit it would then post.
-  await expect.poll(() => sessionReads > 0 && sessionReadsDone === sessionReads, { timeout: 30_000 }).toBe(true);
+  expect(sessionReads.length).toBeGreaterThan(0);
+  await Promise.all(sessionReads.map((r) => r.response()));
   await page.evaluate(() => fetch("/api/runs/held").then((r) => r.text()));
   await expect(card).toHaveAttribute("data-status", "stopped");
   expect(await sessionSteps()).toBe(before);
