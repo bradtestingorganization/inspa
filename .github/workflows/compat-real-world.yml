@@ -152,7 +152,9 @@ jobs:
           BUGS="$FILES/real-world/bugs.json"
           OPEN="$RUNNER_TEMP/open-issues.json"
           BODY="$RUNNER_TEMP/compat-real-world-bug.md"
-          gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq '[.[] | select(.pull_request == null) | {number, title}]' > "$OPEN"
+          # Every open bug (all pages: the board has far more than 100 open issues), so a still-red app is found.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&labels=bug&per_page=100" \
+            --jq '[.[] | select(.pull_request == null) | {number, title}]' | jq -s 'add // []' > "$OPEN"
           # Comment on the open issue with this exact title, or open one in the lane.
           file_bug() {
             local title="$1" lane="$2" num
