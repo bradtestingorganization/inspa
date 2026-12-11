@@ -58,6 +58,13 @@ type Box = { x: number; y: number; width: number; height: number };
 
 async function open(page: Page, query = "") {
   await page.setViewportSize({ width: 1440, height: 900 });
+  // CS-1 (#1526): CS_THROTTLE=4 runs these under a 4x CPU throttle, the busy runner T-CV-08 must stand (#1374).
+  const rate = Number(process.env.CS_THROTTLE ?? 1);
+  if (rate > 1) {
+    // Every step takes about `rate` times as long: the test gets three times its time.
+    test.slow();
+    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
+  }
   // The first-run welcome toast would sit over the canvas's corner for 5 s.
   await page.addInitScript(() => {
     try {

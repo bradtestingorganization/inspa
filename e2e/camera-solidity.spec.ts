@@ -5,6 +5,9 @@
 // - after the first open settles, no "open" fit again (a panel, ⌘\, a selection never refit);
 // - a pan-only move (panel, chrome) never jumps more than 24 px in one write that no spring explains;
 // - reload puts the camera back where it was, and nothing moves it after.
+// Part 3: the whole CS-1 session runs for 90 s (CS_SESSION_MS): rounds of panels, a selection, typing in the inspector
+// and ⌘\ twice, a screen found mid-session (SR-6, `inspa:routes-added`), then reload. CS_VIDEO=1 records it with the
+// trace drawn over the canvas (the polish evidence).
 import type { ChildProcess } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -18,12 +21,17 @@ const WORKSPACE = {
 // The camera's motion is the subject: full motion (the config's default is reduced, where every move is a jump by design).
 test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
+// The polish evidence: a video of the session with the trace drawn over it.
+const VIDEO = !!process.env.CS_VIDEO;
+if (VIDEO) test.use({ video: { mode: "on", size: { width: 1440, height: 900 } } });
+
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 
-test.beforeAll(async () => {
-  test.setTimeout(120_000);
+// A fresh demo per run: the session resizes a frame and adds a screen, and a repeat (--repeat-each) starts clean.
+test.beforeEach(async () => {
+  test.setTimeout(240_000);
   app = makeDemoCopy(".e2e-camera-solidity-");
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
@@ -31,9 +39,11 @@ test.beforeAll(async () => {
   baseUrl = started.url;
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
+  inspa = undefined;
+  app = "";
 });
 
 type Cam = { x: number; y: number; zoom: number };
@@ -104,8 +114,49 @@ function checkRules(step: string, moves: Move[], allowed: readonly string[]) {
   }
 }
 
-test("camera solidity: panels, ⌘\\, a selection and reload move the camera only as asked", async ({ page }) => {
-  test.setTimeout(120_000);
+
+/** Draws the trace's last moves over the canvas (CS_VIDEO only): kind, jump and zoom, newest at the bottom. */
+function traceOverlay() {
+  // The top window only: the frames' own documents get init scripts too.
+  if (window !== window.top) return;
+  const draw = () => {
+    const w = window as unknown as { __inspaCameraTrace?: () => Move[] };
+    let box = document.getElementById("cs-trace");
+    if (!box && document.body) {
+      box = document.createElement("pre");
+      box.id = "cs-trace";
+      box.setAttribute("aria-hidden", "true");
+      box.style.cssText =
+        "position:fixed;left:72px;bottom:72px;z-index:2147483647;margin:0;padding:8px 10px;pointer-events:none;" +
+        "font:11px/1.35 ui-monospace,monospace;color:#e8e8e8;background:rgba(16,16,16,.82);border-radius:8px;min-width:420px;white-space:pre";
+      document.body.appendChild(box);
+    }
+    if (box) {
+      const all = w.__inspaCameraTrace?.() ?? [];
+      const step = (window as unknown as { __csStep?: string }).__csStep ?? "";
+      const rows = all.slice(-8).map((m) => {
+        const px = (innerWidth / 2 - m.from.x) / m.from.zoom;
+        const py = (innerHeight / 2 - m.from.y) / m.from.zoom;
+        const j = Math.hypot(px * m.to.zoom + m.to.x - innerWidth / 2, py * m.to.zoom + m.to.y - innerHeight / 2);
+        return `${(m.t / 1000).toFixed(2).padStart(7)}s  ${m.kind.padEnd(8)} ${j.toFixed(1).padStart(6)} px  zoom ${m.to.zoom.toFixed(3)}`;
+      });
+      box.textContent = `camera trace · ${all.length} moves · step: ${step}\n${rows.join("\n") || "(no moves)"}`;
+    }
+    setTimeout(draw, 120);
+  };
+  draw();
+}
+
+/** Names the step on the overlay. */
+const stepName = (page: Page, name: string) =>
+  VIDEO ? page.evaluate((n) => ((window as unknown as { __csStep?: string }).__csStep = n), name) : Promise.resolve();
+
+const chromeHidden = (page: Page) => page.getByTestId("editor-chrome-default").evaluate((el) => el.hasAttribute("data-hidden"));
+
+test("camera solidity: a 90 s session moves the camera only as asked", async ({ page }) => {
+  // CS-1: a 90 s scripted session (CS_SESSION_MS shortens it while working on it).
+  const SESSION_MS = Number(process.env.CS_SESSION_MS ?? 90_000);
+  test.setTimeout(SESSION_MS + 180_000);
   await page.setViewportSize({ width: VW, height: VH });
   // CS-1 acceptance: under CPU throttle 4x (CS_THROTTLE=0 turns it off).
   const rate = Number(process.env.CS_THROTTLE ?? 4);
@@ -117,58 +168,92 @@ test("camera solidity: panels, ⌘\\, a selection and reload move the camera onl
       // Storage blocked: the toast just shows.
     }
   });
+  if (VIDEO) await page.addInitScript(traceOverlay);
   await page.goto(baseUrl);
-  await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
   const opening = await drain(page);
   expect(opening.length, "the first open placed the camera").toBeGreaterThan(0);
   checkRules("first open", opening, ["open", "restore"]);
 
-  // A panel opens and closes (⌘1, Screens): the room it needs is a pan, and the close goes back.
-  await page.keyboard.press("ControlOrMeta+1");
-  await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
-  await cameraStill(page);
-  checkRules("panel open", await drain(page), ["panel"]);
-  await page.keyboard.press("ControlOrMeta+1");
-  await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "false");
-  await cameraStill(page);
-  checkRules("panel close", await drain(page), ["panel"]);
+  const t0 = Date.now();
+  const ids = ["s2", "s1", "s3"];
+  let screens = 3;
+  for (let round = 0; round === 0 || Date.now() - t0 < SESSION_MS; round++) {
+    const r = `round ${round + 1}`;
 
-  // Select a frame from its header (the inspector opens beside it): only a pan keeps it clear.
-  await page
-    .locator('[data-frame="s2"]')
-    .getByTestId("editor-frame-header")
-    .click({ position: { x: 24, y: 10 } });
-  await expect(page.locator('[data-frame="s2"]')).toHaveAttribute("data-selected", "");
-  await cameraStill(page);
-  checkRules("select", await drain(page), ["panel", "chrome"]);
+    // A panel opens and closes (⌘1, Screens): the room it needs is a pan, and the close goes back.
+    await stepName(page, `${r}: Screens panel`);
+    await page.keyboard.press("ControlOrMeta+1");
+    await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await cameraStill(page);
+    checkRules(`${r} panel open`, await drain(page), ["panel"]);
+    await page.keyboard.press("ControlOrMeta+1");
+    await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await cameraStill(page);
+    checkRules(`${r} panel close`, await drain(page), ["panel"]);
 
-  // ⌘\ hides the chrome and shows it again: pans only, never a refit.
-  await page.keyboard.press("ControlOrMeta+Backslash");
-  await cameraStill(page);
-  checkRules("hide chrome", await drain(page), ["panel", "chrome"]);
-  await page.keyboard.press("ControlOrMeta+Backslash");
-  await cameraStill(page);
-  checkRules("show chrome", await drain(page), ["panel", "chrome"]);
+    // Select a frame from its header (the inspector opens beside it): only a pan keeps it clear.
+    const id = ids[round % ids.length]!;
+    await stepName(page, `${r}: select ${id}`);
+    await page
+      .locator(`[data-frame="${id}"]`)
+      .getByTestId("editor-frame-header")
+      .click({ position: { x: 24, y: 10 } });
+    await expect(page.locator(`[data-frame="${id}"]`)).toHaveAttribute("data-selected", "");
+    await cameraStill(page);
+    checkRules(`${r} select`, await drain(page), ["panel", "chrome"]);
 
-  // Idle: nothing moves on its own.
-  await page.waitForTimeout(1500);
-  expect(await drain(page), "an idle camera moved").toEqual([]);
+    // Type in the inspector: the frame's height, committed with Enter. Editing never moves the camera.
+    await stepName(page, `${r}: type in the inspector`);
+    const height = page.getByTestId("editor-inspector").getByLabel("Height in px");
+    await height.click();
+    await height.press("ControlOrMeta+a");
+    await height.pressSequentially(String(800 + 20 * ((round % 3) + 1)), { delay: 60 });
+    await height.press("Enter");
+    await cameraStill(page);
+    checkRules(`${r} typing`, await drain(page), []);
+
+    // ⌘\ hides the chrome and shows it again (V3-05 MO-ISL-2/3, #1226): the camera stays put both ways.
+    await stepName(page, `${r}: ⌘\\ hide`);
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect.poll(() => chromeHidden(page), { message: "⌘\\ hid the chrome" }).toBe(true);
+    await cameraStill(page);
+    checkRules(`${r} hide chrome`, await drain(page), []);
+    await stepName(page, `${r}: ⌘\\ show`);
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect.poll(() => chromeHidden(page), { message: "⌘\\ showed the chrome" }).toBe(false);
+    await cameraStill(page);
+    checkRules(`${r} show chrome`, await drain(page), []);
+
+    // A screen found mid-session (SR-6, the host's path for pages a run added): it joins the canvas, the camera stays.
+    if (round === 0) {
+      await stepName(page, `${r}: a screen appears`);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("inspa:routes-added", { detail: { routes: ["/settings"] } })));
+      screens++;
+      await expect(page.getByTestId("editor-frame")).toHaveCount(screens, { timeout: 15_000 });
+      await page.waitForTimeout(800);
+      await cameraStill(page);
+      checkRules(`${r} screen found`, await drain(page), []);
+    }
+
+    // Deselect, then idle: nothing moves on its own.
+    await stepName(page, `${r}: idle`);
+    await page.keyboard.press("Escape");
+    await cameraStill(page);
+    checkRules(`${r} deselect`, await drain(page), ["panel", "chrome"]);
+    await page.waitForTimeout(1500);
+    expect(await drain(page), `${r}: an idle camera moved`).toEqual([]);
+  }
 
   // Reload: the camera comes back where it was (saved once still), and nothing moves it after.
-  await page.keyboard.press("Escape");
-  await cameraStill(page);
-  await drain(page);
+  await stepName(page, "reload");
   const before = await page.locator("[data-world]").evaluate((w) => (w as HTMLElement).style.transform);
   // The camera is saved once it has been still a moment (SAVE_IDLE_MS).
   await page.waitForTimeout(1500);
   await page.reload();
-  await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(screens, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
   await page.waitForTimeout(1500);
@@ -177,9 +262,9 @@ test("camera solidity: panels, ⌘\\, a selection and reload move the camera onl
   const after = await page.locator("[data-world]").evaluate((w) => (w as HTMLElement).style.transform);
   expect(after, `reload moved the camera (trace: ${JSON.stringify(reload.map((m) => m.kind))})`).toBe(before);
   // At most the one placement that puts the saved camera back; no fit over it.
-  const kinds = reload.map((m) => m.kind);
   expect(
-    kinds.filter((k) => k !== "restore"),
+    reload.filter((m) => m.kind !== "restore"),
     `reload: moves other than the restore: ${JSON.stringify(reload)}`,
   ).toEqual([]);
+  expect(Date.now() - t0, "the session ran its full length").toBeGreaterThanOrEqual(Math.min(SESSION_MS, 90_000));
 });
