@@ -232,7 +232,19 @@ test("draw perf budgets at 2,000 drawn layers (DR-11)", async ({ browser }, info
     expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask")), "this browser reports long tasks").toBe(true);
     // The instrument sees an 80 ms task, so a 0 below is a real "none over 50 ms".
     await longTasksStart(page);
-    await page.evaluate(() => new Promise<void>((r) => setTimeout(() => (((t) => { while (performance.now() - t < 80); })(performance.now()), r()))));
+    await page.evaluate(
+      () =>
+        new Promise<void>((r) =>
+          setTimeout(
+            () => (
+              ((t) => {
+                while (performance.now() - t < 80);
+              })(performance.now()),
+              r()
+            ),
+          ),
+        ),
+    );
     await settle(page);
     expect(await longTasksStop(page), "an 80 ms task is seen").toBeGreaterThanOrEqual(80);
 
@@ -270,7 +282,9 @@ test("draw perf budgets at 2,000 drawn layers (DR-11)", async ({ browser }, info
                 let at = -1;
                 document.addEventListener("keydown", (e) => (at = e.timeStamp), { capture: true, once: true });
                 const wait = () =>
-                  at >= 0 && document.querySelectorAll("[data-layer][data-selected]").length > 1 ? resolve(performance.now() - at) : requestAnimationFrame(wait);
+                  at >= 0 && document.querySelectorAll("[data-layer][data-selected]").length > 1
+                    ? resolve(performance.now() - at)
+                    : requestAnimationFrame(wait);
                 requestAnimationFrame(wait);
               });
             });
