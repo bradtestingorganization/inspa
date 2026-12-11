@@ -129,7 +129,10 @@ test("from a cold start, ?open= a folder opens its editor, a folder with no app 
   await reachEditor(page);
   await expect(page.getByTestId("editor-project")).toContainText(/acme.console/i, { timeout: 60_000 });
   const recents = await page.evaluate(async () => (await (await fetch("/api/home/recents")).json()) as { projects: Array<{ path: string }> });
-  expect(recents.projects?.map((p) => p.path), JSON.stringify(recents)).toEqual([acme, ledgerly]);
+  expect(
+    recents.projects?.map((p) => p.path),
+    JSON.stringify(recents),
+  ).toEqual([acme, ledgerly]);
   // V3-05: the name opens the project menu; Open project… opens the project popover with Switch to.
   await page.getByTestId("editor-project").click();
   await page.getByTestId("project-menu-open").click();
