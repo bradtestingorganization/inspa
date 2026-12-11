@@ -897,19 +897,26 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
           delete w.__written;
           window.addEventListener("change", (e) => (w.__written = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
         });
+        const wrote = tab.waitForResponse((r) => r.url().includes("/api/prop-edit"));
         await menu.selectOption(next);
         const want = callSite(next);
         const deadline = Date.now() + 10_000;
         let at = 0;
         while (!at) {
           if (readFileSync(file, "utf8").includes(want)) at = Date.now();
-          else if (Date.now() > deadline) throw new Error(`the direct edit to ${next} was not written to InvoicesPage.tsx`);
-          else await new Promise((r) => setTimeout(r, 2));
+          else if (Date.now() > deadline) {
+            const res = await wrote.catch(() => undefined);
+            throw new Error(`the direct edit to ${next} was not written to InvoicesPage.tsx (prop-edit: ${res?.status()} ${await res?.text()})`);
+          } else await new Promise((r) => setTimeout(r, 2));
         }
         const start = await tab.evaluate(() => (window as unknown as { __written?: number }).__written);
         expect(start, "the select's change event was seen").toBeDefined();
+        const res = await wrote;
+        expect(res.ok(), `prop-edit to ${next}: ${await res.text()}`).toBe(true);
         current = next;
-        // The Inspector reads the new call site back before the next flip (its `expect` must be the file's value).
+        // Settled before the next flip: the live frame shows the new variant (the app hot-reloaded the write) and the
+        // Inspector reads it back (the next write's `expect` must be the file's value).
+        await expect(live.locator(`.btn--${next}`, { hasText: "Export" })).toHaveCount(1, { timeout: 15_000 });
         await expect(menu).toHaveValue(next, { timeout: 15_000 });
         return at - start!;
       };
