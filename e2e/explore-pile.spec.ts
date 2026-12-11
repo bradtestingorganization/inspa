@@ -141,7 +141,7 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
     .poll(() =>
       page.evaluate(() => {
         const s = document.querySelector('[data-frame="s1"]')!.getBoundingClientRect();
-        const ls = [...document.querySelectorAll('[data-frame^="explore:"]')].map((el) => el.getBoundingClientRect());
+        const ls = Array.from(document.querySelectorAll('[data-frame^="explore:"]'), (el) => el.getBoundingClientRect());
         return ls.length === 2 && ls.every((b) => b.left > s.right && Math.abs(b.top - s.top) <= 8);
       }),
     )
