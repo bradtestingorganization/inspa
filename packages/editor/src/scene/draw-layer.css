@@ -28,9 +28,9 @@
 
 /* WF-2: the picked layers' box with eight resize handles, at screen size whatever the zoom. Only the handles take the pointer. */
 .ed-draw-handles { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(1 * var(--ed-px, 1px)) solid var(--sel); }
-.ed-draw-handle { position: absolute; box-sizing: border-box; width: calc(8 * var(--ed-px, 1px)); height: calc(8 * var(--ed-px, 1px)); margin: calc(-4 * var(--ed-px, 1px)) 0 0 calc(-4 * var(--ed-px, 1px)); border: calc(1 * var(--ed-px, 1px)) solid var(--sel); border-radius: calc(2 * var(--ed-px, 1px)); background: var(--white); pointer-events: auto; transition: transform 120ms var(--ease-out, ease-out); }
+.ed-draw-handle { position: absolute; box-sizing: border-box; width: calc(8 * var(--ed-px, 1px)); height: calc(8 * var(--ed-px, 1px)); margin: calc(-4 * var(--ed-px, 1px)) 0 0 calc(-4 * var(--ed-px, 1px)); border: calc(1 * var(--ed-px, 1px)) solid var(--sel); border-radius: calc(2 * var(--ed-px, 1px)); background: var(--white); pointer-events: auto; }
+/* POL-Motion: a hover changes in the same frame as the pointer, never animated. */
 .ed-draw-handle:hover { transform: scale(1.25); }
-.ed-draw-handles[data-resizing] .ed-draw-handle { transition: none; }
 .ed-draw-handle[data-draw-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
 .ed-draw-handle[data-draw-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
 .ed-draw-handle[data-draw-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
@@ -40,6 +40,5 @@
 .ed-draw-handle[data-draw-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
 .ed-draw-handle[data-draw-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
 /* The rotate handle: a round knob above the top edge's middle (⇧ turns in 15° steps). */
-.ed-draw-handles[data-turn] { transition: none; }
 .ed-draw-rotate { left: 50%; top: calc(-20 * var(--ed-px, 1px)); border-radius: 50%; cursor: grab; }
 .ed-draw-handles[data-turn] .ed-draw-rotate { cursor: grabbing; }
