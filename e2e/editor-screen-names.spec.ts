@@ -72,7 +72,13 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/?editor=2", baseUrl).toString());
     await expect(headers(page).first()).toBeVisible({ timeout: 30_000 });
-    await expect(headers(page).filter({ hasText: "/invoices" })).toHaveCount(1, { timeout: 30_000 });
+    // The first paint is one "Home /" frame (the app lands it on /invoices); the route scan then lays out a frame per
+    // route. Wait for that layout, by the route chip alone: exactly one screen is /invoices.
+    await expect(page.getByTestId("editor-frame-route").filter({ hasText: /^\/invoices$/ })).toHaveCount(1, { timeout: 30_000 });
+    // ...and the Home frame's landing does not outlive it: no header says it shows another page (SR-3), so no
+    // header carries a second route.
+    await expect(page.getByTestId("editor-frame-landed")).toHaveCount(0);
+    await expect(headers(page).filter({ hasText: "/invoices" })).toHaveCount(1);
 
     const all = await headerTexts(page);
     for (const h of all) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
-import { announceText, chipText, createOverlayStore, driftOf, landedPath, nextRing, type ElementRef } from "./selection.js";
+import { announceText, chipText, createOverlayStore, driftOf, forgetLanded, landedPath, nextRing, type ElementRef } from "./selection.js";
 
 const el = (frameId: string, nth = 0, extra: Partial<ElementRef> = {}): ElementRef => ({
   frameId,
@@ -104,5 +104,15 @@ describe("landed route", () => {
     expect(driftOf("/invoices", "/invoices?state=empty")).toBeNull();
     expect(driftOf("/invoices", undefined)).toBeNull();
     expect(createOverlayStore(createViewStore()).getState().landed).toEqual({});
+  });
+
+  it("forgets where a frame landed once its page changes (a fresh canvas's Home / frame becomes /customers)", () => {
+    // "/" normalizes to /invoices in Ledgerly: that landing must not outlive the frame's move to /customers.
+    const landed = { s1: "/invoices", s2: "/dashboard" };
+    const after = forgetLanded(landed, "s1");
+    expect(after).toEqual({ s2: "/dashboard" });
+    expect(driftOf("/customers", after.s1)).toBeNull();
+    expect(landed).toEqual({ s1: "/invoices", s2: "/dashboard" });
+    expect(forgetLanded(landed, "s9")).toBe(landed);
   });
 });
