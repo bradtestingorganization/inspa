@@ -83,11 +83,7 @@ describe("withMadeRealUndone / withMadeRealRedone", () => {
 });
 
 describe("madeRealLive", () => {
-  const steps = [
-    { n: 1, files: ["a.ts"] },
-    { n: 2 },
-    { n: 3, files: ["src/pages/Pricing.tsx", "src/App.tsx"] },
-  ];
+  const steps = [{ n: 1, files: ["a.ts"] }, { n: 2 }, { n: 3, files: ["src/pages/Pricing.tsx", "src/App.tsx"] }];
   it("follows History's position over the swap's own step", () => {
     expect(madeRealLive(rec(), 3, steps)).toBe(true);
     expect(madeRealLive(rec(), 2, steps)).toBe(false);

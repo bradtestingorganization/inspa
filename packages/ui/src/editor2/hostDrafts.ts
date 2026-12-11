@@ -697,7 +697,15 @@ export async function makeDraftReal(
     // that step puts the draft back, Redo makes it live again (`useMadeRealUndo`).
     const step = (made as { step?: unknown }).step;
     if (placed && typeof step === "number")
-      madeReal.set(placed.screen.id, { step, file: made.file, route: made.route, screen: placed.screen, draftId: at.id, draft: draftOf(placed.before, at.id), live: true });
+      madeReal.set(placed.screen.id, {
+        step,
+        file: made.file,
+        route: made.route,
+        screen: placed.screen,
+        draftId: at.id,
+        draft: draftOf(placed.before, at.id),
+        live: true,
+      });
   }
   typedRoutes.delete(at.id);
   toast(made.message);
