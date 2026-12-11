@@ -280,7 +280,10 @@ test("T-ISL-06: ⌘\\ hiding and showing the chrome never moves the camera; a fi
   await cameraAtRest(page);
   await hideShowKeepsCamera(page);
   // A frame selected (the inspector open in the right slot), at 100%: /invoices, whose header is on screen.
-  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
   await expect(page.getByTestId("editor-inspector")).toBeVisible();
   await cameraAtRest(page);
   await hideShowKeepsCamera(page);
