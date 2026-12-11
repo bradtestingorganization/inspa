@@ -9,7 +9,7 @@
  *   on the changed frame.
  * - Esc walks back one level at a time: opened change -> clear viewing back to now -> close History.
  */
-import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
+import { flipTo, liquid, prefersReducedMotion, springs } from "@inspa/kit/motion";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
@@ -52,6 +52,7 @@ import {
   type SkippedRun,
   type StepShotsView,
 } from "./turns.js";
+import { bornAtTop, flipFrom } from "./born.js";
 import "./history.css";
 
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
@@ -212,6 +213,36 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     );
     if (animate) scrub.dataset.motion = "snap";
   }, [scrubTargetId, shown.length, opened, reduced]);
+
+  // MO-HI-9: a Restore, an Undo or a landed run is born at the top of the line on soft, and the cards below FLIP down
+  // by its height on glide, so the list never jumps. A second turn landing mid-move starts each card from where it is
+  // drawn. Reduced motion: the list reflows at once and the new card fades.
+  const allIds = useMemo(() => all.map((e) => e.id), [all]);
+  const prevAllIds = useRef<readonly number[] | null>(null);
+  const cardTops = useRef<Map<number, number>>(new Map());
+  useLayoutEffect(() => {
+    const born = bornAtTop(prevAllIds.current, allIds);
+    prevAllIds.current = allIds;
+    const before = cardTops.current;
+    const cards = listRef.current ? [...listRef.current.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
+    cardTops.current = new Map(cards.map((c) => [Number(c.dataset.entry), c.offsetTop]));
+    if (!born.length || !cards.length) return;
+    const calm = reduced || prefersReducedMotion();
+    for (const card of cards) {
+      const id = Number(card.dataset.entry);
+      if (born.includes(id)) {
+        card.dataset.born = "";
+        void liquid.enter(card, calm ? { reduce: true } : { spring: "soft", reduce: false, origin: "top center" });
+        continue;
+      }
+      if (calm) continue;
+      const oldTop = before.get(id);
+      const newTop = cardTops.current.get(id);
+      if (oldTop === undefined || newTop === undefined) continue;
+      const from = flipFrom(card.getBoundingClientRect(), oldTop, newTop);
+      if (from) flipTo(card, from, { spring: springs.glide });
+    }
+  }, [allIds, shown, opened, reduced]);
 
   // Calculate turns ago index for any completed turn.
   const activeTurns = useMemo(() => completed.filter((e) => !e.undone), [completed]);
