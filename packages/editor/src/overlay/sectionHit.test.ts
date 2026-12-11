@@ -2,7 +2,7 @@ import type { MarkBox } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
 import type { SharedSection } from "../doc.js";
 import { buildTree, hitTest, refOf } from "./hit.js";
-import { sectionHit } from "./sectionHit.js";
+import { sectionHit, sectionRootIn } from "./sectionHit.js";
 import { chipText } from "./selection.js";
 
 const box = (src: string, x: number, y: number, width: number, height: number, tag = "div"): MarkBox => ({ src, tag, x, y, width, height });
@@ -51,5 +51,20 @@ describe("selecting a shared section (#1413, C07)", () => {
   it("the chip reads <site-header>", () => {
     const r = sectionHit(tree, hitTest(tree, 40, 20)!.i, SECTIONS)!;
     expect(chipText([{ ...refOf("pricing", tree, r.i), section: r.section.name }])).toBe("<site-header>");
+  });
+
+  it("finds the root of a section's first use on the page, for a Screens row's click", () => {
+    expect(sectionRootIn(tree, sec("site-header"))).toBe(1);
+    expect(sectionRootIn(tree, sec("button", ["index.html"]))).toBe(4);
+    expect(sectionRootIn(tree, sec("site-footer"))).toBeNull();
+    // Used twice: the first use, in page order.
+    const twice = buildTree([
+      box("index.html:1:1", 0, 0, 1000, 800, "body"),
+      box("components/card.html:1:1", 0, 100, 300, 200),
+      box("components/card.html:2:3", 10, 110, 200, 30, "h3"),
+      box("components/card.html:1:1", 320, 100, 300, 200),
+    ]);
+    expect(sectionRootIn(twice, sec("card", ["index.html"]))).toBe(1);
+    expect(sectionRootIn(buildTree([]), sec("card"))).toBeNull();
   });
 });

@@ -21,3 +21,16 @@ export function sectionHit(tree: BoxTree, i: number, sections: readonly SharedSe
   for (let p = tree.nodes[at]!.parent; p !== null && srcFile(tree.nodes[p]!.box.src) === file; p = tree.nodes[p]!.parent) at = p;
   return { i: at, section };
 }
+
+/**
+ * The root of the section's first use on a page (a Screens › Shared sections row's click, C07): the first element, in
+ * page order, written in the section's file whose parent is written elsewhere. Null until the page has drawn it.
+ */
+export function sectionRootIn(tree: BoxTree, section: SharedSection): number | null {
+  for (const n of tree.nodes) {
+    if (srcFile(n.box.src) !== section.file) continue;
+    const p = n.parent;
+    if (p === null || srcFile(tree.nodes[p]!.box.src) !== section.file) return n.i;
+  }
+  return null;
+}

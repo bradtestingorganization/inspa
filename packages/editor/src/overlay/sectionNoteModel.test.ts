@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { markNoteSeen, noteSeen, resetNoteMemory, sectionNoteText } from "./sectionNote.js";
+import { markNoteSeen, noteSeen, resetNoteMemory, sectionNoteText } from "./sectionNoteModel.js";
 
 function memory() {
   const m = new Map<string, string>();

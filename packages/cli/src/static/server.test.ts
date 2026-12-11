@@ -74,11 +74,12 @@ describe("the HTML/CSS template", () => {
         expect(handled).toBe(true);
       });
     const { body } = await get(made.path);
+    // C07's order: the sections on most pages first, a once-per-page section before a repeated part.
     expect(body.sections.map((s) => [s.name, s.label])).toEqual([
-      ["button", "1 page"],
-      ["feature-card", "5 uses"],
-      ["site-footer", "2 pages"],
       ["site-header", "2 pages"],
+      ["site-footer", "2 pages"],
+      ["feature-card", "5 uses"],
+      ["button", "1 page"],
     ]);
     writeFileSync(path.join(made.path, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
     expect((await get(made.path)).body.sections).toEqual([]);

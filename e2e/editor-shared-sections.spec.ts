@@ -3,7 +3,9 @@
 // Decisions › "HTML/CSS projects": shared sections as web components, P2-5). Real inspa, INSPA_AGENT=fake.
 //   1. A project made from templates/html-css: Screens lists its 2 pages, then Shared sections with
 //      site-header · 2 pages, site-footer · 2 pages and feature-card · N uses (the counts GET /api/sections serves).
-//   2. A section row's click (or Enter) selects the first page frame that has it and flies the camera there.
+//   2. A section row's click (or Enter) flies the camera to the first page frame that has it and selects the section
+//      there (chip `<site-footer>`, the row reads selected). The group is in C07's order: site-header, site-footer, then
+//      feature-card (repeated), then button (one page).
 //   3. A press inside the header on pricing.html selects the section: chip `<site-header>`, inspector `<site-header>`,
 //      "all pages", components/site-header.html, Used on 2 pages; composer chip site-header, "Describe a change to every page".
 //      The first time a section is selected, C07's canvas note says so, once per project (gone after Got it and on
@@ -104,6 +106,8 @@ test("an HTML/CSS site lists its pages, then its shared sections with C07's coun
   await expect(rows.filter({ hasText: "site-header" })).toContainText("2 pages");
   await expect(rows.filter({ hasText: "site-footer" })).toContainText("2 pages");
   await expect(rows.filter({ hasText: "feature-card" })).toContainText(card!.label);
+  // C07's order: on most pages first, a once-per-page section before a repeated part, then the page's own order.
+  await expect(rows).toHaveText([/site-header/, /site-footer/, /feature-card/, /button/]);
   // Sections come after the pages, in the same list.
   const order = await panel
     .locator("[data-testid=screens-row], [data-testid=screens-section]")
@@ -131,6 +135,12 @@ test("a section row selects the first page that has it", async ({ page }) => {
   await other.click();
   await row.click();
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-selected", "true");
+  // The section itself is selected on that page: the chip, the inspector and the row say so.
+  await expect(page.getByTestId("editor-selchip")).toHaveText("<site-footer>", { timeout: 20_000 });
+  await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-footer>");
+  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByTestId("screens-section").filter({ hasText: "site-header" })).toHaveAttribute("aria-selected", "false");
   // The first page in Screens order that includes it: the footer is on every page, so it is the first screen row.
   expect(footerOnly.pages.length).toBe(2);
   expect(target).toBe(await panel.getByTestId("screens-row").first().getAttribute("data-frame-id"));
@@ -144,6 +154,7 @@ test("a section row selects the first page that has it", async ({ page }) => {
   const lastTarget = await panel.getByTestId("screens-section").last().getAttribute("data-frame-id");
   await page.keyboard.press("Enter");
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("<button>", { timeout: 20_000 });
 });
 
 /** A link in the site header of the frame `frameId`, in page px. */

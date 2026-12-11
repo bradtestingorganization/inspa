@@ -57,10 +57,15 @@ export function sectionLabel(pages: number, uses: number): string {
   return `${pages} ${pages === 1 ? "page" : "pages"}`;
 }
 
-/** The shared sections of `partials` as used by `pages`, in partial path order. Unused partials have 0 pages. */
+/**
+ * The shared sections of `partials` as used by `pages`, in C07's order: on the most pages first; on as many pages,
+ * a section used once per page ("2 pages") before a repeated part ("5 uses"); then the order the pages first include
+ * them (the header before the footer). Unused partials have 0 pages and come last, in path order.
+ */
 export function sectionsOf(pages: readonly PageSource[], partials: readonly Partial[]): SharedSection[] {
   const byFile = new Map(partials.map((p) => [p.file, p] as const));
   const counts = new Map<string, Map<string, number>>(partials.map((p) => [p.file, new Map()] as const));
+  const seen = new Map<string, number>(); // file -> the order it was first included in, across the pages
   const visit = (html: string, from: string, page: string, depth: number) => {
     if (depth > MAX_DEPTH) return; // an include loop: stop counting, the page shows "Missing partial"
     for (const file of includesIn(html, from)) {
@@ -68,12 +73,13 @@ export function sectionsOf(pages: readonly PageSource[], partials: readonly Part
       if (!partial) continue;
       const perPage = counts.get(file)!;
       perPage.set(page, (perPage.get(page) ?? 0) + 1);
+      if (!seen.has(file)) seen.set(file, seen.size);
       // `scripts/include.js` resolves a nested src against the page, as the browser does for fetched markup.
       visit(partial.html, page, page, depth + 1);
     }
   };
   for (const page of pages) visit(page.html, page.file, page.file, 0);
-  return partials.map((p) => {
+  const sections = partials.map((p) => {
     const perPage = counts.get(p.file)!;
     const pageList = [...perPage.keys()].sort();
     const uses = [...perPage.values()].reduce((a, b) => a + b, 0);
@@ -87,6 +93,10 @@ export function sectionsOf(pages: readonly PageSource[], partials: readonly Part
       label: sectionLabel(pageList.length, uses),
     };
   });
+  const first = (s: SharedSection) => seen.get(s.file) ?? Number.MAX_SAFE_INTEGER;
+  const repeated = (s: SharedSection) => (s.uses > s.pages.length ? 1 : 0);
+  // Array.prototype.sort is stable, so unused partials keep their path order.
+  return sections.sort((a, b) => b.pages.length - a.pages.length || repeated(a) - repeated(b) || first(a) - first(b));
 }
 
 /** The pages of a project folder (`.html` files with `<html>`), skipping dotted paths and inspa's own folders. */

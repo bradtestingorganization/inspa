@@ -1,14 +1,14 @@
 /**
  * C07's canvas note (#1413, master doc › C07-HtmlCss): the first time a shared section is selected in a project, a
  * quiet note (SF-6, `.v-banner--quiet`, top centre like the Interact banner) says it is a shared section and that an
- * edit changes every page that has it. It shows once per project (sectionNote.ts remembers it) and goes when the
+ * edit changes every page that has it. It shows once per project (sectionNoteModel.ts remembers it) and goes when the
  * selection leaves the section or on Got it.
  */
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { useDoc, useSession } from "../stores.js";
 import type { OverlayStore } from "./selection.js";
-import { markNoteSeen, noteSeen, sectionNoteText } from "./sectionNote.js";
+import { markNoteSeen, noteSeen, sectionNoteText } from "./sectionNoteModel.js";
 
 export function SectionNote({ store }: { store: OverlayStore }) {
   const name = useStore(store, (s) => s.selection[0]?.section ?? null);

@@ -43,6 +43,18 @@ describe("shared sections", () => {
     });
   });
 
+  it("orders them as C07 does: most pages first, a once-per-page section before a repeated part, then first use", () => {
+    // site-header, site-footer and feature-card are on both pages; feature-card repeats; button is on one page.
+    expect(sharedSections(TEMPLATE).map((s) => s.name)).toEqual(["site-header", "site-footer", "feature-card", "button"]);
+    const dir = project({
+      "a.html": page(inc("components/z-nav.html") + inc("components/a-foot.html")),
+      "b.html": page(inc("components/z-nav.html") + inc("components/a-foot.html")),
+      "components/z-nav.html": "<nav>n</nav>",
+      "components/a-foot.html": "<footer>f</footer>",
+    });
+    expect(sharedSections(dir).map((s) => s.name)).toEqual(["z-nav", "a-foot"]);
+  });
+
   it("counts a partial used twice on one page as two uses on one page", () => {
     const dir = project({
       "index.html": page(inc("components/card.html") + inc("components/card.html")),
@@ -62,10 +74,10 @@ describe("shared sections", () => {
       "components/unused.html": "<p>never</p>",
     });
     const sections = sharedSections(dir);
-    expect(sections.map((s) => s.name)).toEqual(["button", "footer"]);
+    expect(sections.map((s) => s.name)).toEqual(["footer", "button"]);
     // The nested src resolves against the page, as scripts/include.js does: about/components/button.html is not it.
-    expect(sections[0]).toMatchObject({ pages: ["index.html"], uses: 1 });
-    expect(sections[1]).toMatchObject({ pages: ["about/team.html", "index.html"], uses: 3, label: "3 uses" });
+    expect(sections[1]).toMatchObject({ pages: ["index.html"], uses: 1 });
+    expect(sections[0]).toMatchObject({ pages: ["about/team.html", "index.html"], uses: 3, label: "3 uses" });
   });
 
   it("counts only the pages it is given, when given them", () => {

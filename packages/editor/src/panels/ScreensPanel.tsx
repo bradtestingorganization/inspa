@@ -28,7 +28,9 @@ import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { registerMenu } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
 import { screenRowItems } from "./screens.js";
-import { SHARED_SECTIONS_TITLE, sectionRows, type SectionRow } from "./sections.js";
+import { SHARED_SECTIONS_TITLE, sectionRows, selectSectionOn, type SectionRow } from "./sections.js";
+import { onOverlayLink, overlayLink } from "../layers/overlayLink.js";
+import type { ViewStore } from "../view.js";
 import {
   CHANGED_FILTER,
   filterCounts,
@@ -127,6 +129,18 @@ export function ScreensPanel({
     camera.fly(focus ? focusTarget(f, w, h, width) : flyTarget(view.getState().camera, f, w, h, width));
     // V3-06 MO-LS-16: the frame's ring pulses once (scale 1 → 1.01 → 1, its opacity .5 → 1); reduced motion: no pulse.
     if (!view.getState().reducedMotion) pulseRing(f.id);
+  };
+
+  // A Shared sections row (C07): go to the section's first page, as a screen row does, and select the section there
+  // once the page has drawn it. A second click cancels the first one's wait.
+  const selectedSection = useSelectedSection(view);
+  const sectionWait = useRef<(() => void) | null>(null);
+  useEffect(() => () => sectionWait.current?.(), []);
+  const goSection = (r: SectionRow) => {
+    if (!r.frame) return;
+    sectionWait.current?.();
+    go(r.frame, false);
+    sectionWait.current = selectSectionOn(view, r.frame.id, r.section);
   };
 
   // A row's own short menu (E12 SF-3, "rail rows have their own short menus with the same verbs as their buttons"):
@@ -330,7 +344,7 @@ export function ScreensPanel({
                 {SHARED_SECTIONS_TITLE}
               </span>
               {sectionList.map((r) => (
-                <SectionOption key={r.section.file} row={r} query={query} onClick={() => r.frame && go(r.frame, false)} />
+                <SectionOption key={r.section.file} row={r} query={query} selected={selectedSection === r.section.name} onClick={() => goSection(r)} />
               ))}
             </div>
           )}
@@ -340,14 +354,14 @@ export function ScreensPanel({
   );
 }
 
-/** A shared section's row (C07): its diamond, its name and "2 pages" / "6 uses"; the click goes to its first page. */
-function SectionOption({ row, query, onClick }: { row: SectionRow; query: string; onClick: () => void }) {
+/** A shared section's row (C07): its diamond, its name and "2 pages" / "6 uses"; the click selects it on its first page. */
+function SectionOption({ row, query, selected, onClick }: { row: SectionRow; query: string; selected: boolean; onClick: () => void }) {
   const s = row.section;
   return (
     <div
       role="option"
-      className="v-li ed-sec-row"
-      aria-selected={false}
+      className={`v-li ed-sec-row${selected ? " v-li--on" : ""}`}
+      aria-selected={selected}
       aria-disabled={row.frame ? undefined : "true"}
       tabIndex={-1}
       title={`<${s.name}> · ${s.file}`}
@@ -370,6 +384,28 @@ function SectionOption({ row, query, onClick }: { row: SectionRow; query: string
       <span className="r">{s.label}</span>
     </div>
   );
+}
+
+/** The shared section the canvas has selected (C07: its row reads selected), through the overlay's link; else null. */
+function useSelectedSection(view: ViewStore): string | null {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let off = () => {};
+    const follow = () => {
+      off();
+      const link = overlayLink(view);
+      const read = () => setName(link?.store.getState().selection[0]?.section ?? null);
+      read();
+      off = link ? link.store.subscribe((st, prev) => st.selection !== prev.selection && read()) : () => {};
+    };
+    follow();
+    const unlink = onOverlayLink(view, follow);
+    return () => {
+      unlink();
+      off();
+    };
+  }, [view]);
+  return name;
 }
 
 function NoRows({ filter, query, simple }: { filter: ScreenFilter; query: string; simple: boolean }) {

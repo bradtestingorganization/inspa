@@ -15,7 +15,7 @@ import { liquid } from "@inspa/kit/motion";
 import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
-import { sectionHit } from "./sectionHit.js";
+import { sectionHit, sectionRootIn } from "./sectionHit.js";
 import { SectionNote } from "./SectionNote.js";
 import { linkOverlay } from "../layers/overlayLink.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
@@ -674,6 +674,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           // Not there yet: a page that changed with no message (an insert's hot reload) is asked for its boxes again.
           if (!at) retry.current(frameId, false);
           return at ? refOf(frameId, tree, at.i) : null;
+        },
+        sectionRef: (frameId, section) => {
+          const tree = trees.current.get(frameId)?.tree;
+          const i = tree ? sectionRootIn(tree, section) : null;
+          if (!tree || i === null) {
+            // Not drawn yet (the frame just came live): ask the page for its boxes again.
+            retry.current(frameId, false);
+            return null;
+          }
+          return { ...refOf(frameId, tree, i), section: section.name };
         },
         boxesFor: (frameId, sources) => {
           const tree = trees.current.get(frameId)?.tree;
