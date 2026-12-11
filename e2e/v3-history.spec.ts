@@ -480,13 +480,16 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
     // Sample every frame from the click until the new card has settled.
     const sampling = page.evaluate(
       (old) =>
-        new Promise<{ born: string[]; motions: string[]; states: string[]; moved: string[]; props: string[]; tops: Record<string, number[]> }>((resolve) => {
+        new Promise<{ born: string[]; motions: string[]; states: string[]; moved: string[]; props: string[]; tops: Record<string, number[]>; fromY: Record<string, number> }>((resolve) => {
           const born = new Set<string>();
           const motions: string[] = [];
           const states: string[] = [];
           const moved = new Set<string>();
           const props = new Set<string>();
           const tops: Record<string, number[]> = {};
+          // Where each older card's FLIP starts (its first keyframe's translateY): read off the animation itself, so a busy
+          // machine that draws few frames of the glide still shows it started from the old spot (#1339).
+          const fromY: Record<string, number> = {};
           const t0 = performance.now();
           const tick = () => {
             for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
@@ -500,7 +503,11 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
               for (const a of el.getAnimations()) {
                 const eff = a.effect as KeyframeEffect | null;
                 if (!eff || a instanceof CSSAnimation || a instanceof CSSTransition) continue;
-                if (old.includes(id)) moved.add(id);
+                if (old.includes(id)) {
+                  moved.add(id);
+                  const m = /translate\([^,]+,\s*(-?[\d.]+)px\)/.exec(String(eff.getKeyframes()[0]?.transform ?? ""));
+                  if (m && !(id in fromY)) fromY[id] = Number(m[1]);
+                }
                 for (const kf of eff.getKeyframes()) {
                   for (const k of Object.keys(kf)) if (!["offset", "easing", "composite", "computedOffset"].includes(k)) props.add(k);
                 }
@@ -514,7 +521,7 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
                 return !el?.getAnimations().some((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
               });
             if (settled || performance.now() - t0 > 8000) {
-              return resolve({ born: [...born], motions, states, moved: [...moved], props: [...props], tops });
+              return resolve({ born: [...born], motions, states, moved: [...moved], props: [...props], tops, fromY });
             }
             requestAnimationFrame(tick);
           };
@@ -532,14 +539,16 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
     expect(res.motions).toContain("soft");
     expect(res.states).toContain("opening");
     await expect(first).toHaveAttribute("data-state", "open");
-    // Both older cards glided down with a FLIP on transform only, never a jump: each frame's top is at or below the last.
+    // Both older cards glided down with a FLIP on transform only, never a jump: each starts from where it was drawn (a
+    // translate up by the new card's height), and each frame's top is at or below the last.
     expect(res.moved.sort()).toEqual([...ids].sort());
     for (const p of res.props) expect(["transform", "opacity"]).toContain(p);
     for (const id of ids) {
       const t = res.tops[id]!;
       expect(t.length).toBeGreaterThan(3);
       for (let i = 1; i < t.length; i++) expect(t[i]!).toBeGreaterThanOrEqual(t[i - 1]! - 1);
-      expect(new Set(t).size).toBeGreaterThan(2);
+      expect(t.at(-1)! - t[0]!).toBeGreaterThan(20);
+      expect(res.fromY[id]).toBeLessThan(-20);
     }
   });
 
