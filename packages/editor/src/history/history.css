@@ -456,6 +456,13 @@
   .ed-turn:hover {
     transform: scale(1.01);
   }
+  /* MO-HI-9: a card born at the top enters on liquid's soft spring (inline, per frame), not the mount fade. */
+  .ed-turn[data-born] {
+    animation: none;
+  }
+  .ed-turn[data-born][data-state="opening"] {
+    transition: none;
+  }
   .ed-turn-dot {
     animation: k-breathe 1.8s var(--ease-in-out) infinite alternate;
   }
