@@ -158,7 +158,7 @@ export function componentVariants(
   c: { name: string; props: ComponentProp[]; extends: string[] },
   stories: CatalogueVariant[] = [],
 ): CatalogueVariant[] {
-  const children = takesChildren(c.props, c.extends) ? { children: c.name } : {};
+  const children: Record<string, FixtureValue> = takesChildren(c.props, c.extends) ? { children: c.name } : {};
   const out: CatalogueVariant[] = stories.map((s) => ({ ...s, props: { ...children, ...s.props } }));
   const unions = c.props.filter((p) => p.values?.length && !p.slot && !p.inherited);
   for (const p of unions) {
