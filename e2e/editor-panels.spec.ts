@@ -440,7 +440,10 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
           if (now !== last) marks.landed = performance.now();
           last = now;
           if (!marks.live && body.dataset.detail === "live") marks.live = performance.now();
-          if (performance.now() - marks.click! < 1500) requestAnimationFrame(watch);
+          // Until the frame is live and the camera has been still for 300 ms after, however slow the machine.
+          const done = marks.live && marks.landed && performance.now() - Math.max(marks.live, marks.landed) > 300;
+          if (!done && performance.now() - marks.click! < 15_000) requestAnimationFrame(watch);
+          else marks.watched = performance.now();
         };
         requestAnimationFrame(watch);
       },
@@ -449,8 +452,11 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   });
   await rows(page).filter({ hasText: "Customers" }).click();
   await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
-  // The flight lands, then the selected frame goes live (recorded below, not asserted).
-  await page.waitForTimeout(MAX_FLIGHT_MS + 1000);
+  // The flight lands, then the selected frame goes live: wait for the page's watch to see both (#1520), not a fixed
+  // 1.5 s that a loaded runner overran before the frame mounted.
+  await page.waitForFunction(() => (window as unknown as { __marks: Record<string, number> }).__marks.watched! > 0, undefined, {
+    timeout: 20_000,
+  });
   const { long, loaf, marks } = await page.evaluate(() => {
     const w = window as unknown as {
       __long: { d: number; t: number; n: string }[];
