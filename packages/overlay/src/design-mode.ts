@@ -38,6 +38,8 @@ export interface DesignModeHost {
   setHovered(el: Element | null): void;
   schedule(): void;
   dropInspectorPreviews(): void;
+  /** OV-9: the selection's text is being typed in place, so no handles show. */
+  typing?(): boolean;
 }
 
 export type DesignMode = ReturnType<typeof createDesignMode>;
@@ -344,10 +346,10 @@ export function createDesignMode(host: DesignModeHost) {
     host.schedule();
   }
 
-  /** Design mode: knobs around the selection (hidden while reordering, so the element can be seen moving). */
+  /** Design mode: knobs around the selection (hidden while reordering, so the element can be seen moving, and while typing). */
   function renderHandles() {
     const selected = host.selected();
-    const show = host.mode() === "design" && !!selected && selected.isConnected && drag?.kind !== "reorder";
+    const show = host.mode() === "design" && !!selected && selected.isConnected && drag?.kind !== "reorder" && !host.typing?.();
     if (!show) {
       for (const k of knobs.values()) k.style.display = "none";
       return;

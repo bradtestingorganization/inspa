@@ -392,6 +392,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     setHovered,
     schedule,
     dropInspectorPreviews: stylePreviews.dropAll,
+    typing: () => !!te.editing,
   });
   // Insert from the Library (#339): ./features/insert.ts
   const insert = installInsert(ctx);
@@ -604,6 +605,13 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     const selectRect = rectOf(selectEl);
     const extraRects = extraEls.map(rectOf);
     place(selectBox, selectLabel, selectEl, selectRect, false);
+    // OV-9 (master doc › E06): no handles while typing in place; the outline stays.
+    const typing = !!te.editing;
+    for (const b of [selectBox, ...extraBoxes.map((x) => x.box)]) {
+      if (b.hasAttribute("data-typing") === typing) continue;
+      b.toggleAttribute("data-typing", typing);
+      for (const knob of Array.from(b.children) as HTMLElement[]) knob.style.display = typing ? "none" : "";
+    }
     placeChip(selectEl && selectEl.isConnected ? selectEl : null, selectRect);
     extraBoxes.forEach((b, i) => place(b.box, b.label, extraEls[i] ?? null, extraRects[i], false));
     place(hoverBox, hoverLabel, hoverEl, hoverRect);
@@ -1269,8 +1277,9 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
         ke.preventDefault();
         te.commitText();
       } else if (ke.key === "Escape") {
+        // OV-9 (master doc › E06): Esc keeps the typed text, as ↵ and a click outside do; ⌘Z reverts it.
         ke.preventDefault();
-        te.cancelText();
+        te.commitText();
       } else if (ke.key === " " && !ke.metaKey && !ke.ctrlKey && !ke.altKey && te.editing.el.closest("button")) {
         // #374: Space activates a <button> instead of typing; type it ourselves.
         ke.preventDefault();
