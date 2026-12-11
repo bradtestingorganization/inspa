@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { closeWarmAgents } from "@inspa/core";
+import { closeWarmAgents, getAgentFor } from "@inspa/core";
 import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
@@ -258,7 +258,16 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   // The commands the router serves as Hono handlers given the body (command-routes.ts, #12): the project writes so far.
   // #556: one run scheduler and scope coordinator for the project, once there is a design session to land runs on.
   const editSession = editOpts?.session;
-  const daemonRuns = editOpts && editSession ? createDaemonRuns({ root: editOpts.root, session: () => editSession.ensure(), events }) : undefined;
+  // runs.enqueue runs the same agent as POST /api/edit, read per enqueue (#524: settings + env).
+  const daemonRuns =
+    editOpts && editSession
+      ? createDaemonRuns({
+          root: editOpts.root,
+          session: () => editSession.ensure(),
+          events,
+          agent: () => (typeof editOpts.agent === "function" ? editOpts.agent() : (editOpts.agent ?? getAgentFor(editOpts.root, "edit"))),
+        })
+      : undefined;
   const commands = [...createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) }), ...(daemonRuns?.routes ?? [])];
   const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
   // Keep local HTTP/1.1 sockets open longer than Node's 5 s default so bursty client requests don't hit close races.
