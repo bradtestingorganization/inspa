@@ -69,6 +69,8 @@ export interface OverlayKeysDeps {
   tree: (frameId: string) => BoxTree | null;
   /** The element ref of tree index `i` on `frameId` (the layer's `refOf`, confined to an entered component). */
   ref: (frameId: string, tree: BoxTree, i: number) => ElementRef | null;
+  /** The one like-this count for `el` (#1191, layers/matchingCount.ts likeThisCount), when the layer knows it. */
+  likeCount?: (el: ElementRef) => number | null;
 }
 
 export function useOverlayKeys(store: OverlayStore, deps: OverlayKeysDeps): void {
@@ -101,7 +103,7 @@ export function useOverlayKeys(store: OverlayStore, deps: OverlayKeysDeps): void
             frameId: first.frameId,
             src: first.src,
             ...(first.usage ? { usage: first.usage } : {}),
-            count: all.length,
+            count: deps.likeCount?.(first) ?? all.length,
           });
         }
         return;
