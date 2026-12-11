@@ -220,6 +220,25 @@ test("#1310: Ctrl+A then Backspace empties the input; a cleared /st never prefix
   await expect(input).toHaveValue("");
 });
 
+test("#1310 controls row: sans chips, ×3 on is an ink fill and the hint says ↵ 3 options; mode words as drawn", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  const x3 = page.getByTestId("composer-x3");
+  await expect(x3).toBeVisible();
+  const font = await x3.evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(font).not.toMatch(/mono/i);
+  await x3.click();
+  await expect(x3).toHaveAttribute("aria-pressed", "true");
+  const [bg, ink] = await x3.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).getPropertyValue("--ink").trim()]);
+  expect(bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(ink.length).toBeGreaterThan(0);
+  await expect(page.getByTestId("composer-hint")).toHaveText("↵ 3 options");
+  await page.getByTestId("composer-mode").click();
+  const menu = page.getByTestId("composer-mode-menu");
+  for (const [m, word] of [["visual", "Visual only"], ["ask", "Ask first"], ["auto", "Anything"]] as const)
+    await expect(menu.getByTestId(`composer-mode-${m}`)).toContainText(word);
+});
+
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
