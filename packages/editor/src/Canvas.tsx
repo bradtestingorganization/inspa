@@ -48,7 +48,7 @@ import type { ViewStore } from "./view.js";
 import {
   boundCamera,
   boxesInMarquee,
-  clearOnX,
+  clearOfChrome,
   fitFrames,
   gridSpacing,
   keepInSafe,
@@ -321,7 +321,8 @@ function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivEle
  *
  * Making room for a selection is the chrome's own: the rail's MO-LS-4 (a panel opening over the selected frame) and
  * the inspector's MO-INS-1 (opening over the selection). With frames selected, the canvas moves only when the
- * selection is already clear of the new chrome (so the chrome doesn't move), keeping the other whole frames clear too
+ * selection is already clear of the new chrome itself (so the chrome doesn't move; in the safe area's 24 px band counts
+ * as clear, #1157 part 3), keeping the other whole frames clear too
  * (the audit's /invoices selected, then the inspector opening over /settings); an element selected inside a frame
  * leaves the camera to the inspector. Such a move has no way back on close (MO-INS-2 keeps the camera).
  */
@@ -371,11 +372,11 @@ function useSafeAreaCamera(
       // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift. Nor does
       // the canvas move under a drag that made or carries the selection (a marquee, a frame dragged by its header): the
       // frames would slide away from the pointer mid-gesture.
-      if (keep.length && (gesture() || pressing || !clearOnX(cam, keep, s, w))) {
+      if (keep.length && (gesture() || pressing || !clearOfChrome(cam, keep, s, w))) {
         if (gesture() && pressing) dragged = true;
         stopSelGlide();
         // A press that may still become a drag: decide on its release (a click makes the room then, a drag never).
-        if (pressing && !gesture() && clearOnX(cam, keep, s, w)) held ??= prev;
+        if (pressing && !gesture() && clearOfChrome(cam, keep, s, w)) held ??= prev;
         return;
       }
       const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);

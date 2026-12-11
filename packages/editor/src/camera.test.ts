@@ -589,6 +589,24 @@ describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1
     expect(keepInSafe(cam, frames, closed, { ...closed, left: 329 }, VW, VH, [frames[0]!])).toBeNull();
   });
 
+  it("a selection in the safe area's 24 px band but clear of the chrome: the canvas still keeps the others clear (#1157 part 3)", () => {
+    // The selection's right edge 10 px left of the inspector (in the band, not under it): MO-INS-1 has nothing to
+    // shift, so the canvas makes the room, and the wider screen below no longer ends under the inspector.
+    const sel = { x: 0, y: 0, w: 1000, h: 400 };
+    const other = { x: 0, y: 500, w: 1300, h: 400 };
+    const c = { zoom: 0.5, x: 1132 - 10 - 500, y: 120 };
+    const open = { ...closed, right: 332 };
+    const next = keepInSafe(c, [sel, other], closed, open, VW, VH, [sel]);
+    expect(next).not.toBeNull();
+    expect(next!.zoom).toBe(c.zoom);
+    for (const f of [sel, other]) {
+      expect(onScreen(next!, f).right).toBeLessThanOrEqual(VW - 332 + 0.5);
+      expect(onScreen(next!, f).left).toBeGreaterThanOrEqual(closed.left - 0.5);
+    }
+    // 1 px under the inspector is the chrome's to clear (MO-INS-1): the canvas stays out of the way.
+    expect(keepInSafe({ ...c, x: 1132 + 1 - 500 }, [sel, other], closed, open, VW, VH, [sel])).toBeNull();
+  });
+
   it("a close is the same move the other way, and no change is no move", () => {
     const back = keepInSafe(cam, [], { ...closed, left: 329 }, closed, VW, VH)!;
     expect(back.x - cam.x).toBeCloseTo(-(329 - 80) / 2, 5);
