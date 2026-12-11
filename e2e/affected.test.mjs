@@ -443,6 +443,8 @@ group("e2e/affected.mjs", () => {
       expect(ciPlanOutput(plan), f).toContain("\nprojects=\n");
     }
     expect(ciPlan([".github/workflows/ci.yml"]).summary).toContain("CI changed: .github/workflows/ci.yml");
+    // only ci.yml and what it calls (CI_PR_PATHS): main-e2e.yml runs on main, on its own schedule (#1135)
+    expect(ciPlan([".github/workflows/main-e2e.yml"]).shards).toBe(0);
     expect(ciPlan(["packages/overlay/src/index.ts"]).summary).toContain("no project maps packages/overlay/src/index.ts");
     // ... even next to a small change
     expect(ciPlan(["packages/ui/src/Settings.tsx", "packages/overlay/src/index.ts"]).all).toBe(true);
