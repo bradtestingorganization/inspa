@@ -27,6 +27,8 @@ import { resolveAppUrl, type InspaApi } from "../api.js";
 import { newId, SCREEN_VIEWPORTS, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
+import { withAddedScreens } from "../modes/screenPages.js";
+import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
 export const SCAN_PAGE_TIMEOUT_MS = 6000;
 export const SCAN_SETTLE_MS = 300;
@@ -197,6 +199,21 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       live = false;
     };
   }, [api, doc, query, save]);
+
+  // SR-6 (#1386): a run that added pages (an open or project-level prompt) gets a screen per new page, below the others.
+  useEffect(() => {
+    if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
+    const on = (e: Event) => {
+      const added = (e as CustomEvent<{ routes?: unknown }>).detail?.routes;
+      const routes = Array.isArray(added) ? added.filter((r): r is string => typeof r === "string" && r.startsWith("/")) : [];
+      if (!routes.length) return;
+      void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
+        .then(([list, url]) => save((ws) => withAddedScreens(ws, routes), url, list.routes, true))
+        .catch(() => undefined);
+    };
+    window.addEventListener(ROUTES_ADDED_EVENT, on);
+    return () => window.removeEventListener(ROUTES_ADDED_EVENT, on);
+  }, [api, query, save]);
 
   return useMemo(
     () =>

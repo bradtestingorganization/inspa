@@ -98,7 +98,8 @@ export function withDrafts(
       frames.push(f);
       // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
       // its header shows the draft's file. An explore draft made real into Drafts lands as one (FR-19).
-      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file, route: proposedRouteOf(f.id, f.name) };
+      if (proto)
+        facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file, route: proposedRouteOf(f.id, f.name) };
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
@@ -600,11 +601,7 @@ export async function makeDraftReal(
   const draft = draftSlugOfFile(mine.file);
   const made = await make({ name, ...(route ? { route } : {}), ...(draft ? { draft } : {}) });
   if (!made.ok) {
-    toast(
-      made.reason === "no-router"
-        ? `${made.error}. Ask the agent to add the ${route || name} page and its route.`
-        : made.error,
-    );
+    toast(made.reason === "no-router" ? `${made.error}. Ask the agent to add the ${route || name} page and its route.` : made.error);
     return made;
   }
   if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));

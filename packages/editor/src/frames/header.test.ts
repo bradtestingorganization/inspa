@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
 import { placeBar } from "../selectionBar/barModel.js";
-import { cleanRoute, HEADER_GAP, HEADER_H, headerLane, headerLaneOnScreen, headerMode, headerSub, modeKey, modeOf, resizeLabel, snapStops, snapWidth } from "./header.js";
+import {
+  cleanRoute,
+  HEADER_GAP,
+  HEADER_H,
+  headerLane,
+  headerLaneOnScreen,
+  headerMode,
+  headerSub,
+  modeKey,
+  modeOf,
+  resizeLabel,
+  snapStops,
+  snapWidth,
+} from "./header.js";
 
 // V3-02 T-CV-03: every frame has its own 24 px header lane, 4 px above it, that nothing covers.
 describe("the header lane (V3-02 T-CV-03)", () => {

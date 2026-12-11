@@ -251,9 +251,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         </span>
       )}
       {/* SR-6: a new screen's route, the one Make it real gives its page; the designer can change it here. */}
-      {draft && !facts?.take && facts?.route !== undefined && mode.route && (
-        <ProposedRoute id={f.id} route={facts.route} propose={commands.proposeRoute} />
-      )}
+      {draft && !facts?.take && facts?.route !== undefined && mode.route && <ProposedRoute id={f.id} route={facts.route} propose={commands.proposeRoute} />}
       {/* A pinned frame (FR-10); a screen showing one of its pins through the state chip is still its screen. */}
       {f.recipe !== undefined && f.stateOf && (
         <span className="v-chip v-chip--pin" data-testid="editor-frame-pinned">

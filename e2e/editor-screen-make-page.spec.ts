@@ -115,7 +115,12 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   await page.keyboard.press("Escape");
   await page.keyboard.press("Shift+H");
   await expect(page.getByTestId("history")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId("history-entry").filter({ hasText: /Pricing/ }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page
+      .getByTestId("history-entry")
+      .filter({ hasText: /Pricing/ })
+      .first(),
+  ).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.getByTestId("editor-toast").filter({ hasText: /Undid/ })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 15_000 }).toBe(false);

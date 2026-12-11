@@ -3,11 +3,21 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Frame, FrameFacts, FramesStore } from "@inspa/editor";
 import type { WorkspaceDoc } from "../canvasModel.js";
+import type { InspaApi } from "../api.js";
 import type { MadeRealPlace } from "./hostDrafts.js";
+import { announceAddedRoutes, ROUTES_ADDED_EVENT } from "./hostRuns.js";
 import { draftSlugOfFile, makeDraftReal, newScreenName, proposedRouteOf, withoutDraftScreen } from "./hostDrafts.js";
 
 const at: Frame = { id: "bd:x1", name: "pricing", route: "", x: 1440, y: 0, w: 1280, h: 800, src: null, draft: true };
-const mine: FrameFacts = { states: [], current: null, viewport: 1280, theme: "system", status: { kind: "live" }, kind: "draft", file: "inspa/drafts/pricing/A.tsx" };
+const mine: FrameFacts = {
+  states: [],
+  current: null,
+  viewport: 1280,
+  theme: "system",
+  status: { kind: "live" },
+  kind: "draft",
+  file: "inspa/drafts/pricing/A.tsx",
+};
 const unused = {} as FramesStore;
 const place = {} as MadeRealPlace;
 
@@ -49,7 +59,14 @@ describe("withoutDraftScreen", () => {
 
 describe("makeDraftReal", () => {
   it("asks for the page with its name, its proposed route and its draft", async () => {
-    const make = vi.fn(async () => ({ ok: true as const, route: "/pricing", file: "src/pages/Pricing.tsx", component: "Pricing", files: [], message: "Made Pricing a page at /pricing" }));
+    const make = vi.fn(async () => ({
+      ok: true as const,
+      route: "/pricing",
+      file: "src/pages/Pricing.tsx",
+      component: "Pricing",
+      files: [],
+      message: "Made Pricing a page at /pricing",
+    }));
     const refresh = vi.fn();
     const r = await makeDraftReal(undefined, unused, place, refresh, at, mine, make);
     expect(make).toHaveBeenCalledWith({ name: "Pricing", route: "/pricing", draft: "pricing" });
@@ -72,5 +89,23 @@ describe("proposedRouteOf", () => {
   it("proposes the route from a new screen's name", () => {
     expect(proposedRouteOf("bd:x9", "pricing")).toBe("/pricing");
     expect(proposedRouteOf("bd:x9", "Team plans")).toBe("/team-plans");
+  });
+});
+
+describe("announceAddedRoutes (an open run that added pages)", () => {
+  it("sends out the routes the run added, and nothing when it added none", async () => {
+    const after = [
+      { path: "/dashboard", source: "router" },
+      { path: "/pricing", source: "router" },
+      { path: "/x/:id", source: "router", dynamic: true },
+    ];
+    const api = { getRoutes: async () => ({ routes: after }) } as unknown as InspaApi;
+    const target = new EventTarget();
+    const seen: unknown[] = [];
+    target.addEventListener(ROUTES_ADDED_EVENT, (e) => seen.push((e as CustomEvent).detail));
+    expect(await announceAddedRoutes(api, [{ path: "/dashboard" }], target)).toEqual(["/pricing"]);
+    expect(seen).toEqual([{ routes: ["/pricing"] }]);
+    expect(await announceAddedRoutes(api, after, target)).toEqual([]);
+    expect(seen).toHaveLength(1);
   });
 });
