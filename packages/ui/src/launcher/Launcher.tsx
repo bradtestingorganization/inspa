@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "../Wordmark.js";
 import { createLauncherApi, type LauncherApi } from "./api.js";
+import { AskUrl } from "./AskUrl.js";
 import { FAILURE_ID, LauncherContext, type LauncherContextValue, type LauncherFailure } from "./context.js";
 import { COUNT_ID, OpenProgress } from "./OpenProgress.js";
 import { openProject, stepCount, type OpenProgress as Progress, type StepReport } from "./open-project.js";
@@ -151,7 +152,8 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
         if (!live()) return;
         setStopping(false);
         const result = await openProject(path, {
-          steps,
+          // On an address (#1423) the app already runs: no step starts one.
+          steps: opts?.url ? steps.filter((s) => s.id !== "devserver") : steps,
           api,
           live,
           emit: setProgress,
@@ -171,7 +173,9 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
             opts?.drafts ? withFirstDrafts(result.editorUrl, opts.drafts) : opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl,
           );
         if (result.kind !== "failed") return;
-        setFailure({ path, message: result.message });
+        // #1423: a folder Inspa can't place asks for the address its app runs on; an address that did not open asks again.
+        const askUrl = result.askUrl === true || !!opts?.url;
+        setFailure({ path, message: result.message, ...(askUrl ? { askUrl } : {}), ...(opts?.url ? { url: opts.url } : {}) });
         setOpening(null);
         setProgress(null);
       })();
@@ -261,6 +265,7 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
                 {failure.message}
               </p>
             ) : null}
+            {failure?.askUrl ? <AskUrl key={failure.path} failure={failure} onOpen={(url) => open(failure.path, { url })} /> : null}
             {onHome.map(({ id, title, Component }) => (
               <section key={id} className="ipl-section" aria-label={title} data-screen={id}>
                 {title ? <h2 className="ipl-section-title">{title}</h2> : null}

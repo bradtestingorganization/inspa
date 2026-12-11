@@ -77,7 +77,7 @@ test("an explore draft's frame renders the draft from the app's harness, not a n
 //   Throughout: no agent run and `git status` of the demo copy unchanged (FR-19); the drawing stays on the canvas.
 test.describe("Make this on a drawing", () => {
   test.describe.configure({ mode: "serial" });
-  type Rec = { id: string; fidelity?: string; parent?: { route?: string } | null; rejected?: unknown };
+  type Rec = { id: string; fidelity?: string; parent?: { route?: string; file?: string } | null; rejected?: unknown };
   const drafts = async (page: Page): Promise<Rec[]> =>
     ((await (await page.request.get(new URL("/api/explore-drafts", baseUrl).toString())).json()) as { drafts: Rec[] }).drafts;
   const runs = async (page: Page): Promise<number> => {
@@ -390,5 +390,73 @@ test.describe("Make this on a drawing", () => {
     await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
     await expect(page.getByTestId("editor-selbar")).toBeVisible();
     await expect(makeThis(page)).toHaveCount(0);
+  });
+
+  // Make this ×3 over a screen on a links-only router (#1366; #1314 AC4, PF-Explore 02 Sketch): Ledgerly's hand-rolled
+  // router gives discovery no page for /invoices, so the host finds the page the screen draws (SR-3's runtime fallback,
+  // InvoicesPage.tsx, named for the route, past the Sidebar every screen shares) and sends it as the parent's file. The
+  // route answers `library: "screen"`: each take starts from the Invoices page's code. git status and the branch stay.
+  test("×3 over the Invoices screen on a links-only router: three takes seeded from the screen's page, git unchanged", async ({ page }, info) => {
+    test.setTimeout(150_000);
+    const routes = (await (await page.request.get(new URL("/api/routes", baseUrl).toString())).json()) as {
+      router?: string;
+      routes: { path: string; page?: { file?: string } }[];
+    };
+    // The case this covers: discovery knows the route but names no page for it.
+    expect(routes.routes.find((r) => r.path === "/invoices")?.page?.file).toBeUndefined();
+    await open(page);
+    const before = await drafts(page);
+    const statusBefore = git(app, "status", "--porcelain");
+    const headBefore = git(app, "rev-parse", "HEAD");
+    const branchBefore = git(app, "rev-parse", "--abbrev-ref", "HEAD");
+    // The frame has drawn the page (and so reported what it draws) before the drawing.
+    const inside = page.locator('[data-frame="s1"]').frameLocator("iframe.ed-app");
+    await expect(inside.locator('[data-inspa-src*="InvoicesPage.tsx"]').first()).toBeAttached({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    const s1b = (await page.locator('[data-frame="s1"]').boundingBox())!;
+    const [cx, cy] = [s1b.x + s1b.width / 2, s1b.y + s1b.height / 2];
+    await page.keyboard.press("r");
+    await drag(page, [cx - 80, cy - 40], [cx + 80, cy + 40]);
+    await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
+    await expect(makeThisX3(page)).toBeVisible();
+    const replied = page.waitForResponse((r) => r.url().endsWith("/api/sketch-drafts") && r.request().method() === "POST", { timeout: 60_000 });
+    await makeThisX3(page).click();
+    const res = await replied;
+    const sent = res.request().postDataJSON() as {
+      takes: number;
+      parent?: { route: string; file?: string };
+    };
+    const reply = (await res.json()) as {
+      ok: boolean;
+      library?: string;
+      takes?: { letter: string; code: string }[];
+    };
+    expect(res.status(), JSON.stringify(reply)).toBe(200);
+    expect(sent.takes).toBe(3);
+    expect(sent.parent).toEqual({
+      route: "/invoices",
+      file: "src/billing/InvoicesPage.tsx",
+    });
+    expect(reply.library).toBe("screen");
+    // Each take's A.tsx starts from the Invoices page's own code.
+    expect(reply.takes).toHaveLength(3);
+    for (const t of reply.takes!) {
+      expect(t.code, `take ${t.letter}`).toContain("export function InvoicesPage(");
+      expect(t.code, `take ${t.letter}`).toContain("function InvoicesLoadingStatus(");
+    }
+    await expect(page.getByTestId("editor-toast").filter({ hasText: "Made 3 lo-fi drafts to pick from" })).toBeVisible({ timeout: 30_000 });
+    const made = (await drafts(page)).filter((d) => !before.some((b) => b.id === d.id));
+    expect(made).toHaveLength(3);
+    for (const d of made)
+      expect(d.parent).toEqual({
+        route: "/invoices",
+        file: "src/billing/InvoicesPage.tsx",
+      });
+    await page.screenshot({
+      path: info.outputPath("make-this-x3-over-screen.png"),
+    });
+    expect(git(app, "status", "--porcelain")).toBe(statusBefore);
+    expect(git(app, "rev-parse", "HEAD")).toBe(headBefore);
+    expect(git(app, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branchBefore);
   });
 });

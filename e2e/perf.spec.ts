@@ -2,7 +2,8 @@
 // e2e/perf-budgets.json, on the editor (@inspa/editor, the only editor since #885: `inspa` opens it at `/`). The
 // hover outline (ms and frames), any click to a visible change, the longest main-thread task during hover and drag,
 // and composer suggestions after a key, on the demo's one-screen canvas; the overhead Inspa adds around the agent on an
-// edit (#1372), from each fake-agent edit's recorded timing; the first frame after opening Ledgerly (SY-6, SH-6); pan
+// edit (#1372), from each fake-agent edit's recorded timing; the first frame after opening Ledgerly (SY-6, SH-6), warm
+// and, in main-e2e's perf job, on a cold start (#1454); pan
 // and zoom and long tasks on a canvas of 40 frames with 8 live (SY-6, SH-3 level of detail); the daemon's start and the
 // time from starting `inspa` next to a dev server that is already running to the canvas showing the app (#126, #416);
 // and (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
@@ -29,6 +30,7 @@ import { canvasWorkspace } from "./canvas-screens.mjs";
 import { isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { startFakePresenceRoom } from "./fake-presence-room";
 import { attributed, attributionLine, type LongTaskEntry, owned } from "./long-task-attribution.mjs";
+import { coldLine, coldOpen } from "./perf-cold-start";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -52,6 +54,8 @@ const MANY_SCREENS = 40;
 /** `devToCanvas` (#126): each sample is a whole start of `inspa`, so there are few of them and their median is judged. */
 const DEV_WARMUP = 1;
 const DEV_STARTS = 5;
+/** `firstFrameCold` and `whiteBoxCold` (#1454): each open is a whole cold start, so few of them, and their median. */
+const COLD_OPENS = 3;
 
 // No retry (#1601): a pass must be a pass of the median of the rounds, not the better of two tries.
 // One test at a time (#1131): the config is fullyParallel, so with the CI runner's 2 workers T-MO-08's long-task
@@ -587,7 +591,7 @@ async function centre(l: Locator) {
 
 test("the editor, the daemon and the edit loop stay within the speed budgets", async ({ browser, page }) => {
   // Up to `rounds` rounds of every metric.
-  test.setTimeout(300_000 * rules.rounds);
+  test.setTimeout(420_000 * rules.rounds);
   await page.setViewportSize({ width: 1440, height: 900 });
   const results: Result[] = [];
   /**
@@ -844,6 +848,227 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     }
   });
 
+  // Direct edit written and first agent sign (#1414; master doc › ARCH-Target, Budgets: "direct edit written to the
+  // file ≤ 300 ms", "first sign an agent is working ≤ 1 s"; E14-System › SY-6 "agent shows its plan or first step:
+  // 1 s"), rebuilt on the editor after #885 removed the classic editor's rows. In a fresh tab on this file's `inspa`.
+  // `written`: the Inspector's Props menu for the Export button's `variant` (IN-5, a direct edit through
+  // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its epoch time,
+  // timeOrigin + timeStamp) to the first read of InvoicesPage.tsx, polled from Node every 2 ms, that holds the new
+  // call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
+  // to the frame that paints the run's card in the runs stack (packages/editor/src/runs, `run-card`), each run left to
+  // land before the next; the median of a few prompts, as each one is a whole agent run. Both reported only until
+  // main's perf runs give them a baseline, as #180 did.
+  await test.step("direct edit written, direct edit visible and first agent sign", async () => {
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await tab.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+      await tab.goto(new URL("/", baseUrl).toString());
+      await expect(tab.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+      const iframe = tab.locator("iframe.ed-app").first();
+      await expect(iframe).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+      const live = tab.frameLocator("iframe.ed-app").first();
+      await expect(live.getByRole("button", { name: "Export" }).first()).toBeVisible({ timeout: 60_000 });
+      await expect(tab.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+      /** Hover then click an element of the live frame, once the overlay names it `name`. */
+      const pickInApp = async (l: Locator, name: string) => {
+        const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+        });
+        const r = await l.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+        });
+        const p = { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
+        await tab.mouse.move(p.x, p.y);
+        await expect(tab.getByTestId("editor-hover")).toHaveAttribute("data-name", name);
+        await tab.mouse.down();
+        await tab.mouse.up();
+      };
+
+      const file = join(app, "src/billing/InvoicesPage.tsx");
+      const callSite = (v: string) => `<Button variant="${v}">Export</Button>`;
+      expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
+      await pickInApp(live.locator(".btn--secondary").first(), "Button");
+      const menu = tab.getByTestId("editor-props").locator('[data-prop="variant"]').getByRole("combobox", { name: "variant" });
+      await expect(menu).toHaveValue("secondary", { timeout: 15_000 });
+      let current = "secondary";
+      let lostFlips = 0;
+      let propsReadAt = Date.now();
+      const onProps = (r: { url(): string }) => {
+        if (r.url().includes("/api/props?")) propsReadAt = Date.now();
+      };
+      tab.on("request", onProps);
+      tab.on("response", onProps);
+      /** One direct edit: the menu flipped, then ms from its change event to the file holding the new value. */
+      const writeOnce = async () => {
+        const next = current === "secondary" ? "primary" : "secondary";
+        // A flip made while the Inspector replaces its row (its re-read after the last write's hot reload) is lost:
+        // no write is sent. Such a flip is made again, and timed from the change that was sent.
+        let wrote: ReturnType<typeof tab.waitForResponse> | undefined;
+        for (let attempt = 0; !wrote; attempt++) {
+          await tab.evaluate(() => {
+            const w = window as unknown as { __written?: number };
+            delete w.__written;
+            window.addEventListener("change", (e) => (w.__written = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
+          });
+          const sent = tab.waitForRequest((r) => r.url().includes("/api/prop-edit"), { timeout: 2_000 });
+          const res = tab.waitForResponse((r) => r.url().includes("/api/prop-edit"), { timeout: 15_000 });
+          res.catch(() => undefined);
+          await menu.selectOption(next);
+          if (
+            await sent.then(
+              () => true,
+              () => false,
+            )
+          )
+            wrote = res;
+          else if (attempt >= 3) throw new Error(`the Inspector sent no write for variant ${next} in ${attempt + 1} tries`);
+          else lostFlips++;
+        }
+        const want = callSite(next);
+        const deadline = Date.now() + 10_000;
+        let at = 0;
+        while (!at) {
+          if (readFileSync(file, "utf8").includes(want)) at = Date.now();
+          else if (Date.now() > deadline) {
+            const res = await wrote.catch(() => undefined);
+            throw new Error(`the direct edit to ${next} was not written to InvoicesPage.tsx (prop-edit: ${res?.status()} ${await res?.text()})`);
+          } else await new Promise((r) => setTimeout(r, 2));
+        }
+        const start = await tab.evaluate(() => (window as unknown as { __written?: number }).__written);
+        expect(start, "the select's change event was seen").toBeDefined();
+        const res = await wrote;
+        expect(res.ok(), `prop-edit to ${next}: ${await res.text()}`).toBe(true);
+        current = next;
+        // Settled before the next flip: the live frame shows the new variant (the app hot-reloaded the write) and the
+        // Inspector reads it back (the next write's `expect` must be the file's value).
+        await expect(live.locator(`.btn--${next}`, { hasText: "Export" })).toHaveCount(1, { timeout: 15_000 });
+        await expect(menu).toHaveValue(next, { timeout: 15_000 });
+        // After a write the Inspector reads the call site again (`/api/props`), and again once the hot reload has
+        // re-resolved the selection; a flip while its row is being replaced is lost. Wait until those reads are done.
+        await expect.poll(() => Date.now() - propsReadAt, { timeout: 15_000, intervals: [50] }).toBeGreaterThan(400);
+        await expect(menu).toHaveValue(next, { timeout: 15_000 });
+        return at - start!;
+      };
+      await metric("written", async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) out.push(await writeOnce());
+        return out.slice(-SAMPLES);
+      });
+      if (current !== "secondary") await writeOnce();
+      if (lostFlips) console.log(`written: ${lostFlips} flips of the Inspector's menu sent no write and were made again`);
+      expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
+
+      // `editVisible` (#1414; ARCH-Target "direct edit visible (optimistic) ≤ 100 ms"; `clickV2` is click to selection,
+      // not an edit landing in the frame): the Design tab's spacing X field on a selected StatusPill, stepped with ↑ and
+      // ↓ in turn (V3-07: a step previews at once, `inspa:style-preview` to the frame; nothing is written until ↵). From
+      // the key's keydown in the editor (epoch time) to the animation frame after the live frame's pill has the new
+      // computed padding (the frame that paints it, as `armVisibleClick` ends), also in epoch time. Esc after the last
+      // step drops the preview, so the file is never touched.
+      await tab.keyboard.press("Escape");
+      const pill = live.locator(".invoice-table .pill--overdue").first();
+      await pickInApp(pill, "StatusPill");
+      await expect(tab.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open", { timeout: 15_000 });
+      const spacingHead = tab.getByTestId("editor-design-spacing-head");
+      await expect(spacingHead).toBeVisible({ timeout: 15_000 });
+      if ((await spacingHead.getAttribute("aria-expanded")) !== "true") await spacingHead.click();
+      await expect(spacingHead).toHaveAttribute("aria-expanded", "true");
+      const padX = tab.getByTestId("editor-field-pad-x").locator("input");
+      await padX.focus();
+      const appFrame = (await (await iframe.elementHandle())!.contentFrame())!;
+      const pillSel = ".invoice-table .pill--overdue";
+      const pillSource = () => ["src/components/StatusPill.tsx", "src/components/StatusPill.css"].map((f) => readFileSync(join(app, f), "utf8")).join("\n");
+      const sourceBefore = pillSource();
+      let up = true;
+      const visibleOnce = async () => {
+        await expect(padX).toBeFocused();
+        const before = await appFrame.evaluate((sel) => {
+          const w = window as unknown as { __edit?: { shown?: number }; __editObs?: MutationObserver };
+          w.__editObs?.disconnect();
+          const el = document.querySelector(sel)!;
+          const from = getComputedStyle(el).paddingLeft;
+          const c: { shown?: number } = {};
+          w.__edit = c;
+          const obs = new MutationObserver(() => {
+            if (c.shown !== undefined || getComputedStyle(el).paddingLeft === from) return;
+            obs.disconnect();
+            c.shown = 0;
+            requestAnimationFrame(() => (c.shown = performance.timeOrigin + performance.now()));
+          });
+          w.__editObs = obs;
+          obs.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+          return from;
+        }, pillSel);
+        await tab.evaluate(() => {
+          const w = window as unknown as { __editDown?: number };
+          delete w.__editDown;
+          window.addEventListener("keydown", (e) => (w.__editDown = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
+        });
+        await tab.keyboard.press(up ? "ArrowUp" : "ArrowDown");
+        up = !up;
+        let shown = 0;
+        await expect
+          .poll(async () => (shown = await appFrame.evaluate(() => (window as unknown as { __edit?: { shown?: number } }).__edit?.shown ?? 0)), {
+            timeout: 10_000,
+            intervals: [5],
+            message: `the step from padding ${before} showed in the live frame`,
+          })
+          .toBeGreaterThan(0);
+        const down = await tab.evaluate(() => (window as unknown as { __editDown?: number }).__editDown);
+        expect(down, "the step's keydown was seen").toBeDefined();
+        // Let the Inspector take the frame's fresh computed style before the next step.
+        await tab.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 30))));
+        return shown - down!;
+      };
+      await metric("editVisible", async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) out.push(await visibleOnce());
+        return out.slice(-SAMPLES);
+      });
+      // Esc mid-edit reverts the field and drops the preview: the pill is back as it was and its file never changed.
+      await tab.keyboard.press("Escape");
+      await expect.poll(pillSource).toBe(sourceBefore);
+
+      await tab.keyboard.press("Escape");
+      await pickInApp(live.locator(".pill").first(), "StatusPill");
+      const stack = tab.getByTestId("runs-stack");
+      const input = tab.getByTestId("composer-input");
+      let prompts = 0;
+      const failedBefore = Number((await stack.getAttribute("data-failed")) ?? 0);
+      const signOnce = async () => {
+        const landed = Number((await stack.getAttribute("data-landed")) ?? 0);
+        await input.click();
+        await expect(input).toBeFocused();
+        await tab.keyboard.type(`Softer pill ${++prompts}`);
+        // The cards already there are marked, so the sign armed is this run's new card.
+        await tab.evaluate(() => {
+          document.querySelectorAll('[data-testid="run-card"]').forEach((el) => el.setAttribute("data-perf-seen", ""));
+        });
+        const edit = tab.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
+        await armVisibleClick(tab, '[data-testid="run-card"]:not([data-perf-seen])', true, "keydown");
+        await tab.keyboard.press("Enter");
+        const ms = await visibleClickMs(tab, `prompt ${prompts} → its run card`);
+        const body = (await edit).postDataJSON() as { selection: { component?: string } };
+        expect(body.selection.component, "the prompt is anchored on the selected StatusPill").toBe("StatusPill");
+        await expect(stack).toHaveAttribute("data-landed", String(landed + 1), { timeout: 60_000 });
+        return ms;
+      };
+      await metric(
+        "agentSign",
+        async () => {
+          const out: number[] = [];
+          for (let i = 0; i < DEV_WARMUP + DEV_STARTS; i++) out.push(await signOnce());
+          return out.slice(-DEV_STARTS);
+        },
+        median,
+      );
+      await expect(stack).toHaveAttribute("data-failed", String(failedBefore));
+    } finally {
+      await tab.close();
+    }
+  });
+
   // Edit overhead (#1372): what Inspa adds around the agent. Fake-agent edits through the real edit API
   // (the page stays open, so the app hot-reloads each one); each session step's `timing` says when the edit
   // was queued, when the agent started and finished and when the step was recorded. Last, because it edits a file.
@@ -946,6 +1171,43 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       median,
     );
   });
+
+  // The first frame on a COLD start (#1454; SY-6, SH-6), next to the warm row above: each open is a new user's first
+  // one, on a fresh copy of the demo with no Vite cache, no saved canvas and a fresh `inspa` (e2e/perf-cold-start.ts
+  // says what is read and why). The warm row's opens never hit that path, so audit #1417 saw 6+ s of white boxes
+  // (#1419) while it passed. `firstFrameCold` is navigation start to the frame that paints the first loaded tile or
+  // app of the canvas the open settles on; `whiteBoxCold` is the longest stretch with frames on the canvas and none
+  // showing content or a skeleton (SH-6: a skeleton by 300 ms). Both are the median of COLD_OPENS opens (each a whole
+  // start, so no warm-up), read from the same opens, and reported only until #1419 lands and ten main runs fit
+  // (perf-budgets.json). A cold open costs a whole start, so they run only where INSPA_PERF_COLD is set: main-e2e's
+  // perf job, not a pull request's.
+  if (process.env.INSPA_PERF_COLD) {
+    await test.step("first frame after opening Ledgerly on a cold start (new editor)", async () => {
+      const coldRound = async () => {
+        const shown: number[] = [];
+        const white: number[] = [];
+        for (let i = 0; i < COLD_OPENS; i++) {
+          const o = await coldOpen(browser);
+          console.log(coldLine(i + 1, o));
+          shown.push(o.shown);
+          white.push(o.whiteBox);
+        }
+        return { shown, white };
+      };
+      // `whiteBoxCold` takes the white boxes of `firstFrameCold`'s rounds, in order; a round more than those opens again.
+      const whiteRounds: number[][] = [];
+      await metric(
+        "firstFrameCold",
+        async () => {
+          const r = await coldRound();
+          whiteRounds.push(r.white);
+          return r.shown;
+        },
+        median,
+      );
+      await metric("whiteBoxCold", async () => whiteRounds.shift() ?? (await coldRound()).white, median);
+    });
+  }
 
   // Pan and zoom with 40 frames, 8 live, at 60 fps, and no task over 50 ms during a camera move (#416, master doc ›
   // E14-System › SY-6; E03-Canvas › Done when, both bullets of its first column): the new editor, whose
@@ -1575,27 +1837,34 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
 
 // T-MO-08 on a long History (#1178): the case the test above no longer reads (its demo copy starts with an empty
 // History, #1131). A person with an afternoon's session has ~130 turns, and History must still open and close without a
-// main-thread task over 50 ms. The shared daemon holds the budgets test's fake-agent edits; this tops it up to
-// HISTORY_TURNS through the same edit API, so the test also stands alone (`-g "long History"`).
+// main-thread task over 50 ms. It runs on its own demo copy and daemon, filled to exactly HISTORY_TURNS through the
+// edit API (#1135, #1447): on the shared daemon it read whatever the budgets test left there, and once that test's
+// editor-2 rows landed (#1414) that was 174 turns, which turned perf red on unrelated PRs. The count is checked exactly,
+// so the load this test judges can't grow under it again.
 const HISTORY_TURNS = 130;
 test("T-MO-08: opening and closing History on a long History (130 turns) five times runs no main-thread task over 50 ms", async ({ browser }) => {
   test.setTimeout(240_000 + 120_000 * rules.rounds);
-  const api = (path: string) => new URL(path, baseUrl).toString();
-  const headers = { origin: new URL(baseUrl).origin };
-  const file = "src/billing/InvoiceTable.tsx";
-  // The budgets test's fake-agent edits run first on this same demo copy and rewrite the tag's attributes
-  // (`data-inspa-edit`, `style`), so find the Customer header by its text, not its exact source.
-  const line =
-    readFileSync(join(app, file), "utf8")
-      .split(/\r?\n/)
-      .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
-  expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
+  const historyApp = makeDemoCopy(".e2e-perf-history-");
+  seedWorkspace(historyApp);
+  let historyInspa: ChildProcess | undefined;
   const context = await browser.newContext({
     reducedMotion: "no-preference",
     viewport: { width: 1440, height: 900 },
   });
   const page = await context.newPage();
   try {
+    const started = await startInspa(historyApp);
+    historyInspa = started.child;
+    const historyUrl = started.url;
+    const api = (path: string) => new URL(path, historyUrl).toString();
+    const headers = { origin: new URL(historyUrl).origin };
+    const file = "src/billing/InvoiceTable.tsx";
+    // Each edit rewrites the tag's attributes (`data-inspa-edit`, `style`), so find the Customer header by its text.
+    const line =
+      readFileSync(join(historyApp, file), "utf8")
+        .split(/\r?\n/)
+        .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
+    expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
     const stepsNow = async () =>
       ((await (await page.request.get(api("/api/session"))).json()) as { session: { steps: unknown[] } | null }).session?.steps.length ?? 0;
     // Step 0 is the session's start, not a turn.
@@ -1639,7 +1908,7 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     await reach("open");
     await expect(page.getByTestId("history-turns-count")).toContainText(/\d+ turns/);
     const count = Number((await page.getByTestId("history-turns-count").innerText()).match(/\d+/)![0]);
-    expect(count, "History holds the long session").toBeGreaterThanOrEqual(HISTORY_TURNS);
+    expect(count, "History holds exactly the long session this test built").toBe(HISTORY_TURNS);
     await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { timeout: 10_000 });
     await page.keyboard.press("Escape");
     await reach(null);
@@ -1662,5 +1931,8 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     await conclude("T-MO-08, a long History (#1178):", [result], test.info());
   } finally {
     await context.close();
+    if (historyInspa) await killTree(historyInspa);
+    await removeDir(historyApp);
+    expect(existsSync(historyApp), `demo copy ${historyApp} should be removed`).toBeFalsy();
   }
 });

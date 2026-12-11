@@ -57,6 +57,11 @@ export interface FrameFacts {
   kind: FrameKind;
   /** A draft's file (`inspa/drafts/…`), shown in its header in place of a route (FR-9). */
   file?: string;
+  /**
+   * SR-6: a new screen's route, the one Make it real gives its page: the designer's, once they edit it in the header.
+   * Absent: the route its name proposes (`Pricing` → `/pricing`).
+   */
+  route?: string;
   /** A screen draft's take (#838): which draft, which letter, whether it is the picked one, and whether any is. */
   take?: { slug: string; letter: string; picked: boolean; decided: boolean };
   /** An agent proposal sheet (Make component): promoted into the repo with Make it real, or discarded with Remove. */

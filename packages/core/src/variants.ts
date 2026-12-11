@@ -11,7 +11,7 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rm } from "node:fs/prom
 import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "./agent/types.js";
-import { sumUsage } from "@inspa/agents";
+import { planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
@@ -67,6 +67,11 @@ export interface Variant {
   headline?: string;
   /** The planned direction this variant was built from (#188), if any. */
   direction?: VariantDirection;
+  /**
+   * An option of an open run (#1308, OP-3): its own plan, made in its own sandbox: the screens (`*`: every one) and
+   * files it changes. Its agent run is scoped to those files.
+   */
+  openPlan?: { screens: string[]; files: string[]; items: OpenPlan["items"] };
   /** What this option's agent run cost (#995), as the provider reported it. */
   usage?: AgentUsage;
   /** Retry (#444): which attempt at this option it is (2 = retried once). Omitted for a first run. */
@@ -402,19 +407,31 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       const onEvent = (event: AgentEvent) => opts.onEvent?.(m.id, event);
       const { direction, attempt } = m.slot;
       const started = Date.now();
-      const result = await agent.run(
-        {
-          ...opts.task,
-          ...(houseRules && opts.task.rules === undefined ? { rules: houseRules.text } : {}),
-          variant: m.slot.index,
-          variantCount: opts.variantCount,
-          ...(direction ? { direction } : {}),
-          ...(attempt && attempt > 1 ? { attempt } : {}),
-        },
-        { cwd: m.appDir, signal: opts.signal, onEvent },
-      );
+      let task: EditTask = {
+        ...opts.task,
+        ...(houseRules && opts.task.rules === undefined ? { rules: houseRules.text } : {}),
+        variant: m.slot.index,
+        variantCount: opts.variantCount,
+        ...(direction ? { direction } : {}),
+        ...(attempt && attempt > 1 ? { attempt } : {}),
+      };
+      // Open run (#1308, OP-3): each option plans in its own sandbox first, then edits only its plan's files.
+      if (task.openRun) {
+        const planOpen = agent.planOpen?.bind(agent);
+        if (!task.openRun.plan && !planOpen)
+          throw new VariantError(`The ${agent.name} agent can't make options with nothing selected yet. Select what to change first.`);
+        const planning = task;
+        task = await planOpenRun(
+          planning,
+          (prompt) => planOpen!(planning, prompt, { cwd: m.appDir, ...(opts.signal ? { signal: opts.signal } : {}) }),
+          (plan) => onEvent({ type: "status", message: `Plan: ${plan.items.map((i) => i.file).join(", ")}` }),
+        );
+      }
+      const result = await agent.run(task, { cwd: m.appDir, signal: opts.signal, onEvent });
+      const openPlan = task.openRun?.plan;
       const elapsedMs = Date.now() - started;
-      const report = await describeChanges(m.appDir, result.changedFiles, opts.task, direction, houseRules);
+      // An open option is described against its own plan (its first file), not the entry it was anchored on.
+      const report = await describeChanges(m.appDir, result.changedFiles, task, direction, houseRules);
       // Drafts (#28) are committed files in `inspa/drafts/`, so this stages the agent's edits to them too.
       await git(m.worktree, "add", "-A");
       const staged = (await exec("git", ["diff", "--cached", "--quiet"], m.worktree)).code !== 0;
@@ -449,6 +466,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         ...(result.headline ? { headline: result.headline } : {}),
         ...(result.usage ? { usage: result.usage } : {}),
         ...(direction ? { direction } : {}),
+        ...(openPlan ? { openPlan: { screens: planScreens(openPlan), files: [...new Set(openPlan.items.map((i) => i.file))], items: openPlan.items } } : {}),
         ...(attempt && attempt > 1 ? { attempt } : {}),
         ...(opts.task.basedOn ? { basedOn: opts.task.basedOn.letter } : {}),
         ...(opts.combinedFrom ? { combinedFrom: opts.combinedFrom, combinePrompt: opts.task.prompt } : {}),
@@ -765,6 +783,8 @@ export interface ContinueOptions {
     votes?: KeepInput["votes"];
     /** Why each losing option lost, by option letter. */
     rejected?: Record<string, string>;
+    /** The screen the options were made on (DX-8): the losers' explore pile sits on its frame. */
+    parent?: KeepInput["parent"];
     done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void;
   };
 }
@@ -791,7 +811,7 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     throw e;
   });
   if (opts.keepRejected) {
-    const { name, why, criteria, votes, rejected, done } = opts.keepRejected;
+    const { name, why, criteria, votes, rejected, parent, done } = opts.keepRejected;
     let kept: KeepRejectedOptionsResult | undefined;
     let error: unknown;
     try {
@@ -805,6 +825,7 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
         ...(criteria?.length ? { criteria } : {}),
         ...(votes?.length ? { votes } : {}),
         ...(rejected && Object.keys(rejected).length ? { rejected } : {}),
+        ...(parent ? { parent } : {}),
         at: new Date().toISOString(),
         step: session.cur,
       });

@@ -33,8 +33,10 @@ import { FrameStateIdSchema } from "../frame-state-id.js";
 import {
   DesignFindingSchema,
   DraftImportWarningSchema,
+  EditTargetSchema,
   ElementSelectionSchema,
   FileDiffSchema,
+  OpenPlanItemSchema,
   PageRouteSchema,
   ReadyContextSchema,
   SourceLocationSchema,
@@ -155,28 +157,6 @@ const EditNewTokenSchema = NewTokenSchema.extend({
 
 /** What the designer asks for: not blank. The route trims it. */
 const PromptSchema = z.string().refine((s) => s.trim() !== "", "a prompt");
-
-/** At most this many routes an open run names as on the canvas (agents `MAX_LISTED_SCREENS`). */
-const MAX_OPEN_VISIBLE = 40;
-
-/**
- * What a prompt is about (#1133). `open`: nothing is selected, and the agent finds what to change. It is told the
- * project's screens (the daemon finds them by route discovery), `visible`: the routes of the screens on the canvas, and
- * `focus`: the one in focus. It states its plan first (the `plan` event) and edits only the files the plan names.
- * An edit with a selection and no `target` is about the selected elements, as before.
- */
-export const EditTargetSchema = z.object({
-  kind: z.literal("open"),
-  visible: z.array(PageRouteSchema).max(MAX_OPEN_VISIBLE).optional(),
-  focus: PageRouteSchema.optional(),
-});
-
-/** One line of an open run's plan (agents `OpenPlanItem`): a file it will change, and for which screen (`*`: every one). */
-export const OpenPlanItemSchema = z.object({
-  file: z.string().min(1),
-  screen: z.string().optional(),
-  why: z.string().optional(),
-});
 
 // ── what an edit answers ──
 
@@ -402,10 +382,15 @@ export const editPlanCommand = defineCommand({
       prompt: PromptSchema,
       selection: ElementSelectionSchema.optional(),
       context: ReadyContextSchema.optional(),
+      /**
+       * Plan first with nothing selected (#1308, OP-3): `open`, and no selection or context. The plan is the open run's
+       * plan step alone (screens and files); approve by sending `plan` with its `files` to `POST /api/edit`, same target.
+       */
+      target: EditTargetSchema.optional(),
       /** Read and checked as for variants (1 to 26), not used. */
       n: z.number().int().min(1).max(26).optional(),
     })
-    .refine((r) => r.selection !== undefined || r.context !== undefined, "a selection or a context"),
+    .refine((r) => r.selection !== undefined || r.context !== undefined || r.target?.kind === "open", "a selection, a context, or target kind open"),
   response: z.object({
     plan: z.object({
       /** At most 12, each one line. */
@@ -415,6 +400,8 @@ export const editPlanCommand = defineCommand({
       tokens: z.array(z.string()),
       /** At most 3. */
       questions: z.array(z.string()),
+      /** An open target's plan (#1308): each file it will change, for which screen (`*`: every one) and why. */
+      open: z.object({ items: z.array(OpenPlanItemSchema).min(1) }).optional(),
     }),
   }),
 });

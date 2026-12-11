@@ -10,7 +10,15 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
-import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema } from "./shapes.js";
+import {
+  DesignFindingSchema,
+  EditTargetSchema,
+  ElementSelectionSchema,
+  FileDiffSchema,
+  OpenPlanItemSchema,
+  PageRouteSchema,
+  ReadyContextSchema,
+} from "./shapes.js";
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
 import { NeedsApprovalSchema } from "./runs.js";
@@ -37,6 +45,11 @@ export const OptionSchema = z.object({
   /** One plain-language line, shown before the summary. */
   headline: z.string().optional(),
   direction: OptionDirectionSchema.optional(),
+  /**
+   * An option made with nothing selected (#1308, OP-3): its own plan, made in its own sandbox: the screens it changes
+   * (`*`: every one) and its files. It edits no file outside them.
+   */
+  openPlan: z.object({ screens: z.array(z.string()), files: z.array(z.string()), items: z.array(OpenPlanItemSchema) }).optional(),
   /** Retry: which attempt it is (2 = retried once). */
   attempt: z.number().optional(),
   /** More like this: the letter of the option it varies. */
@@ -68,6 +81,8 @@ const UncommittedShape = { uncommittedFiles: z.number().optional(), uncommittedN
 export const ApprovedEditPlanSchema = z.object({
   steps: z.array(z.string()).min(1),
   answers: z.array(z.object({ question: z.string(), answer: z.string() })).optional(),
+  /** An open run's approved plan (#1308, OP-3): the files it edits, root-relative; it edits no other. Ignored with a selection. */
+  files: z.array(z.string().min(1).max(500)).max(50).optional(),
 });
 
 /** What a pick is judged on (E15 › RN-13 Option criteria): at most 12 words or phrases. */
@@ -75,15 +90,20 @@ export const OptionCriteriaSchema = z.array(z.string()).max(12);
 export type OptionCriteria = z.infer<typeof OptionCriteriaSchema>;
 const PickCriteriaSchema = OptionCriteriaSchema;
 
-/** The element the options change: a `selection` (the overlay's), or a ready-made `context`. */
+/**
+ * The element the options change: a `selection` (the overlay's), or a ready-made `context`; or, with nothing selected
+ * (#1308, OP-3), `target: { kind: "open" }`: each option is an open run in its own sandbox that picks its screens and files.
+ */
 const TargetShape = {
   prompt: z.string().min(1),
   selection: ElementSelectionSchema.optional(),
   context: ReadyContextSchema.optional(),
+  target: EditTargetSchema.optional(),
   /** How many options, 1 to 26. Default 3. */
   n: z.number().int().min(1).max(26).optional(),
 };
-const hasTarget = (r: { selection?: unknown; context?: unknown }) => r.selection !== undefined || r.context !== undefined;
+const hasTarget = (r: { selection?: unknown; context?: unknown; target?: { kind: string } }) =>
+  r.selection !== undefined || r.context !== undefined || r.target?.kind === "open";
 
 export const planOptionsCommand = defineCommand({
   name: "variants.plan",
@@ -91,7 +111,7 @@ export const planOptionsCommand = defineCommand({
   method: "POST",
   path: "/api/variants/plan",
   summary: "Plan `n` distinct directions for a prompt (one agent call), for the designer to review before the set is made.",
-  request: z.object(TargetShape).refine(hasTarget, "a selection or a context"),
+  request: z.object(TargetShape).refine(hasTarget, "a selection, a context, or target kind open"),
   response: z.object({ directions: z.array(OptionDirectionSchema), planned: z.boolean(), note: z.string().optional() }),
 });
 
@@ -122,7 +142,7 @@ export const createOptionsCommand = defineCommand({
       /** What the pick will be judged on (E15 › RN-13, set in the composer before ×3): kept with the set for the pick. */
       criteria: PickCriteriaSchema.optional(),
     })
-    .refine(hasTarget, "a selection or a context"),
+    .refine(hasTarget, "a selection, a context, or target kind open"),
   response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, ...UncommittedShape }),
 });
 

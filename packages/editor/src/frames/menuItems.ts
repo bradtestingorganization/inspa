@@ -76,6 +76,8 @@ export interface MenuContext {
   explore: boolean;
   /** FR-19: an explore draft proper (facts kind `explore`, not a proposal): Make it real offers Drafts or a page. */
   exploreDraft?: boolean;
+  /** SR-6: a new screen (facts kind `draft`, not a take): Make it real makes it a page with its own route. */
+  draft?: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
   live: boolean;
   /** Interact mode (#487) is wired: the editor gives its toggle. */
@@ -143,7 +145,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
   for (const r of ROWS) {
     if (r.pro && ctx.simple) continue;
     if (r.id === "comment" && !ctx.comment) continue;
-    if (r.id === "makeReal" && !ctx.explore) continue;
+    if (r.id === "makeReal" && !ctx.explore && !ctx.draft) continue;
     if (r.id === "makeRealPage" && !ctx.exploreDraft) continue;
     if (r.id === "makeRealOnto" && !(ctx.exploreDraft && ctx.origin)) continue;
     if (r.id === "throwAwaySet" && !(ctx.exploreDraft && ctx.exploreSet && ctx.exploreSet.size > 1)) continue;

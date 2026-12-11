@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createLauncherApi, LauncherApiError, NO_ANSWER, type LauncherApi } from "./api.js";
+import { AskUrlError, createLauncherApi, LauncherApiError, NO_ANSWER, type LauncherApi } from "./api.js";
+import { addressOf } from "./AskUrl.js";
 import { useLauncher } from "./context.js";
 import { folderName, Launcher, nativeFolderPicker } from "./Launcher.js";
 import { collect } from "./registry.js";
@@ -16,7 +17,10 @@ function fakeApi(open: LauncherApi["open"]): LauncherApi {
   return { get: vi.fn(), post: vi.fn(), open };
 }
 
-const NOT_A_PROJECT = "/tmp/notes doesn't look like a React app Inspa can open: it has no vite.config or next.config file. Choose the folder that has one.";
+const NOT_A_PROJECT =
+  "/tmp/notes doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it (package.json names no known framework). " +
+  "It looked for a package.json that depends on Vite, Next.js, React Router, Remix, Astro, Create React App (react-scripts) or webpack, or an index.html. " +
+  "Choose your app's folder, or start your dev server yourself and enter the address it runs on.";
 
 describe("launcher registries", () => {
   it("finds the screens in screens/ and the steps in steps/ without a list", () => {
@@ -33,7 +37,9 @@ describe("launcher registries", () => {
       "./helper/index.tsx": { useThing: () => 1 },
     };
     expect(collect(mods, "screen").map((s) => s.id)).toEqual(["z", "a", "b"]);
-    expect(() => collect({ ...mods, "./again/index.tsx": { screen: { id: "a" } } }, "screen")).toThrow(/"a" is defined twice: in \.\/a\/index\.tsx and \.\/again\/index\.tsx/);
+    expect(() => collect({ ...mods, "./again/index.tsx": { screen: { id: "a" } } }, "screen")).toThrow(
+      /"a" is defined twice: in \.\/a\/index\.tsx and \.\/again\/index\.tsx/,
+    );
     expect(() => collect({ "./x/index.tsx": { screen: {} } }, "screen")).toThrow(/needs an id/);
   });
 });
@@ -70,6 +76,89 @@ describe("launcher home", () => {
     // Typing again is a new try: the field is no longer marked.
     fireEvent.change(field, { target: { value: "/tmp/notes2" } });
     expect(field.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("asks for the address a folder it can't place runs on, and opens the folder on it (#1423)", async () => {
+    const open = vi.fn<LauncherApi["open"]>(async (_path, url) => {
+      if (!url) throw new AskUrlError(NOT_A_PROJECT);
+      if (url === "http://localhost:4001/") throw new LauncherApiError(500, "Nothing answers at http://localhost:4001/.");
+      return { editorUrl: "http://127.0.0.1:4557/" };
+    });
+    const navigate = vi.fn();
+    render(<Launcher api={fakeApi(open)} navigate={navigate} pickFolder={null} />);
+    expect(page.getByText("Choose the folder of your web app on this computer.")).toBeTruthy();
+    fireEvent.change(page.getByLabelText("Folder path"), { target: { value: "/tmp/notes" } });
+    fireEvent.click(page.getByRole("button", { name: "Open a folder" }));
+    const address = await page.findByLabelText<HTMLInputElement>("Enter the address it runs on");
+    expect(page.getByRole("alert").textContent).toBe(NOT_A_PROJECT);
+    expect(address.getAttribute("aria-describedby")).toContain(page.getByRole("alert").id);
+    // Focus is on the address, not the folder path the open-folder screen would take it back to.
+    await waitFor(() => expect(document.activeElement).toBe(address));
+
+    // Not an address: said under the field, nothing is sent.
+    fireEvent.change(address, { target: { value: "nope" } });
+    fireEvent.submit(address.closest("form")!);
+    expect(address.getAttribute("aria-invalid")).toBe("true");
+    expect(page.getByText("Enter the full address, like http://localhost:3000.")).toBeTruthy();
+    expect(open).toHaveBeenCalledTimes(1);
+
+    // An address that does not open comes back with the reason, and what was typed.
+    fireEvent.change(address, { target: { value: "localhost:4001" } });
+    fireEvent.submit(address.closest("form")!);
+    await waitFor(() => expect(open).toHaveBeenLastCalledWith("/tmp/notes", "http://localhost:4001/"));
+    await waitFor(() => expect(page.getByRole("alert").textContent).toBe("Nothing answers at http://localhost:4001/."));
+    const again = page.getByLabelText<HTMLInputElement>("Enter the address it runs on");
+    expect(again.value).toBe("http://localhost:4001/");
+
+    fireEvent.change(again, { target: { value: "http://localhost:4000" } });
+    fireEvent.click(page.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4557/"));
+    expect(open).toHaveBeenLastCalledWith("/tmp/notes", "http://localhost:4000/");
+  });
+
+  it("opens on an address without the step that starts a dev server (#1423)", async () => {
+    const ran: string[] = [];
+    const step = (id: string): LauncherStep => ({
+      id,
+      title: id,
+      order: id === "devserver" ? 90 : 10,
+      needed: () => true,
+      Component: ({ onDone }) => {
+        useEffect(() => {
+          ran.push(id);
+          onDone();
+        }, [onDone]);
+        return null;
+      },
+    });
+    const open = vi.fn<LauncherApi["open"]>(async (_path, url) => {
+      if (!url) throw new AskUrlError(NOT_A_PROJECT);
+      return { editorUrl: "http://127.0.0.1:4558/" };
+    });
+    const navigate = vi.fn();
+    render(<Launcher api={fakeApi(open)} steps={[step("install"), step("devserver")]} navigate={navigate} pickFolder={null} />);
+    fireEvent.change(page.getByLabelText("Folder path"), { target: { value: "/tmp/notes" } });
+    fireEvent.click(page.getByRole("button", { name: "Open a folder" }));
+    const address = await page.findByLabelText("Enter the address it runs on");
+    expect(ran).toEqual(["install", "devserver"]);
+    fireEvent.change(address, { target: { value: "http://localhost:4000/" } });
+    fireEvent.submit(address.closest("form")!);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4558/"));
+    expect(ran).toEqual(["install", "devserver", "install"]);
+  });
+
+  it("asks for no address when a folder is refused for another reason", async () => {
+    render(
+      <Launcher
+        api={fakeApi(async () => Promise.reject(new LauncherApiError(422, "There is no folder at /tmp/gone.")))}
+        navigate={vi.fn()}
+        pickFolder={null}
+      />,
+    );
+    fireEvent.change(page.getByLabelText("Folder path"), { target: { value: "/tmp/gone" } });
+    fireEvent.click(page.getByRole("button", { name: "Open a folder" }));
+    await page.findByRole("alert");
+    expect(page.queryByLabelText("Enter the address it runs on")).toBeNull();
   });
 
   it("does nothing with an empty path", () => {
@@ -216,7 +305,9 @@ describe("the open-project flow in the shell (#1484)", () => {
       },
     ];
     const seen = watch();
-    render(<Launcher screens={[home]} steps={steps} api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4558/" }))} navigate={navigate} pickFolder={null} />);
+    render(
+      <Launcher screens={[home]} steps={steps} api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4558/" }))} navigate={navigate} pickFolder={null} />,
+    );
     fireEvent.click(page.getByRole("button", { name: "Open shop" }));
     const heading = await page.findByRole("heading", { name: "Installing" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -326,7 +417,15 @@ describe("the open-project flow in the shell (#1484)", () => {
       },
     };
     const navigate = vi.fn();
-    render(<Launcher screens={[home]} steps={[env, dev]} api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4560/" }))} navigate={navigate} pickFolder={null} />);
+    render(
+      <Launcher
+        screens={[home]}
+        steps={[env, dev]}
+        api={fakeApi(async () => ({ editorUrl: "http://127.0.0.1:4560/" }))}
+        navigate={navigate}
+        pickFolder={null}
+      />,
+    );
     fireEvent.click(page.getByRole("button", { name: "Open shop" }));
     fireEvent.click(await page.findByRole("button", { name: "skip" }));
     fireEvent.click(await page.findByRole("button", { name: "Fill in the settings" }));
@@ -338,6 +437,19 @@ describe("the open-project flow in the shell (#1484)", () => {
 });
 
 describe("launcher helpers", () => {
+  it("reads an address the way a browser's address bar does (#1423)", () => {
+    expect(addressOf("localhost:3000")).toBe("http://localhost:3000/");
+    expect(addressOf(" http://127.0.0.1:5173/app ")).toBe("http://127.0.0.1:5173/app");
+    expect(addressOf("https://staging.example.test")).toBe("https://staging.example.test/");
+    expect(addressOf("")).toBeNull();
+    expect(addressOf("not an address")).toBeNull();
+    expect(addressOf("nope")).toBeNull();
+    expect(addressOf("http://devbox")).toBe("http://devbox/");
+    expect(addressOf("devbox:8080")).toBe("http://devbox:8080/");
+    expect(addressOf("[::1]:3000")).toBe("http://[::1]:3000/");
+    expect(addressOf("ftp://localhost:21")).toBeNull();
+  });
+
   it("names a folder by the last part of its path", () => {
     expect(folderName("/Users/dana/projects/invoices/")).toBe("invoices");
     expect(folderName("C:\\work\\shop")).toBe("shop");
@@ -355,15 +467,30 @@ describe("launcher helpers", () => {
 
   it("the API client posts JSON and turns a refusal into its sentence", async () => {
     const calls: Array<[string, RequestInit | undefined]> = [];
-    const answers = [new Response(JSON.stringify({ editorUrl: "http://127.0.0.1:9/" })), new Response(JSON.stringify({ error: NOT_A_PROJECT }), { status: 422 }), new Response("oops", { status: 500 })];
+    const answers = [
+      new Response(JSON.stringify({ editorUrl: "http://127.0.0.1:9/" })),
+      new Response(JSON.stringify({ error: NOT_A_PROJECT }), { status: 422 }),
+      new Response(JSON.stringify({ error: NOT_A_PROJECT, askUrl: true }), { status: 422 }),
+      new Response("oops", { status: 500 }),
+    ];
     const api = createLauncherApi("", async (url, init) => {
       calls.push([String(url), init]);
       return answers.shift()!;
     });
     expect(await api.open("/p", "http://localhost:5173")).toEqual({ editorUrl: "http://127.0.0.1:9/" });
     expect(calls[0]![0]).toBe("/api/launcher/open");
-    expect(calls[0]![1]).toMatchObject({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: "/p", url: "http://localhost:5173" }) });
-    await expect(api.open("/tmp/notes")).rejects.toMatchObject({ status: 422, message: NOT_A_PROJECT });
+    expect(calls[0]![1]).toMatchObject({
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/p", url: "http://localhost:5173" }),
+    });
+    // A plain 422 is a LauncherApiError; one with `askUrl` is an AskUrlError (#1423).
+    await expect(
+      api.open("/tmp/notes").catch((e: unknown) => [e instanceof AskUrlError, (e as LauncherApiError).status, (e as Error).message]),
+    ).resolves.toEqual([false, 422, NOT_A_PROJECT]);
+    await expect(
+      api.open("/tmp/notes").catch((e: unknown) => [e instanceof AskUrlError, (e as LauncherApiError).status, (e as Error).message]),
+    ).resolves.toEqual([true, 422, NOT_A_PROJECT]);
     await expect(api.get("/api/launcher/health")).rejects.toMatchObject({ status: 500, message: expect.stringContaining("500") });
     const down = createLauncherApi("", () => Promise.reject(new TypeError("fetch failed")));
     await expect(down.get("/api/launcher/health")).rejects.toMatchObject({ status: 0, message: NO_ANSWER });
