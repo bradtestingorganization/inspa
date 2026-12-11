@@ -119,6 +119,8 @@ describe("overlay layer (OV-1)", () => {
     const { win, view } = mount();
     await answerBoxes(win);
     act(() => pointer("pointerdown", 310, 48));
+    // MO-SEL-10: the press could still grow into a marquee, so its select waits for a release with no drag.
+    act(() => pointer("pointerup", 310, 48));
     await nextFrame();
     expect(screen.getByTestId("editor-selbar-tag").textContent).toBe("◇ StatusPill");
     expect(view.getState().selected).toBe("inv");

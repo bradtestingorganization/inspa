@@ -71,6 +71,7 @@ async function answerBoxes(win: Window) {
 function press(fx: number, fy: number, init: MouseEventInit = {}) {
   const body = document.querySelector('[data-frame="inv"] .ed-frame')!;
   act(() => void body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: FRAME.x + fx, clientY: FRAME.y + fy, ...init })));
+  act(() => void body.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: FRAME.x + fx, clientY: FRAME.y + fy, ...init })));
 }
 
 const chip = () => screen.getByTestId("editor-selbar-tag");
