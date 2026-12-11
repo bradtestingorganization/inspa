@@ -63,7 +63,7 @@ function answerCloud(req: IncomingMessage, res: ServerResponse): void {
   if (!cloudState.up) return void req.socket.destroy();
   const path = new URL(req.url ?? "/", "http://cloud").pathname;
   cloudState.auth.push(req.headers.authorization ?? "");
-  const json = (status: number, body: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+  const json = (status: number, body: unknown): void => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   if (path === "/api/me") return json(200, { user: { id: "u1", name: "Sam", email: null }, workspaces: [{ slug: "acme", name: "Acme", role: "editor", plan: cloudState.plan }] });
   if (path === "/api/ui-bundle") {
     cloudState.bundleCalls++;

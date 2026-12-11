@@ -12,10 +12,9 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CLOUD_BUNDLE_MAX_BYTES } from "@inspa/protocol";
-import { api, CloudError, configDir, credentialsPath, readCredentials, type ApiReply, type CloudDeps, type Env } from "./cloud-auth.js";
+import { api, CLOUD_BUNDLE_PATH, CloudError, configDir, credentialsPath, readCredentials, type ApiReply, type CloudDeps, type Env } from "./cloud-auth.js";
 
-/** Cloud's endpoint for the signed UI bundle (private Cloud repo; payment is enforced there). */
-export const CLOUD_BUNDLE_PATH = "/api/ui-bundle";
+export { CLOUD_BUNDLE_PATH };
 
 /** How long the bundle fetch waits for Cloud before saying it can't be reached. */
 export const CLOUD_BUNDLE_TIMEOUT_MS = 5_000;

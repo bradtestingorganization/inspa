@@ -16,6 +16,9 @@ import { dirname, join } from "node:path";
 
 export const DEFAULT_CLOUD_URL = "http://localhost:4500";
 
+/** Cloud's endpoint for the signed UI bundle (#1062, `cloud-bundle.ts`; private Cloud repo, which enforces payment). */
+export const CLOUD_BUNDLE_PATH = "/api/ui-bundle";
+
 export const LOGIN_HELP = `Usage: inspa login [--cloud <url>] [--no-open]
 
 Sign the Inspa CLI in to Inspa Cloud. Opens a page in your browser that asks
