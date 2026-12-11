@@ -2,7 +2,8 @@
 // e2e/perf-budgets.json, on the editor (@inspa/editor, the only editor since #885: `inspa` opens it at `/`). The
 // hover outline (ms and frames), any click to a visible change, the longest main-thread task during hover and drag,
 // and composer suggestions after a key, on the demo's one-screen canvas; the overhead Inspa adds around the agent on an
-// edit (#1372), from each fake-agent edit's recorded timing; the first frame after opening Ledgerly (SY-6, SH-6); pan
+// edit (#1372), from each fake-agent edit's recorded timing; the first frame after opening Ledgerly (SY-6, SH-6), warm
+// and, in main-e2e's perf job, on a cold start (#1454); pan
 // and zoom and long tasks on a canvas of 40 frames with 8 live (SY-6, SH-3 level of detail); the daemon's start and the
 // time from starting `inspa` next to a dev server that is already running to the canvas showing the app (#126, #416);
 // and (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
@@ -29,6 +30,7 @@ import { canvasWorkspace } from "./canvas-screens.mjs";
 import { isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { startFakePresenceRoom } from "./fake-presence-room";
 import { attributed, attributionLine, type LongTaskEntry, owned } from "./long-task-attribution.mjs";
+import { coldLine, coldOpen } from "./perf-cold-start";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -52,6 +54,8 @@ const MANY_SCREENS = 40;
 /** `devToCanvas` (#126): each sample is a whole start of `inspa`, so there are few of them and their median is judged. */
 const DEV_WARMUP = 1;
 const DEV_STARTS = 5;
+/** `firstFrameCold` and `whiteBoxCold` (#1454): each open is a whole cold start, so few of them, and their median. */
+const COLD_OPENS = 3;
 
 // No retry (#1601): a pass must be a pass of the median of the rounds, not the better of two tries.
 // One test at a time (#1131): the config is fullyParallel, so with the CI runner's 2 workers T-MO-08's long-task
@@ -1168,6 +1172,43 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     );
   });
 
+  // The first frame on a COLD start (#1454; SY-6, SH-6), next to the warm row above: each open is a new user's first
+  // one, on a fresh copy of the demo with no Vite cache, no saved canvas and a fresh `inspa` (e2e/perf-cold-start.ts
+  // says what is read and why). The warm row's opens never hit that path, so audit #1417 saw 6+ s of white boxes
+  // (#1419) while it passed. `firstFrameCold` is navigation start to the frame that paints the first loaded tile or
+  // app of the canvas the open settles on; `whiteBoxCold` is the longest stretch with frames on the canvas and none
+  // showing content or a skeleton (SH-6: a skeleton by 300 ms). Both are the median of COLD_OPENS opens (each a whole
+  // start, so no warm-up), read from the same opens, and reported only until #1419 lands and ten main runs fit
+  // (perf-budgets.json). A cold open costs a whole start, so they run only where INSPA_PERF_COLD is set: main-e2e's
+  // perf job, not a pull request's.
+  if (process.env.INSPA_PERF_COLD) {
+    await test.step("first frame after opening Ledgerly on a cold start (new editor)", async () => {
+      const coldRound = async () => {
+        const shown: number[] = [];
+        const white: number[] = [];
+        for (let i = 0; i < COLD_OPENS; i++) {
+          const o = await coldOpen(browser);
+          console.log(coldLine(i + 1, o));
+          shown.push(o.shown);
+          white.push(o.whiteBox);
+        }
+        return { shown, white };
+      };
+      // `whiteBoxCold` takes the white boxes of `firstFrameCold`'s rounds, in order; a round more than those opens again.
+      const whiteRounds: number[][] = [];
+      await metric(
+        "firstFrameCold",
+        async () => {
+          const r = await coldRound();
+          whiteRounds.push(r.white);
+          return r.shown;
+        },
+        median,
+      );
+      await metric("whiteBoxCold", async () => whiteRounds.shift() ?? (await coldRound()).white, median);
+    });
+  }
+
   // Pan and zoom with 40 frames, 8 live, at 60 fps, and no task over 50 ms during a camera move (#416, master doc ›
   // E14-System › SY-6; E03-Canvas › Done when, both bullets of its first column): the new editor, whose
   // level of detail (SH-3) keeps at most 8 frames live, on its own `inspa` and copy of the demo seeded with the same 40
@@ -1475,8 +1516,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     }
   });
 
-  // Every budget in the file was measured: a metric that is in the file and not in the run is a hole.
-  expect(results.map((r) => r.key).sort()).toEqual(Object.keys(config.budgets).sort());
+  // Every budget in the file was measured: a metric that is in the file and not in the run is a hole. The cold rows run
+  // only where INSPA_PERF_COLD is set (main-e2e), so a PR-tier run doesn't expect them (#1490).
+  const cold = new Set(["firstFrameCold", "whiteBoxCold"]);
+  const expected = Object.keys(config.budgets).filter((k) => process.env.INSPA_PERF_COLD || !cold.has(k));
+  expect(results.map((r) => r.key).sort()).toEqual(expected.sort());
   await conclude("perf budgets (#742):", results, test.info());
 });
 
@@ -1796,27 +1840,34 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
 
 // T-MO-08 on a long History (#1178): the case the test above no longer reads (its demo copy starts with an empty
 // History, #1131). A person with an afternoon's session has ~130 turns, and History must still open and close without a
-// main-thread task over 50 ms. The shared daemon holds the budgets test's fake-agent edits; this tops it up to
-// HISTORY_TURNS through the same edit API, so the test also stands alone (`-g "long History"`).
+// main-thread task over 50 ms. It runs on its own demo copy and daemon, filled to exactly HISTORY_TURNS through the
+// edit API (#1135, #1447): on the shared daemon it read whatever the budgets test left there, and once that test's
+// editor-2 rows landed (#1414) that was 174 turns, which turned perf red on unrelated PRs. The count is checked exactly,
+// so the load this test judges can't grow under it again.
 const HISTORY_TURNS = 130;
 test("T-MO-08: opening and closing History on a long History (130 turns) five times runs no main-thread task over 50 ms", async ({ browser }) => {
   test.setTimeout(240_000 + 120_000 * rules.rounds);
-  const api = (path: string) => new URL(path, baseUrl).toString();
-  const headers = { origin: new URL(baseUrl).origin };
-  const file = "src/billing/InvoiceTable.tsx";
-  // The budgets test's fake-agent edits run first on this same demo copy and rewrite the tag's attributes
-  // (`data-inspa-edit`, `style`), so find the Customer header by its text, not its exact source.
-  const line =
-    readFileSync(join(app, file), "utf8")
-      .split(/\r?\n/)
-      .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
-  expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
+  const historyApp = makeDemoCopy(".e2e-perf-history-");
+  seedWorkspace(historyApp);
+  let historyInspa: ChildProcess | undefined;
   const context = await browser.newContext({
     reducedMotion: "no-preference",
     viewport: { width: 1440, height: 900 },
   });
   const page = await context.newPage();
   try {
+    const started = await startInspa(historyApp);
+    historyInspa = started.child;
+    const historyUrl = started.url;
+    const api = (path: string) => new URL(path, historyUrl).toString();
+    const headers = { origin: new URL(historyUrl).origin };
+    const file = "src/billing/InvoiceTable.tsx";
+    // Each edit rewrites the tag's attributes (`data-inspa-edit`, `style`), so find the Customer header by its text.
+    const line =
+      readFileSync(join(historyApp, file), "utf8")
+        .split(/\r?\n/)
+        .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
+    expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
     const stepsNow = async () =>
       ((await (await page.request.get(api("/api/session"))).json()) as { session: { steps: unknown[] } | null }).session?.steps.length ?? 0;
     // Step 0 is the session's start, not a turn.
@@ -1860,7 +1911,7 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     await reach("open");
     await expect(page.getByTestId("history-turns-count")).toContainText(/\d+ turns/);
     const count = Number((await page.getByTestId("history-turns-count").innerText()).match(/\d+/)![0]);
-    expect(count, "History holds the long session").toBeGreaterThanOrEqual(HISTORY_TURNS);
+    expect(count, "History holds exactly the long session this test built").toBe(HISTORY_TURNS);
     await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { timeout: 10_000 });
     await page.keyboard.press("Escape");
     await reach(null);
@@ -1883,5 +1934,8 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     await conclude("T-MO-08, a long History (#1178):", [result], test.info());
   } finally {
     await context.close();
+    if (historyInspa) await killTree(historyInspa);
+    await removeDir(historyApp);
+    expect(existsSync(historyApp), `demo copy ${historyApp} should be removed`).toBeFalsy();
   }
 });
