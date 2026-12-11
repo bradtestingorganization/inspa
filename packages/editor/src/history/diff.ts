@@ -220,3 +220,37 @@ export function tokenize(line: string, lang: Lang): Token[] {
   }
   return out;
 }
+
+/** One file of a step's change: its hunks and how many lines it added and removed. */
+export interface FileChange {
+  file: string;
+  hunks: Hunk[];
+  added: number;
+  removed: number;
+}
+
+/**
+ * A step's change as the host sends it (`stepDiff`: each file's unified diff after a `# <file>` line) split into
+ * files (#880). Text before the first `# ` line is one unnamed file.
+ */
+export function fileChanges(text: string): FileChange[] {
+  const out: FileChange[] = [];
+  let file = "";
+  let body: string[] = [];
+  const flush = () => {
+    const hunks = parseHunks(body.join("\n"));
+    if (hunks.length) {
+      const lines = hunks.flatMap((h) => h.lines);
+      out.push({ file, hunks, added: lines.filter((l) => l.kind === "add").length, removed: lines.filter((l) => l.kind === "del").length });
+    }
+    body = [];
+  };
+  for (const raw of text.split("\n")) {
+    if (raw.startsWith("# ")) {
+      flush();
+      file = raw.slice(2).trim();
+    } else body.push(raw);
+  }
+  flush();
+  return out;
+}
