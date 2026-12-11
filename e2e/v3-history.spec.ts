@@ -663,6 +663,31 @@ for (const motion of ["reduce", "no-preference"] as const) {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("history-change-opened")).toHaveCount(0);
     await expect(first).toBeFocused();
+
+    // Undo by keyboard too: ⌘Z (Ctrl+Z here) from the oldest card in the scrolled list adds an Undo turn at the top;
+    // the list goes back up to it and focus follows.
+    const entries = page.getByTestId("history-entry");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await expect(entries.nth(3)).toBeFocused();
+    await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press("Control+z");
+    await expect(entries).toHaveCount(5, { timeout: 15_000 });
+    const undid = entries.first();
+    await expect(undid).toHaveAttribute("data-born", "");
+    await expect(undid).toHaveAttribute("data-kind", "revert");
+    await expect.poll(() => list.evaluate((el) => el.scrollTop), { timeout: 5000 }).toBe(0);
+    await expect
+      .poll(() =>
+        undid.evaluate((card) => {
+          const box = card.closest('[data-testid="history-entries"]')!.getBoundingClientRect();
+          const r = card.getBoundingClientRect();
+          return r.top >= box.top - 1 && r.top < box.bottom;
+        }),
+      )
+      .toBe(true);
+    await expect(undid).toBeFocused();
+    await expect(undid).toHaveAttribute("data-selected", "true");
   });
 }
 
