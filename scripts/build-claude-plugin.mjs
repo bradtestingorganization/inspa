@@ -129,13 +129,18 @@ export function checkPluginShape(files) {
   }
   const mcp = parse(".mcp.json");
   const server = mcp?.mcpServers?.inspa;
-  if (mcp && (!server || typeof server.command !== "string" || !Array.isArray(server.args))) problems.push(".mcp.json: mcpServers.inspa needs command and args");
-  else if (server && ![server.command, ...server.args].join(" ").match(/\binspa mcp\b/)) problems.push(`.mcp.json: inspa server runs "${server.command} ${server.args.join(" ")}", not inspa mcp`);
+  if (mcp && (!server || typeof server.command !== "string" || !Array.isArray(server.args)))
+    problems.push(".mcp.json: mcpServers.inspa needs command and args");
+  else if (server && ![server.command, ...server.args].join(" ").match(/\binspa mcp\b/))
+    problems.push(`.mcp.json: inspa server runs "${server.command} ${server.args.join(" ")}", not inspa mcp`);
   if (files["hooks/hooks.json"] !== undefined) {
     const hooks = parse("hooks/hooks.json");
     for (const [event, list] of Object.entries(hooks?.hooks ?? {})) {
       if (!Array.isArray(list)) problems.push(`hooks.json: ${event} isn't an array`);
-      else for (const e of list) if (!Array.isArray(e.hooks) || e.hooks.some((h) => h.type !== "command" || !h.command)) problems.push(`hooks.json: a ${event} entry has a hook without type "command" and a command`);
+      else
+        for (const e of list)
+          if (!Array.isArray(e.hooks) || e.hooks.some((h) => h.type !== "command" || !h.command))
+            problems.push(`hooks.json: a ${event} entry has a hook without type "command" and a command`);
     }
   }
   const skills = Object.keys(files).filter((r) => /^skills\/[^/]+\/SKILL\.md$/.test(r));
@@ -150,7 +155,11 @@ export function checkPluginShape(files) {
 /** Run the built CLI's `init --agent claude` in an empty project and return what it wrote. */
 export function runInit(project) {
   if (!existsSync(join(REPO, "packages", "cli", "dist"))) throw new Error("packages/cli isn't built: run `npm run build` first");
-  execFileSync(process.execPath, [CLI_BIN, "init", "--agent", "claude", "--yes"], { cwd: project, env: { ...process.env, INSPA_AGENT: "fake" }, stdio: "pipe" });
+  execFileSync(process.execPath, [CLI_BIN, "init", "--agent", "claude", "--yes"], {
+    cwd: project,
+    env: { ...process.env, INSPA_AGENT: "fake" },
+    stdio: "pipe",
+  });
   return readTree(project);
 }
 
@@ -188,7 +197,9 @@ export async function check({ pluginDir, files }) {
   let claude = null;
   try {
     claude = execFileSync("claude", ["--version"], { stdio: "pipe" }).toString().trim();
-  } catch {}
+  } catch {
+    // No Claude CLI on PATH (CI): the shape check stands in.
+  }
   if (claude) {
     execFileSync("claude", ["plugin", "validate", pluginDir], { stdio: "inherit" });
     console.log(`ok: claude plugin validate (${claude})`);
@@ -201,8 +212,11 @@ export async function check({ pluginDir, files }) {
     const viaPlugin = await listMcpTools(server.command, server.args, { cwd: project, env });
     const direct = await listMcpTools(process.execPath, [CLI_BIN, "mcp", "--root", project], { cwd: project, env });
     const { missing, extra } = diffNames(direct, viaPlugin);
-    if (!direct.length || missing.length || extra.length) throw new Error(`tools differ: plugin is missing [${missing}] and adds [${extra}] (direct listed ${direct.length})`);
-    console.log(`ok: the plugin's .mcp.json (\`${server.command} ${server.args.join(" ")}\`) lists the same ${viaPlugin.length} tools as \`inspa mcp\`: ${viaPlugin.join(", ")}`);
+    if (!direct.length || missing.length || extra.length)
+      throw new Error(`tools differ: plugin is missing [${missing}] and adds [${extra}] (direct listed ${direct.length})`);
+    console.log(
+      `ok: the plugin's .mcp.json (\`${server.command} ${server.args.join(" ")}\`) lists the same ${viaPlugin.length} tools as \`inspa mcp\`: ${viaPlugin.join(", ")}`,
+    );
   } finally {
     rmSync(project, { recursive: true, force: true });
   }

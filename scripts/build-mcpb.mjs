@@ -10,7 +10,7 @@
 // --check also runs the packed launcher against a temp project and compares its tools/list with `inspa mcp` run
 // directly (INSPA_AGENT=fake). Needs `npm run build` first. Output (git-ignored): <out>/inspa.mcpb, default dist/claude-plugin.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";

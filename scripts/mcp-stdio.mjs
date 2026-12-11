@@ -51,7 +51,11 @@ export function listMcpTools(command, args, { cwd, env = process.env, timeoutMs 
         }
       }
     });
-    send({ id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "inspa-dist-check", version: "0" } } });
+    send({
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "inspa-dist-check", version: "0" } },
+    });
   });
 }
 
