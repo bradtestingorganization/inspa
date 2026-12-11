@@ -75,6 +75,25 @@ def agent_id() -> str:
     return os.environ.get("AGENT_ID") or f"agent-{os.getpid()}"
 
 
+# An orchestrator's own id is its bare RUN (`<lane>-s<slot>-<UTC start>`, orchestrator skill); the agents it spawns
+# add a suffix (`-eng-2`, `-fix-1228`, `-plan`, `-mainfix`).
+ORCHESTRATOR_ID = re.compile(rf"^(?:{'|'.join(LANES)})-s\d+-\d{{8}}T\d{{4}}$")
+
+
+def agent_id_warning() -> str | None:
+    """#1239: why this AGENT_ID is a poor claimer, or None. Unset, every process gets its own `agent-<pid>` id, so a
+    later release or pr-open from another shell isn't recognised as the claimer's; an orchestrator's bare RUN id is
+    shared with whatever else runs under it. A warning, not a refusal: an orchestrator does claim by number itself."""
+    aid = os.environ.get("AGENT_ID")
+    if not aid:
+        return (f"board: AGENT_ID is unset, so this claim goes out as `{agent_id()}`, an id no other shell shares. "
+                "Run `export AGENT_ID=<RUN>-eng-<i>` (orchestrator skill) in every shell before you claim.")
+    if ORCHESTRATOR_ID.match(aid):
+        return (f"board: AGENT_ID `{aid}` is an orchestrator's bare RUN id; an engineer claims as `{aid}-eng-<i>` "
+                f"and a fixer as `{aid}-fix-<pr>`, so two agents never claim under one id.")
+    return None
+
+
 def repo() -> str:
     if os.environ.get("INSPA_REPO"):
         return os.environ["INSPA_REPO"]
@@ -154,8 +173,9 @@ def comments(n: int, since: dt.datetime | None = None) -> list:
     return out
 
 
-def comment(n: int, text: str) -> None:
-    gh("POST", R(f"issues/{n}/comments"), {"body": text})
+def comment(n: int, text: str):
+    """Post a comment; returns what the API returned (the new comment, with its `id`)."""
+    return gh("POST", R(f"issues/{n}/comments"), {"body": text})
 
 
 def set_labels(n: int, add=(), remove=()) -> None:
@@ -295,29 +315,75 @@ def last_todo_label_time(n: int, label: str = "todo") -> dt.datetime | None:
     return latest
 
 
+CLAIM = re.compile(r"<!-- claim agent=(\S+) -->")
+RESET = re.compile(r"<!-- (release|pr-open) ")
+
+
+def holder_of(cs: list, since: dt.datetime | None = None) -> str | None:
+    """Who holds the ticket by its comments: the first claim after the last release or pr-open marker. #464: a ticket
+    put back in todo without a marker (a hand-edited label) keeps its stale claim first, so claims from before
+    `since` (the latest `todo` label) don't count either."""
+    last_reset = 0
+    for idx, c in enumerate(cs):
+        if RESET.search(c["body"]):
+            last_reset = idx + 1
+    for c in cs[last_reset:]:
+        m = CLAIM.search(c["body"])
+        if m and (since is None or parse_time(c["created_at"]) >= since):
+            return m.group(1)
+    return None
+
+
+def current_holder(n: int) -> str | None:
+    return holder_of(comments(n), last_todo_label_time(n))
+
+
+def drop_claim(n: int, posted, winner: str | None) -> None:
+    """#1239: a lost claim stays on the ticket as `Claimed by X` and reads as a live claim (six editor engineers left
+    4-6 on each of #610, #880 and #1089 on 11 Dec). Rewrite it into a marker that is neither a claim nor a reset, and
+    that reap's `<!-- claim` match skips. Removing a claim that isn't first can't change who is first, so it's safe
+    against a concurrent claimer. Best effort: a claim left as it was is only noise."""
+    cid = (posted or {}).get("id") if isinstance(posted, dict) else None
+    if not cid:
+        return
+    me = agent_id()
+    try:
+        gh("PATCH", R(f"issues/comments/{cid}"),
+           {"body": f"<!-- lost agent={me} -->\n`{me}` tried to claim this but `{winner}` claimed it first; "
+                    f"`{me}` holds nothing here."})
+    except RuntimeError as e:
+        print(f"board: couldn't mark the lost claim on #{n} ({str(e)[:200]})", file=sys.stderr)
+
+
 def try_claim(i) -> bool:
     me = agent_id()
     n = i["number"]
-    comment(n, f"<!-- claim agent={me} -->\nClaimed by `{me}`.")
+    # #1239: candidates come from one listing; by the time a loser walks down to this one another engineer may hold
+    # it. Read it again, and post nothing on a ticket that is no longer todo.
+    fresh = gh("GET", R(f"issues/{n}"), ok404=True)
+    if not fresh or fresh.get("state", "open") != "open" or "todo" not in labels_of(fresh) or labels_of(fresh) & HOLDS:
+        return False
+    posted = comment(n, f"<!-- claim agent={me} -->\nClaimed by `{me}`.")
     time.sleep(3)
-    cs = comments(n)
-    last_reset = 0
-    for idx, c in enumerate(cs):
-        if re.search(r"<!-- (release|pr-open)", c["body"]):
-            last_reset = idx + 1
-    # #464: a ticket put back in todo without a marker (a hand-edited label) keeps its stale claim first, so claims
-    # from before the latest `todo` label don't count either.
     since = last_todo_label_time(n)
-    claims = [c for c in cs[last_reset:] if "<!-- claim agent=" in c["body"]
-              and (since is None or parse_time(c["created_at"]) >= since)]
-    winner = re.search(r"agent=(\S+) -->", claims[0]["body"]).group(1) if claims else None
+    winner = holder_of(comments(n), since)
     if winner != me:
+        drop_claim(n, posted, winner)
         return False
     set_labels(n, add=["in-progress"], remove=["todo"])
+    # #1239: one more read after the labels (a second or two later): a claim posted before mine that the first read
+    # missed (comment-list lag) wins. Labels stay: that claimer sets the same ones.
+    winner = holder_of(comments(n), since)
+    if winner != me:
+        drop_claim(n, posted, winner)
+        return False
     return True
 
 
 def cmd_claim(a):
+    warn = agent_id_warning()
+    if warn:
+        print(warn, file=sys.stderr)
     if draining():
         print("DRAINING (the status issue is labelled drain)\nNOTHING_TO_CLAIM")
         return
@@ -354,6 +420,24 @@ def cmd_comment(a):
     print("ok")
 
 
+def held_by_other(n: int, ticket=None) -> str | None:
+    """#1239: the agent that holds in-progress ticket n by its claim, when that isn't this AGENT_ID; else None. A
+    non-holder's part pr-open or `move in-review` used to put the area back in todo (a reset marker first) while its
+    holder was still at work, and the next `claim --lane` handed it out again. Without AGENT_ID this shell can't tell
+    whose claim is whose, so it says None and things go as before."""
+    if not os.environ.get("AGENT_ID"):
+        return None
+    try:
+        t = ticket or gh("GET", R(f"issues/{n}"))
+        if "in-progress" not in labels_of(t):
+            return None
+        holder = current_holder(n)
+    except RuntimeError as e:
+        print(f"board: can't read who holds #{n}, going ahead as asked: {str(e)[:200]}", file=sys.stderr)
+        return None
+    return holder if holder and holder != agent_id() else None
+
+
 def cmd_move(a):
     status = a.status
     # #787: a fixer runs `move <T> in-review` after fixing a part PR; a part leaves its area open, so in-review would
@@ -365,8 +449,16 @@ def cmd_move(a):
             mine = []
             print(f"move: can't list open PRs, moving as asked: {str(e)[:200]}")
         if mine and not any(closes_ticket(p, a.number) for p in mine):
-            status = "todo"
             names = ", ".join("#" + str(p["number"]) for p in mine)
+            other = held_by_other(a.number)
+            if other:
+                # #1239: another engineer took the area after the part PR; back to todo would hand it out again.
+                print(f"#{a.number}: its open PR {names} is a part and `{other}` holds the area (in-progress), "
+                      "so it stays with them")
+                if a.note:
+                    comment(a.number, a.note)
+                return
+            status = "todo"
             print(f"#{a.number}: its open PR {names} is a part, so the area "
                   "stays in todo (as pr-open --part leaves it), not in-review")
     # #464: moving back to todo posts a release marker (before the label, so no claim lands ahead of it); without it
@@ -450,6 +542,14 @@ def cmd_pr_open(a):
     keep = [l for l in labels_of(t) if l.startswith("lane:") or l in PRIO or l in ("bug", "docs")]
     if keep:
         gh("POST", R(f"issues/{pr['number']}/labels"), {"labels": keep})
+    other = held_by_other(a.number, t) if a.part else None
+    if other:
+        # #1239: a pr-open marker resets the claims, and --part moves the area to todo: both would hand out an area
+        # `other` is still working on. Note the PR without either.
+        comment(a.number, f"<!-- part-pr pr={pr['number']} agent={agent_id()} -->\nPR #{pr['number']} opened on "
+                          f"`{branch}` for one slice; `{other}` holds the area (in-progress), so it stays with them.")
+        print(f"PR #{pr['number']} {pr['html_url']}\n#{a.number} stays in-progress: `{other}` holds it")
+        return
     comment(a.number, f"<!-- pr-open pr={pr['number']} -->\nPR #{pr['number']} opened on `{branch}`{' for one slice; the area stays open for the next' if a.part else ''}.")
     if a.part:
         set_labels(a.number, add=["todo"], remove=["in-progress"])

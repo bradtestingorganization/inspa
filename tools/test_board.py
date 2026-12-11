@@ -262,6 +262,8 @@ class PagedComments:
         if path.startswith(f"{base}/labels"):
             self.labels.append((method, path))
             return {}
+        if method == "GET" and path == base:  # try_claim's fresh read (#1239)
+            return {"number": self.n, "state": "open", "labels": [{"name": "todo"}]}
         if method == "GET" and path.startswith(f"{base}/events?"):
             return []  # no label events: try_claim goes by the markers alone (#464)
         raise AssertionError(f"unexpected gh {method} {path}")
@@ -1923,7 +1925,12 @@ class FakeTicket:
     def gh(self, method, path, body=None, ok404=False):
         base = f"repos/o/r/issues/{self.n}"
         if method == "POST" and path == f"{base}/comments":
-            self.comments.append({"body": body["body"], "created_at": self.stamp(), "user": {"login": "x"}})
+            c = {"id": 5000 + len(self.comments), "body": body["body"], "created_at": self.stamp(), "user": {"login": "x"}}
+            self.comments.append(c)
+            return dict(c)
+        if method == "PATCH" and path.startswith("repos/o/r/issues/comments/"):  # a lost claim rewritten (#1239)
+            cid = int(path.rsplit("/", 1)[1])
+            next(c for c in self.comments if c.get("id") == cid)["body"] = body["body"]
             return {}
         if method == "GET" and path == f"{base}/comments?per_page=100":
             return list(self.comments)
@@ -2001,6 +2008,185 @@ class StaleClaims(unittest.TestCase):
         t.comments.append({"body": "<!-- claim agent=first -->\nClaimed by `first`.", "created_at": t.stamp(), "user": {}})
         self.assertFalse(t.claim("second"))
 
+
+class OneWinner(unittest.TestCase):
+    """#1239: a claim hands a ticket to one engineer, and losers leave no live claim behind."""
+
+    def todo(self):
+        return FakeTicket(n=1239, labels=("todo", "lane:editor"))
+
+    @staticmethod
+    def claims(t):
+        return [board.CLAIM.search(c["body"]).group(1) for c in t.comments if board.CLAIM.search(c["body"])]
+
+    def race(self, t, first, second):
+        """`first` posts its claim; during its 3 s sleep `second` runs a whole claim; then `first` reads."""
+        won = {}
+
+        def first_sleeps(_):
+            if second not in won:
+                with mock.patch.dict(os.environ, {"AGENT_ID": second}), \
+                        mock.patch.object(board.time, "sleep", lambda s: None):
+                    won[second] = board.try_claim({"number": t.n})
+
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": first}), \
+                mock.patch.object(board, "gh", t.gh), mock.patch.object(board.time, "sleep", first_sleeps), \
+                contextlib.redirect_stdout(io.StringIO()):
+            won[first] = board.try_claim({"number": t.n})
+        return won
+
+    def test_two_concurrent_claimers_get_one_winner_and_the_loser_leaves_no_claim(self):
+        t = self.todo()
+        won = self.race(t, "eng-1", "eng-2")
+        self.assertEqual(won, {"eng-1": True, "eng-2": False})
+        self.assertEqual(self.claims(t), ["eng-1"])  # eng-2's claim was rewritten
+        self.assertTrue(any(c["body"].startswith("<!-- lost agent=eng-2 -->") and "`eng-1` claimed it first"
+                            in c["body"] for c in t.comments))
+        self.assertEqual(t.labels, {"in-progress", "lane:editor"})
+        self.assertEqual(board.holder_of(t.comments), "eng-1")
+
+    def test_a_lost_marker_is_neither_a_claim_a_reset_nor_reap_s_claim(self):
+        lost = "<!-- lost agent=eng-2 -->\n`eng-2` tried to claim this but `eng-1` claimed it first."
+        self.assertIsNone(board.CLAIM.search(lost))
+        self.assertIsNone(board.RESET.search(lost))
+        self.assertNotIn("<!-- claim", lost)
+
+    def test_six_engineers_down_one_list_each_take_a_different_ticket(self):
+        # The 11 Dec editor run: six engineers, one sorted candidate list, read once.
+        tickets = {n: FakeTicket(n=n, labels=("todo", "lane:editor")) for n in (610, 880, 1089, 1134, 1139, 1147)}
+        listing = [{"number": n} for n in tickets]
+
+        def gh(method, path, body=None, ok404=False):
+            n = int(path.split("issues/")[1].split("/")[0].split("?")[0])
+            return tickets[n].gh(method, path, body, ok404)
+
+        got = {}
+        for k in range(6):
+            me = f"eng-{k}"
+            with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": me}), \
+                    mock.patch.object(board, "gh", gh), mock.patch.object(board.time, "sleep", lambda s: None), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                got[me] = next(i["number"] for i in listing if board.try_claim(i))
+        self.assertEqual(sorted(got.values()), sorted(tickets))
+        for n, t in tickets.items():
+            self.assertEqual(len(self.claims(t)), 1, f"#{n} has one claim")
+            self.assertFalse([c for c in t.comments if "<!-- lost" in c["body"]], f"#{n}: nobody posted on a taken one")
+
+    def test_an_in_progress_ticket_is_not_claimed_and_gets_no_comment(self):
+        t = FakeTicket(n=1239, labels=("in-progress", "lane:editor"))
+        for held in ({"in-progress"}, {"todo", "blocked"}, {"in-review"}):
+            with self.subTest(sorted(held)):
+                t.labels = held | {"lane:editor"}
+                self.assertFalse(t.claim("late"))
+                self.assertEqual(t.comments, [])
+
+    def test_a_claim_the_first_read_missed_still_wins_on_the_confirm_read(self):
+        # Comment-list lag: `early` posted first, but my first read doesn't list it yet.
+        t = self.todo()
+        t.comments.append({"id": 1, "body": "<!-- claim agent=early -->\nClaimed by `early`.", "created_at": t.stamp(),
+                           "user": {}})
+        real, reads = t.gh, []
+
+        def lagging(method, path, body=None, ok404=False):
+            got = real(method, path, body, ok404)
+            if method == "GET" and "/comments?" in path:
+                reads.append(path)
+                if len(reads) == 1:
+                    return [c for c in got if "agent=early" not in c["body"]]
+            return got
+
+        t.gh = lagging
+        self.assertFalse(t.claim("me"))
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(self.claims(t), ["early"])
+
+    def test_agent_id_warnings(self):
+        cases = {None: "unset", "editor-s2-20261211T0106": "orchestrator", "editor-s2-20261211T0106-eng-2": None,
+                 "editor-s1-20261211T0106-fix-1228": None, "ops-20261211T0100": None}
+        for aid, want in cases.items():
+            with self.subTest(aid):
+                env = {k: v for k, v in os.environ.items() if k != "AGENT_ID"}
+                if aid:
+                    env["AGENT_ID"] = aid
+                with mock.patch.dict(os.environ, env, clear=True):
+                    warn = board.agent_id_warning()
+                if want is None:
+                    self.assertIsNone(warn)
+                else:
+                    self.assertIn(want, warn)
+
+    def test_claim_warns_on_stderr_when_agent_id_is_unset(self):
+        env = {k: v for k, v in os.environ.items() if k != "AGENT_ID"}
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(board, "draining", lambda: True), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_claim(argparse.Namespace(number=None, lane="editor"))
+        self.assertIn("AGENT_ID is unset", err.getvalue())
+
+
+class HeldPartArea(unittest.TestCase):
+    """#1239: an area that went back to todo after a part PR and was claimed again stays with its new holder."""
+
+    def held(self):
+        # A opened part PR #40 (todo again), then B claimed the area.
+        t = FakeTicket(n=128, labels=("todo", "lane:editor"))
+        t.comments.append({"body": "<!-- claim agent=A -->", "created_at": t.stamp(), "user": {}})
+        t.comments.append({"body": "<!-- pr-open pr=40 -->\nPR #40 opened", "created_at": t.stamp(), "user": {}})
+        t.open_prs = [part_pr(40, 128)]
+        self.assertTrue(t.claim("B"))
+        self.assertEqual(t.labels, {"in-progress", "lane:editor"})
+        return t
+
+    def test_a_fixer_moving_the_part_to_in_review_leaves_it_with_its_holder(self):
+        t = self.held()
+        before = len(t.comments)
+        t.move("in-review", agent="fixer", note="fixed the conflict on #40")
+        self.assertEqual(t.labels, {"in-progress", "lane:editor"})
+        self.assertEqual([c["body"] for c in t.comments[before:]], ["fixed the conflict on #40"])
+        self.assertFalse(t.claim("C"))
+        self.assertEqual(board.holder_of(t.comments), "B")
+
+    def test_the_holder_moving_its_own_part_still_puts_it_back_in_todo(self):
+        t = self.held()
+        t.move("in-review", agent="B")
+        self.assertEqual(t.labels, {"todo", "lane:editor"})
+        self.assertTrue(t.claim("C"))
+
+    def pr_open(self, t, agent):
+        branch = mock.Mock(returncode=0, stdout="agent/128-x\n", stderr="")
+        real = t.gh
+
+        def gh(method, path, body=None, ok404=False):
+            if method == "GET" and path.startswith("repos/o/r/pulls?state=open&head="):
+                return [{"number": 40, "html_url": "https://example.test/pull/40"}]
+            if method == "POST" and path == "repos/o/r/issues/40/labels":
+                return {}
+            return real(method, path, body, ok404)
+
+        args = argparse.Namespace(number=t.n, title="t", body="b", part=True, skip_format_check=True)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": agent}), \
+                mock.patch.object(board.subprocess, "run", lambda *a, **k: branch), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board.time, "sleep", lambda s: None), contextlib.redirect_stdout(out):
+            board.cmd_pr_open(args)
+        return out.getvalue()
+
+    def test_a_non_holder_part_pr_open_neither_resets_the_claims_nor_moves_to_todo(self):
+        t = self.held()
+        out = self.pr_open(t, "A")  # A re-runs pr-open --part on its PR while B holds the area
+        self.assertIn("stays in-progress: `B` holds it", out)
+        self.assertEqual(t.labels, {"in-progress", "lane:editor"})
+        self.assertTrue(t.comments[-1]["body"].startswith("<!-- part-pr pr=40 agent=A -->"))
+        self.assertIsNone(board.RESET.search(t.comments[-1]["body"]))
+        self.assertEqual(board.holder_of(t.comments), "B")
+        self.assertFalse(t.claim("C"))
+
+    def test_the_holder_s_part_pr_open_hands_the_area_on(self):
+        t = self.held()
+        self.pr_open(t, "B")
+        self.assertEqual(t.labels, {"todo", "lane:editor"})
+        self.assertTrue(t.comments[-1]["body"].startswith("<!-- pr-open pr=40 -->"))
+        self.assertTrue(t.claim("C"))
 
 def part_pr(n=40, t=128, closes=False, title="x"):
     body = f"Ticket #{t}" + (f"\n\nCloses #{t}" if closes else " (one slice)")
