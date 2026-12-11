@@ -2,7 +2,7 @@ import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { COMMANDS } from "@inspa/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { CHECKED_WRITES, EMPTY_AS_OBJECT, MAX_CHECKED_BODY, checkBody, checkQuery, checkedWrite, queryObject } from "./command-check.js";
+import { CHECKED_WRITES, EMPTY_AS_OBJECT, MAX_CHECKED_BODY, ROUTE_REFUSALS, checkBody, checkQuery, checkedWrite, queryObject } from "./command-check.js";
 import { TOKEN_HEADER } from "./guard.js";
 import { BAD_JSON_MESSAGE, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
@@ -230,7 +230,11 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
       const shape = (command.request as unknown as { shape?: Record<string, unknown> }).shape ?? {};
       const body: Record<string, unknown> = { [key]: value };
       for (const field of Object.keys(shape)) body[field] = { [key]: [value] };
-      const error = checkBody(command, bytes(JSON.stringify(body))) ?? "";
+      const refused = checkBody(command, bytes(JSON.stringify(body)));
+      // A write that refuses in its route's words sends that reply instead of the check's words (commandCheck), so
+      // that reply is what must name no sent text.
+      const own = refused ? ROUTE_REFUSALS.get(name) : undefined;
+      const error = own ? JSON.stringify(own(body) ?? "") : (refused ?? "");
       expect(error, name).not.toContain(key);
       expect(error, name).not.toContain(value);
     }
