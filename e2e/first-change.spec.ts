@@ -206,6 +206,11 @@ for (const s of STACKS) {
         waitUntil: "commit",
       });
       onEditor.catch(() => {});
+      // The launcher's open answer carries the support matrix's note for the stack (#1532, ON-2); kept to check below.
+      const openAnswers: Promise<unknown>[] = [];
+      page.on("response", (r) => {
+        if (r.request().method() === "POST" && /^\/api\/launcher\/(open|devserver\/session)$/.test(new URL(r.url()).pathname) && r.ok()) openAnswers.push(r.json().catch(() => null));
+      });
       await field.press("Enter");
       const refused = page.getByText(/doesn.t look like an app/i);
       const started = page.getByRole("heading", { name: "Starting your app" });
@@ -219,6 +224,11 @@ for (const s of STACKS) {
       at.open = Date.now();
       await onEditor;
       at.dev = Date.now();
+      if (s.key === "next16") {
+        // Next 16 runs on Turbopack: the launcher says what the matrix's App Router + Turbopack row says (#1532).
+        const notes = (await Promise.all(openAnswers)).map((a) => (a as { note?: { text?: string } } | null)?.note?.text).filter(Boolean);
+        expect(notes[0]).toMatch(/^Next\.js, App Router, Turbopack, React 19\.\d+\.\d+, without a build plugin: partly supported \(#950\): /);
+      }
       await page.waitForFunction(() => (window as unknown as { __readyAt?: number }).__readyAt !== undefined, null, { timeout: 180_000 });
       at.overlay = (await page.evaluate(() => (window as unknown as { __readyAt: number }).__readyAt)) as number;
 

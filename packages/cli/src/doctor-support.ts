@@ -75,8 +75,8 @@ export const SUPPORT: readonly SupportRow[] = [
   // Next 16's default dev server (#1532, ON-2). What e2e/fixtures/next16-app measures, zero-config through the launcher
   // and the CLI: the frame opens and its overlay is ready (onboarding-fixtures.spec.ts); a Client Component's element
   // is selected and a direct edit lands in its file (first-change.spec.ts). Not measured, so not claimed: Server
-  // Components (the webpack row's limit), the frame's build status (#950: Turbopack's build messages are not read), and
-  // the plugin on Turbopack.
+  // Components (the webpack row's limit), the frame's build status (#950: Turbopack's build messages are not read), the
+  // plugin on Turbopack, and HMR on its own (the spec's frame shows the edit, but a direct edit is shown optimistically).
   {
     framework: "next",
     variant: "app-turbopack",
