@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { FakeAgent, runEdit, type AgentAdapter, type EditEvent, type EditSplit, type EditTask, type FakeAgentOptions, type RunOptions } from "../index.js";
 import { buildEditPrompt } from "../agent/prompt.js";
-import { EditGuard } from "../agent/claude-tools.js";
+import { EditGuard } from "@inspa/agents";
 import { FAKE_ELSEWHERE_LINE, locateShown } from "../agent/fake.js";
 import { writeFileAtomic } from "../atomic-write.js";
 import { elementAt, FILE_CHANGED_AT_START_MESSAGE, alsoChangedNote, FILE_CHANGED_MESSAGE, importsOnlyAdded, LandingGuard, exactText, formatShape, HOOK_WINDOW_MS, lineHunks, RECOVERED_KEEP, refusedMessage, relocate, strayHunks } from "./landing.js";
