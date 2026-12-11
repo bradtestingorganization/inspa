@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
-import { absOrigin, createFor, frameAt, hitTest, rectBetween, type Tool } from "./draw.js";
+import { absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, rectBetween, type Tool } from "./draw.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 // frame f (100,100 200x200) holding frame g (20,20 100x100, so 120..220 on the draft) holding rect r (10,10 30x30, so 130..160)
@@ -76,5 +76,35 @@ describe("drawing", () => {
       ],
       box: { w: 80, h: 50 },
     });
+  });
+});
+
+describe("dragging layers into and out of frames (WF-2)", () => {
+  // A rect on the canvas at 400,300 beside frame f (100..300).
+  const s2 = applySceneOps(scene, [{ op: "create", layer: { id: "q", kind: "rect", parent: null, box: box(400, 300, 20, 20) } }]);
+  it("drops into the deepest frame under the pointer, never into itself or its own children", () => {
+    expect(dropTarget(s2, ["q"], { x: 140, y: 140 })).toBe("g");
+    expect(dropTarget(s2, ["g"], { x: 140, y: 140 })).toBe("f");
+    expect(dropTarget(s2, ["f"], { x: 140, y: 140 })).toBeNull();
+    expect(dropTarget(s2, ["q"], { x: 10, y: 10 })).toBeNull();
+    expect(dropTarget(s2, ["n"], { x: 140, y: 140 })).toBeNull(); // a note stays on the canvas
+  });
+  it("reparents through the atomic move and keeps the layer's place on the canvas", () => {
+    const ops = moveOps(s2, ["q"], { x: -250, y: -170 }, "g"); // to 150,130 on the canvas, inside g (120,120)
+    expect(ops).toEqual([
+      { op: "move", id: "q", parent: "g" },
+      { op: "update", id: "q", patch: { box: box(30, 10, 20, 20) } },
+    ]);
+    const after = applySceneOps(s2, ops);
+    expect(after.layers.q!.parent).toBe("g");
+    expect(absOrigin(after, "q")).toEqual({ x: 150, y: 130 });
+  });
+  it("dragging out of a frame onto the canvas brings it to the top level", () => {
+    const after = applySceneOps(s2, moveOps(s2, ["r"], { x: 400, y: 0 }, null));
+    expect(after.layers.r!.parent ?? null).toBeNull();
+    expect(absOrigin(after, "r")).toEqual({ x: 530, y: 130 });
+  });
+  it("a move inside the same parent only moves, and a child rides with its dragged parent", () => {
+    expect(moveOps(s2, ["r", "g"], { x: 5, y: 0 }, "f")).toEqual([{ op: "update", id: "g", patch: { box: box(25, 20, 100, 100) } }]);
   });
 });

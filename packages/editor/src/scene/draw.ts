@@ -87,6 +87,57 @@ export function frameAt(scene: Scene, p: Pt): string | null {
   }
 }
 
+/**
+ * The frame a drag of `ids` drops into with the pointer at `p` (WF-2): the deepest frame under it that is not one of the
+ * dragged layers or inside one (a frame never goes into itself), or null for the canvas. A note always lands on the canvas.
+ */
+export function dropTarget(scene: Scene, ids: readonly string[], p: Pt): string | null {
+  if (ids.some((id) => scene.layers[id]?.kind === "note")) return null;
+  const moving = new Set(ids);
+  const inMoving = (id: string) => {
+    for (let l: Layer | undefined = scene.layers[id]; l; l = l.parent ? scene.layers[l.parent] : undefined) if (moving.has(l.id)) return true;
+    return false;
+  };
+  let at: string | null = null;
+  let origin = { x: 0, y: 0 };
+  for (;;) {
+    const next: Layer | undefined = (scene.children[at ?? ""] ?? [])
+      .slice()
+      .reverse()
+      .map((id) => scene.layers[id])
+      .find((l) => l?.kind === "frame" && !l.hidden && !inMoving(l.id) && contains({ x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h }, p));
+    if (!next) return at;
+    at = next.id;
+    origin = { x: origin.x + next.box.x, y: origin.y + next.box.y };
+  }
+}
+
+/**
+ * The ops of moving the layers `ids` by `d` canvas px and dropping them into `target` (a frame id, or null for the canvas).
+ * A layer whose parent changes is reparented through the scene's atomic `move` and keeps its place on the canvas (its box
+ * is rebased on the new parent); the rest only move. Locked layers stay, and a layer whose parent is also dragged rides
+ * along with it. Run them in one transaction: one undo step.
+ */
+export function moveOps(scene: Scene, ids: readonly string[], d: Pt, target: string | null): SceneOp[] {
+  const picked = new Set(ids);
+  const ops: SceneOp[] = [];
+  const base = target ? absOrigin(scene, target) : { x: 0, y: 0 };
+  for (const id of ids) {
+    const l = scene.layers[id];
+    if (!l || l.locked) continue;
+    let up = l.parent ? scene.layers[l.parent] : undefined;
+    while (up && !picked.has(up.id)) up = up.parent ? scene.layers[up.parent] : undefined;
+    if (up) continue; // its parent moves it
+    const abs = absOrigin(scene, id);
+    const to = l.kind === "note" ? null : target;
+    if (to !== (l.parent ?? null)) {
+      ops.push({ op: "move", id, parent: to });
+      ops.push({ op: "update", id, patch: { box: { ...l.box, x: Math.round(abs.x + d.x - base.x), y: Math.round(abs.y + d.y - base.y) } } });
+    } else ops.push({ op: "update", id, patch: { box: { ...l.box, x: Math.round(l.box.x + d.x), y: Math.round(l.box.y + d.y) } } });
+  }
+  return ops;
+}
+
 /** The rectangle between two corners, whichever way the drag went. */
 export const rectBetween = (a: Pt, b: Pt): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 
