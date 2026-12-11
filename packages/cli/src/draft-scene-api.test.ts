@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { EditHistory, EXPLORE_CANVAS_FILE, exploreRef } from "@inspa/core";
 import { SCENE_VERSION } from "@inspa/protocol";
-import { createDraftSceneApi, DRAFT_SCENE_PATH } from "./draft-scene-api.js";
+import { createDraftSceneApi, DRAFT_SCENE_PATH, MAKE_REAL_PATH } from "./draft-scene-api.js";
 import { createEditRoutes } from "./edit-routes.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -121,5 +121,44 @@ describe("/api/draft-scene", () => {
     expect((await badFrame.json()).error).toMatch(/no draft frame/);
     expect((await fetch(base + DRAFT_SCENE_PATH, { method: "DELETE" })).status).toBe(405);
     expect(existsSync(path.join(dir, "inspa", "canvas.json"))).toBe(false);
+  });
+
+  it("makes a drawing real: one TSX file per screen under inspa/drafts/, notes left on the canvas (DR-9)", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-draft-scene-api-"));
+    await writeFile(path.join(dir, "tokens.css"), ":root { --space-2: 8px; --space-3: 12px; --color-ink: #111; }\n");
+    await start(dir, false);
+    const makeReal = (body: unknown) =>
+      fetch(base + MAKE_REAL_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const none = await makeReal({});
+    expect(none.status).toBe(400);
+    expect((await none.json()).error).toBe("Nothing to make real yet: draw a frame first.");
+    const scene = {
+      ...drawing,
+      layers: [
+        ...drawing.layers.map((l) => (l.kind === "text" ? { ...l, color: { token: "--color-ink" } } : l)),
+        { id: "n1", kind: "note", parent: null, box: { x: 400, y: 0, w: 200, h: 80 }, text: "Ask finance" },
+      ],
+    };
+    await put({ scene });
+    const dry = await (await makeReal({ dryRun: true })).json();
+    expect(dry.dryRun).toBe(true);
+    expect(dry.files[0].path).toBe("inspa/drafts/Frame1.tsx");
+    expect(existsSync(path.join(dir, "inspa", "drafts"))).toBe(false);
+    const made = await makeReal({});
+    const body = await made.json();
+    expect(made.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, files: ["inspa/drafts/Frame1.tsx"], screens: [{ id: "f1", component: "Frame1" }], untidy: [], left: ["n1"] });
+    const code = readFileSync(path.join(dir, "inspa", "drafts", "Frame1.tsx"), "utf8");
+    expect(code).toContain("export default function Frame1()");
+    expect(code).toContain('color: "var(--color-ink)"');
+    expect(code).not.toContain("Ask finance");
+    // Scene to code once: the file is code now, so a second Make it real asks before replacing it.
+    const again = await makeReal({});
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toMatch(/is already code/);
+    expect((await makeReal({ replace: true })).status).toBe(200);
+    expect((await makeReal({ format: "svg" })).status).toBe(400);
+    expect((await makeReal({ screen: "nope", dryRun: true })).status).toBe(400);
+    expect((await fetch(base + MAKE_REAL_PATH)).status).toBe(405);
   });
 });

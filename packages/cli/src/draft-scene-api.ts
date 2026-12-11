@@ -8,16 +8,37 @@
  * `draft-scene.ts`: a project with no git history keeps it in its own folder (`inspa/canvas.json`), a repo design on
  * the session's explore ref (`refs/inspa/explore/<session>`), so `git status` stays clean. The body is checked against
  * `@inspa/protocol`'s scene schema (`sceneFromJson`); a refusal is a plain sentence.
+ *
+ *   POST /api/draft-scene/make-real  { frame?, screen?, format?, allowAbsolute?, dryRun?, replace? }
+ *     → { ok: true, files, screens, offToken, untidy, left }
+ *
+ * Make it real from the scene (#1085, E16 › DR-9): core's `makeRealFromScene` writes each top-level frame as one TSX
+ * (or HTML/CSS) file under `inspa/drafts/`, with the project's tokens; Tidy runs on every Free frame and the reply lists
+ * the frames it couldn't convert and every off-token value. `dryRun` returns the code without writing it. A file that
+ * is already there is code now (one way: scene to code, once), so it is never overwritten unless `replace` says so.
  */
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { DraftSceneError, readDraftScene, type SceneHome, writeDraftScene } from "@inspa/core";
+import {
+  DraftSceneError,
+  discoverTokens,
+  loadConfig,
+  MakeRealError,
+  makeRealFromScene,
+  readDraftScene,
+  type SceneHome,
+  writeDraftScene,
+} from "@inspa/core";
+import { sceneFromJson } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { projectsRoot } from "./launcher/clone.js";
 
 export const DRAFT_SCENE_PATH = "/api/draft-scene";
+export const MAKE_REAL_PATH = "/api/draft-scene/make-real";
 /** A 2,000-layer scene is well under this (E16 budgets). */
 export const MAX_SCENE_BYTES = 8 * 1024 * 1024;
 
@@ -74,7 +95,71 @@ export function createDraftSceneApi(opts: EditApiOptions) {
     return sendJson(res, 200, { ok: true, where: where.kind });
   }
 
+  /** The project's tokens for Tidy's gaps and padding; none (a draft with no system) is fine. */
+  function tokens(): Array<{ name: string; value: string }> {
+    try {
+      return discoverTokens(opts.root, loadConfig(opts.root)).tokens;
+    } catch {
+      return [];
+    }
+  }
+
+  async function makeReal(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST to make a drawing real." });
+    let input: unknown;
+    try {
+      input = await readJsonBody(req, { maxBytes: 64 * 1024 });
+    } catch (e) {
+      return sendJson(res, bodyErrorStatus(e), { ok: false, error: "Send JSON: { frame?, screen?, format?, dryRun? }." });
+    }
+    const body = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+    const str = (k: string) => (body[k] === undefined || typeof body[k] === "string" ? (body[k] as string | undefined) : null);
+    const frame = str("frame");
+    const screen = str("screen");
+    if (frame === null || screen === null) return sendJson(res, 400, { ok: false, error: "A draft frame and a screen are named by their ids." });
+    if (body.format !== undefined && body.format !== "tsx" && body.format !== "html") {
+      return sendJson(res, 400, { ok: false, error: "Make it real writes tsx or html." });
+    }
+    const where = await home();
+    const got = await readDraftScene(where, frame);
+    if (!got.scene) return sendJson(res, 400, { ok: false, error: "Nothing to make real yet: draw a frame first." });
+    const out = makeRealFromScene(sceneFromJson(got.scene), {
+      format: body.format as "tsx" | "html" | undefined,
+      allowAbsolute: body.allowAbsolute === true,
+      ...(screen !== undefined ? { screen } : {}),
+      tokens: tokens(),
+    });
+    const report = { screens: out.screens, offToken: out.offToken, untidy: out.untidy, left: out.left };
+    if (body.dryRun === true) return sendJson(res, 200, { ok: true, dryRun: true, files: out.files, ...report });
+    const root = path.resolve(opts.root);
+    const targets = out.files.map((f) => ({ ...f, abs: path.resolve(root, f.path) }));
+    for (const f of targets) {
+      if (!f.abs.startsWith(root + path.sep)) return sendJson(res, 400, { ok: false, error: "That screen can't be written there." });
+    }
+    const taken = targets.filter((f) => existsSync(f.abs));
+    if (taken.length && body.replace !== true) {
+      return sendJson(res, 409, {
+        ok: false,
+        error: `${taken.map((f) => f.path).join(", ")} is already code. Edit it as code, or make it real again to replace it.`,
+        files: taken.map((f) => f.path),
+      });
+    }
+    for (const f of targets) {
+      await mkdir(path.dirname(f.abs), { recursive: true });
+      await writeFile(f.abs, f.content, "utf8");
+    }
+    return sendJson(res, 200, { ok: true, files: out.files.map((f) => f.path), ...report });
+  }
+
   return function route(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (path === MAKE_REAL_PATH) {
+      makeReal(req, res).catch((e: unknown) => {
+        if (res.headersSent) return;
+        if (e instanceof DraftSceneError || e instanceof MakeRealError) return sendJson(res, 400, { ok: false, error: e.message });
+        sendJson(res, 500, { ok: false, error: "Couldn't make the drawing real. Try again." });
+      });
+      return true;
+    }
     if (path !== DRAFT_SCENE_PATH) return false;
     handle(req, res).catch((e: unknown) => {
       if (res.headersSent) return;
