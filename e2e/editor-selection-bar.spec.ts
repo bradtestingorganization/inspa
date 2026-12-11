@@ -39,11 +39,24 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+// Each test starts on an empty canvas. Drawings are saved in the canvas document behind `/api/draft-scene` (the explore
+// ref on this repo, #1150), not only in `workspace.scene`: clearing that alone left the rectangle drawn by "a drawn
+// rectangle gets the shape bar" over the pills when a later test ran on the same server, so no hover came (#1498, as
+// #1254 was for editor-explore-frame). A drawing is saved a moment (400 ms) after it is made: let the last test's land
+// first, so it can't arrive after the clear.
 test.beforeEach(async ({ page, request }) => {
+  await page.waitForTimeout(1500);
+  const origin = new URL(baseUrl).origin;
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
   const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
   delete ws.scene;
-  await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws });
+  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin } });
+  expect(put.ok(), await put.text()).toBe(true);
+  const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
+    data: { scene: { version: 1, layers: [] } },
+    headers: { origin },
+  });
+  expect(cleared.ok(), await cleared.text()).toBe(true);
   await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
 });
 
