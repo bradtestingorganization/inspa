@@ -1672,9 +1672,49 @@ test("RN-3 Landing: once its step is written the run's line says Landing, then L
 /** The server's locks from agents (OV-11), read and cleared from the editor's page (its origin is the one allowed). */
 const locksNow = (page: Page) => page.evaluate(async () => ((await (await fetch("/api/controls")).json()) as { locks?: string[] }).locks ?? []);
 
+/**
+ * Records the type of every event the page reads from `POST /api/edit` streams in `window.__editEvents`, bytes passed on
+ * unchanged. The editor draws a run as Working the moment it posts, but the server only checks the run against the
+ * locks once its setup (session step, thread) is done, a few hundred ms later on CI: `context` is the first event after
+ * that check, so a spec that must act mid-run waits for it (#1492).
+ */
+async function tapEditEvents(page: Page) {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __editEvents: string[] }).__editEvents = seen;
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await real(input, init);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!/\/api\/edit$/.test(url) || !res.body) return res;
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      const body = new ReadableStream<Uint8Array>({
+        async pull(ctl) {
+          const { done, value } = await reader.read();
+          if (done) return ctl.close();
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const l of lines) {
+            const type = /"type":"([^"]+)"/.exec(l)?.[1];
+            if (type) seen.push(type);
+          }
+          ctl.enqueue(value);
+        },
+        cancel: (why) => reader.cancel(why),
+      });
+      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { __editEvents: string[] }).__editEvents.slice());
+}
+
 test("RN-4: locking the held element mid-run takes the aura and chip off it while the run still runs", async ({ page }) => {
   test.setTimeout(180_000);
   hold!.hold();
+  const editEvents = await tapEditEvents(page);
   await open(page);
   expect(await locksNow(page)).toEqual([]);
   await selectHeader(page);
@@ -1688,6 +1728,10 @@ test("RN-4: locking the held element mid-run takes the aura and chip off it whil
     const tag = frame.getByTestId("agent-tag");
     await expect(aura).toHaveAttribute("data-state", "open", { timeout: 1000 });
     await expect(tag).toBeVisible();
+    // Mid-run means the server has started it: its lock check is behind it and the fake agent is held. Locking any
+    // earlier is locking before the run, which the server rightly refuses ("is locked from the agent", #1492).
+    await expect.poll(editEvents, { timeout: 30_000 }).toContain("context");
+    expect(await editEvents()).not.toContain("error");
     await page.screenshot({ path: test.info().outputPath("rn4-held.png") });
 
     // L locks the selected header from agents (OV-11): agents can never hold a locked element, so the hold lets go.
@@ -1698,6 +1742,7 @@ test("RN-4: locking the held element mid-run takes the aura and chip off it whil
     await expect(tag).toBeHidden();
     // The run is still going (the fake agent is held): the hold went because of the lock, not because the run ended.
     await expect(line).toHaveAttribute("data-status", "running");
+    expect(await editEvents()).not.toContain("error");
     // The blue selection stays: a locked element is still yours to edit.
     await expect(sel).toHaveAttribute("data-name", "th");
     await expect(sel).not.toHaveClass(/lock/);
