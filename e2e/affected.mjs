@@ -96,8 +96,10 @@ const DEFAULTS = {
  * time (#1135): project -> globs. A changed file here runs those projects plus `smoke` (check-pass, dev and prod boot a
  * real inspa, so a module that throws when the daemon loads it still fails the PR), not the whole suite. Any other
  * cli/core file in the same change still runs everything. Add a module only when grep shows every importer of it:
- *   cli/src/mcp       the daemon imports only mcp/presence.ts (routes/mcp-status.ts, `/api/mcp/status`, which only
- *                     the Connections sheet calls: editor-sheets, editor-composer-core and data-gaps open it);
+ *   cli/src/mcp       the daemon imports mcp/presence.ts (routes/mcp-status.ts, `/api/mcp/status`, which only
+ *                     the Connections sheet calls: editor-sheets, editor-composer-core and data-gaps open it) and
+ *                     mcp/coordination.ts, which is NOT carved out: scheduler-routes.ts builds a ScopeCoordinator on
+ *                     every daemon start (#1273), and V8 coverage of check-pass shows it run (e2e/core-map.mjs);
  *                     mcp/server.ts loads only for `inspa mcp` (a dynamic import in index.ts), which no spec starts:
  *                     e2e runs the fake agent, which uses no MCP server.
  *   core figma-*      figma-import.ts and figma-tokens.ts are called only by cli/src/figma-api.ts (`/api/figma/*`),
@@ -107,7 +109,19 @@ const DEFAULTS = {
  * suite), no spec loads them, so on their own they select only the always-run projects.
  * perf is unchanged: a carved-out file still runs it, as every cli/core file did before (`perfPlan`).
  */
-const MCP_DAEMON = ["packages/cli/src/mcp/**", "packages/cli/src/routes/mcp-status.ts"];
+// Listed one by one, not mcp/**: coordination.ts runs in every daemon (above), and a new mcp file runs everything
+// until someone checks who reaches it.
+const MCP_DAEMON = [
+  "packages/cli/src/mcp/coordination-tools.ts",
+  "packages/cli/src/mcp/locks.ts",
+  "packages/cli/src/mcp/presence.ts",
+  "packages/cli/src/mcp/protocol-tool.ts",
+  "packages/cli/src/mcp/quote.ts",
+  "packages/cli/src/mcp/server.ts",
+  "packages/cli/src/mcp/types.ts",
+  "packages/cli/src/mcp/tools/**",
+  "packages/cli/src/routes/mcp-status.ts",
+];
 const FIGMA_IMPORT = ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"];
 export const SHARED_CARVE_OUTS = {
   "editor-sheets": MCP_DAEMON,
