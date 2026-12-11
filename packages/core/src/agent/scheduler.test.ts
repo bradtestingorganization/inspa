@@ -115,6 +115,44 @@ describe("RunScheduler (#13)", () => {
     expect(await listHeldRuns(root)).toEqual([]);
   });
 
+  it("says what a queued run waits for (RN-3 Waiting): the run holding its file, by name, and drops it once it starts", async () => {
+    const seen: RunRecord[] = [];
+    const s = scheduler({ onChange: (r) => seen.push(r) });
+    const g1 = gate();
+    const first = s.submit({ ...ask("A", fakeWork("A", g1.promise)), author: { person: "Maya", agent: "fake" } });
+    const second = s.submit(ask("A", fakeWork("A"), { files: ["src/A.tsx", "src/B.tsx", "src/C.tsx"] }));
+    // A third run on the same file waits behind the queued one; the one to name is still the holder.
+    const third = s.submit({ ...ask("A", fakeWork("A")), author: { agent: "Claude Code" } });
+    await until(() => first.record().state === "running", "the first run");
+    expect(second.record().state).toBe("queued");
+    expect(second.record().waitingOn).toEqual({ runId: first.id, holder: "Maya", scope: "A.tsx" });
+    expect(third.record().waitingOn).toEqual({ runId: first.id, holder: "Maya", scope: "A.tsx" });
+    // Listeners heard it, once per change (not on every pump).
+    expect(seen.filter((r) => r.id === second.id && r.state === "queued" && r.waitingOn)).toHaveLength(1);
+    g1.open();
+    const [a, b, c] = await Promise.all([first.done, second.done, third.done]);
+    expect(states([a, b, c])).toEqual(["landed", "landed", "landed"]);
+    expect(b.waitingOn).toBeUndefined();
+    // Once the first lands, the third waits on the second (which holds A now), named by its agent.
+    const thirdWaits = seen.filter((r) => r.id === third.id && r.waitingOn).map((r) => r.waitingOn);
+    expect(thirdWaits.at(-1)).toEqual({ runId: second.id, holder: "fake", scope: "A.tsx" });
+    expect(seen.filter((r) => r.id === second.id && r.state === "running").every((r) => r.waitingOn === undefined)).toBe(true);
+  });
+
+  it("names the files it waits for when it waits on more than one, and nothing when it only waits for a slot", async () => {
+    const s = scheduler({ maxRuns: 1 });
+    const g1 = gate();
+    const first = s.submit(ask("A", fakeWork("A", g1.promise), { files: ["src/A.tsx", "src/B.tsx", "src/C.tsx"] }));
+    const second = s.submit(ask("A", fakeWork("A"), { files: ["src/A.tsx", "src/B.tsx"] }));
+    const free = s.submit(ask("D", fakeWork("D")));
+    await until(() => first.record().state === "running", "the first run");
+    expect(second.record().waitingOn).toEqual({ runId: first.id, holder: "fake", scope: "A.tsx and 1 more file" });
+    expect(free.record().state).toBe("queued");
+    expect(free.record().waitingOn).toBeUndefined(); // only a free slot: the Queued card, no holder
+    g1.open();
+    expect(states(await Promise.all([first.done, second.done, free.done]))).toEqual(["landed", "landed", "landed"]);
+  });
+
   it("holds a 4th run on a free file in the queue until one of the 3 ends", async () => {
     const s = scheduler();
     const gates = NAMES.map(() => gate());
