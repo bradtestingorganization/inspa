@@ -180,7 +180,7 @@ jobs:
             check-${{ runner.os }}-
       - if: steps.plan.outputs.run == 'true'
         run: npm run build
-      # The browser download is cached per Playwright version; --with-deps still installs the system packages. The
+      # The browser download is cached per Playwright version; the install script adds the system packages. The
       # scheduled main-e2e run saves the same key in main's scope, so a PR's first run gets a hit too.
       - if: steps.plan.outputs.run == 'true'
         id: pw
