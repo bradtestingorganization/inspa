@@ -1215,8 +1215,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 </span>
                 <span className="v-csp" />
                 {commands.recheckAgent && (
-                  <button type="button" className="v-mod" data-testid="composer-recheck" onClick={commands.recheckAgent}>
-                    Check again
+                  <button type="button" className="v-mod v-mod--agent" data-testid="composer-recheck" onClick={commands.recheckAgent}>
+                    <b>Check again</b>
                   </button>
                 )}
                 <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openSignIn}>
