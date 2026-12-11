@@ -426,11 +426,11 @@ group("e2e/affected.mjs", () => {
       "packages/ui/src/main.tsx",
       "packages/core/src/index.ts",
       "e2e/helpers.ts",
-      "e2e/affected.mjs",
       "e2e/projects.mjs",
       "package-lock.json",
       ".github/workflows/ci.yml",
-      ".github/workflows/main-e2e.yml",
+      ".github/scripts/playwright-install.sh",
+      ".github/actions/setup/action.yml",
       "packages/overlay/src/index.ts",
       "packages/protocol/src/index.ts",
       "packages/kit/tokens.css",
@@ -442,6 +442,8 @@ group("e2e/affected.mjs", () => {
       expect(ciPlanOutput(plan), f).toContain("\nprojects=\n");
     }
     expect(ciPlan([".github/workflows/ci.yml"]).summary).toContain("CI changed: .github/workflows/ci.yml");
+    // only ci.yml and what it calls (CI_PR_PATHS): main-e2e.yml runs on main, on its own schedule (#1135)
+    expect(ciPlan([".github/workflows/main-e2e.yml"]).shards).toBe(0);
     expect(ciPlan(["packages/overlay/src/index.ts"]).summary).toContain("no project maps packages/overlay/src/index.ts");
     // ... even next to a small change
     expect(ciPlan(["packages/ui/src/Settings.tsx", "packages/overlay/src/index.ts"]).all).toBe(true);
@@ -495,6 +497,21 @@ group("e2e/affected.mjs", () => {
     expect(ciPlanOutput({ all: false, shards: 1, projects: ["a"], summary: "two\nlines" }).split("\n")).toHaveLength(4);
   });
 
+  it("the planner's own files run the always-run project on 1 shard and skip perf, but still the whole unit suite (#1135)", () => {
+    // Nothing in a Playwright run loads e2e/affected.mjs or affected.json (playwright.config.ts reads e2e/projects.mjs,
+    // which stays shared), so the full suite on 4 shards plus perf (about 45 runner-minutes) tested nothing they change.
+    for (const f of ["e2e/affected.mjs", "e2e/affected.json", "e2e/affected.test.mjs"]) {
+      const plan = ciPlan([f]);
+      expect(plan, f).toMatchObject({ all: false, shards: 1, projects: ["check-pass"] });
+      expect(perfPlan([f]), f).toEqual({ run: false, summary: "perf skipped: no path it measures changed" });
+      expect(unitPlan([f]), f).toMatchObject({ run: true, all: true });
+    }
+    expect(select(["e2e/affected.mjs"]).unmapped).toEqual([]);
+    // next to a shared file, that file still runs everything
+    expect(ciPlan(["e2e/affected.mjs", "e2e/projects.mjs"]).all).toBe(true);
+    expect(ciPlan(["e2e/affected.json", "packages/cli/src/server.ts"]).all).toBe(true);
+  });
+
   it("globs and kebab-case", () => {
     expect(globToRegExp("packages/core/**").test("packages/core/src/a/b.ts")).toBe(true);
     expect(globToRegExp("**/package.json").test("package.json")).toBe(true);
@@ -517,7 +534,25 @@ group("perf and unit plans (#674)", () => {
 
   it("a .github/ change runs perf and the whole unit suite", () => {
     expect(perfPlan([".github/workflows/ci.yml"])).toMatchObject({ run: true, summary: expect.stringContaining("CI changed") });
+    expect(perfPlan([".github/scripts/playwright-install.sh"])).toMatchObject({ run: true, summary: expect.stringContaining("CI changed") });
     expect(unitPlan([".github/workflows/ci.yml", "tools/board.py"])).toMatchObject({ run: true, all: true });
+  });
+
+  it("another workflow (not ci.yml or what it calls) runs no e2e shard and no perf, but still the whole unit suite (#1135)", () => {
+    for (const f of [".github/workflows/release.yml", ".github/workflows/main-e2e.yml", ".github/workflows/merge-check.yml"]) {
+      expect(ciPlan([f]), f).toEqual({ all: false, shards: 0, projects: [], summary: "e2e: none (no product file changed)" });
+      expect(perfPlan([f]), f).toEqual({ run: false, summary: "perf skipped: no product file changed" });
+      // scripts/ tests read the workflow files (scripts/gate11/workflow.test.mjs, compat-*.test.mjs).
+      expect(unitPlan([f]), f).toMatchObject({ run: true, all: true });
+    }
+    // next to a product change, the product change alone decides
+    const small = ciPlan(["packages/ui/src/Settings.tsx"]);
+    expect(ciPlan(["packages/ui/src/Settings.tsx", ".github/workflows/release.yml"])).toEqual(small);
+    expect(perfPlan(["packages/ui/src/Settings.tsx", ".github/workflows/release.yml"])).toEqual(perfPlan(["packages/ui/src/Settings.tsx"]));
+    // ci.yml next to another workflow still runs everything
+    expect(ciPlan([".github/workflows/release.yml", ".github/workflows/ci.yml"]).summary).toBe(
+      `e2e: all ${ciPlan([".github/workflows/ci.yml"]).summary.match(/all (\d+)/)[1]} projects on ${CI_SHARDS} shards (CI changed: .github/workflows/ci.yml)`,
+    );
   });
 
   it("a packages/kit/*.css PR runs perf: kit CSS is in the editor's frame", () => {
