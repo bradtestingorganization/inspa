@@ -60,10 +60,11 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
-async function send(page: Page, prompt: string) {
-  await page.evaluate(([p, sel]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt: p, selection: sel } })), [
+async function send(page: Page, prompt: string, route?: string) {
+  await page.evaluate(([p, sel, r]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt: p, selection: sel, route: r } })), [
     prompt,
     selection,
+    route,
   ] as const);
   const title = prompt.split("\n")[0]!;
   const card = page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(title)}]`);
@@ -332,6 +333,67 @@ test("T-HI-10: landed run See changes opens History on that turn and fits the ch
     expect(fb!.x).toBeGreaterThanOrEqual(48);
     expect(fb!.x + fb!.width).toBeLessThanOrEqual(hb!.x + 2);
   }).toPass({ timeout: 5000 });
+});
+
+/** Samples the s1 frame every frame for 2 s from now: whether it carried the MO-HI-8 pulse, and its animation's keyframes. */
+function samplePulse(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<{ marked: boolean; frames: { opacity?: string; transform?: string }[]; props: string[] }>((resolve) => {
+        let marked = false;
+        let frames: { opacity?: string; transform?: string }[] = [];
+        const props = new Set<string>();
+        const t0 = performance.now();
+        const tick = () => {
+          const el = document.querySelector<HTMLElement>('[data-testid="editor-frame"][data-frame="s1"]');
+          if (el?.hasAttribute("data-changed-pulse")) marked = true;
+          for (const a of document.getAnimations()) {
+            if ((a as CSSAnimation).animationName !== "ed-changed-pulse") continue;
+            const kfs = (a.effect as KeyframeEffect).getKeyframes();
+            frames = kfs.map((k) => ({ opacity: k.opacity as string | undefined, transform: k.transform as string | undefined }));
+            for (const k of kfs) for (const key of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(key)) props.add(key);
+          }
+          if (performance.now() - t0 > 2000) return resolve({ marked, frames, props: [...props] });
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
+test.describe("MO-HI-8 (motion on): See changes pulses the changed frame's ring once", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("MO-HI-8: the Changed ring pulses scale 1 -> 1.02 -> 1, ring opacity .4 -> 1, transform and opacity only, then clears", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await send(page, "Pulse change", "/invoices");
+    const sampling = samplePulse(page);
+    await page.getByTestId("runs-stack").getByTestId("run-see-change").click();
+    await expect(page.getByTestId("history")).toBeVisible({ timeout: 5000 });
+    const got = await sampling;
+    expect(got.marked).toBe(true);
+    expect(got.props.sort()).toEqual(["opacity", "transform"]);
+    expect(got.frames[0]).toMatchObject({ opacity: "0.4" });
+    expect(got.frames.some((f) => /scale\(1\.02\)/.test(f.transform ?? ""))).toBe(true);
+    expect(got.frames.some((f) => f.opacity === "1")).toBe(true);
+    // Once: the mark clears when the pulse ends, and the other frame never pulsed.
+    await expect(page.locator('[data-testid="editor-frame"][data-frame="s1"]')).not.toHaveAttribute("data-changed-pulse", "", { timeout: 3000 });
+    await expect(page.locator("[data-changed-pulse]")).toHaveCount(0);
+  });
+});
+
+test("MO-HI-8 (reduced motion): See changes opens History with no pulse", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await send(page, "Quiet change", "/invoices");
+  const sampling = samplePulse(page);
+  await page.getByTestId("runs-stack").getByTestId("run-see-change").click();
+  await expect(page.getByTestId("history")).toBeVisible({ timeout: 5000 });
+  const got = await sampling;
+  expect(got.marked).toBe(false);
+  expect(got.frames).toEqual([]);
 });
 
 test.describe("T-HI-11 (motion on): slot morph curves, compositor-only, and single scrub dot", () => {

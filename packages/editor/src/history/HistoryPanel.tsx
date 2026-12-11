@@ -27,6 +27,7 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
+import { pulseChanged, shouldPulse } from "./pulse.js";
 import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
   FILTERS,
@@ -115,6 +116,8 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   // Opening via a step (See changes / landed toast) selects that turn and fits its frame in the canvas safe area (T-HI-10).
   const lastAtRef = useRef<number | null | undefined>(undefined);
+  // V3-10 MO-HI-8: the turn's Changed ring pulses once per open on a turn (history/pulse.ts); reduced motion: no pulse.
+  const pulsedAtRef = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     const targetEntry = entryAt(all, historyAt);
     if (historyAt !== null && targetEntry) setSelId(targetEntry.id);
@@ -130,6 +133,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     const vh = canvas?.clientHeight ?? 0;
     if (!vw || !vh) return;
     glide(view, fitFrames(targetFrames, vw, vh, { left: RAIL_EDGE + 16, right: EDGE + HISTORY_SLOT_WIDTH + 16, top: TOP, bottom: BOTTOM + 40 }));
+    if (shouldPulse(historyAt, pulsedAtRef.current, view.getState().reducedMotion)) {
+      pulsedAtRef.current = historyAt;
+      pulseChanged(targetFrames.map((f) => f.id));
+    }
   }, [historyAt, all, frames, view]);
 
   useEffect(() => view.setState({ historySeenAt: Date.now() }), [steps.length, view]);
