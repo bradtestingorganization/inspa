@@ -56,6 +56,8 @@ interface FileEntry {
 
 interface RootIndex {
   files: Map<string, FileEntry>;
+  /** How many times a file was read and indexed (for tests: an HMR save re-reads one file). */
+  reads: number;
   /** Route map built for this generation of files; dropped when any file changes. */
   routes?: Map<string, string[]>;
   importers?: Map<string, string[]>;
@@ -67,6 +69,11 @@ const indexes = new Map<string, RootIndex>();
 export function clearTokenUsageCache(root?: string): void {
   if (root) indexes.delete(path.resolve(root));
   else indexes.clear();
+}
+
+/** How many files the usage index of `root` has read so far (0 before the first query). */
+export function tokenUsageFileReads(root: string): number {
+  return indexes.get(path.resolve(root))?.reads ?? 0;
 }
 
 const toPosix = (p: string) => p.split(path.sep).join("/");
@@ -163,7 +170,7 @@ function extract(root: string, rel: string, text: string, kind: RawFile["kind"])
 function refresh(root: string): RootIndex {
   let idx = indexes.get(root);
   if (!idx) {
-    idx = { files: new Map() };
+    idx = { files: new Map(), reads: 0 };
     indexes.set(root, idx);
   }
   const seen = new Set<string>();
@@ -191,6 +198,7 @@ function refresh(root: string): RootIndex {
       continue;
     }
     idx.files.set(abs, { mtimeMs: st.mtimeMs, size: st.size, raw: extract(root, rel, text, kind) });
+    idx.reads++;
     changed = true;
   }
   for (const abs of [...idx.files.keys()]) {

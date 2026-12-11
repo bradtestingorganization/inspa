@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TokenUsageCountsSchema, TokenUsageSchema } from "@inspa/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { clearTokenUsageCache, tokenUsage, tokenUsageCounts } from "./token-usage.js";
+import { clearTokenUsageCache, tokenUsage, tokenUsageCounts, tokenUsageFileReads } from "./token-usage.js";
 
 const dirs: string[] = [];
 function project(files: Record<string, string>): string {
@@ -134,12 +134,17 @@ describe("CSS variables with dark mode (TK fixture: tokens-cssvars)", () => {
   it("re-reads only a changed file (incremental) and sees the change", () => {
     const root = project(files);
     expect(tokenUsage(root, "--orphan").total).toBe(0);
+    const cold = tokenUsageFileReads(root);
+    expect(cold).toBe(4);
+    tokenUsageCounts(root);
+    expect(tokenUsageFileReads(root)).toBe(cold);
     const card = path.join(root, "src/Card.css");
     writeFileSync(card, `.card { background: var(--surface); padding: var(--orphan); }\n`);
     const later = new Date(Date.now() + 5000);
     utimesSync(card, later, later);
     expect(tokenUsage(root, "--orphan").uses).toEqual([{ file: "src/Card.css", line: 1, component: "Card" }]);
     expect(tokenUsage(root, "--brand").total).toBe(2);
+    expect(tokenUsageFileReads(root)).toBe(cold + 1);
   });
 });
 
