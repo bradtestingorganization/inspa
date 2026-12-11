@@ -1,8 +1,9 @@
 // V3-10 T-HI-04: Restore to turn N adds one Restore turn that lists the turns it undid; Undo restore adds
 // another; no turn is ever removed or edited.
 import { describe, expect, it } from "vitest";
-import type { HistoryEntry } from "./turns.js";
-import { restoreLabel, restorePlan, revertedSteps, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
+import type { Step } from "../session.js";
+import { entriesOf, type HistoryEntry } from "./turns.js";
+import { landedRevertLine, restoreLabel, restorePlan, revertedSteps, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 
 const turn = (id: number, title: string, stepNs: number[], undone = false): HistoryEntry => ({
   id,
@@ -100,5 +101,34 @@ describe("⌘Z in History: undo the last turn", () => {
   it("names the turn in the toast", () => {
     expect(undoTurnLabel({ title: "Sort overdue first" })).toBe('Undid "Sort overdue first"');
     expect(undoTurnLabel({ title: "Turn two change\n- font-weight: 700" })).toBe('Undid "Turn two change"');
+  });
+});
+
+describe("V3-10: the restore and ⌘Z toasts read the new revert card's line", () => {
+  const p = (n: number, runId: string, prompt: string): Step => ({ n, label: `${prompt} - font-weight: 700`, kind: "prompt", prompt, runId });
+  const undid = (n: number, reverts: number[]): Step => ({ n, label: `Undid changes ${reverts.join(", ")}`, kind: "revert" });
+  const steps = [p(1, "r1", "Denser table"), p(2, "r2", "Overdue louder"), p(3, "r3", "Sort overdue first"), p(4, "r3", "Sort overdue first")];
+
+  it("a restore toasts the card's words, with the turn it went back to and the counts", () => {
+    const entries = entriesOf([...steps, undid(5, [2, 3, 4])], 5);
+    expect(landedRevertLine(entries, 5)).toBe('Restored to "Denser table" · Undid 2 turns · 3 changes');
+  });
+
+  it("⌘Z on a whole turn reads like undoTurnLabel; part of a turn says so, never a step number or raw CSS", () => {
+    const whole = entriesOf([...steps, undid(5, [3, 4])], 5);
+    expect(landedRevertLine(whole, 5)).toBe(undoTurnLabel({ title: "Sort overdue first" }));
+    const part = landedRevertLine(entriesOf([...steps, undid(5, [4])], 5), 5);
+    expect(part).toBe('Undid a change in "Sort overdue first"');
+    expect(part).not.toMatch(/change \d|font-weight/);
+  });
+
+  it("Undo restore toasts the undo of the restore", () => {
+    const entries = entriesOf([...steps, undid(5, [2, 3, 4]), undid(6, [5])], 6);
+    expect(landedRevertLine(entries, 6)).toBe('Undid the restore to "Denser table"');
+  });
+
+  it("is null until the new step is a revert card", () => {
+    expect(landedRevertLine(entriesOf(steps, 4), 4)).toBeNull();
+    expect(landedRevertLine(entriesOf(steps, 4), 9)).toBeNull();
   });
 });
