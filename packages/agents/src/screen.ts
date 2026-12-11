@@ -50,9 +50,19 @@ export function describeSharedFiles(shared: readonly SharedScreenFile[]): string
   return shared.map((s) => `${s.file} (${plural(s.uses, "screen")})`).join(", ");
 }
 
-/** The prompt lines of a screen run (beside `describeScope`): change this screen only, the shared files are read-only. */
-export function describeScreen(screen: ScreenScope | undefined, marker = "NEEDS_WIDER_SEARCH"): string[] {
+/**
+ * The prompt lines of a screen run (beside `describeScope`): change this screen only, the shared files are read-only.
+ * `target` is the selected element's file: an element outside the screen's own files (a shell element the designer
+ * chose, SR-4) keeps its own path, and is only warned that the screens sharing its file all change.
+ */
+export function describeScreen(screen: ScreenScope | undefined, target?: string, marker = "NEEDS_WIDER_SEARCH"): string[] {
   if (!screen) return [];
+  if (target && target !== screen.page.file && !screen.own.includes(target)) {
+    const uses = screen.shared.find((s) => s.file === target)?.uses;
+    return [
+      `Scope: the designer is on the SCREEN ${screen.route}, but selected an element in ${target}${uses && uses > 1 ? `, which ${uses} screens share: a change here shows on all of them` : ""}.`,
+    ];
+  }
   const drawn = `${screen.page.component ? `${screen.page.component} (${screen.page.file})` : screen.page.file}`;
   const lines = [
     `Scope: the designer selected the SCREEN ${screen.route}${screen.pattern && screen.pattern !== screen.route ? ` (route ${screen.pattern})` : ""}, drawn by ${drawn}. Change this screen only.`,

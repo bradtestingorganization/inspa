@@ -43,6 +43,8 @@ describe("runEdit, screen run", () => {
     const screen = screenScope(dir, { route: "/projects" })!;
     const selection = { src: `${screen.page.file}:${screen.page.line}` };
     const events = await collect(runEdit({ root: dir, selection, prompt: "Overdue rows louder", agent: new FakeAgent(), screen }));
+    // After `started`, the run's first event names the scoped files (the contract with the editor, SR-3).
+    expect(events.slice(0, 2).map((e) => e.type)).toEqual(["started", "context"]);
     const context = events.find((e) => e.type === "context");
     expect(context).toMatchObject({ scope: ["src/screens/ProjectsPage.tsx"] });
     expect(context && "summary" in context && context.summary).toContain("screen /projects: src/screens/ProjectsPage.tsx");

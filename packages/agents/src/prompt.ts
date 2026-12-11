@@ -252,7 +252,7 @@ function describeElementBlock(context: EditContext): string[] {
     label!,
     ...head,
     ...describeScope(context.scope),
-    ...describeScreen(context.screen, WIDER_MARKER),
+    ...describeScreen(context.screen, context.target.file, WIDER_MARKER),
     ...describeElementSource(context),
     ...tail,
     ...describeAlso(context.also),

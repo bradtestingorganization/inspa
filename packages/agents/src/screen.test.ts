@@ -58,9 +58,17 @@ describe("screen runs (#1138)", () => {
       "src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens), src/screens/projects.ts (2 screens) are shared with other screens: don't edit them.",
     );
     expect(prompt).toContain(`If the change truly needs them, change nothing and reply ${WIDER_MARKER}.`);
-    expect(describeScreen({ ...screen, shared: screen.shared.slice(0, 2) })[1]).toBe(
+    expect(describeScreen({ ...screen, shared: screen.shared.slice(0, 2) }, screen.page.file)[1]).toBe(
       "src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens) are shared by all 4 screens: don't edit them.",
     );
+  });
+
+  it("warns an element in a shared file that every screen sharing it changes, without forbidding its own file", () => {
+    const prompt = buildEditPrompt(task({}, "src/layout/Layout.tsx"));
+    expect(prompt).toContain(
+      "Scope: the designer is on the SCREEN /projects, but selected an element in src/layout/Layout.tsx, which 4 screens share: a change here shows on all of them.",
+    );
+    expect(prompt).not.toContain("don't edit them");
   });
 
   it("escalates on NEEDS_WIDER_SEARCH, and the open retry prompt names the shared files", async () => {
