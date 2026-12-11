@@ -44,27 +44,57 @@ export async function openScreen(page, route, { deadline }) {
   const screen = page.locator(screenOf(found.id));
   const selector = `${screenOf(found.id)} iframe.ed-app`;
   const live = page.locator(selector);
+  // The navigator's zoom, in percent (null when it cannot be read).
+  const zoomNow = async () => {
+    const text = await page
+      .locator('[data-testid="editor-zoom-pct"]')
+      .first()
+      .textContent({ timeout: 1000 })
+      .catch(() => null);
+    const n = Number.parseFloat(text ?? "");
+    return Number.isFinite(n) ? n : null;
+  };
+  // Live now but below live zoom (SH-3: from 40%): the frame only lingers (KEEP_ALIVE_MS, 10 s) and then goes, so it
+  // is opened like a snapshot (#1007: next-pages-react19 after the link scan's refit to 39%).
+  const lingering = async () => {
+    const zoom = await zoomNow();
+    return zoom !== null && zoom < 40;
+  };
   if (
     !(await live.waitFor({ state: "attached", timeout: 3000 }).then(
       () => true,
       () => false,
-    ))
+    )) ||
+    (await lingering())
   ) {
     await screen.locator(".ed-frame").first().dblclick({ timeout: 10_000 });
     await live.waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
     // The flight has landed when the screen's box holds still: an Escape mid-flight flies the camera back.
-    let last = "";
-    for (; Date.now() < deadline; await sleep(200)) {
-      const box = JSON.stringify(await live.boundingBox().catch(() => null));
-      if (box !== "null" && box === last) break;
-      last = box;
+    const landed = async () => {
+      let last = "";
+      for (; Date.now() < deadline; await sleep(200)) {
+        const box = JSON.stringify(await live.boundingBox().catch(() => null));
+        if (box !== "null" && box === last) break;
+        last = box;
+      }
+    };
+    await landed();
+    // The focus keeps the screen live only while it lasts (SH-3, "Focused"); the Escapes below end it, and a camera
+    // still below live zoom then drops the frame to a snapshot 10 s later (KEEP_ALIVE_MS), over and over (#1007,
+    // next-pages-react19 after the link scan's refit to 39%). ⇧2 zooms to the selected screen first (SH-2): that is a
+    // person's camera, which no later refit of the editor moves.
+    if (await screen.evaluate((el) => el.hasAttribute("data-selected") || el.hasAttribute("data-focused")).catch(() => false)) {
+      await page.keyboard.press("Shift+Digit2");
+      await sleep(300);
+      await landed();
     }
     for (let i = 0; i < 3 && (await screen.evaluate((el) => el.hasAttribute("data-focused") || el.hasAttribute("data-selected")).catch(() => false)); i++) {
       await page.keyboard.press("Escape");
       await sleep(150);
     }
   }
-  return { selector, matched: found.matched, screens: found.count };
+  const zoom = await zoomNow();
+  return { selector, matched: found.matched, screens: found.count, zoom: zoom === null ? null : `${zoom}%` };
 }
 /**
  * Wait for the editor's first-open link scan to end (#1007, #1230), `until` at most, and return how long it took (ms).
@@ -407,7 +437,7 @@ export async function measure({
       app = page.frameLocator(appSel).first();
       if (!opened.matched) await navigateToRoute().catch(() => {});
       reopened.push({ phase, was, now: appSel });
-      log(`the app frame was gone before ${phase}; opened the screen again (${opened.screens} on the canvas)`);
+      log(`the app frame was gone before ${phase}; opened the screen again (${opened.screens} on the canvas, zoom ${opened.zoom})`);
     };
 
     // 1. First selectable: click until the app frame answers with a selection that has a source.
@@ -533,7 +563,7 @@ export async function measure({
       app = page.frameLocator(appSel).first();
       if (!opened.matched) await navigateToRoute().catch(() => {});
       out.linkScan.reopened = { was, now: appSel, screens: opened.screens };
-      log(`opened the screen again after the link scan (${opened.screens} on the canvas)`);
+      log(`opened the screen again after the link scan (${opened.screens} on the canvas, zoom ${opened.zoom})`);
       // Its app's page loaded again before the first click.
       for (const until = Date.now() + 10_000; Date.now() < until; await sleep(250))
         if (
