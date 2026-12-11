@@ -23,9 +23,15 @@ export const listExploreDraftsCommand = defineCommand({
   group: "canvas",
   method: "GET",
   path: "/api/explore-drafts",
-  summary: "The design's explore drafts, oldest first: loose work that is not in the code until Make it real.",
+  summary:
+    "The design's explore drafts, oldest first: loose work that is not in the code until Make it real. With ?sessions=all, every session's, each tagged with its session, the most recently changed session first (DX-12).",
   request: NoRequestSchema,
-  response: z.object({ drafts: z.array(ExploreDraftRecordSchema) }),
+  response: z.object({
+    /** With `?sessions=all`: the current session, so the canvas can tell its own sets from earlier ones (DX-12). */
+    session: z.string().min(1).optional(),
+    /** With `?sessions=all` each record names the session whose explore ref keeps it. */
+    drafts: z.array(ExploreDraftRecordSchema.extend({ session: z.string().min(1).optional() })),
+  }),
 });
 
 export const createExploreDraftCommand = defineCommand({
