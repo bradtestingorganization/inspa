@@ -468,6 +468,7 @@ export async function measure({
     const entries = [];
     for (const el of manifest.elements) {
       // The canvas can add a screen mid-run (a route the app prefetched, #1007) and refit the camera below the live zoom.
+      let opens = reopened.length;
       await reopenIfGone(`locating ${el.id}`);
       const measureOne = async () => {
         const doc = await appDoc();
@@ -476,9 +477,11 @@ export async function measure({
         return { here, located, replaced: doc === null || (await appDoc()) !== doc };
       };
       let m = await measureOne();
-      // A miss while the frame was replaced under it (the canvas re-keying its screens) says nothing about the
-      // element's source: wait for the frame and the page to come back, then measure that element once more.
-      if (m.located === null && m.replaced && remeasured.length < 4) {
+      // A miss while the frame was replaced under it, or just after it was opened again (the canvas re-keying its
+      // screens, which can happen a few times in a row), says nothing about the element's source: wait for the frame
+      // and its page to come back, then measure that element again (3 times at most; 8 for the run).
+      for (let tries = 0; m.located === null && (m.replaced || reopened.length > opens) && tries < 3 && remeasured.length < 8; tries++) {
+        opens = reopened.length;
         await reopenIfGone(`locating ${el.id} again`);
         await settled(el);
         remeasured.push(el.id);
