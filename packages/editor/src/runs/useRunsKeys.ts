@@ -7,7 +7,8 @@
 import { useEffect } from "react";
 import type { RunsCommands, RunsStore } from "./store.js";
 
-const STOPPABLE = new Set(["running", "waiting", "landing"]);
+/** A landing run is not stopped: its step is written and goes in (RN-3 Landing). */
+const STOPPABLE = new Set(["running", "waiting"]);
 
 export function useRunsKeys(store: RunsStore, commands: RunsCommands, you: string | null, focusFirst: () => void): void {
   useEffect(() => {

@@ -43,6 +43,11 @@ export interface OverlayData {
   interact: boolean;
   /** Each live frame's last `inspa:page-srcs` (every `data-inspa-src` on its page), by frame id: Used on reads it (IN-11). */
   srcs: Readonly<Record<string, readonly string[]>>;
+  /**
+   * SR-3 (#1140): where each live frame landed, by frame id: the path its app last reported (`inspa:route` after a
+   * client-side navigation, `inspa:ready` after a load). Differs from the screen's route after Interact or a redirect.
+   */
+  landed: Readonly<Record<string, string>>;
   /** OV-2: the selected element whose size can't be set (inline, contents, none), as `elementKey`: no handles on it. */
   unsized: string | null;
   /** V3-03 All like this: rings bloom across every match while the primary ring holds one element. */
@@ -79,6 +84,7 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     selection: [],
     interact: false,
     srcs: {},
+    landed: {},
     unsized: null,
     likeAll: null,
     setHover: (e) => set((s) => (s.hover === e || (s.hover && e && sameElement(s.hover, e) && s.hover.box === e.box) ? s : { hover: e })),
@@ -207,4 +213,23 @@ export function markHandled(e: Event): void {
 
 export function overlayHandled(e: Event): boolean {
   return handled.has(e);
+}
+
+/** SR-3: the app path a frame's `inspa:route` / `inspa:ready` url names (its pathname and query), or null. */
+export function landedPath(url: unknown): string | null {
+  if (typeof url !== "string" || !url) return null;
+  try {
+    const u = new URL(url, "http://frame.invalid");
+    return `${u.pathname}${u.search}`;
+  } catch {
+    return null;
+  }
+}
+
+/** SR-3: the frame's landed path when it differs from the screen's route (a trailing slash is the same page). */
+export function driftOf(route: string | undefined, landed: string | undefined): string | null {
+  if (!route || !landed) return null;
+  const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
+  const path = landed.split("?")[0]!;
+  return norm(path) === norm(route.split("?")[0]!) ? null : path;
 }
