@@ -101,6 +101,11 @@ export interface SnapshotRecord {
   /** The open option set's options, as pictures (#633). Omitted when none were shot. */
   options?: SnapshotOptionEntry[];
   /**
+   * Draft frames (DX-3, #1197; master doc › PF-Explore 03 Crit): screen drafts and explore drafts have no route in
+   * the built app, so each is a picture of its harness page, shown side by side at a lo-fi look. Omitted when none.
+   */
+  drafts?: SnapshotOptionEntry[];
+  /**
    * `spa` (default): one app, every frame opens `app/index.html` on its route. `pages`: an HTML/CSS project, each
    * frame opens its own page file (`/pricing.html` → `app/pricing.html`). `next`: a Next static export, each frame
    * opens its route's exported folder (`/about` → `app/about/`). `react-router`: a React Router 7 app prerendered
@@ -283,6 +288,15 @@ export function viewerHtml(record: SnapshotRecord): string {
     )
     .join("\n");
   const optionsSection = options ? `\n<section aria-labelledby="options"><h2 id="options">Options</h2>\n${options}\n</section>` : "";
+  const drafts = (record.drafts ?? [])
+    .map(
+      (d) =>
+        `<figure class="lofi" data-draft="${escapeHtml(d.id)}"><figcaption>${escapeHtml(d.name)} <span class="tag">Draft</span></figcaption><img src="${escapeHtml(d.image)}" width="${d.width}" height="${d.height}" alt="${escapeHtml(d.name)}" loading="lazy"></figure>`,
+    )
+    .join("\n");
+  const draftsSection = drafts
+    ? `\n<section aria-labelledby="drafts"><h2 id="drafts">Drafts</h2>\n<div class="side">\n${drafts}\n</div>\n</section>`
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -303,12 +317,16 @@ section{display:flex;flex-direction:column;align-items:center;gap:32px;margin-to
 h2{font-size:16px;margin:0;width:100%;max-width:1280px}
 img{display:block;max-width:100%;height:auto;border:1px solid GrayText;border-radius:6px}
 iframe{display:block;max-width:100%;border:1px solid GrayText;border-radius:6px;background:Canvas}
+.side{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:24px;width:100%}
+.side figure{flex:1 1 280px;max-width:640px}
+.lofi img{filter:grayscale(1) contrast(1.15);border:1.5px dashed GrayText;width:100%}
+.tag{font-weight:500;font-size:11px;padding:1px 6px;margin-left:6px;border:1px dashed GrayText;border-radius:4px;color:GrayText}
 </style>
 </head>
 <body>
 <header><h1>${escapeHtml(record.title)}</h1><p>A snapshot with sample data, made with inspa on ${escapeHtml(record.createdAt.slice(0, 10))}. View only.</p></header>
 <main>
-${frames}${optionsSection}
+${frames}${optionsSection}${draftsSection}
 </main>
 </body>
 </html>
@@ -323,12 +341,17 @@ export interface AssembleOptions {
   fixtures?: readonly Fixture[];
   /** The open option set's options as pictures (#633): written to `options/<id>.png` and listed in the record. */
   options?: readonly SnapshotOptionShot[];
+  /** Draft frames as pictures (DX-3): written to `drafts/<id>.png` and listed in the record. */
+  drafts?: readonly SnapshotOptionShot[];
   /** The data worker and its fixtures (DA-8); without it the snapshot is built exactly as before. */
   data?: SnapshotData;
 }
 
-/** The option pictures' files and their record entries. Throws on an id that isn't a variant id. */
-function optionFiles(options: readonly SnapshotOptionShot[]): {
+/** The pictures' files under `folder/` and their record entries. Throws on an id that isn't a variant or draft id. */
+function optionFiles(
+  options: readonly SnapshotOptionShot[],
+  folder: "options" | "drafts" = "options",
+): {
   files: PagesFile[];
   entries: SnapshotOptionEntry[];
 } {
@@ -336,9 +359,10 @@ function optionFiles(options: readonly SnapshotOptionShot[]): {
   const entries: SnapshotOptionEntry[] = [];
   const seen = new Set<string>();
   for (const o of options) {
-    if (!OPTION_ID_RE.test(o.id) || seen.has(o.id)) throw new SnapshotRefusedError(`Not an option id: ${JSON.stringify(o.id)}`);
+    if (!OPTION_ID_RE.test(o.id) || seen.has(o.id))
+      throw new SnapshotRefusedError(`Not ${folder === "drafts" ? "a draft" : "an option"} id: ${JSON.stringify(o.id)}`);
     seen.add(o.id);
-    const image = `options/${o.id}.png`;
+    const image = `${folder}/${o.id}.png`;
     files.push({ path: image, data: o.png });
     entries.push({
       id: o.id,
@@ -361,7 +385,8 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
       `Snapshots use sample data only, never data recorded from a real API: ${list}. Mark made-up fixtures with from: "synthetic".`,
     );
   }
-  if (!opts.record.frames.length) throw new SnapshotRefusedError("Pick at least one frame to snapshot.");
+  // A crit link of drafts alone (an explore set) has no routed frame; it still needs something to show.
+  if (!opts.record.frames.length && !opts.drafts?.length) throw new SnapshotRefusedError("Pick at least one frame to snapshot.");
   for (const f of opts.record.frames) {
     if (!f.route.startsWith("/") || f.route.startsWith("//"))
       throw new SnapshotRefusedError(`A frame's route must start with one "/": ${JSON.stringify(f.route)}`);
@@ -369,10 +394,12 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
   const index = opts.app.find((f) => f.path === "index.html");
   if (!index) throw new SnapshotBuildError("The build has no index.html.");
   const shots = optionFiles(opts.options ?? []);
+  const draftShots = optionFiles(opts.drafts ?? [], "drafts");
   const sample = opts.data?.fixtures ? opts.data : undefined;
   const withOptions = (r: SnapshotRecord): SnapshotRecord => ({
     ...r,
     ...(shots.entries.length ? { options: shots.entries } : {}),
+    ...(draftShots.entries.length ? { drafts: draftShots.entries } : {}),
     ...(sample ? { data: { fixtures: sample.fixtures, states: sample.states } } : {}),
   });
   const dataFiles: PagesFile[] = sample
@@ -406,6 +433,7 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
       { path: "index.html", data: viewerHtml(record) },
       { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
       ...shots.files,
+      ...draftShots.files,
       ...dataFiles,
       ...app,
     ];
@@ -423,6 +451,7 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
     { path: "index.html", data: viewerHtml(record) },
     { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
     ...shots.files,
+    ...draftShots.files,
     ...dataFiles,
     ...app,
   ];
@@ -438,6 +467,8 @@ export interface PublishSnapshotOptions {
   fixtures?: readonly Fixture[];
   /** The open option set's options as pictures (#633); they pass the same scan as the build. */
   options?: readonly SnapshotOptionShot[];
+  /** Draft frames as pictures (DX-3): shown side by side at a lo-fi look; they pass the same scan as the build. */
+  drafts?: readonly SnapshotOptionShot[];
   /** The data worker and fixtures to ship (DA-8, cli `buildSnapshotData`); they pass the same scan as the build. */
   data?: SnapshotData;
   /** The designer accepted that a Pages snapshot is public to anyone with the link (asked once per project). */
@@ -574,6 +605,7 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
       app: readBuildDir(outDir),
       fixtures: opts.fixtures,
       options: opts.options,
+      drafts: opts.drafts,
       data: opts.data,
     });
     const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
