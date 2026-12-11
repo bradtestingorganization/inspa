@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { listContextFiles } from "@inspa/core";
+import { describeContextFiles, listContextFiles } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LINK_UNREAD, addLinkContextIn, contextForRun, draftContextDir, listContextIn, projectContextDir } from "./context-store.js";
 import { capExcerpt, extractReadable, fetchLinkPage, isPrivateAddress } from "./link-fetch.js";
@@ -153,6 +153,10 @@ describe("addLinkContextIn (#1216)", () => {
   it("a run's context lists the excerpt file, for a project and for a draft's own folder", async () => {
     await addLinkContextIn(projectContextDir(root), { name: "brief", url: `${base}/brief` }, allow());
     expect(listContextFiles(root)).toEqual(["inspa/context/brief.link.md"]);
+    // The edit prompt (agents' describeContextFiles) names the file; the file the agent then reads holds the excerpt.
+    const prompt = describeContextFiles(listContextFiles(root)).join("\n");
+    expect(prompt).toContain("- inspa/context/brief.link.md");
+    expect(readFileSync(path.join(root, "inspa/context/brief.link.md"), "utf8")).toContain("Overdue gets one quiet colour.");
     await addLinkContextIn(draftContextDir(root, "moodboard"), { name: "notes", url: `${base}/plain` }, allow());
     const run = contextForRun(root, "moodboard");
     expect(run.map((e) => e.path)).toEqual(["inspa/context/brief.link.md", "moodboard/inspa/context/notes.link.md"]);
