@@ -406,9 +406,9 @@ group("e2e/affected.mjs", () => {
   });
 
   it("ci plan: more projects take more shards; half the suite or more runs it all (#322)", () => {
-    // A synthetic suite of 90 specs plus the always-run one: the real tree (about 45 specs since #312) is too small
-    // to reach 3 or 4 shards before the half-the-suite rule runs it all.
-    const files = ["loop.spec.ts", ...Array.from({ length: 90 }, (_, i) => `p${String(i).padStart(2, "0")}.spec.ts`)];
+    // A synthetic suite of CI_PER_SHARD * 8 specs plus the always-run one: the real tree (101 specs) is too small to
+    // reach 4 shards before the half-the-suite rule runs it all.
+    const files = ["loop.spec.ts", ...Array.from({ length: CI_PER_SHARD * 8 }, (_, i) => `p${String(i).padStart(3, "0")}.spec.ts`)];
     const all = configProjects(files);
     const map = { ...loadHandWritten(), always: ["loop"], shared: [], manual: {}, projects: computeProjects(all, []) };
     const names = all.map((p) => p.name).filter((p) => !CI_SKIP.includes(p) && p !== "loop");
