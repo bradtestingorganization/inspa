@@ -8,7 +8,7 @@
  * Drafts come from `/api/home/drafts` (#1182): every no-repo folder under the projects folder, keyed by its folder
  * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
-import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, SessionStore } from "@inspa/editor";
+import type { AddedContext, ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, SessionStore } from "@inspa/editor";
 
 type Fetch = typeof fetch;
 
@@ -75,7 +75,7 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
     fileItem: async (item: HomeItem, folder) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ item, folder }) })),
     // The route takes the open project's context; another project's needs a project field on it (#314).
     addContext: async (_project, input: ContextInput) => {
-      const r = await call<{ count: number }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
+      const r = await call<{ count: number; entry?: AddedContext }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
       window.dispatchEvent(new Event("inspa:context-changed"));
       return r;
     },

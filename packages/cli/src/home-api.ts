@@ -27,7 +27,8 @@ import {
   removeContextCommand,
   updateHomeFolderCommand,
 } from "@inspa/protocol";
-import { ContextError, MAX_CONTEXT_FILE_BYTES, addContextIn, draftContextDir, listContextIn, projectContextDir, removeContextIn } from "./context-store.js";
+import { allowHostsFromEnv } from "./link-fetch.js";
+import { ContextError, MAX_CONTEXT_FILE_BYTES, addContextIn, addLinkContextIn, draftContextDir, listContextIn, projectContextDir, removeContextIn } from "./context-store.js";
 import { findDraft, listDrafts } from "./drafts-home.js";
 import { MAX_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { projectsRoot } from "./launcher/clone.js";
@@ -183,7 +184,8 @@ async function context(req: IncomingMessage, res: ServerResponse, url: URL, meth
     let entry;
     if (kind === "link") {
       if (!b.data.url) return refuse(res, 400, "invalid-request", "A link needs its web address.");
-      entry = addContextIn(dir, { kind, name, url: b.data.url });
+      // Fetched once, here (#1216): a page that can't be read still keeps the link, with a plain note.
+      entry = await addLinkContextIn(dir, { name, url: b.data.url }, { allowHosts: allowHostsFromEnv() });
     } else if (kind === "file") {
       if (b.data.contentBase64 === undefined) return refuse(res, 400, "invalid-request", "The file is missing.");
       entry = addContextIn(dir, { kind, name, content: new Uint8Array(Buffer.from(b.data.contentBase64, "base64")) });
