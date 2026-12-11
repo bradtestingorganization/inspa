@@ -108,6 +108,7 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { CLIENT_PATH, createHtmlInjector, SCRIPT_TAG, VITE_CLIENT_URL } from "./inject.js";
 import { EARLY_PATH, EARLY_TAG, loadEarlySource } from "./react19/early.js";
+import { hotUpdateTapSource } from "./hot-update-tap.js";
 import { hashSource } from "@inspa/core";
 import { createUsesPool, type UsesPool } from "./react19/runtime-uses-pool.js";
 import { viteRuntimeRequest, wrapperModule } from "./react19/vite-runtime.js";
@@ -131,7 +132,7 @@ import {
 } from "./fixtures.js";
 import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
-import { type AppSignalListener, redirectRoute, safeSignal } from "./app-signals.js";
+import { type AppSignalListener, createSseTap, isWebpackHotMiddleware, redirectRoute, safeSignal } from "./app-signals.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
@@ -800,7 +801,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
 
   return loadEarlySource(overlayDir).then((source) => {
     // #1632: the same early script points a hot-reload socket that names the dev server's own port at the proxy (./socket.ts).
-    early = source === null ? null : source + socketRewriteSource(targetUrl);
+    // #950: and fires `inspa:hot-update` on the dev server's rebuilds, so the overlay posts a crash again (./hot-update-tap.ts).
+    early = source === null ? null : source + socketRewriteSource(targetUrl) + hotUpdateTapSource();
     return new Promise<ProxyHandle>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port ?? 0, HOST, () => {
@@ -818,6 +820,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
  */
 function signalResponse(listener: AppSignalListener, req: IncomingMessage, up: IncomingMessage, target: string, browserHost: string): void {
   safeSignal(listener, { kind: "reachable" });
+  if (req.method === "GET" && isWebpackHotMiddleware(req.url)) tapEventStream(listener, up);
   const dest = first(req.headers["sec-fetch-dest"]);
   const from = req.url ?? "/";
   if (req.method !== "GET" || !(dest === "" || FRAME_DESTS.has(dest)) || !from.startsWith("/")) return;
@@ -829,6 +832,33 @@ function signalResponse(listener: AppSignalListener, req: IncomingMessage, up: I
   } else if (status >= 200 && status < 300 && /^text\/html\s*(;|$)/i.test(first(up.headers["content-type"]).trim())) {
     safeSignal(listener, { kind: "page", route: from, status });
   }
+}
+
+/** webpack-hot-middleware's streams heard so far: each gets the next negative number (WebSockets count up from 1). */
+let eventStreams = 0;
+
+/**
+ * webpack-hot-middleware's `/__webpack_hmr` (FR-8, #950): its JSON events, read off the dev server's side as they are
+ * relayed (a second `data` listener; the page gets the same bytes), as `hmr` signals of one channel. Only an
+ * uncompressed `200 text/event-stream`.
+ */
+function tapEventStream(listener: AppSignalListener, up: IncomingMessage): void {
+  const encoding = first(up.headers["content-encoding"]).trim().toLowerCase();
+  if (up.statusCode !== 200 || (encoding && encoding !== "identity")) return;
+  if (!/^text\/event-stream\s*(;|$)/i.test(first(up.headers["content-type"]).trim())) return;
+  const socket = -++eventStreams;
+  up.on(
+    "data",
+    createSseTap((data) => {
+      let message: unknown;
+      try {
+        message = JSON.parse(data);
+      } catch {
+        return;
+      }
+      safeSignal(listener, { kind: "hmr", via: "next", message, socket });
+    }),
+  );
 }
 
 /** How a page's framing headers are changed (./headers.ts); null when they pass through. */

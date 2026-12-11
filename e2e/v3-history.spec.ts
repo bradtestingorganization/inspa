@@ -610,6 +610,87 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
   });
 });
 
+for (const motion of ["reduce", "no-preference"] as const) {
+  test(`MO-HI-9 (${motion}): a Restore from a card lower in a scrolled list brings the list to the top, so the new card is in view`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ reducedMotion: motion });
+    await open(page);
+    await send(page, "Scroll turn one\n- color: var(--color-danger)");
+    await send(page, "Scroll turn two\n- font-weight: 700");
+    await send(page, "Scroll turn three\n- letter-spacing: 1px");
+    // A shorter window, so three turns overflow the timeline and the oldest card sits below the fold.
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    const list = page.getByTestId("history-entries");
+    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 40)).toBe(true);
+    const oldest = page.getByTestId("history-entry").nth(2);
+    await oldest.scrollIntoViewIfNeeded();
+    await oldest.click();
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    // Keyboard only (AC6): the Restore is pressed with Enter from its focused button.
+    await oldest.getByTestId("history-revert-turn").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("history-entry")).toHaveCount(4);
+    const first = page.getByTestId("history-entry").first();
+    await expect(first).toHaveAttribute("data-born", "");
+    // The list glides back to the top and the Restore card is drawn inside it.
+    await expect.poll(() => list.evaluate((el) => el.scrollTop), { timeout: 5000 }).toBe(0);
+    await expect
+      .poll(() =>
+        first.evaluate((card) => {
+          const box = card.closest('[data-testid="history-entries"]')!.getBoundingClientRect();
+          const r = card.getBoundingClientRect();
+          return r.top >= box.top - 1 && r.top < box.bottom;
+        }),
+      )
+      .toBe(true);
+    // Focus follows the list to the new card (never left on the Restore button now below the fold), and it is the
+    // selected turn, so the arrows, Enter and Esc carry on from there.
+    await expect(first).toBeFocused();
+    await expect(first).toHaveAttribute("data-selected", "true");
+    await expect(oldest.getByTestId("history-revert-turn")).not.toBeFocused();
+    if (process.env.INSPA_POLISH_DIR) await page.screenshot({ path: join(process.env.INSPA_POLISH_DIR, `880-restore-focus-${motion}.png`) });
+    await page.keyboard.press("ArrowDown");
+    const second = page.getByTestId("history-entry").nth(1);
+    await expect(second).toHaveAttribute("data-selected", "true");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("history-change-opened")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("history-change-opened")).toHaveCount(0);
+    await expect(first).toBeFocused();
+
+    // Undo by keyboard too: ⌘Z (Ctrl+Z here) from the oldest card in the scrolled list adds an Undo turn at the top;
+    // the list goes back up to it and focus follows.
+    const entries = page.getByTestId("history-entry");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await expect(entries.nth(3)).toBeFocused();
+    await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press("Control+z");
+    await expect(entries).toHaveCount(5, { timeout: 15_000 });
+    const undid = entries.first();
+    await expect(undid).toHaveAttribute("data-born", "");
+    await expect(undid).toHaveAttribute("data-kind", "revert");
+    await expect.poll(() => list.evaluate((el) => el.scrollTop), { timeout: 5000 }).toBe(0);
+    await expect
+      .poll(() =>
+        undid.evaluate((card) => {
+          const box = card.closest('[data-testid="history-entries"]')!.getBoundingClientRect();
+          const r = card.getBoundingClientRect();
+          return r.top >= box.top - 1 && r.top < box.bottom;
+        }),
+      )
+      .toBe(true);
+    await expect(undid).toBeFocused();
+    await expect(undid).toHaveAttribute("data-selected", "true");
+  });
+}
+
 test("T-HI-12: light and dark screenshots and axe audit across History open, viewing, and opened change", async ({ page }, info) => {
   test.setTimeout(180_000);
   const dir = process.env.INSPA_POLISH_DIR;
