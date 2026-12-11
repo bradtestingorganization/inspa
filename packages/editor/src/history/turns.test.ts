@@ -476,3 +476,51 @@ describe("revert cards read in the designer's words (V3-10 Kinds, state 5)", () 
     expect(entriesOf([undid(1, "Rolled back the header")], 1)[0]!.line).toBe("Rolled back the header");
   });
 });
+
+describe("AU-11: History speaks the designer's words", () => {
+  it("names the agent by its product name, never the model id", async () => {
+    const { agentName } = await import("./turns.js");
+    expect(agentName("claude")).toBe("Claude Code");
+    expect(agentName("openai")).toBe("Codex");
+    expect(agentName("codex")).toBe("Codex");
+    expect(agentName("cursor")).toBe("Cursor");
+    expect(agentName("fake")).toBe("Fake agent");
+    expect(agentName("Claude Code")).toBe("Claude Code");
+    expect(agentName("default")).toBe("Agent");
+    expect(agentName(undefined)).toBe("Agent");
+    const steps: Step[] = [{ n: 1, label: "Sort", kind: "prompt", prompt: "Sort overdue first", runId: "r1", agent: "claude", at: 0 }];
+    expect(entriesOf(steps, 1)[0]!.agent).toBe("Claude Code");
+    expect(entriesOf([{ ...steps[0]!, agent: "default" }], 1)[0]!.agent).not.toBe("default");
+  });
+
+  it("says when as a designer would, seconds to weeks, with the absolute time for hover", async () => {
+    const { relativeTime, absoluteTime } = await import("./turns.js");
+    const now = Date.UTC(2026, 11, 11, 18, 0, 0);
+    const ago = (ms: number) => relativeTime(now - ms, now);
+    const s = 1000;
+    const m = 60 * s;
+    const h = 60 * m;
+    const d = 24 * h;
+    expect(ago(0)).toBe("just now");
+    expect(relativeTime(now + 5 * s, now)).toBe("just now");
+    expect(ago(9 * s)).toBe("just now");
+    expect(ago(42 * s)).toBe("42 sec ago");
+    expect(ago(2 * m)).toBe("2 min ago");
+    expect(ago(59 * m)).toBe("59 min ago");
+    expect(ago(3 * h)).toBe("3 h ago");
+    expect(ago(30 * h)).toBe("yesterday");
+    expect(ago(4 * d)).toBe("4 days ago");
+    expect(ago(7 * d)).toBe("1 week ago");
+    expect(ago(20 * d)).toBe("2 weeks ago");
+    expect(ago(60 * d)).toMatch(/2026/);
+    expect(relativeTime(undefined, now)).toBe("");
+    expect(absoluteTime(now)).toMatch(/2026, \d\d:\d\d$/);
+  });
+
+  it("the way in counts turns", async () => {
+    const { turnsLabel } = await import("./turns.js");
+    expect(turnsLabel(0)).toBe("no turns");
+    expect(turnsLabel(1)).toBe("1 turn");
+    expect(turnsLabel(12)).toBe("12 turns");
+  });
+});

@@ -116,7 +116,7 @@ export function withSkipped(entries: readonly HistoryEntry[], skipped: readonly 
       steps: [],
       who: mine ? "You" : k.person!,
       mine,
-      agent: k.agent ?? "Agent",
+      agent: agentName(k.agent),
       prompt: k.rerun.prompt,
       ...(k.component || k.rerun.component ? { target: (k.component ?? k.rerun.component)! } : {}),
       line: k.title,
@@ -258,7 +258,7 @@ function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEn
     steps: g,
     who: mine ? "You" : first.author!,
     mine,
-    ...(kind === "prompt" ? { agent: first.agent ?? "Agent" } : {}),
+    ...(kind === "prompt" ? { agent: agentName(first.agent) } : {}),
     ...(prompt ? { prompt } : {}),
     ...(target ? { target } : {}),
     line: summary ?? last.label,
@@ -327,6 +327,61 @@ export function groupByDay(entries: readonly HistoryEntry[], now: number = Date.
     else out.push({ day, entries: [e] });
   }
   return out;
+}
+
+/**
+ * The agent's product name for a turn (V3-10 Turn card: "Claude Code · 1 change", AU-11): an adapter id ("claude",
+ * "openai", "cursor", "fake") or a composer id ("codex") becomes its display name, as the hand-off credit line names
+ * them; a name that already reads as one passes through. "default" is a model, never an agent, so it names nobody.
+ */
+const AGENT_NAMES: Record<string, string> = {
+  claude: "Claude Code",
+  "claude-code": "Claude Code",
+  openai: "Codex",
+  codex: "Codex",
+  cursor: "Cursor",
+  fake: "Fake agent",
+};
+export function agentName(id: string | undefined | null): string {
+  const raw = (id ?? "").trim();
+  if (!raw || raw.toLowerCase() === "default") return "Agent";
+  return AGENT_NAMES[raw.toLowerCase()] ?? raw;
+}
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
+
+/**
+ * When a turn happened, as a designer says it (V3-10 Turn card: "2 min ago", absolute on hover): seconds to weeks,
+ * then the date. A time a little ahead of `now` (clock skew) is "just now".
+ */
+export function relativeTime(at: number | undefined, now: number = Date.now()): string {
+  if (at === undefined || !Number.isFinite(at)) return "";
+  const d = Math.max(0, now - at);
+  if (d < 10_000) return "just now";
+  if (d < MIN) return `${Math.floor(d / 1000)} sec ago`;
+  if (d < HOUR) return `${Math.floor(d / MIN)} min ago`;
+  if (d < DAY) return `${Math.floor(d / HOUR)} h ago`;
+  if (d < 2 * DAY) return "yesterday";
+  if (d < WEEK) return `${Math.floor(d / DAY)} days ago`;
+  if (d < 5 * WEEK) {
+    const w = Math.floor(d / WEEK);
+    return w === 1 ? "1 week ago" : `${w} weeks ago`;
+  }
+  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The hover title for a relative time: "11 Dec 2026, 14:02". */
+export function absoluteTime(at: number | undefined): string {
+  if (at === undefined || !Number.isFinite(at)) return "";
+  return `${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}, ${timeOf(at)}`;
+}
+
+/** "History, 12 turns": the way in names its turns (V3-10 Anatomy › The way in). */
+export function turnsLabel(n: number): string {
+  return n <= 0 ? "no turns" : n === 1 ? "1 turn" : `${n} turns`;
 }
 
 /** "14:02": a step's time. */
@@ -512,7 +567,7 @@ export function withPendingRun(entries: readonly HistoryEntry[], runs: readonly 
         steps: [],
         who: mine ? "You" : (r.byName ?? r.by),
         mine,
-        agent: r.agent ?? "Claude",
+        agent: agentName(r.agent ?? "claude"),
         prompt: r.prompt,
         line: "Working…",
         at: r.at,

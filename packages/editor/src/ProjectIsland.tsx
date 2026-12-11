@@ -11,13 +11,14 @@
  * snap with its label crossfading (MO-ISL-5); History's count rolls (MO-ISL-6); buttons sink on press (MO-ISL-8).
  */
 import { liquid } from "@inspa/kit/motion";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { Branch, Chevron, Clock, External } from "./icons.js";
 import { projectIslandModel, statusKind } from "./islands.js";
 import { Mark } from "./Mark.js";
 import { isLive, type RunsStore } from "./runs/store.js";
-import { appStatus, stepsLabel } from "./session.js";
+import { appStatus } from "./session.js";
+import { entriesOf, turnsLabel } from "./history/turns.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
@@ -71,13 +72,17 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   const project = useSession((s) => s.project);
   const client = useSession((s) => s.client?.name ?? null);
   const cur = useSession((s) => s.cur);
+  const steps = useSession((s) => s.steps);
+  const you = useSession((s) => s.you?.name ?? null);
+  // V3-10 The way in: the button counts turns (a run's steps are one turn), as History's header does; undone ones don't count.
+  const turns = useMemo(() => entriesOf(steps, cur, you).filter((e) => !e.undone).length, [steps, cur, you]);
   const working = useWorking(runs);
   const ring = useRef<HTMLSpanElement>(null);
   const winding = useWinding(working, ring);
   const hidden = useView((s) => s.chromeHidden);
   const draft = useView((s) => s.depth === "draft");
   const shipCode = useView((s) => s.shipCode);
-  const model = projectIslandModel({ file: draft ? "draft" : "repo", shipCode, history: cur });
+  const model = projectIslandModel({ file: draft ? "draft" : "repo", shipCode, history: turns });
   const menu = usePopoverButton("menu");
   const name = usePopoverButton("project-menu");
   return (
@@ -257,7 +262,6 @@ export function RollingCount({ value, testId, className = "", arrived = false }:
  * A blue dot stays until History is opened after a new step (C11). It opens History on the latest change.
  */
 function HistoryButton({ count, showCount }: { count: number; showCount: boolean }) {
-  const cur = useSession((s) => s.cur);
   const seenAt = useView((s) => s.historySeenAt);
   const open = useView((s) => s.sheet === "history");
   const fresh = useSession((s) => s.steps.some((x) => x.at !== undefined && x.at > seenAt));
@@ -271,8 +275,10 @@ function HistoryButton({ count, showCount }: { count: number; showCount: boolean
       className="ed-tb ed-press ed-steps"
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label={`History, ${stepsLabel(cur).toLowerCase()}${dot ? ", a new step landed" : ""}`}
-      {...tip("History", "⇧H")}
+      // V3-10 Anatomy › The way in: "History, 12 turns ⇧H" in the aria and the tooltip.
+      aria-label={`History, ${turnsLabel(count)}${dot ? ", a new step landed" : ""}`}
+      aria-keyshortcuts="Shift+H"
+      {...tip(count > 0 ? `History, ${turnsLabel(count)}` : "History", "⇧H")}
       data-testid="editor-steps"
       data-new={dot ? "" : undefined}
       onClick={() => view.getState().toggleHistory()}

@@ -37,6 +37,10 @@
   flex-direction: column;
   gap: 6px;
 }
+/* AU-11: "9 changes not sent to dev" is words for a designer, in the sans UI face, not the kit header's mono path line. */
+.ed-hist-subtools .src {
+  font-family: var(--sans);
+}
 .ed-hist-search {
   width: 100%;
   box-sizing: border-box;
@@ -145,8 +149,11 @@
   box-shadow: none;
   flex: none;
 }
+/* V3-10 Turn card: "You · 2 min ago" in the UI face; the absolute time is the hover title. */
 .ed-turn-who .tm {
-  font: 10.5px var(--mono);
+  font: inherit;
+  color: var(--muted);
+  white-space: nowrap;
 }
 .ed-turn-badge {
   margin-left: auto;
