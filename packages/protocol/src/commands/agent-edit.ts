@@ -300,6 +300,8 @@ const EditEventSchemas = [
     summary: z.string(),
     /** What the agent was given (core `EditContext`). */
     context: ReadyContextSchema,
+    /** A screen run (#1138, SR-2): the files it may edit (the screen's page, its exclusive imports and their stylesheets). */
+    scope: z.array(z.string()).optional(),
   }),
   z.object({
     type: z.literal("agent-output"),

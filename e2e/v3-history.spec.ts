@@ -201,12 +201,53 @@ test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Und
 
   await expect(page.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  // The toast reads the new Restore card's own line, so both say the same words.
+  const card = (await page.getByTestId("history-entry").first().innerText()).trim();
+  expect(card).toContain('Undid "Turn two change"');
+  await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Turn two change"' })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId("editor-toast").filter({ hasText: /turns? undone/ })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("history-restore-toast.png") });
 
   const undoBtn = page.getByTestId("editor-toast-action");
   await expect(undoBtn).toBeVisible({ timeout: 5000 });
   await undoBtn.click();
   await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterTwo);
+});
+
+test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banner, and the banner leaves", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Banner one change\n- color: var(--color-danger)");
+  const afterOne = readFileSync(join(app, REL), "utf8");
+  await send(page, "Banner two change\n- font-weight: 700");
+  expect(readFileSync(join(app, REL), "utf8")).not.toBe(afterOne);
+
+  await page.keyboard.press("Shift+H");
+  const list = page.getByTestId("history-entries");
+  await expect(list.getByTestId("history-entry")).toHaveCount(2, { timeout: 10_000 });
+  await list.getByTestId("history-entry").first().focus();
+  await page.keyboard.press("ArrowDown");
+
+  const banner = page.getByTestId("editor-banner");
+  await expect(page.getByTestId("history-viewing")).toContainText("Viewing 1 turn ago");
+  // Anatomy: "Viewing 1 turn ago · read-only", Back to now (Esc), Restore to here.
+  await expect(banner.getByRole("button")).toHaveText(["Back to now", "Restore to here"]);
+  await banner.getByRole("button", { name: "Restore to here" }).click();
+
+  await expect(page.getByTestId("history-viewing")).toHaveCount(0, { timeout: 5000 });
+  await expect(page.locator('[data-testid="editor-frame"][data-viewing]')).toHaveCount(0);
+  await expect(list.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
+  await expect(list.getByTestId("history-entry").first()).toContainText('Undid "Banner two change');
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: "Restored. 1 turn undone" })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo restore");
+  // Focus goes to the turn restored to, rather than falling to the page as the banner leaves.
+  await expect(list.getByTestId("history-entry").filter({ hasText: "Banner one change" })).toBeFocused();
+
+  // The newest turn is now: arrowing to it shows no banner, so there is no Restore to here to press.
+  await list.getByTestId("history-entry").first().focus();
+  await expect(page.getByTestId("history-banner-restore")).toHaveCount(0);
 });
 
 test("V3-10 ⌘Z in History: undoes the last turn as a new Undo turn, even while viewing; the toast's Undo takes it back", async ({ page }) => {

@@ -59,6 +59,8 @@ export const EXPLORE_PICKS_DIR = "_picks";
  * so undoing that step puts the explore draft back on the ref ({@link reconcileMadeReal}). Skipped by listing.
  */
 export const EXPLORE_MADE_DIR = "_made";
+/** The session's canvas document on the ref (#1150, E16 › DR-7): what was drawn beside the live screens. */
+export const EXPLORE_CANVAS_FILE = "_canvas/canvas.json";
 /** The folder a starter draft (#499) keeps the inspa starter kit in: `kit/Button.tsx`, `kit/tokens.css` ... */
 export const EXPLORE_KIT_FOLDER = "kit";
 /** The fidelity a new explore draft starts at (PF-Explore: it "lands as a lo-fi explore draft"). */
@@ -393,6 +395,32 @@ export async function readPickIntent(root: string, sessionId: string, name: stri
   if (!tip) return undefined;
   const r = await run(top, ["cat-file", "blob", `${tip}:${EXPLORE_PICKS_DIR}/${name}/intent.md`]);
   return r.code === 0 ? parseIntent(r.out.toString("utf8")) : undefined;
+}
+
+// ---- the canvas document (#1150) ----------------------------------------
+
+/**
+ * Write the session's canvas document (`_canvas/canvas.json`) on the explore ref as one change: drawn frames in a repo
+ * design are kept here, never in the working tree, so `git status` stays clean (FR-19).
+ */
+export async function writeExploreCanvas(root: string, sessionId: string, text: string): Promise<void> {
+  const ref = exploreRef(sessionId);
+  const top = await topOf(root);
+  await commitChange(top, ref, "inspa explore: canvas", async (env) => {
+    await addBlob(top, env, EXPLORE_CANVAS_FILE, text);
+    return true;
+  });
+}
+
+/** The session's canvas document from the explore ref, as text; undefined when it has none (or there is no git). */
+export async function readExploreCanvas(root: string, sessionId: string): Promise<string | undefined> {
+  const ref = exploreRef(sessionId);
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return undefined;
+  const tip = await tipOf(top, ref);
+  if (!tip) return undefined;
+  const r = await run(top, ["cat-file", "blob", `${tip}:${EXPLORE_CANVAS_FILE}`]);
+  return r.code === 0 ? r.out.toString("utf8") : undefined;
 }
 
 export interface ExploreDraft {

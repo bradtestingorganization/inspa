@@ -20,6 +20,7 @@ import { dirname, resolve } from "node:path";
 import type { AgentEvent, AgentMode, EditResult, EditTask } from "./adapter.js";
 import { openPlanScope } from "./open-run.js";
 import { isInside, resolveInside } from "./paths.js";
+import { type SharedScreenFile, describeSharedFiles, screenScopeFiles } from "./screen.js";
 import type { AgentUsage } from "./types.js";
 import { sumUsage } from "./usage.js";
 
@@ -81,6 +82,17 @@ export function importedStylesheets(cwd: string, file: string): string[] {
 }
 
 /**
+ * `files` (root-relative) plus, with `cwd`, the stylesheets each imports (`importedStylesheets`), each once, `files` first.
+ * Paths that are absolute or climb out of the project are dropped. The scope of an open run's plan (#1133) and of a
+ * screen run (#1138).
+ */
+export function withStylesheets(files: readonly string[], cwd?: string): string[] {
+  const out = files.map(norm).filter((f, i, all) => !!f && !/^([A-Za-z]:|\/)/.test(f) && !f.split("/").includes("..") && all.indexOf(f) === i);
+  if (cwd) for (const f of [...out]) for (const css of importedStylesheets(cwd, f)) if (!out.includes(css)) out.push(css);
+  return out;
+}
+
+/**
  * The files a scoped run of `task` may read and edit (root-relative, forward slashes), or
  * `undefined` when the task must run open.
  *
@@ -101,6 +113,14 @@ export function scopedFiles(task: EditTask, cwd?: string): string[] | undefined 
   if (task.mode === "open") return undefined;
   if (task.variant !== undefined || task.figma || task.components?.length || task.plan || task.images?.length || task.context.marks?.length) {
     return undefined;
+  }
+  // A screen run (#1138): the page, its exclusive imports and their stylesheets; never the router or a layout.
+  // An element target outside the screen's own files (a shell element) keeps the element path below.
+  const screen = task.context.screen;
+  if (screen && !task.part && !task.context.also?.length && screenScopeFiles(screen).includes(norm(task.context.target.file))) {
+    const files = screenScopeFiles(screen, cwd);
+    for (const f of promptNamedFiles(task.prompt)) if (!files.includes(f)) files.push(f);
+    return files;
   }
   const targets = [...new Set([task.context.target.file, ...(task.context.also ?? []).map((a) => a.target.file)].map(norm))];
   if (!targets.length || (targets.length !== 1 && !task.part) || targets.some((t) => !t)) return undefined;
@@ -142,6 +162,8 @@ export interface WiderRetry {
   reason: string;
   /** Files the scoped run had already edited (it may have left them half done). */
   wrote: string[];
+  /** A screen run (#1138): the files other screens share, which the open run should still leave alone if it can. */
+  shared?: SharedScreenFile[];
 }
 
 /** The prompt lines that tell the open run it follows a scoped run that could not finish. */
@@ -151,6 +173,11 @@ export function widerInstructions(retry: WiderRetry): string[] {
     ...(retry.wrote.length
       ? [
           `That attempt already edited ${retry.wrote.join(", ")} and may have left ${retry.wrote.length === 1 ? "it" : "them"} half done: check the current state first, and do not apply the same change twice.`,
+        ]
+      : []),
+    ...(retry.shared?.length
+      ? [
+          `These files are shared with other screens: ${describeSharedFiles(retry.shared)}. A change to them shows on every screen that uses them, so change them only as far as the request needs.`,
         ]
       : []),
     "",
@@ -222,11 +249,11 @@ export async function runWithModes(
     const result = await attempt({ mode: "scoped", files });
     const reason = widerReason(`${result.headline ?? ""}\n${result.summary}`);
     if (reason === undefined) return { ...result, mode: "scoped" };
-    retry = { reason, wrote: result.changedFiles };
+    retry = { reason, wrote: result.changedFiles, ...sharedOf(task) };
     spent = result.usage;
   } catch (err) {
     if (!(err instanceof ScopedRunIncomplete) || opts.signal?.aborted) throw err;
-    retry = { reason: err.reason, wrote: err.wrote };
+    retry = { reason: err.reason, wrote: err.wrote, ...sharedOf(task) };
     spent = err.usage;
   }
   opts.onEvent?.({ type: "status", message: `Needs a wider search (${retry.reason}); running again on the whole project` });
@@ -241,6 +268,11 @@ export async function runWithModes(
     mode: "open",
     widened: true,
   };
+}
+
+/** A screen run's shared files, for its open retry (#1138). */
+function sharedOf(task: EditTask): { shared?: SharedScreenFile[] } {
+  return task.context.screen?.shared.length ? { shared: task.context.screen.shared } : {};
 }
 
 /** One part of a parallel multi-select (#1367): scoped, and a run that cannot finish fails the part. */
