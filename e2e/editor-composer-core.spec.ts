@@ -550,6 +550,31 @@ test("with nothing selected, Plan first shows the plan and waits; Run plan lands
   await expect(stack).not.toHaveAttribute("data-failed", "1");
 });
 
+test("with nothing selected, ×3 asks for three open options and the run doesn't fail (#1270)", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-x3").click();
+  await expect(page.getByTestId("composer-x3")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Make the overdue rows louder");
+  const made = page.waitForResponse((r) => r.url().endsWith("/api/variants") && r.request().method() === "POST", { timeout: 120_000 });
+  await page.keyboard.press("Enter");
+  const res = await made;
+  const asked = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; n?: number };
+  expect(asked.selection).toBeUndefined();
+  expect(asked.target?.kind).toBe("open");
+  expect(asked.n).toBe(3);
+  expect(res.status()).toBeLessThan(300);
+  const { variants } = (await res.json()) as { variants: Array<{ openPlan?: { files: string[] } }> };
+  expect(variants).toHaveLength(3);
+  const line = page.getByTestId("runs-stack").getByTestId("runs-lines").locator('[data-testid="run-card"][aria-label*="Make the overdue rows louder"]');
+  await expect(line).toBeVisible();
+  await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-failed", "1");
+  await expect(page.getByTestId("run-failure")).toHaveCount(0);
+});
+
 test("two selected screens and one prompt start two runs", async ({ page }) => {
   test.setTimeout(180_000);
   await withRouter(page);
