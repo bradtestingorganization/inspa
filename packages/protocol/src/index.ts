@@ -29,3 +29,4 @@ export * from "./decisions.js";
 export * from "./frame-status.js";
 export * from "./scene.js";
 export * from "./scene-host.js";
+export * from "./draft-motion-preview.js";

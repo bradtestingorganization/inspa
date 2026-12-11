@@ -17,6 +17,7 @@ import { type RefObject, useCallback, useContext, useEffect, useMemo, useRef, us
 import { createPortal } from "react-dom";
 import { OverlayContext } from "../overlay/selection.js";
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
+import { draftMotionPreviewCss } from "@inspa/protocol";
 import { toCanvas } from "../camera.js";
 import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
@@ -125,6 +126,19 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     const live = selRef.current.filter((r) => layers.layers[r.id]);
     if (live.length !== selRef.current.length) view.getState().setDrawSelection(live.map((r) => refOf(layers.layers[r.id]!)));
   }, [layers, view]);
+
+  // The motion on the drawn elements (#1600, DX-13), previewed live: hovering or pressing a draft element plays its state.
+  const { loadDraftMotion } = commands;
+  useEffect(() => {
+    let live = true;
+    loadDraftMotion?.().then(
+      (m) => live && store.setMotionCss(draftMotionPreviewCss(m as Parameters<typeof draftMotionPreviewCss>[0])),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [loadDraftMotion, store]);
 
   // The project's tokens as CSS custom properties, so a drawing follows the project's own colours.
   useEffect(() => {

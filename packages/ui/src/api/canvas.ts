@@ -105,6 +105,8 @@ export interface CanvasApi {
   getDraftScene?(frame?: string): Promise<{ scene: unknown | null; warning?: string }>;
   /** Save what is drawn into the draft's canvas document (`PUT /api/draft-scene`). */
   saveDraftScene?(scene: unknown, frame?: string): Promise<void>;
+  /** The motion on a draft's elements (#1600, `GET /api/draft-scene/motion`): layer id → transitions and states. */
+  getDraftMotion?(frame?: string): Promise<Record<string, unknown>>;
 }
 
 export function canvasApi({ base, call }: Http): CanvasApi {
@@ -146,6 +148,10 @@ export function canvasApi({ base, call }: Http): CanvasApi {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(frame ? { scene, frame } : { scene }),
       });
+    },
+    async getDraftMotion(frame) {
+      const body = await call<{ motion?: unknown }>(`/api/draft-scene/motion${frame ? `?frame=${encodeURIComponent(frame)}` : ""}`);
+      return body.motion && typeof body.motion === "object" && !Array.isArray(body.motion) ? (body.motion as Record<string, unknown>) : {};
     },
   };
 }

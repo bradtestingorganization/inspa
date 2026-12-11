@@ -118,6 +118,8 @@ export interface EditorCommands {
   /** E16: what is drawn on the canvas, read from and written to the canvas document (the workspace's `scene`). */
   loadScene?: () => Promise<unknown | null>;
   saveScene?: (scene: unknown) => void | Promise<void>;
+  /** #1600: the stored motion on the canvas scene's elements (layer id → transitions and states), previewed live. */
+  loadDraftMotion?: () => Promise<Record<string, unknown>>;
   startDraft?: () => void;
   pointAtRoute?: () => void;
   /** Import (PF "Open anything", #557): Figma on-ramp (in only, never out) and AI-builder projects. */
