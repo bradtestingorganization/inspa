@@ -44,7 +44,6 @@ import {
   draftPick,
   DraftPageError,
   type DraftPage,
-  type DraftPageInput,
   type DraftPageReason,
   DraftTakeError,
   draftTakes,
@@ -57,6 +56,8 @@ import {
   isTakeLetter,
   loadConfig,
   makeDraftPage,
+  makeHtmlPage,
+  type HtmlPageInput,
   MAX_TAKES,
   nextTakeLetters,
   OutOfScopeError,
@@ -90,6 +91,7 @@ import {
 import type { EditApiOptions } from "./edit-api.js";
 import { editState, readBody, sendJson } from "./edit-routes/shared.js";
 import { starterFiles } from "./launcher/starter.js";
+import { isStaticProject } from "./static/project.js";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
 export const SKETCHES_DIR = ".inspa/sketches";
@@ -881,15 +883,19 @@ const MAKE_PAGE_STATUS: Record<DraftPageReason, number> = {
   "name-taken": 422,
 };
 
-/** `{ name, route?, draft? }` from a make-page body; a bad field is refused in the route's own words. */
-export function parseMakePage(o: Record<string, unknown>): DraftPageInput {
+/**
+ * `{ name, route?, draft?, menu? }` from a make-page body; a bad field is refused in the route's own words. `menu`
+ * (an HTML/CSS project's "Add to the menu", C07 #1452) also links the new page from the menu the pages share.
+ */
+export function parseMakePage(o: Record<string, unknown>): HtmlPageInput {
   const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string).trim() : undefined);
   const name = (str("name") ?? "").slice(0, MAX_PROTOTYPE_NAME);
   const route = str("route");
   const draft = str("draft");
   if (!name && !route) throw new BlankDraftError(400, "invalid", "Name the screen, or give its route (/pricing).");
   if (draft !== undefined && draft !== "" && !isDraftName(draft)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
-  return { name: name || route!.replace(/^\/+/, ""), ...(route ? { route } : {}), ...(draft ? { draft } : {}) };
+  if (o.menu !== undefined && typeof o.menu !== "boolean") throw new BlankDraftError(400, "invalid", "menu is true or false.");
+  return { name: name || route!.replace(/^\/+/, ""), ...(route ? { route } : {}), ...(draft ? { draft } : {}), ...(o.menu === true ? { menu: true } : {}) };
 }
 
 /** The routes under {@link BLANK_DRAFTS_PATH}. Registered in edit-routes.ts, so they exist only when editing is on. */
@@ -978,7 +984,8 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       return step(res, meta, async () => {
         let made: DraftPage;
         try {
-          made = makeDraftPage(opts.root, input);
+          // C07 (#1452): an HTML/CSS project's page is `<slug>.html` beside the others, with their stylesheets and shared sections.
+          made = isStaticProject(opts.root) ? makeHtmlPage(opts.root, input) : makeDraftPage(opts.root, input);
         } catch (e) {
           if (e instanceof DraftPageError) throw new BlankDraftError(MAKE_PAGE_STATUS[e.reason], e.reason, e.message);
           throw e;

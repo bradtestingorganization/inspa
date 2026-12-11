@@ -14,7 +14,9 @@
  *   `promotionTarget` and its route through SR-5's codemod (`project.addRoute`), both or neither, as one session step.
  *   Its own refusals are SR-5's: 400 `invalid` or `unnamed-param`; 409 `duplicate` or `taken` (the page file is
  *   already there); 422 `no-router` (a hand-rolled router: nothing is written), `unsupported`, `no-export` or
- *   `name-taken`.
+ *   `name-taken`. In an HTML/CSS project (C07, #1452; core `makeHtmlPage`) the page is `<slug>.html` beside the
+ *   others, made from them (stylesheets, shared sections), its route the file (`/pricing.html`); `menu: true` also
+ *   links it from the shared menu, in the same step. It refuses only `invalid` and `taken`.
  *
  * Each write is one session step (`step` is its number when a session made it). Refusals are
  * {@link ErrorReplySchema} with `ok: false` and a `reason`: 400 `invalid-request`, `invalid-name`,
@@ -203,6 +205,8 @@ export const makeDraftPageCommand = defineCommand({
       route: z.string().optional(),
       /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder without one. */
       draft: ExploreDraftIdSchema.or(z.literal("")).optional(),
+      /** An HTML/CSS project's "Add to the menu" (C07, #1452): also link the page from the menu its pages share, in the same step. */
+      menu: z.boolean().optional(),
     })
     .refine((o) => Boolean(o.name?.trim() || o.route?.trim()), { message: "name the screen, or give its route" }),
   response: z.object({
