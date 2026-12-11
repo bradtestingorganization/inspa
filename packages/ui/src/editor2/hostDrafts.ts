@@ -579,7 +579,13 @@ export function newScreenName(frameName: string): string {
  * its draft (a one-take screen draft). The made-real screen takes that place.
  */
 export function withoutDraftScreen(ws: WorkspaceDoc, frameId: string): WorkspaceDoc {
-  if (frameId.startsWith("bd:")) return withBlankDrafts(ws, removeDraft(blankDraftsOf(ws), frameId.slice("bd:".length)));
+  if (frameId.startsWith("bd:")) {
+    // A blank draft with parts placed on it keeps them: they live only in the layout (no file the page is made from),
+    // so it stays beside its new screen rather than being lost.
+    const drafts = blankDraftsOf(ws);
+    const mine = drafts.find((d) => d.id === frameId.slice("bd:".length));
+    return mine && !mine.items.length ? withBlankDrafts(ws, removeDraft(drafts, mine.id)) : ws;
+  }
   return ws.screens.some((s) => s.id === frameId) ? { ...ws, screens: ws.screens.filter((s) => s.id !== frameId) } : ws;
 }
 

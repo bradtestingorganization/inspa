@@ -51,6 +51,12 @@ describe("withoutDraftScreen", () => {
     expect(next.screens).toEqual(ws.screens);
   });
 
+  it("keeps a blank draft that has parts placed on it, so nothing placed is lost", () => {
+    const item = { id: "i1", component: "Button", import: "src/Button.tsx", props: {}, x: 0, y: 0, w: 10, h: 10 };
+    const full = { ...ws, blankDrafts: [{ ...ws.blankDrafts![0]!, items: [item] }] } as WorkspaceDoc;
+    expect(withoutDraftScreen(full, "bd:x1")).toBe(full);
+  });
+
   it("drops the layout screen that showed a one-take screen draft, and leaves others alone", () => {
     expect(withoutDraftScreen(ws, "s2").screens.map((s) => s.id)).toEqual(["s1"]);
     expect(withoutDraftScreen(ws, "s9")).toBe(ws);

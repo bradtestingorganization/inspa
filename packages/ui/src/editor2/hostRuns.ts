@@ -426,10 +426,11 @@ export function createRunsController(
     /** The edit said `done` or `error`: nothing more goes Landing. */
     let settled = false;
     const oneFix = asksOneFix(draftFile(), p);
+    // SR-6 (#1386): an open run may add pages; the routes before it are what its new pages are told apart from.
+    const routesAsked = p.target?.kind === "open" ? routesNow(api) : Promise.resolve(null);
     const restore = await leash(p.mode);
     const stepsBefore = await lastStep(api);
-    // SR-6 (#1386): an open run may add pages; the routes before it are what its new pages are told apart from.
-    const routesBefore = p.target?.kind === "open" ? await routesNow(api) : null;
+    const routesBefore = await routesAsked;
     if (p.mode)
       patch(run.id, {
         leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
