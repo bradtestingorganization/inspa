@@ -66,6 +66,7 @@ interface Reply {
       passed: boolean;
       score: { share: number };
       durationMs?: number;
+      findings?: Array<{ kind: string; value?: string }>;
       shots?: Array<{ frame: string; state?: string; size?: string; path: string }>;
     };
     result: {
@@ -415,7 +416,7 @@ test("a step that breaks the types is sent back once with the compiler's message
       expect(res.status(), await res.text()).toBe(200);
       return (await res.json()) as Reply;
     };
-    const typeFindings = (r?: { findings: unknown[] }) => ((r?.findings ?? []) as Finding[]).filter((f) => f.by === "typescript");
+    const typeFindings = (r?: { findings?: unknown[] }) => ((r?.findings ?? []) as Finding[]).filter((f) => f.by === "typescript");
 
     // On a token, so the type error is the only thing found: sent back once, and the retry takes it out.
     const fixed = await edit("make the title quieter fake:type-error\n- color: var(--color-ink-muted)");
