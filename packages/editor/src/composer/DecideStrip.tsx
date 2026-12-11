@@ -7,7 +7,7 @@
  * bottom edge. The decide model is ./decide.ts.
  */
 import { liquid } from "@inspa/kit/motion";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPanelCamera } from "../panels/flights.js";
 import { frameBox } from "../panels/geometry.js";
 import { fitBox } from "../camera.js";
@@ -36,6 +36,9 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
   const [said, setSaid] = useState("");
   const previewed = offer.options.find((o) => o.id === state.previewed) ?? offer.options[0]!;
   useSegThumb(track, state.previewed, "decide-ring");
+  // One camera for the strip's moves, so a pick's flight back to the original replaces a preview glide still under way
+  // (two cameras would each read the other's writes as input and both stop).
+  const camera = useMemo(() => createPanelCamera(view, () => ({ w: window.innerWidth, h: window.innerHeight })), [view]);
 
   // MO-CM-12: the capsule becomes the strip (glide, from its bottom edge); the cards fade up after the shape.
   useLayoutEffect(() => {
@@ -58,7 +61,7 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
         top: 64,
         bottom: Math.max(64, h - (root.current?.getBoundingClientRect().top ?? h - 64) + EDGE),
       };
-      createPanelCamera(view, () => ({ w, h })).fly(fitBox(frameBox(f), w, h, insets, view.getState().camera.zoom));
+      camera.fly(fitBox(frameBox(f), w, h, insets, view.getState().camera.zoom));
     }
     const ids = offer.options.map((o) => o.frameId);
     for (const el of document.querySelectorAll<HTMLElement>("[data-frame]")) {
@@ -69,7 +72,7 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
     setSaid(
       `Previewing ${previewed.letter}${previewed.headline ? `, ${previewed.headline}` : ""}${previewed.onSystem !== undefined ? `, ${Math.round(previewed.onSystem * 100)}% on-system` : ""}`,
     );
-  }, [previewed, offer.options, view, doc]);
+  }, [previewed, offer.options, view, doc, camera]);
   useEffect(
     () => () => {
       for (const el of document.querySelectorAll<HTMLElement>("[data-frame][data-dim]")) delete el.dataset.dim;
@@ -79,7 +82,23 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
 
   const finish = (id: string | null) => {
     const out = pickOutcome(offer.options, id);
-    if (id && pick) pick(offer.runId, id);
+    if (id && pick) {
+      // V3-08 MO-CM-14: the pick flows into the original frame's place and the others fold into its explore pile chip
+      // (DX-8), so the camera goes back to the original with them (the preview had flown it to the option).
+      const frames = doc.getState().frames;
+      const chosen = frames.find((f) => f.id === offer.options.find((o) => o.id === id)?.frameId);
+      const orig = chosen?.route
+        ? frames.find((f) => f.route === chosen.route && !f.id.startsWith("option-") && !offer.options.some((o) => o.frameId === f.id))
+        : undefined;
+      if (orig) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const rail = document.querySelector(".ed-rail")?.getBoundingClientRect();
+        const insets = { left: (rail ? rail.right : 0) + EDGE, right: EDGE + INSPECTOR_WIDTH + EDGE, top: 64, bottom: 64 + EDGE };
+        camera.fly(fitBox(frameBox(orig), w, h, insets, view.getState().camera.zoom));
+      }
+      pick(offer.runId, id);
+    }
     onDone({ picked: !!id, text: out.toast });
   };
   const act = (key: string) => {

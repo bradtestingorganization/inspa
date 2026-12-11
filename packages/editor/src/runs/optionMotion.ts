@@ -1,5 +1,6 @@
 // RN-8 motion (E11, docs/polish.md): option frames rise and fade in as they arrive (220 ms, 40 ms apart), and Pick moves
 // the winner into the original's place (320 ms FLIP on spring.pick) while the others fold and fade (220 ms).
+// The losers travel into the frame's explore pile chip (V3-08 MO-CM-14, DX-8).
 // Frames sit at canvas `left`/`top` inside the camera's world layer, so the moves use the individual `translate`
 // property in canvas units (it composes with any transform and scales with the camera). Transform and opacity only.
 import { dur, ease, motionTiming, prefersReducedMotion, spring, stagger } from "@inspa/kit/motion";
@@ -38,6 +39,26 @@ export interface Place {
 export function pickDelta(winner: Place, original: Place): { dx: number; dy: number } {
   return { dx: original.x - winner.x, dy: original.y - winner.y };
 }
+
+/** How small a loser gets as it lands in the explore pile chip (V3-08 MO-CM-14). */
+export const FOLD_SCALE = 0.2;
+
+/**
+ * How far a loser travels, in canvas px, so its top-left corner lands on the explore pile chip: measured on screen and
+ * divided by the camera's zoom (the frame's drawn width over its own). No chip yet: the original's header, right side.
+ */
+export function foldDelta(el: HTMLElement, orig: HTMLElement, chip: HTMLElement | null): { dx: number; dy: number } {
+  const r = el.getBoundingClientRect();
+  const zoom = el.offsetWidth ? r.width / el.offsetWidth || 1 : 1;
+  if (chip) {
+    const c = chip.getBoundingClientRect();
+    return { dx: (c.left - r.left) / zoom, dy: (c.top - r.top) / zoom };
+  }
+  return pickDelta({ x: el.offsetLeft, y: el.offsetTop }, { x: orig.offsetLeft + orig.offsetWidth - PILE_INSET, y: orig.offsetTop - HEADER_H });
+}
+/** Where the chip sits when it isn't drawn yet: this far in from the frame's right edge, in the header above it. */
+const PILE_INSET = 160;
+const HEADER_H = 28;
 
 function frameEl(id: string, root: ParentNode): HTMLElement | null {
   return root.querySelector<HTMLElement>(`[data-frame="${CSS.escape(id)}"][data-testid="editor-frame"]`);
@@ -83,20 +104,30 @@ export function flipPick(winnerId: string, originalId: string | undefined, loser
     const { easing } = motionTiming(spring.pick, dur[4]);
     runs.push(win.animate([{ translate: "0 0" }, { translate: `${dx}px ${dy}px` }], { duration: dur[4], easing, fill: "forwards" }).finished);
   }
-  for (const id of loserIds) {
+  // V3-08 MO-CM-14: the losers shrink to 0.2 and travel into the explore pile chip on the original's header (soft,
+  // 40 ms apart), fading in their last 30%. Without a chip on screen they fold toward where it sits.
+  const chip = orig?.querySelector<HTMLElement>('[data-testid="explore-pile"]') ?? null;
+  let longest: number = dur[4];
+  loserIds.forEach((id, k) => {
     const el = frameEl(id, root);
-    if (!canAnimate(el)) continue;
+    if (!canAnimate(el)) return;
+    const to = orig ? foldDelta(el, orig, chip) : { dx: 0, dy: 0 };
+    el.dataset.folding = "";
+    el.style.transformOrigin = "0 0";
+    const delay = k * stagger;
+    longest = Math.max(longest, delay + dur.soft);
     runs.push(
       el.animate(
         [
-          { opacity: 1, scale: "1" },
-          { opacity: 0, scale: "0.96" },
+          { opacity: 1, scale: "1", translate: "0 0" },
+          { opacity: 1, offset: 0.7 },
+          { opacity: 0, scale: String(FOLD_SCALE), translate: `${to.dx}px ${to.dy}px` },
         ],
-        { duration: dur[3], easing: ease.exit, fill: "forwards" },
+        { duration: dur.soft, delay, easing: ease.out, fill: "forwards" },
       ).finished,
     );
-  }
+  });
   // An interrupted or cancelled animation still lets the pick finish, and so does a paused timeline (a hidden window).
-  const cap = new Promise<void>((resolve) => setTimeout(resolve, dur[4] + 100));
+  const cap = new Promise<void>((resolve) => setTimeout(resolve, longest + 100));
   return Promise.race([Promise.allSettled(runs).then(() => undefined), cap]);
 }
