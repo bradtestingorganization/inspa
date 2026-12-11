@@ -295,7 +295,8 @@ describe("explore-draft routes (FR-19)", () => {
     expect(findCommand("GET", "/api/explore-drafts/plans")!.response.safeParse(read.body).success).toBe(true);
 
     const gone = await call("DELETE", "/api/explore-drafts/plans");
-    expect(gone.body).toEqual({ ok: true, id: "plans" });
+    expect(gone.body).toEqual({ ok: true, id: "plans", ids: ["plans"] });
+    expect(findCommand("DELETE", "/api/explore-drafts/plans")!.response.safeParse(gone.body).success).toBe(true);
     expect((await call("GET", "/api/explore-drafts")).body.drafts).toEqual([]);
     expect((await call("GET", "/api/explore-drafts/plans")).status).toBe(404);
 
@@ -304,6 +305,65 @@ describe("explore-draft routes (FR-19)", () => {
     expect((back.body.draft as { id: string }).id).toBe("plans");
     expect((await call("POST", "/api/explore-drafts/plans/restore")).status).toBe(404);
     expect(status()).toBe("");
+  });
+
+  it("throws a whole set away in one change, and one Undo brings back every take as it was (DX-6, #1257)", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    const c = await call("GET", "/api/explore-drafts/plans-c");
+    const ref = git(dir, "for-each-ref", "--format=%(refname)", "refs/inspa/explore");
+    const tip = git(dir, "rev-parse", ref);
+    const before = { status: status(), head: git(dir, "rev-parse", "HEAD"), branches: git(dir, "for-each-ref", "refs/heads") };
+
+    // One option: C leaves the ref's tree.
+    const one = await call("DELETE", "/api/explore-drafts/plans-c");
+    expect(one.body).toEqual({ ok: true, id: "plans-c", ids: ["plans-c"] });
+    expect(git(dir, "ls-tree", "--name-only", ref).split("\n")).not.toContain("plans-c");
+    const undoOne = await call("POST", "/api/explore-drafts/_restore", { ids: ["plans-c"] });
+    expect(undoOne.status).toBe(200);
+    expect(findCommand("POST", "/api/explore-drafts/_restore")!.response.safeParse(undoOne.body).success).toBe(true);
+    expect(await call("GET", "/api/explore-drafts/plans-c")).toEqual(c);
+
+    // The whole set, in one change.
+    const set = await call("DELETE", "/api/explore-drafts?set=plans");
+    expect(set.status).toBe(200);
+    expect(set.body).toEqual({ ok: true, set: "plans", ids: ["plans-a", "plans-b", "plans-c"] });
+    expect(findCommand("DELETE", "/api/explore-drafts")!.response.safeParse(set.body).success).toBe(true);
+    expect(findCommand("DELETE", "/api/explore-drafts")!.name).toBe("canvas.deleteExploreSet");
+    expect((await call("GET", "/api/explore-drafts")).body.drafts).toEqual([]);
+    expect((await call("DELETE", "/api/explore-drafts?set=plans")).status).toBe(404);
+    expect((await call("DELETE", "/api/explore-drafts")).status).toBe(400);
+
+    const back = await call("POST", "/api/explore-drafts/_restore", { ids: set.body.ids });
+    expect((back.body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect(git(dir, "rev-parse", `${ref}^{tree}`)).toBe(git(dir, "rev-parse", `${tip}^{tree}`));
+    expect((await call("POST", "/api/explore-drafts/_restore", { ids: set.body.ids })).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts/_restore", { ids: ["Not a name"] })).status).toBe(400);
+    // Never the working tree, HEAD or a branch.
+    expect({ status: status(), head: git(dir, "rev-parse", "HEAD"), branches: git(dir, "for-each-ref", "refs/heads") }).toEqual(before);
+  });
+
+  it("throwing away a picked set keeps the pick: Decisions still finds it with its reasons, the losers marked thrown away (DX-6 AC3)", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    await call("POST", "/api/explore-drafts/plans-b/pick", {
+      losers: ["plans-a", "plans-c"],
+      why: "clearest plan cards",
+      criteria: ["scannable"],
+      reasons: { "plans-a": ["too busy"], "plans-c": ["button too far down"] },
+    });
+    const set = await call("DELETE", "/api/explore-drafts?set=plans");
+    expect(set.body.ids).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect(status()).toBe("");
+    const found = (await call("GET", "/api/decisions?q=too%20busy")).body as {
+      decisions: Array<{ chosen: { letter: string; why?: string }; criteria: string[]; losers: Array<{ letter: string; reasons: string[]; lives: { kind: string } }> }>;
+    };
+    expect(found.decisions).toHaveLength(1);
+    const d = found.decisions[0]!;
+    expect(d.chosen).toMatchObject({ letter: "B", why: "clearest plan cards" });
+    expect(d.criteria).toEqual(["scannable"]);
+    expect(d.losers.map((l) => [l.letter, l.reasons, l.lives.kind])).toEqual([
+      ["A", ["too busy"], "thrown-away"],
+      ["C", ["button too far down"], "thrown-away"],
+    ]);
   });
 
   it("makes exactly the pick real in inspa/drafts/ with its intent, as one step Undo takes back; the others stay", async () => {
