@@ -114,6 +114,13 @@ describe("frame menu: Make it real (FR-19)", () => {
     expect(ids({ simple: false, explore: true, live: false }).map((r) => [r.id, r.label])).toEqual([["makeReal", "Make it real"]]);
   });
 
+  it("gives a new screen (a draft frame, SR-6) its one Make it real, in Pro and Simple, and a live screen none", () => {
+    for (const simple of [false, true]) {
+      expect(ids({ simple, explore: false, draft: true, live: false }).map((r) => [r.id, r.label, r.disabled])).toEqual([["makeReal", "Make it real", false]]);
+      expect(ids({ simple, explore: false, live: true })).toEqual([]);
+    }
+  });
+
   it("holds both rows disabled with the tooltip when the host has no Make it real yet", () => {
     const rows = frameMenuItems({}, { simple: false, explore: true, exploreDraft: true, live: false }).filter((i) => i.id.startsWith("makeReal"));
     expect(rows.map((r) => r.disabled)).toEqual([true, true]);

@@ -205,6 +205,7 @@ function FrameMenu({
     ship: shipCode,
     explore: facts?.kind === "explore" || !!facts?.proposal,
     exploreDraft: facts?.kind === "explore" && !facts?.proposal,
+    draft: facts?.kind === "draft" && !facts?.take,
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
     comment: !!hostCommands.panels?.addNote && can(role, "comment"),
