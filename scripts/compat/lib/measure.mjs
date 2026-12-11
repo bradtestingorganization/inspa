@@ -546,17 +546,13 @@ export async function measure({
       out.edit.element = el.id;
       out.edit.file = manifest.edit.file ?? el.source.split(":")[0];
       await reopenIfGone("the direct edit");
-      // Two frames, so no Locator.or: poll both until one has the field ("attached") or neither has it ("detached").
+      // Poll the app frame until it has the field ("attached") or not ("detached").
       const editField = async (state, timeoutMs) => {
-        const count = async () =>
-          (await app
+        const count = () =>
+          app
             .locator("[contenteditable]")
             .count()
-            .catch(() => 0)) +
-          (await page
-            .locator('[contenteditable]:not([data-testid="editor-frame"] *)')
-            .count()
-            .catch(() => 0));
+            .catch(() => 0);
         for (const until = Date.now() + timeoutMs; ; await sleep(100)) {
           for (const text of await page
             .locator('[data-testid="editor-toast"]')
@@ -574,23 +570,29 @@ export async function measure({
       editT0 = Date.now();
       editDoc = await appDoc();
       const before = snapshotFiles(workDir);
-      // A double-click that does not start the text edit (app-rsc on a hosted runner, #1007) gets one more try after
-      // an Escape and a fresh selection, as `locate` clicks twice; `gestures` says how many it took.
+      // The edit starts once the Inspa server said where the text is written (`GET /api/text`). On a hosted runner that
+      // answer took over 10 s for app-rsc's first gesture and 2.3 s for its second (out.edit.trace of #1283's compat run;
+      // locally about 10 ms), so a gesture waits 30 s; `startMs` says how long it took.
+      // One that still starts nothing gets one more try after an Escape and a fresh selection, as `locate` clicks
+      // twice; `gestures` says how many it took.
       for (let gesture = 1; ; gesture++) {
         await locate(el); // selected
         await sleep(600);
-        editTrace.push({ t: Date.now(), gesture });
+        const pressed = Date.now();
+        editTrace.push({ t: pressed, gesture });
         await target(el).dblclick({ timeout: 5000 });
         out.edit.attempted = true;
         out.edit.gestures = gesture;
-        // The text edit's field is in the app frame, or on the editor page over it ("Editing text", seen on a hosted
-        // runner for app-rsc's server-rendered title, #1007): either one means the edit started.
-        const editing = await editField("attached", 10_000).then(
+        // The text edit's field is the element itself, made editable in the app frame.
+        const editing = await editField("attached", 30_000).then(
           () => null,
           (err) => err,
         );
         await noteFrameTrace();
-        if (!editing) break;
+        if (!editing) {
+          out.edit.startMs = Date.now() - pressed;
+          break;
+        }
         if (gesture === 2) throw editing;
         log("the double-click did not start a text edit; trying once more");
         await page.keyboard.press("Escape").catch(() => {});
