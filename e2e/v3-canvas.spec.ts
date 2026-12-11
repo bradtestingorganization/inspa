@@ -215,12 +215,15 @@ test.describe("reduced motion", () => {
   test("T-CV-05 / MO-CV-3: selecting a frame opens the inspector, and no other frame ends under it, without ⇧1 (#1157)", async ({ page }) => {
     // The audit's repro: first open's fit, then a click on a left-hand frame's header opens the inspector over the
     // right-hand frames. The selected frame is clear already, so MO-INS-1 doesn't move; the canvas makes the room.
+    const dir = process.env.INSPA_POLISH_DIR;
     await open(page, "?debug=safe");
     await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-1-first-open.png") });
     await selectFrame(page, "s1");
     const insp = page.getByTestId("editor-inspector");
     await expect(insp).toHaveAttribute("data-state", "open");
     await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-2-inspector-open.png") });
     const i = await boxOf(insp);
     const rail = await boxOf(page.getByTestId("editor-side"));
     for (const id of ["s1", "s2", "s3", "s4"]) {
@@ -235,6 +238,7 @@ test.describe("reduced motion", () => {
       .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
       .not.toBe("open");
     await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-3-deselected.png") });
     const back = await boxOf(frame(page, "s1"));
     expect(back.x).toBeCloseTo(s1.x, 0);
     expect(back.width).toBeCloseTo(s1.width, 0);
