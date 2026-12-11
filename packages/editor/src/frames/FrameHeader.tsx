@@ -246,7 +246,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         </span>
       )}
       {sub && (
-        <span className="m ed-fh-route" data-testid={draft ? "editor-frame-file" : "editor-frame-route"} title={sub}>
+        <span className="m ed-fh-route" data-testid={draft ? "editor-frame-file" : "editor-frame-route"}>
           {sub}
         </span>
       )}
