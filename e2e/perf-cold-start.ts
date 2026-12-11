@@ -108,7 +108,12 @@ function coldProbe() {
   };
   (window as unknown as { __coldLook: () => void }).__coldLook = look;
   document.addEventListener("load", look, true);
-  new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-loaded", "data-detail", "src", "style"] });
+  new MutationObserver(look).observe(document, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["data-loaded", "data-detail", "src", "style"],
+  });
 }
 
 /** One cold open: a fresh demo copy and `inspa`, the editor opened in a new tab; everything removed after. */
@@ -147,7 +152,17 @@ export async function coldOpen(browser: Browser): Promise<ColdOpen> {
     // The readings are in the page's clock from navigation start; the stretch counts the time before the cap only.
     const shown = inTime && c.shown !== undefined ? c.shown : COLD_CAP_MS;
     const whiteBox = c.frame === undefined ? COLD_CAP_MS : Math.min(c.whiteMax, COLD_CAP_MS);
-    return { shown: Math.round(shown), whiteBox: Math.round(whiteBox), frame: c.frame, skeleton: c.skeleton, content: c.content, kind: c.kind, tiers: c.tiers, startMs, frames };
+    return {
+      shown: Math.round(shown),
+      whiteBox: Math.round(whiteBox),
+      frame: c.frame,
+      skeleton: c.skeleton,
+      content: c.content,
+      kind: c.kind,
+      tiers: c.tiers,
+      startMs,
+      frames,
+    };
   } finally {
     await tab.close();
     if (child) await killTree(child);
