@@ -402,7 +402,7 @@ const screensRendering = async (page: Page, selector: string, prop: string, valu
     if (!doc) continue;
     const has = await doc
       .evaluate(
-        ([s, p, v]) => [...document.querySelectorAll(s)].some((e) => getComputedStyle(e).getPropertyValue(p) === v),
+        ([s, p, v]) => Array.from(document.querySelectorAll(s)).some((e) => getComputedStyle(e).getPropertyValue(p) === v),
         [selector, prop, value] as const,
       )
       .catch(() => false);
