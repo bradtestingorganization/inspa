@@ -67,7 +67,7 @@ describe("snapSceneToTokens", () => {
   it("snaps values within ΔE 2 / 2 px onto their token and lists the rest", () => {
     const before = scene();
     const r = snapSceneToTokens(before, TOKENS);
-    const layer = (id: string) => r.scene.layers.find((l) => l.id === id) as Record<string, any>;
+    const layer = (id: string) => r.scene.layers.find((l) => l.id === id) as Record<string, unknown>;
     expect(layer("f").layout).toMatchObject({ gap: { token: "--space-4" }, padding: { value: "11px" } });
     expect(layer("r").style).toEqual({ fill: { token: "--brand-500" }, stroke: { value: "#ff3366" }, radius: { token: "--radius-md" } });
     expect(layer("t")).toMatchObject({ color: { token: "--brand-500" }, typeStyle: { token: "--font-size-lg" } });
