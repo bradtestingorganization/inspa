@@ -237,9 +237,11 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       const changed = framesChanged(e, frames);
       const touched = changed.length ? changed : frames.filter((f) => !f.draft).map((f) => f.id);
       previewBy.current = source;
-      view.getState().viewStep({ n: last.n, at: timeOf(e.at), turnsAgo, frames: touched });
+      // The banner's Restore to here shows only when restoring to this turn would take something back (T-HI-04).
+      const restorable = !e.undone && !!revertSteps && restorePlan(completed, e.id, cur) !== null;
+      view.getState().viewStep({ n: last.n, at: timeOf(e.at), turnsAgo, frames: touched, restorable });
     },
-    [activeTurns, frames, view],
+    [activeTurns, completed, cur, frames, revertSteps, view],
   );
 
   // Restore to here (T-HI-04, T-HI-09).
@@ -289,6 +291,21 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     },
     [revertSteps, restoring, completed, cur, steps.length, view],
   );
+
+  // The Viewing banner's Restore to here (V3-10 Anatomy › Viewing banner) asks through the view store; the restore is
+  // the card's own (one new Restore turn, the toast with Undo restore).
+  const restoreAsk = useView((s) => s.historyRestoreAsk);
+  useEffect(() => {
+    if (restoreAsk === null) return;
+    view.getState().takeRestoreAsk();
+    const e = completed.find((x) => x.steps.some((s) => s.n === restoreAsk));
+    if (!e) return;
+    previewBy.current = null;
+    handleRestore(e);
+    // Focus goes to the turn you restored to (the banner and its button are leaving), never to the page.
+    const card = panelRef.current?.querySelector<HTMLElement>(`[data-testid="history-entry"][data-entry="${e.id}"]`);
+    (card ?? panelRef.current)?.focus({ preventScroll: true });
+  }, [restoreAsk, completed, handleRestore, view]);
 
   // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
   // the session's rewind: that would move "now" under the timeline, and while viewing it would write in the past.
