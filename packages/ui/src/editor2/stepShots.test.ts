@@ -4,7 +4,7 @@ import { createSessionStore } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { InspaApi, SessionShots, StepShots } from "../api.js";
 import { sessionViewCommands, shotsKey } from "./sessionHost.js";
-import { conditionsText, noBrowser, PENDING_STALE_MS, shotsCache, stepShotsView, thumbOf } from "./stepShots.js";
+import { conditionsText, noBrowser, PENDING_STALE_MS, SHOTS_FRESH_MS, shotsCache, stepShotsView, thumbOf } from "./stepShots.js";
 
 const U = "http://ui/api/session/shots/s-1/";
 const FULL: StepShots = {
@@ -120,10 +120,23 @@ describe("one shots list for the whole of History (#1477)", () => {
     expect(a).toEqual({ before: `${U}2-before-page.png`, after: after.page });
     expect(b).toEqual(a);
     expect(fetchShots).toHaveBeenCalledTimes(2);
-    // A step that is done never asks again.
-    t += 10_000;
+    // A step that is done doesn't ask again while the list is fresh.
+    t += 100;
     await load("k", 1);
     await load("k", 2);
+    expect(fetchShots).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again on a later open, for shots that landed after the list was read", async () => {
+    let t = 0;
+    const fetchShots = vi.fn(async () => list([step(1), step(2)])).mockResolvedValueOnce(list([step(1)]));
+    const load = shotsCache(fetchShots, () => t);
+    expect(await load("k", 2)).toEqual({});
+    t = SHOTS_FRESH_MS - 1;
+    expect(await load("k", 2)).toEqual({});
+    expect(fetchShots).toHaveBeenCalledTimes(1);
+    t = SHOTS_FRESH_MS + 1;
+    expect(await load("k", 2)).toEqual({ before: `${U}2-before-page.png` });
     expect(fetchShots).toHaveBeenCalledTimes(2);
   });
 

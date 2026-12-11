@@ -61,12 +61,20 @@ export function stepShotsView(r: Pick<SessionShots, "steps" | "fix">, n: number)
 export const PENDING_STALE_MS = 1000;
 
 /**
+ * How long one list serves every card that asks (#1477): opening History mounts its cards over a few frames, so they
+ * all read the open's one list. A later open asks again, which also picks up shots that landed after a list was read
+ * without them (an edit doesn't wait for its screenshots).
+ */
+export const SHOTS_FRESH_MS = 5000;
+
+/**
  * One shots list for the whole of History (#1477): before, each mounted change fetched and parsed all of
  * `GET /api/session/shots?wait=0` for its own step, so opening a 170-turn History made 170 requests and parsed the
  * whole list each time (quadratic, and long main-thread tasks, E14 SY-6, T-MO-08). Now the list is fetched once and
  * every card reads its step from it. It is fetched again only when there can be new shots:
  *   - `key` changed: the session has a new step (or moved), so the host passes something that changes with the steps;
- *   - the asked step is still being shot (`pending`) and the list is older than {@link PENDING_STALE_MS}.
+ *   - the asked step is still being shot (`pending`) and the list is older than {@link PENDING_STALE_MS};
+ *   - the list is older than {@link SHOTS_FRESH_MS} (History opened again later).
  * Calls in the same moment share one request. A failed request is not kept, so the next call asks again.
  */
 export function shotsCache(
@@ -84,7 +92,7 @@ export function shotsCache(
     return entry;
   };
   return async (key, n) => {
-    const entry = held?.key === key ? held : ask(key);
+    const entry = held && held.key === key && now() - held.at < SHOTS_FRESH_MS ? held : ask(key);
     let list = await entry.list;
     if (list.steps.find((s) => s.n === n)?.pending) {
       // Another card may already have asked again while this one waited: read that list instead of a third.
