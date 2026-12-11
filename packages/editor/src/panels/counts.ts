@@ -22,6 +22,12 @@ export interface RailCounts {
   startComment: (() => void) | null;
   setStartComment: (fn: (() => void) | null) => void;
   setChecks: (frameId: string, ids: readonly string[]) => void;
+  /**
+   * A Fix was written: its findings are gone from the source, so from every screen that had them, including a screen
+   * that can't be read again now (culled, far away). A finding's id is its kind, source and property, the same on every
+   * screen. A later read that still finds one puts it back.
+   */
+  clearChecks: (ids: readonly string[]) => void;
   dropChecks: (frameIds: readonly string[]) => void;
   setComments: (n: number | null) => void;
 }
@@ -36,6 +42,17 @@ export const railCounts = createStore<RailCounts>((set) => ({
   startComment: null,
   setStartComment: (fn) => set((s) => (s.startComment === fn ? s : { startComment: fn })),
   setChecks: (frameId, ids) => set((s) => (same(s.checksBy[frameId], ids) ? s : { checksBy: { ...s.checksBy, [frameId]: [...ids] } })),
+  clearChecks: (gone) =>
+    set((s) => {
+      let changed = false;
+      const next: Record<string, readonly string[]> = {};
+      for (const [frameId, ids] of Object.entries(s.checksBy)) {
+        const keep = ids.filter((id) => !gone.includes(id));
+        if (keep.length !== ids.length) changed = true;
+        next[frameId] = keep;
+      }
+      return changed ? { checksBy: next } : s;
+    }),
   dropChecks: (ids) =>
     set((s) => {
       const keep = Object.fromEntries(Object.entries(s.checksBy).filter(([id]) => !ids.includes(id)));

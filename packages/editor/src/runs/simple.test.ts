@@ -19,6 +19,10 @@ describe("draft file runs (SY-3)", () => {
     // Repo files keep their step.
     expect(lineWord(run("a", "running", { step: 2, parts: 3 }))).toBe("Working, step 2 of 3");
   });
+  it("RN-3: a landing run's line says Landing; a draft file's still says Working…", () => {
+    expect(lineWord(run("a", "landing", { step: 2, parts: 3 }))).toBe("Landing");
+    expect(lineWord(run("a", "landing", { step: 2, parts: 3 }), true)).toBe("Working…");
+  });
   it("a landing or a failure says so in a word", () => {
     expect(lineWord(run("a", "landed", { endedAt: 1500 }), true)).toBe("Landed");
     expect(lineWord(run("a", "failed", { endedAt: 1500 }), true)).toBe("Didn't land");
