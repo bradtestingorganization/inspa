@@ -742,7 +742,95 @@ export async function measure({
         // A double-click Playwright could not make says why in its call log (what covered the element, say): kept in the trace.
         await target(el)
           .dblclick({ timeout: 5000 })
-          .catch((err) => {
+          .catch(async (err) => {
+            // DIAG-1641 (temporary)
+            const diag = {};
+            diag.vp = page.viewportSize();
+            diag.ifBox = await page
+              .locator(appSel)
+              .first()
+              .boundingBox()
+              .catch((e) => String(e));
+            diag.frameAttrs = await page
+              .locator(appSel)
+              .first()
+              .evaluate((f) => {
+                const out = [];
+                for (let e = f; e && e !== document.body; e = e.parentElement) {
+                  const cs = getComputedStyle(e);
+                  out.push(
+                    `${e.tagName}.${e.className}|${[...e.attributes]
+                      .filter((a) => a.name.startsWith("data-"))
+                      .map((a) => a.name + "=" + a.value)
+                      .join(",")}|vis=${cs.visibility},disp=${cs.display},op=${cs.opacity},cv=${cs.contentVisibility},tf=${cs.transform}`,
+                  );
+                }
+                return out;
+              })
+              .catch((e) => String(e));
+            diag.topRaf = await page
+              .evaluate(
+                () =>
+                  new Promise((r) => {
+                    let n = 0;
+                    const t0 = performance.now();
+                    const f = () => {
+                      n++;
+                      if (performance.now() - t0 < 500) requestAnimationFrame(f);
+                      else r(n);
+                    };
+                    requestAnimationFrame(f);
+                  }),
+              )
+              .catch((e) => String(e));
+            diag.appRaf = await app
+              .locator("html")
+              .evaluate(
+                () =>
+                  new Promise((r) => {
+                    let n = 0;
+                    requestAnimationFrame(function f() {
+                      n++;
+                      requestAnimationFrame(f);
+                    });
+                    setTimeout(() => r(n), 500);
+                  }),
+                null,
+                { timeout: 3000 },
+              )
+              .catch((e) => String(e));
+            diag.elBox = await target(el)
+              .evaluate((e) => JSON.stringify(e.getBoundingClientRect()))
+              .catch((e) => String(e));
+            diag.world = await page
+              .evaluate(() =>
+                [...document.querySelectorAll(".ed-canvas *")]
+                  .filter((e) => e.style && e.style.transform && e.style.transform.includes("scale"))
+                  .slice(0, 3)
+                  .map((e) => e.className + " " + e.style.transform),
+              )
+              .catch((e) => String(e));
+            console.error("DIAG-1641", JSON.stringify(diag, null, 1));
+            diag.ifBoxSamples = [];
+            for (let i = 0; i < 5; i++) {
+              diag.ifBoxSamples.push(
+                await page
+                  .locator(appSel)
+                  .first()
+                  .boundingBox()
+                  .catch(() => null),
+              );
+              await sleep(100);
+            }
+            diag.appVisibility = await app
+              .locator("html")
+              .evaluate(() => document.visibilityState, null, { timeout: 2000 })
+              .catch((e) => String(e));
+            editTrace.push({ t: Date.now(), diag1641: diag });
+            if (diagDir) {
+              mkdirSync(diagDir, { recursive: true });
+              await page.screenshot({ path: `${diagDir}/diag-1641.png` }).catch(() => {});
+            }
             editTrace.push({
               t: Date.now(),
               dblclick: String(err.message ?? err)
