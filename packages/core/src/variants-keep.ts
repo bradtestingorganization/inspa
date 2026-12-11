@@ -17,7 +17,7 @@ import {
   type KeepRejectedOptionsResult,
 } from "./draft-options.js";
 import type { IntentVote } from "./draft-intent.js";
-import type { OptionMetrics } from "@inspa/protocol";
+import type { ExploreParent, OptionMetrics } from "@inspa/protocol";
 import type { VariantDirection } from "./plan.js";
 
 /** What of a live option keeping needs: its letter, branch and base commit, and how it was made. */
@@ -50,6 +50,8 @@ export interface KeepInput {
   at?: string;
   /** The session's History step the pick made (`continueWithVariant`'s checkpoint). */
   step?: number;
+  /** The screen the options were made on (DX-8, #1313): the losers sit beside it, in its explore pile. */
+  parent?: ExploreParent;
 }
 
 /** One `combineInstruction` change line: `B: src/flow/Header.tsx: lines 3–5`. */
@@ -146,6 +148,7 @@ export function rejectedOptionsInput(picked: KeepableVariant, variants: Keepable
     ...(input.votes?.length ? { votes: input.votes } : {}),
     ...(input.at ? { at: input.at } : {}),
     ...(input.step !== undefined ? { step: input.step } : {}),
+    ...(input.parent ? { parent: input.parent } : {}),
   };
 }
 

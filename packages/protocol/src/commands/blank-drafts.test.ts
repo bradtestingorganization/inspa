@@ -16,6 +16,7 @@ describe("blank draft commands", () => {
     expect(findCommand("GET", "/api/drafts/welcome/arrangement")?.name).toBe("edit.blankArrangement");
     expect(findCommand("PUT", "/api/drafts/welcome/arrangement")?.name).toBe("edit.arrangeBlankDraft");
     expect(findCommand("GET", "/api/drafts/file")?.name).toBe("edit.draftFileDepth");
+    expect(findCommand("POST", "/api/drafts/make-page")?.name).toBe("edit.makeDraftPage");
     expect(findCommand("GET", "/api/drafts")).toBeUndefined();
     expect(findCommand("POST", "/api/drafts/welcome/arrangement")).toBeUndefined();
   });
@@ -69,5 +70,32 @@ describe("blank draft commands", () => {
     const got = cmd("GET", "/api/drafts/welcome/arrangement").response;
     expect(got.safeParse({ name: "welcome", placements: [placement] }).success).toBe(true);
     expect(got.safeParse({ name: "welcome", placements: [{ ...placement, id: undefined }] }).success).toBe(false);
+  });
+
+  it("check Make it real on a new screen (SR-6): a name or a route, an optional draft, and the page it made", () => {
+    const { request, response } = cmd("POST", "/api/drafts/make-page");
+    expect(request.safeParse({ name: "Pricing" }).success).toBe(true);
+    expect(request.safeParse({ route: "/plans" }).success).toBe(true);
+    expect(request.safeParse({ name: "Pricing", route: "/plans", draft: "pricing" }).success).toBe(true);
+    expect(request.safeParse({ name: "Pricing", draft: "" }).success).toBe(true);
+    expect(request.safeParse({}).success).toBe(false);
+    expect(request.safeParse({ name: "  " }).success).toBe(false);
+    expect(request.safeParse({ name: "Pricing", draft: "Not A Draft" }).success).toBe(false);
+    const answer = {
+      ok: true,
+      route: "/pricing",
+      file: "src/pages/Pricing.tsx",
+      component: "Pricing",
+      router: "react-router",
+      routerFile: "src/App.tsx",
+      files: ["src/pages/Pricing.tsx", "src/App.tsx"],
+      message: "Made Pricing a page at /pricing",
+      step: 4,
+    };
+    expect(response.safeParse(answer).success).toBe(true);
+    const fileRouter = { ok: true, route: "/pricing", file: "src/pages/Pricing.tsx", component: "Pricing", router: "file-routes" };
+    expect(response.safeParse({ ...fileRouter, files: ["src/pages/Pricing.tsx"], message: "Made Pricing a page at /pricing" }).success).toBe(true);
+    expect(response.safeParse({ ...answer, router: "hand-rolled" }).success).toBe(false);
+    expect(response.safeParse({ ...answer, file: "" }).success).toBe(false);
   });
 });

@@ -780,6 +780,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
                 ...(criteria?.length ? { criteria } : {}),
                 ...(decision.votes?.length ? { votes: decision.votes } : {}),
                 ...(decision.rejected ? { rejected: decision.rejected } : {}),
+                // DX-8 (#1313): the losers remember the screen they were options for, so its explore pile finds them.
+                ...(pickRoute ? { parent: { route: pickRoute } } : {}),
                 done: (k: core.KeepRejectedOptionsResult | undefined, e?: unknown) => {
                   if (k) kept = { ref: k.ref, takes: k.takes };
                   if (e !== undefined) keptError = e instanceof Error ? e.message : String(e);
