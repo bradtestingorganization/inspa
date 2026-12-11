@@ -23,9 +23,10 @@ export type PermissionMode = "ask" | "visual" | "auto";
 export const PERMISSION_MODES: readonly PermissionMode[] = Object.freeze(["ask", "visual", "auto"] as const);
 
 export const PERMISSION_LABEL: Readonly<Record<PermissionMode, string>> = Object.freeze({
-  ask: "Ask before edits",
+  // V3-08 state E, CM-8 (#1310): the board's words.
+  ask: "Ask first",
   visual: "Visual only",
-  auto: "Auto",
+  auto: "Anything",
 });
 
 /** CM-6: a reference image attached to the prompt: uploading, attached, or failed with why. */

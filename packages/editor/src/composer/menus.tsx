@@ -147,9 +147,10 @@ export function MentionChip({ m, children }: { m: Mention; children?: ReactNode 
 }
 
 const MODE_HINT: Record<PermissionMode, string> = {
-  ask: "Shows each change and waits for you",
-  visual: "Looks and layout only, never logic",
-  auto: "Edits without asking",
+  // V3-08 state E: the hint beside each mode, as drawn.
+  ask: "behaviour waits",
+  visual: "looks, no behaviour",
+  auto: "no stops",
 };
 const AUTO_KEY = "inspa.editor.autoOk";
 const autoAllowed = () => {
@@ -185,10 +186,10 @@ export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: P
           className="v-mnote"
           style={{ background: "var(--warn-soft)", color: "var(--warn-text)" }}
           role="alertdialog"
-          aria-label="Allow Auto?"
+          aria-label="Allow Anything?"
           data-testid="composer-auto-ask"
         >
-          Auto lets the agent change files without asking. It asks only this once.
+          Anything lets the agent change files without asking. It asks only this once.
           <button
             type="button"
             className="v-li"
@@ -203,7 +204,7 @@ export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: P
               onPick("auto");
             }}
           >
-            Allow Auto
+            Allow Anything
           </button>
         </div>
       )}

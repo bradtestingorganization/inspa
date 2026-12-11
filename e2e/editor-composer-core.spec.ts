@@ -788,7 +788,7 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
   await expect(mode).toHaveText("Visual only");
   await page.keyboard.press("Shift+Tab");
   await expect(mode).toHaveAttribute("data-mode", "auto");
-  await expect(mode).toHaveText("Auto");
+  await expect(mode).toHaveText("Anything");
   await page.screenshot({ path: info.outputPath("composer-mode-auto.png") });
   await page.keyboard.press("Shift+Tab");
   await expect(mode).toHaveAttribute("data-mode", "ask");

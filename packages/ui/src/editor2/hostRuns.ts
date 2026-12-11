@@ -438,7 +438,7 @@ export function createRunsController(
     const routesBefore = await routesAsked;
     if (p.mode)
       patch(run.id, {
-        leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
+        leash: { ask: "Ask first", visual: "Visual only", auto: "Anything" }[p.mode],
       });
     try {
       // ⌘. between the card going running and the edit being posted: the server has no edit to cancel yet, so the
