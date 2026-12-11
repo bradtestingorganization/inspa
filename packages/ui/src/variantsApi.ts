@@ -1,4 +1,4 @@
-import { ApiError, type FileDiff, type Finding, parseDiffs, parseFindings } from "./api.js";
+import { ApiError, type FileDiff, type Finding, type OpenEditTarget, parseDiffs, parseFindings } from "./api.js";
 import type { EditSelection } from "./protocol.js";
 
 /**
@@ -117,6 +117,8 @@ export interface CreateVariantsRequest {
   context?: VariantsContext;
   /** The overlay selection (as `POST /api/edit` takes it); the server builds the full context from it. */
   selection?: EditSelection;
+  /** Nothing selected (#1270, OP-3): an open run's target; each option plans its own screens and files (#1308). */
+  target?: OpenEditTarget;
   n?: number;
   slug?: string;
   /** Directions the designer reviewed (#188); the server then skips planning and `n` is their count. */
@@ -138,6 +140,8 @@ export interface EditPlanInfo {
 export interface ApprovedPlan {
   steps: string[];
   answers?: Array<{ question: string; answer: string }>;
+  /** An open run's approved plan (#1270, #1308): the files it edits, and no other. */
+  files?: string[];
 }
 
 /** `{ plan }` from `POST /api/edit-plan`, read defensively. */
@@ -294,10 +298,7 @@ function asVariants(body: Record<string, unknown>): VariantSet {
   const list = body["variants"];
   if (!Array.isArray(list)) throw new ApiError("response has no variants", 500);
   const out: VariantSet = list
-    .filter(
-      (v): v is VariantInfo =>
-        !!v && typeof v === "object" && typeof v.id === "string" && typeof v.branch === "string" && typeof v.url === "string",
-    )
+    .filter((v): v is VariantInfo => !!v && typeof v === "object" && typeof v.id === "string" && typeof v.branch === "string" && typeof v.url === "string")
     .map((v) => {
       const { direction: rawDirection, outsideScope: rawOutside, diffs: rawDiffs, findings: rawFindings, ...rest } = v;
       const direction = parseDirection(rawDirection);
@@ -389,8 +390,7 @@ export function createVariantsClient(base = "", fetchImpl: typeof fetch = (...a)
     }
     return body;
   }
-  const post = (path: string, body: unknown) =>
-    call(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = (path: string, body: unknown) => call(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
   return {
     async create(req) {
@@ -412,7 +412,12 @@ export function createVariantsClient(base = "", fetchImpl: typeof fetch = (...a)
     async continueWith(id, opts) {
       const notes = opts?.notes?.trim();
       return parseContinue(
-        await post("/api/variants/continue", { id, ...(notes ? { notes } : {}), ...(opts?.route ? { route: opts.route } : {}), ...(opts?.view ? { view: opts.view } : {}) }),
+        await post("/api/variants/continue", {
+          id,
+          ...(notes ? { notes } : {}),
+          ...(opts?.route ? { route: opts.route } : {}),
+          ...(opts?.view ? { view: opts.view } : {}),
+        }),
         "variant",
       );
     },
@@ -458,12 +463,8 @@ export function createVariantsClient(base = "", fetchImpl: typeof fetch = (...a)
           ...(optString(h.manualReason) ? { manualReason: optString(h.manualReason)! } : {}),
           ...(optString(h.manualDetails) ? { manualDetails: optString(h.manualDetails)! } : {}),
           ...(optString(h.warning) ? { warning: optString(h.warning)! } : {}),
-          ...(typeof h.screenshotsSkipped === "string" && h.screenshotsSkipped
-            ? { screenshotsSkipped: h.screenshotsSkipped }
-            : {}),
-          ...(optString(h.screenshotsSkippedDetails)
-            ? { screenshotsSkippedDetails: optString(h.screenshotsSkippedDetails)! }
-            : {}),
+          ...(typeof h.screenshotsSkipped === "string" && h.screenshotsSkipped ? { screenshotsSkipped: h.screenshotsSkipped } : {}),
+          ...(optString(h.screenshotsSkippedDetails) ? { screenshotsSkippedDetails: optString(h.screenshotsSkippedDetails)! } : {}),
         },
       };
     },
@@ -481,8 +482,7 @@ export function variantBranches(slug: string, n: number): string[] {
 export const MAX_OPTIONS = 6;
 
 const WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
-const OPTIONS_RE =
-  /\b(\d+|two|three|four|five|six)\s+(?:different\s+|more\s+)?(?:options|variants|versions|alternatives|variations|takes)\b/i;
+const OPTIONS_RE = /\b(\d+|two|three|four|five|six)\s+(?:different\s+|more\s+)?(?:options|variants|versions|alternatives|variations|takes)\b/i;
 
 /**
  * The number of options asked for in a prompt ("give me 3 options", "two variants",

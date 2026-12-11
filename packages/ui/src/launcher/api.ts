@@ -57,6 +57,18 @@ export class ChooseAppError extends LauncherApiError {
   }
 }
 
+/**
+ * The open that answered 422 with `askUrl` (#1388, #1423): Inspa can't tell what kind of app is in the folder.
+ * `message` is the CLI's what/why/fix; the same open with `url` (the address the app runs on) opens it.
+ */
+export class AskUrlError extends LauncherApiError {
+  readonly askUrl = true;
+  constructor(message: string) {
+    super(422, message);
+    this.name = "AskUrlError";
+  }
+}
+
 export interface LauncherApi {
   get<T = unknown>(path: string): Promise<T>;
   /** POST a JSON body (default `{}`). */
@@ -64,7 +76,7 @@ export interface LauncherApi {
   /**
    * `POST /api/launcher/open`: start (or find) the project's session. `url` attaches to a dev server that is already running.
    * `app` names one app of a workspace (a name, or a folder from the list). Without it, a folder that holds several apps
-   * opens nothing and throws a {@link ChooseAppError}. `root` in the answer is the app's folder when it is not `path`.
+   * opens nothing and throws a {@link ChooseAppError}. A folder Inspa can't place throws an {@link AskUrlError}: send it again with `url`. `root` in the answer is the app's folder when it is not `path`.
    */
   open(path: string, url?: string, app?: string): Promise<{ editorUrl: string; root?: string }>;
 }
@@ -91,13 +103,16 @@ export function createLauncherApi(base = "", fetchImpl: typeof fetch = (...args)
     } catch {
       throw new LauncherApiError(0, NO_ANSWER);
     }
-    const body = (await res.json().catch(() => null)) as { error?: unknown; chooseApp?: unknown } | null;
+    const body = (await res.json().catch(() => null)) as { error?: unknown; chooseApp?: unknown; askUrl?: unknown } | null;
     const choice = res.status === 300 ? appChoiceOf(body?.chooseApp) : null;
     if (choice) throw new ChooseAppError(typeof body?.error === "string" && body.error ? body.error : "This folder holds several apps. Choose one.", choice);
-    if (!res.ok) throw new LauncherApiError(res.status, typeof body?.error === "string" && body.error ? body.error : `Something went wrong (${res.status}). Try again.`);
+    if (res.status === 422 && body?.askUrl === true && typeof body.error === "string" && body.error) throw new AskUrlError(body.error);
+    if (!res.ok)
+      throw new LauncherApiError(res.status, typeof body?.error === "string" && body.error ? body.error : `Something went wrong (${res.status}). Try again.`);
     return body as T;
   }
-  const post = <T>(path: string, body: unknown = {}) => call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = <T>(path: string, body: unknown = {}) =>
+    call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return {
     get: (path) => call(path),
     post,

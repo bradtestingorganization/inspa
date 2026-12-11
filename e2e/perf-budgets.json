@@ -47,6 +47,19 @@
       "label": "First frame after opening Ledgerly, new editor (navigation start → the frame that paints the first loaded app; fresh tab, median of 5 opens)",
       "p95": 1500
     },
+    "firstFrameCold": {
+      "label": "First frame after opening Ledgerly on a cold start, new editor (fresh copy: no Vite cache, no saved canvas, fresh inspa; navigation start → the frame that paints the first loaded tile or app; median of 3 opens)",
+      "p95": 1500,
+      "enforce": false,
+      "$comment": "#1454 (SY-6 'first frame after opening Ledgerly: 1.5 s', E03 SH-6): the warm `firstFrame` row on a first open, as a new user has it. Run only by main-e2e's perf job (INSPA_PERF_COLD). Content is a snapshot tile whose picture has loaded or a live app that has loaded; a skeleton is not content (SH-6 shows one only until the frame shows). A fitted first open is at the snapshot tier (SH-3, 24%), so the first content is a tile, not a live frame. Reported only: on main before #1419's fix it read 6.2 to 6.5 s (6 of 6 local cold opens on 8ae30e6f, 11 Dec: the tiles stay white until the daemon has rendered their shots). #1419's skeleton alone brings `whiteBoxCold` in, not this row: it needs the shots sooner (engine) or a first open that goes live. Enforce it once ten main perf runs in a row read it within budget on a fit machine; the table of those runs goes on #1454 or its follow-up."
+    },
+    "whiteBoxCold": {
+      "label": "Longest white box on a cold start (frames on the canvas, none showing content or a skeleton; median of 3 opens)",
+      "p95": 300,
+      "slack": 200,
+      "enforce": false,
+      "$comment": "#1454 (E03 SH-3/SH-6: 'a skeleton appears at 300 ms if it hasn't', never a white flash), read from `firstFrameCold`'s opens. 300 ms is the editor's skeleton timer; the 200 ms slack is the warm row's SKELETON_MARGIN (the timer starts a little after the frame is placed). A skeleton is `editor-frame-skeleton` or a kit `.k-skel` in a frame body. Reported only: 5.5 to 5.9 s on main before #1419's fix (6 of 6 local cold opens on 8ae30e6f, 11 Dec). Enforce it once #1419 has landed and ten main perf runs in a row fit."
+    },
     "written": {
       "$comment": "#1414, ARCH-Target 'direct edit written to the file ≤ 300 ms': on the editor, the Inspector's Props menu (IN-5) for the demo's Export button's `variant`, flipped between primary and secondary (`/api/prop-edit`); from the select's change event (epoch time) to the first read of InvoicesPage.tsx, polled every 2 ms from Node, that holds the new call site. Reported only until main's perf runs give it a baseline, as #180 did.",
       "label": "Direct edit written to the file, new editor (Inspector Props menu change → the file holds the new value)",
