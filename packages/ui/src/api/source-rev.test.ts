@@ -3,6 +3,7 @@ import { createApi } from "./client.js";
 import {
   bindBody,
   bindUrl,
+  ignoreFrameWindow,
   noteFrameMessage,
   noteOwnEdit,
   noteSelectionUpdate,
@@ -101,6 +102,44 @@ describe("a token belongs to the selection it came with", () => {
       noteFrameMessage({ type: gone, version: 1 });
       expect([gone, tokenFor(TWO)]).toEqual([gone, undefined]);
     }
+  });
+
+  it("is kept when a page-scan frame loads, loses a selection or selects; a load of the selection's own frame drops it (#1615)", () => {
+    // A: the canvas frame. B: a hidden frame scanning the app's pages (hostPages.ts registers it).
+    const canvas = {};
+    const scan = {};
+    const undo = ignoreFrameWindow(scan);
+    noteFrameMessage(select(TWO, R1), canvas);
+    for (const message of [{ type: "inspa:ready", version: 1 }, { type: "inspa:selection-lost", version: 1 }, select(THREE, R2), { type: "inspa:deselect", version: 1 }])
+      noteFrameMessage(message, scan);
+    expect([tokenFor(TWO), tokenFor(THREE)]).toEqual([token(TWO, R1), undefined]);
+    noteFrameMessage({ type: "inspa:ready", version: 1 }, canvas);
+    expect(tokenFor(TWO)).toBeUndefined();
+    // Once taken back off the list, the frame is heard again.
+    undo();
+    noteFrameMessage(select(THREE, R2), scan);
+    expect(tokenFor(THREE)).toBe(token(THREE, R2));
+  });
+
+  it("only the frame that gave the selection says it is gone; another frame's select replaces it (#1615)", () => {
+    const a = {};
+    const b = {};
+    for (const gone of ["inspa:ready", "inspa:deselect", "inspa:selection-lost"]) {
+      noteFrameMessage(select(TWO, R1), a);
+      // Another frame on the canvas (a second screen, a proposal) loading or losing a selection of its own.
+      noteFrameMessage({ type: gone, version: 1 }, b);
+      expect([gone, tokenFor(TWO)]).toEqual([gone, token(TWO, R1)]);
+      noteFrameMessage({ type: gone, version: 1 }, a);
+      expect([gone, tokenFor(TWO)]).toEqual([gone, undefined]);
+    }
+    noteFrameMessage(select(TWO, R1), a);
+    noteFrameMessage(select(THREE, R2), b);
+    expect([tokenFor(TWO), tokenFor(THREE)]).toEqual([undefined, token(THREE, R2)]);
+    // Now B's: A's load says nothing of it, B's own does.
+    noteFrameMessage({ type: "inspa:ready", version: 1 }, a);
+    expect(tokenFor(THREE)).toBe(token(THREE, R2));
+    noteFrameMessage({ type: "inspa:deselect", version: 1 }, b);
+    expect(tokenFor(THREE)).toBeUndefined();
   });
 
   it("a selection of the build plugin's page has none; a token that is not for its own location is not taken", () => {

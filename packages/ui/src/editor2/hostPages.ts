@@ -24,6 +24,7 @@ import {
 import { arrangeByFlow } from "@inspa/editor/pure";
 import { useEffect, useMemo } from "react";
 import { resolveAppUrl, type InspaApi } from "../api.js";
+import { ignoreFrameWindow } from "../api/source-rev.js";
 import { newId, SCREEN_VIEWPORTS, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
@@ -134,6 +135,10 @@ export function scanLinks(appUrl: string, paths: string[], follow: (pages: PageL
       }
     };
     document.body.appendChild(frame);
+    // Its pages are not the canvas: their overlays' `inspa:ready` and `inspa:selection-lost` must never drop the
+    // tokens of what the designer selected on the canvas (#1615). Kept for good (held weakly, it goes with the frame):
+    // a message a page posted just before the frame is removed arrives after it.
+    ignoreFrameWindow(frame.contentWindow);
     run();
   });
 }
