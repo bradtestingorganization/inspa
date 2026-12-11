@@ -64,14 +64,18 @@ export default defineConfig({
           // that needs vi.mock, or that depends on a module being freshly loaded, goes in ISOLATED above, not here.
           // The suite must also pass with `--sequence.shuffle.files` (see the testing docs).
           isolate: false,
-          // Each file starts on a clean page: no overlay left installed, no markup (#322, the setup file says why).
-          setupFiles: ["./scripts/vitest-reset-window.mjs"],
+          // Each file starts on a clean page: no overlay left installed, no markup (#322, the setup file says why),
+          // and with the same INSPA_* environment: no INSPA_AGENT from the shell or from an earlier file (#1131).
+          setupFiles: ["./scripts/vitest-reset-env.mjs", "./scripts/vitest-reset-window.mjs"],
           include: packagesInclude,
           exclude: [...packagesExclude, ...ISOLATED],
         },
       },
       // The same settings with vitest's default per-file isolation, for the files listed in ISOLATED.
-      { test: { ...packagesTest, name: "packages-isolated", include: ISOLATED, exclude: packagesExclude } },
+      // The INSPA_* environment is reset here too: isolation gives each file fresh modules, not a fresh process.env.
+      {
+        test: { ...packagesTest, name: "packages-isolated", setupFiles: ["./scripts/vitest-reset-env.mjs"], include: ISOLATED, exclude: packagesExclude },
+      },
       // The UI renders React in jsdom, so it has its own project.
       "packages/ui/vitest.config.ts",
       // Each example app owns its test config (e.g. jsdom for React rendering). `[!.]*` skips dot-dirs:

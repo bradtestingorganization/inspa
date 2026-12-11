@@ -34,7 +34,7 @@ import type { DrawnRef } from "../view.js";
 import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
 import { MakeThisButton, useMakeThisCommand } from "../drafts/MakeThisButton.js";
-import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
+import { sharedName, useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
   FALLBACK_TYPE_STYLES,
@@ -1068,7 +1068,7 @@ export function SelectionBar(props: SelectionBarProps) {
         )}
       </div>
       <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
-        {t.count > 1 ? `${t.count} layers` : t.name}
+        {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
       </div>
     </>
   );

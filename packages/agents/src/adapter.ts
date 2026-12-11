@@ -10,6 +10,7 @@ import type { ApprovedPlan, EditPlanRequest } from "./plan-requests.js";
 import type { AgentUsage, WriteExpectation } from "./types.js";
 import type { RunSandbox } from "./guest-sandbox.js";
 import type { OpenRunContext } from "./open-run.js";
+import type { ScreenScope } from "./screen.js";
 
 // moved to @inspa/agents
 export type { AgentUsage, WriteExpectation } from "./types.js";
@@ -73,6 +74,11 @@ export interface EditContext {
    * annotated screenshot (attached as a reference image), each with the element it is on.
    */
   marks?: DrawnMark[];
+  /**
+   * Screen run (#1138, SR-2): the prompt is aimed at this screen. The server resolved its page, own files and shared
+   * files (screen.ts); a run on the page is scoped to the own files, and the shared ones are named read-only.
+   */
+  screen?: ScreenScope;
 }
 
 /** One drawn mark (#734): a freehand stroke, box, arrow or text note, and the element under it. */

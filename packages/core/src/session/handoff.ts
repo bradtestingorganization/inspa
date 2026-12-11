@@ -41,8 +41,16 @@ import {
 import type { TokenInput } from "../guardrails/offSystem.js";
 import { capPrBody, clipText, safeText, type PrBodyPart } from "../pr-body.js";
 import { ScreenshotsUnavailableError } from "../screenshot-browser.js";
-import { DRAFT_FIRST_TAKE, DRAFTS_PATH, isDraftName, screenDraftFile } from "../design-workspace.js";
-import { PROTO_ROUTE, promotePrototypesInTree, PrototypePromotionError, type PromotedPrototype, type PrototypePromotion } from "../prototypes.js";
+import { DRAFT_FIRST_TAKE, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, screenDraftFile } from "../design-workspace.js";
+import {
+  handoffIntentSection,
+  PROTO_ROUTE,
+  promotePrototypesInTree,
+  PrototypePromotionError,
+  recordDraftsHandedOff,
+  type PromotedPrototype,
+  type PrototypePromotion,
+} from "../prototypes.js";
 import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
 import { designerScope, designerScopeSection } from "../designer-scope.js";
@@ -335,6 +343,11 @@ export interface SessionPrBodyInput extends PrBodyParts {
   closes?: number;
   /** The picks the hand-off contains (#686, PN-10): adds a "## Decisions" section. */
   decisions?: Decision[];
+  /**
+   * The promoted drafts' intent records (#564, from `handoffIntentSection`): markdown lines, already made safe,
+   * put right after "## New pages". Each draft's block is cut from the end when the body is too long.
+   */
+  intentSection?: string[];
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -432,6 +445,22 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     }
     lines.push("");
   }
+  if (input.intentSection?.length) {
+    // A header, then one "### `name`" block per draft: the blocks are a cut list, so a long hand-off keeps its header.
+    const first = input.intentSection.findIndex((l) => l.startsWith("### "));
+    const head = first < 0 ? input.intentSection : input.intentSection.slice(0, first);
+    const blocks: string[][] = [];
+    for (const l of first < 0 ? [] : input.intentSection.slice(first)) {
+      if (l.startsWith("### ")) blocks.push([]);
+      blocks[blocks.length - 1]!.push(l);
+    }
+    parts.push(lines.concat(head));
+    parts.push({
+      items: blocks,
+      more: (k) => [`_…and the records of ${plural(k, "more draft")} (see \`${DRAFTS_PATH}/<name>/${DRAFT_INTENT_FILE}\` in the project)_`, ""],
+    });
+    lines.length = 0;
+  }
   if (input.designerScope)
     lines.push(
       ...designerScopeSection(
@@ -484,6 +513,15 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
   for (const p of input.screenshots) lines.push(`- \`${p}\``);
   lines.push("", PR_FOOTER);
   return capPrBody(parts);
+}
+
+/**
+ * Whether a delivery put the branch on the remote: a PR was opened or added to, or the branch was pushed and waits
+ * for its PR (the host's compare page, or a PR that couldn't be opened and a branch that couldn't be taken back).
+ * A manual result without either pushed nothing.
+ */
+export function reachedRemote(r: Pick<HandoffResult, "prUrl" | "addedToPr" | "compareUrl" | "warning">): boolean {
+  return r.prUrl !== null || r.addedToPr !== undefined || r.compareUrl !== undefined || r.warning !== undefined;
 }
 
 export interface SessionCheckOptions {
@@ -654,6 +692,12 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   }
   const shots = opts.shots ?? (opts.beforeUrl && opts.afterUrl ? sessionShots(copy.checkpoints.slice(1), opts.beforeUrl, opts.afterUrl) : []);
 
+  // Each promoted draft's intent record (#564) goes into the PR body; reading it never fails a hand-off.
+  const intentSection = handoffIntentSection(
+    root,
+    promoted.map((p) => p.slug),
+  );
+
   const result = await deliver({
     root,
     branch,
@@ -700,7 +744,14 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
         ...(opts.flowReports?.length ? { flowReports: opts.flowReports } : {}),
         ...(opts.closes !== undefined ? { closes: opts.closes } : {}),
         ...(decisions.length ? { decisions } : {}),
+        ...(intentSection.length ? { intentSection } : {}),
       }),
   });
+  // The drafts are marked handed-off (#564) only once the branch reached the remote: a failed push leaves them as they were.
+  if (promoted.length && reachedRemote(result))
+    recordDraftsHandedOff(
+      root,
+      promoted.map((p) => p.slug),
+    );
   return { ...result, steps, excluded, commits, promoted, decisions };
 }
