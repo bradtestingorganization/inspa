@@ -69,6 +69,12 @@ async function send(page: Page, prompt: string, route?: string) {
   const title = prompt.split("\n")[0]!;
   const card = page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(title)}]`);
   await expect(card).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  // "Landed" shows before the editor has read the run's step back (#1339): the card learns its step, and the session
+  // its count, a moment later. Wait for both, so See changes opens on the turn (MO-HI-8) and History opens on a list
+  // that already holds it, rather than seeing it land after History opened (MO-HI-9, MO-HI-10).
+  await expect(card).toHaveAttribute("data-step", /^\d+$/, { timeout: 10_000 });
+  const n = await card.getAttribute("data-step");
+  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", new RegExp(`^History, ${n} steps?\\b`), { timeout: 10_000 });
 }
 
 async function selectStatusPill(page: Page) {
