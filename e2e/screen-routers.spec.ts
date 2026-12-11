@@ -115,10 +115,6 @@ interface Reply {
   message?: string;
 }
 
-// One worker, in order, one fixture at a time (no skipping after a failure, unlike "serial"): two `next dev` servers
-// started side by side cross-wire, one editor showing the other app (#1381), which this spec is not about.
-test.describe.configure({ mode: "default" });
-
 for (const fx of FIXTURES) {
   test.describe(fx.name, () => {
     let app = "";

@@ -317,6 +317,28 @@ describe("findRunningDevServer: the fingerprint, where the directory cannot be r
     const other = await listen(htmlOnly(page("not vite")));
     expect((await findRunningDevServer(project({ port: other }), { ports: [other], owners: blind, fs: noFiles })).server).toBeNull();
   });
+
+  // #1381: every Next dev server answers /_next/, so where the lookup cannot name the process, another Next app's
+  // server looked like this one's, and two Next projects side by side each opened the other's app.
+  it("does not take a Next server on its page alone when the lookup cannot name its process", async () => {
+    const port = await listen(htmlOnly(page(`<script src="/_next/static/chunks/main.js"></script>`), 404));
+    const next = project({ framework: "next", vite: null, port });
+    const blind: OwnerLookup = { listeners: async () => [], cwdOf: async () => null };
+    const broken: OwnerLookup = {
+      listeners: async () => {
+        throw new Error("lsof: not found");
+      },
+      cwdOf: async () => null,
+    };
+    for (const owners of [blind, broken, ownedBy(null)]) {
+      const found = await findRunningDevServer(next, { ports: [port], owners, fs: noFiles });
+      expect(found.server).toBeNull();
+      expect(found.checked.find((c) => c.port === port)).toMatchObject({ verdict: "unconfirmed", verifiedBy: "fingerprint" });
+    }
+    // Still the cwd decides where the lookup names the process: this project's server is attached to, another's is not.
+    expect((await findRunningDevServer(next, { ports: [port], owners: ownedBy(PROJECT_DIR), fs: noFiles })).server).toMatchObject({ port, verifiedBy: "cwd" });
+    expect((await findRunningDevServer(next, { ports: [port], owners: ownedBy(path.resolve("/work/other-app")), fs: noFiles })).server).toBeNull();
+  });
 });
 
 describe("findRunningDevServer: what counts as a dev server", () => {

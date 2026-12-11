@@ -620,6 +620,14 @@ async function checkServer(
 
   // 2. Otherwise (Windows, another user's process, no lsof/ss): judge by what it serves.
   const print = await fingerprint(project, url, res.body, deps.probe, deps.fs, deps.timeoutMs);
+  // Every Next dev server answers /_next/, so that alone cannot tell this app's server from another Next app's (#1381:
+  // two Next projects side by side, where the listener lookup sees no process, attached each to the other's server).
+  // Where a lookup ran and could not name the process, it is not taken; on a platform without one, it stays the only proof.
+  if (print.ok && deps.owners && project.framework === "next") {
+    return check("unconfirmed", `${url} answers like a Next dev server, but no process could be found listening there, and a Next server does not say which app it serves`, {
+      verifiedBy: "fingerprint",
+    });
+  }
   return check(print.ok ? "accepted" : "other-project", `${url}: ${print.reason}`, { verifiedBy: "fingerprint" });
 }
 
