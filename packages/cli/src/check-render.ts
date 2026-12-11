@@ -33,6 +33,7 @@ import { join, resolve } from "node:path";
 import { sharedScreenshotBrowser, type CheckRenderer } from "@inspa/core";
 import { PROTOCOL_VERSION, type CheckFinding, type CheckShot, type StateRecipe } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
+import { OVERLAY_SCRIPT } from "./mcp/tools/page-errors.js";
 import { LAYOUT_SCRIPT, LAYOUT_SHIFT_SHARE, type LayoutCapture, layoutShift, layoutShiftMessage } from "./layout-shift.js";
 import { type ReplayAnswer, replayRecipe } from "./pinned-state.js";
 
@@ -234,6 +235,17 @@ async function sinceLastWrite(root: string, files: readonly string[]): Promise<n
   return newest ? Date.now() - newest : Number.POSITIVE_INFINITY;
 }
 
+/** The overlay's text as one finding line: its first line, at most 200 characters. */
+export function overlayLine(text: string): string {
+  const first =
+    text
+      .split(/\r?\n/)
+      .find((l) => l.trim())
+      ?.trim() ?? "";
+  const line = first.replace(/\s+/g, " ") || "the error overlay is showing";
+  return line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line;
+}
+
 /** One size of one look: load the page in `page` (already at the view's size), screenshot it, report what it did. */
 async function lookAt(
   page: Page,
@@ -278,6 +290,9 @@ async function lookAt(
     }
     const left = SETTLE_MS - (Date.now() - at.started);
     if (left > 0) await page.waitForTimeout(Math.min(QUIET_MS, left));
+    // QH-1 (#1143): the dev server's error overlay (Vite's or Next's) is a build that broke: it blocks, with its first line.
+    const overlay = (await page.evaluate(OVERLAY_SCRIPT).catch(() => null)) as string | null;
+    if (overlay) findings.push({ kind: "console", message: `Build error: ${overlayLine(overlay)}`, frame, blocking: true });
     if (await page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")) {
       findings.push({ kind: "overflow", message: `The page now scrolls sideways at ${view.width} px.`, frame, blocking: false });
     }
