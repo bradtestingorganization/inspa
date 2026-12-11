@@ -345,6 +345,76 @@ describe("a session opened from a pull request (#1668)", () => {
   });
 });
 
+describe("push only (#1067)", () => {
+  const ghCalls = (calls: Call[]) => calls.filter((c) => c.cmd === "gh");
+  const remoteTip = () => sh(bare, "rev-parse", "refs/heads/inspa/invoice-polish");
+
+  it("pushes the branch with git, opens no PR, never asks gh, and hands back the PR's title, body and page", async () => {
+    // The fetch URL is GitHub's (for the PR page); pushes go to the local bare repo.
+    sh(root, "remote", "set-url", "origin", "https://github.com/acme/app.git");
+    sh(root, "remote", "set-url", "--push", "origin", bare);
+    const { run, calls } = mockRunner();
+    const res = await handoffSession(s, { baseRef: "main", run, push: true, screenshot: async () => [] });
+    expect(res.pushed).toBe(true);
+    expect(res.prUrl).toBeNull();
+    expect(res.manualReason).toBeUndefined();
+    expect(ghCalls(calls)).toHaveLength(0);
+    expect(remoteTip()).toBe(res.commits[0]);
+    expect(res.prTitle).toBe("Invoice polish");
+    expect(res.prBody).toContain("## Steps");
+    expect(res.compareUrl).toMatch(/^https:\/\/github\.com\/acme\/app\/compare\/main\.\.\.inspa\/invoice-polish\?/);
+    expect(reachedRemote(res)).toBe(true);
+  });
+
+  it("a branch pushed before gets one new commit on top: a fast-forward its open PR picks up", async () => {
+    const { run } = mockRunner();
+    const first = await handoffSession(s, { baseRef: "main", run, push: true, exclude: [3], screenshot: async () => [] });
+    expect(first.pushed).toBe(true);
+    const res = await handoffSession(s, { baseRef: "main", run, push: true, screenshot: async () => [] });
+    expect(res.pushed).toBe(true);
+    expect(res.commits).toHaveLength(1);
+    expect(sh(root, "rev-parse", `${res.commits[0]}^`)).toBe(first.commits[0]);
+    expect(remoteTip()).toBe(res.commits[0]);
+    expect(sh(bare, "show", "inspa/invoice-polish:src/tokens.css")).toContain("--space-3");
+    expect(sh(bare, "log", "--format=%s", "-1", "inspa/invoice-polish")).toBe("Invoice polish");
+    // Nothing new: the push changes nothing and makes no empty commit.
+    const again = await handoffSession(s, { baseRef: "main", run, push: true, screenshot: async () => [] });
+    expect(again.pushed).toBe(true);
+    expect(again.commits).toEqual([res.commits[0]]);
+    expect(remoteTip()).toBe(res.commits[0]);
+  });
+
+  it("pushes nothing over commits someone else put on the branch, and says so", async () => {
+    const { run } = mockRunner();
+    await handoffSession(s, { baseRef: "main", run, push: true, exclude: [3], screenshot: async () => [] });
+    const other = mkdtempSync(path.join(tmpdir(), "inspa-session-push-"));
+    sh(other, "clone", "--quiet", "--branch", "inspa/invoice-polish", bare, ".");
+    writeFileSync(path.join(other, "README.md"), "theirs\n");
+    sh(other, "add", ".");
+    sh(other, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "--quiet", "-m", "theirs");
+    sh(other, "push", "--quiet", "origin", "inspa/invoice-polish");
+    const theirs = sh(other, "rev-parse", "HEAD");
+    rmSync(other, { recursive: true, force: true });
+    const res = await handoffSession(s, { baseRef: "main", run, push: true, screenshot: async () => [] });
+    expect(res.pushed).toBeUndefined();
+    expect(res.manualReason).toMatch(/has commits Inspa didn't make since it last pushed it, so nothing was pushed/);
+    expect(res.manualSteps).toContain("git push -u origin inspa/invoice-polish");
+    expect(reachedRemote(res)).toBe(false);
+    expect(remoteTip()).toBe(theirs);
+  });
+
+  it("a failed push is a plain error with the manual steps", async () => {
+    sh(root, "remote", "set-url", "origin", path.join(dir, "nowhere.git"));
+    const { run } = mockRunner();
+    const res = await handoffSession(s, { baseRef: "main", run, push: true, screenshot: async () => [] });
+    expect(res.pushed).toBeUndefined();
+    expect(res.prUrl).toBeNull();
+    expect(res.manualReason).toBe("Pushing the branch failed, so nothing was pushed.");
+    expect(res.manualSteps).toMatch(/^1\. Push the branch: {2}git push -u origin inspa\/invoice-polish/);
+    expect(res.manualDetails).toBeTruthy();
+  });
+});
+
 describe("sessionDesignCheck (#452)", () => {
   const tokens = { "--color-accent": "#3a5bff", "--space-2": "8px" };
   const addStep = async (f: string, text: string, prompt: string) => {

@@ -4,7 +4,7 @@
  * module, and api.ts imports command-check.ts's neighbours.
  *
  * The route reads the body only once it knows there is a session with a step and no edit running (501, 409). Then it
- * reads, in this order: `exclude`, `commitPerStep`, `notes`, `flowReports`, `prototypes` and `excludeNotes`
+ * reads, in this order: `exclude`, `commitPerStep`, `push`, `notes`, `flowReports`, `prototypes` and `excludeNotes`
  * ({@link readSessionHandoffBody}), and only then whether each excluded step is one of the session's. The check runs the
  * same rules, so a body the schema refuses gets the route's own 400 `{ error }`. A body the schema refuses but the
  * route takes (a `null` note, a flow report's `summary` that is no object, a malformed report past the ones the route
@@ -22,6 +22,8 @@ export const SESSION_HANDOFF_BODY_MAX = 1_000_000;
 export const SESSION_HANDOFF_BAD_EXCLUDE = `"exclude" must be a list of step numbers`;
 /** The route's refusal of a `commitPerStep` that is no boolean. */
 export const SESSION_HANDOFF_BAD_COMMIT_PER_STEP = `"commitPerStep" must be true or false`;
+/** The route's refusal of a `push` that is no boolean (#1067). */
+export const SESSION_HANDOFF_BAD_PUSH = `"push" must be true or false`;
 /** The route's refusal of `notes` that are no string (`null` and `""` are no notes). */
 export const SESSION_HANDOFF_BAD_NOTES = `"notes" must be a string`;
 /** The route's refusal of `flowReports` it can't read. */
@@ -45,6 +47,8 @@ export class SessionHandoffBodyError extends Error {
 export interface SessionHandoffBody {
   exclude: number[];
   commitPerStep: boolean;
+  /** Push the branch and open no PR (#1067, "I ship code" Push). */
+  push: boolean;
   notes: string | undefined;
   flowReports: core.FlowReportInput[];
   prototypes: core.PrototypePromotion[];
@@ -128,6 +132,7 @@ export function readSessionHandoffBody(body: Record<string, unknown>): SessionHa
   if (body.commitPerStep !== undefined && typeof body.commitPerStep !== "boolean") {
     throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_COMMIT_PER_STEP);
   }
+  if (body.push !== undefined && typeof body.push !== "boolean") throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_PUSH);
   const rawNotes = body.notes;
   if (rawNotes !== undefined && rawNotes !== null && rawNotes !== "" && typeof rawNotes !== "string") {
     throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_NOTES);
@@ -143,6 +148,7 @@ export function readSessionHandoffBody(body: Record<string, unknown>): SessionHa
   return {
     exclude,
     commitPerStep: body.commitPerStep === true,
+    push: body.push === true,
     notes,
     flowReports,
     prototypes,

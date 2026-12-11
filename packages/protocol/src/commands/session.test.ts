@@ -177,6 +177,10 @@ describe("handoff commands", () => {
     expect(h.request.safeParse({ exclude: [2], excludeNotes: ["n1"], commitPerStep: true }).success).toBe(true);
     expect(h.request.safeParse({ exclude: [0] }).success).toBe(false);
     expect(h.request.safeParse({ commitPerStep: "yes" }).success).toBe(false);
+    expect(h.request.safeParse({ push: true }).success).toBe(true);
+    expect(h.request.safeParse({ push: "yes" }).success).toBe(false);
+    const pushed = { branch: "inspa/x", prUrl: null, screenshots: [], pushed: true, compareUrl: "https://github.com/a/b/compare/main...inspa/x", prTitle: "X", prBody: "Body" };
+    expect(h.response.safeParse({ handoff: { ...pushed, steps: [], excluded: [], commits: ["abc"], promoted: [] }, kept: "inspa/x" }).success).toBe(true);
     const result = { ...handoff, steps: [{ n: 1 }], excluded: [2], commits: ["abc"], promoted: [] };
     expect(h.response.safeParse({ handoff: result, kept: result.branch }).success).toBe(true);
     expect(h.response.safeParse({ handoff, kept: handoff.branch }).success).toBe(false);

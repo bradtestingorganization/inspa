@@ -26,7 +26,7 @@
  * removes the old one; `more` keeps option `id` and replaces every other option with a close
  * variation that starts from its code. Retries of different options run at the same time and
  * don't hold the board lock; while any runs, Pick / Hand off / a new set / More like this answer 409.
- *   POST /api/session/handoff { exclude?: number[], notes?, excludeNotes?: noteId[], commitPerStep?, flowReports? }
+ *   POST /api/session/handoff { exclude?: number[], notes?, excludeNotes?: noteId[], commitPerStep?, push?, flowReports? }
  *                                                            → { handoff, kept }   (#221)
  *
  * The session handoff (#221) builds one `inspa/<session>` branch and draft PR from the
@@ -973,6 +973,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         ...(flowReports.length ? { flowReports } : {}),
         exclude,
         ...(read.commitPerStep ? { commitPerStep: true } : {}),
+        ...(read.push ? { push: true } : {}),
         ...(prototypes.length ? { prototypes } : {}),
         ...(before && afterUrl ? { beforeUrl: before.url, afterUrl } : {}),
         // Tickets (#1359): a session started from an issue says `Closes #n` in its PR.
@@ -981,6 +982,17 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       });
       if (fromPr && !fromPr.existingPr && !result.warning) {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
+      }
+      if (read.push) {
+        // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
+        const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;
+        if (result.pushed && openPr && !result.addedToPr) {
+          delete result.compareUrl;
+          Object.assign(result, { prUrl: openPr, addedToPr: openPr });
+        }
+        // Only a push that happened is a hand-off: a failed one leaves the card as it was.
+        if (result.pushed) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
+        return { handoff: result, kept: result.branch };
       }
       // Sessions view (#1378): the session remembers its handoff (branch, PR, step), so its status
       // is read from that and the PR, never typed. A failed write only leaves the card on "Draft".

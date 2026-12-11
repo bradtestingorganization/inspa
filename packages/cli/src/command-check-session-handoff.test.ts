@@ -18,6 +18,7 @@ import { CHECKED_BODY_LIMITS, CHECKED_WRITES, EMPTY_AS_OBJECT, ROUTE_REFUSALS } 
 import { startInspaServer, type InspaServer } from "./server.js";
 import {
   SESSION_HANDOFF_BAD_COMMIT_PER_STEP,
+  SESSION_HANDOFF_BAD_PUSH,
   SESSION_HANDOFF_BAD_EXCLUDE,
   SESSION_HANDOFF_BAD_EXCLUDE_NOTES,
   SESSION_HANDOFF_BAD_FLOW_REPORTS,
@@ -158,6 +159,7 @@ describe("Hand off the design session is checked by the router, in the route's w
     ["an exclude with a fraction", { exclude: [1.5] }, SESSION_HANDOFF_BAD_EXCLUDE],
     ["a commitPerStep string", { commitPerStep: "yes" }, SESSION_HANDOFF_BAD_COMMIT_PER_STEP],
     ["a null commitPerStep", { commitPerStep: null }, SESSION_HANDOFF_BAD_COMMIT_PER_STEP],
+    ["a push string (#1067)", { push: "yes" }, SESSION_HANDOFF_BAD_PUSH],
     ["a number note", { notes: 5 }, SESSION_HANDOFF_BAD_NOTES],
     ["flow reports that are no list", { flowReports: {} }, SESSION_HANDOFF_BAD_FLOW_REPORTS],
     ["a flow report without rows", { flowReports: [{ name: "Checkout" }] }, SESSION_HANDOFF_BAD_FLOW_REPORTS],
@@ -184,6 +186,7 @@ describe("Hand off the design session is checked by the router, in the route's w
         notes: "Reads better",
         excludeNotes: [],
         commitPerStep: true,
+        push: true,
         flowReports: [report],
       },
     ],

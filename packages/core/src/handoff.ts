@@ -165,6 +165,11 @@ export interface HandoffResult {
   /** The changes were pushed onto this existing pull request's branch (#1668); `prUrl` is that PR. */
   addedToPr?: string;
   /**
+   * Push-only delivery (#1067, `Delivery.push`): the branch is on the remote and no PR was opened. The PR is one
+   * click away on {@link HandoffResult.compareUrl}, with {@link HandoffResult.prTitle} and `prBody` to paste.
+   */
+  pushed?: true;
+  /**
    * Set when the branch was pushed, the PR could not be opened, and deleting the pushed branch
    * failed too: says so loudly, with the delete command (#192).
    */
@@ -685,6 +690,12 @@ export interface Delivery {
    * https address (a fork whose owner lets maintainers push).
    */
   existingPr?: ExistingPr;
+  /**
+   * Push only (#1067, "I ship code" Push): push the branch (and its screenshots ref) with git and open no PR; the
+   * result carries `pushed: true` and the host's "new pull request" page. `gh` is never used. A plain push, never
+   * forced: a branch with commits Inspa didn't make is left as it is.
+   */
+  push?: boolean;
 }
 
 /** A pull request a hand-off adds to instead of opening a new one (#1668). */
@@ -877,11 +888,29 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
         };
       }
       if (sideRef) shotsPushed = (await run("git", ["push", "--quiet", target.pushTo, `+${ref}:${ref}`], { cwd: root })).code === 0;
-      return { branch, prUrl: target.url, screenshots, ...shotsFields, designCheck, addedToPr: target.url };
+      return { branch, prUrl: target.url, screenshots, ...shotsFields, designCheck, addedToPr: target.url, ...(d.push ? { pushed: true as const } : {}) };
     }
 
     // 4a. Preflight: nothing is pushed unless a PR can be opened (or, without gh, its page).
     if (!remoteUrl) return manual(`No "${remote}" remote is configured, so nothing was pushed.`, false);
+
+    // 4-push. Push only (#1067): git pushes the branch, no PR is opened; the PR is one click away on its page.
+    if (d.push) {
+      const push = await pushBranch();
+      if (push.code !== 0) {
+        const behind = /non-fast-forward|fetch first/i.test(out(push));
+        return manual(
+          behind
+            ? `The branch ${branch} on ${remote} has commits Inspa didn't make since it last pushed it, so nothing was pushed.`
+            : "Pushing the branch failed, so nothing was pushed.",
+          false,
+          out(push),
+        );
+      }
+      const body = makeBody(shotsPushed);
+      const url = compareUrl({ remoteUrl, base, branch, title, body });
+      return { branch, prUrl: null, screenshots, ...shotsFields, designCheck, pushed: true, prTitle: title, prBody: body, ...(url ? { compareUrl: url } : {}) };
+    }
     if (d.gh === false) return manual("Opening PRs with gh is turned off, so nothing was pushed.", false);
     const ghVersion = await run("gh", ["--version"], { cwd: root });
     if (ghVersion.code !== 0) {
