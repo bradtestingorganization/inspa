@@ -6,8 +6,7 @@
  *
  * No git words unless "I ship code" is on (Terms). Keys stay on this computer.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ComposerCommands } from "../composer/Composer.js";
+import { useEffect, useState, type ReactNode } from "react";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
 import { CloudConnection, useCloudEnabled } from "../cloud/SlotHosts.js";
 import { FilterThumb } from "../surfaces/GlideHover.js";
@@ -248,54 +247,8 @@ function Agents() {
             </button>
           ))}
         </div>
-        <SignInRow />
       </section>
     </>
-  );
-}
-
-/**
- * C10's Sign in row (ON-4), under Agents. Signed out, it says the agent's own sign-in hint verbatim (`signInHint`) and
- * Check again reads the sign-in afresh, with no reload. inspa never holds the agent's tokens (research onboarding §5):
- * the agent's own login, or its API key, signs it in. The composer's "Sign in to Claude" opens Settings here with this
- * row focused.
- */
-function SignInRow() {
-  const c = useCommands() as ReturnType<typeof useCommands> & ComposerCommands;
-  const focus = useView((s) => s.settingsFocus);
-  const view = useViewApi();
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focus !== "signin") return;
-    // After the sheet's own first focus (its effect runs after this one, in the same commit).
-    const id = requestAnimationFrame(() => {
-      view.getState().clearSettingsFocus();
-      const el = row.current;
-      if (!el) return;
-      (el.querySelector<HTMLElement>("button:not([aria-disabled])") ?? el).focus();
-      el.scrollIntoView({ block: "nearest" });
-    });
-    return () => cancelAnimationFrame(id);
-  }, [focus, view]);
-  const signedOut = Boolean(c.signInFix);
-  return (
-    <div ref={row} className="ed-set-row" data-testid="editor-settings-signin" data-signed-out={signedOut || undefined} tabIndex={-1}>
-      <span className="ed-set-n">
-        <b>{signedOut ? "Sign in to Claude" : "No CLI? Sign in to Claude"}</b>
-        <span className="ed-set-d" data-testid="editor-settings-signin-hint">
-          {c.signInFix ?? "Or Bedrock, Vertex, Azure under your company's contract"}
-        </span>
-      </span>
-      {signedOut && c.recheckAgent ? (
-        <button type="button" className="ed-btn ed-press" data-testid="editor-settings-signin-check" onClick={c.recheckAgent}>
-          Check again
-        </button>
-      ) : (
-        <button type="button" className="ed-btn ed-press" aria-disabled="true" title={NOT_YET}>
-          Sign in
-        </button>
-      )}
-    </div>
   );
 }
 
@@ -421,6 +374,15 @@ function Connections() {
             <span className={a.connected ? "ed-set-tag ed-set-tag--on" : "ed-set-tag"}>{a.connected ? "Connected" : "Not connected"}</span>
           </div>
         ))}
+        <div className="ed-set-row">
+          <span className="ed-set-n">
+            <b>No CLI? Sign in to Claude</b>
+            <span className="ed-set-d">Or Bedrock, Vertex, Azure under your company's contract</span>
+          </span>
+          <button type="button" className="ed-btn ed-press" aria-disabled="true" title={NOT_YET}>
+            Sign in
+          </button>
+        </div>
         {info ? <CostCaps info={info} /> : null}
       </section>
 

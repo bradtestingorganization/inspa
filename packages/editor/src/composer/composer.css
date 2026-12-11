@@ -178,9 +178,3 @@
 @media (prefers-reduced-motion: reduce) {
   .ed [data-frame^="option-"][data-dim] { transition: none; }
 }
-
-/* ON-4 (#1391): the no-agent row says the agent's sign-in hint verbatim. It is a full sentence, so it wraps (two lines
-   at most at 580 wide) and Check again and Sign in to Claude keep their size beside it. */
-.ed-noagent .v-chint { flex: 1 1 auto; min-width: 0; white-space: normal; line-height: 15px; padding: 4px 0; }
-.ed-noagent > .v-mod, .ed-noagent > button { flex: none; }
-.ed-noagent > .v-csp { display: none; }

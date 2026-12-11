@@ -89,8 +89,6 @@ export interface ViewData {
   sheet: SheetId | null;
   /** The section the Settings sheet shows. */
   settingsSection: SettingsSection;
-  /** A row Settings focuses when it opens ("signin": Agents › Sign in, from the composer's Sign in to Claude, ON-4), or null. */
-  settingsFocus: string | null;
   /** "I ship code" (Terms): git words show only when it is on. Per person, remembered (shipCode.ts). */
   shipCode: boolean;
   /** The canvas camera. */
@@ -190,10 +188,8 @@ export interface ViewState extends ViewData {
   /** ⌘\: hides all chrome, or brings it back. Hiding closes any open popover. */
   toggleChrome: () => void;
   setDepth: (d: Depth) => void;
-  /** Opens a sheet (on a section, for Settings, with a row to focus), closing any popover; null closes it. */
-  openSheet: (id: SheetId | null, section?: SettingsSection, focus?: string) => void;
-  /** Settings took its focus row: forget it, so the next opening focuses as usual. */
-  clearSettingsFocus: () => void;
+  /** Opens a sheet (on a section, for Settings), closing any popover; null closes it. */
+  openSheet: (id: SheetId | null, section?: SettingsSection) => void;
   setSettingsSection: (s: SettingsSection) => void;
   setShipCode: (on: boolean) => void;
   /** ⇧C: shows the connector and flow arrows, or hides them. */
@@ -240,7 +236,6 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     popover: null,
     sheet: null,
     settingsSection: "general",
-    settingsFocus: null,
     shipCode: false,
     camera: { x: 0, y: 0, zoom: 1 },
     placed: false,
@@ -337,9 +332,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     openHistory: (at) => set({ sheet: "history", popover: null, historyAt: at ?? null, historySeenAt: Date.now() }),
     toggleHistory: () =>
       set((s) => (s.sheet === "history" ? { sheet: null } : { sheet: "history", popover: null, historyAt: null, historySeenAt: Date.now() })),
-    openSheet: (id, section, focus) =>
-      set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection, settingsFocus: focus ?? null } : { sheet: null })),
-    clearSettingsFocus: () => set((s) => (s.settingsFocus === null ? s : { settingsFocus: null })),
+    openSheet: (id, section) => set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection } : { sheet: null })),
     setSettingsSection: (section) => set((s) => (s.settingsSection === section ? s : { settingsSection: section })),
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
     toggleConnectors: () =>
