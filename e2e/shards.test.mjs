@@ -11,21 +11,26 @@ const ALL = specProjects();
 const RUNNABLE = ALL.filter((p) => !CI_SKIP.includes(p.name)).map((p) => p.spec);
 
 /** Every shard's specs, concatenated: the union must be the planned specs, each once. */
-const allShards = (shards, projects, durations) =>
-  Array.from({ length: shards }, (_, i) => shardSpecs(i + 1, shards, projects, { durations })).flat();
+const allShards = (shards, projects, durations) => Array.from({ length: shards }, (_, i) => shardSpecs(i + 1, shards, projects, { durations })).flat();
 
 describe("balance", () => {
   it("puts every spec in exactly one bin, longest first into the lightest bin", () => {
     const d = { "a.spec.ts": 10, "b.spec.ts": 7, "c.spec.ts": 5, "d.spec.ts": 3, "e.spec.ts": 2 };
     const bins = balance(Object.keys(d), d, 2);
-    expect(bins.map((b) => b.specs)).toEqual([["a.spec.ts", "d.spec.ts"], ["b.spec.ts", "c.spec.ts", "e.spec.ts"]]);
+    expect(bins.map((b) => b.specs)).toEqual([
+      ["a.spec.ts", "d.spec.ts"],
+      ["b.spec.ts", "c.spec.ts", "e.spec.ts"],
+    ]);
     expect(bins.map((b) => b.seconds)).toEqual([13, 14]);
   });
 
   it("weighs an unknown spec as the mean, and splits by count when nothing is recorded", () => {
     const bins = balance(["new.spec.ts", "a.spec.ts", "b.spec.ts"], { "a.spec.ts": 10, "b.spec.ts": 2 }, 2);
     expect(bins.map((b) => b.specs)).toEqual([["a.spec.ts"], ["b.spec.ts", "new.spec.ts"]]);
-    expect(balance(["c", "a", "b", "d"], {}, 2).map((b) => b.specs)).toEqual([["a", "c"], ["b", "d"]]);
+    expect(balance(["c", "a", "b", "d"], {}, 2).map((b) => b.specs)).toEqual([
+      ["a", "c"],
+      ["b", "d"],
+    ]);
   });
 
   it("drops duplicates, leaves extra bins empty and refuses a bad shard count", () => {
