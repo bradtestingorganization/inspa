@@ -417,5 +417,23 @@ class RunnerMinutes(unittest.TestCase):
         self.assertEqual(out.getvalue().strip(), '{\n  "e2e/prod.spec.ts": 8.0\n}')
 
 
+    def test_runner_minutes_reads_at_most_max_runs_jobs(self):
+        calls = []
+        many = [dict(GREEN_D, id=100 + i, name="ci", created_at=T(i)) for i in range(10)]
+
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                calls.append(path)
+                return {"jobs": self.shards(6, 8, 10, 12)}
+            return {"workflow_runs": many}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--runner-minutes", "--max-runs", "3"]), 0)
+        self.assertEqual(len(calls), 3)
+        self.assertIn("actions/runs/109/jobs", calls[0])
+        self.assertIn("over the newest 3 runs", out.getvalue())
+
 if __name__ == "__main__":
     unittest.main()

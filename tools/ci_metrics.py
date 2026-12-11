@@ -35,7 +35,7 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   run), and a test red in check reds of two or more different PR sets is marked a likely flake, so whether a recheck
   caught a real break needs no manual log reading.
 
-- runner-minutes (with --runner-minutes, #1522): the minutes each job held a runner (started_at -> completed_at of
+- runner-minutes (with --runner-minutes [--max-runs 150], #1522; one jobs call per run, newest runs first): the minutes each job held a runner (started_at -> completed_at of
   every job of the run's latest attempt), summed per ci.yml PR run (p50/p75/total) and per workflow over every
   workflow's completed runs in the window (all events), with ci.yml PR runs' share of the total. On full-suite PR runs
   (all four e2e shards did work and ended green) the slowest shard over the mean shard: the e2e critical path that
@@ -44,7 +44,7 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   run's e2e shard logs (every attempt, retries included), as JSON for e2e/durations.json. Run it on a full-suite run.
 
   python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--merge-check]
-                              [--runner-minutes] [--json]
+                              [--runner-minutes [--max-runs 150]] [--json]
   python3 tools/ci_metrics.py --spec-durations 48833705548 > e2e/durations.json
 
 It only reads: no rerun, no comment.
@@ -473,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="also summarize board.py pr-merge's merge-check.yml runs: minutes, runs per PR, rechecks")
     ap.add_argument("--runner-minutes", action="store_true",
                     help="also read every completed run's jobs (all workflows): runner-minutes and e2e shard balance")
+    ap.add_argument("--max-runs", type=int, default=150,
+                    help="--runner-minutes reads the jobs of at most this many runs, newest first (default 150)")
     ap.add_argument("--spec-durations", type=int, metavar="RUN_ID",
                     help="print each e2e spec's seconds in that run's shard logs as JSON (for e2e/durations.json)")
     ap.add_argument("--json", action="store_true")
@@ -509,10 +511,15 @@ def main(argv: list[str] | None = None) -> int:
         m["merge_check"] = merge_check(mc, steps, tests)
         text += "\n" + render_merge_check(m["merge_check"])
     if a.runner_minutes:
-        all_runs = fetch_all_runs(since)
-        all_jobs = {r["id"]: fetch_jobs(r["id"]) for r in all_runs}
-        pr_jobs = {r["id"]: all_jobs.get(r["id"]) or (jobs or {}).get(r["id"]) or fetch_jobs(r["id"]) for r in runs}
-        m["runner_minutes"] = runner_minutes(runs, pr_jobs, all_runs, all_jobs)
+        # Bounded REST use: one jobs call per run, for the newest --max-runs runs only (the shared token's quota is
+        # 5,000 calls an hour); a run already read for --jobs is not read again.
+        all_runs = sorted(fetch_all_runs(since, pages=math.ceil(a.max_runs / 100)),
+                          key=lambda r: r.get("created_at") or "", reverse=True)[:a.max_runs]
+        known = jobs or {}
+        all_jobs = {r["id"]: known.get(r["id"]) or fetch_jobs(r["id"]) for r in all_runs}
+        pr_jobs = {r["id"]: all_jobs[r["id"]] for r in runs if r["id"] in all_jobs}
+        m["runner_minutes"] = runner_minutes([r for r in runs if r["id"] in pr_jobs], pr_jobs, all_runs, all_jobs)
+        text += f"\n(runner-minutes over the newest {len(all_runs)} runs of the window, --max-runs {a.max_runs})"
         text += "\n" + render_runner_minutes(m["runner_minutes"])
     print(json.dumps(m, indent=2) if a.json else text)
     return 0
