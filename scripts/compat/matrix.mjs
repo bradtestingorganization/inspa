@@ -645,7 +645,7 @@ export async function main(
   if (matrix.stopped) log(matrix.stopped);
   matrix.finishedAt = new Date().toISOString();
   writeMatrix();
-  log(`done in ${((Date.now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`);
+  log(`done in ${((now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`);
   return stoppedBy ? 128 + SIGNAL_NUMBERS[stoppedBy] : 0;
 }
 
