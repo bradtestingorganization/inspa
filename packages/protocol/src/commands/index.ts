@@ -23,6 +23,7 @@ import { runsCommands } from "./runs.js";
 import { runQuestionsCommands } from "./run-questions.js";
 import { daemonRunQueueCommands } from "./run-queue.js";
 import { questionCommands } from "./questions.js";
+import { coordinationCommands } from "./coordination.js";
 import { guestCommands } from "./guests.js";
 import { proposalsCommands } from "./proposals.js";
 import { exploreCommands } from "./explore.js";
@@ -74,6 +75,7 @@ export * from "./guests.js";
 export * from "./run-follow-up.js";
 export * from "./run-queue.js";
 export * from "./questions.js";
+export * from "./coordination.js";
 export * from "./proposals.js";
 export * from "./explore.js";
 export * from "./scratch-images.js";
@@ -114,6 +116,7 @@ export const COMMANDS: readonly Command[] = [
   ...runQuestionsCommands,
   ...daemonRunQueueCommands,
   ...questionCommands,
+  ...coordinationCommands,
   ...guestCommands,
   ...proposalsCommands,
   ...exploreCommands,
