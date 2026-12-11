@@ -837,6 +837,28 @@
 .ed-empty-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
 
+/* The first-edit hint (ON-5, FirstEditHint.tsx): one quiet line near the top of the canvas on a project's first open,
+   under the banners; it enters on soft (liquid.enter) and leaves after the first edit lands or Got it. */
+.ed-first-hint {
+  position: absolute;
+  left: 50%;
+  top: 60px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  max-width: calc(100% - 32px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+  z-index: 3;
+}
+
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
    rises 12 px (on screen) and fades in on soft, 40 ms after the one before; a camera move lets the rest go at once.
    Reduced motion: opacity only, 120 ms, together. */
