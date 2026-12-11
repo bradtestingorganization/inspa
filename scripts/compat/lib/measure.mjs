@@ -253,13 +253,29 @@ export async function measure({
     page.on("pageerror", (err) => noteHydration(String(err?.message ?? err)));
     // --stacks javascriptcore: every frame of the page gets the imitation before its own scripts run.
     if (stacks === "javascriptcore") await page.addInitScript({ path: JSC_STACKS });
-    // Record every selection the app frame reports to the Inspa page (top frame only).
+    // Record every selection the app frame reports to the Inspa page (top frame only). What a direct edit went through
+    // (#1007), for its result: the text messages each side sends (`inspa:text-*` and `inspa:tree` reaching the Inspa
+    // page; `inspa:select-node`, `inspa:text-ask` and `inspa:text-begin` reaching an app frame) and, in an app frame,
+    // every element made editable or not (a field that comes and goes between two polls shows up here).
     await page.addInitScript(() => {
-      if (window.top !== window) return;
+      const trace = (what) => window.__compatEditTrace.length < 300 && window.__compatEditTrace.push({ t: Date.now(), ...what });
+      window.__compatEditTrace = [];
+      if (window.top !== window) {
+        window.addEventListener("message", (event) => {
+          const d = event.data;
+          if (d && (d.type === "inspa:select-node" || d.type === "inspa:text-ask" || d.type === "inspa:text-begin")) trace({ got: d.type, src: d.src });
+        });
+        new MutationObserver((records) => {
+          for (const r of records)
+            trace({ attr: r.attributeName, on: r.target.tagName?.toLowerCase(), value: r.target.getAttribute?.(r.attributeName), connected: r.target.isConnected });
+        }).observe(document, { attributes: true, subtree: true, attributeFilter: ["contenteditable", "data-inspa-editing"] });
+        return;
+      }
       window.__compatSelects = [];
       window.addEventListener("message", (event) => {
         const d = event.data;
         if (d && d.type === "inspa:select") window.__compatSelects.push({ src: typeof d.src === "string" ? d.src : "", tag: d.tag, t: Date.now() });
+        if (d && (d.type === "inspa:tree" || (typeof d.type === "string" && d.type.startsWith("inspa:text-")))) trace({ message: d.type, src: d.src });
       });
     });
     // Editor 2 (#1007) shields its frames: the pointer reaches the canvas and the editor hit-tests the frame's boxes, so
@@ -504,6 +520,20 @@ export async function measure({
     log(`click-to-source ${out.sources.exact}/${out.sources.total} exact`);
 
     // 3. One direct text edit: double-click, type, Enter. Did the file change, and the page?
+    // `out.edit.trace` (#1007): what it went through on both sides (see the init script), read from the app frame before
+    // anything reloads it, and `sameDocument`: whether the app frame kept its document from before the gesture until then.
+    const editTrace = [];
+    let frameTrace = [];
+    let editT0 = null;
+    let editDoc = null;
+    const noteFrameTrace = async () => {
+      frameTrace = await app
+        .locator("html")
+        .evaluate(() => window.__compatEditTrace ?? [], null, { timeout: 2000 })
+        .catch(() => frameTrace);
+      const doc = await appDoc();
+      out.edit.sameDocument = editDoc !== null && doc === editDoc;
+    };
     try {
       const wanted = manifest.elements.find((el) => el.id === manifest.edit.element);
       const el = rendered.includes(wanted) ? wanted : wanted.optional ? rendered[0] : null;
@@ -523,16 +553,28 @@ export async function measure({
             .count()
             .catch(() => 0));
         for (const until = Date.now() + timeoutMs; ; await sleep(100)) {
+          for (const text of await page
+            .locator('[data-testid="editor-toast"]')
+            .allTextContents()
+            .catch(() => []))
+            if (text.trim() && !toasts.has(text.trim())) {
+              toasts.add(text.trim());
+              editTrace.push({ t: Date.now(), toast: text.trim().slice(0, 200) });
+            }
           if ((await count()) > 0 === (state === "attached")) return;
           if (Date.now() > until) throw new Error(`no text edit field ${state === "attached" ? "appeared" : "went away"} within ${timeoutMs / 1000}s`);
         }
       };
+      const toasts = new Set();
+      editT0 = Date.now();
+      editDoc = await appDoc();
       const before = snapshotFiles(workDir);
       // A double-click that does not start the text edit (app-rsc on a hosted runner, #1007) gets one more try after
       // an Escape and a fresh selection, as `locate` clicks twice; `gestures` says how many it took.
       for (let gesture = 1; ; gesture++) {
         await locate(el); // selected
         await sleep(600);
+        editTrace.push({ t: Date.now(), gesture });
         await target(el).dblclick({ timeout: 5000 });
         out.edit.attempted = true;
         out.edit.gestures = gesture;
@@ -542,6 +584,7 @@ export async function measure({
           () => null,
           (err) => err,
         );
+        await noteFrameTrace();
         if (!editing) break;
         if (gesture === 2) throw editing;
         log("the double-click did not start a text edit; trying once more");
@@ -584,6 +627,14 @@ export async function measure({
       if (!out.edit.success) out.edit.error = !out.edit.fileChanged ? "no source file got the new text" : "the page does not show the new text";
     } catch (err) {
       out.edit.error = String(err.message ?? err).split("\n")[0];
+    }
+    if (editT0 !== null) {
+      const top = await page.evaluate(() => window.__compatEditTrace ?? []).catch(() => []);
+      out.edit.trace = [...editTrace, ...top, ...frameTrace.map((e) => ({ ...e, frame: true }))]
+        .filter((e) => e.t >= editT0)
+        .sort((a, b) => a.t - b.t)
+        .slice(0, 150)
+        .map(({ t, ...e }) => ({ ms: t - editT0, ...e }));
     }
     log(`direct edit ${out.edit.success ? "changed the file and the page" : `failed: ${out.edit.error}`}`);
   } catch (err) {
