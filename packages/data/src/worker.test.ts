@@ -232,7 +232,10 @@ describe("data service worker", () => {
     // No `three` folder yet: the state falls back to data/.
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }]);
     // Save as state writes it; well inside REFRESH_MS the frame loads again on that state.
-    s.endpoint.set = createFixtureSet([f("data", "GET api.invoices.json", [{ id: 1 }]), f("three", "GET api.invoices.json", [{ id: 1 }, { id: 2 }, { id: 3 }])]);
+    s.endpoint.set = createFixtureSet([
+      f("data", "GET api.invoices.json", [{ id: 1 }]),
+      f("three", "GET api.invoices.json", [{ id: 1 }, { id: 2 }, { id: 3 }]),
+    ]);
     s.clock.now += 10;
     expect(await request(s, `http://127.0.0.1:4000/invoices?${FRAME_STATE}=three`, { mode: "navigate", destination: "iframe" })).toBe("passed");
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toHaveLength(3);
