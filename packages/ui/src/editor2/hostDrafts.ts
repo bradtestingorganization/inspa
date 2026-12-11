@@ -341,7 +341,7 @@ export async function makeExploreDraftReal(
  * lo-fi explore draft (`takes: 1`, Decisions › Defaults) from the marks, built from the project's components (the
  * starter kit when it has none), with no agent run. ×3 (`takes` 3, #1314; PF-Explore 02 Sketch "×3 when you ask") makes
  * three, kept as one explore set (`<name>-a`, `-b`, `-c`, each with Pick). Drawn over a screen it carries the screen's
- * route as its parent, so it sits beside it, and the screen's page file when route discovery knows it, so the takes start
+ * route as its parent, so it sits beside it, and (×3) the screen's page file when route discovery knows it, so the takes start
  * from that screen's code (#775, #816). The canvas reloads and the toast names the draft; a refusal says why in the
  * route's own words and nothing changes. The drawing stays on the canvas: it is the reference (E16). Resolves true when
  * the draft was made.
@@ -392,7 +392,8 @@ export function draftCommands(
       const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
       // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
       const route = over && facts.getState().frames[over]?.kind === "route" ? f?.route : undefined;
-      const file = route ? await pageFileOf(api, route) : undefined;
+      // ×3 seeds its takes from the screen's page when discovery knows it (#1314 AC4); one take stays as it was (#1149).
+      const file = route && takes === 3 ? await pageFileOf(api, route) : undefined;
       return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}) }, refresh, takes);
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.

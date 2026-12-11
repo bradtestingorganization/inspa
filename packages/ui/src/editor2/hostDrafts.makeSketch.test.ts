@@ -86,6 +86,13 @@ describe("draftCommands().makeSketch (#1314)", () => {
     expect(calls[0]!.body).toMatchObject({ takes: 3, parent: { route: "/invoices", file: "src/pages/InvoicesPage.tsx" } });
   });
 
+  it("one take over a screen: the route as parent, no page file (as before, #1149)", async () => {
+    const calls = stubFetch({ status: 200, body: { ok: true, name: "invoices-gh78" } });
+    await draftCommands(facts, vi.fn(), api, undefined, place).makeSketch!(MARKS, "s1");
+    expect(calls[0]!.body).toMatchObject({ takes: 1, parent: { route: "/invoices" } });
+    expect((calls[0]!.body.parent as { file?: string }).file).toBeUndefined();
+  });
+
   it("one take by default; on the bare canvas, no parent and no route lookup", async () => {
     const calls = stubFetch({ status: 200, body: { ok: true, name: "sketch-x" } });
     const getRoutes = vi.fn();
