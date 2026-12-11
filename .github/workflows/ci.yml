@@ -27,6 +27,12 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # `actions: write` only for the last step (#1606), which cancels this run when check fails. A same-repo PR's run
+    # uses the PR's own copy of this file, so the grant gives its code nothing it could not take; a fork's PR gets a
+    # read-only token whatever this says, and that step then only warns.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,6 +96,23 @@ jobs:
           INSPA_UNIT_ALL: ${{ github.event_name == 'merge_group' && '1' || '' }}
       # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
+      # A red check ends its run (#1606): the head can't go green, and a new push cancels the run anyway, so the e2e
+      # shards and perf would hold up to 5 runners for ~10 min for results nobody merges on. Cancelling the run stops
+      # them; this job stays `failure` (a job's own failure outranks the cancel), so tools/board.py and
+      # tools/ci_metrics.py read the run as RED on check, and ci_metrics counts the shard minutes saved. Pull requests
+      # only: a merge group (the queue's required checks) and the other workflows (main-e2e, merge-check) never stop.
+      - name: stop the run (check failed)
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::notice title=Run stopped::check failed: shards stopped to free runners (#1606)"
+          {
+            echo "### check failed: shards stopped to free runners"
+            echo "This head can't go green, so the e2e shards and perf of this run were cancelled to give their runners back (#1606). Fix check and push; the new run tests everything."
+          } >> "$GITHUB_STEP_SUMMARY"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" \
+            || echo "::warning::could not cancel run $GITHUB_RUN_ID (a fork's read-only token?); the shards run on"
 
   # The Playwright suite in 4 shards: each starts its own dev and production servers on free ports. INSPA_AGENT=fake
   # makes deterministic edits with no AI, so no agent login is needed.

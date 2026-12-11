@@ -627,10 +627,28 @@ def verdict(c: dict) -> tuple[str, dict]:
     return ("PENDING" if bad else "GREEN"), bad
 
 
+RED_JOB = {"failure", "timed_out", "action_required", "startup_failure", "stale"}
+
+
+def red_reason(bad: dict) -> str:
+    """Which jobs made a RED verdict red, from verdict's `bad`. A red `check` cancels the rest of its pull_request run
+    (#1606: ci.yml's last check step), so its shards and perf read `cancelled`: that is check's red, never a newer push
+    (a newer push makes a new head with its own runs) and never PENDING."""
+    failing = [k for k, v in bad.items() if v in RED_JOB]
+    stopped = [k for k, v in bad.items() if v == "cancelled"]
+    if bad.get("check") in RED_JOB and stopped:
+        return (f"failing job: {', '.join(failing)}; check failed: shards stopped to free runners "
+                f"({', '.join(stopped)} cancelled)")
+    other = [k for k, v in bad.items() if v not in WAITING and k not in failing]
+    return f"failing job: {', '.join(failing + other)}"
+
+
 def summarize(pr) -> str:
     state, bad = verdict(checks_of(pr["head"]["sha"]))
     tags = sorted(labels_of(pr))
     why = f" ({', '.join(f'{k}={v}' for k, v in bad.items())})" if bad else ""
+    if state == "RED":
+        why += f" [{red_reason(bad)}]"
     return f"#{pr['number']} lane:{lane_of(pr)} [{', '.join(tags)}] ci={state}{why} :: {pr['title']} ({pr['head']['ref']})"
 
 
@@ -659,7 +677,10 @@ def cmd_pr_wait(a):
     c = wait_checks(a.number, a.minutes)
     for k in sorted(set(c) | set(REQUIRED_CHECKS)):
         print(f"{k}: {c.get(k) or 'missing'}")
-    print(verdict(c)[0])
+    state, bad = verdict(c)
+    if state == "RED":
+        print(red_reason(bad))
+    print(state)
 
 
 def cmd_pr_approve(a):
@@ -683,7 +704,7 @@ def cmd_pr_merge(a):
     sha, c = wait_head(a.number, getattr(a, "minutes", 30))
     state, bad = verdict(c)
     if state != "GREEN":
-        print(f"{state}: {bad}")
+        print(f"{state}: {bad}" + (f" ({red_reason(bad)})" if state == "RED" else ""))
         return
     if merge_queue_required(base):
         how = enqueue(pr)

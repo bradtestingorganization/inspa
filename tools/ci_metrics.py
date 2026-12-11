@@ -17,6 +17,12 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   queues for a runner on its own, so a run's own created_at -> run_started_at is about 0 and hides this wait.
 - red jobs (with --jobs): how many red runs each required job ended red in (failure, timed out or cancelled; the
   jobs to look at for flakes).
+- check-stopped runs (#1606): a red `check` cancels the rest of its pull_request run (ci.yml's last check step), so
+  GitHub may conclude the run `cancelled`. Every run that is not green has its jobs read (one call each), and a run
+  whose `check` failed is RED on check (conclusion "failure", `stopped_by_check`), never "replaced by a newer push";
+  its cancelled shards and perf are not red jobs. Runner-minutes saved: per cancelled e2e/perf job of such a run, its
+  typical green time (the window's p50 for that job with --jobs, else STOPPED_JOB_MINUTES) minus what it ran. An
+  upper bound: a shard still queued when check failed counts in full though its plan might have skipped it.
 - red tests (with --reds): reads the log of every failed e2e shard and lists each failing Playwright test with the
   number of distinct branches it failed on. A test that failed on MAIN_RED_BRANCHES or more unrelated branches in the
   window is marked likely main-red (broken on main, or a flake every PR hits), not the PR's own change; those runs are
@@ -56,6 +62,7 @@ WORKFLOW = "ci.yml"
 SKIP_SECONDS = 60  # a required job that skips its steps (affected-only plan) finishes in well under a minute
 RAN_OK = {None, "success", "skipped", "neutral"}  # any other conclusion (failure, timed_out, cancelled) is a red job
 TARGET_MINUTES = 12  # docs/company.md: push to green under 12 min at p75
+STOPPED_JOB_MINUTES = 8.0  # an e2e shard's or perf's green time when the window has none (ci.yml: slowest green ~8)
 MAIN_RED_BRANCHES = 3  # a test red on this many distinct PR branches in the window is main's, not one PR's
 # Playwright's end-of-run summary in a job log: "<timestamp>   2 failed", then one indented line per test,
 # "<timestamp>     [project] › e2e/x.spec.ts:12:3 › title ───", up to the next count ("1 flaky", "40 passed"). Only
@@ -79,6 +86,48 @@ def pct(values: list[float], p: float) -> float | None:
         return None
     v = sorted(values)
     return v[max(0, math.ceil(p / 100 * len(v)) - 1)]
+
+
+def check_failed(js: list[dict]) -> bool:
+    """Whether a run's `check` job went red: its conclusion, or a failed step (should the run's cancel have reached
+    the job before it reported, #1606)."""
+    for j in js:
+        if j.get("name") == "check":
+            return j.get("conclusion") in ("failure", "timed_out") \
+                or any(st.get("conclusion") == "failure" for st in j.get("steps") or [])
+    return False
+
+
+def classify(runs: list[dict], jobs: dict[int, list[dict]]) -> list[dict]:
+    """The runs, with each one whose `check` failed marked `stopped_by_check` and concluded "failure" (#1606): ci.yml
+    cancels the rest of a run when check fails, which GitHub may report as a cancelled run. A run cancelled while
+    check was green or still running stays cancelled (a newer push replaced it)."""
+    out = []
+    for r in runs:
+        js = jobs.get(r["id"])
+        if r.get("conclusion") in ("failure", "cancelled") and js and check_failed(js) \
+                and any(j.get("conclusion") == "cancelled" for j in js if j.get("name") != "check"):
+            r = {**r, "conclusion": "failure", "stopped_by_check": True}
+        out.append(r)
+    return out
+
+
+def stopped_jobs(j: dict) -> bool:
+    return j.get("conclusion") == "cancelled" and ((j.get("name") or "").startswith("e2e (") or j.get("name") == "perf")
+
+
+def saved_minutes(runs: list[dict], jobs: dict[int, list[dict]], typical: dict[str, float]) -> dict:
+    """Runner-minutes the check-stopped runs did not spend (#1606): per cancelled e2e/perf job, its typical green time
+    minus what it ran (0 for one still queued), never below 0."""
+    saved, n, stopped = 0.0, 0, [r for r in runs if r.get("stopped_by_check")]
+    for r in stopped:
+        for j in jobs.get(r["id"], []):
+            if not stopped_jobs(j):
+                continue
+            ran = minutes(j.get("started_at"), j.get("completed_at")) or 0.0
+            saved += max(0.0, typical.get(j["name"], STOPPED_JOB_MINUTES) - ran)
+            n += 1
+    return {"runs": len(stopped), "jobs_stopped": n, "minutes_saved": saved}
 
 
 def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> dict:
@@ -119,12 +168,16 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
         for rid, js in jobs.items():
             run = by_id.get(rid, {})
             starts = [j["started_at"] for j in js if j.get("name") in board.REQUIRED_CHECKS and j.get("started_at")]
-            if starts:
+            if starts and not run.get("stopped_by_check"):  # #1606: its unstarted shards never waited it out
                 waits.append(minutes(run.get("run_started_at") or run.get("created_at"), max(starts)))
             if run.get("conclusion") == "failure":
+                # A check-stopped run (#1606) is red on check: its cancelled shards and perf never got to a verdict.
                 for name in {j.get("name") for j in js
-                             if j.get("name") in board.REQUIRED_CHECKS and j.get("conclusion") not in RAN_OK}:
+                             if j.get("name") in board.REQUIRED_CHECKS and j.get("conclusion") not in RAN_OK
+                             and not (run.get("stopped_by_check") and j.get("conclusion") == "cancelled")}:
                     red[name] = red.get(name, 0) + 1
+            if run.get("stopped_by_check"):
+                continue  # its shards never started or were cut short: no work to count
             n = 0
             for j in js:
                 if j.get("name") not in board.REQUIRED_CHECKS:
@@ -142,6 +195,18 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
         waits = [w for w in waits if w is not None]
         out["job_queue_p50"], out["job_queue_p75"] = pct(waits, 50), pct(waits, 75)
         out["red_runs_by_job"] = dict(sorted(red.items(), key=lambda kv: (-kv[1], kv[0])))
+    typical = {}
+    if jobs is not None:
+        per = {}
+        for r in runs:
+            if r.get("conclusion") == "success":
+                for j in jobs.get(r["id"], []):
+                    m = minutes(j.get("started_at"), j.get("completed_at"))
+                    if j.get("conclusion") == "success" and m is not None and m * 60 > SKIP_SECONDS:
+                        per.setdefault(j["name"], []).append(m)
+        typical = {k: pct(v, 50) for k, v in per.items()}
+    out["check_stopped"] = saved_minutes(runs, jobs or {}, typical)
+    out["check_stopped"]["typical_from_window"] = sorted(k for k in typical if k.startswith("e2e (") or k == "perf")
     return out
 
 
@@ -217,6 +282,13 @@ def render(m: dict, window: str) -> str:
                                      else f"{100 * m['first_pass_green_rate']:.0f}%"),
         f"required jobs: {len(m['required_checks'])} ({', '.join(m['required_checks'])})",
     ]
+    cs = m.get("check_stopped")
+    if cs:
+        lines.append(f"check-stopped runs (#1606): {cs['runs']} (red on check, counted as failure); "
+                     f"{cs['jobs_stopped']} e2e/perf jobs cancelled, ~{fmt(cs['minutes_saved'], '')} runner-minutes "
+                     "saved (each job's typical green time minus what it ran; typical = "
+                     + ("the window's p50 with --jobs" if cs["typical_from_window"]
+                        else f"{STOPPED_JOB_MINUTES:.0f} min, no --jobs") + ")")
     if "required_jobs_that_worked_avg" in m:
         lines.append(f"required jobs that did work (> {SKIP_SECONDS} s), average per run: "
                      f"{fmt(m['required_jobs_that_worked_avg'], '')}")
@@ -372,7 +444,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--since", help="ISO time to start the window at (overrides --days), e.g. a fix's merge time")
-    ap.add_argument("--jobs", action="store_true", help="also read each green or red run's jobs (one call per run)")
+    ap.add_argument("--jobs", action="store_true",
+                    help="also read each green run's jobs (one call per run; red and cancelled runs' are always read)")
     ap.add_argument("--reds", action="store_true",
                     help="also read each failed e2e shard's log, rank its failing tests by branches (implies --jobs)")
     ap.add_argument("--merge-check", action="store_true",
@@ -386,10 +459,15 @@ def main(argv: list[str] | None = None) -> int:
         since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=a.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         window = f"last {a.days} days (since {since})"
     runs = fetch_runs(since)
-    jobs = None
-    if a.jobs or a.reds:
-        jobs = {r["id"]: fetch_jobs(r["id"]) for r in runs if r.get("conclusion") in ("success", "failure")}
+    # Every run that is not green, to tell a check-stopped run (#1606) from one a newer push replaced; green ones too
+    # with --jobs.
+    read = ("success", "failure", "cancelled") if a.jobs or a.reds else ("failure", "cancelled")
+    known = {r["id"]: fetch_jobs(r["id"]) for r in runs if r.get("conclusion") in read}
+    runs = classify(runs, known)
+    jobs = known if a.jobs or a.reds else None
     m = summarize(runs, jobs)
+    if jobs is None:  # no --jobs: the saved minutes still come from the check-stopped runs' own jobs
+        m["check_stopped"] = {**saved_minutes(runs, known, {}), "typical_from_window": []}
     text = render(m, window)
     if a.reds:
         by_id = {r["id"]: r for r in runs}

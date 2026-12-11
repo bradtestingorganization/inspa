@@ -121,8 +121,89 @@ class Main(unittest.TestCase):
         self.assertTrue(all(m == "GET" for m, _ in calls))
         self.assertIn("created=>=2026-12-10T23:30:00Z", calls[0][1])
         self.assertIn("event=pull_request", calls[0][1])
-        self.assertEqual([p for _, p in calls[1:]], ["repos/o/r/actions/runs/5/jobs?per_page=100"])  # not cancelled
+        # The green run's jobs (--jobs), and the cancelled run's (always, #1606: was it stopped by a red check?).
+        self.assertEqual([p for _, p in calls[1:]], ["repos/o/r/actions/runs/5/jobs?per_page=100",
+                                                    "repos/o/r/actions/runs/4/jobs?per_page=100"])
         self.assertIn("since 2026-12-10T23:30:00Z: 2 completed", out.getvalue())
+
+
+def step_job(name, conclusion, started, completed, steps=()):
+    return {**job(name, conclusion, started, completed),
+            "steps": [{"name": n, "conclusion": c} for n, c in steps]}
+
+
+# #1606: run 6 (head e) went red on check at 10:05 (lint), and ci.yml's last check step cancelled the rest: e2e (1)
+# had run 3 min, e2e (2) and perf were still queued. Run 4 (head c) was cancelled by a newer push while check was
+# still running: it stays cancelled.
+STOP_E = run(6, "e", "cancelled", T(0), T(0), T(5))
+STOP_JOBS = [step_job("check", "failure", T(0), T(5), [("npm run lint", "failure"), ("stop the run (check failed)",
+                                                                                     "success")]),
+             step_job("e2e (1)", "cancelled", T(2), T(5)), step_job("e2e (2)", "cancelled", None, T(5)),
+             step_job("perf", "cancelled", None, T(5))]
+PUSHED_JOBS = [step_job("check", "cancelled", T(0), T(3), [("npm ci", "success"), ("npm run build", "cancelled")]),
+               step_job("e2e (1)", "cancelled", T(1), T(3))]
+
+
+class CheckStopped(unittest.TestCase):
+    def test_a_run_whose_check_failed_is_red_not_cancelled(self):
+        runs = cm.classify(RUNS + [STOP_E], {6: STOP_JOBS, 4: PUSHED_JOBS})
+        by_id = {r["id"]: r for r in runs}
+        self.assertEqual(by_id[6]["conclusion"], "failure")
+        self.assertTrue(by_id[6]["stopped_by_check"])
+        self.assertEqual(by_id[4]["conclusion"], "cancelled")  # a newer push: no verdict
+        self.assertNotIn("stopped_by_check", by_id[4])
+        m = cm.summarize(runs)
+        self.assertEqual(m["outcomes"], {"success": 2, "failure": 3, "cancelled": 1})
+        self.assertEqual((m["heads_green"], m["heads_never_green"]), (2, 2))  # e is only red
+        self.assertEqual(m["all_p75"], 14.0)  # 5, 8, 10, 14, 18
+        self.assertEqual(m["check_stopped"]["runs"], 1)
+
+    def test_check_cancelled_by_the_stop_but_with_a_failed_step_still_counts(self):
+        # Should the cancel reach the check job before it reported, its failed step still says check went red.
+        js = [step_job("check", "cancelled", T(0), T(5), [("npm run lint", "failure")])] + STOP_JOBS[1:]
+        self.assertTrue(cm.classify([STOP_E], {6: js})[0]["stopped_by_check"])
+        self.assertFalse(cm.check_failed(PUSHED_JOBS))
+
+    def test_red_job_is_check_and_saved_minutes(self):
+        runs = cm.classify(RUNS + [STOP_E], {6: STOP_JOBS})
+        jobs = {5: [job("check", "success", T(0), T(5)), job("perf", "success", T(0), T(7)),
+                    job("e2e (1)", "success", T(1), T(8)), job("e2e (2)", "success", T(1), T(10))],
+                6: STOP_JOBS}
+        m = cm.summarize(runs, jobs)
+        self.assertEqual(m["red_runs_by_job"], {"check": 1})  # not the cancelled shards
+        # Typical from the green run: e2e (1) 7 - 3 ran = 4, e2e (2) 9, perf 7: 20.
+        self.assertEqual(m["check_stopped"], {"runs": 1, "jobs_stopped": 3, "minutes_saved": 20.0,
+                                              "typical_from_window": ["e2e (1)", "e2e (2)", "perf"]})
+        self.assertEqual(m["job_queue_p75"], 1.0)  # the stopped run's unstarted shards are no queue wait
+        out = cm.render(m, "x")
+        self.assertIn("check-stopped runs (#1606): 1 (red on check, counted as failure); 3 e2e/perf jobs cancelled, "
+                      "~20.0 runner-minutes saved", out)
+        self.assertIn("red runs by failing required job: check 1", out)
+
+    def test_main_reads_non_green_runs_jobs_without_jobs_flag(self):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            if path.endswith("/runs/6/jobs?per_page=100"):
+                return {"jobs": STOP_JOBS}
+            if path.endswith("/runs/4/jobs?per_page=100"):
+                return {"jobs": PUSHED_JOBS}
+            if "/jobs" in path:
+                return {"jobs": []}
+            return {"workflow_runs": [GREEN_D, CANCEL_C, STOP_E]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--since", "2026-12-10T23:30:00Z"]), 0)
+        self.assertEqual(sorted(p for p in calls if "/jobs" in p), ["repos/o/r/actions/runs/4/jobs?per_page=100",
+                                                                    "repos/o/r/actions/runs/6/jobs?per_page=100"])
+        text = out.getvalue()
+        self.assertIn("3 completed (1 success, 1 failure, 1 cancelled)", text)
+        # No --jobs: 8 min a job, e2e (1) ran 3: 5 + 8 + 8.
+        self.assertIn("1 (red on check, counted as failure); 3 e2e/perf jobs cancelled, ~21.0 runner-minutes saved", text)
+        self.assertIn("typical = 8 min, no --jobs", text)
 
 
 # Playwright's list-reporter tail: numbered headers for every red test (flaky ones too), then the summary blocks.
