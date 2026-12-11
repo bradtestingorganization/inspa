@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import * as core from "@inspa/core";
+import { createOptionsCommand, keepAllOptionsCommand, listOptionsCommand } from "@inspa/protocol";
 import { createVariantsApi } from "./api.js";
 import { createSessionState } from "./session-state.js";
 
@@ -96,6 +97,9 @@ describe("×3 with nothing selected keeps each option as an explore draft set (#
     // GET answers the same set, for the decide strip.
     const got = (await (await fetch(`${base}/api/variants`)).json()) as { optionSet?: OptionSetBody };
     expect(got.optionSet).toEqual(set);
+    // The protocol describes the set (#1309).
+    expect(createOptionsCommand.response.parse(out).optionSet).toEqual(set);
+    expect(listOptionsCommand.response.parse(got).optionSet).toEqual(set);
 
     // Previewing B: its explore draft holds B's version of every screen it changed: every line B changed is in it
     // (relative imports are re-pointed as if the draft lived in inspa/drafts/<id>/, as every explore draft's are).
@@ -175,6 +179,7 @@ describe("×3 with nothing selected keeps each option as an explore draft set (#
     const out = (await res.json()) as { optionSet?: OptionSetBody; error?: string };
     expect(res.status, out.error).toBe(200);
     expect(out.optionSet!.options.map((o) => o.verdict)).toEqual(["kept", "kept", "kept"]);
+    expect(keepAllOptionsCommand.response.safeParse(out).success).toBe(true);
     const drafts = await core.listExploreDrafts(repo, state.current()!.id);
     expect(drafts).toHaveLength(3);
     expect(drafts.every((d) => !d.rejected)).toBe(true);
