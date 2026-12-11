@@ -19,6 +19,7 @@ import { createSystemApi } from "./system-api.js";
 import { createBlankDraftApi } from "./prototypes.js";
 import { createSketchDraftsApi } from "./sketch-drafts-api.js";
 import { createExploreDraftsApi } from "./explore-drafts-api.js";
+import { createDraftSceneApi } from "./draft-scene-api.js";
 import { createDecisionsApi } from "./decisions-api.js";
 import { createRouteWireApi } from "./route-wire-api.js";
 import { createTextEditApi } from "./edit-routes/text-edit.js";
@@ -85,6 +86,7 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createExploreDraftsApi, // Explore drafts on refs/inspa/explore: /api/explore-drafts (#656)
   createDecisionsApi, // Decision memory: GET /api/decisions (#657)
   createRouteWireApi, // Add a route to the app's router: POST /api/routes/add (SR-5, #1141)
+  createDraftSceneApi, // A draft's drawing in its canvas document: /api/draft-scene (#1150)
 ];
 
 /**

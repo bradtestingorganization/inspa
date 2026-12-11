@@ -4,11 +4,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RunQuestionSchema } from "@inspa/protocol";
+import { type RunCard, type RunEvent, RunEventSchema, RunQuestionSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listHeldRuns } from "../edit/held-runs.js";
+import { applyRunEvent } from "../edit/run-events.js";
 import { checkpoint, createSession, type Session } from "../session/session.js";
 import { FakeAgent } from "./fake.js";
+import { schedulerRunEvents } from "./scheduler-events.js";
 import { heldStepRef, RunScheduler, runRef, type RunFixAttempt, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -113,6 +115,64 @@ describe("RunScheduler (#13)", () => {
     expect(s.heldLeases()).toEqual([]);
     // Scheduler run refs share refs/inspa/runs/ with held runs, and are not mistaken for them.
     expect(await listHeldRuns(root)).toEqual([]);
+  });
+
+  it("says what a queued run waits for (RN-3 Waiting): the run holding its file, by name, and drops it once it starts", async () => {
+    const seen: RunRecord[] = [];
+    const s = scheduler({ onChange: (r) => seen.push(r) });
+    const g1 = gate();
+    const first = s.submit({ ...ask("A", fakeWork("A", g1.promise)), author: { person: "Maya", agent: "fake" } });
+    const second = s.submit(ask("A", fakeWork("A"), { files: ["src/A.tsx", "src/B.tsx", "src/C.tsx"] }));
+    // A third run on the same file waits behind the queued one; the one to name is still the holder.
+    const third = s.submit({ ...ask("A", fakeWork("A")), author: { agent: "Claude Code" } });
+    await until(() => first.record().state === "running", "the first run");
+    expect(second.record().state).toBe("queued");
+    expect(second.record().waitingOn).toEqual({ runId: first.id, holder: "Maya", scope: "A.tsx" });
+    expect(third.record().waitingOn).toEqual({ runId: first.id, holder: "Maya", scope: "A.tsx" });
+    // Listeners heard it, once per change (not on every pump).
+    expect(seen.filter((r) => r.id === second.id && r.state === "queued" && r.waitingOn)).toHaveLength(1);
+    g1.open();
+    const [a, b, c] = await Promise.all([first.done, second.done, third.done]);
+    expect(states([a, b, c])).toEqual(["landed", "landed", "landed"]);
+    expect(b.waitingOn).toBeUndefined();
+    // Once the first lands, the third waits on the second (which holds A now), named by its agent.
+    const thirdWaits = seen.filter((r) => r.id === third.id && r.waitingOn).map((r) => r.waitingOn);
+    expect(thirdWaits.at(-1)).toEqual({ runId: second.id, holder: "fake", scope: "A.tsx" });
+    expect(seen.filter((r) => r.id === second.id && r.state === "running").every((r) => r.waitingOn === undefined)).toBe(true);
+  });
+
+  it("feeds the event socket: its records as protocol run events, and the queued card names the holder", async () => {
+    const map = schedulerRunEvents();
+    const events: RunEvent[] = [];
+    const s = scheduler({ onChange: (r) => events.push(...map(r)) });
+    const g1 = gate();
+    const first = s.submit({ ...ask("A", fakeWork("A", g1.promise)), author: { person: "Maya", agent: "fake" } });
+    const second = s.submit(ask("A", fakeWork("A")));
+    await until(() => first.record().state === "running", "the first run");
+    const queuedCard = events.reduce<readonly RunCard[]>((c, e) => applyRunEvent(c, e), []).find((c) => c.id === second.id);
+    expect(queuedCard).toMatchObject({ state: "queued", waitingOn: { runId: first.id, holder: "Maya", scope: "A.tsx" } });
+    g1.open();
+    await Promise.all([first.done, second.done]);
+    for (const e of events) expect(() => RunEventSchema.parse(e)).not.toThrow();
+    const cards = events.reduce<readonly RunCard[]>((c, e) => applyRunEvent(c, e), []);
+    expect(cards.map((c) => [c.id, c.state, c.waitingOn])).toEqual([
+      [first.id, "landed", undefined],
+      [second.id, "landed", undefined],
+    ]);
+  });
+
+  it("names the files it waits for when it waits on more than one, and nothing when it only waits for a slot", async () => {
+    const s = scheduler({ maxRuns: 1 });
+    const g1 = gate();
+    const first = s.submit(ask("A", fakeWork("A", g1.promise), { files: ["src/A.tsx", "src/B.tsx", "src/C.tsx"] }));
+    const second = s.submit(ask("A", fakeWork("A"), { files: ["src/A.tsx", "src/B.tsx"] }));
+    const free = s.submit(ask("D", fakeWork("D")));
+    await until(() => first.record().state === "running", "the first run");
+    expect(second.record().waitingOn).toEqual({ runId: first.id, holder: "fake", scope: "A.tsx and 1 more file" });
+    expect(free.record().state).toBe("queued");
+    expect(free.record().waitingOn).toBeUndefined(); // only a free slot: the Queued card, no holder
+    g1.open();
+    expect(states(await Promise.all([first.done, second.done, free.done]))).toEqual(["landed", "landed", "landed"]);
   });
 
   it("holds a 4th run on a free file in the queue until one of the 3 ends", async () => {
