@@ -138,8 +138,9 @@ def step_job(name, conclusion, started, completed, steps=()):
 STOP_E = run(6, "e", "cancelled", T(0), T(0), T(5))
 STOP_JOBS = [step_job("check", "failure", T(0), T(5), [("npm run lint", "failure"), ("stop the run (check failed)",
                                                                                      "success")]),
-             step_job("e2e (1)", "cancelled", T(2), T(5)), step_job("e2e (2)", "cancelled", None, T(5)),
-             step_job("perf", "cancelled", None, T(5))]
+             step_job("e2e (1)", "cancelled", T(2), T(5), [("npm ci", "success")]),
+             # Never got a runner: no steps, and started_at is when it was queued (as on #1612).
+             step_job("e2e (2)", "cancelled", T(0), T(5)), step_job("perf", "cancelled", None, T(5))]
 PUSHED_JOBS = [step_job("check", "cancelled", T(0), T(3), [("npm ci", "success"), ("npm run build", "cancelled")]),
                step_job("e2e (1)", "cancelled", T(1), T(3))]
 

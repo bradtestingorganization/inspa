@@ -124,7 +124,8 @@ def saved_minutes(runs: list[dict], jobs: dict[int, list[dict]], typical: dict[s
         for j in jobs.get(r["id"], []):
             if not stopped_jobs(j):
                 continue
-            ran = minutes(j.get("started_at"), j.get("completed_at")) or 0.0
+            # A job that never got a runner has no steps, and its started_at is when it was queued (#1612).
+            ran = (minutes(j.get("started_at"), j.get("completed_at")) or 0.0) if j.get("steps") else 0.0
             saved += max(0.0, typical.get(j["name"], STOPPED_JOB_MINUTES) - ran)
             n += 1
     return {"runs": len(stopped), "jobs_stopped": n, "minutes_saved": saved}
