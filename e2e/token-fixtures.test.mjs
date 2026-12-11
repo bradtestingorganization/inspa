@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { discoverTokens, loadConfig, setTokenModeValueInCss } from "@inspa/core";
 import { describe, expect, it } from "vitest";
-import { editOnly, FIXTURES_DIR, readGolden, TOKEN_FIXTURES } from "./token-churn.mjs";
+import { checkRoundTrip, editOnly, FIXTURES_DIR, readGolden, TOKEN_FIXTURES } from "./token-churn.mjs";
 
 const read = (fixture, file) => readFileSync(join(FIXTURES_DIR, fixture, file), "utf8");
 const lineAt = (fixture, source) => {
@@ -88,6 +88,14 @@ for (const fixture of TOKEN_FIXTURES) {
     });
 
     if (!json) {
+      it("comes back byte-identical through today's writer when every value is written back unchanged", () => {
+        const file = golden.files[0];
+        const css = read(fixture, file);
+        let out = css;
+        for (const e of entries) out = setTokenModeValueInCss(out, e.token.name, e.value, e.mode);
+        expect(checkRoundTrip(css, out)).toMatchObject({ ok: true, kind: "same" });
+      });
+
       it("takes a dark-mode edit by today's writer as a change to that value only, on the golden's line", () => {
         const file = golden.files[0];
         const css = read(fixture, file);
