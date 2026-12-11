@@ -338,6 +338,31 @@ test("V3-10 ⌘Z in History: undoes the last turn as a new Undo turn, even while
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
 });
 
+test("V3-10 MO-HI-9: a second ⌘Z pressed while the first undo runs queues behind it instead of being dropped", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  const original = readFileSync(join(app, REL), "utf8");
+  await send(page, "Queue one change\n- color: var(--color-danger)");
+  await send(page, "Queue two change\n- font-weight: 700");
+  expect(readFileSync(join(app, REL), "utf8")).not.toBe(original);
+
+  await page.keyboard.press("Shift+H");
+  await expect(page.getByTestId("history-entry")).toHaveCount(2, { timeout: 10_000 });
+  await page.getByTestId("history-entry").first().focus();
+  // Two presses back to back: the second lands while the first Undo turn is still being written.
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+
+  // Both run, one after the other: two Undo turns, and the file is back where it started.
+  await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 20_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(original);
+  await expect(page.getByTestId("history-entry").filter({ hasText: "Undid" })).toHaveCount(2);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Queue one change"' })).toBeVisible({ timeout: 5000 });
+  // Nothing more is queued: the list stays at four.
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("history-entry")).toHaveCount(4);
+});
+
 test("T-HI-10: landed run See changes opens History on that turn and fits the changed frame in the canvas safe area", async ({ page }) => {
   test.setTimeout(180_000);
   await open(page);
