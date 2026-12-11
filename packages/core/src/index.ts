@@ -21,6 +21,7 @@ export * from "./agent/mode.js";
 export * from "./agent/openai.js";
 export * from "./agent/primer.js";
 export * from "./agent/prompt.js";
+export * from "./agent/scheduler-events.js";
 export * from "./agent/scheduler.js";
 export * from "./agent/types.js";
 export * from "./agents.js";

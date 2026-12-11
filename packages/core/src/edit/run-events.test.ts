@@ -85,6 +85,17 @@ describe("run events (#314)", () => {
     expect(card && "today" in card).toBe(false);
   });
 
+  it("shows what a lane run done working waits for while it waits to land, and drops it once it lands", () => {
+    const wait = { runId: "r0", holder: "Maya", scope: "StatusPill.tsx" };
+    const running = fold([created("r3", { state: "running" })]);
+    const waiting = fold([{ type: "run.state", runId: "r3", at: "t", state: "running", waitingOn: wait }], running);
+    expect(waiting[0]?.state).toBe("running");
+    expect(waiting[0]?.waitingOn).toEqual(wait);
+    // A running event without it: it no longer waits.
+    expect(fold([{ type: "run.state", runId: "r3", at: "t", state: "running" }], waiting)[0]?.waitingOn).toBeUndefined();
+    expect(fold([{ type: "run.state", runId: "r3", at: "t", state: "landing" }], waiting)[0]?.waitingOn).toBeUndefined();
+  });
+
   it("shows what a queued run waits for until it starts, and needs-you only from needsApproval", () => {
     const wait = { runId: "r0", holder: "Maya", scope: "StatusPill" };
     const queued = fold([created("r2", { state: "queued", waitingOn: wait, prompt: "Overdue pill uses danger" })]);
