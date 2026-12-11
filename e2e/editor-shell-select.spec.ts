@@ -75,8 +75,9 @@ async function blankOf(page: Page, selector: string): Promise<{ x: number; y: nu
     .evaluate((el) => {
       const b = el.getBoundingClientRect();
       const bottom = Math.min(b.bottom, window.innerHeight);
-      for (let y = bottom - 6; y > b.top; y -= 8)
-        for (let x = b.left + 6; x < b.right; x += 24) if (el.ownerDocument.elementFromPoint(x, y) === el) return { x, y };
+      // Clear of the frame's edges, where a selected frame's resize edges sit.
+      for (let y = bottom - 60; y > b.top; y -= 8)
+        for (let x = b.left + 24; x < b.right; x += 24) if (el.ownerDocument.elementFromPoint(x, y) === el) return { x, y };
       throw new Error(`no blank point on ${el.tagName}`);
     });
   return { x: f.x + p.x * f.k, y: f.y + p.y * f.k };
@@ -98,6 +99,19 @@ async function inApp(page: Page, selector: string): Promise<{ x: number; y: numb
   return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
 }
 
+/** The inspector may ease the camera after a selection: wait until the Invoices frame stops moving. */
+async function settle(page: Page) {
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  await expect
+    .poll(async () => {
+      const a = (await frame(page, "s2").boundingBox())!;
+      await page.waitForTimeout(120);
+      const b = (await frame(page, "s2").boundingBox())!;
+      return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.width - b.width);
+    })
+    .toBeLessThan(0.5);
+}
+
 async function clickAt(page: Page, p: { x: number; y: number }, meta = false) {
   await page.mouse.move(p.x, p.y);
   if (meta) await page.keyboard.down("ControlOrMeta");
@@ -113,6 +127,11 @@ test("a click on the blank area of Invoices selects the screen, not the app's <m
   await expect(page.locator('.ed-fr[data-frame="s2"]')).toHaveAttribute("data-selected", "");
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
   await page.screenshot({ path: info.outputPath("1-blank-selects-screen.png") });
+  // The same point with ⌘ held reaches <main> itself, so the plain press landed on it and chose the screen.
+  await settle(page);
+  await clickAt(page, await blankOf(page, "main.app__main"), true);
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("main · on every screen");
 });
 
 test("a click on a table row still selects the row's element", async ({ page }, info) => {
@@ -130,12 +149,14 @@ test("the Sidebar: a plain click selects the screen; ⌘-click selects it, 'on e
   await clickAt(page, side);
   await expect(page.getByTestId("editor-sel")).toHaveCount(0);
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
-  await clickAt(page, side, true);
+  await settle(page);
+  const again = await blankOf(page, "aside.sidebar");
+  // Hovering the Sidebar plainly outlines nothing (the press would select the screen); with ⌘ held it does.
+  await page.mouse.move(again.x + 1, again.y);
+  await expect(page.getByTestId("editor-hover")).toBeHidden();
+  await clickAt(page, again, true);
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Sidebar · on every screen");
+  await expect(page.getByTestId("composer-target")).not.toHaveText("Invoices");
   await page.screenshot({ path: info.outputPath("3-cmd-click-sidebar.png") });
-  // Hovering the Sidebar plainly outlines nothing: the press would select the screen.
-  await page.keyboard.press("Escape");
-  await page.mouse.move(side.x + 1, side.y);
-  await expect(page.getByTestId("editor-hover")).toBeHidden();
 });
