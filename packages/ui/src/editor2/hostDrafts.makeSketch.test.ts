@@ -4,7 +4,7 @@
 import { type FramesStore, toasts } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
-import { draftCommands, type MadeRealPlace, makeSketchDraft } from "./hostDrafts.js";
+import { draftCommands, type MadeRealPlace, makeSketchDraft, pinnedStateOf } from "./hostDrafts.js";
 
 type Answer = { status: number; body: Record<string, unknown> };
 
@@ -211,5 +211,44 @@ describe("draftCommands().makeSketch (#1314)", () => {
     await draftCommands(both, vi.fn(), { getRoutes } as unknown as InspaApi, undefined, two).makeSketch!(MARKS, "s1", 1, { srcs: SRCS });
     expect(calls[0]!.body.parent).toEqual({ route: "/invoices" });
     expect(getRoutes).not.toHaveBeenCalled();
+  });
+});
+
+describe("Make this ×3 on a screen pinned to a state (DX-11, #1539)", () => {
+  const states = [
+    { id: "empty", label: "Empty", kind: "fixture" as const, count: 0 },
+    { id: "pin-a1", label: "Menu open", kind: "pinned" as const, count: 0 },
+  ];
+  const factsIn = (current: string | null) =>
+    ({ getState: () => ({ frames: { s1: { kind: "route", states, current } } }) }) as unknown as FramesStore;
+  const place = {
+    doc: { getState: () => ({ frames: [{ id: "s1", name: "Invoices", route: "/invoices", x: 0, y: 0, w: 1280, h: 800, src: null }] }) },
+    appUrl: async () => null,
+  } as unknown as MadeRealPlace;
+  const api = {
+    getRoutes: async () => ({ router: "react-router", routes: [{ path: "/invoices", page: { file: "src/pages/InvoicesPage.tsx", line: 4 } }] }),
+  } as unknown as InspaApi;
+
+  it("pinned to Empty: the parent names the state and the set is named for it", async () => {
+    const calls = stubFetch({ status: 200, body: { ok: true, name: "invoices-empty-ab12" } });
+    await draftCommands(factsIn("empty"), vi.fn(), api, undefined, place).makeSketch!(MARKS, "s1", 3);
+    expect(calls[0]!.body).toMatchObject({ takes: 3, parent: { route: "/invoices", file: "src/pages/InvoicesPage.tsx", state: "empty" } });
+    expect(String(calls[0]!.body.name)).toMatch(/^invoices-empty-[a-z0-9]+$/);
+  });
+
+  it("on the live data or a pinned recipe (replayed clicks, not data): no state, the default is explored", async () => {
+    for (const current of [null, "pin-a1"]) {
+      const calls = stubFetch({ status: 200, body: { ok: true, name: "invoices-x" } });
+      await draftCommands(factsIn(current), vi.fn(), api, undefined, place).makeSketch!(MARKS, "s1", 3);
+      expect((calls[0]!.body.parent as { state?: string }).state).toBeUndefined();
+    }
+  });
+
+  it("pinnedStateOf reads only fixture states", () => {
+    expect(pinnedStateOf({ current: "empty", states })).toBe("empty");
+    expect(pinnedStateOf({ current: "request-error", states: [] })).toBe("request-error");
+    expect(pinnedStateOf({ current: "pin-a1", states })).toBeUndefined();
+    expect(pinnedStateOf({ current: null, states })).toBeUndefined();
+    expect(pinnedStateOf(undefined)).toBeUndefined();
   });
 });

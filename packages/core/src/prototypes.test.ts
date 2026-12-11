@@ -22,6 +22,8 @@ import {
   screenDraftSlugs,
   validPromotionFile,
   validPromotionRoute,
+  stateBranchOf,
+  withStateBranch,
 } from "./prototypes.js";
 
 let root: string;
@@ -293,5 +295,42 @@ describe("withOriginPage (SR-8)", () => {
     expect(withOriginPage(fixture, { route: "/projects", file: "src/x.tsx" })).toEqual({ route: "/projects", file: "src/x.tsx" });
     expect(withOriginPage(fixture, { route: "/nowhere" })).toEqual({ route: "/nowhere" });
     expect(withOriginPage(fixture, null)).toBeNull();
+  });
+});
+
+describe("a page's state branch (DX-11, #1539)", () => {
+  const PAGE = [
+    "export function Page({ state }: { state: string }) {",
+    "  return (",
+    "    <main>",
+    '      {state === "error" ? (',
+    "        <p title=\"x: y\">We couldn't load it</p>",
+    '      ) : state === "empty" ? (',
+    "        <p>No invoices yet</p>",
+    "      ) : (",
+    "        <table />",
+    "      )}",
+    '      {state === "loading" && <Spinner label={"a)b"} />}',
+    "    </main>",
+    "  );",
+    "}",
+  ].join("\n");
+
+  it("finds a ternary arm, an && arm, and skips quotes, colons and brackets in strings", () => {
+    const at = (state: string) => {
+      const b = stateBranchOf(PAGE, state);
+      return b && PAGE.slice(b.start, b.end).trim();
+    };
+    expect(at("empty")).toBe("(\n        <p>No invoices yet</p>\n      )");
+    expect(at("error")).toBe("(\n        <p title=\"x: y\">We couldn't load it</p>\n      )");
+    expect(at("loading")).toBe('<Spinner label={"a)b"} />');
+    expect(at("request-error")).toBeUndefined();
+  });
+
+  it("takes only the state's branch from a take", () => {
+    const take = PAGE.replace("<main>", "<main className=\"loud\">").replace("<p>No invoices yet</p>", "<p data-x>Nothing here</p>");
+    const merged = withStateBranch(PAGE, take, "empty")!;
+    expect(merged).toBe(PAGE.replace("<p>No invoices yet</p>", "<p data-x>Nothing here</p>"));
+    expect(withStateBranch(PAGE, take, "request-error")).toBeUndefined();
   });
 });

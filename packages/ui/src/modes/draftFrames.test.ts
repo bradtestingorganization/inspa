@@ -10,6 +10,7 @@ import {
   rejectedChip,
   screenDraftFrame,
   shownDraftFrames,
+  stateNameOf,
 } from "./draftFrames.js";
 import { gitWordsIn } from "./shell.js";
 
@@ -111,5 +112,21 @@ describe("draftFrames", () => {
     const name = exploreDraftFrame(long, { showDrafts: true }).name;
     expect(name.length).toBeLessThanOrEqual(40);
     expect(name.endsWith("…")).toBe(true);
+  });
+});
+
+describe("a take explored from a screen pinned to a state (DX-11, #1539)", () => {
+  it("is named for the screen and the state, with its take's letter in a set", () => {
+    const b = explore({ id: "invoices-empty-b", parent: { route: "/invoices", file: "src/billing/InvoicesPage.tsx", state: "empty" }, intent: { asked: "make this (take B)", references: [] } });
+    expect(stateNameOf(b)).toBe("Invoices · empty · B");
+    expect(exploreDraftFrame(b, { showDrafts: false }).name).toBe("Invoices · empty · B");
+    const one = explore({ parent: { route: "/invoices", state: "error" }, intent: { asked: "make this", references: [] } });
+    expect(exploreDraftFrame(one, { showDrafts: false }).name).toBe("Invoices · error");
+  });
+
+  it("keeps the ask's name for the default state or no screen", () => {
+    expect(stateNameOf(explore({ parent: { route: "/invoices" } }))).toBeUndefined();
+    expect(stateNameOf(explore({ parent: null }))).toBeUndefined();
+    expect(exploreDraftFrame(explore(), { showDrafts: false }).name).toBe("Stat-first, two cards");
   });
 });

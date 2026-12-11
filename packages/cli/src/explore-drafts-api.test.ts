@@ -715,6 +715,91 @@ describe("Make it real back onto the parent screen (FR-19, #775)", () => {
   });
 });
 
+describe("Make this x3 on a screen pinned to a state (DX-11, #1539)", () => {
+  // Ledgerly's shape: one page, its states as branches of one conditional.
+  const INVOICES = [
+    'import { Card } from "../components/Card";',
+    "",
+    'export default function Invoices({ state = "normal" }: { state?: "normal" | "empty" | "error" }) {',
+    "  return (",
+    "    <main>",
+    '      <Card title="Invoices" />',
+    '      {state === "error" ? (',
+    '        <p className="state">We couldn\'t load your invoices</p>',
+    '      ) : state === "empty" ? (',
+    '        <p className="state">No invoices yet</p>',
+    "      ) : (",
+    "        <table />",
+    "      )}",
+    "    </main>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+  const empty = { route: "/invoices", file: "src/pages/Invoices.tsx", state: "empty" };
+  const box = [{ kind: "box", x: 0, y: 0, w: 300, h: 120 }];
+
+  beforeEach(async () => {
+    await write("src/pages/Invoices.tsx", INVOICES);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "invoices");
+  });
+
+  it("seeds each take at the empty branch, names it for the state, and Make it real changes only the empty-state JSX", async () => {
+    const made = await call("POST", "/api/sketch-drafts", { marks: box, name: "invoices-empty", takes: 3, parent: empty });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const explore = made.body.explore as Array<{ id: string; parent: { state?: string } }>;
+    expect(explore.map((r) => [r.id, r.parent.state])).toEqual([
+      ["invoices-empty-a", "empty"],
+      ["invoices-empty-b", "empty"],
+      ["invoices-empty-c", "empty"],
+    ]);
+    // Each take's edit lands in what the page draws when empty, not on the page's root.
+    const take = ((await call("GET", "/api/explore-drafts/invoices-empty-b")).body.files as Record<string, string>)["A.tsx"]!;
+    expect(take).toMatch(/<p data-inspa-edit="b"[^\n]*>No invoices yet/);
+    expect(take).toContain("<main>\n");
+
+    const picked = await call("POST", "/api/explore-drafts/invoices-empty-b/pick", { losers: ["invoices-empty-a", "invoices-empty-c"] });
+    expect(picked.status, JSON.stringify(picked.body)).toBe(200);
+    const r = await call("POST", "/api/explore-drafts/invoices-empty-b/make-real", { to: "route" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const page = await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8");
+    const before = INVOICES.split("\n");
+    const after = page.split("\n");
+    expect(after.length).toBe(before.length);
+    const changed = after.flatMap((line, i) => (line === before[i] ? [] : [i]));
+    expect(changed.map((i) => before[i])).toEqual(['        <p className="state">No invoices yet</p>']);
+    expect(after[changed[0]!]).toMatch(/data-inspa-edit="b"/);
+  });
+
+  it("only the state's branch lands even when the take changed other parts of the page", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: box, name: "invoices-empty", takes: 3, parent: empty });
+    const files = ((await call("GET", "/api/explore-drafts/invoices-empty-a")).body.files as Record<string, string>)["A.tsx"]!;
+    const loud = files.replace('<Card title="Invoices" />', '<Card title="Everything changed" />').replace("<table />", "<ul />");
+    expect((await call("POST", "/api/explore-drafts/invoices-empty-a/files", { files: { "A.tsx": loud } })).status).toBe(200);
+    const r = await call("POST", "/api/explore-drafts/invoices-empty-a/make-real", { to: "route" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const page = await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8");
+    expect(page).toContain('<Card title="Invoices" />');
+    expect(page).toContain("<table />");
+    expect(page).toMatch(/data-inspa-edit="a"[^\n]*>No invoices yet/);
+  });
+
+  it("says plainly when nothing in the page draws the state, and writes nothing", async () => {
+    const made = await call("POST", "/api/sketch-drafts", { marks: box, name: "invoices-loading", takes: 3, parent: { ...empty, state: "loading" } });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const r = await call("POST", "/api/explore-drafts/invoices-loading-a/make-real", { to: "route" });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Nothing on the \/invoices screen draws its loading state.*Make it real as a draft instead/);
+    expect(await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8")).toBe(INVOICES);
+  });
+
+  it("refuses a state that isn't a state name", async () => {
+    const r = await call("POST", "/api/sketch-drafts", { marks: box, takes: 3, parent: { ...empty, state: "../x" } });
+    expect(r.status).toBe(400);
+  });
+});
+
 describe("rewriteRelativeImports / parentSeedOf", () => {
   it("rewrites every relative specifier for the new place and leaves library imports alone", () => {
     const code = [
