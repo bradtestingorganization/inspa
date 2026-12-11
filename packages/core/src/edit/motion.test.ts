@@ -40,6 +40,12 @@ describe("the transition shorthand", () => {
     expect(() => parseMotionPatch({ states: { hover: [{ prop: "color", value: "red; }" }] } })).toThrow(MotionError);
     expect(() => parseMotionPatch({ states: { pressed: [{ prop: "color", value: "red" }] } })).toThrow(/state/);
     expect(() => parseMotionPatch({})).toThrow(/Nothing to change/);
+    // Nothing that could close the JSX string or the Tailwind class it is written into.
+    expect(() => parseMotionPatch({ transition: [{ property: "color", durationMs: 1, easing: 'cubic-bezier(0,0,1,1)" + alert(1) + "' }] })).toThrow(
+      MotionError,
+    );
+    expect(() => parseMotionPatch({ transition: [{ property: "color", durationMs: 1, easing: "linear(0, 1)] evil" }] })).toThrow(MotionError);
+    expect(() => parseMotionPatch({ states: { hover: [{ prop: "color", value: "`${x}`" }] } })).toThrow(MotionError);
   });
 });
 
@@ -164,6 +170,14 @@ describe("readMotion / editMotion on a project", () => {
     expect(await file("src/C.tsx")).toBe(`export const C = () => <div style={{ color: "red", transition: "opacity 200ms ease-out" }}>x</div>;\n`);
     await editMotion(dir, { src: "src/C.tsx:1:24", patch: { transition: [{ property: "opacity", durationMs: 300, easing: "ease-out", delayMs: 0 }] } });
     expect(await file("src/C.tsx")).toContain(`transition: "opacity 300ms ease-out"`);
+    const kept = await file("src/C.tsx");
+    await expect(
+      editMotion(dir, {
+        src: "src/C.tsx:1:24",
+        patch: { transition: [{ property: "opacity", durationMs: 1, easing: 'linear(0,1)" + alert(1) + "', delayMs: 0 }] },
+      }),
+    ).rejects.toMatchObject({ reason: "invalid" });
+    expect(await file("src/C.tsx")).toBe(kept);
     await expect(editMotion(dir, { src: "src/C.tsx:1:24", patch: { states: { hover: [{ prop: "color", value: "blue" }] } } })).rejects.toMatchObject({
       reason: "unsupported",
     });

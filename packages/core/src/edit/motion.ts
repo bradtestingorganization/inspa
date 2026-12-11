@@ -134,7 +134,8 @@ export function springEasing(name: string): { easing: string; durationMs: number
 }
 
 const NAMED_EASING = /^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/;
-const EASING_FN = /^(?:cubic-bezier|linear|steps|var)\(/;
+/** An easing function whose arguments are numbers, percentages, keywords or a custom property: nothing that can close a string or a class. */
+const EASING_FN = /^(?:cubic-bezier|linear|steps|var)\([\w\s.,%-]*\)$/;
 
 function isEasing(part: string): boolean {
   return NAMED_EASING.test(part) || EASING_FN.test(part);
@@ -206,7 +207,7 @@ function sameTransitions(a: readonly MotionTransition[], b: readonly MotionTrans
 // Validation
 
 const PROP = /^-{0,2}[a-z][a-z0-9-]{0,60}$/;
-const BAD_VALUE = /[;{}<>\n\r\\]|\/\*|!important/i;
+const BAD_VALUE = /[;{}<>\n\r\\"'`[\]]|\/\*|!important/i;
 
 export function validateMotionPatch(patch: MotionPatch): void {
   if (!patch.transition && !patch.states) throw new MotionError("invalid", "Nothing to change: send `transition` or `states`.");
