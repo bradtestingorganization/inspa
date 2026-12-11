@@ -11,6 +11,9 @@
  * - `runs.stopAll`: stop every queued and going run (the runs landing finish landing). Answers with the ids stopped.
  * - `runs.reorder { ids }`: those queued runs go first, in that order; the other queued runs follow as they were;
  *   running and ended runs keep their place. 409 `not-queued` (and nothing moves) when an id is not a queued run.
+ * - `runs.runInLane { id }` (#144, RN-3 Waiting card): a queued run waiting on another run's files starts now in its
+ *   own worktree lane and lands after, when lanes are on in Settings (`lanes`, the most lanes at once) and one is free.
+ *   404 `not-found`; 409 `no-lane` (not queued behind another run, lanes off, or every lane in use).
  * - Event `runs.queue { queued }`: the queued ids, in the order they will start, after every change of the queue.
  *
  * A run stopped at its ceiling (`budget`: tokens are `inputTokens + outputTokens`, dollars `costUsd` when the
@@ -91,6 +94,17 @@ export const reorderRunsCommand = defineCommand({
   response: z.object({ ok: z.literal(true), queued: z.array(RunIdSchema) }),
 });
 
+export const runInLaneCommand = defineCommand({
+  name: "runs.runInLane",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/run-in-lane",
+  summary:
+    "Run a queued run that waits on another run's files now, in its own worktree lane; it lands after. 404 not-found, 409 no-lane (not waiting on a run, lanes off in Settings, or every lane in use).",
+  request: z.object({ id: RunIdSchema }),
+  response: z.object({ ok: z.literal(true), run: RunRecordSchema }),
+});
+
 /** The queue changed: the queued ids, in the order they will start. */
 export const RunQueueEventSchema = z.object({
   type: z.literal("runs.queue"),
@@ -98,7 +112,7 @@ export const RunQueueEventSchema = z.object({
 });
 export type RunQueueEvent = z.infer<typeof RunQueueEventSchema>;
 
-export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;
+export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, runInLaneCommand] as const;
 
 /** The queue commands the daemon serves (`COMMANDS`): all of {@link runQueueCommands}. */
 export const daemonRunQueueCommands = runQueueCommands;

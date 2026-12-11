@@ -8,6 +8,7 @@ import {
   MAX_ENQUEUE_TARGETS,
   ReorderRunsRequestSchema,
   reorderRunsCommand,
+  runInLaneCommand,
   RunQueueEventSchema,
   runQueueCommands,
   RunRecordSchema,
@@ -68,8 +69,14 @@ describe("the prompt queue (#14)", () => {
     expect(RunRecordSchema.safeParse({ ...run, state: "stopped", stopReason: "tired" }).success).toBe(false);
   });
 
-  it("is on COMMANDS where the daemon serves it: enqueue, cancel, stopAll and reorder", () => {
-    expect(daemonRunQueueCommands.map((c) => c.name)).toEqual(["runs.enqueue", "runs.cancel", "runs.stopAll", "runs.reorder"]);
+  it("runs.runInLane takes a run id and answers with the run, now in its lane", () => {
+    expect(runInLaneCommand.request.safeParse({ id: "run-b" }).success).toBe(true);
+    expect(runInLaneCommand.request.safeParse({}).success).toBe(false);
+    expect(runInLaneCommand.response.safeParse({ ok: true, run: { ...run, state: "running", lane: "/p/.inspa/worktrees/run-b" } }).success).toBe(true);
+  });
+
+  it("is on COMMANDS where the daemon serves it: enqueue, cancel, stopAll, reorder and runInLane", () => {
+    expect(daemonRunQueueCommands.map((c) => c.name)).toEqual(["runs.enqueue", "runs.cancel", "runs.stopAll", "runs.reorder", "runs.runInLane"]);
     for (const c of daemonRunQueueCommands) expect(COMMANDS).toContain(c);
     expect(COMMANDS).toContain(enqueueRunsCommand);
     expect(new Set(runQueueCommands.map((c) => c.path)).size).toBe(runQueueCommands.length);

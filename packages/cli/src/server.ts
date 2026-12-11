@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { closeWarmAgents, getAgentFor } from "@inspa/core";
+import { closeWarmAgents, getAgentFor, readSettings, type DevServerStarter } from "@inspa/core";
 import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
@@ -20,6 +20,7 @@ import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
 import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
 import { createDaemonRuns, type DaemonRuns } from "./scheduler-routes.js";
+import { laneDevServer } from "./lane-devserver.js";
 
 export { readTokens } from "./routes/index.js";
 
@@ -74,6 +75,8 @@ export interface InspaServerOptions {
   draftsSyncDebounceMs?: number;
   /** The project file watcher's debounce (`file.changed`, #12, file-watcher.ts); `false` turns it off. */
   fileWatch?: { debounceMs?: number } | false;
+  /** #144: starts a lane's dev server (tests pass a stand-in). Default the launcher's dev-server manager. */
+  laneDevServer?: DevServerStarter;
 }
 
 export interface InspaServer {
@@ -266,6 +269,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
           session: () => editSession.ensure(),
           events,
           agent: () => (typeof editOpts.agent === "function" ? editOpts.agent() : (editOpts.agent ?? getAgentFor(editOpts.root, "edit"))),
+          // #144: Settings' `lanes`, read each time a run may take one (left out: off, an overlapping run queues).
+          lanes: { max: () => readSettings(editOpts.root).lanes ?? 0, startDevServer: opts.laneDevServer ?? laneDevServer() },
         })
       : undefined;
   const commands = [...createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) }), ...(daemonRuns?.routes ?? [])];
@@ -306,7 +311,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       await Promise.race([guestsLeave().catch(() => undefined), new Promise((ok) => (timer = setTimeout(ok, GUESTS_LEAVE_MS)))]);
       clearTimeout(timer);
     }
-    daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref) and the lease sweep ends
+    await daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref), its lane goes (capped)
     closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
     // socket drops its clients first; server.close() would otherwise wait on them.

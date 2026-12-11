@@ -68,6 +68,22 @@ describe("Live URL (DA-6)", () => {
   });
 });
 
+describe("lanes (#144)", () => {
+  it("saves a lane count from 1 to 8, turns lanes off with null or an empty string, refuses anything else", async () => {
+    expect(readSettings(root).lanes).toBeUndefined();
+    await writeSettings(root, { lanes: 3 });
+    expect(readSettings(root).lanes).toBe(3);
+    for (const bad of [0, 9, 2.5, "3", true, -1])
+      await expect(writeSettings(root, { lanes: bad })).rejects.toThrow(/lanes/);
+    expect(readSettings(root).lanes).toBe(3);
+    await writeSettings(root, { lanes: null });
+    expect(readSettings(root).lanes).toBeUndefined();
+    await writeSettings(root, { lanes: 8 });
+    await writeSettings(root, { lanes: "" });
+    expect(readSettings(root).lanes).toBeUndefined();
+  });
+});
+
 describe("daily cost caps per agent (#314, C10)", () => {
   it("saves a cap, merges per agent, removes one with null and all with costCaps: null", async () => {
     await writeSettings(root, { provider: "claude", costCaps: { claude: 5 } });
