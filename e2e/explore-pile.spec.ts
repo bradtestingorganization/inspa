@@ -130,16 +130,22 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   await pile(page).click();
   await expect(pile(page)).toHaveAttribute("aria-expanded", "true");
   await expect(losers(page)).toHaveCount(2, { timeout: 15_000 });
-  const s1 = (await page.locator('[data-frame="s1"]').boundingBox())!;
   for (const l of await losers(page).all()) {
     const chip = l.getByTestId("editor-frame-rejected");
     await expect(chip).toHaveText("Rejected");
     expect(await chip.getAttribute("title")).toMatch(/Lost/);
     await expect.poll(() => l.getByTestId("editor-frame-body").evaluate((el) => getComputedStyle(el).opacity)).toBe("0.6");
-    const b = (await l.boundingBox())!;
-    expect(b.x, "beside the frame, to its right").toBeGreaterThan(s1.x + s1.width);
-    expect(Math.abs(b.y - s1.y), "top-aligned with the frame").toBeLessThanOrEqual(8);
   }
+  // Beside the frame: right of it and top-aligned, measured in one frame (the camera may still be easing out).
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const s = document.querySelector('[data-frame="s1"]')!.getBoundingClientRect();
+        const ls = [...document.querySelectorAll('[data-frame^="explore:"]')].map((el) => el.getBoundingClientRect());
+        return ls.length === 2 && ls.every((b) => b.left > s.right && Math.abs(b.top - s.top) <= 8);
+      }),
+    )
+    .toBe(true);
   // The camera eased out to take in the frame and its pile: both losers are on screen.
   for (const l of await losers(page).all()) await expect(l).toBeInViewport({ ratio: 0.5 });
   await page.keyboard.press("ControlOrMeta+1");
