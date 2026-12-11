@@ -658,6 +658,9 @@ describe("prototype screens at handoff (#437)", () => {
       expect(body.indexOf("## New pages")).toBeLessThan(body.indexOf("## Why these pages look this way"));
       expect(body.indexOf("## Why these pages look this way")).toBeLessThan(body.indexOf("**Designer's notes**"));
       expect(status("billing")).toBe("handed-off");
+      // Promoting moved the status past the pick; the Decisions section still has it, from the take note.
+      expect(res.decisions.map((d) => d.id)).toEqual(["draft:billing"]);
+      expect(body).toContain("## Decisions");
       // The record stays out of the branch: only the page file lands.
       expect(sh(root, "ls-tree", "-r", "--name-only", res.branch)).not.toContain("inspa/drafts/");
     });
