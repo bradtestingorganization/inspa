@@ -33,6 +33,7 @@ import {
 } from "@inspa/protocol";
 import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ADD_ASSET_BODY_MAX, ADD_ASSET_REFUSALS } from "./edit-routes/asset-body.js";
 import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
@@ -71,7 +72,7 @@ const SESSION_WRITES = [
  * directly (the project routes use http.ts `readJsonBody`), or through the edit routes' stand-in (source-rev.ts
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. A write whose route reads more than the cap is read up to that route's
- * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: the other bodies over the cap (assets, the agent
+ * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: the other bodies over the cap (the agent
  * edit), areas whose schema is stricter than the route's own reply, which need a decision per
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
@@ -196,6 +197,13 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // ROUTE_REFUSALS (`ADD_FONT_REFUSALS`, core's `parseAddFont`, the reader the route uses): a body core refuses gets
   // the route's 400 sentence; one core takes (an unknown `category` it drops) is still the route's (#12).
   "tokens.addFont",
+  // Add asset, asset drop's "Add to <folder>" (edit-routes/assets.ts reads with edit-routes/shared.ts `readBody`, up to
+  // MAX_EDIT_BODY; an empty body is its "Body must be JSON" 400, so it is not on EMPTY_AS_OBJECT). Its body is read up
+  // to the route's own limit ({@link CHECKED_BODY_LIMITS}). A refusal is the route's own, through ROUTE_REFUSALS
+  // (`ADD_ASSET_REFUSALS`, core's `parseAssetUpload`, the reader the route uses): a body core refuses gets the route's
+  // 400 sentence; one core takes (a `name` that is not a string) is still the route's, as is what only `prepareAsset`
+  // judges (an empty file, an unsafe SVG) (#12).
+  "edit.addAsset",
   // The older Pick and hand off (#12): api.ts reads its body with `readJson` (http.ts `readBody`, 1,000,000 bytes, an
   // empty body is `{}`). A refusal is the route's own, through ROUTE_REFUSALS (`HANDOFF_REFUSALS`, handoff-body.ts,
   // the rule the route uses): a missing or non-string `id` gets the route's 400 `{ error }`. Anything else the schema
@@ -263,6 +271,7 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and storing a Scratch image (routes/scratch-images.ts `SCRATCH_IMAGE_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and Replace image (replace-image-body.ts `REPLACE_IMAGE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
  * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words)
+ * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words)
  * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
@@ -275,6 +284,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...SCRATCH_IMAGE_REFUSALS,
   ...REPLACE_IMAGE_REFUSALS,
   ...ADD_FONT_REFUSALS,
+  ...ADD_ASSET_REFUSALS,
   ...HANDOFF_REFUSALS,
 ]);
 
@@ -324,7 +334,8 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
  * route's own limit, so a body the route takes is never cut short by the check. A guest envelope carries an
  * `/api/edit` body, reference images included (MAX_EDIT_BODY); edit-api.ts reads a run's question and the run cards'
  * verbs (approve, reject, answer, resolve) with the same limit; a Scratch reference image is up to 8 MB in base64;
- * Replace image's upload is up to 2 MB in base64; Add font's local file is up to 5 MB in base64.
+ * Replace image's upload is up to 2 MB in base64; Add font's local file is up to 5 MB in base64; Add asset's file (up to
+ * 2 MB, in base64) is read up to MAX_EDIT_BODY.
  * A checked write whose route reads more than the cap joins this map in the same change.
  */
 export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
@@ -337,6 +348,7 @@ export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["canvas.addScratchImage", SCRATCH_IMAGE_BODY_MAX],
   ["edit.replaceImage", REPLACE_IMAGE_BODY_MAX],
   ["tokens.addFont", ADD_FONT_BODY_MAX],
+  ["edit.addAsset", ADD_ASSET_BODY_MAX],
 ]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */

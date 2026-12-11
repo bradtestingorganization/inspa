@@ -241,6 +241,44 @@
   color: var(--ink-2);
 }
 
+/* #1196: a pick's Why view: the criteria, the winner's why, each loser's reasons, every option's score. */
+.ed-turn-why-toggle {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.ed-turn-why-toggle[aria-expanded="true"] {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+.ed-turn-why {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+}
+.ed-turn-why-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+}
+.ed-turn-why-row dt {
+  color: var(--ink-3);
+}
+.ed-turn-why-row dd {
+  margin: 0;
+  color: var(--ink);
+}
+.ed-turn-why-score {
+  margin-left: 6px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Opened change view (State 2, inside 320 px slot) */
 .ed-hist-open {
   display: flex;

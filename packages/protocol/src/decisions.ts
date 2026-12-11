@@ -53,7 +53,13 @@ export const DecisionSchema = z.object({
   /** What was asked. */
   asked: z.string().optional(),
   /** The chosen take (a letter, or `mix` when sections of several were combined) and why. */
-  chosen: z.object({ letter: z.union([LetterSchema, z.literal("mix")]), summary: z.string(), why: z.string().optional() }),
+  chosen: z.object({
+    letter: z.union([LetterSchema, z.literal("mix")]),
+    summary: z.string(),
+    why: z.string().optional(),
+    /** The chosen option's check pass metrics at pick time, when the pick kept them (an explore pick, DX-2). */
+    metrics: OptionMetricsSchema.optional(),
+  }),
   /** The takes a mix used, when `chosen.letter` is `mix`. */
   mixed: z.array(DecisionOptionSchema).optional(),
   losers: z.array(DecisionLoserSchema),

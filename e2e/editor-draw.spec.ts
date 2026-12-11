@@ -8,8 +8,9 @@
 //   5. a drawn shape is clickable, movable and deletable in select mode, also over an app frame;
 //   6. a note drawn over a frame stays top level;
 //   7. ⌘Z undoes one stroke;
-//   8. the drawing is kept in the canvas document across a reload.
-import type { ChildProcess } from "node:child_process";
+//   8. the drawing is kept in the canvas document across a reload, in a fresh browser (no localStorage): on the explore
+//      ref, with git status clean (#1150, DR-7 "Stored").
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -78,6 +79,11 @@ test.beforeEach(async ({ page, request }) => {
   delete ws.scene;
   const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin: new URL(baseUrl).origin } });
   expect(put.ok(), await put.text()).toBe(true);
+  const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
+    data: { scene: { version: 1, layers: [] } },
+    headers: { origin: new URL(baseUrl).origin },
+  });
+  expect(cleared.ok(), await cleared.text()).toBe(true);
   await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
 });
 
@@ -195,7 +201,7 @@ test("⌘Z undoes one stroke", async ({ page }) => {
   await expect(layers(page)).toHaveCount(1);
 });
 
-test("the drawing is kept in the canvas document across a reload", async ({ page }) => {
+test("the drawing is kept in the canvas document across a reload, in a fresh browser, with git status clean", async ({ page, browser }) => {
   await open(page);
   await clickGap(page);
   await page.keyboard.press("r");
@@ -203,15 +209,29 @@ test("the drawing is kept in the canvas document across a reload", async ({ page
   await expect
     .poll(
       async () =>
-        ((await (await page.request.get(new URL("/api/workspace", baseUrl).toString())).json()) as { workspace?: { scene?: { layers?: unknown[] } } }).workspace
-          ?.scene?.layers?.length ?? 0,
-      {
-        timeout: 10_000,
-      },
+        ((await (await page.request.get(new URL("/api/draft-scene", baseUrl).toString())).json()) as { scene?: { layers?: unknown[] } }).scene?.layers
+          ?.length ?? 0,
+      { timeout: 10_000 },
     )
     .toBeGreaterThan(0);
   await page.reload();
   await expect(layers(page)).toHaveCount(1, { timeout: 15_000 });
+  // A fresh browser has no localStorage: the drawing comes from the canvas document.
+  const fresh = await browser.newContext();
+  try {
+    const other = await fresh.newPage();
+    await open(other);
+    await expect(layers(other)).toHaveCount(1, { timeout: 15_000 });
+  } finally {
+    await fresh.close();
+  }
+  // Kept on the explore ref, never in the working tree.
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: app, encoding: "utf8" }).trim();
+  expect(git("status", "--porcelain")).toBe("");
+  const refs = git("for-each-ref", "--format=%(refname)", "refs/inspa/explore/").split("\n").filter(Boolean);
+  expect(refs.length).toBeGreaterThan(0);
+  const onRef = JSON.parse(git("cat-file", "blob", `${refs[0]}:_canvas/canvas.json`)) as { scene: { layers: unknown[] } };
+  expect(onRef.scene.layers.length).toBe(1);
 });
 
 test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async ({ page }) => {
