@@ -44,10 +44,8 @@ export function parseHunks(diff: string): Hunk[] {
     }
     if (!cur) continue;
     if (raw.startsWith("\\")) continue; // "\ No newline at end of file"
-    if (raw.startsWith("+"))
-      cur.lines.push({ kind: "add", text: raw.slice(1), newNo: newNo++ });
-    else if (raw.startsWith("-"))
-      cur.lines.push({ kind: "del", text: raw.slice(1), oldNo: oldNo++ });
+    if (raw.startsWith("+")) cur.lines.push({ kind: "add", text: raw.slice(1), newNo: newNo++ });
+    else if (raw.startsWith("-")) cur.lines.push({ kind: "del", text: raw.slice(1), oldNo: oldNo++ });
     else if (raw.startsWith(" ") || raw === "") {
       // A bare empty line is an empty context line (some tools strip the leading space).
       cur.lines.push({
@@ -62,9 +60,7 @@ export function parseHunks(diff: string): Hunk[] {
 }
 
 /** A visible line, or a run of unchanged lines hidden behind "expand". */
-export type Row =
-  | { type: "line"; line: DiffLine }
-  | { type: "gap"; id: number; lines: DiffLine[] };
+export type Row = { type: "line"; line: DiffLine } | { type: "gap"; id: number; lines: DiffLine[] };
 
 /** Unchanged lines kept on each side of a change; longer runs collapse. */
 export const CONTEXT_LINES = 3;
@@ -73,14 +69,8 @@ export const CONTEXT_LINES = 3;
  * Keep `context` unchanged lines next to each change and fold the rest into gaps
  * (a gap of a single line is just shown). `expanded` holds gap ids to show in full.
  */
-export function collapseContext(
-  lines: DiffLine[],
-  context = CONTEXT_LINES,
-  expanded: ReadonlySet<number> = new Set(),
-): Row[] {
-  const changed = lines
-    .map((l, i) => (l.kind === "ctx" ? -1 : i))
-    .filter((i) => i >= 0);
+export function collapseContext(lines: DiffLine[], context = CONTEXT_LINES, expanded: ReadonlySet<number> = new Set()): Row[] {
+  const changed = lines.map((l, i) => (l.kind === "ctx" ? -1 : i)).filter((i) => i >= 0);
   const near = (i: number) => changed.some((c) => Math.abs(c - i) <= context);
   const rows: Row[] = [];
   let hidden: DiffLine[] = [];
@@ -88,8 +78,7 @@ export function collapseContext(
   const flush = () => {
     if (hidden.length === 0) return;
     const id = gapId++;
-    if (hidden.length === 1 || expanded.has(id))
-      for (const line of hidden) rows.push({ type: "line", line });
+    if (hidden.length === 1 || expanded.has(id)) for (const line of hidden) rows.push({ type: "line", line });
     else rows.push({ type: "gap", id, lines: hidden });
     hidden = [];
   };
@@ -142,16 +131,7 @@ export function splitPairs(lines: DiffLine[]): SplitPair[] {
 // --- syntax highlighting ---------------------------------------------------
 
 export type Lang = "ts" | "css" | "json" | null;
-export type TokenKind =
-  | "comment"
-  | "string"
-  | "keyword"
-  | "number"
-  | "tag"
-  | "attr"
-  | "prop"
-  | "punct"
-  | "text";
+export type TokenKind = "comment" | "string" | "keyword" | "number" | "tag" | "attr" | "prop" | "punct" | "text";
 export interface Token {
   kind: TokenKind;
   text: string;
@@ -161,8 +141,7 @@ export interface Token {
 export function langFor(file: string): Lang {
   const ext = /\.([a-z0-9]+)$/i.exec(file)?.[1]?.toLowerCase();
   if (!ext) return null;
-  if (["ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts"].includes(ext))
-    return "ts";
+  if (["ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts"].includes(ext)) return "ts";
   if (["css", "scss", "less"].includes(ext)) return "css";
   if (ext === "json") return "json";
   return null;
@@ -217,8 +196,7 @@ const RULES: Record<Exclude<Lang, null>, Rule[]> = {
 
 /** Tokens for one line; concatenating their text gives the line back exactly. */
 export function tokenize(line: string, lang: Lang): Token[] {
-  if (!lang || line === "")
-    return line === "" ? [] : [{ kind: "text", text: line }];
+  if (!lang || line === "") return line === "" ? [] : [{ kind: "text", text: line }];
   const rules = RULES[lang];
   const out: Token[] = [];
   const push = (kind: TokenKind, text: string) => {

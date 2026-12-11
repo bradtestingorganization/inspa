@@ -5,10 +5,7 @@
 import type { Finding } from "./api.js";
 
 /** Findings for one file, keyed by new-file line. Paths compare with forward slashes, no `./`. */
-export function findingsByLine(
-  file: string,
-  findings: readonly Finding[] | undefined,
-): Map<number, Finding[]> {
+export function findingsByLine(file: string, findings: readonly Finding[] | undefined): Map<number, Finding[]> {
   const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
   const out = new Map<number, Finding[]>();
   for (const f of findings ?? []) {
@@ -28,10 +25,8 @@ export function isClientBoundary(f: Finding): boolean {
  * finding its message (falling back to `needs "use client" for useState`).
  */
 export function findingText(f: Finding): string {
-  if (isClientBoundary(f))
-    return f.message || `needs "use client" for ${f.value}`;
-  if (f.kind === "rebuilt-component")
-    return `rebuilt component ${f.value}${f.suggestion ? ` — use ${f.suggestion}` : ""}`;
+  if (isClientBoundary(f)) return f.message || `needs "use client" for ${f.value}`;
+  if (f.kind === "rebuilt-component") return `rebuilt component ${f.value}${f.suggestion ? ` — use ${f.suggestion}` : ""}`;
   return `raw ${KIND_NOUN[f.kind] ?? f.kind} ${f.value}${f.suggestion ? ` — use ${f.suggestion}` : ""}`;
 }
 
@@ -51,9 +46,7 @@ const KIND_COUNT: Record<string, (n: number) => string> = {
 };
 
 /** Findings counted by kind: `1 colour, 2 spacing, 1 font size, 2 radii, 1 rebuilt component, 1 other` (known kinds first). */
-export function findingKinds(
-  findings: readonly Pick<Finding, "kind">[],
-): string {
+export function findingKinds(findings: readonly Pick<Finding, "kind">[]): string {
   const parts: string[] = [];
   let other = 0;
   for (const [kind, label] of Object.entries(KIND_COUNT)) {
