@@ -94,7 +94,10 @@ describe("an earlier session's set brought back (DX-12)", () => {
       const u = String(url);
       calls.push(`${init?.method ?? "GET"} ${u}`);
       if (u === "/api/explore-drafts?sessions=all")
-        return json({ session: "s2", drafts: [rec("now", "s2", "2026-12-11T10:00:00Z"), rec("plans-a", "s1", "2026-12-10T09:00:00Z"), rec("plans-b", "s1", "2026-12-10T09:00:01Z")] });
+        return json({
+          session: "s2",
+          drafts: [rec("now", "s2", "2026-12-11T10:00:00Z"), rec("plans-a", "s1", "2026-12-10T09:00:00Z"), rec("plans-b", "s1", "2026-12-10T09:00:01Z")],
+        });
       if (u.includes("/render")) return json({ takes: ["A"], pages: { A: "/__inspa/explore/x" } });
       if (u.includes("make-real")) return json({ ok: true, made: { id: "plans-b", to: "draft", name: "plans-b", files: [], step: 3, cleared: true } });
       if (init?.method === "DELETE" && u.includes("set=")) return json({ ok: true, set: "plans", ids: ["plans-a", "plans-b"] });

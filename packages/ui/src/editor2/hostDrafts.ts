@@ -373,7 +373,11 @@ export function splitExploreSessions(
         brought.push(...set);
         continue;
       }
-      const at = set.map((d) => d.createdAt).sort().at(-1) ?? "";
+      const at =
+        set
+          .map((d) => d.createdAt)
+          .sort()
+          .at(-1) ?? "";
       listed.push({ key, name, count: set.length, at, ...(set[0]?.intent.asked ? { asked: set[0].intent.asked } : {}) });
     }
     earlier.push(...listed.sort((a, b) => b.at.localeCompare(a.at)));
