@@ -351,8 +351,9 @@ export async function measure({
           .catch(() => 0)) > 0
       )
         return;
-      // Twice at most, 20 s each: a canvas that keeps the screen below live zoom must end in a result, not the cell's time limit.
-      if (reopened.length >= 2) return;
+      // Four times at most (measuring an element again can spend some, #1007), 20 s each: a canvas that keeps the screen
+      // below live zoom (#1230) must end in a result, not the cell's time limit.
+      if (reopened.length >= 4) return;
       const was = appSel;
       opened = await openScreen(page, route, { deadline: Math.min(deadline, Date.now() + 20_000) }).catch(() => opened);
       appSel = opened.selector;
