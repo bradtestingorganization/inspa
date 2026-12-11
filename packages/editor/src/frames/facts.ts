@@ -69,6 +69,11 @@ export interface FrameFacts {
     metrics?: readonly string[];
     peers: readonly string[];
   };
+  /**
+   * DX-6: the explore set this draft belongs to (the takes of one ask, or the options of one pick) when it has more
+   * than one, so the frame menu offers "Throw away the set".
+   */
+  exploreSet?: { name: string; size: number };
 }
 
 /** One of the app's breakpoints: the `AppBreakpointSchema` shape of `app.viewports` (#441). */
