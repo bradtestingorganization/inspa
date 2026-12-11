@@ -391,6 +391,26 @@ const settledIssues = async (page: Page) => {
   return last;
 };
 
+/**
+ * How many screens on the canvas render `selector` with `prop` computed to `value`, read from each frame's live page.
+ * Only frames with a live page count: the rail reads those and no others (backgroundChecks.ts).
+ */
+const screensRendering = async (page: Page, selector: string, prop: string, value: string) => {
+  let n = 0;
+  for (const el of await page.locator("[data-frame] iframe.ed-app[data-loaded]").elementHandles()) {
+    const doc = await el.contentFrame();
+    if (!doc) continue;
+    const has = await doc
+      .evaluate(
+        ([s, p, v]) => [...document.querySelectorAll(s)].some((e) => getComputedStyle(e).getPropertyValue(p) === v),
+        [selector, prop, value] as const,
+      )
+      .catch(() => false);
+    if (has) n++;
+  }
+  return n;
+};
+
 test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count drops by the screens that share it", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
@@ -410,14 +430,21 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   expect(before, "the rail counts the screens' findings once they have all reported").toBeGreaterThan(0);
   const row = fixable.first();
   const what = (await row.locator(".t").textContent()) ?? "";
-  // One finding is one row across screens: "4 screens: A, B, C, D". Fix writes the element once, which clears it on
-  // every screen that has it, so the rail loses one per screen (the row's own ×N is occurrences within one screen).
-  const shares = Number(/^(\d+) screens?:/.exec((await row.locator(".m").textContent()) ?? "")?.[1] ?? 1);
+  // The first fixable row is the seeded gap (beforeAll). PageHeader is one component that several screens render, so
+  // Fix writes it once and that clears the finding on every screen that renders it: the rail loses one per screen
+  // (the row's own ×N is occurrences within one screen). This list is Dashboard's alone, so its row can't say how many
+  // screens share the finding ("N screens:" is the all-screens list's); the screens' live pages say it.
+  expect(what, "the first fixable row is the seeded 13px gap in PageHeader").toMatch(/^13px gap on PageHeader/);
+  const shares = await screensRendering(page, ".page-header", "column-gap", "13px");
+  expect(shares, "Dashboard renders PageHeader, so at least its own screen shares the finding").toBeGreaterThan(0);
+  test.info().annotations.push({ type: "T-LS-10", description: `before ${before}, shared by ${shares} screens` });
   await row.getByTestId("checks-fix").click();
   // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
   await expect(list.getByTestId("checks-row").filter({ hasText: what }).first()).toHaveAttribute("data-fixed", "", { timeout: 2000 });
   await expect(list.getByTestId("checks-row").filter({ hasText: what })).toHaveCount(0, { timeout: 30_000 });
-  await expect.poll(() => issues(page), { timeout: 30_000 }).toBe(before - shares);
+  // Dashboard's own count drops at once (the panel keeps reading it); the other screens' drop when the rail's background
+  // sweep reads them again (every 20 s, up to 3 s a screen), so the poll gives it more than one sweep.
+  await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - shares);
   await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - shares} issues?$`));
 });
 
