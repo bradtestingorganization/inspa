@@ -296,7 +296,9 @@ test("⌘. pressed before the edit is posted stops the run; nothing lands", asyn
   await expect(card).toHaveAttribute("data-status", "stopped");
   expect(await sessionSteps()).toBe(before);
   expect(edits).toEqual([]);
-  await page.unroute("**/api/session");
+  // Reads the host made after ⌘. may still be in the route's 3 s delay: let them finish before the page closes, or
+  // their continue() lands on a closed page ("Route is already handled!").
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 /** The step the session's files are at (`GET /api/session`'s `session.cur`); 0 before the first edit. */
