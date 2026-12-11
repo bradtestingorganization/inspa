@@ -191,7 +191,9 @@ test("Create invoice shows the new row; Reset restores it; Save as state writes 
   await expect(page.frameLocator(APP_FRAME).first().getByText("Saved Co")).toBeVisible();
 
   // Back to Data: picking a state is saved in the layout, and the next tests share this app and its layout.
-  const layout = async () => (await page.request.get(new URL("/api/workspace", baseUrl).toString())).text();
+  // Each probe is bounded, so a read that stalls on a busy runner is asked again within the poll, not waited out until
+  // the test's own timeout (#1519: a local run under load sat in one request for the rest of the test).
+  const layout = async () => (await page.request.get(new URL("/api/workspace", baseUrl).toString(), { timeout: 5_000 })).text();
   await expect.poll(async () => (await layout()).includes("three-invoices"), { timeout: 10_000 }).toBe(true);
   await page
     .locator('[data-frame="s1"]')
