@@ -322,10 +322,14 @@ test.describe("Make this on a drawing", () => {
     // The set lands in the explore row under the screens: pan down to it.
     await page.keyboard.press("Escape");
     const pickB = frame("b").getByTestId("editor-frame-pick-explore");
-    for (let i = 0; i < 12 && (await frame("b").boundingBox())!.y > 300; i++) {
+    // (Earlier tests' drafts share the row, so pan both ways until B sits mid-screen.)
+    for (let i = 0; i < 10; i++) {
+      const b = (await frame("b").boundingBox())!;
+      const [dx, dy] = [b.x + b.width / 2 - 720, b.y - 250];
+      if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
       await page.mouse.move(720, 450);
-      await page.mouse.wheel(0, 200);
-      await page.waitForTimeout(150);
+      await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
+      await page.waitForTimeout(200);
     }
     // Header chips show on hover (V3-02 › Header chips).
     const bb = (await frame("b").boundingBox())!;
