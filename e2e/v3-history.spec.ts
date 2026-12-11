@@ -480,7 +480,15 @@ test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards 
     // Sample every frame from the click until the new card has settled.
     const sampling = page.evaluate(
       (old) =>
-        new Promise<{ born: string[]; motions: string[]; states: string[]; moved: string[]; props: string[]; tops: Record<string, number[]>; fromY: Record<string, number> }>((resolve) => {
+        new Promise<{
+          born: string[];
+          motions: string[];
+          states: string[];
+          moved: string[];
+          props: string[];
+          tops: Record<string, number[]>;
+          fromY: Record<string, number>;
+        }>((resolve) => {
           const born = new Set<string>();
           const motions: string[] = [];
           const states: string[] = [];
