@@ -1216,3 +1216,253 @@ export async function readExplorePickTrail(root: string, sessionId: string, name
     return undefined;
   }
 }
+
+// ---- changing your mind: bring back, pick instead (DX-9) ----------------
+
+/**
+ * The folder of the explore ref that notes each History step that changed explore drafts in place (DX-9: Brought back
+ * B, Picked B instead of A): `_steps/<n>.json`, every file the step changed with its text before and after, so undoing
+ * the step puts the files back ({@link reconcileExploreSteps}) and a redo puts the change back. Skipped by listing.
+ */
+export const EXPLORE_STEPS_DIR = "_steps";
+
+/** One step's note: the session step that holds it (its `at`), when it was made, and each file before and after. */
+export interface ExploreStepNote {
+  step: string;
+  made: string;
+  files: Record<string, { before: string | null; after: string | null }>;
+}
+
+/** What a bring-back or pick-instead would change, worked out before its History step is made. */
+export interface ExploreStepPlan {
+  /** The pick it changes (`plans`). */
+  name: string;
+  /** The take it is about (`B`). */
+  option: string;
+  /** The take that was picked until now (`A`); a pick-instead only. */
+  instead?: string;
+  /** Each file of the explore ref to write, by its path on the ref, with its new text. */
+  files: Record<string, string>;
+}
+
+async function blobAt(top: string, tip: string | undefined, file: string): Promise<string | null> {
+  if (!tip) return null;
+  const r = await run(top, ["cat-file", "blob", `${tip}:${file}`]);
+  return r.code === 0 ? r.out.toString("utf8") : null;
+}
+
+const recordPath = (id: string) => `${id}/${EXPLORE_RECORD_FILE}`;
+const trailPath = (name: string) => `${EXPLORE_PICKS_DIR}/${name}/${EXPLORE_PICK_TRAIL_FILE}`;
+const intentPath = (name: string) => `${EXPLORE_PICKS_DIR}/${name}/intent.md`;
+const jsonText = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+
+/** A pick's trail as DX-9 keeps it: a loser brought back says so, and a pick made instead names the take it replaced. */
+type StepTrail = Omit<ExplorePickTrail, "losers"> & { losers: Array<ExplorePickTrail["losers"][number] & { broughtBack?: boolean }>; instead?: string };
+
+async function trailsOf(top: string, tip: string): Promise<Array<{ name: string; trail: StepTrail }>> {
+  const out: Array<{ name: string; trail: StepTrail }> = [];
+  for (const e of await listTree(top, tip, EXPLORE_PICKS_DIR)) {
+    const [, name, file, ...rest] = e.path.split("/");
+    if (!name || file !== EXPLORE_PICK_TRAIL_FILE || rest.length || !isDraftName(name)) continue;
+    try {
+      out.push({ name, trail: JSON.parse((await blob(top, e.sha)).toString("utf8")) as StepTrail });
+    } catch {
+      /* a trail that doesn't parse is skipped */
+    }
+  }
+  return out;
+}
+
+/** Add `extra` to take `letter`'s note in an intent record's text (`rejected: too busy; brought back`). */
+function intentWithNote(text: string | null, letter: string, note: (was: string | undefined) => string | undefined): string | null {
+  if (text === null) return null;
+  const record = parseIntent(text);
+  const takes = record.takes.map((t) => {
+    if (t.letter !== letter) return t;
+    const next = note(t.note);
+    const { note: _drop, ...rest } = t;
+    return next ? { ...rest, note: next } : rest;
+  });
+  return formatIntent({ ...record, takes });
+}
+
+/**
+ * Plan bringing back explore draft `id`, an option that lost a pick (DX-9; Decisions › Losing options: "kept so you can
+ * change your mind"): it becomes a candidate again, its Rejected block goes, and the pick's trail and intent record keep
+ * its reasons, marked brought back. Writes nothing: {@link applyExploreStep} does, once the History step is made.
+ */
+export async function planBringBack(root: string, sessionId: string, id: string): Promise<ExploreStepPlan> {
+  const top = await topOf(root);
+  const tip = await tipOf(top, exploreRef(sessionId));
+  const text = isDraftName(id) ? await blobAt(top, tip, recordPath(id)) : null;
+  const record = text === null ? undefined : parseRecord(text);
+  if (!record) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to bring back`);
+  if (!record.rejected) throw new ExploreDraftError("bad-input", "That option wasn't set aside, so there is nothing to bring back");
+  const name = record.rejected.pick;
+  const option = record.rejected.option ?? takeLetterOf(record);
+  const { rejected: _gone, ...rest } = record;
+  const files: Record<string, string> = { [recordPath(id)]: jsonText(rest) };
+  if (isDraftName(name)) {
+    const trailText = await blobAt(top, tip, trailPath(name));
+    if (trailText !== null) {
+      try {
+        const trail = JSON.parse(trailText) as StepTrail;
+        files[trailPath(name)] = jsonText({ ...trail, losers: trail.losers.map((l) => (l.id === id ? { ...l, broughtBack: true } : l)) });
+      } catch {
+        /* a trail that doesn't parse is left as it is */
+      }
+    }
+    const intent = intentWithNote(await blobAt(top, tip, intentPath(name)), option, (was) => (was && !/brought back$/.test(was) ? `${was}; brought back` : (was ?? "brought back")));
+    if (intent !== null) files[intentPath(name)] = intent;
+  }
+  return { name, option, files };
+}
+
+/**
+ * Plan picking explore draft `id` instead (DX-9): it must be an option of an explore pick that was brought back. The
+ * pick is re-run as one change: `id` wins, the take picked until now becomes a Rejected take with `reasons`, the other
+ * losers now lost to `id`, and the pick's trail and intent record say so. Writes nothing (see {@link applyExploreStep}).
+ */
+export async function planPickInstead(
+  root: string,
+  sessionId: string,
+  id: string,
+  input: { why?: string; reasons?: readonly string[] } = {},
+): Promise<ExploreStepPlan> {
+  const top = await topOf(root);
+  const tip = await tipOf(top, exploreRef(sessionId));
+  const text = isDraftName(id) && tip ? await blobAt(top, tip, recordPath(id)) : null;
+  const record = text === null ? undefined : parseRecord(text);
+  if (!record || !tip) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to pick`);
+  if (record.rejected) throw new ExploreDraftError("bad-input", "Bring that option back before you pick it");
+  const found = (await trailsOf(top, tip)).find(({ trail }) => trail.losers.some((l) => l.id === id));
+  if (!found) throw new ExploreDraftError("not-found", "That option isn't part of a pick you made, so there is nothing to pick it instead of");
+  const { name, trail } = found;
+  const oldText = await blobAt(top, tip, recordPath(trail.winner));
+  const old = oldText === null ? undefined : parseRecord(oldText);
+  if (!old) throw new ExploreDraftError("not-found", "The option picked before is gone, so pick this one with Pick");
+  const won = takeLetterOf(record);
+  const was = trail.option;
+  const reasons = (input.reasons ?? []).map(oneLineText).filter(Boolean);
+  const why = input.why ? oneLineText(input.why) : "";
+  const files: Record<string, string> = {};
+  files[recordPath(old.id)] = jsonText({
+    ...old,
+    rejected: { pick: name, option: was, won, reasons, ...(trail.criteria.length ? { criteria: trail.criteria } : {}) },
+  });
+  // The other losers of the pick now lost to the take picked instead.
+  for (const l of trail.losers) {
+    if (l.id === id) continue;
+    const t = await blobAt(top, tip, recordPath(l.id));
+    const r = t === null ? undefined : parseRecord(t);
+    if (r?.rejected?.pick === name && r.rejected.won !== won) files[recordPath(l.id)] = jsonText({ ...r, rejected: { ...r.rejected, won } });
+  }
+  const next: StepTrail = {
+    ...trail,
+    winner: id,
+    option: won,
+    instead: was,
+    losers: [{ id: old.id, option: was, reasons }, ...trail.losers.filter((l) => l.id !== id).map(({ broughtBack: _b, ...l }) => l)],
+    at: new Date().toISOString(),
+  };
+  if (why) next.why = why;
+  else delete next.why;
+  files[trailPath(name)] = jsonText(next);
+  const intentText = await blobAt(top, tip, intentPath(name));
+  if (intentText !== null) {
+    let intent = parseIntent(intentText);
+    if (intent.takes.some((t) => t.letter === won)) {
+      intent = withPick(intent, won, why || undefined);
+      intent = {
+        ...intent,
+        takes: intent.takes.map((t) =>
+          t.letter === was ? { ...t, note: `rejected${reasons.length ? `: ${reasons.join("; ")}` : ""}; picked ${won} instead` } : t,
+        ),
+      };
+      intent = withPickedAt(intent, next.at!);
+      files[intentPath(name)] = formatIntent(intent);
+    }
+  }
+  return { name, option: won, instead: was, files };
+}
+
+/**
+ * Write a plan's files to the explore ref and note them against History step `step` (its `at`), in ONE change, so
+ * {@link reconcileExploreSteps} can take them back when the step is undone. The working tree is never touched.
+ */
+export async function applyExploreStep(root: string, sessionId: string, step: string, files: Readonly<Record<string, string>>): Promise<void> {
+  const top = await topOf(root);
+  const made = new Date().toISOString();
+  await commitChange(top, exploreRef(sessionId), `inspa explore: step ${step}`, async (env, tip) => {
+    const note: ExploreStepNote = { step, made, files: {} };
+    for (const [file, after] of Object.entries(files)) {
+      const before = await blobAt(top, tip, file);
+      if (before === after) continue;
+      note.files[file] = { before, after };
+      await addBlob(top, env, file, after);
+    }
+    if (!Object.keys(note.files).length) return false;
+    await addBlob(top, env, `${EXPLORE_STEPS_DIR}/${createHash("sha256").update(`${step}\0${made}`).digest("hex").slice(0, 16)}.json`, jsonText(note));
+    return true;
+  });
+}
+
+/**
+ * Keep the explore ref in step with History for DX-9's steps, as {@link reconcileMadeReal} does for Make it real: a
+ * step that is undone (or dropped by a new step after an undo) has its files put back as they were before it, and a
+ * redone one has them as it left them. A file changed since by something else (thrown away, picked again) is left
+ * alone. Returns true when it changed the ref.
+ */
+export async function reconcileExploreSteps(s: Session): Promise<boolean> {
+  const top = await gitOk(path.resolve(s.root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return false;
+  const ref = exploreRef(s.id);
+  const tip = await tipOf(top, ref);
+  if (!tip) return false;
+  const notes: Array<ExploreStepNote & { path: string; state: "live" | "undone" | "gone" }> = [];
+  for (const e of await listTree(top, tip, EXPLORE_STEPS_DIR)) {
+    try {
+      const n = JSON.parse((await blob(top, e.sha)).toString("utf8")) as ExploreStepNote;
+      if (typeof n.step !== "string" || !n.files || typeof n.files !== "object") continue;
+      const at = s.checkpoints.findIndex((c) => c.at === n.step);
+      notes.push({ ...n, path: e.path, state: at < 0 ? "gone" : at <= s.cur ? "live" : "undone" });
+    } catch {
+      /* a note that doesn't parse is skipped */
+    }
+  }
+  if (!notes.length) return false;
+  notes.sort((a, b) => a.made.localeCompare(b.made));
+  // Each file as History says it should be: the last live step's after, unless an undone (or dropped) step came later.
+  const want = new Map<string, { text: string | null; known: Set<string | null> }>();
+  const undoneSeen = new Set<string>();
+  for (const n of notes) {
+    for (const [file, { before, after }] of Object.entries(n.files)) {
+      const w = want.get(file) ?? { text: null, known: new Set<string | null>() };
+      w.known.add(before).add(after);
+      if (n.state === "live") w.text = after;
+      else if (n.state === "gone") w.text = before;
+      else if (!undoneSeen.has(file)) {
+        w.text = before;
+        undoneSeen.add(file);
+      }
+      want.set(file, w);
+    }
+  }
+  const gone = notes.filter((n) => n.state === "gone").map((n) => n.path);
+  const changed = await commitChange(top, ref, "inspa explore: follow History", async (env, t) => {
+    let any = false;
+    for (const [file, w] of want) {
+      const now = await blobAt(top, t, file);
+      if (now === w.text || !w.known.has(now) || now === null) continue;
+      if (w.text === null) await git(top, ["update-index", "--force-remove", "--", file], { env });
+      else await addBlob(top, env, file, w.text);
+      any = true;
+    }
+    if (gone.length) {
+      await git(top, ["update-index", "--force-remove", "-z", "--stdin"], { env, input: `${gone.join("\0")}\0` });
+      any = true;
+    }
+    return any;
+  });
+  return changed !== undefined && changed !== tip;
+}
