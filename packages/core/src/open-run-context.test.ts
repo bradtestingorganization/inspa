@@ -64,7 +64,12 @@ describe("openRunContext (#1133)", () => {
     writeFileSync(join(tmp, "src/screens/BillingPlans.tsx"), "export function BillingPlans() {\n  return <h1>Plans</h1>;\n}\n");
     const { openRun } = openRunContext(tmp);
     // The name guess would say BillingPlans.tsx for /billing; discovery knows InvoicesPage draws it.
-    expect(openRun.screens.find((s) => s.route === "/billing")).toEqual({ route: "/billing", name: "Billing", file: "src/screens/InvoicesPage.tsx", source: "page" });
+    expect(openRun.screens.find((s) => s.route === "/billing")).toEqual({
+      route: "/billing",
+      name: "Billing",
+      file: "src/screens/InvoicesPage.tsx",
+      source: "page",
+    });
     // The routes render inside App.tsx, the file that declares them: that is the shell, on both screens.
     expect(openRun.shell).toEqual(["src/App.tsx"]);
     expect(fakeOpenPlan({ prompt: "make the billing title bigger", openRun })?.items[0]?.file).toBe("src/screens/InvoicesPage.tsx");
@@ -92,7 +97,9 @@ describe("openRunContext (#1133)", () => {
       expect(fakeOpenPlan({ prompt: "make the invoices table header bold", openRun })).toEqual({
         items: [{ file: page, screen: "/invoices", why: "the Invoices screen" }],
       });
-      expect(fakeOpenPlan({ prompt: "add a footer to every screen", openRun })).toEqual({ items: [{ file: layout, screen: "*", why: "shared by every screen" }] });
+      expect(fakeOpenPlan({ prompt: "add a footer to every screen", openRun })).toEqual({
+        items: [{ file: layout, screen: "*", why: "shared by every screen" }],
+      });
       expect(describeOpenRun(openRun)).toContain(`Shared by every screen (the app shell): ${layout}.`);
     });
   }
