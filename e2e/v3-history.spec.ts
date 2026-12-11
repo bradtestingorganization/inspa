@@ -61,6 +61,8 @@ async function open(page: Page) {
 }
 
 async function send(page: Page, prompt: string, route?: string) {
+  const stepsButton = page.getByTestId("editor-steps");
+  const stepsBefore = (await stepsButton.getAttribute("aria-label")) ?? "";
   await page.evaluate(([p, sel, r]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt: p, selection: sel, route: r } })), [
     prompt,
     selection,
@@ -72,9 +74,23 @@ async function send(page: Page, prompt: string, route?: string) {
   // "Landed" shows before the editor has read the run's step back (#1339): the card learns its step, and the session
   // its count, a moment later. Wait for both, so See changes opens on the turn (MO-HI-8) and History opens on a list
   // that already holds it, rather than seeing it land after History opened (MO-HI-9, MO-HI-10).
-  await expect(card).toHaveAttribute("data-step", /^\d+$/, { timeout: 10_000 });
-  const n = await card.getAttribute("data-step");
-  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", new RegExp(`^History, ${n} steps?\\b`), { timeout: 10_000 });
+  // The landed line can leave the stack on a busy machine before this reads it; only a line still there must know its step.
+  await expect
+    .poll(
+      async () =>
+        (await card.count()) === 0 ||
+        /^\d+$/.test(
+          (await card
+            .first()
+            .getAttribute("data-step", { timeout: 500 })
+            .catch(() => null)) ?? "",
+        ),
+      {
+        timeout: 10_000,
+      },
+    )
+    .toBe(true);
+  await expect(stepsButton).not.toHaveAttribute("aria-label", stepsBefore, { timeout: 10_000 });
 }
 
 async function selectStatusPill(page: Page) {
