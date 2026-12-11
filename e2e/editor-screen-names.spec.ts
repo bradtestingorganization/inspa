@@ -131,6 +131,8 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
           (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; label?: string }> }).screens.find(
             (s) => s.id === id,
           )?.label,
+        // The save is a server round trip, like the first layout: the same budget under CI load.
+        { timeout: 30_000 },
       )
       .toBe("Money in");
     await page.reload();
