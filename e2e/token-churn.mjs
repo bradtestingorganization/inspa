@@ -41,7 +41,11 @@ export function classify(before, after) {
   if (before.replace(/\s+/g, "") === after.replace(/\s+/g, "")) return "reformat";
   const names = [declaredNames(before), declaredNames(after)];
   if (!sameMultiset(names[0], names[1])) return "rename";
-  const lines = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = (t) =>
+    t
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
   if (sameMultiset(lines(before), lines(after))) return "reorder";
   return "changed";
 }

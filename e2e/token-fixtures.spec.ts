@@ -14,11 +14,14 @@ import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa }
 interface Golden {
   tokens: Array<{ name: string; css?: string; modes: Record<string, { value: string; resolved: string }> }>;
 }
+/** Dark mode on <html>: Tailwind's `dark` variant is a class; the CSS-variable fixtures use data-theme. */
+const darkClass = (el: HTMLElement): void => el.classList.add("dark");
+const darkTheme = (el: HTMLElement): void => void (el.dataset.theme = "dark");
 const FIXTURES = [
-  { name: "tokens-tailwind4", dark: (el: HTMLElement) => el.classList.add("dark") },
-  { name: "tokens-cssvars", dark: (el: HTMLElement) => (el.dataset.theme = "dark") },
-  { name: "tokens-json", dark: (el: HTMLElement) => (el.dataset.theme = "dark") },
-] as const;
+  { name: "tokens-tailwind4", dark: darkClass },
+  { name: "tokens-cssvars", dark: darkTheme },
+  { name: "tokens-json", dark: darkTheme },
+];
 const SCREENS = [
   { id: "s1", route: "/invoices", label: "Invoices" },
   { id: "s2", route: "/settings", label: "Settings" },
