@@ -35,7 +35,17 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   run), and a test red in check reds of two or more different PR sets is marked a likely flake, so whether a recheck
   caught a real break needs no manual log reading.
 
-  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--merge-check] [--json]
+- runner-minutes (with --runner-minutes [--max-runs 150], #1522; one jobs call per run, newest runs first): the minutes each job held a runner (started_at -> completed_at of
+  every job of the run's latest attempt), summed per ci.yml PR run (p50/p75/total) and per workflow over every
+  workflow's completed runs in the window (all events), with ci.yml PR runs' share of the total. On full-suite PR runs
+  (all four e2e shards did work and ended green) the slowest shard over the mean shard: the e2e critical path that
+  e2e/shards.mjs balances by e2e/durations.json.
+- spec durations (--spec-durations RUN_ID): each e2e spec file's seconds summed from the `list` reporter lines of that
+  run's e2e shard logs (every attempt, retries included), as JSON for e2e/durations.json. Run it on a full-suite run.
+
+  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--merge-check]
+                              [--runner-minutes [--max-runs 150]] [--json]
+  python3 tools/ci_metrics.py --spec-durations 48833705548 > e2e/durations.json
 
 It only reads: no rerun, no comment.
 """
@@ -62,6 +72,11 @@ MAIN_RED_BRANCHES = 3  # a test red on this many distinct PR branches in the win
 # the `failed` block: the numbered "1) [project] › ..." headers above it also list tests that passed on their retry.
 SUMMARY_COUNT = re.compile(r"^\S+Z\s+\d+ (\w+)\s*$")
 SUMMARY_TEST = re.compile(r"^\S+Z\s+\[[^\]]+\] › (\S+?):\d+:\d+ › (.*?)[\s─]*$")
+# A finished attempt in the `list` reporter's log: "<timestamp>   ✓   12 [project] › e2e/x.spec.ts:12:3 › title (5.0s)"
+# (✘ for a failed attempt, a retry included; a skipped test, "-", has no duration).
+TEST_LINE = re.compile(r"^\S+Z\s+[✓✘]\s+\d+ \[[^\]]+\] › (e2e/[\w.-]+\.spec\.ts):\d+:\d+ › .*\((\d+(?:\.\d+)?)(ms|s|m)\)\s*$")
+TEST_UNIT = {"ms": 0.001, "s": 1.0, "m": 60.0}
+E2E_SHARDS = [c for c in board.REQUIRED_CHECKS if c.startswith("e2e (")]
 
 
 def ts(s: str | None) -> dt.datetime | None:
@@ -229,6 +244,73 @@ def render(m: dict, window: str) -> str:
     return "\n".join(lines)
 
 
+def spec_durations(logs: list[str]) -> dict[str, float]:
+    """Each spec file's seconds in these e2e job logs: the sum of its tests' attempts (TEST_LINE), sorted by file."""
+    out: dict[str, float] = {}
+    for log in logs:
+        for line in log.splitlines():
+            m = TEST_LINE.match(line)
+            if m:
+                out[m.group(1)] = out.get(m.group(1), 0.0) + float(m.group(2)) * TEST_UNIT[m.group(3)]
+    return {k: round(v, 1) for k, v in sorted(out.items())}
+
+
+def job_minutes(js: list[dict]) -> float:
+    """The runner-minutes of one run: every job's started_at -> completed_at (a skipped shard counts its seconds)."""
+    return sum(m for m in (minutes(j.get("started_at"), j.get("completed_at")) for j in js) if m is not None)
+
+
+def shard_balance(js: list[dict]) -> dict | None:
+    """The e2e shards of a full-suite run (every one of E2E_SHARDS did work and ended green): their minutes, the
+    slowest and the slowest over the mean. None for any other run (an affected-only plan, a red or missing shard)."""
+    shards = {j.get("name"): j for j in js if j.get("name") in E2E_SHARDS}
+    mins = [minutes(j.get("started_at"), j.get("completed_at")) for j in shards.values()
+            if j.get("conclusion") == "success"]
+    mins = [m for m in mins if m is not None and m * 60 > SKIP_SECONDS]
+    if len(shards) != len(E2E_SHARDS) or len(mins) != len(E2E_SHARDS):
+        return None
+    mean = sum(mins) / len(mins)
+    return {"shards": sorted(round(m, 1) for m in mins), "max": max(mins), "ratio": max(mins) / mean}
+
+
+def runner_minutes(pr_runs: list[dict], pr_jobs: dict[int, list[dict]], all_runs: list[dict],
+                   all_jobs: dict[int, list[dict]]) -> dict:
+    """Runner-minutes per ci.yml PR run (`pr_runs`, any conclusion, jobs in `pr_jobs`) and per workflow (`all_runs`
+    of every workflow and event, jobs in `all_jobs`), and the shard balance of the full-suite PR runs."""
+    per_run = [job_minutes(pr_jobs[r["id"]]) for r in pr_runs if r["id"] in pr_jobs]
+    wf: dict[str, list[float]] = {}
+    for r in all_runs:
+        if r["id"] in all_jobs:
+            wf.setdefault(r.get("name") or r.get("path") or "?", []).append(job_minutes(all_jobs[r["id"]]))
+    total = sum(sum(v) for v in wf.values())
+    full = [b for b in (shard_balance(pr_jobs[r["id"]]) for r in pr_runs if r["id"] in pr_jobs) if b]
+    ratios, slowest = [b["ratio"] for b in full], [b["max"] for b in full]
+    return {
+        "pr_runs": len(per_run), "pr_run_p50": pct(per_run, 50), "pr_run_p75": pct(per_run, 75),
+        "pr_total": sum(per_run), "pr_share": sum(per_run) / total if total else None, "total": total,
+        "workflows": {k: {"runs": len(v), "minutes": round(sum(v), 1), "per_run_p50": pct(v, 50)}
+                      for k, v in sorted(wf.items(), key=lambda kv: -sum(kv[1]))},
+        "full_suite_runs": len(full), "shard_ratio_p50": pct(ratios, 50), "shard_ratio_max": max(ratios, default=None),
+        "slowest_shard_p50": pct(slowest, 50), "slowest_shard_max": max(slowest, default=None),
+        "full_suite_shards": [b["shards"] for b in full],
+    }
+
+
+def render_runner_minutes(m: dict) -> str:
+    share = "-" if m["pr_share"] is None else f"{100 * m['pr_share']:.0f}%"
+    lines = [f"runner-minutes per ci.yml PR run: p50 {fmt(m['pr_run_p50'])}, p75 {fmt(m['pr_run_p75'])} over "
+             f"{m['pr_runs']} runs ({fmt(m['pr_total'])}, {share} of all workflows' {fmt(m['total'])})"]
+    for k, v in m["workflows"].items():
+        lines.append(f"  {k}: {v['runs']} runs, {fmt(v['minutes'])} (p50 {fmt(v['per_run_p50'])} per run)")
+    r = lambda v: "-" if v is None else f"{v:.2f}x"  # noqa: E731
+    lines.append(f"full-suite PR runs (4 green e2e shards): {m['full_suite_runs']}; slowest/mean shard p50 "
+                 f"{r(m['shard_ratio_p50'])}, max {r(m['shard_ratio_max'])}; slowest shard p50 "
+                 f"{fmt(m['slowest_shard_p50'])}, max {fmt(m['slowest_shard_max'])}")
+    for shards in m["full_suite_shards"][-5:]:
+        lines.append("  shards: " + ", ".join(f"{v:.1f}" for v in shards) + " min")
+    return "\n".join(lines)
+
+
 STALE_STEP, CONFLICT_STEP = "check the inputs", "merge the PR's head onto main"  # merge-check.yml's step names
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # vitest's end-of-run list of failures: "<timestamp> FAIL  [project] path/x.test.ts > describe > title", or, for a
@@ -348,6 +430,18 @@ def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str
     return out
 
 
+def fetch_all_runs(since: str, pages: int = 20) -> list[dict]:
+    """Every workflow's completed runs created since `since`, any event."""
+    out = []
+    for page in range(1, pages + 1):
+        got = board.gh("GET", board.R(f"actions/runs?status=completed&per_page=100&page={page}&created=>={since}")) or {}
+        rs = got.get("workflow_runs", [])
+        out += rs
+        if len(rs) < 100:
+            break
+    return out
+
+
 def fetch_jobs(run_id: int) -> list[dict]:
     got = board.gh("GET", board.R(f"actions/runs/{run_id}/jobs?per_page=100")) or {}
     return got.get("jobs", [])
@@ -377,8 +471,18 @@ def main(argv: list[str] | None = None) -> int:
                     help="also read each failed e2e shard's log, rank its failing tests by branches (implies --jobs)")
     ap.add_argument("--merge-check", action="store_true",
                     help="also summarize board.py pr-merge's merge-check.yml runs: minutes, runs per PR, rechecks")
+    ap.add_argument("--runner-minutes", action="store_true",
+                    help="also read every completed run's jobs (all workflows): runner-minutes and e2e shard balance")
+    ap.add_argument("--max-runs", type=int, default=150,
+                    help="--runner-minutes reads the jobs of at most this many runs, newest first (default 150)")
+    ap.add_argument("--spec-durations", type=int, metavar="RUN_ID",
+                    help="print each e2e spec's seconds in that run's shard logs as JSON (for e2e/durations.json)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.spec_durations:
+        logs = [board.job_log(j["id"]) for j in fetch_jobs(a.spec_durations) if j.get("name") in E2E_SHARDS]
+        print(json.dumps(spec_durations(logs), indent=2))
+        return 0
     if a.since:
         since = ts(a.since).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         window = f"since {since}"
@@ -406,6 +510,17 @@ def main(argv: list[str] | None = None) -> int:
                  if jid and red_kind(step) == "check"}
         m["merge_check"] = merge_check(mc, steps, tests)
         text += "\n" + render_merge_check(m["merge_check"])
+    if a.runner_minutes:
+        # Bounded REST use: one jobs call per run, for the newest --max-runs runs only (the shared token's quota is
+        # 5,000 calls an hour); a run already read for --jobs is not read again.
+        all_runs = sorted(fetch_all_runs(since, pages=math.ceil(a.max_runs / 100)),
+                          key=lambda r: r.get("created_at") or "", reverse=True)[:a.max_runs]
+        known = jobs or {}
+        all_jobs = {r["id"]: known.get(r["id"]) or fetch_jobs(r["id"]) for r in all_runs}
+        pr_jobs = {r["id"]: all_jobs[r["id"]] for r in runs if r["id"] in all_jobs}
+        m["runner_minutes"] = runner_minutes([r for r in runs if r["id"] in pr_jobs], pr_jobs, all_runs, all_jobs)
+        text += f"\n(runner-minutes over the newest {len(all_runs)} runs of the window, --max-runs {a.max_runs})"
+        text += "\n" + render_runner_minutes(m["runner_minutes"])
     print(json.dumps(m, indent=2) if a.json else text)
     return 0
 
