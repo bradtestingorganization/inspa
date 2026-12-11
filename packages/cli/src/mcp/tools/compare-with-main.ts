@@ -12,21 +12,13 @@
  * unit tests need neither a real dev server nor a browser. No MCP SDK import.
  */
 import { inflateSync } from "node:zlib";
-import {
-  createCompareBase,
-  sharedScreenshotBrowser,
-  shortError,
-  SCREENSHOT_BROWSER_FIX,
-  type CompareBase,
-  type DevServerStarter,
-} from "@inspa/core";
+import { createCompareBase, sharedScreenshotBrowser, shortError, SCREENSHOT_BROWSER_FIX, type CompareBase, type DevServerStarter } from "@inspa/core";
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { DEFAULT_HEIGHT, DEFAULT_WIDTH, ElementMissing, localUrl, shootOnce, type ShotBrowser } from "./screenshot.js";
 import { inspaHere } from "../../inspa-command.js";
 
-export const NOT_RUNNING =
-  `Inspa isn't running here, so there is no working-tree app to compare: run \`${inspaHere()}\` (or pass \`url\`, your local dev server).`;
+export const NOT_RUNNING = `Inspa isn't running here, so there is no working-tree app to compare: run \`${inspaHere()}\` (or pass \`url\`, your local dev server).`;
 /** Worktree name for bases this tool starts itself (the designer's is `compare-base`). */
 export const MCP_BASE_NAME = "mcp-compare-base";
 export const DEFAULT_TIMEOUT_MS = 180_000;
@@ -116,7 +108,11 @@ export function decodePng(buf: Uint8Array): { width: number; height: number; rgb
   const b = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
   if (b.length < 33 || b.readUInt32BE(0) !== 0x89504e47) return null;
   let off = 8;
-  let width = 0, height = 0, depth = 0, colorType = 0, interlace = 0;
+  let width = 0,
+    height = 0,
+    depth = 0,
+    colorType = 0,
+    interlace = 0;
   const idat: Buffer[] = [];
   while (off + 8 <= b.length) {
     const len = b.readUInt32BE(off);
@@ -156,7 +152,10 @@ export function decodePng(buf: Uint8Array): { width: number; height: number; rgb
       else if (filter === 2) pred = up;
       else if (filter === 3) pred = (a + up) >> 1;
       else if (filter === 4) {
-        const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c);
+        const p = a + up - c,
+          pa = Math.abs(p - a),
+          pb = Math.abs(p - up),
+          pc = Math.abs(p - c);
         pred = pa <= pb && pa <= pc ? a : pb <= pc ? up : c;
       } else if (filter !== 0) return null;
       px[row + x] = (line[x]! + pred) & 0xff;
@@ -179,15 +178,19 @@ export function decodePng(buf: Uint8Array): { width: number; height: number; rgb
  * the overlap count as changed). Null when either PNG can't be decoded.
  */
 export function changedPixels(a: Uint8Array, b: Uint8Array): { changed: number; total: number; ratio: number } | null {
-  const pa = decodePng(a), pb = decodePng(b);
+  const pa = decodePng(a),
+    pb = decodePng(b);
   if (!pa || !pb) return null;
-  const w = Math.max(pa.width, pb.width), h = Math.max(pa.height, pb.height);
+  const w = Math.max(pa.width, pb.width),
+    h = Math.max(pa.height, pb.height);
   const total = w * h;
   let same = 0;
   for (let y = 0; y < Math.min(pa.height, pb.height); y++) {
     for (let x = 0; x < Math.min(pa.width, pb.width); x++) {
-      const ia = (y * pa.width + x) * 4, ib = (y * pb.width + x) * 4;
-      if (pa.rgba[ia] === pb.rgba[ib] && pa.rgba[ia + 1] === pb.rgba[ib + 1] && pa.rgba[ia + 2] === pb.rgba[ib + 2] && pa.rgba[ia + 3] === pb.rgba[ib + 3]) same++;
+      const ia = (y * pa.width + x) * 4,
+        ib = (y * pb.width + x) * 4;
+      if (pa.rgba[ia] === pb.rgba[ib] && pa.rgba[ia + 1] === pb.rgba[ib + 1] && pa.rgba[ia + 2] === pb.rgba[ib + 2] && pa.rgba[ia + 3] === pb.rgba[ib + 3])
+        same++;
     }
   }
   const changed = total - same;
@@ -314,13 +317,10 @@ export function createCompareWithMainTool(deps: CompareToolDeps = {}): McpTool {
       })();
 
       const timeout = new Promise<McpToolResult>((resolve) => {
-        timer = setTimeout(
-          () => {
-            timedOut = true;
-            resolve(error(`compare_with_main timed out after ${Math.round(timeoutMs / 1000)} s (the base dev server or a screenshot took too long).`));
-          },
-          timeoutMs,
-        );
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve(error(`compare_with_main timed out after ${Math.round(timeoutMs / 1000)} s (the base dev server or a screenshot took too long).`));
+        }, timeoutMs);
       });
       try {
         return await Promise.race([work.catch((e: unknown) => error(e instanceof Error ? e.message : String(e))), timeout]);

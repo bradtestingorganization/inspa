@@ -25,7 +25,15 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultRunner, githubRepoUrl, htmlComponentName, playwrightScreenshotter, type CommandRunner, type ScreenshotRequest, type Screenshotter } from "@inspa/core";
+import {
+  defaultRunner,
+  githubRepoUrl,
+  htmlComponentName,
+  playwrightScreenshotter,
+  type CommandRunner,
+  type ScreenshotRequest,
+  type Screenshotter,
+} from "@inspa/core";
 import { projectSlug } from "../launcher/starter.js";
 import { startStaticServer } from "./server.js";
 
@@ -98,7 +106,11 @@ const cell = (v: string | undefined) => (v === undefined ? "—" : `\`${v.replac
 
 export function tokenDiffTable(changes: readonly TokenChange[]): string {
   if (!changes.length) return "No design token changed.";
-  return ["| Token | Before | After | Change |", "| --- | --- | --- | --- |", ...changes.map((c) => `| \`${c.name}\` | ${cell(c.before)} | ${cell(c.after)} | ${c.kind} |`)].join("\n");
+  return [
+    "| Token | Before | After | Change |",
+    "| --- | --- | --- | --- |",
+    ...changes.map((c) => `| \`${c.name}\` | ${cell(c.before)} | ${cell(c.after)} | ${c.kind} |`),
+  ].join("\n");
 }
 
 /** Which Tailwind theme key and which DTCG `$type` a token belongs to, by its name. */
@@ -143,7 +155,12 @@ export function tokensToTailwind(tokens: Tokens): string {
 
 /** The pages: `.html` files at the top of the folder and in `pages/`, index first. */
 export function listPages(root: string): string[] {
-  const at = (dir: string) => (existsSync(path.join(root, dir)) ? readdirSync(path.join(root, dir)).filter((f) => /\.html?$/i.test(f)).map((f) => (dir ? `${dir}/${f}` : f)) : []);
+  const at = (dir: string) =>
+    existsSync(path.join(root, dir))
+      ? readdirSync(path.join(root, dir))
+          .filter((f) => /\.html?$/i.test(f))
+          .map((f) => (dir ? `${dir}/${f}` : f))
+      : [];
   return [...at(""), ...at("pages")].sort((a, b) => (a === "index.html" ? -1 : b === "index.html" ? 1 : a.localeCompare(b)));
 }
 
@@ -206,7 +223,10 @@ export function handoffMarkdown(input: HandoffSpecInput): string {
   const link = input.link ?? ((rel: string) => rel);
   const lines: string[] = [`# ${input.title}`, ""];
   if (input.notes.trim()) lines.push(input.notes.trim(), "");
-  lines.push(`_Design hand-off of ${input.date}${input.base ? `, compared with ${input.base.slice(0, 7)}` : ""}. Made with inspa: plain HTML and CSS, nothing hosted._`, "");
+  lines.push(
+    `_Design hand-off of ${input.date}${input.base ? `, compared with ${input.base.slice(0, 7)}` : ""}. Made with inspa: plain HTML and CSS, nothing hosted._`,
+    "",
+  );
   lines.push("## Pages", "");
   for (const p of input.pages) {
     lines.push(`### ${p.title ? `${p.title} (\`${p.file}\`)` : `\`${p.file}\``}${p.changed ? "" : " — unchanged"}`, "");
@@ -216,13 +236,23 @@ export function handoffMarkdown(input: HandoffSpecInput): string {
     lines.push(`Source: [\`site/${p.file}\`](${link(`site/${p.file}`)})`, "");
   }
   lines.push("## Design tokens", "", `What changed in \`${TOKENS_FILE}\`:`, "", tokenDiffTable(input.tokenChanges), "");
-  lines.push(`The whole set: [\`tokens.json\`](${link("tokens.json")}) (W3C design tokens) and [\`tailwind.tokens.js\`](${link("tailwind.tokens.js")}) (Tailwind \`theme.extend\`).`, "");
+  lines.push(
+    `The whole set: [\`tokens.json\`](${link("tokens.json")}) (W3C design tokens) and [\`tailwind.tokens.js\`](${link("tailwind.tokens.js")}) (Tailwind \`theme.extend\`).`,
+    "",
+  );
   lines.push("## Components", "");
   if (!input.components.length) lines.push("No partials in `components/`.", "");
   else {
-    lines.push("Each partial is one component. Its styles are its block in `styles/components.css`.", "", "| Partial | Suggested component | Props | Used on | What it is |", "| --- | --- | --- | --- | --- |");
+    lines.push(
+      "Each partial is one component. Its styles are its block in `styles/components.css`.",
+      "",
+      "| Partial | Suggested component | Props | Used on | What it is |",
+      "| --- | --- | --- | --- | --- |",
+    );
     for (const c of input.components) {
-      lines.push(`| \`${c.file}\` | \`${c.name}\` | ${c.props.length ? c.props.map((p) => `\`${p}\``).join(", ") : "—"} | ${c.usedIn.join(", ") || "—"} | ${c.description.replace(/\|/g, "\\|") || "—"} |`);
+      lines.push(
+        `| \`${c.file}\` | \`${c.name}\` | ${c.props.length ? c.props.map((p) => `\`${p}\``).join(", ") : "—"} | ${c.usedIn.join(", ") || "—"} | ${c.description.replace(/\|/g, "\\|") || "—"} |`,
+      );
     }
     lines.push("", `Machine-readable: [\`components.json\`](${link("components.json")}).`, "");
   }
@@ -352,7 +382,8 @@ export async function buildHandoffPackage(root: string, opts: BuildOptions): Pro
       for (const p of pages) {
         const name = shotName(p.file);
         requests.push({ url: new URL(p.file, now.url).href, pageFile: path.join(shots, `${name}-after.png`) });
-        if (then && baseDir && existsSync(path.join(baseDir, p.file))) requests.push({ url: new URL(p.file, then.url).href, pageFile: path.join(shots, `${name}-before.png`) });
+        if (then && baseDir && existsSync(path.join(baseDir, p.file)))
+          requests.push({ url: new URL(p.file, then.url).href, pageFile: path.join(shots, `${name}-before.png`) });
       }
       const written = new Set((await shoot(requests)).map((f) => path.resolve(f)));
       for (const p of pages) {
@@ -371,7 +402,19 @@ export async function buildHandoffPackage(root: string, opts: BuildOptions): Pro
 
   const spec: HandoffSpecInput = { title: opts.title, notes: opts.notes ?? "", date, pages, tokenChanges, components, changedFiles, ...(base ? { base } : {}) };
   writeFileSync(path.join(dir, "HANDOFF.md"), handoffMarkdown(spec) + (screenshotsSkipped ? `\n_No screenshots: ${screenshotsSkipped}._\n` : ""));
-  return { dir, rel, slug, date, ...(base ? { base } : {}), pages, tokenChanges, components, changedFiles, ...(screenshotsSkipped ? { screenshotsSkipped } : {}), spec };
+  return {
+    dir,
+    rel,
+    slug,
+    date,
+    ...(base ? { base } : {}),
+    pages,
+    tokenChanges,
+    components,
+    changedFiles,
+    ...(screenshotsSkipped ? { screenshotsSkipped } : {}),
+    spec,
+  };
 }
 
 // ---------------------------------------------------------------- telling the engineers
@@ -387,7 +430,8 @@ export function ghDraftPrArgs(repo: string, forkOwner: string, branch: string, t
 }
 
 /** A file's address on GitHub at one commit, as an image or a link (`?raw=true` serves the bytes). */
-export const blobUrl = (repoUrl: string, sha: string, file: string, raw = false) => `${repoUrl}/blob/${sha}/${file.split("/").map(encodeURIComponent).join("/")}${raw ? "?raw=true" : ""}`;
+export const blobUrl = (repoUrl: string, sha: string, file: string, raw = false) =>
+  `${repoUrl}/blob/${sha}/${file.split("/").map(encodeURIComponent).join("/")}${raw ? "?raw=true" : ""}`;
 
 export interface SendOptions extends BuildOptions {
   /** The engineers' repository; saved in inspa-handoff.json for next time. Default: the saved one. */
@@ -427,7 +471,10 @@ export async function sendToEngineers(root: string, opts: SendOptions): Promise<
   const repo = opts.to ?? saved.engineersRepo;
   const mode = opts.mode ?? saved.mode ?? "issue";
   if (opts.to !== undefined && !isRepoName(opts.to)) throw new HandoffSendError(`"${opts.to}" is not a GitHub repository: write it as owner/name.`);
-  if (!opts.noSend && !repo) throw new HandoffSendError("Which repository do your engineers work in? Pass it once as owner/name (inspa handoff --to acme/web); it is saved in inspa-handoff.json.");
+  if (!opts.noSend && !repo)
+    throw new HandoffSendError(
+      "Which repository do your engineers work in? Pass it once as owner/name (inspa handoff --to acme/web); it is saved in inspa-handoff.json.",
+    );
   if (repo && (repo !== saved.engineersRepo || mode !== (saved.mode ?? "issue"))) writeHandoffConfig(root, { engineersRepo: repo, mode });
 
   const pkg = await buildHandoffPackage(root, opts);

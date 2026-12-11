@@ -28,7 +28,8 @@ export function browserName(userAgent: string): string {
   if (/\bHeadlessChrome\//.test(userAgent)) return "This browser (headless Chrome)";
   if (CHROMIUM.test(userAgent)) return "This browser (Chrome or another Chromium browser)";
   if (/\bFirefox\//.test(userAgent)) return "This browser (Firefox)";
-  if (/\bAppleWebKit\//.test(userAgent)) return /\bVersion\/[\d.]+ .*Safari\//.test(userAgent) ? "This browser (Safari)" : "This window (WebKit, the engine of Safari and of the Inspa desktop app)";
+  if (/\bAppleWebKit\//.test(userAgent))
+    return /\bVersion\/[\d.]+ .*Safari\//.test(userAgent) ? "This browser (Safari)" : "This window (WebKit, the engine of Safari and of the Inspa desktop app)";
   return "This browser";
 }
 
@@ -42,7 +43,8 @@ export function isStackReadingBrowser(userAgent: string): boolean {
 }
 
 /** What to do about a stack Inspa cannot read in Chrome or Firefox (#1713). */
-export const PLUGIN_READS_NO_STACK = "Add the Inspa build plugin (inspa init), which finds where elements are written without reading stacks, to select them here.";
+export const PLUGIN_READS_NO_STACK =
+  "Add the Inspa build plugin (inspa init), which finds where elements are written without reading stacks, to select them here.";
 
 /** The page's user agent, "" where there is none (a test without a window). */
 export function pageUserAgent(): string {

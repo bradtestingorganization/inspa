@@ -112,7 +112,8 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
             (typeof answer.step === "number" ? `. Step ${answer.step} in the designer's History; one Undo takes it back.` : "."),
         );
       }
-      if (res.status === 403) return fail(`Inspa refused the request (403): restart \`${inspaHere()}\` so it writes a fresh .inspa/server.json, then try again.`);
+      if (res.status === 403)
+        return fail(`Inspa refused the request (403): restart \`${inspaHere()}\` so it writes a fresh .inspa/server.json, then try again.`);
       if (answer.reason === "busy")
         return fail("Inspa is running another edit right now, so nothing was changed. Wait for it to finish, then call edit_styles again.");
       const why = clip(answer.error ?? `status ${res.status}`);

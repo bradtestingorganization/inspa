@@ -301,7 +301,14 @@ describe("the two skills (#1380)", () => {
   });
 
   it("the scoped edit names its scope, the tokens, the house rules and the check; the review reports first", () => {
-    for (const phrase of ["resolve_element", "Name the scope", "list_tokens", ".inspa/rules.md", "inspa.check", "do not start, stop or restart the dev server"]) {
+    for (const phrase of [
+      "resolve_element",
+      "Name the scope",
+      "list_tokens",
+      ".inspa/rules.md",
+      "inspa.check",
+      "do not start, stop or restart the dev server",
+    ]) {
       expect(UI_EDIT_SKILL.body).toContain(phrase);
     }
     for (const phrase of ["Review and report", "4.5:1", "aria-label", "Keyboard", "WCAG criterion"]) expect(A11Y_REVIEW_SKILL.body).toContain(phrase);
@@ -431,7 +438,12 @@ describe("the inspa command that runs here (#1609, ON-7)", () => {
     expect(isInspaMcpEntry(mcpServerEntry())).toBe(true);
     expect(isInspaMcpEntry({ command: "npx", args: ["inspa", "mcp"], env: { A: "1" } })).toBe(false);
     expect(isInspaMcpEntry({ command: "gh-mcp", args: [] })).toBe(false);
-    for (const c of [npxHook("pre-edit", "claude"), hookCommand("pre-edit", "claude"), "inspa hook check --agent cursor", '"/Program Files/node.exe" "/a b/bin/inspa.js" hook format --agent cursor'])
+    for (const c of [
+      npxHook("pre-edit", "claude"),
+      hookCommand("pre-edit", "claude"),
+      "inspa hook check --agent cursor",
+      '"/Program Files/node.exe" "/a b/bin/inspa.js" hook format --agent cursor',
+    ])
       expect(isInspaHookCommand(c), c).toBe(true);
     for (const c of ["say done", "npx inspa check", "inspa-other hook x"]) expect(isInspaHookCommand(c), c).toBe(false);
   });

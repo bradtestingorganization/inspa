@@ -17,7 +17,12 @@ afterEach(() => {
 });
 
 describe("removed whole-project hosting commands", () => {
-  for (const argv of [["share", "site", "--note", "x"], ["share", "site"], ["pull", "spring@v7", "./out"], ["pull", "https://cloud.example/d/abc"]]) {
+  for (const argv of [
+    ["share", "site", "--note", "x"],
+    ["share", "site"],
+    ["pull", "spring@v7", "./out"],
+    ["pull", "https://cloud.example/d/abc"],
+  ]) {
     it(`inspa ${argv.join(" ")}: says Inspa doesn't host whole projects, exit 1, no network`, async () => {
       const f = vi.fn(() => Promise.reject(new Error("no network expected")));
       vi.stubGlobal("fetch", f);

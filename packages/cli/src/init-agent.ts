@@ -315,7 +315,10 @@ export const hookCommand = (event: string, agent: AgentName) => inspaHere(`hook 
  * hooks by it, and install treats one as already there.
  */
 export function isInspaHookCommand(command: unknown): boolean {
-  return typeof command === "string" && /^(npx\s+inspa|"?[^"]*?(^|[/\\])inspa(\.cmd|\.exe)?"?|"?[^"]*?node(\.exe)?"? "?[^"]*?[/\\]bin[/\\]inspa\.js"?) hook \S/i.test(command);
+  return (
+    typeof command === "string" &&
+    /^(npx\s+inspa|"?[^"]*?(^|[/\\])inspa(\.cmd|\.exe)?"?|"?[^"]*?node(\.exe)?"? "?[^"]*?[/\\]bin[/\\]inspa\.js"?) hook \S/i.test(command)
+  );
 }
 
 /** An Inspa hook in a form other than the ones `keep` lists (an earlier one, or another Node path): replaced on install. */
@@ -343,7 +346,8 @@ function mergeNestedHooks(path: string, doc: Record<string, unknown>, hooks: rea
   const all = (doc.hooks ?? {}) as Record<string, unknown>;
   for (const h of hooks) {
     const list = all[h.event];
-    if (list !== undefined && !Array.isArray(list)) throw new Refused(`"hooks.${h.event}" in ${path} isn't an array; fix it or add the hooks by hand. Not changed.`);
+    if (list !== undefined && !Array.isArray(list))
+      throw new Refused(`"hooks.${h.event}" in ${path} isn't an array; fix it or add the hooks by hand. Not changed.`);
     const entries = (list ?? []) as unknown[];
     const has = entries.some((e) => isObject(e) && Array.isArray(e.hooks) && e.hooks.some((x) => isObject(x) && x.command === h.command));
     if (has) continue;
@@ -465,7 +469,8 @@ export function cursorHooksChange(cwd: string, remove = false): FileChange {
   const before = readText(path);
   if (remove && before === null) return { path, what: "hooks", outcome: "absent", before, after: null };
   const doc = parseJsonObject(path, before, remove ? "remove the hooks" : "add the hooks");
-  if (doc.hooks !== undefined && !isObject(doc.hooks)) throw new Refused(`"hooks" in ${path} isn't an object; fix it or change the hooks by hand. Not changed.`);
+  if (doc.hooks !== undefined && !isObject(doc.hooks))
+    throw new Refused(`"hooks" in ${path} isn't an object; fix it or change the hooks by hand. Not changed.`);
   const all = (doc.hooks ?? {}) as Record<string, unknown>;
   let changed = false;
   if (remove) {
@@ -494,7 +499,8 @@ export function cursorHooksChange(cwd: string, remove = false): FileChange {
   }
   for (const h of want) {
     const list = all[h.event];
-    if (list !== undefined && !Array.isArray(list)) throw new Refused(`"hooks.${h.event}" in ${path} isn't an array; fix it or add the hooks by hand. Not changed.`);
+    if (list !== undefined && !Array.isArray(list))
+      throw new Refused(`"hooks.${h.event}" in ${path} isn't an array; fix it or add the hooks by hand. Not changed.`);
     const entries = (list ?? []) as unknown[];
     if (entries.some((x) => isObject(x) && x.command === h.command)) continue;
     all[h.event] = [...entries, { command: h.command, ...(h.matcher ? { matcher: h.matcher } : {}) }];
@@ -685,7 +691,8 @@ export async function runInitAgent(io: CliIO, cwd: string, opts: InitAgentOption
     if (p.changes.length) io.out(`Inspa for ${p.agent}:\n${p.changes.map((c) => describe(cwd, c)).join("")}`);
     io.out(opts.remove ? "" : next(p.agent, p.changes.length > 0, opts));
   }
-  if (opts.remove) io.out("\nInspa's hooks, skills and MCP server are out of this folder. Anything in your home folder (~/.codex/config.toml) is yours to remove.\n");
+  if (opts.remove)
+    io.out("\nInspa's hooks, skills and MCP server are out of this folder. Anything in your home folder (~/.codex/config.toml) is yours to remove.\n");
   return 0;
 }
 

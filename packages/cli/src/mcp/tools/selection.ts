@@ -82,7 +82,7 @@ async function fetchSelection(url: string): Promise<Read | undefined> {
 export const tool: McpTool = protocolTool({
   name: "get_selection",
   description:
-    "Get the UI element the designer has selected in the running Inspa window (what they mean by \"this\"). " +
+    'Get the UI element the designer has selected in the running Inspa window (what they mean by "this"). ' +
     "Returns its source like resolve_element: file (relative to the project root), line, column, enclosing component, " +
     "surrounding source and the project's design tokens, plus the data-inspa-component/usage, the page URL and " +
     "`also` (the other elements of a multi-selection). Says so in plain text when Inspa isn't running or nothing is selected, " +

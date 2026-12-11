@@ -31,7 +31,11 @@ describe("resolveInspaLauncher (#1609, ON-7)", () => {
   it("ignores a file that isn't executable, then falls back to this Node and the CLI's bin", () => {
     writeFileSync(join(dir, "inspa"), "not a program");
     expect(isOnPath("inspa", dir, "linux")).toBe(false);
-    expect(resolveInspaLauncher({ envPath: dir, bin: "/x/bin/inspa.js", node: "/n/node", platform: "linux" })).toEqual({ kind: "node", node: "/n/node", bin: "/x/bin/inspa.js" });
+    expect(resolveInspaLauncher({ envPath: dir, bin: "/x/bin/inspa.js", node: "/n/node", platform: "linux" })).toEqual({
+      kind: "node",
+      node: "/n/node",
+      bin: "/x/bin/inspa.js",
+    });
     expect(resolveInspaLauncher({ envPath: dir, bin: "/x/bin/inspa.js", platform: "linux" })).toMatchObject({ kind: "node", node: process.execPath });
   });
 });
