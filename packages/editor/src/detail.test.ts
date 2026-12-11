@@ -2,7 +2,7 @@
 // subscription at most once per animation frame, tells only the frames whose detail changed (a pan renders nothing),
 // wakes itself when a 10 s keep-alive runs out, and a frame's first tile lifts it from a block to its snapshot.
 import { describe, expect, it, vi } from "vitest";
-import { createDetailStore, type DetailClock } from "./detail.js";
+import { createDetailStore, STILL_MS, type DetailClock } from "./detail.js";
 import { createDocStore, type Frame } from "./doc.js";
 import { KEEP_ALIVE_MS } from "./lod.js";
 import { createFakeSnapshotSource, fakeTile, NO_SNAPSHOTS } from "./snapshots.js";
@@ -117,11 +117,12 @@ describe("createDetailStore", () => {
   });
 
   it("focus (F) makes the focused screen live with its linked screens warm, anywhere on the canvas", () => {
-    const { view, doc, detail, tick } = setup();
+    const { view, doc, detail, tick, advance } = setup();
     doc.getState().mirror({ arrows: [{ from: "f9", to: "f10" }] });
     view.getState().setCamera(at(0.1, 30000, 30000));
     tick();
     expect(detail.get("f9")).toBe("block");
+    advance(STILL_MS);
     detail.focus("f9");
     tick();
     expect(detail.focused()).toBe("f9");
@@ -130,6 +131,81 @@ describe("createDetailStore", () => {
     detail.focus(null);
     tick();
     expect(detail.get("f9")).toBe("block");
+  });
+
+  it("a frame goes live only once the camera is still: a flight holds it at its snapshot until STILL_MS after the last move (#933)", () => {
+    const { view, detail, tick, advance, pendingTimers } = setup();
+    expect(detail.get("f0")).toBe("live");
+    // Fly from far left of the canvas to f9 (second row), writing the camera every 16 ms like runFlight.
+    view.getState().setCamera(at(0.5, 30000, 30000));
+    tick();
+    advance(KEEP_ALIVE_MS);
+    tick();
+    expect(detail.get("f9")).toBe("snapshot");
+    const f9 = vi.fn();
+    detail.subscribe("f9", f9);
+    for (let i = 1; i <= 20; i++) {
+      advance(16);
+      view.getState().setCamera(at(0.5, 30000 - i * 1450, 30000 - i * 1478));
+      tick();
+      expect(detail.get("f9")).not.toBe("live");
+    }
+    // Landed on f9: still held for STILL_MS, then the hold's own timer plans again and f9 goes live, told once.
+    expect(view.getState().camera).toEqual(at(0.5, 1000, 440));
+    advance(STILL_MS - 1);
+    tick();
+    expect(detail.get("f9")).toBe("snapshot");
+    expect(pendingTimers()).toBeGreaterThan(0);
+    advance(1);
+    tick();
+    expect(detail.get("f9")).toBe("live");
+    expect(f9.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it("frames already live stay live while the camera moves, and a held frame with no tile stays a block", () => {
+    const { view, detail, tick, advance } = setup({ snapshots: NO_SNAPSHOTS });
+    expect(detail.get("f0")).toBe("live");
+    view.getState().setCamera(at(0.5, 701, 200));
+    tick();
+    expect(detail.get("f0")).toBe("live");
+    // Far away at 50%: f12 (no tile) would go live, but the camera just moved.
+    view.getState().setCamera(at(0.5, 3200, 760));
+    tick();
+    expect(detail.get("f12")).toBe("block");
+    advance(STILL_MS);
+    tick();
+    expect(detail.get("f12")).toBe("live");
+  });
+
+  it("a flight's slow frame (longer than STILL_MS, under load) still counts as moving: motion is seen when the plan runs", () => {
+    const { view, detail, tick, advance } = setup({ snapshots: NO_SNAPSHOTS });
+    view.getState().setCamera(at(0.5, 2000, 700));
+    advance(STILL_MS * 2);
+    tick();
+    expect(detail.get("f12")).toBe("block");
+    view.getState().setCamera(at(0.5, 3200, 760));
+    advance(STILL_MS * 2);
+    tick();
+    expect(detail.get("f12")).toBe("block");
+    advance(STILL_MS);
+    tick();
+    expect(detail.get("f12")).toBe("live");
+  });
+
+  it("a new selection waits for the camera too: its flight starts on the next frame, so it never mounts before it", () => {
+    const { view, detail, tick, advance } = setup();
+    view.getState().setCamera(at(0.2, 700, 200));
+    tick();
+    advance(STILL_MS);
+    tick();
+    expect(detail.get("f3")).toBe("snapshot");
+    // Selected with the camera still: held one STILL_MS anyway (the selected screen is live at any zoom).
+    view.getState().select("f3");
+    tick();
+    expect(detail.get("f3")).toBe("snapshot");
+    advance(STILL_MS);
+    tick();
+    expect(detail.get("f3")).toBe("live");
   });
 
   it("follows the window's size: a smaller window has fewer frames in reach", () => {
