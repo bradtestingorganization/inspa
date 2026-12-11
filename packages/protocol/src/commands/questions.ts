@@ -9,9 +9,9 @@
  * - Event `question.answered { questionId, answer }`: the card closes, for everyone watching.
  * - Event `comment.created { comment }`: one comment pinned to an element (or a `file:line`).
  *
- * The MCP side is `packages/cli/src/mcp/coordination.ts` (`ScopeCoordinator.ask`, `.answer`, `.comment`). Like
- * `runs.enqueue`, the command joins `COMMANDS` with its route once the daemon owns the coordinator, and the events
- * join `DaemonEventSchema` once the daemon sends them (`commands.test.ts` holds every listed command to a route).
+ * The MCP side is `packages/cli/src/mcp/coordination.ts` (`ScopeCoordinator.ask`, `.answer`, `.comment`). The
+ * daemon owns one coordinator (cli `scheduler-routes.ts`): the command is in `COMMANDS` with its route, and the
+ * events are in `DaemonEventSchema`.
  */
 
 import { z } from "zod";

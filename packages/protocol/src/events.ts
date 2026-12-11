@@ -22,6 +22,10 @@
  *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
  * - `frames.states.changed` (FR-3, FR-10, #440; ./frame-states.ts): a frame's states changed (a pin or an unpin), with
  *   its whole report.
+ * - `runs.queue` (#556, ./commands/run-queue.ts): the run scheduler's queue changed: the queued ids, in the order
+ *   they will start.
+ * - `question.asked` / `question.answered` / `comment.created` (#556, ./commands/questions.ts): an MCP agent's
+ *   `ask_designer` card opened or was answered, or its `post_comment` pinned a comment to an element.
  * - `history.entry` (#879, C11): an entry of the History and changes sheet landed or changed ({@link HistoryEntryEventSchema}).
  * - `options.measured` (#456, E15 › RN-13): a ×3 set was made, or an option in it retried, varied or combined, and each
  *   option's metrics from the check pass (on-system, contrast, accessibility, bundle size change) are what the options
@@ -52,6 +56,8 @@ import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from ".
 import { FrameStatesChangedEventSchema } from "./frame-states.js";
 import { OptionMetricsSchema } from "./explore.js";
 import { HistoryEntrySchema } from "./history-turns.js";
+import { RunQueueEventSchema } from "./commands/run-queue.js";
+import { CommentCreatedEventSchema, QuestionAnsweredEventSchema, QuestionAskedEventSchema } from "./commands/questions.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
 export const EVENT_SOCKET_PATH = "/api/events";
@@ -162,6 +168,10 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   ProjectBuildChangedEventSchema,
   OptionsMeasuredEventSchema,
   HistoryEntryEventSchema,
+  RunQueueEventSchema,
+  QuestionAskedEventSchema,
+  QuestionAnsweredEventSchema,
+  CommentCreatedEventSchema,
 ]);
 
 /** One event the daemon sends on the event socket. */
