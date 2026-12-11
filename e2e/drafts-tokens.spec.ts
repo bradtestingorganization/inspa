@@ -5,10 +5,12 @@
 //      value with its token and lists the far one, file and line; the written take uses the tokens.
 //   2. The hand-off's own design check over that Make it real finds only the value it could not snap.
 //   3. A drawn screen with only near-token values is made real with 0 off-token values in the check pass.
+//   4. In the editor, Make it real on a page from the frame menu says in its toast how many values it snapped onto
+//      tokens and names the one it left off-token.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type APIRequestContext, test } from "@playwright/test";
+import { expect, type APIRequestContext, type Page, test } from "@playwright/test";
 import { checkBranch, defaultRunner, type Finding } from "@inspa/core";
 import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -137,4 +139,27 @@ test("a drawn screen with only near-token values is made real with 0 off-token v
     found.map((f) => `${f.file}:${f.line} ${f.kind} ${f.value}`),
     "0 off-token values in the check pass",
   ).toEqual([]);
+});
+
+/** A frame by id; a bare name is an explore draft's (`explore:<name>`). */
+const frame = (page: Page, name: string) => page.locator(`[data-frame="explore:${name}"]`);
+
+test("in the editor, Make it real's toast says what it snapped and names the value it left off-token", async ({ page, request }, info) => {
+  test.setTimeout(120_000);
+  const take = `export default function Draft() { return <main style={{ color: "${NEAR}", padding: "15px", background: "${FAR}" }}>Terms</main>; }\n`;
+  await post(request, "/api/explore-drafts", { name: "terms", intent: { asked: "terms page" }, files: { "A.tsx": take } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(api("/"));
+  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  await expect(frame(page, "terms")).toHaveCount(1, { timeout: 30_000 });
+  await frame(page, "terms").scrollIntoViewIfNeeded();
+  await frame(page, "terms").getByTestId("editor-frame-header").click({ button: "right" });
+  const menu = page.getByTestId("editor-frame-menu");
+  await expect(menu).toBeVisible();
+  await menu.locator('[data-item="makeRealPage"]').click();
+  const t = page.getByTestId("editor-toast").filter({ hasText: /^Made terms real at \/terms/ });
+  await expect(t).toBeVisible({ timeout: 15_000 });
+  await expect(t).toContainText("2 values snapped to tokens");
+  await expect(t).toContainText(`1 off-token value left: ${FAR}`);
+  await page.screenshot({ path: info.outputPath("made-real-off-token-toast.png") });
 });

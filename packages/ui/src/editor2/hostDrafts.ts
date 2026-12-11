@@ -478,8 +478,34 @@ export async function makeExploreDraftReal(
   }
   await land?.(reply).catch(() => undefined);
   refresh();
-  const { made } = reply as { made?: { name?: string; page?: { route?: string } } };
-  toast(made?.page?.route ? `Made ${id} real at ${made.page.route}` : `Made ${id} real as the draft ${made?.name ?? id}`);
+  const { made } = reply as { made?: { name?: string; page?: { route?: string }; offToken?: MadeOffToken } };
+  const where = made?.page?.route ? `Made ${id} real at ${made.page.route}` : `Made ${id} real as the draft ${made?.name ?? id}`;
+  // Values left off-token are named, so the toast stays long enough to read them (as a throw-away's Undo does).
+  toast(where + offTokenNote(made?.offToken), made?.offToken?.left?.length ? { ms: 10_000 } : undefined);
+}
+
+/** Make it real's off-token report (DX-10, `made.offToken`): values snapped onto a token, and the ones left as written. */
+export type MadeOffToken = { snapped?: ReadonlyArray<{ value: string; token: string }>; left?: ReadonlyArray<{ value: string }> };
+
+/** How many values the toast names before "and N more". */
+const OFF_TOKEN_SHOWN = 3;
+
+/**
+ * What Make it real's toast adds about tokens (DX-10, master doc › PM-Specs-DX: "Make it real lands with 0 off-token
+ * values"): how many values it snapped onto the project's tokens, and each value it could not snap (no token within
+ * ΔE 2 / 2 px), so nothing off-token lands unsaid. Nothing when the draft was already on tokens.
+ */
+export function offTokenNote(off: MadeOffToken | undefined): string {
+  const snapped = off?.snapped?.length ?? 0;
+  const left = [...new Set((off?.left ?? []).map((v) => v.value))];
+  const parts: string[] = [];
+  if (snapped) parts.push(`${snapped} value${snapped === 1 ? "" : "s"} snapped to tokens`);
+  if (left.length) {
+    const shown = left.slice(0, OFF_TOKEN_SHOWN).join(", ");
+    const more = left.length > OFF_TOKEN_SHOWN ? ` and ${left.length - OFF_TOKEN_SHOWN} more` : "";
+    parts.push(`${left.length} off-token value${left.length === 1 ? "" : "s"} left: ${shown}${more}`);
+  }
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
 /**
