@@ -16,7 +16,7 @@ import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
 import { liquid } from "@inspa/kit/motion";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 import { tokensOf } from "../inspector/designModel.js";
@@ -33,6 +33,7 @@ import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
+import { MakeThisButton, useMakeThisCommand } from "../drafts/MakeThisButton.js";
 import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
@@ -160,6 +161,8 @@ export function SelectionBar(props: SelectionBarProps) {
     sync();
     return () => doc.off("afterTransaction", sync);
   }, [doc]);
+  const drawIds = useMemo(() => drawSel.map((r) => r.id), [drawSel]);
+  useMakeThisCommand(scene, drawIds, frames);
   const [tokens, setTokens] = useState<readonly Token[]>([]);
   useEffect(() => {
     let live = true;
@@ -1049,9 +1052,13 @@ export function SelectionBar(props: SelectionBarProps) {
       >
         <Roving>
           {ids.map((id) => (
-            <span className="ed-sbar-slot" data-control={id} key={id}>
-              {control(id)}
-            </span>
+            <Fragment key={id}>
+              {/* Make this sits before the bar's fixed tail (ask, comment, lock, more), so More stays last. */}
+              {id === "ask" && scn && !typing && <MakeThisButton scene={scene} layers={t.layers} frames={frames} />}
+              <span className="ed-sbar-slot" data-control={id}>
+                {control(id)}
+              </span>
+            </Fragment>
           ))}
         </Roving>
         {notice && (
