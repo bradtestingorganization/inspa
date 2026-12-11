@@ -79,7 +79,7 @@ test("an earlier session's set is listed, brought back and made real", async ({ 
   expect(refsBefore).toHaveLength(1);
 
   // A new session starts (Send to dev does this): the earlier set leaves the canvas.
-  const fresh = await api(request, "post", "/api/session/new");
+  const fresh = await api(request, "post", "/api/session/new", {});
   expect(fresh.status(), await fresh.text()).toBe(200);
   const before = untouched();
   await open(page);
@@ -105,10 +105,15 @@ test("an earlier session's set is listed, brought back and made real", async ({ 
   await expect(frame(page, "plans-b")).toHaveCount(1, { timeout: 30_000 });
 
   // Make it real on B, from its frame menu: it lands in the project's drafts, taken off the earlier session's ref.
-  if ((await page.getByTestId("rail-screens").getAttribute("aria-expanded")) === "true") await page.getByTestId("rail-screens").click();
+  // Screens › Explore's row flies to B and selects it; ⇧2 zooms to it so its header clears the composer.
+  await exploreFilter(page);
+  await panel(page).locator('[data-testid="screens-row"][data-frame-id="explore:plans-b"]').click();
+  await page.getByTestId("rail-screens").click();
+  await expect(panel(page)).toHaveCount(0);
   const b = frame(page, "plans-b");
-  await b.scrollIntoViewIfNeeded();
-  await b.getByTestId("editor-frame-header").click({ button: "right", position: { x: 8, y: 10 } });
+  await page.keyboard.press("Shift+@");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  await b.getByTestId("editor-frame-header").click({ button: "right" });
   await expect(menu(page)).toBeVisible();
   await menu(page).locator('[data-item="makeReal"]').click();
   const made = join(app, "inspa", "drafts", "plans-b");
