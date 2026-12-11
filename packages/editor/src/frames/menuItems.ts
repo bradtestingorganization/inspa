@@ -13,6 +13,7 @@
  */
 import type { FrameCommands } from "./commands.js";
 import { COMING_SOON } from "./commands.js";
+import type { ExploreOrigin } from "./facts.js";
 
 export type FrameMenuItemId =
   | "focus"
@@ -28,6 +29,7 @@ export type FrameMenuItemId =
   | "slowData"
   | "duplicateAsDraft"
   | "reload"
+  | "makeRealOnto"
   | "makeReal"
   | "makeRealPage"
   | "lockFromAgents"
@@ -58,6 +60,7 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   reload: "reload",
   fillSample: "fillSampleData",
   slowData: "setDataSlow",
+  makeRealOnto: "makeReal",
   makeReal: "makeReal",
   makeRealPage: "makeReal",
   lockFromAgents: "lockFromAgents",
@@ -87,6 +90,8 @@ export interface MenuContext {
   slow?: boolean;
   /** DX-6: the explore set the frame is in, when it has more than one draft: "Throw away the set" shows. */
   exploreSet?: { name: string; size: number };
+  /** SR-8: the screen an explore draft was made beside: "Replace <name>" leads its Make it real rows. */
+  origin?: ExploreOrigin;
 }
 
 interface Row {
@@ -119,6 +124,8 @@ const ROWS: readonly Row[] = [
   // DA-7: every request the frame makes takes 1.5 s longer, to see loading states with real data.
   { id: "slowData", label: "Slow data", page: true, pro: true },
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
+  // SR-8: an explore draft made beside a screen goes back onto it by default; the label names the screen.
+  { id: "makeRealOnto", label: "Replace" },
   { id: "makeReal", label: "Make it real" },
   { id: "makeRealPage", label: "Make it real on a page" },
   // ⌘R reloads the selected frame only (`isReloadKey`, FrameMenu.tsx); with no frame selected it stays the browser's.
@@ -138,6 +145,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     if (r.id === "comment" && !ctx.comment) continue;
     if (r.id === "makeReal" && !ctx.explore) continue;
     if (r.id === "makeRealPage" && !ctx.exploreDraft) continue;
+    if (r.id === "makeRealOnto" && !(ctx.exploreDraft && ctx.origin)) continue;
     if (r.id === "throwAwaySet" && !(ctx.exploreDraft && ctx.exploreSet && ctx.exploreSet.size > 1)) continue;
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
@@ -145,6 +153,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     else if (r.id === "interact") live = !!ctx.interact;
     else if (r.id === "critDeck") live = ctx.live;
     else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;
+    else if (r.id === "makeRealOnto") live = !!commands.makeReal && !!ctx.origin?.page;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
     const label =
@@ -156,7 +165,11 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
             ? "Normal data speed"
             : r.id === "lockFromAgents" && ctx.locked
               ? "Unlock from agents"
-              : r.id === "makeReal" && ctx.exploreDraft
+              : r.id === "makeRealOnto" && ctx.origin
+                ? `Replace ${ctx.origin.name}`
+                : r.id === "makeRealPage" && ctx.origin
+                  ? "Make it a new screen"
+                  : r.id === "makeReal" && ctx.exploreDraft
                 ? "Make it real in Drafts"
                 : r.id === "remove" && ctx.exploreDraft
                   ? "Throw away"
@@ -172,7 +185,9 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
         ? {}
         : {
             title:
-              r.id === "critDeck" || r.id === "exportImage"
+              r.id === "makeRealOnto" && ctx.origin && !ctx.origin.page
+                ? (ctx.origin.why ?? `${ctx.origin.name} has no page of its own to replace`)
+                : r.id === "critDeck" || r.id === "exportImage"
                 ? ctx.live
                   ? "Needs the inspa CLI"
                   : "This frame has no page yet"
