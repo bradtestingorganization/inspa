@@ -50,17 +50,21 @@ export interface FeedbackReport {
   url: string;
 }
 
+/** Account names that are also ordinary words in output ("the user", "root folder"): their paths go, the word stays. */
+const COMMON_ACCOUNT_NAMES: ReadonlySet<string> = new Set(["user", "users", "root", "admin", "home", "dev", "test", "guest", "app", "node", "runner", "ubuntu", "default", "owner"]);
+
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Takes the user's home folder out of text: `/Users/ana/app` → `~/app`, `C:\Users\ana\app` → `~\app`, and also
  * `file:///Users/ana` and its URL-encoded form. The user name alone (from the home folder's last part, 3+
- * characters) is replaced by `<user>` where it stands as a word, so `ana@host` and `/tmp/ana-1/` do not show it.
+ * characters, not a common word such as `user` or `admin`) is replaced by `<user>` where it stands as a word, so `ana@host`
+ * and `/tmp/ana-1/` do not show it.
  */
 export function homeRedactor(home: string = homedir(), user?: string): (text: string) => string {
   const homes = [...new Set([home, home.replace(/\\/g, "/"), encodeURIComponent(home)].filter((h) => h && h.length > 1))].sort((a, b) => b.length - a.length);
   const name = user ?? home.split(/[\\/]/).filter(Boolean).pop() ?? "";
-  const nameRe = name.length >= 3 ? new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(name)}(?![A-Za-z0-9])`, "gi") : null;
+  const nameRe = name.length >= 3 && !COMMON_ACCOUNT_NAMES.has(name.toLowerCase()) ? new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(name)}(?![A-Za-z0-9])`, "gi") : null;
   return (text) => {
     let out = String(text ?? "");
     for (const h of homes) {

@@ -29,6 +29,9 @@ describe("homeRedactor", () => {
     const r = homeRedactor("/home/bob");
     expect(r("ssh bob@host, /tmp/bob-1, bobcat")).toBe("ssh <user>@host, /tmp/<user>-1, bobcat");
   });
+  it("keeps an account name that is an ordinary word, but not its home path", () => {
+    expect(homeRedactor("/home/user")("the user opened /home/user/app")).toBe("the user opened ~/app");
+  });
   it("leaves another user's similar folder alone", () => {
     expect(homeRedactor(HOME)("/Users/anabel/x")).toBe("/Users/anabel/x");
   });

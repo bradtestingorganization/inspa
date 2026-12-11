@@ -7,6 +7,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { feedbackUrlCommand, getFeedbackCommand, getFeedbackCrashCommand } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordCrash } from "../feedback.js";
 import { createFeedbackRoutes, type FeedbackRouteDeps } from "./feedback.js";
@@ -70,6 +71,7 @@ describe("/api/feedback", () => {
     const res = await fetch(`${base}/api/feedback?doing=${encodeURIComponent(`Editing ${HOME}/apps/shop/src/App.tsx`)}`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { title: string; body: string; url: string };
+    expect(getFeedbackCommand.response.safeParse(body).success).toBe(true);
     expect(body.title).toBe("Feedback: Editing ~/apps/shop/src/App.tsx");
     for (const want of ["- inspa: 0.9.0", "- OS: Linux 6.1 x64", "- Framework: Vite + React", "### inspa doctor", "✓ Node 22", "~/apps/shop"]) expect(body.body).toContain(want);
     const url = new URL(body.url);
@@ -88,7 +90,9 @@ describe("/api/feedback", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: "Broke", body: `My edit: see ${HOME}/x and ${ghToken()}` }),
     });
-    const { url } = (await res.json()) as { url: string };
+    const reply = (await res.json()) as { url: string };
+    expect(feedbackUrlCommand.response.safeParse(reply).success).toBe(true);
+    const { url } = reply;
     const sent = new URL(url).searchParams.get("body")!;
     expect(sent).toBe("My edit: see ~/x and ***");
   });
@@ -106,6 +110,7 @@ describe("/api/feedback/crash", () => {
     const err = new Error(`forced crash reading ${HOME}/apps/shop/.env with ${ghToken()}`);
     recordCrash(dir, err, (s) => s.split(ghToken()).join("***").split(HOME).join("~"));
     const first = (await (await fetch(`${base}/api/feedback/crash`)).json()) as { crash: { title: string; body: string; url: string; at: string } | null };
+    expect(getFeedbackCrashCommand.response.safeParse(first).success).toBe(true);
     expect(first.crash).not.toBeNull();
     expect(first.crash!.title).toMatch(/^Crash \(daemon\): Error: forced crash reading ~\/apps\/shop\/\.env with \*\*\*/);
     expect(first.crash!.body).toContain("### Stack trace (daemon)");
