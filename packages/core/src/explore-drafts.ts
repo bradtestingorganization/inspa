@@ -358,6 +358,45 @@ export async function listExploreDrafts(root: string, sessionId: string): Promis
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
+/** One session that keeps explore drafts (DX-12): its id and when its explore ref last changed. */
+export interface ExploreSession {
+  session: string;
+  /** When its explore ref last changed (ISO 8601). */
+  at: string;
+}
+
+/**
+ * Every session with an explore ref (DX-12, PF-Explore › "It remembers"), the most recently changed first. None when
+ * the project has no git. A ref whose name can't be a session is skipped.
+ */
+export async function listExploreSessions(root: string): Promise<ExploreSession[]> {
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return [];
+  const out = await gitOk(top, ["for-each-ref", "--format=%(refname)%00%(committerdate:iso-strict)", EXPLORE_REF_PREFIX]);
+  const sessions: ExploreSession[] = [];
+  for (const line of (out ?? "").split("\n")) {
+    const [ref, at] = line.split("\0");
+    if (!ref?.startsWith(EXPLORE_REF_PREFIX)) continue;
+    const session = ref.slice(EXPLORE_REF_PREFIX.length);
+    if (SESSION_ID.test(session)) sessions.push({ session, at: at ? new Date(at).toISOString() : "" });
+  }
+  return sessions.sort((a, b) => b.at.localeCompare(a.at) || b.session.localeCompare(a.session));
+}
+
+/** An explore draft as listed across sessions (DX-12): its record and the session whose ref keeps it. */
+export type SessionExploreDraft = ExploreDraftRecord & { session: string };
+
+/**
+ * The explore drafts of every session (DX-12): sessions the most recently changed first, each session's drafts oldest
+ * first, each tagged with its session. Thrown-away drafts and sessions with none are left out. Nothing on disk changes.
+ */
+export async function listAllExploreDrafts(root: string): Promise<SessionExploreDraft[]> {
+  const out: SessionExploreDraft[] = [];
+  for (const { session } of await listExploreSessions(root))
+    for (const r of await listExploreDrafts(root, session)) out.push({ ...r, session });
+  return out;
+}
+
 /**
  * The options that lost pick `pick` (the options run's name, `onboarding`), oldest first: the explore drafts whose
  * `rejected.pick` is it. The canvas shows them with a Rejected chip; PN-10 searches their reasons.
@@ -772,9 +811,16 @@ function folderHasFiles(dir: string): boolean {
  * session's other explore drafts stay. Nothing is written when the target is taken; files written for a step that
  * then fails are removed again.
  */
-export async function makeExploreDraftReal(s: Session, id: string, target: MakeItRealTarget = { to: "draft" }): Promise<MadeReal> {
+export async function makeExploreDraftReal(
+  s: Session,
+  id: string,
+  target: MakeItRealTarget = { to: "draft" },
+  opts: { from?: string } = {},
+): Promise<MadeReal> {
   const root = s.root;
-  const found = await readExploreDraft(root, s.id, id);
+  // DX-12: an earlier session's explore draft is read from, and cleared on, its own ref; the step is this session's.
+  const from = opts.from ?? s.id;
+  const found = await readExploreDraft(root, from, id);
   if (!found) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to make real`);
   const { record, files } = found;
   const writes: Array<{ file: string; data: Uint8Array | string }> = [];
@@ -884,12 +930,16 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     });
     let cleared = true;
     try {
-      await deleteExploreDraft(root, s.id, id);
+      await deleteExploreDraft(root, from, id);
     } catch {
       cleared = false;
     }
-    // Without its note, Undo leaves the draft cleared: a note that can't be written never fails the step.
-    if (cleared) await noteMadeReal(root, s.id, { id, step: step.at, createdAt: record.createdAt }).catch(() => undefined);
+    // Without its note, Undo leaves the draft cleared: a note that can't be written never fails the step. The note
+    // sits on the draft's own ref; one from an earlier session's ref names the session whose step holds it.
+    if (cleared)
+      await noteMadeReal(root, from, { id, step: step.at, createdAt: record.createdAt, ...(from !== s.id ? { session: s.id } : {}) }).catch(
+        () => undefined,
+      );
     return { id, ...made, files: [...new Set(written)].sort(), step, cleared };
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
@@ -949,6 +999,8 @@ interface MadeNote {
   step: string;
   /** The explore draft's `createdAt`, so a later explore draft that took the same id is never touched. */
   createdAt: string;
+  /** The session whose step it is, when that isn't the ref's own session (DX-12: made real from an earlier session). */
+  session?: string;
 }
 
 async function noteMadeReal(root: string, sessionId: string, note: MadeNote): Promise<void> {
@@ -975,31 +1027,40 @@ export interface MadeRealReconciled {
  */
 export async function reconcileMadeReal(s: Session): Promise<MadeRealReconciled> {
   const done: MadeRealReconciled = { restored: [], cleared: [] };
-  const ref = exploreRef(s.id);
   const top = await gitOk(path.resolve(s.root), ["rev-parse", "--show-toplevel"]);
   if (!top) return done;
+  await reconcileRef(s, top, s.id, (n) => !n.session || n.session === s.id, done);
+  // DX-12: an earlier session's explore draft made real here is noted on that session's ref, naming this session.
+  for (const { session } of await listExploreSessions(s.root))
+    if (session !== s.id) await reconcileRef(s, top, session, (n) => n.session === s.id, done);
+  return done;
+}
+
+/** {@link reconcileMadeReal} for the notes on one session's explore ref that `mine` says are about session `s`. */
+async function reconcileRef(s: Session, top: string, refSession: string, mine: (n: MadeNote) => boolean, done: MadeRealReconciled): Promise<void> {
+  const ref = exploreRef(refSession);
   const tip = await tipOf(top, ref);
-  if (!tip) return done;
+  if (!tip) return;
   const notes: MadeNote[] = [];
   for (const e of await listTree(top, tip, EXPLORE_MADE_DIR)) {
     try {
       const n = JSON.parse((await blob(top, e.sha)).toString("utf8")) as MadeNote;
-      if (typeof n.id === "string" && isDraftName(n.id) && typeof n.step === "string") notes.push(n);
+      if (typeof n.id === "string" && isDraftName(n.id) && typeof n.step === "string" && mine(n)) notes.push(n);
     } catch {
       /* a note that doesn't parse is skipped */
     }
   }
-  if (notes.length === 0) return done;
-  const present = new Map((await listExploreDrafts(s.root, s.id)).map((r) => [r.id, r]));
+  if (notes.length === 0) return;
+  const present = new Map((await listExploreDrafts(s.root, refSession)).map((r) => [r.id, r]));
   const gone: string[] = [];
   for (const note of notes) {
     const at = s.checkpoints.findIndex((c) => c.at === note.step);
     const live = at > 0 && at <= s.cur;
     const now = present.get(note.id);
     if (!live && !now) {
-      if (await restoreExploreDraft(s.root, s.id, note.id)) done.restored.push(note.id);
+      if (await restoreExploreDraft(s.root, refSession, note.id)) done.restored.push(note.id);
     } else if (live && now && now.createdAt === note.createdAt) {
-      if (await deleteExploreDraft(s.root, s.id, note.id)) done.cleared.push(note.id);
+      if (await deleteExploreDraft(s.root, refSession, note.id)) done.cleared.push(note.id);
     }
     if (at < 0) gone.push(note.id);
   }
@@ -1011,7 +1072,6 @@ export async function reconcileMadeReal(s: Session): Promise<MadeRealReconciled>
       await git(top, ["update-index", "--force-remove", "-z", "--stdin"], { env, input: `${paths.join("\0")}\0` });
       return true;
     });
-  return done;
 }
 
 /** `lost to onboarding (B won): too busy; made real`: what a rejected option's take says once it is made real. */
