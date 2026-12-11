@@ -13,8 +13,7 @@ import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
 
 const zoomOf = async (page: Page) => Number(((await page.getByTestId("editor-zoom-pct").textContent()) ?? "").replace("%", "")) / 100;
 
-const frameOf = (page: Page, route: RegExp) =>
-  page.locator("[data-frame]").filter({ has: page.getByTestId("editor-frame-route").filter({ hasText: route }) });
+const frameOf = (page: Page, route: RegExp) => page.locator("[data-frame]").filter({ has: page.getByTestId("editor-frame-route").filter({ hasText: route }) });
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -68,7 +67,10 @@ test("the scan's new screen keeps the live screen live; ⇧1 still fits both", a
   expect(zooms.length, `zooms seen: ${zooms.join(", ")}`).toBeGreaterThan(0);
   expect(Number(zooms[zooms.length - 1]!.replace("%", "")) / 100).toBe(after);
   expect(after, `zooms seen: ${zooms.join(", ")}`).toBeGreaterThanOrEqual(0.4);
-  expect(zooms.every((z) => Number(z.replace("%", "")) >= 40), `zooms seen: ${zooms.join(", ")}`).toBe(true);
+  expect(
+    zooms.every((z) => Number(z.replace("%", "")) >= 40),
+    `zooms seen: ${zooms.join(", ")}`,
+  ).toBe(true);
   await expect(invoices.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 15_000 });
 
   // The person's own fit (⇧1) still takes both screens in, below live zoom.
