@@ -5,7 +5,8 @@
 //
 // The bundle is a manifest plus a tiny launcher: Claude Desktop asks for the project folder (`user_config`) and
 // runs `node server/index.js --root <folder>`, which starts `inspa mcp --root <folder>` with the project's own
-// inspa (node_modules/.bin/inspa) when it has one, else `npx -y inspa`. Packed with the pinned `mcpb pack` and
+// inspa (node_modules/.bin/inspa). It never falls back to `npx -y inspa`: that would fetch whatever the registry
+// serves under the name, so a folder without inspa gets a message instead. Packed with the pinned `mcpb pack` and
 // checked with `mcpb validate`; nothing is added to package.json (the pinned CLI comes through npx).
 // --check also runs the packed launcher against a temp project and compares its tools/list with `inspa mcp` run
 // directly (INSPA_AGENT=fake). Needs `npm run build` first. Output (git-ignored): <out>/inspa.mcpb, default dist/claude-plugin.
@@ -22,7 +23,7 @@ export const MCPB = "@anthropic-ai/mcpb@2.1.2";
 
 const LAUNCHER = `#!/usr/bin/env node
 // inspa's Claude Desktop extension: start \`inspa mcp --root <project folder>\` over stdio.
-// Uses the project's own inspa when it has one (the version the project pinned), else \`npx -y inspa\`.
+// Uses the project's own inspa (the version it pinned); never downloads one.
 "use strict";
 const { spawn } = require("node:child_process");
 const { existsSync } = require("node:fs");
@@ -36,8 +37,12 @@ if (!root || root.includes("\${")) {
 }
 const win = process.platform === "win32";
 const local = path.join(root, "node_modules", ".bin", win ? "inspa.cmd" : "inspa");
-const [cmd, args] = existsSync(local) ? [local, ["mcp", "--root", root]] : [win ? "npx.cmd" : "npx", ["-y", "inspa", "mcp", "--root", root]];
-const child = spawn(cmd, args, { cwd: root, stdio: "inherit", shell: win });
+if (!existsSync(local)) {
+  process.stderr.write(\`inspa: \${root} has no inspa installed (node_modules/.bin/inspa). Add inspa to the project, then restart the extension.\\n\`);
+  process.exit(2);
+}
+const cmd = local;
+const child = spawn(cmd, ["mcp", "--root", root], { cwd: root, stdio: "inherit", shell: win });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
 child.on("error", (err) => {
   process.stderr.write(\`inspa: couldn't start \${cmd}: \${err.message}\\n\`);
@@ -55,7 +60,7 @@ export function mcpbManifest({ version }) {
     version,
     description: "Design on your running app: inspa's MCP tools for Claude Desktop.",
     long_description:
-      "Connects Claude to inspa in one project folder: read the canvas, tokens and components, resolve elements to source, take screenshots, make options and record steps. Needs Node.js; uses the project's own inspa when it is installed, else the published one.",
+      "Connects Claude to inspa in one project folder: read the canvas, tokens and components, resolve elements to source, take screenshots, make options and record steps. Needs Node.js and inspa installed in the project; it runs the project's own inspa.",
     author: { name: "inspa", url: "https://inspa.app" },
     homepage: "https://inspa.app",
     license: "FSL-1.1-ALv2",
