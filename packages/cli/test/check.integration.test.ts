@@ -316,6 +316,71 @@ describe("inspa check", () => {
   });
 });
 
+describe("inspa check: the draft import boundary (#819)", () => {
+  const PACKAGE_JSON = JSON.stringify({ name: "app", private: true, dependencies: { react: "^19.0.0" } });
+  const DRAFT = `import { useState } from "react";
+import "../../../src/tokens.css";
+import { Badge } from "../../../src/Badge";
+export default function A() {
+  const [n] = useState(0);
+  return <Badge />;
+}
+`;
+
+  /** A repo whose app has a declared package, one draft that only imports what the app could, and the app's files. */
+  function draftRepo(extra: Record<string, string> = {}) {
+    return makeRepo({ "app/package.json": PACKAGE_JSON, "app/inspa/drafts/welcome/A.tsx": DRAFT, ...extra });
+  }
+
+  it("a clean project with a draft passes and prints nothing extra, in every format", async () => {
+    const { app } = draftRepo();
+    const text = await check(app, "--base", "HEAD");
+    expect(text.code).toBe(0);
+    expect(text.out).toMatch(/^No off-system values in added lines vs HEAD \([0-9a-f]{7}\) \(0 files checked\)\.\n$/);
+    expect(text.out).not.toMatch(/draft/i);
+    const json = JSON.parse((await check(app, "--base", "HEAD", "--format", "json")).out) as CheckReport;
+    expect(json.draftImports).toBeUndefined();
+    expect((await check(app, "--base", "HEAD", "--format", "markdown")).out).not.toMatch(/draft/i);
+  });
+
+  it("an app file importing inspa/drafts/... fails, even with --fail-on never", async () => {
+    const { app, root } = draftRepo();
+    write(root, "app/src/Home.tsx", `import A from "../inspa/drafts/welcome/A";\nexport const Home = A;\n`);
+    const { code, out } = await check(app, "--base", "HEAD", "--fail-on", "never");
+    expect(code).toBe(1);
+    expect(out).toContain(
+      "src/Home.tsx:1 ../inspa/drafts/welcome/A (app-imports-draft: the app never imports a draft)",
+    );
+    expect(out).toContain("1 draft import finding: drafts stay out of the app until made real.");
+  });
+
+  it("a draft importing an undeclared package fails; text, json and markdown all name it", async () => {
+    const { app, root } = draftRepo();
+    write(root, "app/inspa/drafts/welcome/B.tsx", `import pad from "left-pad";\nexport default () => pad("a", 2);\n`);
+    const line = "inspa/drafts/welcome/B.tsx:1 left-pad (draft-imports-outside: a draft imports only what the app could: its own files and declared packages)";
+    const text = await check(app, "--base", "HEAD");
+    expect(text.code).toBe(1);
+    expect(text.out.split("\n")).toContain(line);
+    const json = await check(app, "--base", "HEAD", "--format", "json");
+    expect(json.code).toBe(1);
+    expect((JSON.parse(json.out) as CheckReport).draftImports).toEqual([
+      { file: "inspa/drafts/welcome/B.tsx", line: 1, specifier: "left-pad", rule: "draft-imports-outside" },
+    ]);
+    const md = await check(app, "--base", "HEAD", "--format", "markdown");
+    expect(md.code).toBe(1);
+    expect(md.out).toContain("- `" + line + "`");
+  });
+
+  it("draft findings still print and fail when the project has no tokens to check against", async () => {
+    const { app, root } = makeRepo({ "app/package.json": PACKAGE_JSON, "app/inspa/drafts/welcome/A.tsx": DRAFT }, { tokens: false });
+    write(root, "app/src/Home.tsx", `import A from "../inspa/drafts/welcome/A";\nexport const Home = A;\n`);
+    const { code, out } = await check(app, "--base", "HEAD");
+    expect(code).toBe(1);
+    expect(out).toMatch(/No design tokens found/);
+    expect(out).toContain("src/Home.tsx:1 ../inspa/drafts/welcome/A (app-imports-draft");
+  });
+});
+
 describe("suggestLine", () => {
   const f = (value: string, suggestion: string | null, kind: "color" | "spacing" | "font-size" | "radius" = "color") => ({
     file: "a.tsx", line: 1, kind, severity: "error" as const, value, suggestion,
