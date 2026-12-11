@@ -13,7 +13,14 @@
 //   select   → a click on the element selects it (the selection box)
 //   edit     → double-click, type, ↵: /api/text-edit answered 200 and the file on disk has the new text
 // Budgets: e2e/first-change-budget.json, one row per stack (median measured + 25%, 1000 ms floor, the style of
-// e2e/startup-budget.json). A phase over its budget fails with that phase's name; a stack's total must stay under 60 s.
+// e2e/startup-budget.json). A stack's total must stay under 60 s, always.
+// The phases are held the way startup-perf.spec.ts and perf.spec.ts hold theirs (#1601, e2e/perf-fitness.ts), since
+// this spec too runs on the shared e2e shards next to other specs (#1135: judged as plain wall-clock limits, in their
+// first hour on CI vite was over in 5 of 10 attempts and next16 in 6 of 10, on unrelated PRs, select and edit by up
+// to 3x on a contended shard). A phase fails over its budget as written plus perf-budgets.json's `tolerance` (20%, CI runner noise) only
+// when the machine read fit before the launch and after the edit, and the failure names the phase that grew; over on
+// a busy machine is "perf not measured: machine busy", a skip, never a pass. Budgets are never scaled. One run per
+// stack is one round (the whole flow takes 10 to 30 s), so a phase is judged on that run alone.
 //
 // Stacks: Vite (react-router-app, a copy under examples/ so the repo's vite resolves), Next 16 (next16-app) and webpack
 // (webpack-app; installed once in the compat harness cache by scripts/compat/lib/prepare.mjs, as
@@ -30,6 +37,8 @@ import { expect, test, type Page } from "@playwright/test";
 import * as compat from "../scripts/compat/lib/prepare.mjs";
 import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
+import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
 const PHASES = ["launch", "open", "dev", "overlay", "select", "edit"] as const;
 type Phase = (typeof PHASES)[number];
@@ -168,6 +177,8 @@ for (const s of STACKS) {
       expect(before).toContain(`>${s.from}<`);
 
       const at: Partial<Record<Phase, number>> = {};
+      // Read outside the timed window: whether the machine is fit to judge a phase on (#1601).
+      const machine: MachineReading[] = [await readMachine()];
       const t0 = Date.now();
       launcher = await startLauncher();
       at.launch = Date.now();
@@ -249,6 +260,7 @@ for (const s of STACKS) {
       const source = () => readFileSync(join(dir, s.file), "utf8");
       await expect.poll(source, { timeout: 15_000, intervals: [50] }).toContain(`>${s.to}<`);
       at.edit = Date.now();
+      machine.push(await readMachine());
 
       // Out of the timed window: the frame shows it, and it survives a reload of the editor.
       await expect(target).toHaveText(s.to, { timeout: 15_000 });
@@ -279,9 +291,22 @@ for (const s of STACKS) {
         description: `${s.key} ${JSON.stringify({ ...ms, total })}`,
       });
 
-      const over = budget ? PHASES.filter((p) => ms[p] > budget[p]).map((p) => `${p} ${ms[p]} ms > ${budget[p]} ms`) : [];
-      expect(over, `${s.key}: phase over its budget in e2e/first-change-budget.json (the phase that grew):\n${table}`).toEqual([]);
       expect(total, `${s.key}: time to first change over ${TOTAL_MS} ms:\n${table}`).toBeLessThan(TOTAL_MS);
+      if (!budget) return;
+      // Each phase as one round of a perf-fitness metric: conclude() prints the table (budget as written, the line it
+      // fails at, the machine), fails naming the phase that grew on a fit machine, and skips on a busy one.
+      const results: Result[] = PHASES.map((p) => {
+        const within = ms[p] <= allowedMs(budget[p], 0, rules.tolerance ?? 0);
+        return {
+          key: p,
+          label: `${s.key}: ${p}`,
+          budget: budget[p],
+          rounds: [ms[p]],
+          machine,
+          verdict: finalVerdict(within ? "ok" : "over", machine),
+        };
+      });
+      await conclude(`Time to first change (#1392), ${s.key}: phases against e2e/first-change-budget.json`, results, info);
     });
   });
 }
