@@ -131,6 +131,8 @@ export type EditEvent =
       context: EditContext;
       /** The saved project context (`inspa/context/`) the run was told about, root-relative. */
       used?: string[];
+      /** A screen run (#1138): the files it may edit (its page, exclusive imports and their stylesheets), root-relative. */
+      scope?: string[];
     }
   | {
       type: "agent-output";
