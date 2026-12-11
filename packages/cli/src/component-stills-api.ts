@@ -71,7 +71,11 @@ export function createComponentStillsApi(opts: ComponentStillsOptions) {
         if (!v) return sendJson(res, 404, { error: `${c.name} has no variant ${JSON.stringify(variantLabel)}`, reason: "no-variant" });
         const hash = await componentFileHash(root, c.file);
         const png = await opts.shots.take(stillSpec(c, v), `still:${hash}`);
-        res.writeHead(200, { "content-type": "image/png", "cache-control": "no-cache", etag: `"${hash}-${createHash("sha1").update(v.label).digest("hex").slice(0, 8)}"` });
+        res.writeHead(200, {
+          "content-type": "image/png",
+          "cache-control": "no-cache",
+          etag: `"${hash}-${createHash("sha1").update(v.label).digest("hex").slice(0, 8)}"`,
+        });
         res.end(req.method === "HEAD" ? undefined : png);
       } catch (e) {
         if (!res.headersSent) sendJson(res, 502, { error: `couldn't render the still: ${(e as Error).message}`, reason: "render-failed" });

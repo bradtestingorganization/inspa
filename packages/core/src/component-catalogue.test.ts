@@ -139,8 +139,26 @@ describe("Used on (#1607, SR-1)", () => {
     const routes = {
       router: "react-router" as const,
       routes: [
-        { path: "/", label: "Home", dynamic: false, source: "router" as never, file: "src/App.tsx", line: 1, page: { file: "src/Home.tsx", line: 1 }, layouts: ["src/Layout.tsx"] },
-        { path: "/invoices", label: "Invoices", dynamic: false, source: "router" as never, file: "src/App.tsx", line: 2, page: { file: "src/billing/Page.tsx", line: 1 }, layouts: ["src/Layout.tsx"] },
+        {
+          path: "/",
+          label: "Home",
+          dynamic: false,
+          source: "router" as never,
+          file: "src/App.tsx",
+          line: 1,
+          page: { file: "src/Home.tsx", line: 1 },
+          layouts: ["src/Layout.tsx"],
+        },
+        {
+          path: "/invoices",
+          label: "Invoices",
+          dynamic: false,
+          source: "router" as never,
+          file: "src/App.tsx",
+          line: 2,
+          page: { file: "src/billing/Page.tsx", line: 1 },
+          layouts: ["src/Layout.tsx"],
+        },
       ],
     };
     const used = usedOnRoutes(components, callSites, routes);
@@ -185,7 +203,12 @@ describe("componentCatalogue on Ledgerly (#1607 acceptance 1)", () => {
     }
     // The hand-rolled router maps no pages: pages by name, and the App shell (Sidebar) on every route.
     expect(cat.find((c) => c.name === "Button")?.usedOn.map((u) => u.route)).toEqual(["/invoices"]);
-    expect(cat.find((c) => c.name === "Card")?.usedOn.map((u) => u.route).sort()).toEqual(["/customers", "/dashboard", "/invoices", "/settings"]);
+    expect(
+      cat
+        .find((c) => c.name === "Card")
+        ?.usedOn.map((u) => u.route)
+        .sort(),
+    ).toEqual(["/customers", "/dashboard", "/invoices", "/settings"]);
     expect(cat.find((c) => c.name === "Sidebar")?.usedOn).toHaveLength(4);
     const button = cat.find((c) => c.name === "Button")!;
     expect(button.exportName).toBe("Button");

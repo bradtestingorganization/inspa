@@ -81,7 +81,10 @@ describe("GET /api/components/:id/still (#1607)", () => {
     expect((await fetch(`${s.url}api/components/Button/still?variant=primary`)).status).toBe(200);
     expect(calls).toHaveLength(2);
     // The file changes: a new hash, a new shot.
-    writeFileSync(path.join(root, "src/components/Button.tsx"), `${"// touched\n"}${await (await import("node:fs/promises")).readFile(path.join(root, "src/components/Button.tsx"), "utf8")}`);
+    writeFileSync(
+      path.join(root, "src/components/Button.tsx"),
+      `${"// touched\n"}${await (await import("node:fs/promises")).readFile(path.join(root, "src/components/Button.tsx"), "utf8")}`,
+    );
     clearComponentCache(root);
     expect((await fetch(`${s.url}api/components/Button/still?variant=primary`)).status).toBe(200);
     expect(calls).toHaveLength(3);

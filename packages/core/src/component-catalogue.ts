@@ -154,10 +154,7 @@ export function storyVariants(text: string, file = "Component.stories.tsx"): Cat
 }
 
 /** The variants of a component: its stories, then one per union-literal value, else `Default`. */
-export function componentVariants(
-  c: { name: string; props: ComponentProp[]; extends: string[] },
-  stories: CatalogueVariant[] = [],
-): CatalogueVariant[] {
+export function componentVariants(c: { name: string; props: ComponentProp[]; extends: string[] }, stories: CatalogueVariant[] = []): CatalogueVariant[] {
   const children: Record<string, FixtureValue> = takesChildren(c.props, c.extends) ? { children: c.name } : {};
   const out: CatalogueVariant[] = stories.map((s) => ({ ...s, props: { ...children, ...s.props } }));
   const unions = c.props.filter((p) => p.values?.length && !p.slot && !p.inherited);
@@ -203,7 +200,10 @@ const routeWord = (name: string): string => name.replace(/(Page|Route|Screen|Vie
  * named after its last static segment (`/invoices` → `InvoicesPage`, `InvoicesRoute`, `Invoices`).
  */
 export function pageFilesByName(routePath: string, components: { name: string; file: string }[]): string[] {
-  const seg = routePath.split("/").filter((s) => s && !s.startsWith(":") && s !== "*").pop();
+  const seg = routePath
+    .split("/")
+    .filter((s) => s && !s.startsWith(":") && s !== "*")
+    .pop();
   if (!seg) return [];
   const word = seg.replace(/[-_]/g, "").toLowerCase();
   const out = new Set<string>();
