@@ -1,14 +1,19 @@
 // A surface that enters and exits on the kit's liquid recipes (master doc › V3-01 Motion › Five recipes): enter on
 // mount, exit while `closing`, enter again (reversing from where it is) when it reopens mid-exit. liquid owns
 // data-state and data-motion, so the surface's JSX never sets them. The exit leaves the element in the DOM
-// (`remove: false`): React unmounts it once the caller's closing window (at least the 120 ms fade) is over.
+// (`remove: false`): React unmounts it once the caller's closing window (at least the 120 ms fade) is over. `y` is the
+// enter's from offset in px (liquid's default is 6; the Viewing banner comes down from the top edge at -12).
 import { liquid } from "@inspa/kit/motion";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 type SpringName = "snap" | "glide" | "soft" | "camera";
 
-export function useLiquid(ref: RefObject<HTMLElement | null>, closing: boolean, options: { spring?: SpringName; origin?: string } = {}): void {
-  const { spring = "glide", origin } = options;
+export function useLiquid(
+  ref: RefObject<HTMLElement | null>,
+  closing: boolean,
+  options: { spring?: SpringName; origin?: string; y?: number } = {},
+): void {
+  const { spring = "glide", origin, y } = options;
   const entered = useRef(false);
   // Layout effect: the first painted frame is already the enter pose, never a full-opacity blink.
   useLayoutEffect(() => {
@@ -19,6 +24,6 @@ export function useLiquid(ref: RefObject<HTMLElement | null>, closing: boolean, 
       return;
     }
     entered.current = true;
-    void liquid.enter(el, origin ? { spring, origin } : { spring });
-  }, [ref, closing, spring, origin]);
+    void liquid.enter(el, { spring, ...(origin ? { origin } : {}), ...(y !== undefined ? { y } : {}) });
+  }, [ref, closing, spring, origin, y]);
 }

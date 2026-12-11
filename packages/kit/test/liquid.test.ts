@@ -113,6 +113,41 @@ describe("liquid.enter (T-MO-04)", () => {
     }
   });
 
+  it("comes from another offset when given y (V3-10 MO-HI-5: -12 from a top edge), and still settles at rest", () => {
+    const { raf, run } = fakeRaf();
+    const el = surface();
+    const done = liquid.enter(el, { raf, spring: "glide", origin: "50% 0%", y: -12, reduce: false });
+    expect(el.dataset.motion).toBe("glide");
+    expect(el.style.transformOrigin).toBe("50% 0%");
+    const first = parse(el.style.transform);
+    expect(first.ty).toBeCloseTo(-12, 3);
+    expect(first.sx).toBeCloseTo(0.96, 3);
+    // It comes down to rest: never further up than where it started, and past 0 only by glide's overshoot (2.8%).
+    run(() => {
+      if (el.dataset.state !== "opening") return;
+      const ty = parse(el.style.transform).ty;
+      expect(ty).toBeGreaterThanOrEqual(-12 - 1e-6);
+      expect(ty).toBeLessThanOrEqual(12 * 0.03);
+    });
+    expect(el.dataset.state).toBe("open");
+    expect(el.style.transform).toBe("");
+    return done;
+  });
+
+  it("an enter with y that interrupts an exit reverses from where it is, not from y", () => {
+    const { raf, step, run } = fakeRaf();
+    const el = surface();
+    void liquid.enter(el, { raf, y: -12, reduce: false });
+    run();
+    void liquid.exit(el, { raf, reduce: false });
+    step();
+    step();
+    void liquid.enter(el, { raf, y: -12, reduce: false });
+    expect(parse(el.style.transform).ty).toBeCloseTo(0, 3);
+    run();
+    expect(el.dataset.state).toBe("open");
+  });
+
   it("names the origin it grows from", () => {
     const { raf, run } = fakeRaf();
     const el = surface();
