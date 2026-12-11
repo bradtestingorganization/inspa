@@ -300,15 +300,15 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
 test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the group only", async ({ page }) => {
   await open(page);
   await clickGap(page);
-  // Below the frames, whatever the fit's zoom: three rectangles at uneven gaps and heights.
+  // Below the frames, whatever the fit's zoom, right of the welcome toast: three rectangles at uneven gaps and heights.
   const fb = await page.locator('[data-frame="s1"]').boundingBox();
   if (!fb) throw new Error("no frame");
   const y = Math.round(fb.y + fb.height) + 40;
   for (const [n, [x, dy, w]] of (
     [
-      [460, 0, 40],
-      [620, 20, 50],
-      [800, -15, 40],
+      [800, 0, 40],
+      [880, 10, 50],
+      [1040, -15, 40],
     ] as const
   ).entries()) {
     await page.keyboard.press("r");
@@ -316,11 +316,12 @@ test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the gr
     await drag(page, [x, y + dy], [x + w, y + dy + 30]);
     await expect(layers(page)).toHaveCount(n + 1);
     await page.keyboard.press("Escape"); // its selection bar can sit where the next drag starts
+    await expect(chips(page)).toHaveCount(0);
   }
   await expect(layers(page)).toHaveCount(3);
   const ids = await layers(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.layer!));
   const boxes = async () => Promise.all(ids.map(async (id) => (await page.locator(`[data-layer="${id}"]`).boundingBox())!));
-  await drag(page, [440, y - 35], [860, y + 70]); // a marquee over all three
+  await drag(page, [780, y - 35], [1100, y + 70]); // a marquee over all three
   await expect(chips(page)).toHaveCount(3);
 
   await page.keyboard.press("Control+Alt+h");
