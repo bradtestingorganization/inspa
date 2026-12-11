@@ -54,6 +54,23 @@ describe("the element's rule", () => {
     expect(findElementRule(root, at)).toEqual({ selector: ".lede", file: "src/styles.css" });
     expect(findElementRule(root, resolveSource(root, "src/Gone.tsx:1:1"))).toBeNull();
   });
+  it("finds the rule for a template-literal className, as Ledgerly's StatusPill writes it (#285)", () => {
+    const root = project({
+      "src/components/StatusPill.tsx": [
+        'import "./StatusPill.css";',
+        "export function StatusPill({ status }: { status: string }) {",
+        "  return <span className={`pill pill--${status.toLowerCase()}`}>{status}</span>;",
+        "}",
+        "",
+      ].join("\n"),
+      "src/components/StatusPill.css": ".pill { border-radius: 999px; }\n.pill--paid { color: green; }\n",
+      "src/app.css": ".pill { color: red; }\n",
+    });
+    expect(findElementRule(root, resolveSource(root, "src/components/StatusPill.tsx:3:10"))).toEqual({
+      selector: ".pill",
+      file: "src/components/StatusPill.css",
+    });
+  });
 });
 
 describe("the fake agent's breakpoint edit", () => {

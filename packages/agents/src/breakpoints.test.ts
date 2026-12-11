@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMediaRule, discoverBreakpoints, maxWidthQuery, parseCssBreakpoints } from "./breakpoints.js";
+import { applyMediaRule, classNamesOf, discoverBreakpoints, maxWidthQuery, parseCssBreakpoints } from "./breakpoints.js";
 
 let dirs: string[] = [];
 function project(files: Record<string, string>): string {
@@ -80,5 +80,27 @@ describe("applyMediaRule", () => {
     expect(out).toBe(
       "@media (max-width: 640px) {\n  .other {\n    gap: 0;\n  }\n\n  .card {\n    padding: var(--space-2);\n  }\n}\n\n@media (max-width: 1024px) {\n  .card { gap: 0; }\n}\n",
     );
+  });
+});
+
+describe("classNamesOf: template-literal classNames (#285)", () => {
+  it("keeps a template literal's whole static words and drops a word touching ${…}", () => {
+    // The Ledgerly StatusPill shape.
+    expect(classNamesOf("<span className={`pill pill--${status.toLowerCase()}`}>")).toEqual(["pill"]);
+    expect(classNamesOf("<div className={`${base}-x card ${size}`}>")).toEqual(["card"]);
+    expect(classNamesOf("<div className={`card${big ? \"--big\" : \"\"}`}>")).toEqual([]);
+  });
+
+  it("reads plain strings inside ${…}, across lines, and ignores braces inside strings", () => {
+    expect(classNamesOf('<li className={`row ${active ? "row-on" : "row-off"}`}>')).toEqual(["row-on", "row-off", "row"]);
+    expect(classNamesOf("<div className={`\n  card\n  card--${tone}\n  wide`}>")).toEqual(["card", "wide"]);
+    expect(classNamesOf('<b className={x ? "a}" : "b"} id="c">')).toEqual(["b"]);
+  });
+
+  it("still reads string literals and plain expressions", () => {
+    expect(classNamesOf('<header className="page-header wide" id="x">')).toEqual(["page-header", "wide"]);
+    expect(classNamesOf('<section className={["card", className].filter(Boolean).join(" ")} {...rest}>')).toEqual(["card"]);
+    expect(classNamesOf("<p className={`lede`}>")).toEqual(["lede"]);
+    expect(classNamesOf("<div>")).toEqual([]);
   });
 });

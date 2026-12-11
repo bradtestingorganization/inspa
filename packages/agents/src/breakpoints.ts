@@ -157,30 +157,55 @@ export function openingTagAt(source: string, line: number, column = 1): string |
 }
 
 /**
- * The class names in a tag's `className`: a string literal (`className="a b"`) or every
- * plain string inside an expression (`className={["card", className].join(" ")}` → `card`).
+ * The class names in a tag's `className`: a string literal (`className="a b"`), every plain
+ * string inside an expression (`className={["card", className].join(" ")}` → `card`), and the
+ * static words of a template literal (`` className={`pill pill--${status}`} `` → `pill`: a word
+ * touching `${…}` is only part of a class name, so it is dropped; strings inside `${…}` count).
  */
 export function classNamesOf(tag: string): string[] {
   const m = /\bclass(?:Name)?\s*=\s*/.exec(tag);
   if (!m) return [];
   const rest = tag.slice(m.index + m[0].length);
-  let text = "";
+  const words: string[] = [];
   if (rest[0] === '"' || rest[0] === "'") {
-    text = rest.slice(1, rest.indexOf(rest[0], 1));
+    const end = rest.indexOf(rest[0], 1);
+    words.push(...rest.slice(1, end < 0 ? undefined : end).split(/\s+/));
   } else if (rest[0] === "{") {
-    let depth = 0;
-    let end = 0;
-    for (let i = 0; i < rest.length; i++) {
-      if (rest[i] === "{") depth++;
-      else if (rest[i] === "}" && --depth === 0) {
-        end = i;
-        break;
-      }
-    }
-    const expr = rest.slice(1, end);
-    text = [...expr.matchAll(/"([^"]*)"|'([^']*)'|`([^`$]*)`/g)].map((x) => x[1] ?? x[2] ?? x[3] ?? "").join(" ");
+    scanClassWords(rest, 1, words);
   }
-  return [...new Set(text.split(/\s+/).filter((c) => /^-?[_a-zA-Z][\w-]*$/.test(c)))];
+  return [...new Set(words.filter((c) => /^-?[_a-zA-Z][\w-]*$/.test(c)))];
+}
+
+/** Marks where a template literal's `${…}` stood, so a word touching it is dropped. */
+const HOLE = "\u0000";
+
+/**
+ * Walks a JS expression from `i` up to the `}` that closes it (or the end of `src`), pushing
+ * the words of every string and template literal in it to `words`. Braces inside strings
+ * don't count. Returns the index of that closing `}` (or `src.length`).
+ */
+function scanClassWords(src: string, i: number, words: string[]): number {
+  let depth = 0;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'") {
+      let text = "";
+      for (i++; i < src.length && src[i] !== c; i++) text += src[i] === "\\" ? (src[++i] ?? "") : src[i];
+      words.push(...text.split(/\s+/));
+    } else if (c === "`") {
+      let text = "";
+      for (i++; i < src.length && src[i] !== "`"; i++) {
+        if (src[i] === "\\") text += src[++i] ?? "";
+        else if (src[i] === "$" && src[i + 1] === "{") {
+          text += HOLE;
+          i = scanClassWords(src, i + 2, words);
+        } else text += src[i];
+      }
+      words.push(...text.split(/\s+/).filter((w) => !w.includes(HOLE)));
+    } else if (c === "{") depth++;
+    else if (c === "}" && depth-- === 0) return i;
+  }
+  return src.length;
 }
 
 /** Stylesheets a source file imports (`import "./Card.css"`), root-relative. */
