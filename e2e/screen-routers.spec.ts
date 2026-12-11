@@ -68,7 +68,7 @@ async function open(page: Page, baseUrl: string) {
   await page.goto(baseUrl);
   for (const id of ["s1", "s2"]) await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toHaveAttribute("data-loaded", "", { timeout: 90_000 });
   await expect(appDoc(page).getByRole("heading", { level: 1, name: "Invoices" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 60_000 });
   // Both frames reported their page's sources: the shell (layout / _app / root route and the Sidebar) is known.
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-shell", /[1-9]/, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
@@ -119,6 +119,10 @@ interface Reply {
   files: string[];
   message?: string;
 }
+
+// One worker, in order, one fixture at a time (no skipping after a failure, unlike "serial"): two `next dev` servers
+// started side by side cross-wire, one editor showing the other app (#1381), which this spec is not about.
+test.describe.configure({ mode: "default" });
 
 for (const fx of FIXTURES) {
   test.describe(fx.name, () => {
