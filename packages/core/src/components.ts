@@ -662,6 +662,15 @@ export function componentCatalog(root: string, config: InspaConfig = loadConfig(
   return structuredClone(components.map((c) => ({ ...c, uses: callSites.get(c.name)?.length ?? 0 })));
 }
 
+/** The components (without `uses`) and every call site by tag, as copies: what the catalogue (#1607) builds on. */
+export function componentScan(
+  root: string,
+  config: InspaConfig = loadConfig(root),
+): { components: Omit<CatalogComponent, "uses">[]; callSites: Map<string, CallSite[]> } {
+  const { components, callSites } = scan(root, config);
+  return structuredClone({ components, callSites });
+}
+
 /**
  * One component with its call sites. `name` is the component name, or `file#Name`
  * to pick one of several components that share a name. Undefined if not found.

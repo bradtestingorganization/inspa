@@ -40,7 +40,24 @@ export const ComponentPropSchema = z.object({
   inherited: z.boolean().optional(),
   /** The prop takes JSX: `node` (`ReactNode`, `children`) or `render` (a render prop). */
   slot: z.enum(["node", "render"]).optional(),
+  /** Catalogue (#1607): not optional, no default and not inherited. Set on the list's props. */
+  required: z.boolean().optional(),
 });
+
+/** A fixture prop value: a literal the component harness renders (never app data). */
+export const FixtureValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+
+/** One variant of a component in the catalogue (core `CatalogueVariant`, #1607): its still's props. */
+export const ComponentVariantSchema = z.object({
+  /** `primary`, `size: sm`, a story's name, or `Default`. */
+  label: z.string(),
+  /** Where the props come from when not the component's own types: `src/components/Button.stories.tsx#Primary`. */
+  fixture: z.string().optional(),
+  props: z.record(z.string(), FixtureValueSchema),
+});
+
+/** A route that renders a component, with how many of its call sites reach it (core `CatalogueUse`, SR-1). */
+export const ComponentUseSchema = z.object({ route: z.string(), count: z.number() });
 
 /** A component of the Library (core `CatalogComponent`). */
 export const LibraryComponentSchema = z.object({
@@ -57,6 +74,14 @@ export const LibraryComponentSchema = z.object({
   description: z.string().optional(),
   /** JSX call sites in the app. */
   uses: z.number(),
+  /** Catalogue (#1607), on the list: how its file exports it (`default`, else its name). */
+  exportName: z.string().optional(),
+  /** Catalogue: its variants, each with a still at `/api/components/:id/still?variant=<label>`. */
+  variants: z.array(ComponentVariantSchema).optional(),
+  /** Catalogue: the routes that render it (Used on). */
+  usedOn: z.array(ComponentUseSchema).optional(),
+  /** Catalogue: the first variant's still; absent when the app serves no component harness. */
+  stillUrl: z.string().optional(),
 });
 
 /** One JSX use of a component (core `CallSite`). */
@@ -96,6 +121,18 @@ export const componentDetailCommand = defineCommand({
     /** CSS custom properties its file and its local stylesheets use, in order of first use. */
     tokens: z.array(z.string()),
   }),
+});
+
+export const componentStillCommand = defineCommand({
+  name: "components.still",
+  group: "components",
+  method: "GET",
+  path: "/api/components/:id/still",
+  summary:
+    "A still of one variant (#1607): the component alone in the harness with the variant's fixture props, never app data; cached by the component file's hash. 404 `not-found` / `no-variant`, 501 `no-harness` (Next).",
+  /** `variant`: the variant's label; default the first. */
+  request: z.object({ variant: z.string().optional() }),
+  response: PngImageSchema,
 });
 
 export const componentUsesCommand = defineCommand({
