@@ -339,7 +339,16 @@ test.describe("Make this on a drawing", () => {
     await page.screenshot({ path: info.outputPath("make-this-x3-set.png") });
 
     await pickB.click();
-    await expect.poll(async () => (await drafts(page)).filter((d) => d.id.startsWith(`${stem}-`) && d.rejected).map((d) => d.id).sort(), { timeout: 30_000 }).toEqual([id("a"), id("c")]);
+    await expect
+      .poll(
+        async () =>
+          (await drafts(page))
+            .filter((d) => d.id.startsWith(`${stem}-`) && d.rejected)
+            .map((d) => d.id)
+            .sort(),
+        { timeout: 30_000 },
+      )
+      .toEqual([id("a"), id("c")]);
     // The older single draft (no parent, from the test above) is no option of this set.
     expect((await drafts(page)).filter((d) => !d.id.startsWith(`${stem}-`) && d.rejected)).toEqual([]);
     await expect(frame("b")).toHaveCount(1);
@@ -347,7 +356,12 @@ test.describe("Make this on a drawing", () => {
     // History: "Picked B · <the set>".
     await page.getByTestId("editor-steps").click();
     const sheet = page.getByTestId("history");
-    await expect(sheet.getByTestId("history-entry").filter({ hasText: `Picked B · ${stem}` }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(
+      sheet
+        .getByTestId("history-entry")
+        .filter({ hasText: `Picked B · ${stem}` })
+        .first(),
+    ).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: info.outputPath("make-this-x3-picked-history.png") });
     await page.keyboard.press("Escape");
     // Screens › Drafts on: A and C carry the Rejected chip; B doesn't.

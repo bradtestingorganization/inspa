@@ -6,7 +6,17 @@ import { makeThis } from "./MakeThisButton.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 const rect = { id: "r", name: "Rectangle", parent: null, kind: "rect", box: box(120, 130, 200, 80) } as Layer;
-const arrow = { id: "a", name: "Arrow", parent: null, kind: "arrow", box: box(0, 0, 10, 10), points: [[0, 0], [10, 10]] } as Layer;
+const arrow = {
+  id: "a",
+  name: "Arrow",
+  parent: null,
+  kind: "arrow",
+  box: box(0, 0, 10, 10),
+  points: [
+    [0, 0],
+    [10, 10],
+  ],
+} as Layer;
 const scene = (layers: Layer[]): Scene => ({ layers: Object.fromEntries(layers.map((l) => [l.id, l])), children: { "": layers.map((l) => l.id) } }) as Scene;
 const frames = [{ id: "s1", name: "Invoices", route: "/invoices", x: 0, y: 0, w: 1280, h: 800, src: null }];
 
