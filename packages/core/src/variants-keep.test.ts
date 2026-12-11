@@ -90,6 +90,12 @@ describe("rejectedOptionsInput (#258)", () => {
     });
   });
 
+  it("keeps the screen the options were made on as the losers' parent (DX-8, #1313)", () => {
+    const keep = rejectedOptionsInput(opt("b"), [opt("a"), opt("b")], { ...input, parent: { route: "/invoices" } })!;
+    expect(keep.parent).toEqual({ route: "/invoices" });
+    expect(rejectedOptionsInput(opt("b"), [opt("a"), opt("b")], input)!.parent).toBeUndefined();
+  });
+
   it("nothing to keep: a lone option, or options without a branch's base commit", () => {
     expect(rejectedOptionsInput(opt("a"), [opt("a")], input)).toBeUndefined();
     const { baseCommit: _a, ...noBase } = opt("b");

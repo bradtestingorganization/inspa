@@ -15,6 +15,7 @@ import {
   type FrameCommands,
   type FrameFacts,
   type FramesStore,
+  setExplorePiles,
   sketchDraftName,
   type SketchDraftMark,
   toast,
@@ -49,6 +50,8 @@ const takeOf = (id: string) => /^(.*)~take-([A-Z])$/.exec(id);
 export interface DraftsDoc {
   frames: Frame[];
   facts: Record<string, FrameFacts>;
+  /** Each screen frame's explore pile (DX-8): the frame ids of the options that lost a pick made on it. */
+  piles: Record<string, string[]>;
 }
 
 const abs = (appUrl: string | null, route: string): string | null => {
@@ -123,13 +126,27 @@ export function withDrafts(
       viewport: d.w,
     };
   }
+  // DX-8 (#1313): each screen's explore pile, the options that lost a pick made on it (read from the explore ref, so a
+  // reload keeps it). Its chip sits on the screen's frame; unfolded, the pile lies beside the frame where there's room.
+  const piles = explorePiles(frames, explore);
+  const beside = showRejected ? pilePlaces(frames, piles) : new Map<string, { x: number; y: number }>();
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
   const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
   let x = left;
   for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
+    const place = beside.get(id);
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
-    frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src && abs(appUrl, r.src) });
+    frames.push({
+      id,
+      name: r.name,
+      route: r.facts.file,
+      x: place?.x ?? x,
+      y: place?.y ?? bottom + TAKE_GAP + 32,
+      w: EXPLORE_W,
+      h: EXPLORE_H,
+      src: r.src && abs(appUrl, r.src),
+    });
     const rec = explore.find((e) => `explore:${e.id}` === id);
     const peers = rec && !rec.rejected ? explorePeers(rec, explore).map((e) => `explore:${e.id}`) : [];
     const set = rec ? exploreSetOf(explore, rec) : undefined;
@@ -152,7 +169,7 @@ export function withDrafts(
           ? { pick: { rejected: false, peers } }
           : {}),
     };
-    x += EXPLORE_W + TAKE_GAP;
+    if (!place) x += EXPLORE_W + TAKE_GAP;
   }
   // Agent proposals (Make component): each one's sheet of variants, in a row under the explore drafts.
   const under = frames.reduce((m, f) => Math.max(m, f.y + f.h), bottom) + TAKE_GAP + 32;
@@ -170,7 +187,44 @@ export function withDrafts(
     });
     facts[id] = { ...blank("draft", p.proposalFile), viewport: EXPLORE_W, proposal: { name: p.name } };
   });
-  return { frames, facts };
+  return { frames, facts, piles: Object.fromEntries([...piles].map(([id, pile]) => [id, pile.map((e) => `explore:${e.id}`)])) };
+}
+
+/**
+ * Each screen frame's explore pile (DX-8, V3-08 "Explore pile"): the options that lost a pick made on that screen
+ * (their `parent` route), oldest first, by frame id. Option frames, takes and drafts have none.
+ */
+export function explorePiles(frames: readonly Frame[], explore: readonly ExploreDraftRecord[]): Map<string, ExploreDraftRecord[]> {
+  const piles = new Map<string, ExploreDraftRecord[]>();
+  for (const e of explore) {
+    const route = e.rejected ? e.parent?.route : undefined;
+    if (!route) continue;
+    const frame = frames.find((f) => f.route === route && !f.draft && !f.id.startsWith("option-") && !f.id.includes("~take-"));
+    if (!frame) continue;
+    piles.set(frame.id, [...(piles.get(frame.id) ?? []), e]);
+  }
+  return piles;
+}
+
+const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Where an unfolded pile lies (DX-8: "beside the frame"): in a row right of its frame, top-aligned, when that row
+ * covers no other frame; otherwise nowhere here, and the pile joins the explore row under everything.
+ */
+export function pilePlaces(frames: readonly Frame[], piles: ReadonlyMap<string, readonly ExploreDraftRecord[]>): Map<string, { x: number; y: number }> {
+  const out = new Map<string, { x: number; y: number }>();
+  const taken = frames.map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h }));
+  for (const [frameId, pile] of piles) {
+    const f = frames.find((g) => g.id === frameId);
+    if (!f) continue;
+    const rects = pile.map((_, i) => ({ x: f.x + f.w + TAKE_GAP + i * (EXPLORE_W + TAKE_GAP), y: f.y, w: EXPLORE_W, h: EXPLORE_H }));
+    if (rects.some((r) => taken.some((t) => overlaps(r, t)))) continue;
+    taken.push(...rects);
+    pile.forEach((e, i) => out.set(`explore:${e.id}`, { x: rects[i]!.x, y: rects[i]!.y }));
+  }
+  return out;
 }
 
 /** A ×3 take's set: `<stem>-<letter>` asked as `… (take <LETTER>)` (core `exploreFromPrompt`, the sketch-drafts route). */
@@ -669,6 +723,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         facts.getState().frames,
       );
       mine.current = d.facts;
+      setExplorePiles(d.piles);
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
     };
