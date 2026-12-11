@@ -198,8 +198,7 @@ export function formatTransition(list: readonly MotionTransition[]): string {
 }
 
 function sameTransitions(a: readonly MotionTransition[], b: readonly MotionTransition[]): boolean {
-  const norm = (t: MotionTransition) =>
-    [t.property, t.durationMs, (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""), t.delayMs].join("|");
+  const norm = (t: MotionTransition) => [t.property, t.durationMs, (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""), t.delayMs].join("|");
   return a.length === b.length && a.every((t, i) => norm(t) === norm(b[i]!));
 }
 
@@ -496,9 +495,7 @@ function propName(p: ts.ObjectLiteralElementLike, sf: ts.SourceFile): string | n
 /** A JS animation library drives the element: which one, and what of its motion can be read. */
 function libraryMotion(el: Located): { name: string; transition: MotionTransition[] } | null {
   const fromFramer = /^(?:motion|m)\.[a-z]/.test(el.tag) || [...el.attrs.keys()].some((k) => LIBRARY_PROPS.has(k));
-  const imports = el.sf.statements
-    .filter(ts.isImportDeclaration)
-    .map((d) => (ts.isStringLiteral(d.moduleSpecifier) ? d.moduleSpecifier.text : ""));
+  const imports = el.sf.statements.filter(ts.isImportDeclaration).map((d) => (ts.isStringLiteral(d.moduleSpecifier) ? d.moduleSpecifier.text : ""));
   const framer = imports.some((m) => m === "framer-motion" || m === "motion/react" || m.startsWith("motion/"));
   if (fromFramer && (framer || /^(?:motion|m)\./.test(el.tag))) {
     const transition: MotionTransition[] = [];
@@ -704,7 +701,10 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
 
   if (p.system === "inline") {
     if (states.length) {
-      throw new MotionError("unsupported", `<${p.el.tag}> is styled inline, and an inline style can't hold hover, press or focus states. Move its styles to a class first, or ask the agent.`);
+      throw new MotionError(
+        "unsupported",
+        `<${p.el.tag}> is styled inline, and an inline style can't hold hover, press or focus states. Move its styles to a class first, or ask the agent.`,
+      );
     }
     const list = req.patch.transition ?? [];
     const cur = inlineTransition(p.el, p.obj);
@@ -775,7 +775,8 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
 /** The History / step line: `<button> transition 200ms ease-out, hover background (CSS)`. */
 export function motionEditSummary(result: MotionEditResult, patch: MotionPatch): string {
   const parts: string[] = [];
-  if (patch.transition) parts.push(patch.transition.length ? `transition ${formatTransition(patch.transition).replace(/linear\([^)]*\)/g, "spring")}` : "no transition");
+  if (patch.transition)
+    parts.push(patch.transition.length ? `transition ${formatTransition(patch.transition).replace(/linear\([^)]*\)/g, "spring")}` : "no transition");
   for (const s of MOTION_STATES) {
     const d = patch.states?.[s];
     if (d?.length) parts.push(`${s === "focusVisible" ? "focus" : s === "active" ? "press" : "hover"} ${d.map((x) => x.prop).join(", ")}`);

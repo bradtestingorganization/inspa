@@ -66,8 +66,12 @@ describe("plain CSS", () => {
   });
 
   it("adds a missing state rule right after the element's rule, and removes a declaration for an empty value", () => {
-    const out = writeCssMotion(CSS, "toggle", { states: { focusVisible: [{ prop: "outline", value: "2px solid blue" }], hover: [{ prop: "color", value: "" }] } });
-    expect(out).toContain(".toggle {\n  display: flex;\n  background: transparent;\n}\n\n.toggle:focus-visible {\n  outline: 2px solid blue;\n}\n\n.toggle:hover {\n}");
+    const out = writeCssMotion(CSS, "toggle", {
+      states: { focusVisible: [{ prop: "outline", value: "2px solid blue" }], hover: [{ prop: "color", value: "" }] },
+    });
+    expect(out).toContain(
+      ".toggle {\n  display: flex;\n  background: transparent;\n}\n\n.toggle:focus-visible {\n  outline: 2px solid blue;\n}\n\n.toggle:hover {\n}",
+    );
   });
 
   it("round trip: writing what it reads changes nothing, however it was spelled", () => {

@@ -26,7 +26,10 @@ beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "inspa-motion-api-"));
   await mkdir(path.join(dir, "src/layout"), { recursive: true });
   for (const f of ["Sidebar.tsx", "Sidebar.css"]) await copyFile(path.join(LEDGERLY, f), path.join(dir, "src/layout", f));
-  await writeFile(path.join(dir, "src/D.tsx"), `import { motion } from "framer-motion";\nexport const D = () => <motion.div animate={{ x: 1 }}>x</motion.div>;\n`);
+  await writeFile(
+    path.join(dir, "src/D.tsx"),
+    `import { motion } from "framer-motion";\nexport const D = () => <motion.div animate={{ x: 1 }}>x</motion.div>;\n`,
+  );
   sidebarCss = await readFile(path.join(dir, "src/layout/Sidebar.css"), "utf8");
   const tsx = (await readFile(path.join(dir, "src/layout/Sidebar.tsx"), "utf8")).split("\n");
   const line = tsx.findIndex((l) => l.includes('className="sidebar__toggle"')) - 2; // `<button` is two lines up
@@ -61,7 +64,13 @@ describe("/api/motion (MO-2, #1533)", () => {
   it("on Ledgerly's help toggle: a hover colour and a 200 ms ease-out land in source as one step; one undo reverts", async () => {
     const before = await get(TOGGLE);
     expect(before.status).toBe(200);
-    expect(await before.json()).toMatchObject({ ok: true, system: "css", writable: true, transition: [], source: expect.stringMatching(/^src\/layout\/Sidebar\.css:\d+$/) });
+    expect(await before.json()).toMatchObject({
+      ok: true,
+      system: "css",
+      writable: true,
+      transition: [],
+      source: expect.stringMatching(/^src\/layout\/Sidebar\.css:\d+$/),
+    });
 
     const res = await post({
       sel: TOGGLE,
