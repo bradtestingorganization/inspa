@@ -79,7 +79,21 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
 
   const finish = (id: string | null) => {
     const out = pickOutcome(offer.options, id);
-    if (id && pick) pick(offer.runId, id);
+    if (id && pick) {
+      // V3-08 MO-CM-14: the pick flows into the original frame's place and the others fold into its explore pile chip
+      // (DX-8), so the camera goes back to the original with them (the preview had flown it to the option).
+      const frames = doc.getState().frames;
+      const chosen = frames.find((f) => f.id === offer.options.find((o) => o.id === id)?.frameId);
+      const orig = chosen?.route ? frames.find((f) => f.route === chosen.route && !f.id.startsWith("option-") && !offer.options.some((o) => o.frameId === f.id)) : undefined;
+      if (orig) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const rail = document.querySelector(".ed-rail")?.getBoundingClientRect();
+        const insets = { left: (rail ? rail.right : 0) + EDGE, right: EDGE + INSPECTOR_WIDTH + EDGE, top: 64, bottom: 64 + EDGE };
+        createPanelCamera(view, () => ({ w, h })).fly(fitBox(frameBox(orig), w, h, insets, view.getState().camera.zoom));
+      }
+      pick(offer.runId, id);
+    }
     onDone({ picked: !!id, text: out.toast });
   };
   const act = (key: string) => {

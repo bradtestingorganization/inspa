@@ -23,7 +23,7 @@ const WORKSPACE = {
 const FRAME = `[data-frame="s1"] iframe.ed-app`;
 
 // The fold is motion: this spec plays it (the shared config reduces motion for every other spec).
-test.use({ contextOptions: { reducedMotion: "no-preference" } });
+test.use({ contextOptions: { reducedMotion: "no-preference" }, video: "on" });
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -114,10 +114,8 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   expect(await folding, "the losers travel into the chip (data-folding)").toBe(true);
   await expect(page.locator('[data-frame^="option-"]')).toHaveCount(0, { timeout: 10_000 });
   await expect(losers(page)).toHaveCount(0);
-  // The camera was on the options; Shift+1 fits the canvas, now the Invoices frame alone.
-  await page.mouse.click(5, 450);
-  await page.keyboard.press("Shift+1");
-  await page.waitForTimeout(800);
+  // The camera came back to the Invoices frame with the pick (MO-CM-14), so the chip is on screen.
+  await expect(pile(page)).toBeInViewport();
   await page.screenshot({ path: info.outputPath("pile-folded-light.png") });
   await page.waitForTimeout(10_000);
   await expect(pile(page)).toHaveText("2 explore drafts");
@@ -139,9 +137,6 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("ControlOrMeta+1");
-  await page.mouse.click(5, 450);
-  await page.keyboard.press("Shift+1");
-  await page.waitForTimeout(800);
   await page.screenshot({ path: info.outputPath("pile-unfolded-light.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForTimeout(400);
