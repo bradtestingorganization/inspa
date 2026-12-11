@@ -79,6 +79,7 @@ export * from "./edit/selection-colours.js";
 export * from "./edit/set-attr.js";
 export * from "./edit/slots.js";
 export * from "./edit/style-rule.js";
+export * from "./edit/motion.js";
 export * from "./edit/swap.js";
 export * from "./edit/system-fix.js";
 export * from "./edit/tailwind.js";
