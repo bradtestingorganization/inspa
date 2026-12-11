@@ -412,7 +412,7 @@ const screensRendering = async (page: Page, selector: string, prop: string, valu
   return n;
 };
 
-test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count drops by the screens that share it", async ({ page }) => {
+test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count drops by one", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
   // The screen's page is read live: pick Dashboard from Screens (the camera flies to it), then Checks.
@@ -432,9 +432,8 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   const row = fixable.first();
   const what = (await row.locator(".t").textContent()) ?? "";
   // The first fixable row is the seeded gap (beforeAll). PageHeader is one component that several screens render, so
-  // Fix writes it once and that clears the finding on every screen that renders it: the rail loses one per screen
-  // (the row's own ×N is occurrences within one screen). This list is Dashboard's alone, so its row can't say how many
-  // screens share the finding ("N screens:" is the all-screens list's); the screens' live pages say it.
+  // Fix writes it once and that clears the finding on every screen that renders it. The rail counts a finding the
+  // screens share once (#1225; the board: "4 issues" to "3 issues"), so it loses one.
   expect(what, "the first fixable row is the seeded 13px gap in PageHeader").toMatch(/^13px gap on PageHeader/);
   const shares = await screensRendering(page, ".page-header", "column-gap", "13px");
   expect(shares, "Dashboard renders PageHeader, so at least its own screen shares the finding").toBeGreaterThan(0);
@@ -443,10 +442,9 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
   await expect(list.getByTestId("checks-row").filter({ hasText: what }).first()).toHaveAttribute("data-fixed", "", { timeout: 2000 });
   await expect(list.getByTestId("checks-row").filter({ hasText: what })).toHaveCount(0, { timeout: 30_000 });
-  // Dashboard's own count drops at once (the panel keeps reading it); the other screens' drop when the rail's background
-  // sweep reads them again (every 20 s, up to 3 s a screen), so the poll gives it more than one sweep.
-  await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - shares);
-  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - shares} issues?$`));
+  // Fix clears the finding on every screen at once (clearChecks); a later sweep that still found it would put it back.
+  await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - 1);
+  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - 1} issues?$`));
 });
 
 test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {
