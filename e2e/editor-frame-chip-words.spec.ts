@@ -3,7 +3,7 @@
 // V3-02 › Header chips) on examples/ledgerly, behind ?editor=2, INSPA_AGENT=fake:
 //   1. the selected /invoices frame's chips read "<state> · i of n" ("Empty · 2 of 5") and "Desktop · 1280";
 //   2. the inspector's State field uses the chip's words and has one row per state (no "Live app", no "Data: Data");
-//   3. at 24% the selected frame's chips collapse to the state chip and ⋯,
+//   3. at 24% the selected frame's size and theme chips give way (the state chip, labels and ⋯ stay),
 //      and no chip's box crosses its frame's right edge or the next frame's header (boxes measured).
 // The crashed frame's one fix action (AC4) is in editor-frame-status.spec.ts and editor-frame-one-fix.spec.ts.
 // INSPA_SHOTS=<dir> saves light and dark screenshots, fitted and at 24%, for the polish pass.
@@ -131,7 +131,7 @@ test("AC1 and AC2: the selected frame's chips read the state and its place, and 
   await expect(c).toHaveAttribute("aria-label", "State: Data · 1 of 5", { timeout: 15_000 });
 });
 
-test("AC3: at 24% a selected frame's chips collapse to the state chip and ⋯ and never reach the next frame's header", async ({ page }) => {
+test("AC3: at 24% a selected frame's size and theme chips give way and no chip reaches the next frame's header", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await open(page, scheme);
     expect(await zoomInto(page, 0.235, 0.245)).toBeCloseTo(0.24, 1);

@@ -386,6 +386,6 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
   );
 }
 
-export const SIZE_CHIP: FrameChip = { id: "size", order: 20, kind: "other", Chip: SizeChip };
+export const SIZE_CHIP: FrameChip = { id: "size", order: 20, kind: "other", collapses: true, Chip: SizeChip };
 
 registerFrameChip(SIZE_CHIP);

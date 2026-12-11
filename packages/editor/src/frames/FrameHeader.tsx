@@ -10,7 +10,7 @@
  * asks the host to `move` it. Double-click the name to rename the canvas label (`rename`); the route never changes.
  *
  * Chips: the other frame tickets add theirs with `registerFrameChip` (state FR-3, size FR-5, theme FR-6, menu FR-11)
- * and never edit this file. Under 440 px of frame on screen only the `state` chip and the ⋯ frame menu show, so the
+ * and never edit this file. Under 440 px of frame on screen the chips that `collapses` (size, theme) hide, so the
  * chips never run into the next frame's header at low zoom (AU-4 #1193); under 260 px only the `state` chip; under 15%
  * zoom none does. A chip's
  * `Host` part is mounted in every header at every size, so what it holds (the frame menu a right-click opens) still
@@ -38,6 +38,12 @@ export interface FrameChip {
   order: number;
   /** "state" stays when the frame is narrow (under 260 px on screen). */
   kind: "state" | "other";
+  /**
+   * A control the inspector also carries (size, theme): it gives way while the header is compact (AU-4 #1193), so a
+   * selected frame's chips don't run into the next frame's header at low zoom. Labels (Explore, Sample, a take's
+   * chip) and the frame menu's ⋯ stay.
+   */
+  collapses?: boolean;
   Chip: ComponentType<{ frame: Frame }>;
   /** Mounted in every header whether or not the chip shows: draws nothing in the header itself. */
   Host?: ComponentType<{ frame: Frame }>;
@@ -75,10 +81,10 @@ function useAllChips(): readonly FrameChip[] {
   );
 }
 
-/** The chips a header of this mode shows. Compact (AU-4): the state chips and the frame menu's ⋯, in their order. */
-function chipsShown<C extends Pick<FrameChip, "kind" | "id">>(all: readonly C[], shown: ChipsShown): readonly C[] {
+/** The chips a header of this mode shows. Compact (AU-4): every chip but the ones that collapse (size, theme). */
+function chipsShown<C extends Pick<FrameChip, "kind" | "collapses">>(all: readonly C[], shown: ChipsShown): readonly C[] {
   if (shown === "all") return all;
-  if (shown === "compact") return all.filter((c) => c.kind === "state" || c.id === "menu");
+  if (shown === "compact") return all.filter((c) => !c.collapses);
   return shown === "state" ? all.filter((c) => c.kind === "state") : [];
 }
 

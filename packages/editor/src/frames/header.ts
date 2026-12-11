@@ -14,9 +14,10 @@ export const ROUTE_MIN_PX = 200;
 /** Under this many on-screen px of frame width, every chip but the state chip hides. */
 export const CHIPS_MIN_PX = 260;
 /**
- * Under this many on-screen px of frame width the chips collapse to the state chip and the frame menu's ⋯ (AU-4 #1193):
- * the name, the state, size and theme islands and ⋯ need about this much once the route has given way, so below it they would run past the frame's
- * right edge into the next frame's header (a 1280 frame at 24% is 307 px). Size and theme stay in the inspector.
+ * Under this many on-screen px of frame width the header is compact: the size and theme chips give way (AU-4 #1193).
+ * The name, the state, size and theme islands and ⋯ need about this much once the route has given way, so below it they
+ * would run past the frame's right edge into the next frame's header (a 1280 frame at 24% is 307 px). Size and theme stay
+ * in the inspector; labels (Explore, Sample) and ⋯ stay in the header.
  */
 export const CHIPS_ALL_MIN_PX = 440;
 /** Under this zoom only the name shows. */
@@ -44,7 +45,7 @@ export function headerLaneOnScreen(f: { x: number; y: number; w: number }, cam: 
   return { x: l.x * cam.zoom + cam.x, y: l.y * cam.zoom + cam.y, w: l.w * cam.zoom, h: l.h * cam.zoom };
 }
 
-/** Which chips show: all of them, the state chip and the frame menu (compact), the state chip only, or none. */
+/** Which chips show: all of them, all but size and theme (compact), the state chip only, or none. */
 export type ChipsShown = "all" | "compact" | "state" | "none";
 
 export interface HeaderMode {
