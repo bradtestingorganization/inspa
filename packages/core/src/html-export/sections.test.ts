@@ -100,9 +100,7 @@ describe("shared sections", () => {
     expect(sectionLabel(1, 1)).toBe("1 page");
     expect(sectionLabel(3, 3)).toBe("3 pages");
     expect(sectionLabel(2, 6)).toBe("6 uses");
-    expect(includesIn(`<html-include data-x="a>b" src='../components/x.html?v=1'></html-include>`, "blog/p.html")).toEqual([
-      "components/x.html",
-    ]);
+    expect(includesIn(`<html-include data-x="a>b" src='../components/x.html?v=1'></html-include>`, "blog/p.html")).toEqual(["components/x.html"]);
     expect(includesIn(`<html-include src="https://cdn.example/x.html"></html-include>`, "index.html")).toEqual([]);
   });
 });

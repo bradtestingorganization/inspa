@@ -95,7 +95,9 @@ test("an HTML/CSS site lists its pages, then its shared sections with C07's coun
   await expect(rows.filter({ hasText: "site-footer" })).toContainText("2 pages");
   await expect(rows.filter({ hasText: "feature-card" })).toContainText(card!.label);
   // Sections come after the pages, in the same list.
-  const order = await panel.locator("[data-testid=screens-row], [data-testid=screens-section]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+  const order = await panel
+    .locator("[data-testid=screens-row], [data-testid=screens-section]")
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
   expect(order.slice(0, 2)).toEqual(["screens-row", "screens-row"]);
   // No git words in the group.
   expect((await group.innerText()).toLowerCase()).not.toMatch(/\b(commit|branch|push|merge|diff|repo)\b/);
@@ -112,7 +114,10 @@ test("a section row selects the first page that has it", async ({ page }) => {
   const target = await row.getAttribute("data-frame-id");
   expect(target, "the row knows its first page frame").toBeTruthy();
   // Select something else first, so the click is what selects the section's page.
-  const other = panel.getByTestId("screens-row").filter({ hasNot: page.locator(`[data-frame-id="${target}"]`) }).last();
+  const other = panel
+    .getByTestId("screens-row")
+    .filter({ hasNot: page.locator(`[data-frame-id="${target}"]`) })
+    .last();
   await other.click();
   await row.click();
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-selected", "true");
@@ -159,11 +164,17 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toBeVisible();
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header nav a").last()).toBeVisible({ timeout: 20_000 });
   await expect
-    .poll(async () => {
-      const a = await headerLinkRect(page, id);
-      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-      return page.getByTestId("editor-hover").getAttribute("data-name").catch(() => null);
-    }, { timeout: 20_000 })
+    .poll(
+      async () => {
+        const a = await headerLinkRect(page, id);
+        await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+        return page
+          .getByTestId("editor-hover")
+          .getAttribute("data-name")
+          .catch(() => null);
+      },
+      { timeout: 20_000 },
+    )
     .not.toBeNull();
   const a = await headerLinkRect(page, id);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);

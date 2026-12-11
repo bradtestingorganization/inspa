@@ -21,7 +21,17 @@ afterEach(async () => {
 describe("the HTML/CSS template", () => {
   it("has pages, tokens, base styles, partials and the include script, with the name put in", () => {
     const files = staticTemplateFiles("Acme <Site>");
-    for (const f of ["index.html", "pricing.html", "styles/tokens.css", "styles/base.css", "styles/components.css", "scripts/include.js", "components/site-header.html", "components/button.html", "README.md"]) {
+    for (const f of [
+      "index.html",
+      "pricing.html",
+      "styles/tokens.css",
+      "styles/base.css",
+      "styles/components.css",
+      "scripts/include.js",
+      "components/site-header.html",
+      "components/button.html",
+      "README.md",
+    ]) {
       expect(files[f], f).toBeTruthy();
     }
     expect(files["index.html"]).toContain("<title>Acme Site</title>");
@@ -89,7 +99,10 @@ describe("the static server", () => {
   beforeEach(() => {
     mkdirSync(path.join(dir, "components"));
     mkdirSync(path.join(dir, ".git"));
-    writeFileSync(path.join(dir, "index.html"), `<!doctype html>\n<html>\n<head><link rel="stylesheet" href="styles.css"></head>\n<body>\n  <h1 class="t">Hello</h1>\n</body>\n</html>\n`);
+    writeFileSync(
+      path.join(dir, "index.html"),
+      `<!doctype html>\n<html>\n<head><link rel="stylesheet" href="styles.css"></head>\n<body>\n  <h1 class="t">Hello</h1>\n</body>\n</html>\n`,
+    );
     writeFileSync(path.join(dir, "components", "card.html"), `<!-- @component Card -->\n<article>{{title}}</article>\n`);
     writeFileSync(path.join(dir, "styles.css"), "h1 { color: var(--color-text); }\n");
     writeFileSync(path.join(dir, ".git", "config"), "secret");

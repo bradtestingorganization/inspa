@@ -71,7 +71,12 @@ describe("focused screen chip", () => {
 describe("a shared section's chip (#1413, C07)", () => {
   it("reads the section, not its frame, though the header spans the frame's top", () => {
     const frames = [{ id: "p", name: "Pricing", route: "/pricing.html", x: 0, y: 0, w: 1280, h: 800, src: "x" }];
-    const t = { frameId: "p", name: "site-header", section: "site-header", element: { src: "components/site-header.html:2:1", name: "header", isComponent: false, box: { x: 0, y: 0, width: 1280, height: 64 } } };
+    const t = {
+      frameId: "p",
+      name: "site-header",
+      section: "site-header",
+      element: { src: "components/site-header.html:2:1", name: "header", isComponent: false, box: { x: 0, y: 0, width: 1280, height: 64 } },
+    };
     expect(chipFor([t], frames)).toEqual({ label: "site-header", kind: "component" });
   });
 });

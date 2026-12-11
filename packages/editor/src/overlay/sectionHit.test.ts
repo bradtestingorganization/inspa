@@ -6,7 +6,12 @@ import { sectionHit } from "./sectionHit.js";
 import { chipText } from "./selection.js";
 
 const box = (src: string, x: number, y: number, width: number, height: number, tag = "div"): MarkBox => ({ src, tag, x, y, width, height });
-const sec = (name: string, pages = ["index.html", "pricing.html"]): SharedSection => ({ name, file: `components/${name}.html`, pages, label: `${pages.length} pages` });
+const sec = (name: string, pages = ["index.html", "pricing.html"]): SharedSection => ({
+  name,
+  file: `components/${name}.html`,
+  pages,
+  label: `${pages.length} pages`,
+});
 
 // pricing.html: <body> holds the included header (its <header>, nav, a link, and a nested button partial), then the page's own main.
 const PRICING: MarkBox[] = [

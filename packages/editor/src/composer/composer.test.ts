@@ -348,7 +348,15 @@ describe("the reviewer's composer (E10, No agent yet / reviewer; PP-7)", () => {
 
 describe("a shared section as the target (#1413, C07)", () => {
   const frames = [{ id: "p", name: "Pricing", route: "/pricing.html", x: 0, y: 0, w: 10, h: 10, src: "x" }];
-  const el = { frameId: "p", src: "components/site-header.html:2:1", nth: 0, box: { x: 0, y: 0, width: 10, height: 4 }, name: "header", isComponent: false, section: "site-header" };
+  const el = {
+    frameId: "p",
+    src: "components/site-header.html:2:1",
+    nth: 0,
+    box: { x: 0, y: 0, width: 10, height: 4 },
+    name: "header",
+    isComponent: false,
+    section: "site-header",
+  };
 
   it("names the section and asks for a change to every page", () => {
     const targets = targetsFor(["p"], frames, [el]);

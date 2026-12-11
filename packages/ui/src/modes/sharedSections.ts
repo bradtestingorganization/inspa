@@ -61,7 +61,11 @@ export function readSections(reply: unknown): SharedSectionInfo[] {
   if (!Array.isArray(list)) return [];
   return list.filter(
     (s): s is SharedSectionInfo =>
-      !!s && typeof s === "object" && typeof (s as SharedSectionInfo).name === "string" && typeof (s as SharedSectionInfo).file === "string" && Array.isArray((s as SharedSectionInfo).pages),
+      !!s &&
+      typeof s === "object" &&
+      typeof (s as SharedSectionInfo).name === "string" &&
+      typeof (s as SharedSectionInfo).file === "string" &&
+      Array.isArray((s as SharedSectionInfo).pages),
   );
 }
 
