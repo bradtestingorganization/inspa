@@ -32,6 +32,7 @@ import { iframeOf } from "../layers/LayersPanel.js";
 import { tip } from "../surfaces/tips.js";
 import { railCounts } from "./counts.js";
 import { activeRows, dismissedChecks, useDismissed } from "./dismissed.js";
+import { forgetHidden, readHidden } from "./screenReader.js";
 import { PanelHeader } from "./PanelHeader.js";
 import { PanelError, PanelState, Skeleton } from "./PanelParts.js";
 
@@ -131,15 +132,45 @@ function useAuditRows(
   return audit;
 }
 
-/** One live screen's audit, reported up; draws nothing. */
-function Collect({ frame, report }: { frame: Frame; report: (id: string, audit: Audit, bridge: ReturnType<typeof useBridgeFor>) => void }) {
+type Report = (id: string, audit: Audit, bridge: ReturnType<typeof useBridgeFor>) => void;
+
+/**
+ * One screen's audit, reported up; draws nothing. A screen running live is asked on its own frame and kept current; a
+ * snapshot (every frame at the zoom the first open fits to) has no page to ask, so its page is read hidden (#1225).
+ */
+function Collect({ frame, report }: { frame: Frame; report: Report }) {
+  const [live] = useState(() => !!iframeOf(frame.id));
+  return live ? <CollectLive frame={frame} report={report} /> : <CollectHidden frame={frame} report={report} />;
+}
+
+function CollectLive({ frame, report }: { frame: Frame; report: Report }) {
   const bridge = useBridgeFor(frame);
   const audit = useAuditRows(frame.id, bridge, useCommands().panels?.auditPage, 0);
   useEffect(() => report(frame.id, audit, bridge), [report, frame.id, audit, bridge]);
   return null;
 }
 
-/** One finding as it reads across screens: the same kind, element, property and value is one item listing its screens. */
+function CollectHidden({ frame, report }: { frame: Frame; report: Report }) {
+  const auditPage = useCommands().panels?.auditPage;
+  const [audit, setAudit] = useState<Audit>({ status: "working" });
+  useEffect(() => {
+    if (!auditPage) return;
+    let on = true;
+    readHidden(frame)
+      .then((els) => (els ? auditPage(els) : Promise.reject(new Error("No answer from the page"))))
+      .then(
+        (rows) => on && setAudit({ status: "ready", rows }),
+        (e: unknown) => on && setAudit({ status: "error", message: e instanceof Error ? e.message : String(e) }),
+      );
+    return () => {
+      on = false;
+    };
+  }, [frame, auditPage]);
+  useEffect(() => report(frame.id, audit, null), [report, frame.id, audit]);
+  return null;
+}
+
+/** One finding as it reads across screens: the same kind, source and property is one item listing its screens. */
 interface Group {
   key: string;
   row: CheckRow;
@@ -166,7 +197,8 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
       const a = audits[fr.id]?.audit;
       if (a?.status !== "ready") continue;
       for (const r of a.rows) {
-        const key = [r.kind, r.component || r.tag, r.prop, r.from, r.token ?? ""].join("|");
+        // A finding's id (kind, source, property) is the same on every screen, and is what the rail counts (#1225).
+        const key = r.id;
         const g = by.get(key) ?? { key, row: r, rows: [], screens: [], frameId: fr.id };
         g.rows.push(r);
         if (!g.screens.includes(fr.name)) g.screens.push(fr.name);
@@ -209,6 +241,7 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
         });
         if (ok === false) throw new Error("This element's style can't be changed from here.");
         railCounts.getState().clearChecks(gs.filter((g) => g.row.src === src).flatMap((g) => g.rows.map(rowId)));
+        forgetHidden();
       }
       setNote(gs.length === 1 ? `Used ${gs[0]!.row.token}` : `Fixed ${gs.length} values`);
       return true;
@@ -268,7 +301,7 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
         live.every((fr) => audits[fr.id]?.audit.status === "error") ? (
           <PanelState
             title="No screen answered"
-            body="Zoom in or select a screen: one far away isn't running live, so its values can't be read."
+            body="The app's pages didn't load. Check that the app is running, then open Checks again."
             testid="checks-none-live"
           />
         ) : (
@@ -364,6 +397,7 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
           if (ok === false) throw new Error("This element's style can't be changed from here.");
           // The element is the same on every screen: the rail loses the finding on each (MO-LS-12, the count rolls down).
           railCounts.getState().clearChecks(list.map(rowId));
+          forgetHidden();
         }
         setNote(rows.length === 1 ? `Used ${rows[0]!.token}` : `Fixed ${rows.length} values`);
         return true;
