@@ -83,13 +83,37 @@ describe("build-windows configs", () => {
   it("passes each --config after the resources and keeps the version last", () => {
     const o = win.parseArgs(["--version", "1.2.3", "--no-build", "--config", "tauri.sign.json"], "0.0.1");
     expect(o.configs).toEqual(["tauri.sign.json"]);
-    expect(win.tauriBuildArgs(o)).toEqual(["tauri", "build", "--bundles", "nsis", "--config", "tauri.bundle.json", "--config", "tauri.sign.json", "--config", '{"version":"1.2.3"}', "--", "--locked"]);
+    expect(win.tauriBuildArgs(o)).toEqual([
+      "tauri",
+      "build",
+      "--bundles",
+      "nsis",
+      "--config",
+      "tauri.bundle.json",
+      "--config",
+      "tauri.sign.json",
+      "--config",
+      '{"version":"1.2.3"}',
+      "--",
+      "--locked",
+    ]);
   });
 
   it("builds with only the resources config by default", () => {
     const o = win.parseArgs([], "0.0.1");
     expect(o.configs).toEqual([]);
-    expect(win.tauriBuildArgs(o)).toEqual(["tauri", "build", "--bundles", "nsis", "--config", "tauri.bundle.json", "--config", '{"version":"0.0.1"}', "--", "--locked"]);
+    expect(win.tauriBuildArgs(o)).toEqual([
+      "tauri",
+      "build",
+      "--bundles",
+      "nsis",
+      "--config",
+      "tauri.bundle.json",
+      "--config",
+      '{"version":"0.0.1"}',
+      "--",
+      "--locked",
+    ]);
     expect(() => win.parseArgs(["--config"], "0.0.1")).toThrow(/needs a file/);
   });
 });
@@ -113,8 +137,17 @@ describe("release workflow", () => {
   it("gates every signing step on its secrets and documents each secret it reads", () => {
     const secrets = [...new Set([...yml.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))].sort();
     expect(secrets).toEqual([
-      "APPLE_API_ISSUER", "APPLE_API_KEY", "APPLE_API_KEY_ID", "MACOS_CERTIFICATE", "MACOS_CERTIFICATE_PASSWORD", "MACOS_SIGNING_IDENTITY",
-      "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "TAURI_UPDATER_PUBKEY", "WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD",
+      "APPLE_API_ISSUER",
+      "APPLE_API_KEY",
+      "APPLE_API_KEY_ID",
+      "MACOS_CERTIFICATE",
+      "MACOS_CERTIFICATE_PASSWORD",
+      "MACOS_SIGNING_IDENTITY",
+      "TAURI_SIGNING_PRIVATE_KEY",
+      "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+      "TAURI_UPDATER_PUBKEY",
+      "WINDOWS_CERTIFICATE",
+      "WINDOWS_CERTIFICATE_PASSWORD",
     ]);
     const header = yml.slice(0, yml.indexOf("name: release"));
     for (const s of secrets) expect(header).toContain(s);

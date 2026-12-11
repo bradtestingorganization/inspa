@@ -81,7 +81,9 @@ export async function check({ dir, value }) {
   if (!(await importable(key))) {
     return {
       ok: false,
-      lines: [`::error::${VAR} is set but is not a base64 SPKI ECDSA P-256 public key (the key's base64 alone, without PEM header lines): the app could never check the Cloud bundle`],
+      lines: [
+        `::error::${VAR} is set but is not a base64 SPKI ECDSA P-256 public key (the key's base64 alone, without PEM header lines): the app could never check the Cloud bundle`,
+      ],
     };
   }
   const found = filesWithKey(dir, key);
@@ -91,7 +93,11 @@ export async function check({ dir, value }) {
       lines: [`::error::${VAR} is set but the key is not in the built app (${dir}): the build did not read the variable, so Cloud would never mount`],
     };
   }
-  return { ok: true, lines: [`Cloud bundle key built in: ${found.join(", ")}`], summary: `Cloud on: the Cloud bundle key is built into ${found.length} file(s) of ${dir}.` };
+  return {
+    ok: true,
+    lines: [`Cloud bundle key built in: ${found.join(", ")}`],
+    summary: `Cloud on: the Cloud bundle key is built into ${found.length} file(s) of ${dir}.`,
+  };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
