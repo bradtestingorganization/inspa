@@ -106,7 +106,12 @@ test("Make it real snaps near-token values and lists each one it could not snap"
     name: "plans",
   });
   const { snapped, left } = r.made.offToken;
-  expect(snapped.map((s) => [s.value, s.token])).toEqual(expect.arrayContaining([[NEAR, "--color-accent"], ["15px", "--space-4"]]));
+  expect(snapped.map((s) => [s.value, s.token])).toEqual(
+    expect.arrayContaining([
+      [NEAR, "--color-accent"],
+      ["15px", "--space-4"],
+    ]),
+  );
   expect(left.map((f) => `${f.file} ${f.kind} ${f.value}`)).toEqual([`${take} color ${FAR}`]);
   const written = readFileSync(join(app, "inspa/drafts/plans", take), "utf8");
   expect(written).toContain('color: "var(--color-accent)"');
@@ -128,5 +133,8 @@ test("a drawn screen with only near-token values is made real with 0 off-token v
   expect(r.made.offToken.left).toEqual([]);
   expect(r.made.offToken.snapped.length).toBeGreaterThanOrEqual(3);
   const found = await handOffOffToken(before);
-  expect(found.map((f) => `${f.file}:${f.line} ${f.kind} ${f.value}`), "0 off-token values in the check pass").toEqual([]);
+  expect(
+    found.map((f) => `${f.file}:${f.line} ${f.kind} ${f.value}`),
+    "0 off-token values in the check pass",
+  ).toEqual([]);
 });

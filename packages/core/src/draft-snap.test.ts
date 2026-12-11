@@ -25,10 +25,7 @@ describe("snapDraftToTokens", () => {
   it("snaps a colour within ΔE 2 onto the token and leaves a far one, listed", () => {
     // #5047e6 is one step off --brand-500; #ff3366 is nowhere near a token.
     expect(deltaE([0x50, 0x47, 0xe6], [0x4f, 0x46, 0xe5])).toBeLessThanOrEqual(SNAP_DELTA_E);
-    const r = snapDraftToTokens(
-      { "A.tsx": 'export const A = () => (\n  <div style={{ color: "#5047e6", background: "#ff3366" }} />\n);\n' },
-      TOKENS,
-    );
+    const r = snapDraftToTokens({ "A.tsx": 'export const A = () => (\n  <div style={{ color: "#5047e6", background: "#ff3366" }} />\n);\n' }, TOKENS);
     expect(r.files["A.tsx"]).toContain('color: "var(--brand-500)"');
     expect(r.files["A.tsx"]).toContain('background: "#ff3366"');
     expect(r.snapped).toEqual([expect.objectContaining({ file: "A.tsx", line: 2, kind: "color", value: "#5047e6", token: "--brand-500" })]);
@@ -36,10 +33,7 @@ describe("snapDraftToTokens", () => {
   });
 
   it("snaps lengths within 2 px onto their own scale, quoting a unitless JSX number", () => {
-    const r = snapDraftToTokens(
-      { "A.tsx": 'export const A = () => <div style={{ padding: "7px", borderRadius: 15, fontSize: "15px" }} />;\n' },
-      TOKENS,
-    );
+    const r = snapDraftToTokens({ "A.tsx": 'export const A = () => <div style={{ padding: "7px", borderRadius: 15, fontSize: "15px" }} />;\n' }, TOKENS);
     expect(r.files["A.tsx"]).toBe(
       'export const A = () => <div style={{ padding: "var(--space-2)", borderRadius: "var(--radius-lg)", fontSize: "var(--font-size-sm)" }} />;\n',
     );
@@ -61,7 +55,8 @@ describe("snapDraftToTokens", () => {
 
   it("leaves 0 off-token values in the check pass once everything was close enough", () => {
     const files = {
-      "A.tsx": 'export const A = () => (\n  <div style={{ color: "#1d1b18", padding: "9px", borderRadius: "7px" }}>\n    <p style={{ background: "#4e46e5" }} />\n  </div>\n);\n',
+      "A.tsx":
+        'export const A = () => (\n  <div style={{ color: "#1d1b18", padding: "9px", borderRadius: "7px" }}>\n    <p style={{ background: "#4e46e5" }} />\n  </div>\n);\n',
       "A.module.css": ".card { padding: 15px; color: #4f46e4; }\n",
     };
     const before = checkDiff({ before: {}, after: files, tokens: TOKENS });

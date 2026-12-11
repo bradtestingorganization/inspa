@@ -143,7 +143,9 @@ export const makeExploreDraftRealCommand = defineCommand({
           snapped: z.array(
             z.object({ file: z.string(), line: z.number().int(), kind: z.string(), value: z.string(), token: z.string(), distance: z.number() }),
           ),
-          left: z.array(z.object({ file: z.string(), line: z.number().int(), kind: z.string(), value: z.string(), suggestion: z.string().optional() }).passthrough()),
+          left: z.array(
+            z.object({ file: z.string(), line: z.number().int(), kind: z.string(), value: z.string(), suggestion: z.string().optional() }).passthrough(),
+          ),
         })
         .optional(),
     }),
