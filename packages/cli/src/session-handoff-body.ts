@@ -12,7 +12,10 @@
  */
 import * as core from "@inspa/core";
 
-/** The most the route reads (api.ts `readJson`); a longer body is its 413. */
+/**
+ * The most the route reads (api.ts `readJson`, which every api.ts route shares); a longer body is its 413. The command
+ * check reads the body up to this; command-check-session-handoff.test.ts fails if the two drift apart.
+ */
 export const SESSION_HANDOFF_BODY_MAX = 1_000_000;
 
 /** The route's refusal of an `exclude` that is no list of step numbers. */

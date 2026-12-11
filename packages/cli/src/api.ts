@@ -99,7 +99,7 @@ import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
-import { readSessionHandoffBody, SESSION_HANDOFF_BODY_MAX, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
+import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
 import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
@@ -220,11 +220,10 @@ class ConflictError extends HttpError {
 
 const send = sendJson;
 
-/** Every api.ts body, up to the session hand-off's limit (the command check reads that one's body up to it too). */
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   let raw: string;
   try {
-    raw = await readBody(req, { maxBytes: SESSION_HANDOFF_BODY_MAX });
+    raw = await readBody(req, { maxBytes: 1_000_000 });
   } catch (e) {
     if (e instanceof BodyTooLargeError) throw new HttpError(413, "Request body too large");
     throw e;
