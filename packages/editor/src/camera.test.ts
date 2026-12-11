@@ -7,6 +7,7 @@ import {
   createCameraSpring,
   fitFrames,
   HEADER_LANE,
+  keepInSafe,
   safeArea,
   CAMERA_MIN_ZOOM,
   createFlight,
@@ -507,5 +508,90 @@ describe("the camera spring (V3-02 MO-CV-1)", () => {
     s.retarget({ x: 10, y: 20, zoom: 1 });
     expect(s.done()).toBe(true);
     expect(s.camera()).toEqual({ x: 10, y: 20, zoom: 1 });
+  });
+});
+
+describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1157)", () => {
+  // The audit's layout: 1440 × 900, four 1300 px screens in a row at 24 %, right edges 392, 733, 1075, 1416.
+  const VW = 1440;
+  const VH = 900;
+  const frames = [0, 1423, 2846, 4269].map((x) => ({ x, y: 0, w: 1300, h: 800 }));
+  const cam = { zoom: 0.24, x: 80, y: 300 };
+  const closed = { top: 80, right: 24, bottom: 194, left: 80 };
+  const onScreen = (c: { zoom: number; x: number }, f: { x: number; w: number }) => ({ left: f.x * c.zoom + c.x, right: (f.x + f.w) * c.zoom + c.x });
+
+  it("the Screens panel (island right edge 305): the frames are fitted inside it, none under the panel", () => {
+    const open = { ...closed, left: 329 };
+    const next = keepInSafe(cam, frames, closed, open, VW, VH);
+    expect(next).not.toBeNull();
+    for (const f of frames) {
+      const r = onScreen(next!, f);
+      expect(r.left).toBeGreaterThanOrEqual(329 - 0.5);
+      expect(r.right).toBeLessThanOrEqual(VW - 24 + 0.5);
+    }
+    expect(next!.zoom).toBeLessThan(cam.zoom);
+  });
+
+  it("the inspector (left edge 1132): /settings no longer runs under it", () => {
+    const open = { ...closed, right: 332 };
+    const next = keepInSafe(cam, frames, closed, open, VW, VH)!;
+    for (const f of frames) expect(onScreen(next, f).right).toBeLessThanOrEqual(VW - 332 + 0.5);
+  });
+
+  it("frames that still fit pan by the change in the safe area's centre, and the zoom stays", () => {
+    // One screen in the middle of the window: the centre moves (329 − 80) / 2 and the screen with it.
+    const one = [{ x: 0, y: 0, w: 1300, h: 800 }];
+    const mid = { zoom: 0.5, x: 400, y: 200 };
+    const next = keepInSafe(mid, one, closed, { ...closed, left: 329 }, VW, VH)!;
+    expect(next.zoom).toBe(mid.zoom);
+    expect(next.x - mid.x).toBeCloseTo((329 - 80) / 2, 5);
+  });
+
+  it("the centre pan is topped up when it would still leave a whole frame under the panel", () => {
+    const two = frames.slice(0, 2);
+    const next = keepInSafe(cam, two, closed, { ...closed, left: 329 }, VW, VH)!;
+    expect(next.zoom).toBe(cam.zoom);
+    expect(onScreen(next, two[0]!).left).toBeGreaterThanOrEqual(329 - 0.5);
+    expect(onScreen(next, two[1]!).right).toBeLessThanOrEqual(VW - 24 + 0.5);
+  });
+
+  it("frames that were not whole before don't count: a camera zoomed into one screen only pans with the centre", () => {
+    const close = { zoom: 1.2, x: 300 - 1423 * 1.2, y: 120 };
+    const next = keepInSafe(close, frames, closed, { ...closed, left: 329 }, VW, VH)!;
+    expect(next.zoom).toBe(close.zoom);
+    expect(next.x - close.x).toBeCloseTo((329 - 80) / 2, 5);
+  });
+
+  it("with /invoices selected and clear, the inspector opening still moves the others out from under it (#1157 part 2)", () => {
+    const open = { ...closed, right: 332 };
+    const next = keepInSafe(cam, frames, closed, open, VW, VH, [frames[0]!])!;
+    expect(next).not.toBeNull();
+    for (const f of frames) expect(onScreen(next, f).right).toBeLessThanOrEqual(VW - 332 + 0.5);
+    expect(onScreen(next, frames[0]!).left).toBeGreaterThanOrEqual(closed.left - 0.5);
+  });
+
+  it("with a selection, nothing moves when no whole frame would end under the chrome (no pan with the centre)", () => {
+    // Two screens, the right one ending 2 px left of where the inspector's safe area starts.
+    const two = [
+      { x: 0, y: 0, w: 1300, h: 800 },
+      { x: 1440, y: 0, w: 1280, h: 800 },
+    ];
+    const c = { zoom: 0.4, x: 1440 - 332 - 2 - 2720 * 0.4, y: 120 };
+    expect(keepInSafe(c, two, closed, { ...closed, right: 332 }, VW, VH, [two[1]!])).toBeNull();
+    // With nothing selected, the same open pans with the centre (MO-CV-3).
+    expect(keepInSafe(c, two, closed, { ...closed, right: 332 }, VW, VH)).not.toBeNull();
+  });
+
+  it("a selection the new chrome covers is the chrome's to clear (MO-INS-1, MO-LS-4): no move here", () => {
+    // /settings, the rightmost, runs under the inspector: MO-INS-1 shifts it, so the canvas stays out of the way.
+    expect(keepInSafe(cam, frames, closed, { ...closed, right: 332 }, VW, VH, [frames[3]!])).toBeNull();
+    // /dashboard, the leftmost, ends under the Screens panel: MO-LS-4's.
+    expect(keepInSafe(cam, frames, closed, { ...closed, left: 329 }, VW, VH, [frames[0]!])).toBeNull();
+  });
+
+  it("a close is the same move the other way, and no change is no move", () => {
+    const back = keepInSafe(cam, [], { ...closed, left: 329 }, closed, VW, VH)!;
+    expect(back.x - cam.x).toBeCloseTo(-(329 - 80) / 2, 5);
+    expect(keepInSafe(cam, frames, closed, closed, VW, VH)).toBeNull();
   });
 });

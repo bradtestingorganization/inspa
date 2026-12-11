@@ -64,9 +64,16 @@ FAST = {"P3", "bug", "docs"}  # kept for older callers; since 29 Nov every PR me
 LOCK_MINUTES = 75
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # pr-merge runs merge-check.yml on main plus a PR's head at most this many times per head since the PR's last send-back
-# (#402). Per head (#516): a push is a new head that no earlier run checked. Two, not one: a recheck is one job, and a
-# second run closes most of the window where two PRs green on the same main merge one after the other untested together.
-MAX_CHECKS = 2
+# (#402). Per head (#516): a push is a new head that no earlier run checked. One since #1135 (it was two). The second
+# run, a recheck after main outran a green one, closed the window where two PRs green on the same main merge one after
+# the other untested together. But from 10 Dec 22:15 to 11 Dec 13:09 (`python3 tools/ci_metrics.py --days 2
+# --merge-check`) 81 rechecks (38% of merge-check runs, 635 min with the queue) caught no real break: their one check
+# red was the decisions.test.ts timing flake #1316 fixed. That window is open again. What slips through it shows up in
+# main-e2e (every 2 h: e2e, unit, perf) and in the next overlapping PR's merge-check on main plus that PR, which is
+# held, not sent back, while base_red says main is red. With one run per head, a green PR that main outran has no
+# budget left, so it is never a batch mate (#655) and batches no longer form; the batch code stays for a higher cap.
+# Raise this back to 2 if `--merge-check` shows a red on main that a recheck would have caught.
+MAX_CHECKS = 1
 COMPARE_FILE_CAP = 300  # GitHub's compare reply lists at most this many files; a full list may be cut, so it overlaps
 LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
 
@@ -1129,7 +1136,8 @@ def red_batch(n: int, sha: str, k: dict, run: dict, hist: dict) -> bool:
     culprit = f"#{min(shown)} conflicted" if shown else "the log does not show which PR broke it"
     comment(n, f"<!-- merge-batch-red head={sha} base={k['base']} -->\nThe batch run with {others} was red "
                f"({run.get('conclusion')}, {run.get('html_url')}) and {culprit}, so this PR is not sent back: it goes "
-               f"back to its own check (#655). That batch run still counts as one of its {MAX_CHECKS} checks.")
+               f"back to its own check (#655). That batch run still counts against its check budget ({MAX_CHECKS} per "
+               "head).")
     hist["batch_red"].add((sha, k["base"]))
     hist["batch_red_heads"].add(sha)
     print(f"BATCH_RED: the batch with {others} was red ({culprit}); #{n} goes back to its own check")

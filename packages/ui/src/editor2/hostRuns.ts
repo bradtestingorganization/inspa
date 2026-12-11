@@ -18,6 +18,8 @@ import {
   arriveOptions,
   createRunsStore,
   flipPick,
+  explorePileStore,
+  setExplorePiles,
   fixPrompt,
   TRYING_FIX,
   parseApproval,
@@ -932,6 +934,14 @@ ${p.context}`
           // Held by the house rules, nothing landed yet, so nothing moves.
           if (!held && winner) {
             const orig = doc?.getState().frames.find((f) => f.route && f.route === p?.route && !f.id.startsWith("option-"));
+            const losers = o.items.filter((i) => i.id !== optionId).map((i) => i.frameId);
+            // DX-8: the original's explore pile chip is there before the losers fly into it (the drafts reload then
+            // reads the real pile from the explore ref).
+            if (orig && losers.length) {
+              const piles = explorePileStore.getState().piles;
+              setExplorePiles({ ...piles, [orig.id]: [...(piles[orig.id] ?? []), ...losers] });
+              await new Promise<void>((resolve) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => resolve()) : resolve()));
+            }
             // The step has landed: motion that can't play never turns that into an error.
             await flipPick(
               winner.frameId,

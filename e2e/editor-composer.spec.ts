@@ -2,7 +2,7 @@
 // master doc › E10 Composer) on examples/ledgerly's Invoices, with the fake agent:
 //   1. CM-2 Sketch: the Sketch button (P's tooltip) turns OV-12's Sketch tool on, in ink; Select turns it off; P on the
 //      canvas stays the overlay's key and the button follows it.
-//   2. CM-2 Comment C: the Comment button (C's tooltip) is a toggle (aria-pressed, on by default) that shows or hides the
+//   2. CM-2 Comment C: the Comment button (C's tooltip) is a show/hide switch (role=switch, aria-checked, on by default; #1192) that shows or hides the
 //      comments on the canvas, like C; Space held over the canvas shows the hand in the active tool's slot until it is let go.
 //   3. CM-6 sketch marks: a ring drawn on the frame reads "1 mark" in the composer; a prompt on the screen sends it as
 //      a context line ("Sketch: a ring ...") with the edit, and the mark leaves the canvas.
@@ -155,12 +155,12 @@ test("V3-08 tool keys belong to the canvas: with the input left the draft is kep
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-input")).not.toBeFocused();
   await page.keyboard.press("i");
-  await expect(page.getByTestId("composer-tool-interact")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("composer-tool-interact")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("v");
-  await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-pressed", "true");
   // A click on a tool at rest picks it and leaves the composer at rest.
   await page.getByTestId("composer-tool-interact").click();
-  await expect(page.getByTestId("composer-tool-interact")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("composer-tool-interact")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("composer")).not.toHaveAttribute("data-open", "");
   // The draft is kept: ⌘K brings it back.
   await page.keyboard.press("ControlOrMeta+k");
@@ -181,22 +181,25 @@ test("CM-2 Comment C is a toggle (on by default), like C; Space held shows the h
   for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     const comment = page.getByTestId("composer-tool-comment");
-    await expect(comment).toHaveAttribute("data-tip", "Comment");
+    await expect(comment).toHaveAttribute("data-tip", "Show comments");
     await expect(comment).toHaveAttribute("data-tip-key", "C");
-    await expect(comment).toHaveAttribute("aria-label", "Comment");
-    await expect(comment).toHaveAttribute("aria-pressed", "true");
+    await expect(comment).toHaveAttribute("aria-label", "Show comments");
+    // A show/hide switch, never pressed beside the active tool (#1192).
+    await expect(comment).toHaveAttribute("role", "switch");
+    await expect(comment).toHaveAttribute("aria-checked", "true");
+    await expect(comment).not.toHaveAttribute("aria-pressed");
     await page.screenshot({
       path: info.outputPath(`composer-comment-on-${theme}.png`),
     });
     await comment.click();
-    await expect(comment).toHaveAttribute("aria-pressed", "false");
+    await expect(comment).toHaveAttribute("aria-checked", "false");
     await page.screenshot({
       path: info.outputPath(`composer-comment-off-${theme}.png`),
     });
     // C does the same from the canvas.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("c");
-    await expect(comment).toHaveAttribute("aria-pressed", "true");
+    await expect(comment).toHaveAttribute("aria-checked", "true");
 
     // Space held: the active tool's slot (Select) is the hand, in ink; let go, Select again. No slot moves.
     const select = page.getByTestId("composer-tool-select");
@@ -224,7 +227,7 @@ test("CM-2 Comment steps aside with the tools while the card is open and comes b
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-tool-comment")).toBeVisible();
   await page.getByTestId("composer-tool-comment").click();
-  await expect(page.getByTestId("composer-tool-comment")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("composer-tool-comment")).toHaveAttribute("aria-checked", "false");
 });
 
 test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile, 44 x 30 in a 38 px row", async ({ page }, info) => {

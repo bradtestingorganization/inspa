@@ -68,10 +68,10 @@ describe("the prompt queue (#14)", () => {
     expect(RunRecordSchema.safeParse({ ...run, state: "stopped", stopReason: "tired" }).success).toBe(false);
   });
 
-  it("is on COMMANDS where the daemon serves it: cancel, stopAll and reorder, not yet enqueue", () => {
-    expect(daemonRunQueueCommands.map((c) => c.name)).toEqual(["runs.cancel", "runs.stopAll", "runs.reorder"]);
+  it("is on COMMANDS where the daemon serves it: enqueue, cancel, stopAll and reorder", () => {
+    expect(daemonRunQueueCommands.map((c) => c.name)).toEqual(["runs.enqueue", "runs.cancel", "runs.stopAll", "runs.reorder"]);
     for (const c of daemonRunQueueCommands) expect(COMMANDS).toContain(c);
-    expect(COMMANDS).not.toContain(enqueueRunsCommand);
+    expect(COMMANDS).toContain(enqueueRunsCommand);
     expect(new Set(runQueueCommands.map((c) => c.path)).size).toBe(runQueueCommands.length);
   });
 });

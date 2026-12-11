@@ -71,8 +71,11 @@ const VIEWPORTS: AppViewports = {
 };
 
 describe("frame header truncation (FR-2)", () => {
-  it("shows the route and every chip from 260 px of frame on screen", () => {
-    expect(headerMode(260, 1, false)).toEqual({ route: true, chips: "all" });
+  it("shows the route and every chip from 440 px of frame on screen, the state chip and ⋯ from 260 px", () => {
+    expect(headerMode(440, 1, false)).toEqual({ route: true, chips: "all" });
+    // AU-4 (#1193): a 1280 frame at 24% is 307 px on screen; its chips collapse to the state chip and ⋯.
+    expect(headerMode(1280 * 0.24, 0.24, false)).toEqual({ route: true, chips: "compact" });
+    expect(headerMode(260, 1, false)).toEqual({ route: true, chips: "compact" });
     expect(headerMode(1280, 0.5, false)).toEqual({ route: true, chips: "all" });
   });
   it("under 260 px keeps only the state chip", () => {

@@ -62,6 +62,8 @@ import { tip } from "../surfaces/tips.js";
 import { focusCanvas, pulseSelection } from "../regions.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
+/** The editor's root (`.ed`), which the composer is placed in: its parent is the default chrome's `display: contents` wrapper (#1192), which has no box. */
+const editorRoot = (el: HTMLElement | null | undefined): HTMLElement | null => el?.closest<HTMLElement>(".ed") ?? el?.parentElement ?? null;
 export { registerCommand, type ComposerCommand } from "./commands.js";
 export { useComposerAnchor, type ComposerRect } from "./anchor.js";
 export type { Mention, MentionKind } from "./mentions.js";
@@ -348,27 +350,14 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     if (elements.length || selection.length) setComposeTarget(null);
   }, [selection, elementKey, elements.length, selection.length, store]);
 
-  // Entering draw mode puts the composer and the selection aside: they are kept as they were, the selection cleared and the
-  // composer collapsed and blurred. Leaving restores both, unless a layer was drawn: then the layers are the selection.
-  const aside = useRef<{
-    open: boolean;
-    targetCleared: boolean;
-    selection: readonly string[];
-    selected: string | null;
-    elements: readonly ElementRef[];
-  } | null>(null);
+  // Entering draw mode puts the composer aside: collapsed and blurred, with its draft and chip state kept. The selection
+  // stays on screen (V3-04, #1192: picking a tool never drops the selection to put it back later). Leaving restores the
+  // composer; a layer drawn meanwhile is the selection then, so the frames and elements let go.
+  const aside = useRef<{ open: boolean; targetCleared: boolean } | null>(null);
   useEffect(() => {
     const st = store.getState();
     if (drawing && !aside.current) {
-      aside.current = {
-        open: st.open,
-        targetCleared: st.targetCleared,
-        selection: view.getState().selection,
-        selected: view.getState().selected,
-        elements,
-      };
-      view.setState({ selection: [], selected: null });
-      overlay?.getState().setSelection([]);
+      aside.current = { open: st.open, targetCleared: st.targetCleared };
       st.setOpen(false);
       st.setGoTo(false);
       st.setMenu(null);
@@ -376,10 +365,12 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     } else if (!drawing && aside.current) {
       const was = aside.current;
       aside.current = null;
-      if (view.getState().drawSelection.length) return;
-      view.setState({ selection: [...was.selection], selected: was.selected });
-      overlay?.getState().setSelection(was.elements);
-      // A selection brings the chip back (the effect above); the chip taken off stays off, and the box as it was.
+      const v = view.getState();
+      if (v.drawSelection.length) {
+        if (v.selection.length || v.selected) v.pickMany([], v.drawSelection);
+        return;
+      }
+      // The chip taken off stays off, and the box as it was.
       setTimeout(() => {
         store.getState().setTargetCleared(was.targetCleared);
         if (was.open) store.getState().setOpen(true);
@@ -425,7 +416,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
 
   const fly = useCallback(
     (f: Frame) => {
-      const host = wrapRef.current?.parentElement;
+      const host = editorRoot(wrapRef.current);
       const w = host?.clientWidth || window.innerWidth;
       const h = host?.clientHeight || window.innerHeight;
       view.getState().select(f.id);
@@ -491,8 +482,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     (words: DOMRect | null, target: PromptTarget) => {
       const st = store.getState();
       st.shapeEvent("send");
-      const canvasEl = wrapRef.current?.parentElement?.querySelector<HTMLElement>(".ed-canvas") ?? null;
-      const host = wrapRef.current?.parentElement ?? null;
+      const canvasEl = editorRoot(wrapRef.current)?.querySelector<HTMLElement>(".ed-canvas") ?? null;
+      const host = editorRoot(wrapRef.current);
       const frame = target.frameId ? frames.find((f) => f.id === target.frameId) : undefined;
       const targetBox = () => {
         const c = canvasEl?.getBoundingClientRect();
@@ -1415,7 +1406,7 @@ function PlaceThumb({ frame }: { frame: Frame }) {
 function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: number) => void, setRight: (n: number) => void, minimap: boolean) {
   useLayoutEffect(() => {
     const wrap = ref.current;
-    const host = wrap?.parentElement;
+    const host = editorRoot(wrap);
     if (!wrap || !host) return;
     const measure = () => {
       const hr = host.getBoundingClientRect();
@@ -1441,6 +1432,8 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
     // The inspector stays mounted and hides with data-hidden (above); this catches it mounting late.
     const kids = new MutationObserver(measure);
     kids.observe(host, { childList: true });
+    // The inspector mounts in the default chrome's wrapper, the composer's own parent (#1192), not in the root.
+    if (wrap.parentElement && wrap.parentElement !== host) kids.observe(wrap.parentElement, { childList: true });
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     const rail = host.querySelector(".ed-rail");
     if (ro && rail) ro.observe(rail);
@@ -1511,7 +1504,7 @@ function useCardMorph(ref: React.RefObject<HTMLDivElement | null>, open: boolean
 function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean, left: number, right: number) {
   useLayoutEffect(() => {
     const comp = ref.current?.querySelector<HTMLElement>(".ed-comp");
-    const host = ref.current?.parentElement;
+    const host = editorRoot(ref.current);
     if (!comp || !host) return setComposerRect(null);
     const write = () => {
       const c = comp.getBoundingClientRect();

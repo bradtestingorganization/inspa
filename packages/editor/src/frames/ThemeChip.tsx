@@ -119,6 +119,6 @@ export function ThemeChip({ frame }: { frame: Frame }) {
   );
 }
 
-export const THEME_CHIP: FrameChip = { id: "theme", order: 30, kind: "other", Chip: ThemeChip };
+export const THEME_CHIP: FrameChip = { id: "theme", order: 30, kind: "other", collapses: true, Chip: ThemeChip };
 
 registerFrameChip(THEME_CHIP);

@@ -185,11 +185,89 @@ test.describe("reduced motion", () => {
     expect(shift).toBeGreaterThan(50);
     expect(after.x - before.x).toBeCloseTo(shift, 0);
     expect(after.y).toBeCloseTo(before.y, 0);
+    // The inspector opening while Screens stays open keeps every frame clear of both (#1157), and closing it (Esc)
+    // keeps the camera (V3-07 MO-INS-2).
+    await selectFrame(page, "s1");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    const insp = await boxOf(page.getByTestId("editor-inspector"));
+    const side = await boxOf(page.getByTestId("editor-side"));
+    for (const id of ["s1", "s2", "s3", "s4"]) {
+      const f = await boxOf(frame(page, id));
+      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(insp.x);
+    }
+    const opened = await boxOf(frame(page, "s1"));
+    await page.keyboard.press("Escape");
+    // Closing, or gone once its exit fade ends.
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
+      .not.toBe("open");
+    await cameraStill(page);
+    expect((await boxOf(frame(page, "s1"))).x, "the camera stays where the inspector's open left it").toBeCloseTo(opened.x, 0);
     // Closing it pans back.
     await page.getByTestId("rail-screens").click();
     await expect(page.getByTestId("editor-panel")).toHaveCount(0);
     await cameraStill(page);
     expect((await boxOf(frame(page, "s1"))).x).toBeCloseTo(before.x, 0);
+  });
+
+  test("T-CV-05 / MO-CV-3: selecting a frame opens the inspector, and no other frame ends under it, without ⇧1 (#1157)", async ({ page }) => {
+    // The audit's repro: first open's fit, then a click on a left-hand frame's header opens the inspector over the
+    // right-hand frames. The selected frame is clear already, so MO-INS-1 doesn't move; the canvas makes the room.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-1-first-open.png") });
+    await selectFrame(page, "s1");
+    const insp = page.getByTestId("editor-inspector");
+    await expect(insp).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-2-inspector-open.png") });
+    const i = await boxOf(insp);
+    const rail = await boxOf(page.getByTestId("editor-side"));
+    for (const id of ["s1", "s2", "s3", "s4"]) {
+      const f = await boxOf(frame(page, id));
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(i.x);
+      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(rail.x + rail.width);
+    }
+    // Deselecting keeps the camera (V3-07 MO-INS-2).
+    const s1 = await boxOf(frame(page, "s1"));
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
+      .not.toBe("open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-3-deselected.png") });
+    const back = await boxOf(frame(page, "s1"));
+    expect(back.x).toBeCloseTo(s1.x, 0);
+    expect(back.width).toBeCloseTo(s1.width, 0);
+  });
+
+  test("T-CV-05 / MO-CV-3: with nothing selected, opening the Screens panel leaves no frame under it, without ⇧1 (#1157)", async ({ page }) => {
+    await open(page, "?debug=safe");
+    // A narrow window, so the fitted frames fill the safe area's width: a pan alone can't clear the panel.
+    await page.setViewportSize({ width: 900, height: 900 });
+    await page.getByTestId("editor-canvas").focus();
+    await page.keyboard.press("Shift+Digit1");
+    await cameraStill(page);
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    const side = await boxOf(page.getByTestId("editor-side"));
+    const safe = await safeRect(page);
+    for (const id of ["s1", "s2", "s3", "s4"]) {
+      const f = await boxOf(frame(page, id));
+      expect(f.x, `${id} clear of the panel`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x, `${id} inside the safe area`).toBeGreaterThanOrEqual(safe.x - 1);
+      expect(f.x + f.width, `${id} inside the safe area`).toBeLessThanOrEqual(safe.x + safe.width + 1);
+    }
+    // Closing it goes back to the fit it left.
+    const s1 = await boxOf(frame(page, "s1"));
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-panel")).toHaveCount(0);
+    await cameraStill(page);
+    expect((await boxOf(frame(page, "s1"))).width).toBeGreaterThan(s1.width);
   });
 
   test("T-CV-06: no island, selection bar or chip covers a frame's header lane", async ({ page }) => {
