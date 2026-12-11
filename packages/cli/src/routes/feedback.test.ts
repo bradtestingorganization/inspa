@@ -73,7 +73,8 @@ describe("/api/feedback", () => {
     const body = (await res.json()) as { title: string; body: string; url: string };
     expect(getFeedbackCommand.response.safeParse(body).success).toBe(true);
     expect(body.title).toBe("Feedback: Editing ~/apps/shop/src/App.tsx");
-    for (const want of ["- inspa: 0.9.0", "- OS: Linux 6.1 x64", "- Framework: Vite + React", "### inspa doctor", "✓ Node 22", "~/apps/shop"]) expect(body.body).toContain(want);
+    for (const want of ["- inspa: 0.9.0", "- OS: Linux 6.1 x64", "- Framework: Vite + React", "### inspa doctor", "✓ Node 22", "~/apps/shop"])
+      expect(body.body).toContain(want);
     const url = new URL(body.url);
     expect(url.origin + url.pathname).toBe("https://github.com/o/inspa/issues/new");
     expect(url.searchParams.get("body")).toBe(body.body);
@@ -146,7 +147,11 @@ describe("nothing is sent without a click", () => {
     recordCrash(dir, new Error("x"), (s) => s);
     await ownFetch(`${base}/api/feedback`);
     await ownFetch(`${base}/api/feedback/crash`);
-    await ownFetch(`${base}/api/feedback/url`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "t", body: "b" }) });
+    await ownFetch(`${base}/api/feedback/url`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "t", body: "b" }),
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
     const port = new URL(base).port;
     expect(targets.length).toBeGreaterThan(0);

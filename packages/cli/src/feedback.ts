@@ -51,7 +51,22 @@ export interface FeedbackReport {
 }
 
 /** Account names that are also ordinary words in output ("the user", "root folder"): their paths go, the word stays. */
-const COMMON_ACCOUNT_NAMES: ReadonlySet<string> = new Set(["user", "users", "root", "admin", "home", "dev", "test", "guest", "app", "node", "runner", "ubuntu", "default", "owner"]);
+const COMMON_ACCOUNT_NAMES: ReadonlySet<string> = new Set([
+  "user",
+  "users",
+  "root",
+  "admin",
+  "home",
+  "dev",
+  "test",
+  "guest",
+  "app",
+  "node",
+  "runner",
+  "ubuntu",
+  "default",
+  "owner",
+]);
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -64,7 +79,8 @@ const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function homeRedactor(home: string = homedir(), user?: string): (text: string) => string {
   const homes = [...new Set([home, home.replace(/\\/g, "/"), encodeURIComponent(home)].filter((h) => h && h.length > 1))].sort((a, b) => b.length - a.length);
   const name = user ?? home.split(/[\\/]/).filter(Boolean).pop() ?? "";
-  const nameRe = name.length >= 3 && !COMMON_ACCOUNT_NAMES.has(name.toLowerCase()) ? new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(name)}(?![A-Za-z0-9])`, "gi") : null;
+  const nameRe =
+    name.length >= 3 && !COMMON_ACCOUNT_NAMES.has(name.toLowerCase()) ? new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(name)}(?![A-Za-z0-9])`, "gi") : null;
   return (text) => {
     let out = String(text ?? "");
     for (const h of homes) {
@@ -109,7 +125,10 @@ const fence = (text: string) => {
 export function buildFeedback(facts: FeedbackFacts, redact: (text: string) => string): { title: string; body: string } {
   const r = (s: string | undefined | null) => (s ? redact(s) : "");
   const doing = r(facts.doing).trim();
-  const firstStackLine = r(facts.stack).split("\n").find((l) => l.trim()) ?? "";
+  const firstStackLine =
+    r(facts.stack)
+      .split("\n")
+      .find((l) => l.trim()) ?? "";
   const title =
     facts.kind === "crash"
       ? `Crash (${facts.where ?? "daemon"}): ${firstStackLine.trim().slice(0, 80) || "inspa stopped"}`
@@ -170,7 +189,13 @@ export interface CrashRecord {
 const crashFile = (root: string) => join(root, ".inspa", "last-crash.json");
 
 /** Writes the crash, redacted, for the next start to offer once. Never throws (it runs while the process dies). */
-export function recordCrash(root: string, error: unknown, redact: (text: string) => string, where: "daemon" | "editor" = "daemon", now: () => Date = () => new Date()): CrashRecord | null {
+export function recordCrash(
+  root: string,
+  error: unknown,
+  redact: (text: string) => string,
+  where: "daemon" | "editor" = "daemon",
+  now: () => Date = () => new Date(),
+): CrashRecord | null {
   try {
     const raw = error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error);
     const record: CrashRecord = { at: now().toISOString(), where, stack: redact(raw).slice(0, 6000), offered: false };
@@ -205,7 +230,11 @@ export interface CrashCaptureProcess {
  * On an uncaught daemon error: record it (redacted) for the editor and the next start to offer once, say where to
  * send it, and exit 1 as Node would. Nothing is sent. Returns a function that removes the handler.
  */
-export function installCrashCapture(root: string, redact: (text: string) => string, proc: CrashCaptureProcess = process as unknown as CrashCaptureProcess): () => void {
+export function installCrashCapture(
+  root: string,
+  redact: (text: string) => string,
+  proc: CrashCaptureProcess = process as unknown as CrashCaptureProcess,
+): () => void {
   const onCrash = (error: unknown) => {
     recordCrash(root, error, redact, "daemon");
     try {

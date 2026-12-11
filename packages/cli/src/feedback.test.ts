@@ -3,7 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRedactor } from "./diagnose/redact.js";
-import { buildFeedback, feedbackRedactor, feedbackReport, homeRedactor, installCrashCapture, issueUrl, MAX_ISSUE_URL, recordCrash, takeCrashToOffer } from "./feedback.js";
+import {
+  buildFeedback,
+  feedbackRedactor,
+  feedbackReport,
+  homeRedactor,
+  installCrashCapture,
+  issueUrl,
+  MAX_ISSUE_URL,
+  recordCrash,
+  takeCrashToOffer,
+} from "./feedback.js";
 
 // Credential-shaped values are built at run time (CLAUDE.md): never a literal.
 const ghToken = () => ["gh", "p_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
@@ -50,7 +60,14 @@ describe("buildFeedback", () => {
 
   it("has version, OS, framework and doctor output, with no home path, token or env value", () => {
     const { title, body } = buildFeedback(
-      { kind: "feedback", doing: "Dragging a frame in /Users/ana/work/ledgerly", version: "0.4.1", os: "Darwin 24.1.0 arm64", framework: "Next.js 15 + React", doctor },
+      {
+        kind: "feedback",
+        doing: "Dragging a frame in /Users/ana/work/ledgerly",
+        version: "0.4.1",
+        os: "Darwin 24.1.0 arm64",
+        framework: "Next.js 15 + React",
+        doctor,
+      },
       redactorWith(env),
     );
     expect(title).toBe("Feedback: Dragging a frame in ~/work/ledgerly");
