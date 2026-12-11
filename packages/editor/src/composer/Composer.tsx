@@ -186,12 +186,16 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
 /** A prompt's `view` field, left out when there is none. */
 const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
 
+/** Nothing selected (#1134): the prompt still sends, and the agent finds what to change. */
+export const NO_TARGET_PLACEHOLDER = "Describe a change and the agent picks where, or / for commands";
+
 /** State 1 and 2: the placeholder names what will change. */
 export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
   if (reviewer) return REVIEWER_PLACEHOLDER;
   if (!canPrompt) return "Go to a screen, or type / for commands";
   // V3-08 CM-4: the chip names the target, so the placeholder never repeats it (it said "App").
-  if (!targets.length) return "Describe a change, or / for commands";
+  // #1134: nothing selected is a prompt too; the agent picks what to change and says so on the run's card.
+  if (!targets.length) return NO_TARGET_PLACEHOLDER;
   return "Describe a change";
 }
 

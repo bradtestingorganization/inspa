@@ -33,7 +33,7 @@ import {
 } from "@inspa/editor";
 import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
-import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
+import type { EditRequest, EditStreamEvent, InspaApi, OpenEditTarget } from "../api.js";
 import { optionHunks } from "../combine.js";
 import { DATA_RUN_EVENT, type DataRunDetail, generateAsRun } from "./hostDataGaps.js";
 import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
@@ -43,7 +43,13 @@ export const PROMPT_EVENT = "inspa:prompt";
 
 export interface PromptDetail {
   prompt: string;
-  selection: EditRequest["selection"];
+  /** What the prompt is about. Absent only for an open run (`target`). */
+  selection?: EditRequest["selection"];
+  /**
+   * An open run (#1134): nothing is selected, and the agent picks what to change. Its plan (the edit's `plan` event) is
+   * the card's first step and lights the screens it names. Retry and Resume send it open again.
+   */
+  target?: OpenEditTarget;
   /** What the agent reads after the prompt but the card doesn't show (the composer's screen and mentions, #609). */
   context?: string;
   /** The app route the prompt was made on (#264): the step records it and is shot there. */
@@ -346,7 +352,7 @@ export function createRunsController(
     });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
-    if (p.plan && !p.approved) {
+    if (p.plan && !p.approved && p.selection) {
       // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
       patch(run.id, { activity: "Planning the change…" });
       try {
@@ -390,14 +396,16 @@ export function createRunsController(
       // ⌘. between the card going running and the edit being posted: the server has no edit to cancel yet, so the
       // stop is honoured here and nothing is sent (a stop lost in that window used to land the run).
       if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
-      if (p.x3) {
+      if (p.x3 && p.selection) {
         await makeOptions(run, p);
         return;
       }
       await api.edit(
         {
           prompt: [run.prompt, p.clash, p.context].filter(Boolean).join("\n\n"),
-          selection: p.selection,
+          ...(p.selection ? { selection: p.selection } : {}),
+          // #1134: an open run is sent open every time (Retry and Resume too): the agent plans afresh.
+          ...(p.target ? { target: p.target } : {}),
           ...(p.route ? { route: p.route } : {}),
           ...(p.view ? { view: p.view } : {}),
           ...(p.images?.length ? { images: p.images } : {}),
@@ -427,6 +435,12 @@ export function createRunsController(
             if (a) {
               const log = store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
               patch(run.id, { activity: a, log: [...log, a].slice(-200) });
+            }
+            // #1134: an open run's plan, its first step: the card shows it and the screens it names wear the aura.
+            if (e.type === "plan" && Array.isArray(e.items) && e.items.length) {
+              const items = e.items.filter((i) => i && typeof i.file === "string" && i.file);
+              const screens = Array.isArray(e.screens) ? e.screens.filter((x) => typeof x === "string") : [];
+              patch(run.id, { planned: { screens, items } });
             }
             // Decisions > Context: the context files the run was told about, listed on its card.
             const used = e.type === "context" ? (e as { used?: unknown }).used : undefined;
@@ -603,7 +617,7 @@ export function createRunsController(
 
 ${p.context}`
         : run.prompt,
-      selection: p.selection,
+      selection: p.selection!,
       n: 3,
       ...(p.approved ? { plan: p.approved } : {}),
     });
@@ -621,6 +635,8 @@ ${p.context}`
 
   const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
     const { selection } = rest;
+    // #1134: an open run is about no one element or screen until its plan names them.
+    const where = selection ? { src: selection.src, scope: selection.tag ? ("element" as const) : ("screen" as const) } : {};
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
     pending.set(id, rest);
@@ -630,9 +646,8 @@ ${p.context}`
       state: "queued",
       by: me?.id ?? SOLO,
       ...(me?.name ? { byName: me.name } : {}),
-      src: selection.src,
+      ...where,
       ...(rest.route ? { route: rest.route } : {}),
-      scope: selection.tag ? "element" : "screen",
       at: Date.now(),
     });
     pump();
@@ -1108,16 +1123,25 @@ export function pickView(v: PromptDetail["view"] | undefined): { view?: { width:
   return { view: { width: v.width, height: v.height, ...(typeof v.theme === "string" ? { theme: v.theme } : {}) } };
 }
 
+/** An open target from a window event, kept to what the protocol takes (app routes; `EditTargetSchema`). */
+export function openTarget(t: Partial<OpenEditTarget>): OpenEditTarget {
+  const isRoute = (r: unknown): r is string => typeof r === "string" && r.startsWith("/") && !r.startsWith("//");
+  const visible = Array.isArray(t.visible) ? [...new Set(t.visible.filter(isRoute))].slice(0, 40) : [];
+  return { kind: "open", ...(visible.length ? { visible } : {}), ...(isRoute(t.focus) ? { focus: t.focus } : {}) };
+}
+
 /** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
 export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<DocStore, "getState">, draftFile?: () => boolean): RunsHost {
   const [controller] = useState(() => createRunsController(api, session, undefined, undefined, doc, undefined, draftFile));
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<unknown>).detail as Partial<PromptDetail> | null;
-      if (!d || typeof d.prompt !== "string" || !d.prompt.trim() || !d.selection || typeof d.selection.src !== "string") return;
+      if (!d || typeof d.prompt !== "string" || !d.prompt.trim()) return;
+      const open = d.target?.kind === "open" ? openTarget(d.target) : null;
+      if (!open && (!d.selection || typeof d.selection.src !== "string")) return;
       controller.send({
         prompt: d.prompt.trim(),
-        selection: d.selection,
+        ...(open ? { target: open } : { selection: d.selection! }),
         ...(typeof d.context === "string" && d.context ? { context: d.context } : {}),
         ...(typeof d.route === "string" && d.route.startsWith("/") ? { route: d.route } : {}),
         ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),

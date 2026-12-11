@@ -82,6 +82,10 @@
 .ed-stack-ctl { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; background: var(--paper); box-shadow: var(--sh-2); }
 .ed-stack-ctl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ed-run-word { color: var(--ink-2); }
+/* #1134 an open run's plan: its first step, the screens it named (each takes the camera there), then one line per file. */
+.ed-run-plan { display: flex; flex-direction: column; gap: 4px; }
+.ed-run-plan-screens { display: flex; flex-wrap: wrap; gap: 4px; }
+.ed-run-plan .ed-approval-files { overflow-wrap: anywhere; }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
 /* RN-10: the whole error under See error, scrolled in its own box so a long stack never stretches the card. */
