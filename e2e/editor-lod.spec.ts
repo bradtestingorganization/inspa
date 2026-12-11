@@ -303,15 +303,13 @@ test("a tile still being rendered: nothing for 300 ms, then a skeleton, then the
   await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
   // Every frame body holds a skeleton while its tile is on its way, and the tile waits under it.
   await expect(page.getByTestId("editor-frame-skeleton")).toHaveCount(COLS * ROWS);
-  const bodies = await page
-    .getByTestId("editor-frame-body")
-    .evaluateAll((els) =>
-      els.map((el) => ({
-        skel: !!el.querySelector(".ed-skel .k-skel"),
-        bg: getComputedStyle(el).backgroundColor,
-        img: !!el.querySelector('img[data-testid="editor-snapshot"][data-pending]'),
-      })),
-    );
+  const bodies = await page.getByTestId("editor-frame-body").evaluateAll((els) =>
+    els.map((el) => ({
+      skel: !!el.querySelector(".ed-skel .k-skel"),
+      bg: getComputedStyle(el).backgroundColor,
+      img: !!el.querySelector('img[data-testid="editor-snapshot"][data-pending]'),
+    })),
+  );
   expect(bodies.every((b) => b.skel && b.img)).toBe(true);
   expect(bodies.every((b) => b.bg !== "rgb(255, 255, 255)")).toBe(true);
   // Not before 300 ms: a quick tile shows no skeleton.
@@ -324,16 +322,14 @@ test("a tile still being rendered: nothing for 300 ms, then a skeleton, then the
   release = true;
   for (const r of held.splice(0)) await r.fulfill({ contentType: "image/png", body: Buffer.from(png) });
   await expect(page.getByTestId("editor-frame-skeleton")).toHaveCount(0);
-  const tiles = await page
-    .getByTestId("editor-snapshot")
-    .evaluateAll((els) =>
-      els.map((el) => ({
-        w: (el as HTMLImageElement).naturalWidth,
-        o: getComputedStyle(el).opacity,
-        d: getComputedStyle(el).display,
-        transition: getComputedStyle(el).transitionDuration,
-      })),
-    );
+  const tiles = await page.getByTestId("editor-snapshot").evaluateAll((els) =>
+    els.map((el) => ({
+      w: (el as HTMLImageElement).naturalWidth,
+      o: getComputedStyle(el).opacity,
+      d: getComputedStyle(el).display,
+      transition: getComputedStyle(el).transitionDuration,
+    })),
+  );
   expect(tiles).toHaveLength(COLS * ROWS);
   expect(tiles.every((t) => t.w > 0 && t.o === "1" && t.d !== "none" && t.transition === "0.12s")).toBe(true);
 });
