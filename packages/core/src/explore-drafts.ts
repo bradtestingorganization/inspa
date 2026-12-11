@@ -19,7 +19,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -41,7 +41,16 @@ import type { OnSystemScore } from "@inspa/protocol";
 import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
-import { promotePrototypeSource, promotionTarget, stateBranchOf, validPromotionFile, validPromotionRoute, withStateBranch } from "./prototypes.js";
+import {
+  fileRoutedPage,
+  promotePrototypeSource,
+  promotionTarget,
+  PrototypePromotionError,
+  stateBranchOf,
+  validPromotionFile,
+  validPromotionRoute,
+  withStateBranch,
+} from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
@@ -845,7 +854,16 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
         );
       code = merged;
     }
-    writes.push({ file: page.file, data: code });
+    // SR-10: on TanStack file routes the page needs its createFileRoute export, and a hand-kept route tree its entry.
+    // (Both are kept as they are when the page has them already, so a state take still changes only its branch.)
+    let routed: ReturnType<typeof fileRoutedPage>;
+    try {
+      routed = fileRoutedPage(root, page.file, page.route, code);
+    } catch (e) {
+      if (e instanceof PrototypePromotionError) throw new ExploreDraftError("bad-input", e.message);
+      throw e;
+    }
+    writes.push({ file: page.file, data: routed.code }, ...routed.also);
     made = { to: "route", page };
     summary = `Make it real: ${id} at ${page.route}`;
   } else {
@@ -864,6 +882,8 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
   }
 
   const written: string[] = [];
+  // Files this step changes that were there before (a route tree): put back as they were if the step fails.
+  const before = new Map(writes.filter((w) => existsSync(path.join(root, w.file))).map((w) => [w.file, readFileSync(path.join(root, w.file))]));
   const newDir = made.name ? draftDir(root, made.name) : undefined;
   const dirExisted = newDir ? existsSync(newDir) : false;
   try {
@@ -902,7 +922,12 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
     if (newDir && !dirExisted) rmSync(newDir, { recursive: true, force: true });
-    else for (const f of written) rmSync(path.join(root, f), { force: true });
+    else
+      for (const f of written) {
+        const was = before.get(f);
+        if (was) writeFileSync(path.join(root, f), was);
+        else rmSync(path.join(root, f), { force: true });
+      }
     throw e;
   }
 }

@@ -68,7 +68,7 @@ import {
   type Session,
   withOriginPage,
 } from "@inspa/core";
-import { FIDELITIES, type Fidelity } from "@inspa/protocol";
+import { FIDELITIES, type Fidelity, pickExploreDraftCommand, restoreExploreDraftsCommand } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import type { EditApiOptions } from "./edit-api.js";
 import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
@@ -318,6 +318,37 @@ export function parseRestoreRequest(raw: unknown): string[] {
     throw new BadRequest("ids must be a list of the explore drafts to bring back");
   return ids as string[];
 }
+
+/**
+ * Stands in for the winner's id when the router's check runs {@link parsePickRequest} on a body: the winner only names
+ * the pick when the body gives no `name`, which no refusal depends on.
+ */
+const PICK_CHECK_WINNER = "pick";
+
+/** A body one of this route's readers refuses, as the route answers it: 400 `{ ok: false, error, reason }`. */
+function readerRefusal(read: (body: unknown) => unknown) {
+  return (body: unknown): { status: 400; body: { ok: false; error: string; reason: string } } | undefined => {
+    try {
+      read(body);
+      return undefined;
+    } catch (e) {
+      if (!(e instanceof BadRequest)) return undefined;
+      return { status: 400, body: { ok: false, error: e.message, reason: "invalid-request" } };
+    }
+  };
+}
+
+/**
+ * The explore writes the router checks (command-check.ts `ROUTE_REFUSALS`), refused in this route's own words (#12):
+ * a pick (`canvas.pickExploreDraft`) and bringing several back (`canvas.restoreExploreDrafts`). The check runs the
+ * route's own reader, so a body the schema refuses gets the same 400 sentence it always got; every sentence is fixed,
+ * so a pick's `reasons`, keyed by the drafts sent, never has a key quoted back (#1572). A body the schema refuses but
+ * the reader takes is handed on to the route.
+ */
+export const EXPLORE_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: unknown } | undefined> = new Map([
+  [pickExploreDraftCommand.name, readerRefusal((b) => parsePickRequest(PICK_CHECK_WINNER, b))],
+  [restoreExploreDraftsCommand.name, readerRefusal(parseRestoreRequest)],
+]);
 
 const NO_SESSION = new ExploreDraftError("no-history", "Explore drafts need a design open on this project");
 
