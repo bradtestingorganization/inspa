@@ -120,7 +120,8 @@ describe("frame header truncation (FR-2)", () => {
     expect(headerSub({ route: "/invoices", parent: "Invoices" }, undefined, headerMode(1280, 1, true))).toBeNull();
   });
   it("round-trips the mode through its selector key", () => {
-    for (const m of [headerMode(100, 0.1, false), headerMode(230, 1, false), headerMode(120, 1, false), headerMode(1000, 1, false)]) expect(modeOf(modeKey(m))).toEqual(m);
+    for (const m of [headerMode(100, 0.1, false), headerMode(230, 1, false), headerMode(120, 1, false), headerMode(1000, 1, false)])
+      expect(modeOf(modeKey(m))).toEqual(m);
   });
 });
 

@@ -118,9 +118,7 @@ async function chipsStayHome(page: Page, id: string, nextId: string) {
   expect(name.x + name.width).toBeLessThanOrEqual(own.x + own.width + 0.5);
 }
 
-test("AC2: at 24% a phone-width frame's state chip is its badge, and no chip crosses its frame's edge or the next header, light and dark", async ({
-  page,
-}) => {
+test("AC2: at 24% a phone-width frame's state chip is its badge, and no chip crosses its frame's edge or the next header, light and dark", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await open(page, scheme);
     await at24(page);
@@ -180,7 +178,9 @@ test("AC1: in compact mode ⋯ lists Size and Theme, and picking one changes the
   await expect(theme).toContainText("Theme");
   await expect(theme).toContainText(/Light|Dark|System/);
   // They lead the menu, before Focus.
-  const ids = await menu(page).locator("[data-item]").evaluateAll((els) => els.map((e) => e.getAttribute("data-item")));
+  const ids = await menu(page)
+    .locator("[data-item]")
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-item")));
   expect(ids.slice(0, 3)).toEqual(["size", "theme", "focus"]);
   await shot(page, "compact-menu-light.png");
 
@@ -209,7 +209,9 @@ test("AC1: in compact mode ⋯ lists Size and Theme, and picking one changes the
       .evaluate((root) => {
         for (const el of [root, document.body, document.body.firstElementChild]) {
           if (!el) continue;
-          const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)?.map(Number);
+          const m = getComputedStyle(el)
+            .backgroundColor.match(/[\d.]+/g)
+            ?.map(Number);
           if (m && (m.length < 4 || m[3]! > 0)) return 0.2126 * m[0]! + 0.7152 * m[1]! + 0.0722 * m[2]!;
         }
         return 255;
