@@ -50,6 +50,10 @@
 //                          `inspa --url <its dev server> --proxy`, a click that selects with a source,
 //                          and one direct text edit that must change only the entry's file (put back
 //                          after). This part needs `npm run build` and Playwright's Chromium.
+//                          A failure before the dev server answers (checkout, install, setup, start) is
+//                          infrastructure and is retried once; a route, canvas or edit failure is the
+//                          product's and never is. <out>/real-world/bugs.json lists one bug per failing
+//                          app with its owning lane, for the workflow's notify job.
 //   --no-start             with --real-world: stop after the checkout
 //   --no-canvas            with --real-world: stop after the routes, even for an app with a `canvas` entry
 //

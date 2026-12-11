@@ -25,9 +25,14 @@
 # No cache between runs: every run installs the apps from scratch. Six apps' node_modules would compete
 # with the fixture matrix's compat-installs-* under the repository's 10 GB cache limit.
 #
+# An app whose checkout, install, setup or dev server start fails is retried once (infrastructure);
+# a route, canvas or edit failure is never retried (product). The table says which.
+#
 # Red on a full run of main (every app, on main), or a scheduled run that was cancelled (its time
-# limit): opens an issue "compat real-world apps failing on main" with the table, or comments on the
-# one still open, as a platform-lane board ticket (`bug`, `todo`, `P3`, `lane:platform`).
+# limit): one bug per failing app, "compat real-world: <app> failing on main", in the lane that owns
+# the failure (canvas and direct edit: engine; the rest: platform), with its table row and the run
+# link (`bug`, `todo`, `P2`, `lane:<lane>`), or a comment on that app's bug while it is open. A run
+# that stopped before any per-app result opens or comments on "compat real-world apps failing on main".
 #
 # Stopping: the run step `exec`s matrix.mjs, so a cancel or the time limit signals it directly; it
 # stops the running dev server and its process group before it exits.
@@ -141,33 +146,66 @@ jobs:
         with:
           name: compat-real-world-results
           path: ${{ runner.temp }}/compat-real-world
-      - name: open or update the bug issue
+      - name: open or update the bug issues
         run: |
           RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          BUGS="$FILES/real-world/bugs.json"
+          OPEN="$RUNNER_TEMP/open-issues.json"
           BODY="$RUNNER_TEMP/compat-real-world-bug.md"
-          {
-            echo "**The real-world apps are red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
-            echo
-            if [ "$RESULT" = cancelled ]; then
-              echo "The job was **cancelled**: it hit its time limit, or a person cancelled it (GitHub reports both the same way)."
-              echo
-            fi
-            if [ -s "$FILES/real-world/report.md" ]; then
-              cat "$FILES/real-world/report.md"
+          gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq '[.[] | select(.pull_request == null) | {number, title}]' > "$OPEN"
+          # Comment on the open issue with this exact title, or open one in the lane.
+          file_bug() {
+            local title="$1" lane="$2" num
+            num=$(jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty' "$OPEN")
+            if [ -n "$num" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/issues/$num/comments" -F "body=@$BODY" --jq .html_url
+              echo "$title: still red, commented on #$num" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "The job ended ($RESULT) before the table was written: read the run's log and its uploaded result.json files."
+              url=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$title" -F "body=@$BODY" \
+                -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:$lane" --jq .html_url)
+              echo "$title: opened $url" >> "$GITHUB_STEP_SUMMARY"
             fi
-            echo
-            echo "Reproduce one app with \`node scripts/compat/matrix.mjs --real-world <app>\`."
-            echo "Close this when a full \`compat-real-world\` run on main is green: \`gh workflow run compat-real-world.yml\`."
-          } > "$BODY"
-          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
-            --jq "[.[] | select(.pull_request == null and .title == env.BUG_TITLE)][0].number // empty")
-          if [ -n "$NUM" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$BODY" --jq .html_url
-            echo "real-world apps still red: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+          }
+          count=0
+          if [ -s "$BUGS" ]; then count=$(jq 'length' "$BUGS"); fi
+          if [ "$count" -gt 0 ]; then
+            # One bug per failing app, in the lane that owns the failure (bugs.json, written by matrix.mjs):
+            # the canvas and its direct edit are the engine's, checkout, install, dev server and routes platform's.
+            for i in $(seq 0 $((count - 1))); do
+              APP=$(jq -r ".[$i].app" "$BUGS")
+              LANE=$(jq -r ".[$i].lane" "$BUGS")
+              # The file came from a job that ran other people's code: check it before it names an issue.
+              [[ "$APP" =~ ^[a-z0-9-]+$ ]] || { echo "bad app name in bugs.json: '$APP'" >&2; exit 1; }
+              case "$LANE" in engine|platform) ;; *) echo "bad lane in bugs.json: '$LANE'" >&2; exit 1 ;; esac
+              {
+                echo "**$APP is red on the real-world apps check on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
+                echo
+                jq -r ".[$i].row" "$BUGS"
+                echo
+                echo "Failure: $(jq -r ".[$i].kind + \", \" + .[$i].stage" "$BUGS") (infra failures were retried once; product failures never are)."
+                echo
+                echo "Reproduce with \`node scripts/compat/matrix.mjs --real-world $APP\`."
+                echo "Close this when a \`compat-real-world\` run on main has $APP green: \`gh workflow run compat-real-world.yml -f apps=$APP\`."
+              } > "$BODY"
+              file_bug "compat real-world: $APP failing on main" "$LANE"
+            done
           else
-            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$BODY" \
-              -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P3" -f "labels[]=lane:platform" --jq .html_url)
-            echo "real-world apps red: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+            # No per-app result (the job stopped before the table, or failed outside the apps): one issue for the run.
+            {
+              echo "**The real-world apps are red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
+              echo
+              if [ "$RESULT" = cancelled ]; then
+                echo "The job was **cancelled**: it hit its time limit, or a person cancelled it (GitHub reports both the same way)."
+                echo
+              fi
+              if [ -s "$FILES/real-world/report.md" ]; then
+                cat "$FILES/real-world/report.md"
+              else
+                echo "The job ended ($RESULT) before the table was written: read the run's log and its uploaded result.json files."
+              fi
+              echo
+              echo "Reproduce one app with \`node scripts/compat/matrix.mjs --real-world <app>\`."
+              echo "Close this when a full \`compat-real-world\` run on main is green: \`gh workflow run compat-real-world.yml\`."
+            } > "$BODY"
+            file_bug "$BUG_TITLE" platform
           fi
