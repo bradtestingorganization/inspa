@@ -147,7 +147,7 @@ export function Editor({
                 <PeopleLayer />
                 {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
                     lays nothing out (display: contents), so each island keeps its own place and motion. */}
-                <div data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
+                <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
                   <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                   <PeopleIsland />
                   <Rail />

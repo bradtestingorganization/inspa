@@ -304,13 +304,13 @@ test("T-CM-13: ⌘↵ makes three options; the composer becomes the decide strip
   await expect(options).toHaveCount(3);
   expect(await options.evaluateAll((els) => els.map((e) => e.getAttribute("data-letter")))).toEqual(["A", "B", "C"]);
   await expect(strip.getByTestId("run-option-metrics")).toHaveCount(3);
-  await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(options.nth(0)).toHaveAttribute("aria-checked", "true");
   // Three option frames right of the original.
   await expect(page.locator('[data-frame^="option-"]')).toHaveCount(3, { timeout: 60_000 });
   // 2 previews B: B checked, its frame selected and the others dimmed; the ring glides onto B.
   await page.mouse.click(5, 450);
   await page.keyboard.press("2");
-  await expect(options.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
   const bFrame = await page.locator('[data-frame^="option-"]').evaluateAll((els) => {
     const xs = els.map((e) => (e as HTMLElement).dataset.frame!);
     return xs;
