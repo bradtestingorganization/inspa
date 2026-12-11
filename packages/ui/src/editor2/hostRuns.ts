@@ -324,6 +324,25 @@ export interface RunsController extends RunsHost {
 
 let seq = 0;
 
+/** V3-09 RN-3: a run's steps on its line and tag: plan, edit, check, land. */
+export const RUN_STEPS = 4;
+
+/**
+ * The step a run is on after edit event `e` (1 plan, 2 edit, 3 check, 4 land): the agent's first output is the edit,
+ * written files are checked, `done` lands. Never goes back.
+ */
+export function stepAfter(cur: number | undefined, e: Pick<EditStreamEvent, "type">): number {
+  const at = cur ?? 1;
+  const to = e.type === "agent-output" ? 2 : e.type === "files-changed" ? 3 : e.type === "done" ? 4 : 1;
+  return Math.max(at, to);
+}
+
+/** The agent's product name for the line, tag and cards (V3-09 agent tag): "Claude Code", never its id ("claude"). */
+const PRODUCTS: Readonly<Record<string, string>> = { claude: "Claude Code", openai: "Codex", codex: "Codex", cursor: "Cursor", fake: "Fake agent" };
+export function agentProduct(id: string): string {
+  return PRODUCTS[id.toLowerCase()] ?? id;
+}
+
 /** A progress event as the card's activity line, or null. */
 function activityOf(e: EditStreamEvent): string | null {
   if (e.type === "agent-output" && typeof e.event?.message === "string") return e.event.message.split("\n")[0]!.slice(0, 120);
@@ -391,9 +410,12 @@ export function createRunsController(
       endedAt: undefined,
       triedFix: undefined,
       held: undefined,
+      // V3-09 RN-3: the run's four steps (plan, edit, check, land); it starts planning.
+      step: 1,
+      parts: RUN_STEPS,
     });
     const agent = session.getState().facts.agent ?? undefined;
-    if (agent) patch(run.id, { agent });
+    if (agent) patch(run.id, { agent: agentProduct(agent) });
     if (p.plan && !p.approved && (p.selection || p.target)) {
       // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
       // #1270: with nothing selected the plan is asked for the open target (`POST /api/edit-plan { prompt, target }`).
@@ -466,6 +488,10 @@ export function createRunsController(
         },
         {
           onEvent: (e) => {
+            // V3-09 RN-3: the step segments and the agent tag's "step n of m" follow the edit's events, never back.
+            const cur = store.getState().runs.find((x) => x.id === run.id)?.step;
+            const step = stepAfter(cur, e);
+            if (step !== cur) patch(run.id, { step });
             // RN-10: the failure the step was held back with; `triedFix` says the agent already tried its one fix.
             if (e.type === "error") {
               const f = (e as { failure?: { triedFix?: unknown; choices?: unknown } }).failure;

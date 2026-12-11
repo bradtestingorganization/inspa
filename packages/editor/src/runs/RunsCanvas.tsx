@@ -188,16 +188,25 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
 
     // Update per-frame skeletons over elements being rewritten.
     const nextSkels: Record<string, FrameBox[]> = {};
-    const liveRuns = currentRuns.filter((r) => r.state === "running" || r.state === "landing");
+    // Only a run that is rewriting now: one waiting on the designer (approval, question, plan, options) is not.
+    const liveRuns = currentRuns.filter(
+      (r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question && !r.plan && !r.options,
+    );
     for (const a of nextAuras) {
       const f = frames.find((fr) => fr.id === a.frameId);
       if (!f) continue;
       const runIds = new Set(a.tags.map((t) => t.runId));
-      const frameRuns = liveRuns.filter((r) => runIds.has(r.id) && r.scope !== "screen");
+      const frameRuns = liveRuns.filter((r) => runIds.has(r.id));
       if (!frameRuns.length) continue;
       const seen = new Set<string>();
       const boxes: FrameBox[] = [];
       for (const r of frameRuns) {
+        // A run on the whole screen, or an open run on the screens its plan names (#1134), rewrites the whole frame.
+        if (r.scope === "screen" || !r.src) {
+          if (!seen.has("frame")) boxes.push({ key: `${r.id}:frame`, x: 0, y: 0, width: 0, height: 0, fill: true });
+          seen.add("frame");
+          continue;
+        }
         const sources = runSources(r);
         const candidates: ElementRef[] = [];
         if (link?.boxesFor && sources.length) candidates.push(...link.boxesFor(a.frameId, sources));

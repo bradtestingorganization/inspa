@@ -189,8 +189,9 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           key={s.key}
           className="ed-run-skel"
           data-testid="run-skeleton"
+          data-fill={s.fill ? "" : undefined}
           aria-hidden="true"
-          style={{ transform: `translate(${s.x}px, ${s.y}px)`, width: s.width, height: s.height }}
+          style={s.fill ? { inset: 0 } : { transform: `translate(${s.x}px, ${s.y}px)`, width: s.width, height: s.height }}
         />
       ))}
       {ripples.map((r) => (

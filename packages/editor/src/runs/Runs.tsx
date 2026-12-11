@@ -46,7 +46,7 @@ import { isHeldWait, waitingLine } from "./waiting.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 import { plannedFrames } from "./editing.js";
 import { mixClashes, mixedOptions, mixPicks, sectionName } from "./mix.js";
-import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
+import { createLineLife, keptPast, LINE_MS, newlyEnded, type LineLife } from "./landed.js";
 import { useLiquid } from "../useLiquid.js";
 
 export interface RunsHost {
@@ -101,6 +101,20 @@ export function Runs({ host }: { host: RunsHost }) {
   );
 
   const stack = stackOf(runs, showing, filter, you);
+  // V3-09 C: an expanded deck keeps the lines you look at past their 4 s (hover or focus); it says so.
+  const [now, setNow] = useState(() => Date.now());
+  const kept = expanded && keptPast(stack.all, now);
+  useEffect(() => {
+    if (!expanded || kept) return;
+    const next = stack.all
+      .filter((r) => (r.state === "landed" || r.state === "stopped") && r.endedAt !== undefined)
+      .map((r) => r.endedAt! + LINE_MS - Date.now())
+      .filter((ms) => ms >= 0)
+      .sort((a, b) => a - b)[0];
+    if (next === undefined) return;
+    const t = setTimeout(() => setNow(Date.now()), next + 20);
+    return () => clearTimeout(t);
+  });
   // MO-RN-8: hovering the summary expands the stack; leaving folds it after 600 ms.
   const [hover, setHover] = useState(false);
   const foldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -174,6 +188,11 @@ export function Runs({ host }: { host: RunsHost }) {
         {said.text}
       </div>
       {expanded && <StackControls host={host} you={you} showing={showing} />}
+      {kept && (
+        <p className="ed-stack-kept" data-testid="runs-kept">
+          Kept while you look · ⌘J to fold
+        </p>
+      )}
       {stack.folded && !open ? (
         <button
           type="button"

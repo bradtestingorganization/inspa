@@ -119,3 +119,11 @@ export function createLineLife(clock: LineClock = REAL_CLOCK, onLeave: (id: stri
     },
   };
 }
+
+/**
+ * V3-09 C: whether a shown line has outlived its {@link LINE_MS} (a landed or stopped line held by hover or focus), so
+ * the expanded deck says why it stays.
+ */
+export function keptPast(lines: readonly Pick<Run, "state" | "endedAt">[], now: number): boolean {
+  return lines.some((r) => (r.state === "landed" || r.state === "stopped") && r.endedAt !== undefined && now - r.endedAt >= LINE_MS);
+}
