@@ -113,7 +113,14 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
             ? Array.from(document.querySelectorAll<HTMLElement>(sel)).find((e) => e.textContent?.toLowerCase().includes(text.toLowerCase()))
             : document.querySelector<HTMLElement>(sel);
           if (el) {
-            const anims = el.getAnimations({ subtree: true });
+            // A count that rolls (MO-ISL-6: the rail's Checks count, the History count) is text changing in place, which
+            // V3-01 puts on the fade token ("crossfades of text that changes in place (counts, labels)"). It is its own
+            // element on its own token, not part of the surface that opens, and it rolls whenever the number changes,
+            // so a frame's checks arriving mid-open must not count as the surface's motion (#1147).
+            const anims = el.getAnimations({ subtree: true }).filter((a) => {
+              const target = (a.effect as KeyframeEffect | null)?.target;
+              return !(target instanceof Element && target.closest(".ed-roll"));
+            });
             const props = new Set<string>();
             let transformKeyframe = false;
             for (const a of anims) {
@@ -215,8 +222,7 @@ test.describe("motion on", () => {
     const props = new Set(samples.flatMap((s) => s.props));
     for (const p of props) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
     // Any animation CSS still runs on it is timed on the glide spring, never an ease-out one-off.
-    const easings = new Set(samples.flatMap((s) => s.easings));
-    for (const e of easings) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
     await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
   });
 
