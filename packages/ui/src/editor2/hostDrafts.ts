@@ -18,6 +18,7 @@ import {
   setExplorePiles,
   sketchDraftName,
   type SketchDraftMark,
+  type SketchPage,
   toast,
 } from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -32,6 +33,7 @@ import { docOf } from "./EditorHost.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
+import { ownPage, srcFile } from "./hostComposer.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
 
 /** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
@@ -507,10 +509,26 @@ export async function makeSketchDraft(
   return true;
 }
 
-/** The page file route discovery found for `route` (SR-1's `page`), or undefined: the takes then start from a blank page. */
-async function pageFileOf(api: InspaApi | undefined, route: string): Promise<string | undefined> {
+/**
+ * The screen's page file for ×3 (#1314 AC4, #1366): the one route discovery found for `route` (SR-1's `page`), else SR-3's
+ * runtime fallback the composer uses for prompts (`ownPage`): of the files the frame draws (`page.srcs`, its
+ * `inspa:page-srcs`), past the shell every live screen shares and the files that declare the routes, the one named for the
+ * screen (`/invoices` → InvoicesPage.tsx). That is how a links-only router (discovery answers `router: "links"` with no
+ * `page`) gets its page. Undefined when neither finds one: nothing is made up, and the takes start from a blank page.
+ */
+export async function pageFileOf(
+  api: InspaApi | undefined,
+  screen: { id: string; name: string; route: string },
+  liveIds: readonly string[],
+  page?: SketchPage,
+): Promise<string | undefined> {
   const list = await api?.getRoutes?.().catch(() => undefined);
-  return list?.routes.find((r) => r.path === route && r.page?.file)?.page?.file;
+  const routes = list?.routes ?? [];
+  const found = routes.find((r) => r.path === screen.route && r.page?.file)?.page?.file;
+  if (found) return found;
+  if (!page) return undefined;
+  const own = ownPage(page.srcs, screen.id, liveIds, routes, { name: screen.name, route: screen.route });
+  return own ? srcFile(own.src) : undefined;
 }
 
 /**
@@ -528,12 +546,15 @@ export function draftCommands(
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
-    makeSketch: async (marks, over, takes = 1) => {
+    makeSketch: async (marks, over, takes = 1, page) => {
       const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
       // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
-      const route = over && facts.getState().frames[over]?.kind === "route" ? f?.route : undefined;
-      // ×3 seeds its takes from the screen's page when discovery knows it (#1314 AC4); one take stays as it was (#1149).
-      const file = route && takes === 3 ? await pageFileOf(api, route) : undefined;
+      const isRoute = (id: string) => facts.getState().frames[id]?.kind === "route";
+      const route = over && isRoute(over) ? f?.route : undefined;
+      // ×3 seeds its takes from the screen's page (#1314 AC4): discovery's, else the one the screen draws (#1366). The
+      // other live screens tell its own files from the shell. One take stays as it was (#1149).
+      const live = () => (place?.doc.getState().frames ?? []).filter((x) => !x.draft && x.route && isRoute(x.id)).map((x) => x.id);
+      const file = over && f && route && takes === 3 ? await pageFileOf(api, { id: over, name: f.name, route }, live(), page) : undefined;
       return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}) }, refresh, takes);
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
