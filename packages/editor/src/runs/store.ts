@@ -91,6 +91,12 @@ export interface Run {
   check?: StepCheck;
   /** Plan first (#736): the plan the agent proposed, waiting for Run plan; nothing is edited until then. */
   plan?: RunPlan;
+  /**
+   * An open run's plan (#1134; the edit's `plan` event, #1133): the prompt was sent with nothing selected, and the agent
+   * says first which screens (`*`: every one) and files it will change. Its card shows it as the first step, and the
+   * screens it names wear the run's aura.
+   */
+  planned?: OpenRunPlan;
   /** RN-8: the options a ×3 run made, waiting for a pick. */
   options?: RunOptions;
   /** When it was sent and when it ended (ms). */
@@ -105,6 +111,12 @@ export interface RunPlan {
   components: string[];
   tokens: string[];
   questions: string[];
+}
+
+/** An open run's plan: the screens it will change (routes, `*` for every screen) and one line per file. */
+export interface OpenRunPlan {
+  screens: string[];
+  items: Array<{ file: string; screen?: string; why?: string }>;
 }
 
 /** What the designer approved: edited steps and the answers given. */

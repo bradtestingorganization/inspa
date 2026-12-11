@@ -112,49 +112,25 @@ export function promptContext(screen: { name: string; route: string }, mentions:
 }
 
 /**
- * A prompt with no screen to change (nothing selected, or a draft with no route): a request about the whole project.
- * The agent is told the canvas's screens and the app's routes, and that the location it starts from is only where the
- * app declares its routes: it may add a page, its route and whatever else the prompt needs, through the same tools an
- * edit has (and Inspa's own MCP server when the agent is connected to it).
- *
- * An app with no router config (#1224: a hand-rolled router like Ledgerly's) has only the routes its links name: those
- * are its routes, and the anchor is the nav that links to its pages (`anchorFrom: "link"`).
+ * What an open run's agent reads after the prompt (#1134): only what the target can't say, the draft it was sent on and
+ * the picked mentions. The screens go in the target and the daemon adds the project's, so they are not listed here (a
+ * screen's name in the prompt is how the agent tells which one is meant).
  */
-export function projectContext(
-  frames: ReadonlyArray<{ name: string; route: string; draft?: boolean }>,
-  routes: readonly { path: string; source: string }[],
-  about: { name: string } | undefined,
-  mentions: readonly Mention[],
-  anchor = "",
-  anchorFrom: "router" | "file" | "link" = "router",
-): string {
+export function openContext(about: { name: string } | undefined, mentions: readonly Mention[]): { context?: string } {
   const ctx = mentions.filter((m) => m.kind !== "agent");
-  // Links name pages anywhere in a router app; only with no router or file routes are they the app's routes.
-  const declared = routes.filter((r) => r.source !== "link");
-  const listed = declared.length ? declared : routes;
   const lines = [
-    "Project-level request: no screen is selected, so this is about the whole app, not one element.",
-    "Create what is asked for in the app: a new page with its route, components, styles, wherever they belong.",
-    ...(anchor
-      ? [
-          anchorFrom === "link"
-            ? `Start from ${anchor}, where the app links to its pages (it has no router config); it is a starting point, not the only file to change.`
-            : `Start from ${anchor}, where the app declares its routes; it is a starting point, not the only file to change.`,
-        ]
-      : []),
     ...(about ? [`Selected: ${about.name} (a draft with no code yet).`] : []),
-    ...(frames.length
-      ? [
-          `Screens on the canvas: ${frames
-            .filter((f) => !f.draft && f.route)
-            .map((f) => `${f.name} (${f.route})`)
-            .join(", ")}`,
-        ]
-      : []),
-    ...(listed.length ? [`Routes in the app: ${[...new Set(listed.map((r) => r.path))].join(", ")}`] : []),
+    ...(ctx.length ? [`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`] : []),
   ];
-  if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
-  return lines.join("\n");
+  return lines.length ? { context: lines.join("\n") } : {};
+}
+
+/** An open run's target (#1134): the routes of the screens on the canvas, in canvas order (drafts and options left out). */
+export function openTargetFor(frames: ReadonlyArray<{ id: string; route: string; draft?: boolean }>): NonNullable<PromptDetail["target"]> {
+  const visible = [
+    ...new Set(frames.filter((f) => !f.draft && !f.id.startsWith("option-") && f.route.startsWith("/") && !f.route.startsWith("//")).map((f) => f.route)),
+  ].slice(0, 40);
+  return { kind: "open", ...(visible.length ? { visible } : {}) };
 }
 
 /** A whole screen as the edit's selection: its route's source location, no element (the server reads only `src`). */
@@ -250,17 +226,13 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
   const send = async (p: ComposerPrompt): Promise<void> => {
     const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
     if (!frame || frame.draft || !frame.route) {
-      // No screen to change: the prompt is about the whole project. It goes down the same run pipeline, anchored on the
-      // file that declares the app's routes, with the canvas and the routes in its context.
-      const all = await routeList();
-      // The router config, else the file routes, else (#1224) the nav an app with no router links its pages from.
-      const entry = all.find((r) => r.source === "router" && r.file) ?? all.find((r) => r.source === "file" && r.file) ?? all.find((r) => r.file);
-      if (!entry) return fail(p.text, "Couldn't find where this app declares its routes, so there is nowhere to start from.", p);
-      const anchor = `${entry.file}:${Math.max(1, entry.line || 1)}`;
+      // #1134: no screen to change (nothing selected, or a draft with no route) is an open run: the agent gets the
+      // project's screens from the daemon, the ones on the canvas here, and plans what to change before it edits.
+      // Never refused here: an app with no routes file still runs (the daemon scopes it to the app's entry).
       return dispatch({
         prompt: p.text,
-        selection: screenSelection(anchor, { name: "The app", w: 0, h: 0 }),
-        context: projectContext(doc.getState().frames, all, frame, p.mentions, anchor, entry.source),
+        target: openTargetFor(doc.getState().frames),
+        ...openContext(frame, p.mentions),
         ...promptExtras(p),
       });
     }

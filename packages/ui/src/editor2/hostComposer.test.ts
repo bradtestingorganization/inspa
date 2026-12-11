@@ -1,6 +1,6 @@
 // The composer's host (#609): what the agent reads after the prompt.
 import { describe, expect, it } from "vitest";
-import { createPrompt, noPageYet, ownPage, pageSrc, projectContext, promptContext, srcFile } from "./hostComposer.js";
+import { createPrompt, noPageYet, ownPage, pageSrc, promptContext, srcFile } from "./hostComposer.js";
 import type { PromptDetail } from "./hostRuns.js";
 
 describe("promptContext", () => {
@@ -11,52 +11,35 @@ describe("promptContext", () => {
   });
 });
 
-describe("a prompt with no screen to change is a project-level run", () => {
-  it("projectContext tells the agent the canvas, the routes and where the app declares them", () => {
-    const text = projectContext(
-      [
-        { name: "Dashboard", route: "/dashboard" },
-        { name: "Idea", route: "", draft: true },
-      ],
-      [
-        { path: "/dashboard", source: "router" },
-        { path: "/invoices", source: "router" },
-        { path: "/x", source: "link" },
-      ],
-      undefined,
-      [],
-      "src/App.tsx:40",
-    );
-    expect(text).toContain("Project-level request");
-    expect(text).toContain("Start from src/App.tsx:40");
-    expect(text).toContain("Screens on the canvas: Dashboard (/dashboard)");
-    expect(text).toContain("Routes in the app: /dashboard, /invoices");
-    expect(text).not.toContain("/x");
+describe("a prompt with no screen to change is an open run (#1134)", () => {
+  const deps = (frames: unknown[], added: unknown[] = [], routes: unknown[] = []) => ({
+    api: { getRoutes: async () => ({ router: "react-router", routes }) } as never,
+    doc: { getState: () => ({ frames }) } as never,
+    runs: { store: { getState: () => ({ add: (r: unknown) => added.push(r) }) } } as never,
   });
 
-  it("with nothing selected it goes down the run pipeline on the routes file, not to a failed card", async () => {
+  it("with nothing selected it sends target open with the canvas's screens, no selection and no failed card", async () => {
     const sent: PromptDetail[] = [];
     const added: unknown[] = [];
-    const send = createPrompt({
-      api: {
-        getRoutes: async () => ({
-          router: "react-router",
-          routes: [{ path: "/dashboard", label: "Dashboard", dynamic: false, source: "router", file: "src/App.tsx", line: 40 }],
-        }),
-      } as never,
-      doc: { getState: () => ({ frames: [{ id: "s1", name: "Dashboard", route: "/dashboard" }] }) } as never,
-      runs: { store: { getState: () => ({ add: (r: unknown) => added.push(r) }) } } as never,
-      dispatch: (d) => sent.push(d),
-    });
-    await send({ text: "make a new page for inventory", target: { frameId: null, name: "" }, mentions: [] } as never);
+    const frames = [
+      { id: "s1", name: "Dashboard", route: "/dashboard" },
+      { id: "s2", name: "Invoices", route: "/invoices" },
+      { id: "d1", name: "Idea", route: "", draft: true },
+      { id: "option-a", name: "A", route: "/invoices" },
+    ];
+    const send = createPrompt({ ...deps(frames, added), dispatch: (d) => sent.push(d) });
+    await send({ text: "make the invoices table header bold", target: { frameId: null, name: "" }, mentions: [] } as never);
     expect(added).toEqual([]);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.selection.src).toBe("src/App.tsx:40");
-    expect(sent[0]!.context).toContain("Project-level request");
+    expect(sent[0]!.selection).toBeUndefined();
+    expect(sent[0]!.target).toEqual({ kind: "open", visible: ["/dashboard", "/invoices"] });
     expect(sent[0]!.route).toBeUndefined();
+    // The screens ride in the target, never as words the agent would read as the screen meant.
+    expect(sent[0]!.context).toBeUndefined();
   });
 
-  // #1224: Ledgerly's hand-rolled router: `GET /api/routes` answers `router: "links"`, every route from Sidebar.tsx.
+  // #1224 (folded into #1134): Ledgerly's hand-rolled router: `GET /api/routes` answers `router: "links"`, every route
+  // from Sidebar.tsx. With nothing selected the prompt is an open run, so no routes file is needed to start one.
   const ledgerly = () => ({
     router: "links" as const,
     routes: ["/dashboard", "/invoices", "/customers", "/settings"].map((path, i) => ({
@@ -68,70 +51,65 @@ describe("a prompt with no screen to change is a project-level run", () => {
       line: 11 + i,
     })),
   });
-  const host = (routes: () => unknown) => {
-    const sent: PromptDetail[] = [];
-    const added: Array<{ state: string; error?: string }> = [];
-    const send = createPrompt({
-      api: { getRoutes: async () => routes() } as never,
-      doc: { getState: () => ({ frames: [{ id: "s1", name: "Invoices", route: "/invoices" }] }) } as never,
-      runs: { store: { getState: () => ({ add: (r: { state: string; error?: string }) => added.push(r) }) } } as never,
-      dispatch: (d) => sent.push(d),
-    });
-    return { send, sent, added };
-  };
   const unselected = { text: "Make the overdue rows louder", target: { frameId: null, name: "" }, mentions: [] } as never;
 
-  it("an app whose routes come only from its links (#1224) runs on the nav that links them, not to a failed card", async () => {
-    const { send, sent, added } = host(ledgerly);
+  it("an app whose routes come only from its links (#1224) sends an open run, not a nav anchor or a failed card", async () => {
+    const sent: PromptDetail[] = [];
+    const added: unknown[] = [];
+    const send = createPrompt({ ...deps([{ id: "s1", name: "Invoices", route: "/invoices" }], added, ledgerly().routes), dispatch: (d) => sent.push(d) });
     await send(unselected);
     expect(added).toEqual([]);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.selection.src).toBe("src/layout/Sidebar.tsx:11");
-    expect(sent[0]!.context).toContain("Project-level request");
-    expect(sent[0]!.context).toContain("Start from src/layout/Sidebar.tsx:11, where the app links to its pages");
-    expect(sent[0]!.context).not.toContain("where the app declares its routes");
-    expect(sent[0]!.context).toContain("Routes in the app: /dashboard, /invoices, /customers, /settings");
+    expect(sent[0]!.selection).toBeUndefined();
+    expect(sent[0]!.target).toEqual({ kind: "open", visible: ["/invoices"] });
   });
 
-  it("a router or file route still wins over a link to it", async () => {
-    const { send, sent } = host(() => ({
-      router: "file-routes",
-      routes: [
-        { path: "/x", label: "X", dynamic: false, source: "link", file: "src/Nav.tsx", line: 3 },
-        { path: "/", label: "Home", dynamic: false, source: "file", file: "src/pages/index.tsx", line: 1 },
-      ],
-    }));
-    await send(unselected);
-    expect(sent[0]!.selection.src).toBe("src/pages/index.tsx:1");
-    expect(sent[0]!.context).toContain("where the app declares its routes");
-    expect(sent[0]!.context).toContain("Routes in the app: /");
-    expect(sent[0]!.context).not.toContain("/x");
-  });
-
-  it("with no routes at all it still says so on a failed card", async () => {
-    const { send, sent, added } = host(() => ({ router: "none", routes: [] }));
-    await send(unselected);
-    expect(sent).toEqual([]);
-    expect(added).toHaveLength(1);
-    expect(added[0]!.state).toBe("failed");
-    expect(added[0]!.error).toContain("Couldn't find where this app declares its routes");
-  });
-
-  it("a draft with no route is the same request, naming the draft", async () => {
+  it("with no routes at all it still runs (the daemon scopes the open run to the app's entry)", async () => {
     const sent: PromptDetail[] = [];
-    const send = createPrompt({
-      api: {
-        getRoutes: async () => ({
-          router: "react-router",
-          routes: [{ path: "/", label: "Home", dynamic: false, source: "router", file: "src/App.tsx", line: 1 }],
-        }),
-      } as never,
-      doc: { getState: () => ({ frames: [{ id: "d1", name: "Idea", route: "", draft: true }] }) } as never,
-      runs: { store: { getState: () => ({ add: () => undefined }) } } as never,
-      dispatch: (d) => sent.push(d),
-    });
+    const added: unknown[] = [];
+    const send = createPrompt({ ...deps([], added, []), dispatch: (d) => sent.push(d) });
+    await send(unselected);
+    expect(added).toEqual([]);
+    expect(sent[0]!.target).toEqual({ kind: "open" });
+  });
+
+  it("is never refused for want of a routes file (a plain single-page app)", async () => {
+    const sent: PromptDetail[] = [];
+    const added: unknown[] = [];
+    const send = createPrompt({ ...deps([], added, []), dispatch: (d) => sent.push(d) });
+    await send({ text: "add a footer", target: { frameId: null, name: "" }, mentions: [{ kind: "token", id: "color.brand", label: "" }] } as never);
+    expect(added).toEqual([]);
+    expect(sent[0]!.target).toEqual({ kind: "open" });
+    expect(sent[0]!.context).toBe("Context: token color.brand");
+  });
+
+  it("a draft with no route is an open run too, naming the draft", async () => {
+    const sent: PromptDetail[] = [];
+    const send = createPrompt({ ...deps([{ id: "d1", name: "Idea", route: "", draft: true }]), dispatch: (d) => sent.push(d) });
     await send({ text: "build this", target: { frameId: "d1", name: "Idea" }, mentions: [] } as never);
+    expect(sent[0]!.target?.kind).toBe("open");
     expect(sent[0]!.context).toContain("Selected: Idea (a draft with no code yet)");
+  });
+
+  it("a focused screen with nothing else selected still sends to that screen, not open", async () => {
+    const sent: PromptDetail[] = [];
+    // SR-3 (#1140): the screen's page from discovery is the anchor.
+    const routes = [
+      {
+        path: "/invoices",
+        label: "Invoices",
+        dynamic: false,
+        source: "router",
+        file: "src/App.tsx",
+        line: 40,
+        page: { file: "src/pages/Invoices.tsx", line: 1 },
+      },
+    ];
+    const send = createPrompt({ ...deps([{ id: "s2", name: "Invoices", route: "/invoices" }], [], routes), dispatch: (d) => sent.push(d) });
+    await send({ text: "calmer", target: { frameId: "s2", name: "Invoices" }, mentions: [] } as never);
+    expect(sent[0]!.target).toBeUndefined();
+    expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:1");
+    expect(sent[0]!.route).toBe("/invoices");
   });
 });
 
@@ -168,7 +146,7 @@ describe("screen targets send the page", () => {
       mentions: [],
     } as never);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.selection.src).toBe("src/pages/Invoices.tsx:7");
+    expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:7");
     expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/pages/Invoices.tsx" });
     expect(sent[0]!.route).toBe("/invoices");
   });
@@ -184,7 +162,7 @@ describe("screen targets send the page", () => {
       mentions: [],
       pageSrcs: { s2: ["src/App.tsx:41:5", "src/pages/Invoices.tsx:12:5", "src/pages/Invoices.tsx:14:7"] },
     } as never);
-    expect(sent[0]!.selection.src).toBe("src/pages/Invoices.tsx:12:5");
+    expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:12:5");
     expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/pages/Invoices.tsx" });
   });
 
@@ -225,7 +203,7 @@ describe("screen targets send the page", () => {
       mentions: [],
       pageSrcs: { s1: ["src/App.tsx:41:5", "src/dashboard/DashboardPage.tsx:12:5"], s2: ["src/App.tsx:41:5", "src/billing/InvoicesPage.tsx:20:5"] },
     } as never);
-    expect(sent[0]!.selection.src).toBe("src/billing/InvoicesPage.tsx:20:5");
+    expect(sent[0]!.selection?.src).toBe("src/billing/InvoicesPage.tsx:20:5");
     expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/billing/InvoicesPage.tsx", own: ["src/billing/InvoicesPage.tsx"] });
   });
 
@@ -260,7 +238,7 @@ describe("screen targets send the page", () => {
       landed: "/customers",
     } as never);
     expect(sent[0]!.route).toBe("/customers");
-    expect(sent[0]!.selection.src).toBe("src/pages/Customers.tsx:3");
+    expect(sent[0]!.selection?.src).toBe("src/pages/Customers.tsx:3");
     expect(sent[0]!.screen).toEqual({ route: "/customers", page: "src/pages/Customers.tsx" });
     expect(sent[0]!.context).toContain("Screen: Invoices (/customers)");
   });
@@ -279,7 +257,7 @@ describe("screen targets send the page", () => {
       },
       mentions: [],
     } as never);
-    expect(sent[0]!.selection.src).toBe("src/ui/Button.tsx:3:1");
+    expect(sent[0]!.selection?.src).toBe("src/ui/Button.tsx:3:1");
     expect(sent[0]!.screen).toBeUndefined();
   });
 });
