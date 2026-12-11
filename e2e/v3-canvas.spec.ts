@@ -394,9 +394,21 @@ test.describe("motion on", () => {
     await cameraStill(page);
     await selectFrame(page, "s2");
     await cameraStill(page);
+    // Record that the world layer says it moves, rather than polling for it after the press: on a loaded machine the
+    // press itself can take longer than the whole spring, so a poll that starts after it sees only "still" (#1157).
+    await page.evaluate(() => {
+      const w = document.querySelector<HTMLElement>("[data-world]");
+      const seen = { moving: false };
+      (window as unknown as { __worldMoved: typeof seen }).__worldMoved = seen;
+      if (w)
+        new MutationObserver(() => {
+          if (w.dataset.state === "moving") seen.moving = true;
+        }).observe(w, { attributes: true, attributeFilter: ["data-state"] });
+    });
     await page.keyboard.press("Shift+Digit2");
-    await expect(page.locator("[data-world]")).toHaveAttribute("data-state", "moving");
     await cameraStill(page);
+    const moved = await page.evaluate(() => (window as unknown as { __worldMoved: { moving: boolean } }).__worldMoved.moving);
+    expect(moved, "the camera spring ran on the world layer").toBe(true);
     const safe = await safeRect(page);
     const f = await boxOf(frame(page, "s2"));
     expect(f.x + f.width / 2).toBeCloseTo(safe.x + safe.width / 2, 0);
