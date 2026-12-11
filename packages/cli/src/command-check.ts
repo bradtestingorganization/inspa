@@ -33,9 +33,16 @@ import {
 } from "@inspa/protocol";
 import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { ADD_ASSET_BODY_MAX, ADD_ASSET_REFUSALS } from "./edit-routes/asset-body.js";
-import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js";
+import {
+  ADD_ASSET_BODY_MAX,
+  ADD_ASSET_REFUSALS,
+} from "./edit-routes/asset-body.js";
+import {
+  ADD_FONT_BODY_MAX,
+  ADD_FONT_REFUSALS,
+} from "./edit-routes/font-body.js";
 import { INSERT_REFUSALS } from "./edit-routes/insert-body.js";
+import { EDIT_RUN_REFUSALS } from "./edit-routes/request.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { GUEST_REFUSALS } from "./guest-runs.js";
@@ -43,12 +50,24 @@ import { HANDOFF_REFUSALS } from "./handoff-body.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
-import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-body.js";
+import {
+  REPLACE_IMAGE_BODY_MAX,
+  REPLACE_IMAGE_REFUSALS,
+} from "./replace-image-body.js";
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
-import { SCRATCH_IMAGE_BODY_MAX, SCRATCH_IMAGE_REFUSALS } from "./routes/scratch-images.js";
+import {
+  SCRATCH_IMAGE_BODY_MAX,
+  SCRATCH_IMAGE_REFUSALS,
+} from "./routes/scratch-images.js";
 import { SELECTION_REFUSALS } from "./selection-api.js";
-import { SESSION_HANDOFF_BODY_MAX, SESSION_HANDOFF_REFUSALS } from "./session-handoff-body.js";
-import { STATIC_HANDOFF_BODY_MAX, STATIC_HANDOFF_REFUSALS } from "./routes/static-handoff.js";
+import {
+  SESSION_HANDOFF_BODY_MAX,
+  SESSION_HANDOFF_REFUSALS,
+} from "./session-handoff-body.js";
+import {
+  STATIC_HANDOFF_BODY_MAX,
+  STATIC_HANDOFF_REFUSALS,
+} from "./routes/static-handoff.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
 const SESSION_WRITES = [
@@ -75,8 +94,7 @@ const SESSION_WRITES = [
  * directly (the project routes use http.ts `readJsonBody`), or through the edit routes' stand-in (source-rev.ts
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. A write whose route reads more than the cap is read up to that route's
- * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: the other bodies over the cap (the agent
- * edit), areas whose schema is stricter than the route's own reply, which need a decision per
+ * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: areas whose schema is stricter than the route's own reply, which need a decision per
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
@@ -244,6 +262,15 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // never names a sent prop (#1572). A `route` that is no same-origin path, which the schema refuses and the route
   // drops, is still the route's. The route judged the body before its 409 busy, so no order changes (#12).
   "edit.insert",
+  // The agent edit, `POST /api/edit` (edit-api.ts `handleEdit` reads with edit-routes/shared.ts `readBody`, which takes
+  // the stash, up to MAX_EDIT_BODY for a prompt's reference images; an empty body is its "Body must be JSON: …" 400, so
+  // it is not on EMPTY_AS_OBJECT). Its body is read up to the route's own limit ({@link CHECKED_BODY_LIMITS}). A refusal
+  // is the route's own, through ROUTE_REFUSALS (`EDIT_RUN_REFUSALS`, edit-routes/request.ts `parseEditBody`, the reader
+  // the route itself runs): a body without a `selection.src`, a `prompt`, or with bad images, marks, plan, token or
+  // asset gets the route's 400 sentence. What the schema refuses but the route takes or drops (a `route` that is no
+  // same-origin path, a selection's extra fields) is still the route's. The parse is the first thing the route does,
+  // so no reply order changes (#12).
+  "edit.run",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -259,15 +286,27 @@ const invalid = (error: string) => ({
 /** Approve or reject: no `id` string is the route's "id is required"; a string that is no run id names the rule. */
 function heldRefusal(command: Command): RouteRefusal {
   return (body) => {
-    const id = body && typeof body === "object" ? (body as { id?: unknown }).id : undefined;
+    const id =
+      body && typeof body === "object"
+        ? (body as { id?: unknown }).id
+        : undefined;
     if (typeof id !== "string" || !id) return invalid(HELD_ID_REQUIRED);
     const parsed = command.request.safeParse(body);
-    return parsed.success ? undefined : invalid(`${command.name}: invalid request: ${describeIssues(parsed.error)}`);
+    return parsed.success
+      ? undefined
+      : invalid(
+          `${command.name}: invalid request: ${describeIssues(parsed.error)}`,
+        );
   };
 }
 
 /** Ask, answer or resolve: the route parses with the same schema and refuses in describeIssues' words. */
-function runsRouteRefusal(schema: typeof AskRunRequestSchema | typeof AnswerRunRequestSchema | typeof ResolveRunRequestSchema): RouteRefusal {
+function runsRouteRefusal(
+  schema:
+    | typeof AskRunRequestSchema
+    | typeof AnswerRunRequestSchema
+    | typeof ResolveRunRequestSchema,
+): RouteRefusal {
   return (body) => {
     if (!body || typeof body !== "object") return invalid(RUN_BODY_NOT_OBJECT);
     const parsed = schema.safeParse(body);
@@ -293,7 +332,9 @@ export const RUN_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
  * own words, which their clients and tests read: with an entry here, a checked write refuses the same bodies with the
  * same reply as before the check.
  */
-export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; body: unknown } | undefined;
+export type RouteRefusal = (
+  body: unknown,
+) => { status: ContentfulStatusCode; body: unknown } | undefined;
 
 /**
  * The checked writes that refuse in their route's words: Home folders (home-api.ts `HOME_FOLDER_REFUSALS`: 400
@@ -311,7 +352,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words)
  * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
- * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
+ * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
+ * and the agent edit (edit-routes/request.ts `EDIT_RUN_REFUSALS`: the same 400, in the route's `parseEditBody` words).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -328,6 +370,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...STATIC_HANDOFF_REFUSALS,
   ...SESSION_HANDOFF_REFUSALS,
   ...INSERT_REFUSALS,
+  ...EDIT_RUN_REFUSALS,
 ]);
 
 /**
@@ -381,7 +424,7 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
  * `/api/edit` body, reference images included (MAX_EDIT_BODY); edit-api.ts reads a run's question and the run cards'
  * verbs (approve, reject, answer, resolve) with the same limit; a Scratch reference image is up to 8 MB in base64;
  * Replace image's upload is up to 2 MB in base64; Add font's local file is up to 5 MB in base64; Add asset's file (up to
- * 2 MB, in base64) is read up to MAX_EDIT_BODY.
+ * 2 MB, in base64) is read up to MAX_EDIT_BODY, as is an agent edit's body with its reference images.
  * A checked write whose route reads more than the cap joins this map in the same change. A route with a smaller limit
  * may join it too, so a body over its limit is handed on unjudged and gets the route's own 413 (Send to engineers, the
  * session hand-off).
@@ -399,6 +442,7 @@ export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["edit.addAsset", ADD_ASSET_BODY_MAX],
   ["handoff.sendStatic", STATIC_HANDOFF_BODY_MAX],
   ["handoff.session", SESSION_HANDOFF_BODY_MAX],
+  ["edit.run", MAX_EDIT_BODY],
 ]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */
@@ -436,8 +480,11 @@ export function describeIssues(error: {
 }): string {
   return error.issues
     .map((issue) => {
-      const message = issue.code === "unrecognized_keys" ? "An unknown key" : issue.message;
-      return issue.path.length ? `"${issue.path.map(String).join(".")}": ${message}` : message;
+      const message =
+        issue.code === "unrecognized_keys" ? "An unknown key" : issue.message;
+      return issue.path.length
+        ? `"${issue.path.map(String).join(".")}": ${message}`
+        : message;
     })
     .join("; ");
 }
@@ -446,7 +493,10 @@ export function describeIssues(error: {
  * Check one read against the commands. Returns `undefined` when it may proceed (described and valid, or not
  * described), else the refusal to answer with.
  */
-export function checkQuery(method: string, url: URL): { command: Command; error: string } | undefined {
+export function checkQuery(
+  method: string,
+  url: URL,
+): { command: Command; error: string } | undefined {
   const m = method.toUpperCase();
   if (m !== "GET" && m !== "HEAD") return undefined;
   const path = decodedPath(url);
@@ -459,7 +509,11 @@ export function checkQuery(method: string, url: URL): { command: Command; error:
   // The handlers read an empty value as no value (`params.get("theme") || null`), so `?theme=` is as good as no
   // theme: the query also passes when it does with its empty values left out.
   const given = Object.entries(query).filter(([, v]) => v !== "");
-  if (given.length < Object.keys(query).length && command.request.safeParse(Object.fromEntries(given)).success) return undefined;
+  if (
+    given.length < Object.keys(query).length &&
+    command.request.safeParse(Object.fromEntries(given)).success
+  )
+    return undefined;
   return {
     command,
     error: `${command.name}: invalid query: ${describeIssues(parsed.error)}`,
@@ -467,7 +521,11 @@ export function checkQuery(method: string, url: URL): { command: Command; error:
 }
 
 /** The checked write for one request, or undefined when its body is not checked. */
-export function checkedWrite(method: string, url: URL, checked: ReadonlySet<string> = CHECKED_WRITES): Command | undefined {
+export function checkedWrite(
+  method: string,
+  url: URL,
+  checked: ReadonlySet<string> = CHECKED_WRITES,
+): Command | undefined {
   const m = method.toUpperCase();
   if (m === "GET" || m === "HEAD") return undefined;
   const path = decodedPath(url);
@@ -477,14 +535,18 @@ export function checkedWrite(method: string, url: URL, checked: ReadonlySet<stri
 }
 
 /** The whole body as bytes, or `{ over: true }` once more than `cap` bytes arrive (the rest is drained). */
-export function collectBody(req: IncomingMessage, cap: number): Promise<StashedBody> {
+export function collectBody(
+  req: IncomingMessage,
+  cap: number,
+): Promise<StashedBody> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let over = false;
     req.on("data", (chunk: Buffer | string) => {
       if (over) return;
-      const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      const buf =
+        typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       size += buf.length;
       if (size > cap) {
         over = true;
@@ -493,7 +555,13 @@ export function collectBody(req: IncomingMessage, cap: number): Promise<StashedB
       }
       chunks.push(buf);
     });
-    req.on("end", () => resolve(over ? { over: true } : { over: false, bytes: Buffer.concat(chunks, size) }));
+    req.on("end", () =>
+      resolve(
+        over
+          ? { over: true }
+          : { over: false, bytes: Buffer.concat(chunks, size) },
+      ),
+    );
     req.on("error", reject);
   });
 }
@@ -503,7 +571,11 @@ export function collectBody(req: IncomingMessage, cap: number): Promise<StashedB
  * handler gives its own `BAD_JSON_MESSAGE`), over the cap (the handler gives its 413), or empty for a command whose
  * handler refuses an empty body itself. An empty body for a command on `emptyAsObject` is checked as `{}`.
  */
-export function checkBody(command: Command, body: StashedBody, emptyAsObject: ReadonlySet<string> = EMPTY_AS_OBJECT): string | undefined {
+export function checkBody(
+  command: Command,
+  body: StashedBody,
+  emptyAsObject: ReadonlySet<string> = EMPTY_AS_OBJECT,
+): string | undefined {
   if (body.over) return undefined;
   const text = body.bytes.toString("utf8");
   let value: unknown;
@@ -521,7 +593,12 @@ export function checkBody(command: Command, body: StashedBody, emptyAsObject: Re
   if (parsed.success) return undefined;
   // The routes drop a `route` that isn't a same-origin path rather than refuse the request (edit-routes/request.ts
   // `parseRoute`; protocol's PageRouteSchema says so), so a body that passes without its `route` goes on to the handler.
-  if (value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "route")) {
+  if (
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "route")
+  ) {
     const { route: _dropped, ...rest } = value as Record<string, unknown>;
     if (command.request.safeParse(rest).success) return undefined;
   }
@@ -554,10 +631,13 @@ function judgedValue(body: StashedBody): unknown {
   }
 }
 
-const refusal = (error: string): string => JSON.stringify({ ok: false, error, reason: "invalid-request" });
+const refusal = (error: string): string =>
+  JSON.stringify({ ok: false, error, reason: "invalid-request" });
 
 /** The check as a router middleware: a refused read or write is answered `400 { ok: false, error, reason: "invalid-request" }`. */
-export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<NodeEnv> {
+export function commandCheck(
+  opts: CommandCheckOptions = {},
+): MiddlewareHandler<NodeEnv> {
   const writes = opts.writes ?? CHECKED_WRITES;
   const maxBody = opts.maxBody ?? MAX_CHECKED_BODY;
   const bodyLimits = opts.bodyLimits ?? CHECKED_BODY_LIMITS;
@@ -569,14 +649,18 @@ export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<
     if (refused) return c.body(refusal(refused.error), 400, JSON_HEADERS);
     const command = checkedWrite(c.req.method, url, writes);
     if (command) {
-      const body = await collectBody(c.env.incoming, bodyLimits.get(command.name) ?? maxBody);
+      const body = await collectBody(
+        c.env.incoming,
+        bodyLimits.get(command.name) ?? maxBody,
+      );
       const error = checkBody(command, body, emptyAsObject);
       if (error) {
         const own = refusals.get(command.name);
         if (!own) return c.body(refusal(error), 400, JSON_HEADERS);
         const reply = own(judgedValue(body));
         // undefined: the route answers this body itself, so it gets the bytes like any other.
-        if (reply) return c.body(JSON.stringify(reply.body), reply.status, JSON_HEADERS);
+        if (reply)
+          return c.body(JSON.stringify(reply.body), reply.status, JSON_HEADERS);
       }
       stashBody(c.env.incoming, body);
     }
