@@ -98,7 +98,7 @@ export function withDrafts(
       frames.push(f);
       // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
       // its header shows the draft's file. An explore draft made real into Drafts lands as one (FR-19).
-      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file };
+      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file, route: proposedRouteOf(f.id, f.name) };
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
@@ -122,6 +122,7 @@ export function withDrafts(
     facts[id] = {
       ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
       viewport: d.w,
+      route: proposedRouteOf(id, d.draft),
     };
   }
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
@@ -471,7 +472,7 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
@@ -527,6 +528,12 @@ export function draftCommands(
       };
       void makeExploreDraftReal(id.slice("explore:".length), refresh, to, land);
     },
+    proposeRoute: (id, route) => {
+      const was = facts.getState().frames[id];
+      if (was?.kind !== "draft" || was.take) return;
+      typedRoutes.set(id, route);
+      facts.getState().mirror({ frames: { ...facts.getState().frames, [id]: { ...was, route } } });
+    },
   };
 }
 
@@ -541,6 +548,17 @@ export function withLayoutFrame(frames: readonly Frame[], gone: string, next: Fr
   const rest = frames.filter((f) => f.id !== gone && f.id !== next.id);
   const at = rest.findIndex((f) => isDraftsFrame(f.id));
   return at < 0 ? [...rest, next] : [...rest.slice(0, at), next, ...rest.slice(at)];
+}
+
+/**
+ * SR-6: the routes designers typed in new screens' headers, by frame id. Held for this editor session only (the
+ * workspace format has no field for it yet, #1386): a reload proposes the route from the name again.
+ */
+const typedRoutes = new Map<string, string>();
+
+/** A new screen's route: the one typed in its header, else the one its name proposes (`pricing` → `/pricing`). */
+export function proposedRouteOf(frameId: string, name: string): string {
+  return typedRoutes.get(frameId) ?? proposedScreenRoute(newScreenName(name));
 }
 
 /** `inspa/drafts/<slug>/A.tsx` → `slug`; undefined for any other file. */
@@ -589,7 +607,8 @@ export async function makeDraftReal(
     );
     return made;
   }
-  if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, at, (ws) => withoutDraftScreen(ws, at.id));
+  if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));
+  typedRoutes.delete(at.id);
   toast(made.message);
   refresh();
   return made;

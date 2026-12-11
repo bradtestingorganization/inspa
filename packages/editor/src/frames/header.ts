@@ -72,6 +72,17 @@ export function headerSub(
   return frame.route || null;
 }
 
+/** `pricing plans` → `/pricing-plans`: what a typed route becomes (lower case, one leading slash, hyphens for gaps). */
+export function cleanRoute(text: string): string {
+  const parts = text
+    .trim()
+    .toLowerCase()
+    .split("/")
+    .map((p) => p.replace(/[^a-z0-9._~-]+/g, "-").replace(/^-+|-+$/g, ""))
+    .filter(Boolean);
+  return parts.length ? `/${parts.join("/")}` : "";
+}
+
 // ---- The viewport edge (FR-1) ----
 
 /** How close, in CSS px of viewport, a drag must come to a breakpoint to snap to it. */

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Frame, FrameFacts, FramesStore } from "@inspa/editor";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import type { MadeRealPlace } from "./hostDrafts.js";
-import { draftSlugOfFile, makeDraftReal, newScreenName, withoutDraftScreen } from "./hostDrafts.js";
+import { draftSlugOfFile, makeDraftReal, newScreenName, proposedRouteOf, withoutDraftScreen } from "./hostDrafts.js";
 
 const at: Frame = { id: "bd:x1", name: "pricing", route: "", x: 1440, y: 0, w: 1280, h: 800, src: null, draft: true };
 const mine: FrameFacts = { states: [], current: null, viewport: 1280, theme: "system", status: { kind: "live" }, kind: "draft", file: "inspa/drafts/pricing/A.tsx" };
@@ -65,5 +65,12 @@ describe("makeDraftReal", () => {
     expect(r).toMatchObject({ ok: false, reason: "duplicate" });
     // A refusal leaves the draft where it is.
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("proposedRouteOf", () => {
+  it("proposes the route from a new screen's name", () => {
+    expect(proposedRouteOf("bd:x9", "pricing")).toBe("/pricing");
+    expect(proposedRouteOf("bd:x9", "Team plans")).toBe("/team-plans");
   });
 });

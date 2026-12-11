@@ -21,6 +21,32 @@
    above the name's, down to nothing); only then does the name ellipsize. */
 .ed-fr > .v-fh b { flex: 0 1 auto; }
 .ed-fr > .v-fh > .ed-fh-route { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* SR-6: a new screen's proposed route reads as its route (muted mono), with the rename field's look while edited. */
+.ed-fr > .v-fh > .ed-fh-route-proposed {
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: text;
+}
+.ed-fr > .v-fh > .ed-fh-route-proposed:hover:not(:disabled) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-fr > .v-fh > .ed-fh-route-proposed:disabled { cursor: default; }
+.ed-fr > .v-fh > .ed-fh-route-edit {
+  box-sizing: border-box;
+  height: 22px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--sel);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
 /* Below 15% (SH-3, data-lod on the canvas) the frame's block carries its name at screen size, in place of the header. */
 .ed-canvas[data-lod="block"] .ed-fr > .v-fh { visibility: hidden; }
 .ed-fr[data-moving] > .v-fh { cursor: grabbing; }
