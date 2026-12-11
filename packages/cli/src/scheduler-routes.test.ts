@@ -1,25 +1,29 @@
 /**
  * The daemon's run scheduler and scope coordinator (#556, scheduler-routes.ts), through the real daemon
- * (`startInspaServer` with a design session): runs.cancel / runs.stopAll / runs.reorder and questions.answer over HTTP,
+ * (`startInspaServer` with a design session): runs.enqueue / runs.cancel / runs.stopAll / runs.reorder and
+ * questions.answer over HTTP (runs.enqueue on the fake agent),
  * and the run, queue, question and comment events on its event bus, each a `DaemonEventSchema` event.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { FakeAgent, type RunWork } from "@inspa/core";
+import { FakeAgent, makeSelectionToken, noteRuntimeSession, writeAgentControls, type RunWork } from "@inspa/core";
 import {
   answerQuestionCommand,
   cancelRunCommand,
   COMMANDS,
   DaemonEventSchema,
+  enqueueRunsCommand,
   reorderRunsCommand,
   stopAllRunsCommand,
   type DaemonEvent,
 } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SCHEDULER_ROUTE_PATHS } from "./scheduler-routes.js";
+import { createDaemonRuns, SCHEDULER_ROUTE_PATHS } from "./scheduler-routes.js";
+import { createEventBus } from "./event-bus.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { createSessionState } from "./session-state.js";
 
@@ -88,16 +92,156 @@ const until = async (check: () => boolean, ms = 5000) => {
 const queueEvents = () => events.filter((e): e is Extract<DaemonEvent, { type: "runs.queue" }> => e.type === "runs.queue").map((e) => e.queued);
 
 describe("the daemon's run scheduler (#556)", () => {
-  it("serves the four commands at the paths the protocol names, all in COMMANDS", () => {
+  it("serves the five commands at the paths the protocol names, all in COMMANDS", () => {
     expect(SCHEDULER_ROUTE_PATHS).toEqual({
+      enqueue: enqueueRunsCommand.path,
       cancel: cancelRunCommand.path,
       stopAll: stopAllRunsCommand.path,
       reorder: reorderRunsCommand.path,
       answer: answerQuestionCommand.path,
     });
-    for (const c of [cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, answerQuestionCommand]) expect(COMMANDS).toContain(c);
-    expect(COMMANDS.map((c) => c.name)).not.toContain("runs.enqueue");
+    for (const c of [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, answerQuestionCommand]) expect(COMMANDS).toContain(c);
     expect(server.runs).toBeDefined();
+  });
+
+  it("runs.enqueue asks one prompt over many targets: one agent run per target, each landing as a session step", async () => {
+    const { scheduler } = server.runs!;
+    const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: ["src/A.tsx:2:10", "src/B.tsx:2"] });
+    expect(res.status).toBe(200);
+    const { runs } = enqueueRunsCommand.response.parse(res.json);
+    expect(runs.map((r) => r.targets)).toEqual([["src/A.tsx:2:10"], ["src/B.tsx:2"]]);
+    expect(runs.map((r) => r.scope.files)).toEqual([["src/A.tsx"], ["src/B.tsx"]]);
+    expect(runs.every((r) => r.author.agent === "fake" && r.prompt === "make it bolder")).toBe(true);
+    // Different files: both go at once, and both land.
+    await until(() => runs.every((r) => scheduler.get(r.id)?.state === "landed"));
+    expect(readFileSync(path.join(root, "src/A.tsx"), "utf8")).not.toBe(component("A"));
+    expect(readFileSync(path.join(root, "src/B.tsx"), "utf8")).not.toBe(component("B"));
+    expect(readFileSync(path.join(root, "src/C.tsx"), "utf8")).toBe(component("C"));
+    // Each run is a step on its own ref.
+    for (const r of runs) expect(git(root, "log", "--format=%s", `refs/inspa/runs/${r.id}`).split("\n").length).toBeGreaterThan(1);
+    expect(scheduler.get(runs[0]!.id)?.usage).toMatchObject({ inputTokens: 100, outputTokens: 20 });
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success, JSON.stringify(e)).toBe(true);
+    const created = events.filter((e) => e.type === "run.created").map((e) => (e as { runId: string }).runId);
+    expect(created).toEqual(runs.map((r) => r.id));
+  });
+
+  it("runs.enqueue on one file queues the second run behind the first, and both land in order", async () => {
+    const { scheduler } = server.runs!;
+    const res = await post("/api/runs/enqueue", { prompt: "ask: Every tab? then make it bolder", targets: ["src/A.tsx:2", "src/A.tsx:2:10"] });
+    expect(res.status).toBe(200);
+    const [first, second] = enqueueRunsCommand.response.parse(res.json).runs;
+    expect(first!.state).toBe("running");
+    expect(second!.state).toBe("queued");
+    // The first run's agent asked the designer (RN-6): it waits on the question, the second waits on it.
+    await until(() => scheduler.get(first!.id)?.state === "waiting");
+    expect(scheduler.get(second!.id)?.waitingOn).toMatchObject({ runId: first!.id });
+    const q = scheduler.get(first!.id)!.question!;
+    expect(q.text).toContain("Every tab?");
+    expect(scheduler.answer(first!.id, q.questionId, "Yes")).toBe("ok");
+    await until(() => scheduler.get(second!.id)?.state === "waiting");
+    expect(scheduler.get(first!.id)?.state).toBe("landed");
+    scheduler.answer(second!.id, scheduler.get(second!.id)!.question!.questionId, "Yes");
+    await until(() => scheduler.get(second!.id)?.state === "landed");
+  });
+
+  it("runs.enqueue with a per-run budget stops each run at its ceiling", async () => {
+    const { scheduler } = server.runs!;
+    const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: ["src/C.tsx:2"], budget: { tokens: 50 } });
+    expect(res.status).toBe(200);
+    const [run] = enqueueRunsCommand.response.parse(res.json).runs;
+    expect(run!.budget).toEqual({ tokens: 50 });
+    await until(() => scheduler.get(run!.id)?.state === "stopped");
+    expect(scheduler.get(run!.id)).toMatchObject({ stopReason: "budget" });
+  });
+
+  it("runs.enqueue refuses a bad target and asks none", async () => {
+    const { scheduler } = server.runs!;
+    for (const target of ["../outside.tsx:1", "src/Missing.tsx:3", "src/A.tsx", "src:1", "/etc/passwd:1"]) {
+      const res = await post("/api/runs/enqueue", { prompt: "bolder", targets: ["src/B.tsx:2", target] });
+      expect(res, target).toMatchObject({ status: 400, json: { reason: "bad-target" } });
+    }
+    expect((await post("/api/runs/enqueue", { prompt: "  ", targets: ["src/B.tsx:2"] })).json).toMatchObject({ reason: "invalid-request" });
+    expect((await post("/api/runs/enqueue", { prompt: "bolder", targets: [] })).status).toBe(400);
+    expect(scheduler.list()).toEqual([]);
+  });
+
+  it("runs.enqueue refuses a target in a file that holds a lock, and asks none", async () => {
+    writeAgentControls(root, { lock: "src/A.tsx:2" });
+    for (const target of ["src/A.tsx:2:10", "src/A.tsx:1", "src/./A.tsx:3"]) {
+      const res = await post("/api/runs/enqueue", { prompt: "bolder", targets: ["src/B.tsx:2", target] });
+      expect(res, target).toMatchObject({ status: 403, json: { reason: "locked", lock: "src/A.tsx:2" } });
+    }
+    expect(server.runs!.scheduler.list()).toEqual([]);
+    const free = await post("/api/runs/enqueue", { prompt: "bolder", targets: ["src/B.tsx:2"] });
+    expect(free.status).toBe(200);
+  });
+
+  it("runs.enqueue reads targets through the resolver: in a runtime session a target must be a selection token that holds", async () => {
+    const undo = noteRuntimeSession(root);
+    try {
+      const plain = await post("/api/runs/enqueue", { prompt: "bolder", targets: ["src/B.tsx:2:10"] });
+      expect(plain).toMatchObject({ status: 409, json: { reason: "stale-source", why: "no-token" } });
+      const token = makeSelectionToken("src/A.tsx:2:10", component("A"), 2, 10)!;
+      const stale = makeSelectionToken("src/B.tsx:2:10", component("Old"), 2, 10)!;
+      expect(await post("/api/runs/enqueue", { prompt: "bolder", targets: [token, stale] })).toMatchObject({ status: 409, json: { reason: "stale-source" } });
+      expect(server.runs!.scheduler.list()).toEqual([]);
+      const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: [token] });
+      expect(res.status).toBe(200);
+      const [run] = enqueueRunsCommand.response.parse(res.json).runs;
+      // The run names the plain location: the token is the request's proof, not part of the run.
+      expect(run!.targets).toEqual(["src/A.tsx:2:10"]);
+      expect(run!.scope.files).toEqual(["src/A.tsx"]);
+      await until(() => server.runs!.scheduler.get(run!.id)?.state === "landed");
+    } finally {
+      undo();
+    }
+  });
+
+  it("runs.enqueue runs the daemon's own edit agent when none is passed (INSPA_AGENT=fake)", async () => {
+    await server.close();
+    const before = process.env.INSPA_AGENT;
+    process.env.INSPA_AGENT = "fake";
+    try {
+      const session = createSessionState(root, { resume: false, prReader: null });
+      server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:1/", port: 0, edit: { root, session }, fileWatch: false });
+      const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: ["src/C.tsx:2"] });
+      expect(res.status).toBe(200);
+      const [run] = enqueueRunsCommand.response.parse(res.json).runs;
+      expect(run!.author.agent).toBe("fake");
+      await until(() => server.runs!.scheduler.get(run!.id)?.state === "landed");
+      expect(readFileSync(path.join(root, "src/C.tsx"), "utf8")).not.toBe(component("C"));
+    } finally {
+      if (before === undefined) delete process.env.INSPA_AGENT;
+      else process.env.INSPA_AGENT = before;
+    }
+  });
+
+  it("runs.enqueue is 503 no-agent when the daemon has no agent (a target is checked first)", async () => {
+    const runs = createDaemonRuns({ root, session: () => Promise.reject(new Error("no session")), events: createEventBus() });
+    const route = runs.routes.find((r) => r.command.name === "runs.enqueue")!;
+    const send = (body: unknown) => {
+      const incoming = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers: { "content-type": "application/json" } });
+      return route.handle({ env: { incoming } } as never);
+    };
+    const throwing = createDaemonRuns({
+      root,
+      session: () => Promise.reject(new Error("no session")),
+      events: createEventBus(),
+      agent: () => {
+        throw new Error("No agent provider is set up");
+      },
+    });
+    try {
+      expect(await send({ prompt: "bolder", targets: ["src/A.tsx:2"] })).toMatchObject([503, { reason: "no-agent" }]);
+      const route2 = throwing.routes.find((r) => r.command.name === "runs.enqueue")!;
+      const incoming = Object.assign(Readable.from([Buffer.from(JSON.stringify({ prompt: "bolder", targets: ["src/A.tsx:2"] }))]), { headers: {} });
+      expect(await route2.handle({ env: { incoming } } as never)).toMatchObject([503, { reason: "no-agent" }]);
+      expect(await send({ prompt: "bolder", targets: ["src/Nope.tsx:2"] })).toMatchObject([400, { reason: "bad-target" }]);
+      expect(runs.scheduler.list()).toEqual([]);
+    } finally {
+      runs.close();
+      throwing.close();
+    }
   });
 
   it("queues overlapping runs, reorders and cancels them over HTTP, and sends run and queue events", async () => {

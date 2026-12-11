@@ -100,7 +100,7 @@ import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
-import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
+import { parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
 import { inEditRequest } from "./source-rev.js";
@@ -274,6 +274,7 @@ function publicVariant(v: Variant) {
     summary: v.summary,
     ...(v.headline ? { headline: v.headline } : {}),
     ...(v.direction ? { direction: v.direction } : {}),
+    ...(v.openPlan ? { openPlan: v.openPlan } : {}),
     ...(v.attempt ? { attempt: v.attempt } : {}),
     ...(v.basedOn ? { basedOn: v.basedOn } : {}),
     ...(v.combinedFrom ? { combinedFrom: v.combinedFrom } : {}),
@@ -297,6 +298,9 @@ function publicPlan(plan: VariantPlan | undefined) {
   if (!plan) return undefined;
   return { planned: plan.planned, ...(plan.note ? { note: plan.note } : {}) };
 }
+
+/** What an open run is told about the project (#1133): core's `openRunContext`. */
+type OpenRunContext = ReturnType<typeof core.openRunContext>["openRun"];
 
 /** Build the agent context for an overlay selection, like `POST /api/edit` does. */
 function contextFromSelection(root: string, raw: unknown): EditContext {
@@ -389,6 +393,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   let lastContext: EditContext | undefined;
   /** Plan first (#736): the approved plan the live options carry out (kept for Retry / More like this). */
   let lastApproved: ApprovedPlan | undefined;
+  /** The last set's open run (#1308): nothing was selected; Retry, More like this and Combine stay open runs. */
+  let lastOpenRun: OpenRunContext | undefined;
   /** Decision memory (#686, E15 › RN-13): the criteria set in the composer before ×3, kept with the live set. */
   let lastCriteria: string[] | undefined;
   let busy = false;
@@ -459,34 +465,83 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     await compareBase.stop();
   };
 
+  /**
+   * Nothing selected (#1308, OP-3): `target: { kind: "open" }` with no selection or context. The run is anchored on the
+   * app's entry (as `POST /api/edit`'s open run) and carries the open-run context; undefined for any other request.
+   */
+  function readOpenTarget(body: Record<string, unknown>): { openRun: OpenRunContext; anchor: string } | undefined {
+    if (body["selection"] !== undefined || body["context"] !== undefined || body["target"] === undefined) return undefined;
+    let target: OpenTarget | undefined;
+    try {
+      target = parseOpenTarget(body["target"]);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+    const { openRun, anchor } = core.openRunContext(opts.root, target);
+    if (!anchor) throw new HttpError(422, "Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
+    return { openRun, anchor };
+  }
+
   function readRequest(body: Record<string, unknown>) {
     const prompt = str(body, "prompt", true)!;
-    const context = body["selection"] !== undefined ? contextFromSelection(opts.root, body["selection"]) : (body["context"] as EditContext | undefined);
+    const open = readOpenTarget(body);
+    const context = open
+      ? contextFromSelection(opts.root, { src: open.anchor })
+      : body["selection"] !== undefined
+        ? contextFromSelection(opts.root, body["selection"])
+        : (body["context"] as EditContext | undefined);
     if (!context || typeof context !== "object" || !context.target?.file || !context.target.line) {
       throw new HttpError(400, `"context.target" with file and line (or a "selection" with src) is required`);
     }
     // A ready-made context names its element as an object, which no token can come with: in a session
     // whose locations are read at run time it cannot be proven, and is refused (#1422).
-    if (body["selection"] === undefined) core.refuseUnprovable(opts.root, context.target);
+    if (body["selection"] === undefined && !open) core.refuseUnprovable(opts.root, context.target);
     const n = body["n"] === undefined ? 3 : Number(body["n"]);
     if (!Number.isInteger(n) || n < 1 || n > 26) throw new HttpError(400, `"n" must be an integer from 1 to 26`);
-    return { prompt, context, n };
+    return { prompt, context, n, ...(open ? { openRun: open.openRun } : {}) };
   }
 
   async function postPlan(body: Record<string, unknown>) {
-    const { prompt, context, n } = readRequest(body);
+    const { prompt, context, n, openRun } = readRequest(body);
+    // Nothing selected (#1308): no element to plan directions for; each option plans its own screens and files.
+    if (openRun) {
+      const directions = Array.from({ length: n }, (_, i) => ({ name: `Option ${String.fromCharCode(65 + (i % 26))}`, changes: [] as string[] }));
+      return { directions, planned: false, note: "Nothing was selected: each option picks the screens and files it changes." };
+    }
     const plan = await core.planVariants({ agent: agentFor("plan"), prompt, context, n, cwd: opts.root });
     return { directions: plan.directions, planned: plan.planned, ...(plan.note ? { note: plan.note } : {}) };
   }
 
   /** Plan first (#736): `POST /api/edit-plan { prompt, selection | context }` → `{ plan }`. Never edits. */
   async function postEditPlan(body: Record<string, unknown>) {
+    // Plan first with nothing selected (#1308, OP-3): the open run's plan step alone; approving sends `plan.files` to
+    // `POST /api/edit` with the same target, and that run edits only those files.
+    const open = readOpenTarget(body);
+    if (open) {
+      const prompt = str(body, "prompt", true)!;
+      const { openRun, anchor } = open;
+      try {
+        return { plan: await core.planOpenEdit({ agent: agentFor("plan"), prompt, openRun, anchor, cwd: opts.root }) };
+      } catch (e) {
+        if (e instanceof core.EditPlanError) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
     const { prompt, context } = readRequest(body);
     try {
       return { plan: await core.planEdit({ agent: agentFor("plan"), prompt, context, cwd: opts.root }) };
     } catch (e) {
       if (e instanceof core.EditPlanError) throw new HttpError(422, e.message);
       throw e;
+    }
+  }
+
+  /** An approved open plan's files (#1308) in a request body: root-relative, inside the project. */
+  function readPlanFiles(body: Record<string, unknown>): string[] {
+    try {
+      return parsePlanFiles((body["plan"] as { files?: unknown } | null)?.files);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
     }
   }
 
@@ -520,8 +575,22 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const slug = str(body, "slug") ?? core.slugify(prompt);
     const agent = agentFor("options");
     const approved = readApprovedPlan(body);
+    // Nothing selected (#1308, OP-3): every option is an open run in its own sandbox. It plans there (its screens and
+    // files) and edits only those; with an approved plan's `files`, every option keeps to those.
+    let openRun = req.openRun;
+    if (openRun && approved) {
+      const files = readPlanFiles(body);
+      if (files.length) openRun = { ...openRun, plan: { items: files.map((file) => ({ file })) } };
+    }
     let plan: VariantPlan;
-    if (approved && body["directions"] === undefined) {
+    if (openRun && !approved && body["directions"] === undefined) {
+      // No element to plan directions for: each option is its own take, planned in its own sandbox.
+      plan = {
+        directions: Array.from({ length: n }, (_, i) => ({ name: `Option ${String.fromCharCode(65 + (i % 26))}`, changes: [] })),
+        planned: false,
+        note: "Nothing was selected: each option picks the screens and files it changes.",
+      };
+    } else if (approved && body["directions"] === undefined) {
       // Plan first (#736): every option carries out the approved plan, each as a distinct take on it.
       plan = {
         directions: Array.from({ length: n }, (_, i) => ({ name: `Option ${String.fromCharCode(65 + (i % 26))}`, changes: [] })),
@@ -553,7 +622,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       root: opts.root,
       n,
       slug,
-      task: { prompt, context, ...(approved ? { plan: approved } : {}) },
+      task: { prompt, context, ...(approved ? { plan: approved } : {}), ...(openRun ? { openRun } : {}) },
       // Directions without changes (the fallback's "Option A", …) run as "a distinct take".
       directions: plan.directions,
       agent,
@@ -567,6 +636,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     lastSource = context.target;
     lastContext = context;
     lastApproved = approved;
+    lastOpenRun = openRun;
     lastCriteria = criteria;
     publishMeasured("made");
     return { variants: variants.map(publicVariant), plan: publicPlan(plan), ...uncommittedField(lastUncommitted, lastFrom) };
@@ -593,7 +663,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         root: opts.root,
         variants,
         id,
-        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
+        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}), ...(lastOpenRun ? { openRun: lastOpenRun } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),
@@ -627,7 +697,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         variants,
         picks,
         ...(note ? { note } : {}),
-        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
+        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}), ...(lastOpenRun ? { openRun: lastOpenRun } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),

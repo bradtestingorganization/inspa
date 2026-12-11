@@ -93,6 +93,9 @@ test("a route that throws says 'This screen crashed' in its frame, with the mess
   const detail = card.getByTestId("editor-frame-status-detail");
   await expect(detail).toContainText("items is undefined");
   await expect(detail).toContainText(`InvoiceTable.tsx:${line}`);
+  // AU-4 (#1193): one fix action, Ask to fix (Open file is not a fix).
+  await expect(card.getByRole("button", { name: /fix/i })).toHaveCount(1);
+  await expect(card.getByRole("button", { name: "Ask to fix" })).toBeVisible();
   const chip = frame(page, "s2").getByTestId("editor-frame-status");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveClass(/v-chip--err/);
@@ -214,6 +217,9 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
   expect(text).not.toContain("InvoiceTable");
   expect(text).not.toMatch(/\.tsx|:\d+\b/);
   expect(text).not.toContain("items is undefined");
+  // AU-4 (#1193): one fix action, Ask to fix.
+  await expect(card.getByRole("button", { name: /fix/i })).toHaveCount(1);
+  await expect(card.getByRole("button", { name: "Ask to fix" })).toBeVisible();
   await expect(frame(page, "s1").getByTestId("editor-frame-status-card")).toHaveCount(0);
   if (process.env.INSPA_SHOTS)
     await page.screenshot({

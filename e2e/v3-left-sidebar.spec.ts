@@ -585,14 +585,26 @@ async function liveInvoices(page: Page) {
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
     .click({ position: { x: 24, y: 10 } });
+  // Wait for the ⇧2 flight to land, watched inside the page: the world layer says `moving`, then `still` (V3-02 ›
+  // DOM contract). Polling the frame's boundingBox from here gave one or two samples in 10 s on a loaded runner (each
+  // read took seconds), and the key itself can land seconds late, so a quiet box before it moved passed too (#1147).
+  await page.evaluate(() => {
+    const w = document.querySelector<HTMLElement>("[data-world]");
+    const seen: string[] = [];
+    (window as unknown as { __lsWorldStates: string[] }).__lsWorldStates = seen;
+    if (!w) return;
+    new MutationObserver(() => seen.push(w.dataset.state ?? "")).observe(w, { attributes: true, attributeFilter: ["data-state"] });
+  });
   await page.keyboard.press("Shift+Digit2");
-  let last = "";
-  await expect(async () => {
-    const b = JSON.stringify(await page.locator('[data-frame="s2"]').boundingBox());
-    const same = b === last;
-    last = b;
-    expect(same).toBe(true);
-  }).toPass({ timeout: 10_000, intervals: [150] });
+  await page.waitForFunction(
+    () => {
+      const seen = (window as unknown as { __lsWorldStates: string[] }).__lsWorldStates;
+      const w = document.querySelector<HTMLElement>("[data-world]");
+      return seen.includes("moving") && w?.dataset.state === "still";
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
   await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
 }
 

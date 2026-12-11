@@ -1,0 +1,37 @@
+{
+  "name": "e2e-fixture-cra-app",
+  "version": "0.0.0",
+  "description": "e2e fixture (#1389): Create React App 5 (react-scripts, TypeScript), React 18, no Inspa plugin. A shell and two screens (/invoices, /clients). Installed from its own lockfile in the compat harness cache (e2e/onboarding-fixtures.spec.ts); same pinned versions as scripts/compat/test/fixtures/cra5-react18.",
+  "private": true,
+  "scripts": {
+    "start": "react-scripts start",
+    "build": "react-scripts build"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-scripts": "5.0.1"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
+    "typescript": "4.9.5"
+  },
+  "eslintConfig": {
+    "extends": [
+      "react-app"
+    ]
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  }
+}
