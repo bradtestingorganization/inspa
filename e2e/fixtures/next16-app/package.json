@@ -1,0 +1,15 @@
+{
+  "name": "e2e-fixture-next16-app",
+  "version": "0.0.0",
+  "description": "e2e fixture (#1389): create-next-app@16 defaults (App Router, Turbopack, which `next dev` uses by default since Next 16), React 19, no Inspa plugin. A shell (app/layout.jsx) and two screens (/invoices, /clients). Installed from its own lockfile in the compat harness cache (e2e/onboarding-fixtures.spec.ts).",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
