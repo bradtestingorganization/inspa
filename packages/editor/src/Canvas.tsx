@@ -343,7 +343,50 @@ function useSafeAreaCamera(
     let moved: { before: CamState; from: Insets; after: CamState } | null = null;
     // Where the canvas's last glide over a selection is going (a covered selection's chrome shift stops only that one).
     let selGlide: CamState | null = null;
+    // A press on the canvas is down (it may select a frame and become a drag), whether it has dragged, and the safe area
+    // before an opening that came during it: the room for the selection waits for the release (a click), or never (a drag).
+    let pressing = false;
+    let dragged = false;
+    let held: Insets | null = null;
     const near = (a: CamState, b: CamState) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 1e-4;
+    // Only a glide the canvas started over a selection: a panel's own MO-CV-3 glide (nothing selected) runs on.
+    const stopSelGlide = () => {
+      const t = motion.target();
+      if (t && selGlide && near(t, selGlide)) motion.stop();
+      selGlide = null;
+    };
+    // A marquee in progress (useCanvasInput marks the root), or a frame dragged by its header.
+    const gesture = () => el.dataset.marquee !== undefined || !!view.getState().dragging;
+    // The opening's move, from the safe area `prev` to `s`: keep the whole frames clear of the new chrome (MO-CV-3).
+    const makeRoom = (prev: Insets, s: Insets, w: number, h: number) => {
+      const v = view.getState();
+      const cam = motion.target() ?? v.camera;
+      // An element inside a frame is the inspector's to make room for (MO-INS-1); the canvas leaves those alone.
+      if ((overlay?.getState().selection.length ?? 0) > 0) return;
+      const ids = new Set(v.selection);
+      if (v.selected) ids.add(v.selected);
+      const keep = framesRef.current.filter((f) => ids.has(f.id));
+      if (ids.size > 0 && keep.length === 0) return;
+      // The selection is covered: the chrome shifts the camera for it (MO-LS-4, MO-INS-1), so the canvas's own glide,
+      // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift. Nor does
+      // the canvas move under a drag that made or carries the selection (a marquee, a frame dragged by its header): the
+      // frames would slide away from the pointer mid-gesture.
+      if (keep.length && (gesture() || pressing || !clearOnX(cam, keep, s, w))) {
+        if (gesture() && pressing) dragged = true;
+        stopSelGlide();
+        // A press that may still become a drag: decide on its release (a click makes the room then, a drag never).
+        if (pressing && !gesture() && clearOnX(cam, keep, s, w)) held ??= prev;
+        return;
+      }
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
+      if (!to) return;
+      // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
+      // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
+      selGlide = keep.length ? to : null;
+      if (keep.length) moved = moved ? { ...moved, after: to } : null;
+      else moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
+      motion.glideTo(to, "glide");
+    };
     const check = () => {
       const s = safe();
       const prev = last;
@@ -384,29 +427,7 @@ function useSafeAreaCamera(
         }
         if (dl <= 0 && dr <= 0) return;
       }
-      // An element inside a frame is the inspector's to make room for (MO-INS-1); the canvas leaves those alone.
-      if ((overlay?.getState().selection.length ?? 0) > 0) return;
-      const ids = new Set(v.selection);
-      if (v.selected) ids.add(v.selected);
-      const keep = framesRef.current.filter((f) => ids.has(f.id));
-      if (ids.size > 0 && keep.length === 0) return;
-      // The selection is covered: the chrome shifts the camera for it (MO-LS-4, MO-INS-1), so the canvas's own glide,
-      // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift.
-      if (keep.length && !clearOnX(cam, keep, s, w)) {
-        // Only a glide the canvas started over a selection: a panel's own MO-CV-3 glide (nothing selected) runs on.
-        const t = motion.target();
-        if (t && selGlide && near(t, selGlide)) motion.stop();
-        selGlide = null;
-        return;
-      }
-      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
-      if (!to) return;
-      // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
-      // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
-      selGlide = keep.length ? to : null;
-      if (keep.length) moved = moved ? { ...moved, after: to } : null;
-      else moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
-      motion.glideTo(to, "glide");
+      makeRoom(prev, s, w, h);
     };
     check();
     // Many attributes can change in one task: read the chrome once, at the end of it (still before the next frame).
@@ -441,9 +462,36 @@ function useSafeAreaCamera(
     mo.observe(el, { childList: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
     ro?.observe(el);
+    // A press on a frame selects it (and opens the inspector) before it becomes a drag: once it does, the glide that
+    // press started stops where it is, so the frame stays under the pointer.
+    const offDrag = view.subscribe((st) => {
+      if (!st.dragging) return;
+      if (pressing) dragged = true;
+      if (selGlide) stopSelGlide();
+    });
+    const onPress = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      pressing = true;
+      dragged = false;
+      held = null;
+    };
+    const onRelease = (e: PointerEvent) => {
+      if (!pressing) return;
+      pressing = false;
+      const from = held;
+      held = null;
+      if (from && !dragged && e.type === "pointerup" && view.getState().placed) makeRoom(from, safe(), el.clientWidth, el.clientHeight);
+    };
+    el.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("pointerup", onRelease);
+    window.addEventListener("pointercancel", onRelease);
     return () => {
       mo.disconnect();
       ro?.disconnect();
+      offDrag();
+      el.removeEventListener("pointerdown", onPress, true);
+      window.removeEventListener("pointerup", onRelease);
+      window.removeEventListener("pointercancel", onRelease);
     };
   }, [root, view, framesRef, motion, safe, overlay, refit]);
 }
@@ -797,6 +845,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     const hideMarquee = () => {
       const m = marquee.current;
       if (m) m.hidden = true;
+      delete el.dataset.marquee;
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
@@ -865,6 +914,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const a = local({ clientX: drag.sx, clientY: drag.sy });
       const b = local(e);
       const m = marquee.current;
+      // While it runs the canvas makes no room for the selection it picks (useSafeAreaCamera).
+      el.dataset.marquee = "";
       if (m) {
         m.hidden = false;
         m.style.transform = `translate(${Math.min(a.x, b.x)}px, ${Math.min(a.y, b.y)}px)`;
