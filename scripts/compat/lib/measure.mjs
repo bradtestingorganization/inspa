@@ -444,6 +444,8 @@ export async function measure({
     await reopenIfGone("click-to-source");
     const entries = [];
     for (const el of manifest.elements) {
+      // The canvas can add a screen mid-run (a route the app prefetched, #1007) and refit the camera below the live zoom.
+      await reopenIfGone(`locating ${el.id}`);
       const here = rendered.includes(el) || (await isRendered(el));
       if (here && !rendered.includes(el)) rendered.push(el);
       entries.push({
