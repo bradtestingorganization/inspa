@@ -438,17 +438,15 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     loader.loadMap!(fetchUrl).then(done, () => done(null));
   }
 
-  /** The element among `children` (an element, or arrays of them) whose props are `props`. */
-  function findElement(children: unknown, props: object, depth = 0): object | null {
+  /** Per props object, the element that holds it: filled once per `children` array, so a list of 3,000 rows is one scan per render. */
+  const elementByProps = new WeakMap<object, object>();
+  const indexed = new WeakSet<unknown[]>();
+  function index(children: unknown, depth = 0): void {
     if (Array.isArray(children)) {
-      if (depth > 3) return null;
-      for (const child of children) {
-        const found = findElement(child, props, depth + 1);
-        if (found) return found;
-      }
-      return null;
-    }
-    return isObject(children) && children.props === props ? children : null;
+      if (depth > 3 || indexed.has(children)) return;
+      indexed.add(children);
+      for (const child of children) index(child, depth + 1);
+    } else if (isObject(children) && isObject(children.props)) elementByProps.set(children.props, children);
   }
 
   /**
@@ -461,12 +459,13 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     if (!isObject(props)) return null;
     let parent = parentOf(host, hints);
     for (let hops = 0; parent && hops < 12; hops++, parent = parentOf(parent, hints)) {
+      const known = elementByProps.get(props);
+      if (known) return known;
       const own = parent.memoizedProps;
       // A fragment's props are its children.
-      const found = findElement(Array.isArray(own) ? own : isObject(own) ? own.children : null, props);
-      if (found) return found;
+      index(Array.isArray(own) ? own : isObject(own) ? own.children : null);
     }
-    return null;
+    return elementByProps.get(props) ?? null;
   }
 
   /**
