@@ -4,12 +4,13 @@
  *
  * - Hovering or arrowing along turns moves the single scrub dot (`[data-glide="history-scrub"]`) and crossfades the
  *   canvas to that moment (`viewStep`), read-only, with the Viewing banner at top centre.
- * - Restore to here adds a new Restore turn without modifying earlier turns, with an Undo restore toast.
+ * - Restore to here adds a new Restore turn without modifying earlier turns, with a toast to Undo it (Undo restore when it
+ *   undid several turns).
  * - Opening a change shows the in-slot detail view and opens the canvas Compare slider (`[data-testid="compare-slider"]`)
  *   on the changed frame.
  * - Esc walks back one level at a time: opened change -> clear viewing back to now -> close History.
  */
-import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
+import { flipTo, liquid, prefersReducedMotion, springs } from "@inspa/kit/motion";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
@@ -26,7 +27,7 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
-import { restorePlan, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
+import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
   FILTERS,
   changeViews,
@@ -52,6 +53,7 @@ import {
   type SkippedRun,
   type StepShotsView,
 } from "./turns.js";
+import { bornAtTop, flipFrom } from "./born.js";
 import "./history.css";
 
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
@@ -213,6 +215,36 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     if (animate) scrub.dataset.motion = "snap";
   }, [scrubTargetId, shown.length, opened, reduced]);
 
+  // MO-HI-9: a Restore, an Undo or a landed run is born at the top of the line on soft, and the cards below FLIP down
+  // by its height on glide, so the list never jumps. A second turn landing mid-move starts each card from where it is
+  // drawn. Reduced motion: the list reflows at once and the new card fades.
+  const allIds = useMemo(() => all.map((e) => e.id), [all]);
+  const prevAllIds = useRef<readonly number[] | null>(null);
+  const cardTops = useRef<Map<number, number>>(new Map());
+  useLayoutEffect(() => {
+    const born = bornAtTop(prevAllIds.current, allIds);
+    prevAllIds.current = allIds;
+    const before = cardTops.current;
+    const cards = listRef.current ? [...listRef.current.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
+    cardTops.current = new Map(cards.map((c) => [Number(c.dataset.entry), c.offsetTop]));
+    if (!born.length || !cards.length) return;
+    const calm = reduced || prefersReducedMotion();
+    for (const card of cards) {
+      const id = Number(card.dataset.entry);
+      if (born.includes(id)) {
+        card.dataset.born = "";
+        void liquid.enter(card, calm ? { reduce: true } : { spring: "soft", reduce: false, origin: "top center" });
+        continue;
+      }
+      if (calm) continue;
+      const oldTop = before.get(id);
+      const newTop = cardTops.current.get(id);
+      if (oldTop === undefined || newTop === undefined) continue;
+      const from = flipFrom(card.getBoundingClientRect(), oldTop, newTop);
+      if (from) flipTo(card, from, { spring: springs.glide });
+    }
+  }, [allIds, shown, opened, reduced]);
+
   // Calculate turns ago index for any completed turn.
   const activeTurns = useMemo(() => completed.filter((e) => !e.undone), [completed]);
   const previewEntry = useCallback(
@@ -237,9 +269,11 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       const changed = framesChanged(e, frames);
       const touched = changed.length ? changed : frames.filter((f) => !f.draft).map((f) => f.id);
       previewBy.current = source;
-      view.getState().viewStep({ n: last.n, at: timeOf(e.at), turnsAgo, frames: touched });
+      // The banner's Restore to here shows only when restoring to this turn would take something back (T-HI-04).
+      const restorable = !e.undone && !!revertSteps && restorePlan(completed, e.id, cur) !== null;
+      view.getState().viewStep({ n: last.n, at: timeOf(e.at), turnsAgo, frames: touched, restorable });
     },
-    [activeTurns, frames, view],
+    [activeTurns, completed, cur, frames, revertSteps, view],
   );
 
   // Restore to here (T-HI-04, T-HI-09).
@@ -254,10 +288,11 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     if (!newest || newest.kind !== "revert") return;
     pendingRestoreToast.current = null;
     const word = info.undoneCount === 1 ? "1 turn undone" : `${info.undoneCount} turns undone`;
-    toast(info.text ?? `Restored. ${word}`, {
+    // The toast reads the new card's line, so both say the same words (V3-10 Kinds, state 5).
+    toast(landedRevertLine(completed, newest.n) ?? info.text ?? `Restored. ${word}`, {
       action: revertSteps
         ? {
-            label: info.text ? "Undo" : "Undo restore",
+            label: revertToastAction(info.undoneCount),
             run: () => {
               const undoNums = undoRestorePlan({ steps: [newest] }, newest.n);
               if (undoNums) void revertSteps(undoNums);
@@ -265,7 +300,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
           }
         : undefined,
     });
-  }, [steps, revertSteps]);
+  }, [steps, completed, revertSteps]);
 
   const handleRestore = useCallback(
     (entry: HistoryEntry) => {
@@ -289,6 +324,21 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     },
     [revertSteps, restoring, completed, cur, steps.length, view],
   );
+
+  // The Viewing banner's Restore to here (V3-10 Anatomy › Viewing banner) asks through the view store; the restore is
+  // the card's own (one new Restore turn, the toast with Undo restore).
+  const restoreAsk = useView((s) => s.historyRestoreAsk);
+  useEffect(() => {
+    if (restoreAsk === null) return;
+    view.getState().takeRestoreAsk();
+    const e = completed.find((x) => x.steps.some((s) => s.n === restoreAsk));
+    if (!e) return;
+    previewBy.current = null;
+    handleRestore(e);
+    // Focus goes to the turn you restored to (the banner and its button are leaving), never to the page.
+    const card = panelRef.current?.querySelector<HTMLElement>(`[data-testid="history-entry"][data-entry="${e.id}"]`);
+    (card ?? panelRef.current)?.focus({ preventScroll: true });
+  }, [restoreAsk, completed, handleRestore, view]);
 
   // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
   // the session's rewind: that would move "now" under the timeline, and while viewing it would write in the past.

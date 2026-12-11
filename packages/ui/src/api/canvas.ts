@@ -35,6 +35,10 @@ export interface AppRoute {
   source: "router" | "file" | "link";
   file: string;
   line: number;
+  /** The component that draws the route (SR-1): its file and line, when discovery could resolve it statically. */
+  page?: { file: string; line: number; component?: string };
+  /** Layout files that wrap the page, shared with sibling routes (SR-1): the shell until frames report theirs (SR-4). */
+  layouts?: string[];
 }
 
 export interface RouteList {
@@ -43,6 +47,20 @@ export interface RouteList {
 }
 
 /** Keep only well-formed routes from untrusted JSON. */
+/** SR-1's `page`, kept when it names a file and a line. */
+function pageOf(v: unknown): { page: NonNullable<AppRoute["page"]> } | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const p = v as { file?: unknown; line?: unknown; component?: unknown };
+  if (typeof p.file !== "string" || !p.file) return undefined;
+  return {
+    page: {
+      file: p.file,
+      line: typeof p.line === "number" && p.line > 0 ? p.line : 1,
+      ...(typeof p.component === "string" && p.component ? { component: p.component } : {}),
+    },
+  };
+}
+
 export function parseRoutes(v: unknown): RouteList {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   const kinds = ["react-router", "file-routes", "links", "none"] as const;
@@ -59,6 +77,8 @@ export function parseRoutes(v: unknown): RouteList {
       source: r.source === "router" || r.source === "file" ? r.source : "link",
       file: typeof r.file === "string" ? r.file : "",
       line: typeof r.line === "number" ? r.line : 0,
+      ...(pageOf(r.page) ?? {}),
+      ...(Array.isArray(r.layouts) ? { layouts: r.layouts.filter((l): l is string => typeof l === "string" && l.length > 0) } : {}),
     });
   }
   return { router, routes };
@@ -78,6 +98,13 @@ export interface CanvasApi {
   saveWorkspace?(doc: WorkspaceDoc): Promise<WorkspaceDoc>;
   /** Pages (#264): the app's routes (`GET /api/routes`), from its router config, file routes or nav links. */
   getRoutes?(): Promise<RouteList>;
+  /**
+   * What is drawn (#1150, E16 › DR-7): the canvas-level scene, or one draft frame's, from the draft's canvas document
+   * (`GET /api/draft-scene`). `scene` is null when nothing was saved there yet.
+   */
+  getDraftScene?(frame?: string): Promise<{ scene: unknown | null; warning?: string }>;
+  /** Save what is drawn into the draft's canvas document (`PUT /api/draft-scene`). */
+  saveDraftScene?(scene: unknown, frame?: string): Promise<void>;
 }
 
 export function canvasApi({ base, call }: Http): CanvasApi {
@@ -108,6 +135,17 @@ export function canvasApi({ base, call }: Http): CanvasApi {
     },
     async getRoutes() {
       return parseRoutes(await call<unknown>("/api/routes"));
+    },
+    async getDraftScene(frame) {
+      const body = await call<{ scene?: unknown; warning?: unknown }>(`/api/draft-scene${frame ? `?frame=${encodeURIComponent(frame)}` : ""}`);
+      return { scene: body.scene ?? null, ...(typeof body.warning === "string" ? { warning: body.warning } : {}) };
+    },
+    async saveDraftScene(scene, frame) {
+      await call<unknown>("/api/draft-scene", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(frame ? { scene, frame } : { scene }),
+      });
     },
   };
 }

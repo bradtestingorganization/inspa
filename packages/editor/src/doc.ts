@@ -71,6 +71,8 @@ export interface DocData {
     missing: readonly string[];
     needExample: readonly string[] /** Bumped when the first run lays the frames out: the camera fits them again unless the person moved it. */;
     fit?: number;
+    /** SR-4: the layout files the app's routes share (`GET /api/routes` `layouts`), the shell until frames report theirs. */
+    layouts?: readonly string[];
   };
 }
 

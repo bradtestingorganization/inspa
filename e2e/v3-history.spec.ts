@@ -201,12 +201,76 @@ test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Und
 
   await expect(page.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  // The toast reads the new Restore card's own line, so both say the same words.
+  const card = (await page.getByTestId("history-entry").first().innerText()).trim();
+  expect(card).toContain('Undid "Turn two change"');
+  await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Turn two change"' })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId("editor-toast").filter({ hasText: /turns? undone/ })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("history-restore-toast.png") });
 
   const undoBtn = page.getByTestId("editor-toast-action");
-  await expect(undoBtn).toBeVisible({ timeout: 5000 });
+  await expect(undoBtn).toHaveText("Undo", { timeout: 5000 });
   await undoBtn.click();
   await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterTwo);
+});
+
+test("V3-10 Restore toast: Undo restore only when the restore undid several turns", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Several one change\n- color: var(--color-danger)");
+  const afterOne = readFileSync(join(app, REL), "utf8");
+  await send(page, "Several two change\n- font-weight: 700");
+  await send(page, "Several three change\n- font-style: italic");
+
+  await page.keyboard.press("Shift+H");
+  await expect(page.getByTestId("history-entry")).toHaveCount(3, { timeout: 10_000 });
+  const oldest = page.getByTestId("history-entry").nth(2);
+  await oldest.click();
+  await oldest.getByTestId("history-revert-turn").click();
+
+  await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  const toast = page.getByTestId("editor-toast").filter({ hasText: 'Restored to "Several one change" · Undid 2 turns' });
+  await expect(toast).toBeVisible({ timeout: 5000 });
+  await expect(toast.getByTestId("editor-toast-action")).toHaveText("Undo restore");
+  await page.screenshot({ path: test.info().outputPath("history-restore-several-toast.png") });
+});
+
+test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banner, and the banner leaves", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Banner one change\n- color: var(--color-danger)");
+  const afterOne = readFileSync(join(app, REL), "utf8");
+  await send(page, "Banner two change\n- font-weight: 700");
+  expect(readFileSync(join(app, REL), "utf8")).not.toBe(afterOne);
+
+  await page.keyboard.press("Shift+H");
+  const list = page.getByTestId("history-entries");
+  await expect(list.getByTestId("history-entry")).toHaveCount(2, { timeout: 10_000 });
+  await list.getByTestId("history-entry").first().focus();
+  await page.keyboard.press("ArrowDown");
+
+  const banner = page.getByTestId("editor-banner");
+  await expect(page.getByTestId("history-viewing")).toContainText("Viewing 1 turn ago");
+  // Anatomy: "Viewing 1 turn ago · read-only", Back to now (Esc), Restore to here.
+  await expect(banner.getByRole("button")).toHaveText(["Back to now", "Restore to here"]);
+  await banner.getByRole("button", { name: "Restore to here" }).click();
+
+  await expect(page.getByTestId("history-viewing")).toHaveCount(0, { timeout: 5000 });
+  await expect(page.locator('[data-testid="editor-frame"][data-viewing]')).toHaveCount(0);
+  await expect(list.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
+  await expect(list.getByTestId("history-entry").first()).toContainText('Undid "Banner two change');
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Banner two change"' })).toBeVisible({ timeout: 5000 });
+  // One turn undone: the toast says 'Undid "…"', so its button is plain Undo (Undo restore is for several turns).
+  await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo");
+  // Focus goes to the turn restored to, rather than falling to the page as the banner leaves.
+  await expect(list.getByTestId("history-entry").filter({ hasText: "Banner one change" })).toBeFocused();
+
+  // The newest turn is now: arrowing to it shows no banner, so there is no Restore to here to press.
+  await list.getByTestId("history-entry").first().focus();
+  await expect(page.getByTestId("history-banner-restore")).toHaveCount(0);
 });
 
 test("V3-10 ⌘Z in History: undoes the last turn as a new Undo turn, even while viewing; the toast's Undo takes it back", async ({ page }) => {
@@ -328,6 +392,120 @@ test.describe("T-HI-11 (motion on): slot morph curves, compositor-only, and sing
     await expect(scrub).toHaveCount(1);
     const sameDot = await page.evaluate((d) => d === document.querySelector('[data-glide="history-scrub"]'), dotHandle);
     expect(sameDot).toBe(true);
+  });
+});
+
+test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards below FLIP down", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("MO-HI-9: Restore adds a card that enters on soft while the older cards glide down on transform only", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await send(page, "Turn one change\n- color: var(--color-danger)");
+    await send(page, "Turn two change\n- font-weight: 700");
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(2);
+    await expect(page.getByTestId("history-entry").first()).not.toHaveAttribute("data-born", "");
+    const ids = await page.getByTestId("history-entry").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.entry!));
+    await page.getByTestId("history-entry").nth(1).click();
+
+    // Sample every frame from the click until the new card has settled.
+    const sampling = page.evaluate(
+      (old) =>
+        new Promise<{ born: string[]; motions: string[]; states: string[]; moved: string[]; props: string[]; tops: Record<string, number[]> }>((resolve) => {
+          const born = new Set<string>();
+          const motions: string[] = [];
+          const states: string[] = [];
+          const moved = new Set<string>();
+          const props = new Set<string>();
+          const tops: Record<string, number[]> = {};
+          const t0 = performance.now();
+          const tick = () => {
+            for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
+              const id = el.dataset.entry!;
+              if (el.hasAttribute("data-born")) {
+                born.add(id);
+                if (el.dataset.motion) motions.push(el.dataset.motion);
+                if (el.dataset.state) states.push(el.dataset.state);
+              }
+              if (old.includes(id)) (tops[id] ??= []).push(Math.round(el.getBoundingClientRect().top));
+              for (const a of el.getAnimations()) {
+                const eff = a.effect as KeyframeEffect | null;
+                if (!eff || a instanceof CSSAnimation || a instanceof CSSTransition) continue;
+                if (old.includes(id)) moved.add(id);
+                for (const kf of eff.getKeyframes()) {
+                  for (const k of Object.keys(kf)) if (!["offset", "easing", "composite", "computedOffset"].includes(k)) props.add(k);
+                }
+              }
+            }
+            const settled =
+              born.size > 0 &&
+              states.at(-1) === "open" &&
+              [...moved].every((id) => {
+                const el = document.querySelector<HTMLElement>(`[data-entry="${id}"]`);
+                return !el?.getAnimations().some((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
+              });
+            if (settled || performance.now() - t0 > 8000) {
+              return resolve({ born: [...born], motions, states, moved: [...moved], props: [...props], tops });
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+      ids,
+    );
+    await page.getByTestId("history-revert-turn").click();
+    const res = await sampling;
+
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    const first = page.getByTestId("history-entry").first();
+    // The Restore card is the one born at the top, on liquid's soft spring.
+    expect(res.born).toEqual([await first.getAttribute("data-entry")]);
+    expect(res.motions).toContain("soft");
+    expect(res.states).toContain("opening");
+    await expect(first).toHaveAttribute("data-state", "open");
+    // Both older cards glided down with a FLIP on transform only, never a jump: each frame's top is at or below the last.
+    expect(res.moved.sort()).toEqual([...ids].sort());
+    for (const p of res.props) expect(["transform", "opacity"]).toContain(p);
+    for (const id of ids) {
+      const t = res.tops[id]!;
+      expect(t.length).toBeGreaterThan(3);
+      for (let i = 1; i < t.length; i++) expect(t[i]!).toBeGreaterThanOrEqual(t[i - 1]! - 1);
+      expect(new Set(t).size).toBeGreaterThan(2);
+    }
+  });
+
+  test("MO-HI-9 reduced motion: the list reflows at once and the new card only fades", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page);
+    await send(page, "Turn one change\n- color: var(--color-danger)");
+    await send(page, "Turn two change\n- font-weight: 700");
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(2);
+    await page.getByTestId("history-entry").nth(1).click();
+    const flips = page.evaluate(
+      () =>
+        new Promise<{ motions: string[]; flips: number }>((resolve) => {
+          const motions: string[] = [];
+          let flips = 0;
+          const t0 = performance.now();
+          const tick = () => {
+            for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
+              if (el.hasAttribute("data-born") && el.dataset.motion) motions.push(el.dataset.motion);
+              flips += el.getAnimations().filter((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)).length;
+            }
+            if (performance.now() - t0 > 2500) return resolve({ motions, flips });
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("history-revert-turn").click();
+    const res = await flips;
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    expect(res.flips).toBe(0);
+    expect(new Set(res.motions)).toEqual(new Set(["fade"]));
   });
 });
 

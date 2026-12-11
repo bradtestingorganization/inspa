@@ -3,7 +3,7 @@
  * all currently active steps newer than turn N into a single new Restore turn and lets Undo restore revert that
  * Restore step right back.
  */
-import type { HistoryEntry } from "./turns.js";
+import { quoteTitle, type HistoryEntry } from "./turns.js";
 
 export interface RestorePlan {
   targetId: number;
@@ -89,6 +89,23 @@ export function revertedSteps(steps: readonly Pick<HistoryEntry["steps"][number]
 
 /** The toast: the turn's first line, as the card shows it. */
 export function undoTurnLabel(plan: Pick<UndoTurnPlan, "title">): string {
-  const first = plan.title.split("\n")[0]!.trim();
-  return `Undid "${first.length > 60 ? `${first.slice(0, 59)}…` : first}"`;
+  return `Undid "${quoteTitle(plan.title)}"`;
+}
+
+/**
+ * The toast for a revert that just landed (Restore to here, ⌘Z, the banner's Restore): the new revert card's own line
+ * (`revertLine`), so the toast and the card read the same words. Null when `n` isn't a revert card yet.
+ */
+export function landedRevertLine(entries: readonly Pick<HistoryEntry, "id" | "kind" | "line">[], n: number): string | null {
+  const e = entries.find((x) => x.id === n);
+  return e && e.kind === "revert" && e.line ? e.line : null;
+}
+
+/**
+ * The button on that toast, by how many turns the revert took back. A restore that undid several toasts
+ * `Restored to "…" · Undid 2 turns` and offers Undo restore (V3-10 Kinds, state 5); one undone turn toasts `Undid "…"`
+ * and offers plain Undo, as ⌘Z does (V3-10 Rules: Undo and Restore each add a turn and show a toast with Undo).
+ */
+export function revertToastAction(undoneTurns: number): "Undo" | "Undo restore" {
+  return undoneTurns > 1 ? "Undo restore" : "Undo";
 }

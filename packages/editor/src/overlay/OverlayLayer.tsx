@@ -28,6 +28,7 @@ import {
   chipText,
   createOverlayStore,
   elementKey,
+  landedPath,
   markHandled,
   OverlayContext,
   useOverlay,
@@ -55,6 +56,7 @@ import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
 import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
+import { createShellCache, shellFiles } from "./shell.js";
 
 /** A frame's boxes are asked again when the pointer comes into it, unless they were asked this recently. */
 const ENTER_MS = 100;
@@ -240,6 +242,24 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   directRef.current = directEdit;
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
+  // SR-4: the shell (what every route draws: the app's root, <main>, the Sidebar). A plain press on it selects the
+  // screen; ⌘-click reaches it, marked "on every screen". One frame per route counts: a state of a screen repeats its
+  // route's files. Classified once per tree and shell set (shell.ts), so hover stays a lookup on the cached tree.
+  const [shellCache] = useState(createShellCache);
+  const pageSrcs = useOverlay((s) => s.srcs);
+  const layouts = useDoc((s) => s.pages.layouts);
+  useEffect(() => {
+    const byRoute: Record<string, readonly string[]> = {};
+    for (const f of frames) {
+      if (f.draft || !f.src || f.stateOf || !f.route) continue;
+      const srcs = pageSrcs[f.id];
+      if (srcs?.length && !byRoute[f.route]) byRoute[f.route] = srcs;
+    }
+    const shell = shellFiles(byRoute, layouts ?? []);
+    shellCache.set(shell);
+    // How many shell files are known, for tests and the polish pass (0: plain presses select elements as before).
+    if (layer.current) layer.current.dataset.shell = String(shell.size);
+  }, [frames, pageSrcs, layouts, shellCache]);
   const trees = useRef(new Map<string, FrameBoxes>());
   const [treeOf] = useState(() => (id: string) => trees.current.get(id)?.tree);
   const bridges = useRef(new Map<string, { src: string; bridge: Bridge }>());
@@ -567,6 +587,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       bridge.onMessage((m) => {
         directRef.current.onFrameMessage(f.id, m);
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
+        // SR-3: the page the frame shows now (Interact followed a link, or the app redirected).
+        if (m.type === "inspa:route" || m.type === "inspa:ready") {
+          const path = landedPath(m.url);
+          if (path && store.getState().landed[f.id] !== path) store.setState((s) => ({ landed: { ...s.landed, [f.id]: path } }));
+        }
         if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
         if (m.type === "inspa:ready" || m.type === "inspa:hot-update") {
@@ -695,8 +720,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         }
         const tree = trees.current.get(f.id)?.tree;
         const hit = tree && hitTest(tree, wx - f.x, wy - f.y, deep);
+        if (!hit) return null;
+        const inside = boundary.getState().inside;
+        // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
+        const shared = !inside && shellCache.has(tree, hit.i);
+        if (shared && !deep) return null;
+        const ref = refOf(f.id, tree, hit.i);
         // OV-10: inside a component, hover and selection stay within the instance.
-        return hit ? confine(boundary.getState().inside, refOf(f.id, tree, hit.i)) : null;
+        return confine(inside, shared ? { ...ref, shared: true } : ref);
       }
       if (track) inFrame = null;
       return null;
@@ -818,7 +849,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       window.removeEventListener("keydown", onModifier);
       window.removeEventListener("keyup", onModifier);
     };
-  }, [view, store, boundary]);
+  }, [view, store, boundary, shellCache]);
 
   const activeSel = selection.length > 0 ? selection : ringState === "closing" ? closingSel : [];
   const multi = activeSel.length > 1;

@@ -19,6 +19,7 @@ import {
   type FramesProp,
   type SessionStore,
 } from "@inspa/editor";
+import { setDraftSceneStorage } from "@inspa/editor/scene";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, rerecordPinnedState, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
@@ -43,6 +44,15 @@ export function pinOfFrame(id: string): string | null {
 
 /** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
 const DRAFT_FRAME = /^(?:explore|bd|proposal):/;
+
+/**
+ * A saved drawing that couldn't be read opens empty (#1150, AC4): say so, in the route's plain words, so nobody
+ * thinks the drawing was simply lost. The bad copy is kept aside by the daemon.
+ */
+function showWarning<T extends { warning?: string }>(got: T): T {
+  if (got.warning) toast(got.warning);
+  return got;
+}
 
 export function useHostFrameOps(
   frames: FramesProp,
@@ -264,12 +274,26 @@ export function useHostFrameOps(
         doc.getState().mirror({ pin: null });
       },
     };
+    // Each draft frame's own scene goes to the same canvas document, under `frames.<id>` (#1150).
+    if (api.getDraftScene && api.saveDraftScene) {
+      const { getDraftScene, saveDraftScene } = api;
+      setDraftSceneStorage({ load: async (id) => showWarning(await getDraftScene(id)).scene, save: (id, scene) => saveDraftScene(scene, id) });
+    }
     return {
       frames: { ...frames, commands: { ...frames.commands, ...commands } },
       commands: {
-        // What is drawn on the canvas (E16) is the canvas document's `scene`, written with the layout.
-        loadScene: async () => (await api.getWorkspace!()).workspace.scene ?? null,
-        saveScene: (scene) => void save((ws) => ({ ...ws, scene })),
+        // What is drawn on the canvas (E16 › DR-7, #1150) is kept in the draft's canvas document (`inspa/canvas.json`,
+        // or the explore ref in a repo design). A drawing from before that, in `.inspa/workspace.json`'s `scene`, is read
+        // once while the document has none; the first save then puts it in the document.
+        loadScene: async () => {
+          if (api.getDraftScene) {
+            const got = await api.getDraftScene().catch(() => null); // refused (no design open): the old key still opens
+            if (got) showWarning(got);
+            if (got?.scene) return got.scene;
+          }
+          return (await api.getWorkspace!()).workspace.scene ?? null;
+        },
+        saveScene: (scene) => (api.saveDraftScene ? api.saveDraftScene(scene) : void save((ws) => ({ ...ws, scene }))),
       },
     };
   }, [frames, api, doc, session, appUrl, refresh]);

@@ -91,6 +91,12 @@ export interface Run {
   check?: StepCheck;
   /** Plan first (#736): the plan the agent proposed, waiting for Run plan; nothing is edited until then. */
   plan?: RunPlan;
+  /**
+   * An open run's plan (#1134; the edit's `plan` event, #1133): the prompt was sent with nothing selected, and the agent
+   * says first which screens (`*`: every one) and files it will change. Its card shows it as the first step, and the
+   * screens it names wear the run's aura.
+   */
+  planned?: OpenRunPlan;
   /** RN-8: the options a ×3 run made, waiting for a pick. */
   options?: RunOptions;
   /** When it was sent and when it ended (ms). */
@@ -107,10 +113,28 @@ export interface RunPlan {
   questions: string[];
 }
 
+/** An open run's plan: the screens it will change (routes, `*` for every screen) and one line per file. */
+export interface OpenRunPlan {
+  screens: string[];
+  items: Array<{ file: string; screen?: string; why?: string }>;
+}
+
 /** What the designer approved: edited steps and the answers given. */
 export interface ApprovedRunPlan {
   steps: string[];
   answers?: Array<{ question: string; answer: string }>;
+}
+
+/** RN-8 Mix sections: one part of an option's change, which Mix can take or leave. */
+export interface RunOptionSection {
+  /** The combine request's key for it (`<file>#<index>`, `<file>#all` for a whole file). */
+  key: string;
+  file: string;
+  /** One line: what it changes. */
+  label: string;
+  /** The lines it changes in the file as it is now; absent for a whole-file change. */
+  start?: number;
+  end?: number;
 }
 
 /** RN-8 one option of a ×3 run: its letter, and the frame beside the original that shows it. */
@@ -123,6 +147,8 @@ export interface RunOption {
   findings?: number;
   files?: number;
   failed?: string;
+  /** RN-8 Mix sections: the parts of its change, when the host knows them. */
+  sections?: RunOptionSection[];
   /** RN-13: what the check pass measured for it; a number the engine couldn't measure is absent. */
   metrics?: {
     onSystem?: number;
@@ -166,8 +192,11 @@ export interface RunsCommands {
   resolve?: (id: string, choice: "keep-ours" | "keep-theirs" | "combine" | "send-back") => void;
   /** Plan first: run the approved plan of run `id`. */
   runPlan?: (id: string, plan: ApprovedRunPlan) => void;
-  /** RN-8 Combine: one more option made from options `optionIds` of run `id`. */
-  combine?: (id: string, optionIds: readonly string[]) => void;
+  /**
+   * RN-8 Combine: one more option made from options `optionIds` of run `id`. `sections` names, per option, the section
+   * keys to take when some were left out; an option it doesn't name goes whole.
+   */
+  combine?: (id: string, optionIds: readonly string[], sections?: Readonly<Record<string, readonly string[]>>) => void;
   /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
   pick?: (id: string, optionId: string, reason?: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
@@ -317,6 +346,8 @@ export function lineWord(r: Run, simple = false): string {
     case "running":
       if (simple) return "Working…";
       if (r.state === "waiting") return "Waiting";
+      // RN-3 Landing: the step is written and goes in with the hot reload while it is checked.
+      if (r.state === "landing") return "Landing";
       return r.step && r.parts ? `Working, step ${r.step} of ${r.parts}` : "Working";
   }
 }

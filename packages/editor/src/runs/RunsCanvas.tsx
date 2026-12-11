@@ -230,7 +230,9 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
         for (const r of s.runs) {
           const p = prevMap.get(r.id);
           const enteredLanding = r.state === "landing" && p?.state !== "landing";
-          const justLanded = r.state === "landed" && p && p.state !== "landed";
+          // A run that went Landing first is held already: its hot reload has painted, so holding again would wait for
+          // a paint that never comes.
+          const justLanded = r.state === "landed" && p && p.state !== "landed" && p.state !== "landing";
           if (!enteredLanding && !justLanded) continue;
           for (const fid of activeFramesByRun.current.get(r.id) ?? []) toHold.add(fid);
           if (r.route) {

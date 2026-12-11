@@ -23,6 +23,11 @@
  *   back once with the error, in the same step, before the failure card; a fix that fails too says `triedFix`.
  *   `plan?: { steps: string[], answers?: [{ question, answer }] }` (#736, Plan first): the plan the
  *   designer approved after `POST /api/edit-plan`; the agent carries it out as this one edit.
+ *   `screen?: { route, page?, own? }` (#1138, SR-2): the prompt is aimed at this screen. The server resolves its page,
+ *   own files and shared files (core `screenScope`: route discovery plus a bounded import walk; `own` is a hint that can
+ *   only narrow it). With no selection, or the route's declaration as the selection, the run is anchored on the page and
+ *   scoped to it and its exclusive imports; the router, layouts and shared components are named read-only. The
+ *   `context` event's `scope` lists the files it may edit. A route with no page and no selection is refused (400).
  *   `fromHeldStep?: <runId>` (#443, RN-10 `fix`): start from the step that failed run held back, once the designer
  *   picked `fix` on its failure card (`POST /api/runs/resolve`); 409 `not-fixed` otherwise. The held step's files are
  *   written first (refused, nothing written, when one changed since); if this run fails too they go back again.
@@ -147,6 +152,9 @@ import {
   screenDraftSlugs,
   getAgentFor,
   openRunContext,
+  screenScope,
+  screenSelectionSrc,
+  type ScreenScope,
   getGuestAgent,
   DEFAULT_MODEL,
   historyStep,
@@ -361,6 +369,7 @@ export function createEditApi(opts: EditApiOptions) {
     let agent: AgentAdapter;
     let images: EditImage[];
     let asset: PreparedAsset | undefined;
+    let screenScoped: ScreenScope | undefined;
     try {
       input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
       // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens).
@@ -368,6 +377,17 @@ export function createEditApi(opts: EditApiOptions) {
         const anchor = openRunContext(opts.root, input.target).anchor;
         if (!anchor) throw new BadRequest("Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
         input = { ...input, selection: { src: anchor } };
+      }
+      // Screen run (#1138, SR-2): resolved here from route discovery, never from the client's file list. A screen target
+      // (no selection, or the route's declaration) is anchored on the page that draws it; an element keeps its own src.
+      if (input.screen && !input.target) {
+        screenScoped = screenScope(opts.root, input.screen);
+        const src = input.selection.src.trim();
+        // `src/App.tsx:18`, `src/App.tsx:18:9` and its token all name the route's declaration (today's frame target).
+        const at = /^(.+?):(\d+)/.exec(src.split("#")[0]!);
+        if (screenScoped && (!src || (at && `${at[1]}:${at[2]}` === screenScoped.declaredAt)))
+          input = { ...input, selection: { src: screenSelectionSrc(opts.root, screenScoped) } };
+        else if (!src) throw new BadRequest(`Couldn't tell which file draws ${input.screen.route}. Select what to change on it first.`);
       }
       // The selection is held to the files before anything starts (#1422): the agent is told where
       // the element is, so a location that is out of date must not reach it.
@@ -461,7 +481,7 @@ export function createEditApi(opts: EditApiOptions) {
       const landed = await runJob(
         req,
         res,
-        { ...rest, images, ...(asset ? { asset } : {}), ...(fix ? { fix } : {}), ...as },
+        { ...rest, images, ...(asset ? { asset } : {}), ...(fix ? { fix } : {}), ...(screenScoped ? { screenScope: screenScoped } : {}), ...as },
         agent,
         controller,
         session,
@@ -606,6 +626,8 @@ export function createEditApi(opts: EditApiOptions) {
       onJob?: GuestStart["onJob"];
       /** RN-10 `fix` (#443): start from this failed run's held step (the desk had a fix pick for it). */
       fix?: { runId: string; error?: string };
+      /** Screen run (#1138): the screen the prompt is aimed at, as `screenScope` resolved it. */
+      screenScope?: ScreenScope;
     },
     agent: AgentAdapter,
     controller: AbortController,
@@ -696,6 +718,7 @@ export function createEditApi(opts: EditApiOptions) {
       prompt: input.prompt,
       agent,
       ...(input.target ? { openRun: openRunContext(opts.root, input.target).openRun } : {}),
+      ...(input.screenScope ? { screen: input.screenScope } : {}),
       ...(steps.length ? { history: steps } : {}),
       ...(input.images.length ? { images: input.images } : {}),
       ...(input.token ? { token: input.token } : {}),

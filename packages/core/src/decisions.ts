@@ -4,7 +4,8 @@
  * with its losers, criteria, metrics, reasons and votes, is gathered here into one index from the intent records
  * that already hold the facts:
  *
- * - a draft's pick: `inspa/drafts/<name>/intent.md` with `status: picked <letter>` (`pickTake`, #138). Its losers are
+ * - a draft's pick: `inspa/drafts/<name>/intent.md` with `status: picked <letter>` (`pickTake`, #138), or, once the
+ *   draft is promoted or handed off (`proposal`, `handed-off`, #564), the take noted `picked`. Its losers are
  *   the draft's other takes, kept in the draft folder;
  * - a flow-level pick (×3 over a screen, #232/#594): the pick's record at `_picks/<name>/intent.md` on each session's
  *   explore ref, and its losers, the explore drafts there whose `rejected.pick` is that name, with the vote's reasons
@@ -75,15 +76,19 @@ const noteExploreId = (note: string | undefined): string | undefined => /·\s*ex
 
 const isPickNote = (t: IntentTake): boolean => /^picked\b/i.test(t.note ?? "");
 
+/** Rungs above a pick (#564): promoting moves `picked B` on to `proposal`, a hand-off to `handed-off`; the take notes keep the pick. */
+const PAST_PICK = new Set(["proposal", "handed-off"]);
+
 function chosenOf(r: IntentRecord): { chosen: Decision["chosen"]; mixed?: Decision["mixed"] } | undefined {
-  const letter = pickedTake(r);
+  const used = r.takes.filter(isPickNote);
+  const pastPick = PAST_PICK.has(r.status ?? "");
+  const letter = pickedTake(r) ?? (pastPick && used.length === 1 ? used[0]!.letter : undefined);
   if (letter) {
     const t = r.takes.find((x) => x.letter === letter);
     const why = pickWhy(t?.note);
     return { chosen: { letter, summary: t?.summary ?? "", ...(why ? { why } : {}) } };
   }
-  if (r.status !== PICKED_MIX) return undefined;
-  const used = r.takes.filter(isPickNote);
+  if (r.status !== PICKED_MIX && !(pastPick && used.length > 1)) return undefined;
   const why = pickWhy(used[0]?.note);
   return {
     chosen: { letter: "mix", summary: used.map((t) => t.summary).join(" + "), ...(why ? { why } : {}) },

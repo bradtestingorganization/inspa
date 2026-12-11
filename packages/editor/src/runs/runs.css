@@ -82,6 +82,10 @@
 .ed-stack-ctl { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; background: var(--paper); box-shadow: var(--sh-2); }
 .ed-stack-ctl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ed-run-word { color: var(--ink-2); }
+/* #1134 an open run's plan: its first step, the screens it named (each takes the camera there), then one line per file. */
+.ed-run-plan { display: flex; flex-direction: column; gap: 4px; }
+.ed-run-plan-screens { display: flex; flex-wrap: wrap; gap: 4px; }
+.ed-run-plan .ed-approval-files { overflow-wrap: anywhere; }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
 /* RN-10: the whole error under See error, scrolled in its own box so a long stack never stretches the card. */
@@ -166,3 +170,7 @@
 }
 .ed-run-blast .v-blast > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed-run-blast-words { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
+/* RN-8 Mix sections: a ticked option's parts, one line each, under its row; a clash between two is noted, not blocked. */
+.ed-opt-sections { display: flex; flex-basis: 100%; flex-direction: column; width: 100%; margin: var(--space-4) 0 0; padding: 0 0 0 var(--space-16); list-style: none; }
+.ed-opt-sections label { display: block; overflow: hidden; line-height: 24px; font-family: var(--mono); color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.ed-opt-clash { color: var(--muted); }
