@@ -211,8 +211,9 @@ test("15 to 40%: every frame is its snapshot tile, nothing live", async ({ page 
 test("from 40%: the frames in reach are live iframes, never more than 8", async ({ page }) => {
   await open(page);
   await zoomInto(page, 0.45, 0.6);
-  await expect.poll(() => page.locator("iframe").count()).toBeGreaterThan(0);
-  const live = await page.locator("iframe").count();
+  // Counts the frames' apps (.ed-app), not every iframe: the host's hidden link-scan frame (hostPages.ts scanLinks) is no frame.
+  await expect.poll(() => page.locator("iframe.ed-app").count()).toBeGreaterThan(0);
+  const live = await page.locator("iframe.ed-app").count();
   expect(live).toBeLessThanOrEqual(8);
   // Far more than 8 frames are in the camera plus a screen of margin here: the budget is what holds it.
   const inView = await bodies(page).evaluateAll(
@@ -233,7 +234,7 @@ test("from 40%: the frames in reach are live iframes, never more than 8", async 
   // A pan keeps the budget (the frames that left are kept only in what the new ones leave of it).
   await page.mouse.wheel(600, 300);
   await page.waitForTimeout(200);
-  expect(await page.locator("iframe").count()).toBeLessThanOrEqual(8);
+  expect(await page.locator("iframe.ed-app").count()).toBeLessThanOrEqual(8);
 });
 
 test("snapshot to live is a 120 ms crossfade over the snapshot, never a white flash", async ({ page }) => {
@@ -322,14 +323,16 @@ test("a tile still being rendered: nothing for 300 ms, then a skeleton, then the
   release = true;
   for (const r of held.splice(0)) await r.fulfill({ contentType: "image/png", body: Buffer.from(png) });
   await expect(page.getByTestId("editor-frame-skeleton")).toHaveCount(0);
-  const tiles = await page.getByTestId("editor-snapshot").evaluateAll((els) =>
-    els.map((el) => ({
-      w: (el as HTMLImageElement).naturalWidth,
-      o: getComputedStyle(el).opacity,
-      d: getComputedStyle(el).display,
-      transition: getComputedStyle(el).transitionDuration,
-    })),
-  );
-  expect(tiles).toHaveLength(COLS * ROWS);
-  expect(tiles.every((t) => t.w > 0 && t.o === "1" && t.d !== "none" && t.transition === "0.12s")).toBe(true);
+  // Polled: on a loaded machine the 120 ms fade can still be finishing when the skeletons go.
+  const tiles = () =>
+    page.getByTestId("editor-snapshot").evaluateAll((els) =>
+      els.map((el) => ({
+        w: (el as HTMLImageElement).naturalWidth,
+        o: getComputedStyle(el).opacity,
+        d: getComputedStyle(el).display,
+        transition: getComputedStyle(el).transitionDuration,
+      })),
+    );
+  await expect.poll(async () => (await tiles()).length).toBe(COLS * ROWS);
+  await expect.poll(async () => (await tiles()).every((t) => t.w > 0 && t.o === "1" && t.d !== "none" && t.transition === "0.12s")).toBe(true);
 });
