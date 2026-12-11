@@ -48,7 +48,7 @@ export function tapHotUpdates(win: object, eventName: string): void {
     };
     /** Which dev server's channel `url` (with `protocols`) is, or null for the app's own. */
     const kindOf = (url: unknown, protocols: unknown, sse: boolean): string | null => {
-      let path = "";
+      let path: string;
       try {
         path = new URL(String(url), w.location && w.location.href).pathname;
       } catch {
@@ -64,7 +64,7 @@ export function tapHotUpdates(win: object, eventName: string): void {
     const listen = (channel: { addEventListener?: (t: string, f: (e: { data?: unknown }) => void) => void }, kind: string): void => {
       let building = false;
       channel.addEventListener?.("message", (e) => {
-        let msg: { type?: unknown; action?: unknown; errors?: unknown } | null = null;
+        let msg: { type?: unknown; action?: unknown; errors?: unknown } | null;
         try {
           msg = typeof e.data === "string" ? JSON.parse(e.data) : null;
         } catch {
