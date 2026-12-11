@@ -19,7 +19,7 @@ import {
   MCP_COORDINATION_TOOL_NAMES,
   mcpCoordinationJsonSchema,
 } from "@inspa/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerQuestionCommandHandler, ScopeCoordinator } from "./coordination.js";
 import { createMcpServer } from "./server.js";
 
@@ -52,6 +52,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
   scheduler.close();
+  vi.useRealTimers();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -160,28 +161,43 @@ describe("MCP coordination tools on the run scheduler (#199)", () => {
   });
 
   it("a lease not renewed for 30 s is released, and the next claim is granted", async () => {
+    // The lease sweep runs only when this test says (#1352): its interval is a fake one, and the clock is `now`.
+    scheduler.close();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    scheduler = new RunScheduler({ root, session: () => session, now: () => now, sweepMs: 20 });
+    coordinator = new ScopeCoordinator({ root, scheduler });
+    const sweep = () => vi.advanceTimersByTime(20);
+    // A run renews its lease once it has read its files' starting tree (git, so slow on a loaded runner). Moving the
+    // clock before that renewal lands would let it push A's expiry past the end of the test: wait for it first.
+    const started = new Set<string>();
+    scheduler.subscribe((r) => {
+      if (r.state === "running" && r.base) started.add(r.id);
+    });
+
     const a = await agent("agent-a");
     const b = await agent("agent-b");
     const ca = await a.claim(["src/B.tsx"]);
     const cb = await b.claim(["src/B.tsx"]);
     expect(cb).toMatchObject({ status: "queued", holder: "agent-a" });
     if (ca.status !== "granted" || cb.status !== "queued") throw new Error("unreachable");
+    await until(() => started.has(ca.leaseId), "A's run to start");
 
     // B keeps calling tools at 20 s: that renews B's leases, not A's.
     now += 20_000;
     await b.runs();
-    await new Promise((r) => setTimeout(r, 60));
+    sweep();
     expect(scheduler.get(ca.leaseId)?.state).toBe("running");
 
     // A calls one tool (any tool renews its lease), then goes quiet for 31 s.
     await a.runs();
     now += 29_000;
-    await new Promise((r) => setTimeout(r, 60));
+    sweep();
     expect(scheduler.get(ca.leaseId)?.state).toBe("running");
     now += 2_000;
-    await until(() => scheduler.get(ca.leaseId)?.state === "failed", "A's lease to expire");
+    sweep();
+    expect(scheduler.get(ca.leaseId)?.state).toBe("failed");
     expect(scheduler.get(ca.leaseId)?.error).toMatch(/lease expired/);
-    await until(() => scheduler.get(cb.leaseId)?.state === "running", "B to start");
+    expect(scheduler.get(cb.leaseId)?.state).toBe("running");
     expect(await b.claim(["src/B.tsx"])).toEqual({ status: "granted", leaseId: cb.leaseId });
     await b.call("release_scope", { leaseId: cb.leaseId });
   });
