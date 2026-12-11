@@ -14,9 +14,15 @@ import { decodeSourceMap } from "./sourcemap.js";
 import { frameOfStack, serverFrameOfStack } from "./stack.js";
 
 const ROOT = "/Users/dev/app";
-const CLIENT = "webpack-internal:///(app-pages-browser)/../../node_modules/next/dist/compiled/react-server-dom-webpack/cjs/react-server-dom-webpack-client.browser.development.js";
+const CLIENT =
+  "webpack-internal:///(app-pages-browser)/../../node_modules/next/dist/compiled/react-server-dom-webpack/cjs/react-server-dom-webpack-client.browser.development.js";
 const serverStack = (...frames: string[]) =>
-  ["Error: react-stack-top-frame", `    at fakeJSXCallSite (${CLIENT}:2623:14)`, ...frames.map((f) => `    at ${f}`), `    at Object.react_stack_bottom_frame (${CLIENT}:3448:12)`].join("\n");
+  [
+    "Error: react-stack-top-frame",
+    `    at fakeJSXCallSite (${CLIENT}:2623:14)`,
+    ...frames.map((f) => `    at ${f}`),
+    `    at Object.react_stack_bottom_frame (${CLIENT}:3448:12)`,
+  ].join("\n");
 
 const H1 = serverStack("InvoicesPage (about://React/Server/webpack-internal:///(rsc)/./app/invoices/page.tsx?11:31:88)");
 const TD = serverStack(
@@ -40,7 +46,9 @@ describe("serverFrameOfStack", () => {
   });
 
   it("is null for a client element's stack, React's placeholder, or a frame that is not a server one", () => {
-    expect(serverFrameOfStack(["Error: react-stack-top-frame", "    at exports.jsxDEV (http://x/react.js:1:1)", "    at A (http://x/src/A.tsx:2:10)"].join("\n"))).toBeNull();
+    expect(
+      serverFrameOfStack(["Error: react-stack-top-frame", "    at exports.jsxDEV (http://x/react.js:1:1)", "    at A (http://x/src/A.tsx:2:10)"].join("\n")),
+    ).toBeNull();
     expect(serverFrameOfStack(["Error: react-stack-top-frame", "    at UnknownOwner (http://x/react.js:1:1)"].join("\n"))).toBeNull();
     expect(serverFrameOfStack(serverStack("Page (http://x/src/page.tsx:2:10)"))).toBeNull();
     expect(serverFrameOfStack(undefined)).toBeNull();
@@ -154,12 +162,13 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
         },
       },
     });
-    const next = () => new Promise<void>((resolve) => {
-      const off = reader.onUpdate!(() => {
-        off();
-        resolve();
+    const next = () =>
+      new Promise<void>((resolve) => {
+        const off = reader.onUpdate!(() => {
+          off();
+          resolve();
+        });
       });
-    });
 
     let updated = next();
     expect(reader.miss!(serverFiber(), ROOT)).toBe("pending");

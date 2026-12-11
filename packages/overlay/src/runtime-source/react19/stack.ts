@@ -139,7 +139,9 @@ export function frameOfStack(stack: unknown): JsxFrame {
   }
   if (!frame) return null;
   // #1713: a named React frame in the `@` notation may be JavaScriptCore's too, with the same tail calls.
-  return unnamed || !first.v8 ? { url: frame.url, line: frame.line, column: frame.column, unproven: true } : { url: frame.url, line: frame.line, column: frame.column };
+  return unnamed || !first.v8
+    ? { url: frame.url, line: frame.line, column: frame.column, unproven: true }
+    : { url: frame.url, line: frame.line, column: frame.column };
 }
 
 /**

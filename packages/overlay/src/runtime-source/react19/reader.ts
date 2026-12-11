@@ -544,7 +544,11 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     return isObject(fiber) && typeof fiber.type === "string" && "_debugOwner" in fiber && !("_debugSource" in fiber);
   }
 
-  function outcomeOf(fiber: FiberLike, root: string, hints?: ReadHints): { outcome: Outcome; capture: Capture | null; versions: SourceVersions | null; server?: true } {
+  function outcomeOf(
+    fiber: FiberLike,
+    root: string,
+    hints?: ReadHints,
+  ): { outcome: Outcome; capture: Capture | null; versions: SourceVersions | null; server?: true } {
     const props = domProps(fiber.stateNode);
     const { capture, versions, win } = pageOf(fiber.stateNode);
     const call = capture && props !== undefined ? capture.lookup(props) : undefined;

@@ -62,7 +62,11 @@ it("a Server Component's element is marked, selects nothing, and pointing at it 
     tick = set;
     return h("span", { id: "tick" }, n);
   }
-  lib.ReactDOM.flushSync(() => root.render(h("main", { id: "server" }, h("h1", { id: "title" }, "Studio"), h("p", { id: "client", "data-inspa-src": "components/Board.tsx:4:5" }, "Board"), h(Tick))));
+  lib.ReactDOM.flushSync(() =>
+    root.render(
+      h("main", { id: "server" }, h("h1", { id: "title" }, "Studio"), h("p", { id: "client", "data-inspa-src": "components/Board.tsx:4:5" }, "Board"), h(Tick)),
+    ),
+  );
   unmount = () => lib.ReactDOM.flushSync(() => root.unmount());
 
   for (const id of ["server", "title"]) {

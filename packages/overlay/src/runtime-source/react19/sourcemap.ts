@@ -54,7 +54,14 @@ export interface DecodeOptions {
 }
 
 /** Decode one regular map into `out`, shifted by a section's offset. Throws on a malformed map. */
-function decodeInto(map: Record<string, unknown>, lineOffset: number, columnOffset: number, out: DecodedSourceMap, scriptUrl: string | undefined, options: DecodeOptions = {}): void {
+function decodeInto(
+  map: Record<string, unknown>,
+  lineOffset: number,
+  columnOffset: number,
+  out: DecodedSourceMap,
+  scriptUrl: string | undefined,
+  options: DecodeOptions = {},
+): void {
   if (typeof map.mappings !== "string" || !Array.isArray(map.sources)) throw new Error("not a source map");
   const sourceRoot = typeof map.sourceRoot === "string" ? map.sourceRoot : "";
   const firstSource = out.sources.length;
@@ -179,5 +186,11 @@ export function originalPosition(map: DecodedSourceMap, line: number, column: nu
   const source = map.sources[segment[1]];
   if (!source) return null;
   const text = map.contents[segment[1]] ?? null;
-  return { source, line: segment[2] + 1, column: segment[3] + 1, contentHash: map.contentHashes[segment[1]] ?? null, mark: text === null ? null : sourceMark(text, segment[2] + 1, segment[3] + 1) };
+  return {
+    source,
+    line: segment[2] + 1,
+    column: segment[3] + 1,
+    contentHash: map.contentHashes[segment[1]] ?? null,
+    mark: text === null ? null : sourceMark(text, segment[2] + 1, segment[3] + 1),
+  };
 }

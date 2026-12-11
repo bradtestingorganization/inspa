@@ -49,7 +49,12 @@ const tailStack = (origin: string) =>
  * Read host elements of one module version as tail calls. `elements`: the element's type, and the
  * source argument its call carries. Returns each element's place, or `none (<reason>)`.
  */
-async function readTailCalls(root: string, url: string, script: string, elements: { type: string; argument: { file: string; line: number; column: number }; stack?: string }[]) {
+async function readTailCalls(
+  root: string,
+  url: string,
+  script: string,
+  elements: { type: string; argument: { file: string; line: number; column: number }; stack?: string }[],
+) {
   const calls = new Map<unknown, CapturedCall>();
   const module = { url };
   win[CAPTURE] = { via: "vite", capLifted: true, wrap: (r: unknown) => r, lookup: (p: unknown) => calls.get(p) } as unknown as Capture;
@@ -57,7 +62,12 @@ async function readTailCalls(root: string, url: string, script: string, elements
   const origin = new URL(url).origin;
   const nodes = elements.map(({ type, argument, stack }, i) => {
     const props = { i };
-    calls.set(props, { source: { fileName: `${root}/${argument.file}`, lineNumber: argument.line, columnNumber: argument.column }, element: { type, props, _debugStack: { stack: stack ?? tailStack(origin) } }, epoch: 0, module });
+    calls.set(props, {
+      source: { fileName: `${root}/${argument.file}`, lineNumber: argument.line, columnNumber: argument.column },
+      element: { type, props, _debugStack: { stack: stack ?? tailStack(origin) } },
+      epoch: 0,
+      module,
+    });
     const el = document.createElement(type);
     const fiber = { tag: 5, type, stateNode: el, memoizedProps: props, return: null, child: null, sibling: null, alternate: null, _debugOwner: null };
     (el as unknown as Record<string, unknown>)["__reactProps$test"] = props;
@@ -112,7 +122,16 @@ describe("the check of a module version's code against its map", () => {
     expect(checkUses({ ok: false, reason: "eval" }, map)).toBeNull();
     expect(vouches(null, 1, 1)).toBe(false);
     // One call that writes no argument out, and no argument of the module is used, the agreeing ones included.
-    const check = checkUses({ ok: true, calls: [{ line: 1, column: 1, argument: { line: 1, column: 1 } }, { line: 1, column: 5, argument: null }] }, map);
+    const check = checkUses(
+      {
+        ok: true,
+        calls: [
+          { line: 1, column: 1, argument: { line: 1, column: 1 } },
+          { line: 1, column: 5, argument: null },
+        ],
+      },
+      map,
+    );
     expect(counts(check)).toEqual({ agree: 1, disagree: 1, unverifiable: 1 });
     expect(vouches(check, 1, 1)).toBe(false);
   });
@@ -209,12 +228,16 @@ describe("a UI kit's file: three one-element components that each return a <div>
 
   /** The module as a dev server would send it: one call per component, `lineShift`/`columnShift` added to each literal, and a map from each callee to its `<div`. */
   function script(lineShift: number, columnShift: (i: number) => number = () => 0, extra = "") {
-    const generated = [`${RUNTIME_IMPORT}const _jsxDEV = __vite__cjsImport0_react_jsxDevRuntime["jsxDEV"];const _jsxFileName = '/Users/dev/app/src/ui/Card.tsx';${extra}`];
+    const generated = [
+      `${RUNTIME_IMPORT}const _jsxDEV = __vite__cjsImport0_react_jsxDevRuntime["jsxDEV"];const _jsxFileName = '/Users/dev/app/src/ui/Card.tsx';${extra}`,
+    ];
     const mappings: string[] = [""];
     DIVS.forEach(({ line, column }, i) => {
       generated.push(`export function C${i}(p) {`);
       mappings.push("");
-      generated.push(`\treturn _jsxDEV("div", { children: p.children }, void 0, false, { fileName: _jsxFileName, lineNumber: ${line + lineShift}, columnNumber: ${column + columnShift(i)} }, this);`);
+      generated.push(
+        `\treturn _jsxDEV("div", { children: p.children }, void 0, false, { fileName: _jsxFileName, lineNumber: ${line + lineShift}, columnNumber: ${column + columnShift(i)} }, this);`,
+      );
       mappings.push(segment(8, line - 1, column - 1));
       generated.push("}");
       mappings.push("");
@@ -229,11 +252,22 @@ describe("a UI kit's file: three one-element components that each return a <div>
     const vite7 = own.map((c) => ({ ...c, argument: { ...c.argument, line: c.argument.line + 19 } }));
     expect(await readTailCalls(ROOT, URL_, script(19), vite7)).toEqual(Array(3).fill("none (unread-stack)"));
     const vite6 = own.map((c, i) => ({ ...c, argument: { ...c.argument, column: c.argument.column + (i === 1 ? -2 : 0) } }));
-    expect(await readTailCalls(ROOT, URL_, script(0, (i) => (i === 1 ? -2 : 0)), vite6)).toEqual(["src/ui/Card.tsx:2:10", "none (unread-stack)", "src/ui/Card.tsx:8:10"]);
+    expect(
+      await readTailCalls(
+        ROOT,
+        URL_,
+        script(0, (i) => (i === 1 ? -2 : 0)),
+        vite6,
+      ),
+    ).toEqual(["src/ui/Card.tsx:2:10", "none (unread-stack)", "src/ui/Card.tsx:8:10"]);
   });
 
   it("QA's App.tsx shape: a React.createElement in the module counts for nothing, the <div>s keep their own lines", async () => {
-    const text = script(0, () => 0, 'import React from "/node_modules/.vite/deps/react.js?v=1";export const I = () => React.createElement("i", { className: "icon" });');
+    const text = script(
+      0,
+      () => 0,
+      'import React from "/node_modules/.vite/deps/react.js?v=1";export const I = () => React.createElement("i", { className: "icon" });',
+    );
     expect(await readTailCalls(ROOT, URL_, text, own)).toEqual(["src/ui/Card.tsx:2:10", "src/ui/Card.tsx:5:10", "src/ui/Card.tsx:8:10"]);
   });
 
@@ -317,7 +351,7 @@ describe("QA on PR #1773: an element that may carry another element's argument i
   });
 
   it("QA's lazily imported chunk: the module that imports it stays vouched for, the chunk is checked on its own", async () => {
-    const host = script("lazy(() => import(\"/src/LazyHand.tsx\"))");
+    const host = script('lazy(() => import("/src/LazyHand.tsx"))');
     expect(await readTailCalls(ROOT, URL_, host, elements.slice(0, 2))).toEqual(["src/Hand.tsx:3:28", "src/Hand.tsx:4:28"]);
     const chunkUrl = "http://127.0.0.1:5173/src/LazyHand.tsx";
     const chunk = script(VARIANTS["an aliased import, a variable (QA's Alias.tsx)"]!).replace('sources: ["/src/Hand.tsx"]', 'sources: ["/src/LazyHand.tsx"]');
@@ -333,7 +367,8 @@ describe("QA on PR #1773: an element that may carry another element's argument i
 
   it("#1775, Firefox: HandA's proven frame agrees with its argument, and still HandC's argument is not used", async () => {
     const RT = "http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=1:196:30";
-    const firefox = (fn: string, line: number) => `require_react_jsx_dev_runtime_development</exports.jsxDEV@${RT}\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\n${fn}@${URL_}:${line}:28`;
+    const firefox = (fn: string, line: number) =>
+      `require_react_jsx_dev_runtime_development</exports.jsxDEV@${RT}\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\n${fn}@${URL_}:${line}:28`;
     const withFrames = [
       { ...elements[0]!, stack: firefox("HandA", 2) }, // maps to the <div of line 3: a proven frame, and its argument agrees
       { ...elements[1]!, stack: firefox("HandB", 3) },
@@ -341,10 +376,18 @@ describe("QA on PR #1773: an element that may carry another element's argument i
     ];
     for (const variant of ["a variable (QA's HandC)", "an aliased import, a variable (QA's Alias.tsx)"]) {
       // HandA and HandB by their own frames; HandC refused (main placed it at HandA's line, src/Hand.tsx:3:28).
-      expect(await readTailCalls(ROOT, URL_, script(VARIANTS[variant]!), withFrames)).toEqual(["src/Hand.tsx:3:28", "src/Hand.tsx:4:28", "none (unread-stack)"]);
+      expect(await readTailCalls(ROOT, URL_, script(VARIANTS[variant]!), withFrames)).toEqual([
+        "src/Hand.tsx:3:28",
+        "src/Hand.tsx:4:28",
+        "none (unread-stack)",
+      ]);
     }
     // The aliased maker with HandA's numbers written out: HandA by its frame, HandC refused.
-    expect(await readTailCalls(ROOT, URL_, script(`make("div", {}, undefined, false, ${LIT(3)}, undefined)`), withFrames)).toEqual(["src/Hand.tsx:3:28", "src/Hand.tsx:4:28", "none (unread-stack)"]);
+    expect(await readTailCalls(ROOT, URL_, script(`make("div", {}, undefined, false, ${LIT(3)}, undefined)`), withFrames)).toEqual([
+      "src/Hand.tsx:3:28",
+      "src/Hand.tsx:4:28",
+      "none (unread-stack)",
+    ]);
   });
 
   it("a HandC whose call writes its own place is checked like the others", async () => {
