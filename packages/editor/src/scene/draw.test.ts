@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
-import { absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, rectBetween, resizeBox, resizeOps, type Tool } from "./draw.js";
+import { absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, rectBetween, resizeBox, resizeOps, rotateBy, rotateOps, type Tool } from "./draw.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 // frame f (100,100 200x200) holding frame g (20,20 100x100, so 120..220 on the draft) holding rect r (10,10 30x30, so 130..160)
@@ -142,6 +142,26 @@ describe("resizing drawn layers (WF-2)", () => {
     expect(moveOps(scene, ["r", "n"], { x: 1, y: 0 }, undefined)).toEqual([
       { op: "update", id: "r", patch: { box: box(11, 10, 30, 30) } },
       { op: "update", id: "n", patch: { box: { ...box(401, 0, 50, 50) } } },
+    ]);
+  });
+});
+
+describe("rotating drawn layers (WF-2)", () => {
+  it("⇧ snaps the angle to 15° steps, and it stays in -180..180", () => {
+    expect(rotateBy(0, 22, true)).toBe(15);
+    expect(rotateBy(0, 23, true)).toBe(30);
+    expect(rotateBy(170, -170, false)).toBe(20);
+  });
+  it("one layer turns in place; two swing round their union's centre", () => {
+    expect(rotateOps(scene, ["r"], { x: 145, y: 145 }, 90)).toEqual([{ op: "update", id: "r", patch: { box: { ...box(10, 10, 30, 30), rotation: 90 } } }]);
+    const two = applySceneOps(emptyScene(), [
+      { op: "create", layer: { id: "a", kind: "rect", parent: null, box: box(0, 0, 10, 10) } },
+      { op: "create", layer: { id: "b", kind: "rect", parent: null, box: box(90, 0, 10, 10) } },
+    ]);
+    const ops = rotateOps(two, ["a", "b"], { x: 50, y: 5 }, 90);
+    expect(ops.map((o) => (o.op === "update" ? o.patch.box : null))).toEqual([
+      { ...box(45, -45, 10, 10), rotation: 90 },
+      { ...box(45, 45, 10, 10), rotation: 90 },
     ]);
   });
 });

@@ -39,3 +39,7 @@
 .ed-draw-handle[data-draw-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
 .ed-draw-handle[data-draw-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
 .ed-draw-handle[data-draw-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
+/* The rotate handle: a round knob above the top edge's middle (⇧ turns in 15° steps). */
+.ed-draw-handles[data-turn] { transition: none; }
+.ed-draw-rotate { left: 50%; top: calc(-20 * var(--ed-px, 1px)); border-radius: 50%; cursor: grab; }
+.ed-draw-handles[data-turn] .ed-draw-rotate { cursor: grabbing; }

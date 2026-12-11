@@ -28,6 +28,7 @@ import {
   HANDLES,
   TOOL_KEYS,
   absOrigin,
+  angleAt,
   createFor,
   dropTarget,
   frameAt,
@@ -40,6 +41,8 @@ import {
   rectBetween,
   resizeBox,
   resizeOps,
+  rotateBy,
+  rotateOps,
   type Handle,
   type Pt,
   type Rect,
@@ -62,7 +65,9 @@ import "./draw-layer.css";
 type MoveDrag = { kind: "move"; ids: string[]; a: Pt; d: Pt; base: Rect; others: Rect[]; parent?: Rect; into: string | null; from: string | null };
 /** A resize by one of the selection's handles: `base` is the union box at the press, `cur` where it is now. */
 type ResizeDrag = { kind: "resize"; ids: string[]; handle: Handle; a: Pt; base: Rect; cur: Rect; others: Rect[]; parent?: Rect };
-type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | MoveDrag | ResizeDrag;
+/** A turn by the rotate handle, about the union box's centre `c`: `a0` the pointer's angle at the press, `deg` the turn so far. */
+type RotateDrag = { kind: "rotate"; ids: string[]; c: Pt; a0: number; deg: number; base: Rect };
+type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | MoveDrag | ResizeDrag | RotateDrag;
 
 /** The union box of `ids` on the canvas. */
 function unionBox(scene: Scene, ids: readonly string[]): Rect {
@@ -310,6 +315,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (!d) return;
       const p = at(e);
       if (d.kind === "draw") return setDragBoth({ ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) });
+      if (d.kind === "rotate") return setDragBoth({ ...d, deg: rotateBy(d.a0, angleAt(d.c, p), e.shiftKey) });
       if (d.kind === "resize") {
         // ⇧ keeps the aspect, ⌥ resizes from the centre; a plain resize snaps the edges in hand (⌘ or Ctrl: no snap).
         const raw = resizeBox(d.base, d.handle, { x: p.x - d.a.x, y: p.y - d.a.y }, { aspect: e.shiftKey, centre: e.altKey });
@@ -360,6 +366,10 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         view.getState().endGesture(e.shiftKey);
         return;
       }
+      if (d.kind === "rotate") {
+        if (d.deg) run(rotateOps(readScene(doc), d.ids, d.c, d.deg));
+        return;
+      }
       if (d.kind === "resize") {
         const c = d.cur;
         if (c.x !== d.base.x || c.y !== d.base.y || c.w !== d.base.w || c.h !== d.base.h) run(resizeOps(readScene(doc), d.ids, d.base, c));
@@ -379,7 +389,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (!target) return;
       const chrome = !!target.closest("button, input, textarea, select, a, [role=menu], [role=dialog], .ed-isl, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom");
       // A selection handle: resize the picked layers (their union box) from it.
-      const handle = (target.closest("[data-draw-handle]") as HTMLElement | null)?.dataset.drawHandle as Handle | undefined;
+      const handle = (target.closest("[data-draw-handle]") as HTMLElement | null)?.dataset.drawHandle as Handle | "rotate" | undefined;
       if (handle && toolRef.current === null && selRef.current.length) {
         e.stopPropagation();
         e.preventDefault();
@@ -387,7 +397,11 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const ids = selRef.current.map((r) => r.id).filter((id) => scene.layers[id] && !scene.layers[id]!.locked);
         if (!ids.length) return;
         const m = startMove(scene, ids, at(e), viewRect(view.getState().camera, el.clientWidth, el.clientHeight));
-        setDragBoth({ kind: "resize", ids, handle, a: m.a, base: m.base, cur: m.base, others: m.others, ...(m.parent ? { parent: m.parent } : {}) });
+        if (handle === "rotate") {
+          const c = { x: m.base.x + m.base.w / 2, y: m.base.y + m.base.h / 2 };
+          setDragBoth({ kind: "rotate", ids, c, a0: angleAt(c, m.a), deg: 0, base: m.base });
+        } else
+          setDragBoth({ kind: "resize", ids, handle, a: m.a, base: m.base, cur: m.base, others: m.others, ...(m.parent ? { parent: m.parent } : {}) });
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
         window.addEventListener("pointercancel", onUp);
@@ -548,7 +562,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   // The selection's box and its eight handles (select mode, nothing being drawn or edited): a resize shows the new box.
   const picked = selection.filter((r) => layers.layers[r.id] && !layers.layers[r.id]!.locked).map((r) => r.id);
   const handlesBox: Rect | null =
-    drag?.kind === "resize" ? drag.cur : tool === null && !editing && !drag && picked.length ? unionOf(layers, picked) : null;
+    drag?.kind === "resize" ? drag.cur : drag?.kind === "rotate" ? drag.base : tool === null && !editing && !drag && picked.length ? unionOf(layers, picked) : null;
   // The frame a move would drop into, when it is not where the layers already are.
   const into = drag?.kind === "move" && drag.into && drag.into !== drag.from && layers.layers[drag.into] ? drag.into : null;
   const intoBox = into ? { ...absOrigin(layers, into), w: layers.layers[into]!.box.w, h: layers.layers[into]!.box.h } : null;
@@ -569,8 +583,16 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           className="ed-draw-handles"
           data-testid="editor-draw-handles"
           data-resizing={drag?.kind === "resize" ? "" : undefined}
-          style={{ left: handlesBox.x, top: handlesBox.y, width: handlesBox.w, height: handlesBox.h }}
+          style={{
+            left: handlesBox.x,
+            top: handlesBox.y,
+            width: handlesBox.w,
+            height: handlesBox.h,
+            ...(drag?.kind === "rotate" ? { transform: `rotate(${drag.deg}deg)` } : {}),
+          }}
+          data-turn={drag?.kind === "rotate" ? drag.deg : undefined}
         >
+          <span className="ed-draw-handle ed-draw-rotate" data-draw-handle="rotate" data-testid="editor-draw-handle-rotate" aria-label="Rotate" />
           {HANDLES.map((h) => (
             <span key={h} className="ed-draw-handle" data-draw-handle={h} data-testid={`editor-draw-handle-${h}`} />
           ))}

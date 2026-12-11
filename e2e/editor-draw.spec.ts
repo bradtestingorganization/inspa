@@ -426,4 +426,19 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
   await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(1);
   await page.keyboard.press("Shift+ArrowRight");
   await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(11);
+
+  // The rotate knob above the box: a quarter turn round its centre, ⇧ in 15° steps, one undo step.
+  const knob = (await page.getByTestId("editor-draw-handle-rotate").boundingBox())!;
+  const r = (await rect.boundingBox())!;
+  const c = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
+  await page.mouse.down();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(c.x + 60, c.y - 60, { steps: 4 });
+  await page.mouse.move(c.x + 80, c.y + 2, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(rect).toHaveCSS("transform", /matrix\(6\.12[0-9e-]+, 1, -1, 6\.12[0-9e-]+|matrix\(0, 1, -1, 0/);
+  await page.keyboard.press("Control+z");
+  await expect(rect).toHaveCSS("transform", "none");
 });

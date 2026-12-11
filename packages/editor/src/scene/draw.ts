@@ -192,6 +192,41 @@ export function resizeOps(scene: Scene, ids: readonly string[], from: Rect, to: 
   return ops;
 }
 
+/** The angle in degrees of `p` around `c` (0 to the right, clockwise on screen). */
+export const angleAt = (c: Pt, p: Pt): number => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+
+/** A rotation drag's angle: ⇧ snaps it to 15° steps. Kept in -180..180. */
+export function rotateBy(a0: number, a1: number, snap: boolean): number {
+  let d = a1 - a0;
+  d = ((((d + 180) % 360) + 360) % 360) - 180;
+  return snap ? Math.round(d / 15) * 15 : Math.round(d * 10) / 10;
+}
+
+/** The ops of rotating the picked layers by `deg` about `c` (canvas px): each turns, and its centre swings round `c`. */
+export function rotateOps(scene: Scene, ids: readonly string[], c: Pt, deg: number): SceneOp[] {
+  if (!deg) return [];
+  const picked = new Set(ids);
+  const rad = (deg * Math.PI) / 180;
+  const ops: SceneOp[] = [];
+  for (const id of ids) {
+    const l = scene.layers[id];
+    if (!l || l.locked) continue;
+    let up = l.parent ? scene.layers[l.parent] : undefined;
+    while (up && !picked.has(up.id)) up = up.parent ? scene.layers[up.parent] : undefined;
+    if (up) continue;
+    const abs = absOrigin(scene, id);
+    const po = l.parent ? absOrigin(scene, l.parent) : { x: 0, y: 0 };
+    const mx = abs.x + l.box.w / 2 - c.x;
+    const my = abs.y + l.box.h / 2 - c.y;
+    const nx = c.x + mx * Math.cos(rad) - my * Math.sin(rad);
+    const ny = c.y + mx * Math.sin(rad) + my * Math.cos(rad);
+    const r = ((((l.box.rotation ?? 0) + deg + 180) % 360) + 360) % 360 - 180;
+    const box = { ...l.box, x: Math.round(nx - l.box.w / 2 - po.x), y: Math.round(ny - l.box.h / 2 - po.y), rotation: Math.round(r * 10) / 10 };
+    ops.push({ op: "update", id, patch: { box } });
+  }
+  return ops;
+}
+
 /** The rectangle between two corners, whichever way the drag went. */
 export const rectBetween = (a: Pt, b: Pt): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 
