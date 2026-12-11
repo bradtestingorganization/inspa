@@ -243,6 +243,18 @@ export function changedFiles(before, after) {
  * `diagDir`: where a run that did not pass leaves `failure.png` (the editor page as it was); what the canvas held then
  * is `diagnostics` in the returned object (#1007: a hosted runner's failures could not be read from text alone).
  */
+/**
+ * Why a committed direct edit left every file as it was, from the Inspa server's answers to the page (#969): the text
+ * edit it refused (409 busy, 422 stale, ...), or none sent at all. Empty when it said yes, which points at the file
+ * watch instead. `answers`: `{ api, status, reason?, error? }` in the order they came.
+ */
+export function serverSaid(answers) {
+  const edit = answers.filter((a) => a.api === "/api/text-edit").at(-1);
+  if (!edit) return " (the editor sent the Inspa server no text edit)";
+  if (edit.status >= 400) return ` (the Inspa server answered ${edit.status}${edit.reason ? ` ${edit.reason}` : ""}${edit.error ? `: ${edit.error}` : ""})`;
+  return "";
+}
+
 export async function measure({
   url,
   t0,
@@ -336,7 +348,13 @@ export async function measure({
       window.addEventListener("message", (event) => {
         const d = event.data;
         if (d && d.type === "inspa:select") window.__compatSelects.push({ src: typeof d.src === "string" ? d.src : "", tag: d.tag, t: Date.now() });
-        if (d && (d.type === "inspa:tree" || (typeof d.type === "string" && d.type.startsWith("inspa:text-")))) trace({ message: d.type, src: d.src });
+        if (d && (d.type === "inspa:tree" || (typeof d.type === "string" && d.type.startsWith("inspa:text-"))))
+          // A commit says what it carries (#969): typed text that never reached the field commits the wrong words.
+          trace({
+            message: d.type,
+            src: d.src,
+            ...(d.type === "inspa:text-commit" ? { text: String(d.text ?? "").slice(0, 80), before: String(d.before ?? "").slice(0, 80) } : {}),
+          });
       });
     });
     // Editor 2 (#1007) shields its frames: the pointer reaches the canvas and the editor hit-tests the frame's boxes, so
@@ -636,6 +654,7 @@ export async function measure({
     let frameTrace = [];
     let editT0 = null;
     let editDoc = null;
+    let onTextAnswer = null;
     const noteFrameTrace = async () => {
       frameTrace = await app
         .locator("html")
@@ -652,6 +671,18 @@ export async function measure({
       out.edit.file = manifest.edit.file ?? el.source.split(":")[0];
       if (Date.now() > t0 + editUntilMs) throw new Error(`not tried: no time left after ${Math.round(editUntilMs / 1000)}s`);
       await reopenIfGone("the direct edit");
+      const toasts = new Set();
+      // The editor's notices so far, once each, into the trace (a refused commit says why in one).
+      const noteToasts = async () => {
+        for (const text of await page
+          .locator('[data-testid="editor-toast"]')
+          .allTextContents()
+          .catch(() => []))
+          if (text.trim() && !toasts.has(text.trim())) {
+            toasts.add(text.trim());
+            editTrace.push({ t: Date.now(), toast: text.trim().slice(0, 200) });
+          }
+      };
       // Poll the app frame until it has the field ("attached") or not ("detached").
       const editField = async (state, timeoutMs) => {
         const count = () =>
@@ -660,19 +691,41 @@ export async function measure({
             .count()
             .catch(() => 0);
         for (const until = Date.now() + timeoutMs; ; await sleep(100)) {
-          for (const text of await page
-            .locator('[data-testid="editor-toast"]')
-            .allTextContents()
-            .catch(() => []))
-            if (text.trim() && !toasts.has(text.trim())) {
-              toasts.add(text.trim());
-              editTrace.push({ t: Date.now(), toast: text.trim().slice(0, 200) });
-            }
+          await noteToasts();
           if ((await count()) > 0 === (state === "attached")) return;
           if (Date.now() > until) throw new Error(`no text edit field ${state === "attached" ? "appeared" : "went away"} within ${timeoutMs / 1000}s`);
         }
       };
-      const toasts = new Set();
+      // What the Inspa server answered (#969): a commit the file never got is either never sent, or refused (409 busy,
+      // 422 stale, ...); the answer goes in the trace and in the error.
+      const answers = [];
+      onTextAnswer = (response) => {
+        const path = (() => {
+          try {
+            return new URL(response.url()).pathname;
+          } catch {
+            return "";
+          }
+        })();
+        if (path !== "/api/text" && path !== "/api/text-edit") return;
+        const t = Date.now();
+        const status = response.status();
+        void response
+          .json()
+          .catch(() => ({}))
+          .then((body) => {
+            const answer = {
+              t,
+              api: path,
+              status,
+              ...(body?.ok === false || status >= 400 ? { reason: body?.reason, error: String(body?.error ?? "").slice(0, 200) } : {}),
+            };
+            if (path === "/api/text") answer.editable = body?.editable;
+            answers.push(answer);
+            editTrace.push(answer);
+          });
+      };
+      page.on("response", onTextAnswer);
       editT0 = Date.now();
       editDoc = await appDoc();
       const before = snapshotFiles(workDir);
@@ -686,7 +739,20 @@ export async function measure({
         await sleep(600);
         const pressed = Date.now();
         editTrace.push({ t: pressed, gesture });
-        await target(el).dblclick({ timeout: 5000 });
+        // A double-click Playwright could not make says why in its call log (what covered the element, say): kept in the trace.
+        await target(el)
+          .dblclick({ timeout: 5000 })
+          .catch((err) => {
+            editTrace.push({
+              t: Date.now(),
+              dblclick: String(err.message ?? err)
+                .split("\n")
+                .slice(0, 12)
+                .join(" | ")
+                .slice(0, 600),
+            });
+            throw err;
+          });
         out.edit.attempted = true;
         out.edit.gestures = gesture;
         // The text edit's field is the element itself, made editable in the app frame.
@@ -706,6 +772,7 @@ export async function measure({
       await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
       await page.keyboard.press("Enter");
       for (const until = Date.now() + 30_000; Date.now() < until && !out.edit.fileChanged; await sleep(250)) {
+        await noteToasts();
         const after = snapshotFiles(workDir);
         out.edit.changedFiles = changedFiles(before, after);
         const wrote = out.edit.changedFiles.filter((file) => after.get(file).includes(manifest.edit.text));
@@ -737,10 +804,12 @@ export async function measure({
         if (out.edit.pageChanged) out.edit.pageChangedVia = "reload";
       }
       out.edit.success = out.edit.fileChanged && out.edit.pageChanged;
-      if (!out.edit.success) out.edit.error = !out.edit.fileChanged ? "no source file got the new text" : "the page does not show the new text";
+      if (!out.edit.success)
+        out.edit.error = !out.edit.fileChanged ? `no source file got the new text${serverSaid(answers)}` : "the page does not show the new text";
     } catch (err) {
       out.edit.error = String(err.message ?? err).split("\n")[0];
     }
+    if (onTextAnswer) page.off("response", onTextAnswer);
     if (editT0 !== null) {
       const top = await page.evaluate(() => window.__compatEditTrace ?? []).catch(() => []);
       out.edit.trace = [...editTrace, ...top, ...frameTrace.map((e) => ({ ...e, frame: true }))]
