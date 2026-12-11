@@ -63,6 +63,9 @@ import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
 import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
+import { addDraftAt, pasteTextAt } from "./scene/canvasMenu.js";
+import { can } from "./people/roles.js";
+import { useRole } from "./people/useRole.js";
 import { layersIn } from "./scene/draw.js";
 import { canvasScene } from "./scene/canvasScene.js";
 import { readScene } from "./scene/yscene.js";
@@ -216,11 +219,35 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // Show connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
   // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
   const { arrange, rearrange } = useArrange(docApi, frameCommands, root);
+  // Paste and Add a draft (SH-1) draw into the canvas scene where the menu opened, one undo step each, like F and T;
+  // the new layer is picked, so Delete or the inspector acts on it next. A viewer's menu has neither.
+  const editable = can(useRole(), "edit");
+  const drawVerbs = useMemo(() => {
+    if (!editable) return {};
+    const where = () => {
+      const el = root.current;
+      return pointer.current ?? (el ? toCanvas(view.getState().camera, el.clientWidth / 2, el.clientHeight / 2) : { x: 0, y: 0 });
+    };
+    const pick = (l: ReturnType<typeof addDraftAt>) => {
+      if (l) view.getState().setDrawSelection([refOf(l)]);
+    };
+    return {
+      addDraft: () => pick(addDraftAt(where())),
+      paste: () => {
+        const at = where();
+        navigator.clipboard?.readText?.().then(
+          (text) => pick(pasteTextAt(text, at)),
+          () => undefined,
+        );
+      },
+    };
+  }, [editable, view]);
   useEffect(
     () =>
       registerMenu(
         "canvas",
         emptyCanvasItems({
+          ...drawVerbs,
           addNote: placeNote,
           arrange,
           rearrange,
@@ -230,7 +257,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           fitAll: personFit,
         }),
       ),
-    [arrange, rearrange, personFit, placeNote, view, docApi],
+    [arrange, rearrange, personFit, placeNote, view, docApi, drawVerbs],
   );
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
   useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
