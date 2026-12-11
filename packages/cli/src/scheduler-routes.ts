@@ -24,6 +24,11 @@
  *   POST /api/runs/stop-all           → { ok, stopped: [ids] } (runs landing finish landing)
  *   POST /api/runs/reorder { ids }    → { ok, queued: [ids] }; 409 `not-queued` when one is not queued (nothing moves)
  *   POST /api/questions/answer { questionId, answer } → { ok, questionId }; 404 `not-found`
+ *   POST /api/coordination/call { client?, tool, args? } → { ok, result }: `inspa mcp`'s bridge (protocol
+ *                                       `coordinationCommands`): one coordination tool (`claim_scope`, `release_scope`,
+ *                                       `report_progress`, `post_comment`, `list_runs`) run on this coordinator as MCP
+ *                                       client `client`; `result` is the tool's MCP result (an error result too)
+ *   POST /api/coordination/touch { client? } → { ok }: the client's leases renewed (any other tool call it made)
  *
  * A bad body is 400 `invalid-request` with the first rule it broke, never the value sent.
  *
@@ -34,8 +39,12 @@
  * a lock after the agent wrote, so a lock is checked before: a target whose file holds any element locked from agents
  * (`.inspa/controls.json`, read per enqueue) is refused, the target itself or not. It over-refuses, never under.
  *
- * Not yet here (#556): the HTTP bridge that gives the stdio `inspa mcp` this coordinator, `/api/edit` runs going
- * through this scheduler, and lanes (the Settings toggle and the lane dev server).
+ * The stdio `inspa mcp` reaches this coordinator through `/api/coordination/*` (mcp/coordination-bridge.ts), so an
+ * agent in the user's own terminal holds its leases on this scheduler, beside inspa's own runs. Its `ask_designer`
+ * stays the runs desk's (`/api/runs/ask`) until the editor renders `question.asked`.
+ *
+ * Not yet here (#556): `/api/edit` runs going through this scheduler, and lanes (the Settings toggle and the lane dev
+ * server).
  */
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -58,6 +67,8 @@ import {
 import {
   answerQuestionCommand,
   cancelRunCommand,
+  coordinationCallCommand,
+  coordinationTouchCommand,
   enqueueRunsCommand,
   reorderRunsCommand,
   stopAllRunsCommand,
@@ -67,6 +78,7 @@ import {
 import { commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
 import type { EventBus } from "./event-bus.js";
 import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
+import { coordinationTools } from "./mcp/coordination-tools.js";
 
 /** The routes' paths, as the commands name them (spelled here so the CLI's route table lists them). */
 export const SCHEDULER_ROUTE_PATHS = {
@@ -75,6 +87,8 @@ export const SCHEDULER_ROUTE_PATHS = {
   stopAll: "/api/runs/stop-all",
   reorder: "/api/runs/reorder",
   answer: "/api/questions/answer",
+  coordinationCall: "/api/coordination/call",
+  coordinationTouch: "/api/coordination/touch",
 } as const;
 
 export interface DaemonRunsOptions {
@@ -226,6 +240,8 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
   const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
 
   const work = opts.work ?? agentRunWork;
+  // `inspa mcp`'s bridge runs the same tools an in-process MCP server would serve on this coordinator.
+  const bridged = new Map(coordinationTools(coordinator).map((t) => [t.name, t]));
   const routes: CommandRoute[] = [
     commandRoute(enqueueRunsCommand, ENQUEUE_BODY, (body) => {
       const parsed = enqueueRunsCommand.request.safeParse(body);
@@ -284,6 +300,23 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
     commandRoute(answerQuestionCommand, BODY, (body) => {
       const { status, body: reply } = answerQuestionCommandHandler(coordinator, body);
       return [status, reply];
+    }),
+    commandRoute(coordinationCallCommand, BODY, async (body) => {
+      const parsed = coordinationCallCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      const { client, tool, args } = parsed.data;
+      const run = bridged.get(tool);
+      if (!run) return [400, { error: `${tool} is not a coordination tool.`, reason: "invalid-request" }];
+      // Any call is a sign of life from this client, as in `inspa mcp`'s own callTool.
+      coordinator.touch(client);
+      const result = await run.run(args ?? {}, { root: opts.root, ...(client ? { client } : {}) });
+      return [200, { ok: true, result }];
+    }),
+    commandRoute(coordinationTouchCommand, BODY, (body) => {
+      const parsed = coordinationTouchCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      coordinator.touch(parsed.data.client);
+      return [200, { ok: true }];
     }),
   ];
 
