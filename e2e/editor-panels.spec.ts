@@ -335,7 +335,38 @@ for (const scheme of ["light", "dark"] as const) {
 // The longest F flight (camera.ts: 280 to 520 ms, longer for farther).
 const MAX_FLIGHT_MS = 520;
 
+/** Resolves once the canvas world's transform has not changed for `ms`, checked on every animation frame (fails
+ * after 15 s of a camera that never stops). */
+async function cameraStill(page: Page, ms: number) {
+  const still = await page.evaluate(
+    (hold) =>
+      new Promise<boolean>((done) => {
+        const world = document.querySelector<HTMLElement>("[data-testid=editor-world]");
+        if (!world) return done(false);
+        const t0 = performance.now();
+        let last = world.style.transform;
+        let since = t0;
+        const tick = () => {
+          const now = performance.now();
+          if (world.style.transform !== last) {
+            last = world.style.transform;
+            since = now;
+          }
+          if (now - since >= hold) return done(true);
+          if (now - t0 > 15_000) return done(false);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    ms,
+  );
+  expect(still, `the camera held still for ${ms} ms`).toBe(true);
+}
+
 test("no long task over 50 ms while the edge drags or a row's flight runs; popovers draw over the rail", async ({ page }, info) => {
+  // Opening the demo, waiting for a still camera and the live mount, all on a loaded runner: more than the default
+  // 30 s harness timeout (#1520). Not a budget: the moments below keep theirs.
+  test.setTimeout(90_000);
   // The config reduces motion for every test, and with it a row's click jumps the camera (no flight at all): this
   // test is about the flight, so it runs with motion on.
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -352,8 +383,13 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   await page.keyboard.press("ControlOrMeta+1");
   const edge = page.getByRole("separator", { name: "Panel width" });
   await expect(edge).toBeVisible();
-  // Settled: every frame has painted, then two quiet animation frames.
+  // Settled: every frame has painted, then the camera has stopped moving (#1520). The row's flight below stops where
+  // it is when anything else writes the camera (panels/flights.ts), and on a loaded runner the open's own late camera
+  // moves (the first fit, the pages bar's refit, the ease back inside the bounds) can still be running when the
+  // measured moments start: CI saw the flight cut short 169 ms in. So wait until the world's transform has held for
+  // longer than the longest flight, counted in animation frames, not in a fixed delay.
   await expect(page.locator("[data-frame]:not([data-painted])")).toHaveCount(0, { timeout: 30_000 });
+  await cameraStill(page, MAX_FLIGHT_MS + 100);
   await page.evaluate(
     () =>
       new Promise<void>((done) => {
@@ -407,7 +443,10 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
           if (now !== last) marks.landed = performance.now();
           last = now;
           if (!marks.live && body.dataset.detail === "live") marks.live = performance.now();
-          if (performance.now() - marks.click! < 1500) requestAnimationFrame(watch);
+          // Until the frame is live and the camera has been still for 300 ms after, however slow the machine.
+          const done = marks.live && marks.landed && performance.now() - Math.max(marks.live, marks.landed) > 300;
+          if (!done && performance.now() - marks.click! < 15_000) requestAnimationFrame(watch);
+          else marks.watched = performance.now();
         };
         requestAnimationFrame(watch);
       },
@@ -416,8 +455,11 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   });
   await rows(page).filter({ hasText: "Customers" }).click();
   await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
-  // The flight lands, then the selected frame goes live (recorded below, not asserted).
-  await page.waitForTimeout(MAX_FLIGHT_MS + 1000);
+  // The flight lands, then the selected frame goes live: wait for the page's watch to see both (#1520), not a fixed
+  // 1.5 s that a loaded runner overran before the frame mounted.
+  await page.waitForFunction(() => (window as unknown as { __marks: Record<string, number> }).__marks.watched! > 0, undefined, {
+    timeout: 20_000,
+  });
   const { long, loaf, marks } = await page.evaluate(() => {
     const w = window as unknown as {
       __long: { d: number; t: number; n: string }[];

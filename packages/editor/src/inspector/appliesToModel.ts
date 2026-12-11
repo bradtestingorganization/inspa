@@ -16,7 +16,7 @@
  *   `component`, so its test id is still editor-applies-component.
  */
 import type { LayerNode } from "@inspa/protocol";
-import { matchingCount } from "../layers/matchingCount.js";
+import { likeThisCount, matchingCount } from "../layers/matchingCount.js";
 import { nodeOfRef } from "../layers/tree.js";
 import type { BlastTarget } from "../usedOn.js";
 import { parseSrcLocation } from "../usedOn.js";
@@ -52,18 +52,20 @@ export const NO_CALL_SITE = "Editing one instance needs a write at its call site
  */
 export function appliesCounts(
   tree: { nodes: readonly LayerNode[]; truncated: boolean } | null,
-  el: { src: string; nth: number },
+  el: { src: string; nth: number; usage?: string | undefined },
   uses: number | undefined,
 ): Pick<AppliesFacts, "likeThis" | "uses"> {
   const out: Pick<AppliesFacts, "likeThis" | "uses"> = {};
   if (uses !== undefined) out.uses = uses;
   const node = tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
-  const c = node ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated }) : null;
-  if (c?.isComponent) {
-    out.likeThis = c.onScreen;
+  // The one like-this count (layers/matchingCount.ts likeThisCount), the number the selection bar shows too (#1191).
+  const like = node && node.kind === "component" && node.component ? likeThisCount(tree, el) : null;
+  if (like !== null) {
+    out.likeThis = like;
     // Everywhere counts what an edit changes, like Like this: every instance, never fewer than this screen holds (AU-6:
     // the uses count is call sites, so StatusPill read "Everywhere 1" beside "Like this 12"). Everywhere ≥ Like this.
-    if (uses !== undefined) out.uses = Math.max(uses, c.component);
+    const c = matchingCount(tree!.nodes, node!.id, { truncated: tree!.truncated });
+    if (uses !== undefined) out.uses = Math.max(uses, c?.component ?? 0, like);
   }
   return out;
 }
