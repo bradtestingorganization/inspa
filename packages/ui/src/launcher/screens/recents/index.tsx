@@ -17,6 +17,7 @@ export interface Recent {
   name: string;
   repo?: string;
   lastOpened: string;
+  /** vite, next, react-router, remix, astro, cra, webpack or html (#1388). Not shown: the list names the folder and its repo. */
   framework: string;
   missing: boolean;
 }
@@ -134,9 +135,7 @@ function Recents() {
                 ) : (
                   <button type="button" className="ip-link-btn ipl-recents-open" data-recent-main title={project.path} onClick={() => open(project.path)}>
                     <span className="ipl-recents-name">{project.name}</span>
-                    <span className="ipl-recents-meta">
-                      {[project.repo, ago].filter(Boolean).join(" · ")}
-                    </span>
+                    <span className="ipl-recents-meta">{[project.repo, ago].filter(Boolean).join(" · ")}</span>
                   </button>
                 )}
                 <div className="ipl-recents-actions">
@@ -153,7 +152,12 @@ function Recents() {
                       Locate…
                     </button>
                   ) : null}
-                  <button type="button" className="ip-link-btn ipl-recents-remove" aria-label={`Remove ${project.name} from list`} onClick={() => remove(project, index)}>
+                  <button
+                    type="button"
+                    className="ip-link-btn ipl-recents-remove"
+                    aria-label={`Remove ${project.name} from list`}
+                    onClick={() => remove(project, index)}
+                  >
                     Remove from list
                   </button>
                 </div>

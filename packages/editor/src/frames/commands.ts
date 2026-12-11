@@ -62,6 +62,8 @@ export interface FrameCommands {
    * has one (SR-8: Replace <screen>), else on a new page; `new` is always a new screen at its own route.
    */
   makeReal?: (id: string, to?: "draft" | "route" | "new") => void;
+  /** SR-6: the route a new screen (a draft frame) gets on Make it real, as the designer typed it in its header. */
+  proposeRoute?: (id: string, route: string) => void;
   /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */
   pickTake?: (id: string) => void;
   /** #236: a new blank draft frame, and what the explore project starts from. */

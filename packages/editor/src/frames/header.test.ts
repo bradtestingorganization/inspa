@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
 import { placeBar } from "../selectionBar/barModel.js";
-import { HEADER_GAP, HEADER_H, headerLane, headerLaneOnScreen, headerMode, headerSub, modeKey, modeOf, resizeLabel, snapStops, snapWidth } from "./header.js";
+import {
+  cleanRoute,
+  HEADER_GAP,
+  HEADER_H,
+  headerLane,
+  headerLaneOnScreen,
+  headerMode,
+  headerSub,
+  modeKey,
+  modeOf,
+  resizeLabel,
+  snapStops,
+  snapWidth,
+} from "./header.js";
 
 // V3-02 T-CV-03: every frame has its own 24 px header lane, 4 px above it, that nothing covers.
 describe("the header lane (V3-02 T-CV-03)", () => {
@@ -128,5 +141,18 @@ describe("viewport edge snap (FR-1)", () => {
   it("a breakpoint still names every width from it up to the next", () => {
     expect(resizeLabel(900, 1100, stops, false)).toBe("md · 900 → lg 1100");
     expect(resizeLabel(500, 640, stops, false)).toBe("500 → sm 640");
+  });
+});
+
+describe("cleanRoute (SR-6: a new screen's route typed in its header)", () => {
+  it("lower-cases, hyphenates gaps and keeps one leading slash", () => {
+    expect(cleanRoute("Pricing plans")).toBe("/pricing-plans");
+    expect(cleanRoute("/pricing")).toBe("/pricing");
+    expect(cleanRoute("  //Team/ New Plans/ ")).toBe("/team/new-plans");
+  });
+
+  it("is empty for nothing a route can hold", () => {
+    expect(cleanRoute("")).toBe("");
+    expect(cleanRoute(" / ")).toBe("");
   });
 });
