@@ -27,9 +27,7 @@ describe("frameOfStack", () => {
     const tail = `Object.react_stack_bottom_frame (${DOM}:20257:20)`;
     expect(frameOfStack(V8(`exports.jsxDEV (${RT}:244:31)`, app, tail))).toEqual(want);
     expect(frameOfStack(V8(`exports.jsxDEV (${RT}:244:31)`, `__inspaJsxDEV (http://localhost:5173/__inspa/early.js:22:36)`, app, tail))).toEqual(want);
-    expect(
-      frameOfStack(V8(`exports.jsxDEV (${RT}:244:31)`, `Object.__inspaJsxDEV [as jsxDEV] (http://localhost:5173/__inspa/early.js:22:36)`, app, tail)),
-    ).toEqual(want);
+    expect(frameOfStack(V8(`exports.jsxDEV (${RT}:244:31)`, `Object.__inspaJsxDEV [as jsxDEV] (http://localhost:5173/__inspa/early.js:22:36)`, app, tail))).toEqual(want);
     expect(frameOfStack(V8(`exports.jsxs (${RT}:300:12)`, app))).toEqual(want);
     expect(frameOfStack(V8(`exports.jsx (${RT}:290:12)`, app))).toEqual(want);
     expect(frameOfStack(V8(`exports.createElement (http://localhost:5173/node_modules/.vite/deps/react.js?v=1:900:14)`, app))).toEqual(want);
@@ -56,9 +54,7 @@ describe("frameOfStack", () => {
 
   it("does not skip a function of the app that is called like one of React's", () => {
     // `jsx()` here is the app's own helper in src/html.tsx: it wrote the JSX, so it is the frame.
-    expect(
-      frameOfStack(V8(`exports.jsxDEV (${RT}:244:31)`, `jsx (http://localhost:5173/src/html.tsx:4:10)`, `App (http://localhost:5173/src/App.tsx:9:3)`)),
-    ).toEqual({
+    expect(frameOfStack(V8(`exports.jsxDEV (${RT}:244:31)`, `jsx (http://localhost:5173/src/html.tsx:4:10)`, `App (http://localhost:5173/src/App.tsx:9:3)`))).toEqual({
       url: "http://localhost:5173/src/html.tsx",
       line: 4,
       column: 10,
@@ -83,26 +79,15 @@ describe("frameOfStack", () => {
     });
     // Safari: an anonymous function has no name and no `@`. With React's frame NAMED (JavaScriptCore has not printed
     // that name since 2019, but a build that did would still drop tail calls' frames): unproven all the same.
-    const safari = [`jsxDEV@${RT}:244:40`, `http://localhost:5173/src/App.tsx:83:31`, `map@[native code]`, `App@http://localhost:5173/src/App.tsx:82:52`].join(
-      "\n",
-    );
+    const safari = [`jsxDEV@${RT}:244:40`, `http://localhost:5173/src/App.tsx:83:31`, `map@[native code]`, `App@http://localhost:5173/src/App.tsx:82:52`].join("\n");
     expect(frameOfStack(safari)).toEqual({ url: "http://localhost:5173/src/App.tsx", line: 83, column: 31, unproven: true });
-    expect(frameOfStack([`jsxDEV@${RT}:244:40`, `@http://localhost:5173/src/App.tsx:83:31`].join("\n"))).toEqual({
-      url: "http://localhost:5173/src/App.tsx",
-      line: 83,
-      column: 31,
-      unproven: true,
-    });
+    expect(frameOfStack([`jsxDEV@${RT}:244:40`, `@http://localhost:5173/src/App.tsx:83:31`].join("\n"))).toEqual({ url: "http://localhost:5173/src/App.tsx", line: 83, column: 31, unproven: true });
   });
 
   it("names React's placeholder stack and a Server Component's stack", () => {
     expect(frameOfStack(V8(`UnknownOwner (${RT}:210:12)`, `Object.react_stack_bottom_frame (${RT}:205:20)`, `${RT}:330:5`))).toBe("placeholder");
     expect(frameOfStack([`UnknownOwner@${RT}:210:12`, `react_stack_bottom_frame@${RT}:205:20`].join("\n"))).toBe("placeholder");
-    expect(
-      frameOfStack(
-        V8(`fakeJSXCallSite (about://React/Server/file:///app/app/layout.jsx?0:1:1)`, `RootLayout (about://React/Server/file:///app/app/layout.jsx?1:12:5)`),
-      ),
-    ).toBe("server");
+    expect(frameOfStack(V8(`fakeJSXCallSite (about://React/Server/file:///app/app/layout.jsx?0:1:1)`, `RootLayout (about://React/Server/file:///app/app/layout.jsx?1:12:5)`))).toBe("server");
   });
 
   it("gives null, not a guess, for anything else", () => {

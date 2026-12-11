@@ -54,10 +54,7 @@ const firefoxPages = pages.filter((r) => r.name.startsWith("firefox-"));
  * every call still checkable, so that the other proofs can be tested alone. The map is left as it is.
  */
 const unprovenScripts: Record<string, { text: string }> = Object.fromEntries(
-  Object.entries(jsc.scripts).map(([url, { text }]) => [
-    url,
-    { text: text.replace(/lineNumber: (\d+)/g, (_, line: string) => `lineNumber: ${Number(line) + 1000}`) },
-  ]),
+  Object.entries(jsc.scripts).map(([url, { text }]) => [url, { text: text.replace(/lineNumber: (\d+)/g, (_, line: string) => `lineNumber: ${Number(line) + 1000}`) }]),
 );
 /** React's frame as a JavaScriptCore build that named it would print it (#1713): `jsxDEV@url:line:column`. */
 const named = (stack: string) => stack.replace(/^@/, "jsxDEV@");
@@ -83,12 +80,7 @@ describe("frameOfStack on recorded stacks of three engines", () => {
       const unproven = recording.name.startsWith("firefox-") ? true : undefined;
       for (const mark of marks) {
         const frame = frameOfStack(recording.stacks[mark]) as StackFrame;
-        expect([recording.name, mark, frame && frame.url, frame && frame.unproven]).toEqual([
-          recording.name,
-          mark,
-          moduleUrlOf(recording.expected[mark]!.where),
-          unproven,
-        ]);
+        expect([recording.name, mark, frame && frame.url, frame && frame.unproven]).toEqual([recording.name, mark, moduleUrlOf(recording.expected[mark]!.where), unproven]);
       }
     }
   });
@@ -114,8 +106,7 @@ describe("frameOfStack on recorded stacks of three engines", () => {
         }
       }
       // The rows of a `.map()`: the frame after the wrapper is `map@[native code]`, which is no place at all.
-      for (const mark of marks.filter((m) => tail.has(m) && recording.stacks[m]!.split("\n")[2] === "map@[native code]"))
-        expect(frameOfStack(recording.stacks[mark])).toBeNull();
+      for (const mark of marks.filter((m) => tail.has(m) && recording.stacks[m]!.split("\n")[2] === "map@[native code]")) expect(frameOfStack(recording.stacks[mark])).toBeNull();
     }
     const rows = Object.keys(jsc.expected).filter((mark) => jsc.noCallSiteFrame!.includes(mark) && jsc.expected[mark]!.element === "li");
     expect(rows.length).toBeGreaterThanOrEqual(2);
@@ -126,8 +117,7 @@ describe("frameOfStack on recorded stacks of three engines", () => {
     expect(makerRecordings.length).toBeGreaterThanOrEqual(1);
     const makers = makerRecordings.flatMap((r) => Object.keys(r.stacks));
     expect(makers).toEqual(expect.arrayContaining(["createElement", "jsx", "jsxDEV", "jsxs"]));
-    for (const recording of makerRecordings)
-      for (const [maker, stack] of Object.entries(recording.stacks)) expect([maker, frameOfStack(stack)]).toEqual([maker, null]);
+    for (const recording of makerRecordings) for (const [maker, stack] of Object.entries(recording.stacks)) expect([maker, frameOfStack(stack)]).toEqual([maker, null]);
   });
 
   it("shapes it must not take for a call site: minified names, async and eval frames, blob and webpack-internal URLs", () => {
@@ -143,48 +133,20 @@ describe("frameOfStack on recorded stacks of three engines", () => {
     const after = (line: string) => frameOfStack(`@${RT}:196:30\n${WRAP}\n${line}`);
     expect(after(`App@${ORIGIN}/src/App.tsx?t=1731:8:5`)).toEqual({ url: `${ORIGIN}/src/App.tsx?t=1731`, line: 8, column: 5, unproven: true });
     expect(after(`module code@${ORIGIN}/src/router.tsx:18:35`)).toEqual({ url: `${ORIGIN}/src/router.tsx`, line: 18, column: 35, unproven: true });
-    expect(after(`@blob:http://127.0.0.1:5173/0b5c2f6e-1d2a-4f0e-9c3b-7a1d2e3f4a5b:3:4`)).toEqual({
-      url: "blob:http://127.0.0.1:5173/0b5c2f6e-1d2a-4f0e-9c3b-7a1d2e3f4a5b",
-      line: 3,
-      column: 4,
-      unproven: true,
-    });
-    expect(after(`App@webpack-internal:///(app-pages-browser)/./src/App.jsx:38:26`)).toEqual({
-      url: "webpack-internal:///(app-pages-browser)/./src/App.jsx",
-      line: 38,
-      column: 26,
-      unproven: true,
-    });
+    expect(after(`@blob:http://127.0.0.1:5173/0b5c2f6e-1d2a-4f0e-9c3b-7a1d2e3f4a5b:3:4`)).toEqual({ url: "blob:http://127.0.0.1:5173/0b5c2f6e-1d2a-4f0e-9c3b-7a1d2e3f4a5b", line: 3, column: 4, unproven: true });
+    expect(after(`App@webpack-internal:///(app-pages-browser)/./src/App.jsx:38:26`)).toEqual({ url: "webpack-internal:///(app-pages-browser)/./src/App.jsx", line: 38, column: 26, unproven: true });
     // Frames that are no place: native code, eval code without a position, an async marker.
     expect(after("map@[native code]")).toBeNull();
     expect(after("eval code@")).toBeNull();
     expect(after("asyncFunctionResume@[native code]")).toBeNull();
     // V8's async frame after React's named frame is read as the frame it is; a bare `at async Promise.all (index 0)` is not a place.
-    expect(frameOfStack(`Error: x\n    at exports.jsxDEV (${RT}:196:25)\n    at async load (${ORIGIN}/src/App.tsx:9:3)`)).toEqual({
-      url: `${ORIGIN}/src/App.tsx`,
-      line: 9,
-      column: 3,
-    });
+    expect(frameOfStack(`Error: x\n    at exports.jsxDEV (${RT}:196:25)\n    at async load (${ORIGIN}/src/App.tsx:9:3)`)).toEqual({ url: `${ORIGIN}/src/App.tsx`, line: 9, column: 3 });
     expect(frameOfStack(`Error: x\n    at exports.jsxDEV (${RT}:196:25)\n    at async Promise.all (index 0)`)).toBeNull();
     // Firefox's async notation: the `@` notation, so the frame is left to prove (#1713).
-    expect(frameOfStack(`exports.jsxDEV@${RT}:196:30\nasync*load@${ORIGIN}/src/App.tsx:9:3`)).toEqual({
-      url: `${ORIGIN}/src/App.tsx`,
-      line: 9,
-      column: 3,
-      unproven: true,
-    });
+    expect(frameOfStack(`exports.jsxDEV@${RT}:196:30\nasync*load@${ORIGIN}/src/App.tsx:9:3`)).toEqual({ url: `${ORIGIN}/src/App.tsx`, line: 9, column: 3, unproven: true });
     // A NAMED React frame in the `@` notation is no proof of a call site either (#1713): JavaScriptCore with a name.
-    expect(frameOfStack(`jsxDEV@${RT}:196:30\n${WRAP}\nApp@${ORIGIN}/src/App.tsx:8:5`)).toEqual({
-      url: `${ORIGIN}/src/App.tsx`,
-      line: 8,
-      column: 5,
-      unproven: true,
-    });
-    expect(
-      frameOfStack(
-        `Error: x\n    at exports.jsxDEV (${RT}:196:25)\n    at __inspaJsxDEV (${ORIGIN}/__inspa/early.js:26:43)\n    at App (${ORIGIN}/src/App.tsx:8:5)`,
-      ),
-    ).toEqual({ url: `${ORIGIN}/src/App.tsx`, line: 8, column: 5 });
+    expect(frameOfStack(`jsxDEV@${RT}:196:30\n${WRAP}\nApp@${ORIGIN}/src/App.tsx:8:5`)).toEqual({ url: `${ORIGIN}/src/App.tsx`, line: 8, column: 5, unproven: true });
+    expect(frameOfStack(`Error: x\n    at exports.jsxDEV (${RT}:196:25)\n    at __inspaJsxDEV (${ORIGIN}/__inspa/early.js:26:43)\n    at App (${ORIGIN}/src/App.tsx:8:5)`)).toEqual({ url: `${ORIGIN}/src/App.tsx`, line: 8, column: 5 });
   });
 });
 
@@ -240,8 +202,7 @@ const host = (tagName: string, props: Props, parent: FakeFiber | null, owner: Fa
   return node;
 };
 
-const shift = (where: string, lines: number, columns: number) =>
-  where.replace(/:(\d+):(\d+)$/, (_, line, column) => `:${Number(line) + lines}:${Number(column) + columns}`);
+const shift = (where: string, lines: number, columns: number) => where.replace(/:(\d+):(\d+)$/, (_, line, column) => `:${Number(line) + lines}:${Number(column) + columns}`);
 
 /**
  * Every element of the recording as a fiber to read: a host element as itself, a component's
@@ -249,17 +210,11 @@ const shift = (where: string, lines: number, columns: number) =>
  * `argumentFor`: the `jsxDEV` source argument each call carries (default: the recorded, exact one).
  * `stackFor`: the stack each element has (default: the recorded one).
  */
-function build(
-  argumentFor: (mark: string, where: string) => string | null = (_, where) => where,
-  stackFor: (mark: string) => string = (mark) => jsc.stacks[mark]!,
-) {
+function build(argumentFor: (mark: string, where: string) => string | null = (_, where) => where, stackFor: (mark: string) => string = (mark) => jsc.stacks[mark]!) {
   const { capture, call } = fakeCapture();
   win[CAPTURE] = capture;
   const asked: string[] = [];
-  const reader = createReact19Reader({
-    uses: runtimeUses,
-    maps: createMapLoader(async (url) => (asked.push(url), { ok: url in jsc.scripts, text: async () => jsc.scripts[url]?.text ?? "" })),
-  });
+  const reader = createReact19Reader({ uses: runtimeUses, maps: createMapLoader(async (url) => (asked.push(url), { ok: url in jsc.scripts, text: async () => jsc.scripts[url]?.text ?? "" })) });
   const updates = vi.fn();
   reader.onUpdate!(updates);
   function Page() {}
@@ -289,10 +244,7 @@ function build(
         located[c.mark] = source && source !== "stale" ? formatLocation(source) : `none (${reader.miss!(c.node, ROOT)})`;
       } else {
         const usage = reader.usage!(c.node, ROOT);
-        located[c.mark] =
-          usage && typeof usage !== "string" && "instance" in usage
-            ? formatLocation(usage)
-            : `none (${typeof usage === "string" ? usage : usage && "reason" in usage ? usage.reason : "no usage"})`;
+        located[c.mark] = usage && typeof usage !== "string" && "instance" in usage ? formatLocation(usage) : `none (${typeof usage === "string" ? usage : usage && "reason" in usage ? usage.reason : "no usage"})`;
       }
     }
     return located;
@@ -394,11 +346,7 @@ async function readAll(argumentFor?: (mark: string, where: string) => string | n
 /** What a reading is against the place each element is written: exact, refused (`none (...)`), or wrong. */
 function score(located: Record<string, string>) {
   const wrong = Object.entries(located).filter(([mark, at]) => !at.startsWith("none") && at !== jsc.expected[mark]!.where);
-  return {
-    exact: Object.entries(located).filter(([mark, at]) => at === jsc.expected[mark]!.where).length,
-    refused: Object.values(located).filter((at) => at.startsWith("none")).length,
-    wrong,
-  };
+  return { exact: Object.entries(located).filter(([mark, at]) => at === jsc.expected[mark]!.where).length, refused: Object.values(located).filter((at) => at.startsWith("none")).length, wrong };
 }
 
 describe("a NAMED React frame with tail calls (#1713): JavaScriptCore if a build ever prints `jsxDEV@`", () => {
@@ -462,10 +410,7 @@ describe("Firefox's frames, left to prove since #1713, pass the proof", () => {
         if (!(url in jsc.scripts)) continue; // the JavaScriptCore recording carries four of the fixture's modules
         const { capture, call } = fakeCapture();
         win[CAPTURE] = capture;
-        const reader = createReact19Reader({
-          uses: runtimeUses,
-          maps: createMapLoader(async (u) => ({ ok: u in jsc.scripts, text: async () => jsc.scripts[u]?.text ?? "" })),
-        });
+        const reader = createReact19Reader({ uses: runtimeUses, maps: createMapLoader(async (u) => ({ ok: u in jsc.scripts, text: async () => jsc.scripts[u]?.text ?? "" })) });
         const type = element.split(".")[0]!;
         const props = { mark };
         call(props, type, recording.stacks[mark]!.replace(/\?v=\w+&inspa-raw/, ""), null, url);
@@ -473,11 +418,7 @@ describe("Firefox's frames, left to prove since #1713, pass the proof", () => {
         reader.read(node, ROOT);
         await settle();
         const source = reader.read(node, ROOT);
-        expect([recording.name, mark, source && source !== "stale" ? formatLocation(source) : `none (${reader.miss!(node, ROOT)})`]).toEqual([
-          recording.name,
-          mark,
-          where,
-        ]);
+        expect([recording.name, mark, source && source !== "stale" ? formatLocation(source) : `none (${reader.miss!(node, ROOT)})`]).toEqual([recording.name, mark, where]);
         checked++;
         delete win[CAPTURE];
       }
@@ -491,10 +432,7 @@ describe("a refusal is remembered while nothing can change it (#1713)", () => {
     const { capture, call } = fakeCapture();
     win[CAPTURE] = capture;
     // A module version whose code does not vouch for its arguments (#1704: every literal numbered 1000 lines off).
-    const reader = createReact19Reader({
-      uses: runtimeUses,
-      maps: createMapLoader(async (url) => ({ ok: url in unprovenScripts, text: async () => unprovenScripts[url]?.text ?? "" })),
-    });
+    const reader = createReact19Reader({ uses: runtimeUses, maps: createMapLoader(async (url) => ({ ok: url in unprovenScripts, text: async () => unprovenScripts[url]?.text ?? "" })) });
     const shell = moduleUrlOf("src/layouts/AppShell.tsx:1:1");
     const tailStack = jsc.stacks[jsc.noCallSiteFrame!.find((mark) => jsc.expected[mark]!.element === "li")!]!;
     const props = { id: "row" };
@@ -527,27 +465,14 @@ describe("one element at a time: what is not proven is not used", () => {
   const WHERE = "src/pages/DashboardPage.tsx";
   const URL_ = moduleUrlOf(`${WHERE}:1:1`);
   const stackOf = (element: string, where: string) => {
-    const mark = Object.keys(jsc.expected).find(
-      (m) => jsc.expected[m]!.element === element && jsc.expected[m]!.where === where && !jsc.noCallSiteFrame!.includes(m),
-    )!;
+    const mark = Object.keys(jsc.expected).find((m) => jsc.expected[m]!.element === element && jsc.expected[m]!.where === where && !jsc.noCallSiteFrame!.includes(m))!;
     return jsc.stacks[mark]!;
   };
   /** Read one host element made by one call. */
-  async function one(
-    type: string,
-    stack: string,
-    argument: string | null,
-    moduleUrl: string | null = URL_,
-    prove = false,
-    disprove = false,
-    scripts: Record<string, { text: string }> = jsc.scripts,
-  ) {
+  async function one(type: string, stack: string, argument: string | null, moduleUrl: string | null = URL_, prove = false, disprove = false, scripts: Record<string, { text: string }> = jsc.scripts) {
     const { capture, call } = fakeCapture();
     win[CAPTURE] = capture;
-    const reader = createReact19Reader({
-      uses: runtimeUses,
-      maps: createMapLoader(async (url) => ({ ok: url in scripts, text: async () => scripts[url]?.text ?? "" })),
-    });
+    const reader = createReact19Reader({ uses: runtimeUses, maps: createMapLoader(async (url) => ({ ok: url in scripts, text: async () => scripts[url]?.text ?? "" })) });
     const props = { id: "x" };
     call(props, type, stack, argument, moduleUrl);
     const node = host(type, props, null, null);
@@ -609,10 +534,7 @@ describe("one element at a time: what is not proven is not used", () => {
   it("a frame with the line and column of a JSX call of this module, but of another script: not used", async () => {
     // The numbers of the <h1> call in DashboardPage.tsx, in a frame of src/other.tsx: only the URL tells them apart.
     const h1 = stackOf("h1", `${WHERE}:10:9`);
-    const elsewhere = h1
-      .split("\n")
-      .map((line, i) => (i === 2 ? line.replace("/src/pages/DashboardPage.tsx", "/src/other.tsx") : line))
-      .join("\n");
+    const elsewhere = h1.split("\n").map((line, i) => (i === 2 ? line.replace("/src/pages/DashboardPage.tsx", "/src/other.tsx") : line)).join("\n");
     expect(elsewhere).not.toBe(h1);
     expect(await one("h1", elsewhere, null)).toBe("none (unread-stack)");
   });
@@ -647,9 +569,7 @@ describe("one element at a time: what is not proven is not used", () => {
   });
 
   it("a module with no source map: no-map", async () => {
-    expect(await one("h1", stackOf("h1", `${WHERE}:10:9`).replaceAll("DashboardPage.tsx", "Gone.tsx"), null, `${ORIGIN}/src/pages/Gone.tsx`)).toBe(
-      "none (no-map)",
-    );
+    expect(await one("h1", stackOf("h1", `${WHERE}:10:9`).replaceAll("DashboardPage.tsx", "Gone.tsx"), null, `${ORIGIN}/src/pages/Gone.tsx`)).toBe("none (no-map)");
   });
 });
 
@@ -661,14 +581,9 @@ describe("#1704: an element placed through its usage for want of a stack frame s
     const { capture, call } = fakeCapture();
     win[CAPTURE] = capture;
     // Module versions whose code proves nothing (#1704), so that the <svg> root of Icon (a tail call) is refused.
-    const reader = createReact19Reader({
-      uses: runtimeUses,
-      maps: createMapLoader(async (url) => ({ ok: url in unprovenScripts, text: async () => unprovenScripts[url]?.text ?? "" })),
-    });
+    const reader = createReact19Reader({ uses: runtimeUses, maps: createMapLoader(async (url) => ({ ok: url in unprovenScripts, text: async () => unprovenScripts[url]?.text ?? "" })) });
     const svgMark = jsc.noCallSiteFrame!.find((mark) => jsc.expected[mark]!.element === "svg")!;
-    const iconMark = Object.keys(jsc.expected).find(
-      (mark) => jsc.expected[mark]!.element === "<Icon>" && jsc.expected[mark]!.where === "src/layouts/AppShell.tsx:11:13",
-    )!;
+    const iconMark = Object.keys(jsc.expected).find((mark) => jsc.expected[mark]!.element === "<Icon>" && jsc.expected[mark]!.where === "src/layouts/AppShell.tsx:11:13")!;
     function Icon() {}
     function AppShell() {}
     const page = fiber(0, AppShell, {}, null, null);
@@ -693,23 +608,10 @@ describe("#1704: an element placed through its usage for want of a stack frame s
     notePlacement(el, { usageOf: { component: "Icon", defined: usage.defined, instance, reason: usage.ownMiss } });
     expect(usageOfElement(el, SAFARI_UA)).toEqual({ component: "Icon", from: "unknown", reason: "unread-stack", engine: "webkit" });
     expect(usageOfElement(el, FIREFOX_UA)).toEqual({ component: "Icon", from: "unknown", reason: "unread-stack", engine: "firefox" });
-    expect(parseUsageOf({ component: "Icon", from: "unknown", reason: "unread-stack", engine: "webkit" })).toEqual({
-      component: "Icon",
-      from: "unknown",
-      reason: "unread-stack",
-      engine: "webkit",
-    });
-    expect(parseUsageOf({ component: "Icon", from: "unknown", reason: "unread-stack", engine: "opera" })).toEqual({
-      component: "Icon",
-      from: "unknown",
-      reason: "unread-stack",
-    });
+    expect(parseUsageOf({ component: "Icon", from: "unknown", reason: "unread-stack", engine: "webkit" })).toEqual({ component: "Icon", from: "unknown", reason: "unread-stack", engine: "webkit" });
+    expect(parseUsageOf({ component: "Icon", from: "unknown", reason: "unread-stack", engine: "opera" })).toEqual({ component: "Icon", from: "unknown", reason: "unread-stack" });
     expect(parseUsageOf({ component: "Icon", from: "unknown", reason: "no-capture" })).toEqual({ component: "Icon", from: "unknown" });
-    expect(parseUsageOf({ component: "Icon", from: "package", package: "x", reason: "unread-stack" })).toEqual({
-      component: "Icon",
-      from: "package",
-      package: "x",
-    });
+    expect(parseUsageOf({ component: "Icon", from: "package", package: "x", reason: "unread-stack" })).toEqual({ component: "Icon", from: "package", package: "x" });
     // Any other reason is not carried: "made in code or by a library" stays true for those.
     notePlacement(el, { usageOf: { component: "Icon", defined: { from: "unknown" }, instance, reason: "no-capture" } });
     expect(usageOfElement(el, SAFARI_UA)).toEqual({ component: "Icon", from: "unknown" });
@@ -766,10 +668,8 @@ describe("what the page says (#1688)", () => {
   const HEADLESS = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.7680.0 Safari/537.36";
   const EDGE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0";
   // Chrome and Firefox on iOS run on WebKit, as every iOS browser does.
-  const CHROME_IOS =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/153.0.7680.0 Mobile/15E148 Safari/604.1";
-  const FIREFOX_IOS =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/155.0 Mobile/15E148 Safari/605.1.15";
+  const CHROME_IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/153.0.7680.0 Mobile/15E148 Safari/604.1";
+  const FIREFOX_IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/155.0 Mobile/15E148 Safari/605.1.15";
   const counts = (reason: string) => Object.fromEntries([...MISS_REASONS.map((r) => [r, r === reason ? 12 : 0]), ["pending", 0]]) as UnstampedCounts;
 
   it("names the browser and its engine as far as the user agent tells (#1713: headless Chrome is Chrome, Chrome on iOS is WebKit)", () => {
@@ -808,10 +708,7 @@ describe("what the page says (#1688)", () => {
     for (const ua of [CHROME, HEADLESS, EDGE, FIREFOX]) {
       for (const text of [whyNotSelectable({ reason: "unread-stack", defined: { from: "unknown" } }, ua), whyNoSource(19, ROOT, counts("unread-stack"), ua)]) {
         expect([ua, text]).toEqual([ua, expect.not.stringMatching(/Chrome or Firefox/)]);
-        expect([ua, text]).toEqual([
-          ua,
-          expect.stringMatching(/build plugin \(npx inspa init\), which finds where elements are written without reading stacks/),
-        ]);
+        expect([ua, text]).toEqual([ua, expect.stringMatching(/build plugin \(npx inspa init\), which finds where elements are written without reading stacks/)]);
       }
     }
   });

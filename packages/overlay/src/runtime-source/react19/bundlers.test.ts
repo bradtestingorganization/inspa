@@ -66,10 +66,8 @@ function appFactory(text: string, props: Props) {
     `//# sourceURL=webpack-internal:///${APP_ID}`,
     `//# sourceMappingURL=data:application/json;charset=utf-8;base64,${b64(mapOf("webpack://_N_E/./src/A.tsx?1234", text))}`,
   ].join("\n");
-
-  return new Function("props", `return function (module, exports, __webpack_require__) { eval(${JSON.stringify(code)}); };`)(props) as (
-    ...args: unknown[]
-  ) => void;
+   
+  return new Function("props", `return function (module, exports, __webpack_require__) { eval(${JSON.stringify(code)}); };`)(props) as (...args: unknown[]) => void;
 }
 
 /** webpack 5's runtime, as much as the capture meets: the module table, `.i` interceptors, the chunk array replayed at start. */
@@ -258,10 +256,7 @@ function startTurbopack(w: Win, runtime: object) {
   return {
     load: (id: string) => (cache.get(id) ?? instantiate(id)).exports,
     hot(id: string, factory: (...a: unknown[]) => unknown, map: string | undefined) {
-      apply!({
-        type: "partial",
-        instruction: { type: "ChunkListUpdate", merged: [{ type: "EcmascriptMergedUpdate", entries: { [id]: { code: "(…)", url: "x", map, factory } } }] },
-      });
+      apply!({ type: "partial", instruction: { type: "ChunkListUpdate", merged: [{ type: "EcmascriptMergedUpdate", entries: { [id]: { code: "(…)", url: "x", map, factory } } }] } });
       return instantiate(id).exports;
     },
   };
@@ -271,11 +266,7 @@ const chunkScript = { src: CHUNK_URL };
 /** What a Turbopack chunk does when it loads. */
 const pushChunk = (chunk: unknown[]) => ((win.TURBOPACK as { push(c: unknown): void } | undefined) || (win.TURBOPACK = [])).push(chunk);
 /** The factory of the `react/jsx-dev-runtime` module, in a chunk of its own. */
-const runtimeChunk = (runtime: object) => [
-  { src: "http://localhost:3000/_next/static/chunks/react.js" },
-  TURBO_RUNTIME_ID,
-  (ctx: { m: { exports: unknown } }) => void (ctx.m.exports = runtime),
-];
+const runtimeChunk = (runtime: object) => [{ src: "http://localhost:3000/_next/static/chunks/react.js" }, TURBO_RUNTIME_ID, (ctx: { m: { exports: unknown } }) => void (ctx.m.exports = runtime)];
 
 describe("Turbopack (#1530)", () => {
   for (const [format, chunk] of [
@@ -343,17 +334,7 @@ function versions(files: Record<string, string>): SourceVersions {
 function hostFiber(props: Props, kind: 18 | 19, source?: unknown) {
   const el = document.createElement("h1");
   document.body.append(el);
-  const fiber: Record<string, unknown> = {
-    tag: 5,
-    type: "h1",
-    stateNode: el,
-    memoizedProps: props,
-    return: null,
-    child: null,
-    sibling: null,
-    alternate: null,
-    _debugOwner: null,
-  };
+  const fiber: Record<string, unknown> = { tag: 5, type: "h1", stateNode: el, memoizedProps: props, return: null, child: null, sibling: null, alternate: null, _debugOwner: null };
   if (kind === 18) fiber._debugSource = source;
   (el as unknown as Win)["__reactProps$t"] = props;
   (el as unknown as Win)["__reactFiber$t"] = fiber;
@@ -432,7 +413,7 @@ function appFactoryWith(text: string, source: object) {
     `module.exports.render = function () { return (0, rt.jsxDEV)("h1", { id: "wrong" }, undefined, false, ${JSON.stringify(source)}, this); };`,
     `//# sourceMappingURL=data:application/json;charset=utf-8;base64,${b64(mapOf("webpack://_N_E/./src/A.tsx", text))}`,
   ].join("\n");
-
+   
   return new Function(`return function (module, exports, __webpack_require__) { eval(${JSON.stringify(code)}); };`)() as (...args: unknown[]) => void;
 }
 
@@ -447,14 +428,9 @@ describe("the React 19 reader on Turbopack (#1530)", () => {
     const asked: string[] = [];
     const scripts: Record<string, string> = {
       [CHUNK_URL]: "/* chunk */\n//# sourceMappingURL=src_A_tsx_abc._.js.map",
-      [`${CHUNK_URL}.map`]: JSON.stringify({
-        version: 3,
-        sections: [{ offset: { line: 0, column: 0 }, map: JSON.parse(mapOf("turbopack:///[project]/src/A.tsx", FILE_A)) }],
-      }),
+      [`${CHUNK_URL}.map`]: JSON.stringify({ version: 3, sections: [{ offset: { line: 0, column: 0 }, map: JSON.parse(mapOf("turbopack:///[project]/src/A.tsx", FILE_A)) }] }),
     };
-    const reader = createReact19Reader({
-      maps: createMapLoader(async (url) => (asked.push(url), { ok: url in scripts, text: async () => scripts[url] ?? "" })),
-    });
+    const reader = createReact19Reader({ maps: createMapLoader(async (url) => (asked.push(url), { ok: url in scripts, text: async () => scripts[url] ?? "" })) });
     const fiber = hostFiber(before.props, 19);
     expect(reader.read(fiber, ROOT)).toBeNull();
     expect(reader.miss!(fiber, ROOT)).toBe("pending");
@@ -464,9 +440,7 @@ describe("the React 19 reader on Turbopack (#1530)", () => {
 
     // The line moved down: the old element is stale, the new version's is right, from the update's map.
     setSourceVersions(window, versions({ "src/A.tsx": FILE_A_MOVED }));
-    const after = (
-      tp.hot(TURBO_APP_ID, turboAppFactory(FILE_A_MOVED, { v: 2 }), mapOf("turbopack:///[project]/src/A.tsx", FILE_A_MOVED)).render as () => { props: Props }
-    )();
+    const after = (tp.hot(TURBO_APP_ID, turboAppFactory(FILE_A_MOVED, { v: 2 }), mapOf("turbopack:///[project]/src/A.tsx", FILE_A_MOVED)).render as () => { props: Props })();
     expect(reader.read(hostFiber(before.props, 19), ROOT)).toBe("stale");
     expect(reader.read(hostFiber(after.props, 19), ROOT)).toMatchObject({ file: "src/A.tsx", line: 3, column: 10, mark: sourceMark(FILE_A_MOVED, 3, 10) });
     expect(asked).toHaveLength(2);
@@ -493,21 +467,11 @@ describe("the React 18 reader on webpack (#1614)", () => {
     const before = (wp.load(APP_ID, appFactory(FILE_A, { className: "title" })).render as () => { props: Props; _source: unknown })();
     setSourceVersions(window, versions({ "src/A.tsx": FILE_A }));
     const reader = createReact18Reader({ maps: createMapLoader(async () => ({ ok: false, text: async () => "" })) });
-    expect(reader.read(hostFiber(before.props, 18, before._source), ROOT)).toMatchObject({
-      file: "src/A.tsx",
-      line: 2,
-      column: 10,
-      mark: sourceMark(FILE_A, 2, 10),
-    });
+    expect(reader.read(hostFiber(before.props, 18, before._source), ROOT)).toMatchObject({ file: "src/A.tsx", line: 2, column: 10, mark: sourceMark(FILE_A, 2, 10) });
 
     setSourceVersions(window, versions({ "src/A.tsx": FILE_A_MOVED }));
     expect(reader.read(hostFiber(before.props, 18, before._source), ROOT)).toBe("stale");
     const after = (wp.hot(APP_ID, appFactory(FILE_A_MOVED, { className: "title", v: 2 })).render as () => { props: Props; _source: unknown })();
-    expect(reader.read(hostFiber(after.props, 18, after._source), ROOT)).toMatchObject({
-      file: "src/A.tsx",
-      line: 3,
-      column: 10,
-      mark: sourceMark(FILE_A_MOVED, 3, 10),
-    });
+    expect(reader.read(hostFiber(after.props, 18, after._source), ROOT)).toMatchObject({ file: "src/A.tsx", line: 3, column: 10, mark: sourceMark(FILE_A_MOVED, 3, 10) });
   });
 });

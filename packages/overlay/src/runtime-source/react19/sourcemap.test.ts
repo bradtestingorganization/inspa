@@ -61,9 +61,7 @@ describe("decodeSourceMap / originalPosition", () => {
   });
 
   it("applies sourceRoot, and reads a sectioned (index) map with its offsets", () => {
-    expect(decodeSourceMap({ ...map, sourceRoot: "/@fs/Users/dev/app/src" }, "http://localhost:5173/x.js")!.sources[0]).toBe(
-      "http://localhost:5173/@fs/Users/dev/app/src/a.ts",
-    );
+    expect(decodeSourceMap({ ...map, sourceRoot: "/@fs/Users/dev/app/src" }, "http://localhost:5173/x.js")!.sources[0]).toBe("http://localhost:5173/@fs/Users/dev/app/src/a.ts");
     const sectioned = decodeSourceMap({
       version: 3,
       sections: [
@@ -78,20 +76,7 @@ describe("decodeSourceMap / originalPosition", () => {
   });
 
   it("gives null for anything that is not a well-formed map", () => {
-    for (const bad of [
-      null,
-      7,
-      "not json",
-      "[]",
-      {},
-      { sources: ["a.ts"] },
-      { mappings: "AAAA" },
-      { sources: ["a.ts"], mappings: "AA!A" },
-      { sources: ["a.ts"], mappings: "AAé" },
-      { sources: ["a.ts"], mappings: "ACAA" },
-      { sources: ["a.ts"], mappings: "AAAA,g" },
-      { sections: [{ map: map }] },
-    ]) {
+    for (const bad of [null, 7, "not json", "[]", {}, { sources: ["a.ts"] }, { mappings: "AAAA" }, { sources: ["a.ts"], mappings: "AA!A" }, { sources: ["a.ts"], mappings: "AAé" }, { sources: ["a.ts"], mappings: "ACAA" }, { sources: ["a.ts"], mappings: "AAAA,g" }, { sections: [{ map: map }] }]) {
       expect([bad, decodeSourceMap(bad)]).toEqual([bad, null]);
     }
   });
@@ -137,16 +122,9 @@ describe("loading a module's map", () => {
     const loader = createMapLoader(async (url) => {
       asked.push(url);
       const line = url.includes("?t=") ? "AACA" : "AAAA"; // the JSX moved down one line
-      return {
-        ok: true,
-        text: async () => `x();\n//# sourceMappingURL=data:application/json;base64,${b64(JSON.stringify({ version: 3, sources: ["A.tsx"], mappings: line }))}`,
-      };
+      return { ok: true, text: async () => `x();\n//# sourceMappingURL=data:application/json;base64,${b64(JSON.stringify({ version: 3, sources: ["A.tsx"], mappings: line }))}` };
     });
-    const [first, again, updated] = await Promise.all([
-      loader.load("http://h/src/A.tsx"),
-      loader.load("http://h/src/A.tsx"),
-      loader.load("http://h/src/A.tsx?t=2"),
-    ]);
+    const [first, again, updated] = await Promise.all([loader.load("http://h/src/A.tsx"), loader.load("http://h/src/A.tsx"), loader.load("http://h/src/A.tsx?t=2")]);
     expect(again).toBe(first);
     expect(asked).toEqual(["http://h/src/A.tsx", "http://h/src/A.tsx?t=2"]);
     expect(originalPosition(first!, 1, 1)).toMatchObject({ source: "http://h/src/A.tsx", line: 1, column: 1 });

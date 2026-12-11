@@ -56,10 +56,7 @@ interface FakeFiber {
 function fakeCapture(): { capture: Capture; element(props: Props, stack: string | null | undefined): void } {
   const calls = new Map<unknown, { source: unknown; element: object }>();
   const capture: Capture = { via: "vite", capLifted: true, wrap: (runtime) => runtime, lookup: (props) => calls.get(props) };
-  return {
-    capture,
-    element: (props, stack) => void calls.set(props, { source: undefined, element: { props, ...(stack == null ? {} : { _debugStack: { stack } }) } }),
-  };
+  return { capture, element: (props, stack) => void calls.set(props, { source: undefined, element: { props, ...(stack == null ? {} : { _debugStack: { stack } }) } }) };
 }
 
 const fiber = (tag: number, type: unknown, props: Props, parent: FakeFiber | null, owner: FakeFiber | null): FakeFiber => {
@@ -194,14 +191,9 @@ describe("what leaves an element without a source", () => {
 
   it("no stack: no-stack (React 19.0); a stack of an unknown shape: unread-stack (#1688)", async () => {
     expect(await reasonFor(null)).toEqual({ source: null, reason: "no-stack" });
-    expect(await reasonFor("Error: react-stack-top-frame\n    at somethingElse (http://127.0.0.1:5333/src/Marked.jsx:38:26)")).toEqual({
-      source: null,
-      reason: "unread-stack",
-    });
+    expect(await reasonFor("Error: react-stack-top-frame\n    at somethingElse (http://127.0.0.1:5333/src/Marked.jsx:38:26)")).toEqual({ source: null, reason: "unread-stack" });
     // JavaScriptCore's unnamed first frame without the wrapper's frame under it is not known as React's.
-    expect(
-      await reasonFor("@http://127.0.0.1:5333/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\nMarked@http://127.0.0.1:5333/src/Marked.jsx:38:26"),
-    ).toEqual({ source: null, reason: "unread-stack" });
+    expect(await reasonFor("@http://127.0.0.1:5333/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\nMarked@http://127.0.0.1:5333/src/Marked.jsx:38:26")).toEqual({ source: null, reason: "unread-stack" });
   });
 
   it("React's placeholder stack: placeholder", async () => {
@@ -209,8 +201,7 @@ describe("what leaves an element without a source", () => {
   });
 
   it("a Server Component's stack: server", async () => {
-    const stack =
-      "Error: react-stack-top-frame\n    at fakeJSXCallSite (about://React/Server/file:///app/app/layout.jsx?0:1:1)\n    at RootLayout (about://React/Server/file:///app/app/layout.jsx?1:12:5)";
+    const stack = "Error: react-stack-top-frame\n    at fakeJSXCallSite (about://React/Server/file:///app/app/layout.jsx?0:1:1)\n    at RootLayout (about://React/Server/file:///app/app/layout.jsx?1:12:5)";
     expect(await reasonFor(stack)).toEqual({ source: null, reason: "server" });
   });
 
@@ -220,10 +211,7 @@ describe("what leaves an element without a source", () => {
     expect(await reasonFor(good, noMap)).toEqual({ source: null, reason: "no-map" });
     expect(await reasonFor(good, {})).toEqual({ source: null, reason: "no-map" });
     expect(await reasonFor(good.replace(/Marked\.jsx:\d+:\d+\)/, "Marked.jsx:99999:1)"))).toEqual({ source: null, reason: "no-map" });
-    expect(await reasonFor(good.replace(/http:\/\/127\.0\.0\.1:5333\/src\/Marked\.jsx/, "webpack-internal:///./src/Marked.jsx"))).toEqual({
-      source: null,
-      reason: "no-map",
-    });
+    expect(await reasonFor(good.replace(/http:\/\/127\.0\.0\.1:5333\/src\/Marked\.jsx/, "webpack-internal:///./src/Marked.jsx"))).toEqual({ source: null, reason: "no-map" });
   });
 
   it("a file outside the project or in node_modules: no stamp, and no reason either", async () => {
@@ -233,10 +221,7 @@ describe("what leaves an element without a source", () => {
     const map = Buffer.from(JSON.stringify({ version: 3, sources: ["../../some-ui/src/Button.jsx"], mappings: "AAAA" })).toString("base64");
     const reader = createReact19Reader({ maps: recordedLoader({ [lib]: { text: `x();\n//# sourceMappingURL=data:application/json;base64,${map}` } }) });
     const props = { id: "lib" };
-    fake.element(
-      props,
-      `Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5333/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=1:244:31)\n    at Button (${lib}:1:1)`,
-    );
+    fake.element(props, `Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5333/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=1:244:31)\n    at Button (${lib}:1:1)`);
     const node = host("button", props, null, null);
     reader.read(node, ROOT);
     await settle();
@@ -246,28 +231,8 @@ describe("what leaves an element without a source", () => {
 
   it("is not for React 18 fibers, production fibers or anything else, and never throws", () => {
     const reader = createReact19Reader({ maps: recordedLoader({}) });
-    const trap = new Proxy(
-      {},
-      {
-        get: () => {
-          throw new Error("boom");
-        },
-        has: () => {
-          throw new Error("boom");
-        },
-      },
-    ); // prettier-ignore
-    for (const node of [
-      null,
-      undefined,
-      1,
-      "div",
-      {},
-      { type: "div" },
-      { type: "div", _debugOwner: null, _debugSource: null },
-      { type: () => null, _debugOwner: null },
-      trap,
-    ]) {
+    const trap = new Proxy({}, { get: () => { throw new Error("boom"); }, has: () => { throw new Error("boom"); } }); // prettier-ignore
+    for (const node of [null, undefined, 1, "div", {}, { type: "div" }, { type: "div", _debugOwner: null, _debugSource: null }, { type: () => null, _debugOwner: null }, trap]) {
       expect(reader.read(node, ROOT)).toBeNull();
       expect(reader.miss!(node, ROOT)).toBeNull();
     }
@@ -297,12 +262,7 @@ describe("what leaves an element without a source", () => {
 // ── through the stamper, with the real React 19 ──
 
 /** A map that sends line N of the test file to line N, column 1 of `src/App.tsx`. */
-const lineMap = (): DecodedSourceMap => ({
-  sources: [`http://localhost:5173/src/App.tsx`],
-  contentHashes: [null],
-  contents: [null],
-  lines: Array.from({ length: 5000 }, (_, line) => [[0, 0, line, 0]]),
-});
+const lineMap = (): DecodedSourceMap => ({ sources: [`http://localhost:5173/src/App.tsx`], contentHashes: [null], contents: [null], lines: Array.from({ length: 5000 }, (_, line) => [[0, 0, line, 0]]) });
 
 describe("the stamper on a real React 19 page", () => {
   let stamper: RuntimeStamper | undefined;
