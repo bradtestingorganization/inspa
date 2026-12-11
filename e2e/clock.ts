@@ -2,8 +2,8 @@
 //
 // A fixed `page.waitForTimeout(n)` before an at-rest check is slow on a fast runner and flaky on a loaded one, and
 // `npm run lint` refuses new ones of a second or more (scripts/lint-e2e-sleeps.mjs). For a check that something
-// *stays* (a toast that must not auto-dismiss, a frame that must not re-run, a status that must not flip back), use
-// Playwright's fake clock and fast-forward it instead:
+// *stays* because of the page's own timers (a toast that must not auto-dismiss, a hint that must not time out, a
+// debounce that must not fire), use Playwright's fake clock and fast-forward it instead:
 //
 //     await installClock(page);               // 1. before page.goto / setContent: only timers made after it are fake
 //     await page.goto(url);
@@ -18,8 +18,12 @@
 // - After the install time still flows at the normal rate, so the rest of the spec behaves as before.
 // - `stillAfter` uses `page.clock.runFor`, which fires every timer due in the window in order, chained timeouts and
 //   repeating intervals included (`fastForward` would fire each due timer at most once).
-// - It does not replace waits on real I/O (a file watcher, an HMR socket, a child process): those take wall time
-//   whatever the page's clock says, so wait for their effect with `expect.poll` instead.
+// - After `runFor` it lets every frame drain its queued in-page work (one MessageChannel round trip, which is how
+//   React schedules renders) before the second check, so a timer whose effect lands a task later still fails it.
+// - It proves timer-driven behaviour only. A change that arrives over the network, a socket or a file watcher (a
+//   frame re-running, a status flipping back after a server event) lands in real time, after the second check has
+//   already passed: the check would pass vacuously. There, wait for the request itself (`page.waitForResponse`, or
+//   `expect.poll` on a request count) and then assert; the clock does not help.
 import type { BrowserContext, Page } from "@playwright/test";
 
 const installed = new WeakSet<BrowserContext>();
@@ -40,5 +44,17 @@ export async function stillAfter(page: Page, ms: number, check: () => Promise<un
   }
   await check();
   await page.clock.runFor(ms);
+  await settle(page);
   await check();
+}
+
+/** One MessageChannel round trip in every frame (not a timer, so the fake clock does not hold it back). */
+async function settle(page: Page): Promise<void> {
+  const roundTrip = () =>
+    new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(0);
+    });
+  for (const frame of page.frames()) await frame.evaluate(roundTrip).catch(() => {}); // a frame may detach meanwhile
 }
