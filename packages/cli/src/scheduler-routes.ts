@@ -11,23 +11,66 @@
  *
  * The commands it serves (protocol `daemonRunQueueCommands` and `questionCommands`, all in `COMMANDS`):
  *
+ *   POST /api/runs/enqueue { prompt, targets[], budget?, marks?, mentions? }
+ *                                     → { ok, runs: [records] }: one run per target (`file:line[:col]`, root-relative),
+ *                                       each `running` or `queued`, its write lease the target's file; 400
+ *                                       `bad-target` (none is asked) for a target that is not a location of a file
+ *                                       inside the project (read through core's resolver, `resolveSource`); 409
+ *                                       `stale-source` (none is asked) for a selection token that no longer holds, or
+ *                                       a plain target in a runtime session; 403 `locked` (none is asked, the lock named) when the
+ *                                       target's file holds an element locked from agents; 503 `no-agent` when the
+ *                                       daemon has no agent to run
  *   POST /api/runs/cancel { id }      → { ok, id }; 404 `not-found`; 409 `not-cancellable` (ended, or landing)
  *   POST /api/runs/stop-all           → { ok, stopped: [ids] } (runs landing finish landing)
  *   POST /api/runs/reorder { ids }    → { ok, queued: [ids] }; 409 `not-queued` when one is not queued (nothing moves)
  *   POST /api/questions/answer { questionId, answer } → { ok, questionId }; 404 `not-found`
  *
- * A bad body is 400 `invalid-request` with the first rule it broke, never the value sent. Not yet here (#556): the
- * route for `runs.enqueue` (a target's scope and an agent's work per target), the HTTP bridge that gives the stdio
- * `inspa mcp` this coordinator, and lanes (the Settings toggle and the lane dev server).
+ * A bad body is 400 `invalid-request` with the first rule it broke, never the value sent.
+ *
+ * An enqueued run's work ({@link agentRunWork}): the daemon's edit agent edits the target's file in the run's tree
+ * (the project, or its lane), told the target and the lines around it; every agent event renews the run's lease, and
+ * the agent's `ask_designer` asks through the run (RN-6). Its summary and cost are the run's step. It is the agent
+ * alone: house rules, Design Check and the landing check of `POST /api/edit` are not on this path yet. Nothing checks
+ * a lock after the agent wrote, so a lock is checked before: a target whose file holds any element locked from agents
+ * (`.inspa/controls.json`, read per enqueue) is refused, the target itself or not. It over-refuses, never under.
+ *
+ * Not yet here (#556): the HTTP bridge that gives the stdio `inspa mcp` this coordinator, `/api/edit` runs going
+ * through this scheduler, and lanes (the Settings toggle and the lane dev server).
  */
-import { RunScheduler, schedulerRunEvents, type RunLaneOptions, type Session } from "@inspa/core";
-import { answerQuestionCommand, cancelRunCommand, reorderRunsCommand, stopAllRunsCommand, type DaemonEvent } from "@inspa/protocol";
+import { statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { relative, resolve, sep } from "node:path";
+import {
+  guestLocationKey,
+  plainLocation,
+  readAgentControls,
+  resolveInsideRoot,
+  resolveSource,
+  RunScheduler,
+  StaleSourceError,
+  schedulerRunEvents,
+  type AgentAdapter,
+  type RunLaneOptions,
+  type RunTarget,
+  type RunWork,
+  type Session,
+} from "@inspa/core";
+import {
+  answerQuestionCommand,
+  cancelRunCommand,
+  enqueueRunsCommand,
+  reorderRunsCommand,
+  stopAllRunsCommand,
+  type DaemonEvent,
+  type SourceLocation,
+} from "@inspa/protocol";
 import { commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
 import type { EventBus } from "./event-bus.js";
 import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
 
 /** The routes' paths, as the commands name them (spelled here so the CLI's route table lists them). */
 export const SCHEDULER_ROUTE_PATHS = {
+  enqueue: "/api/runs/enqueue",
   cancel: "/api/runs/cancel",
   stopAll: "/api/runs/stop-all",
   reorder: "/api/runs/reorder",
@@ -41,6 +84,10 @@ export interface DaemonRunsOptions {
   session: () => Promise<Session>;
   /** The event socket's bus: run, queue, question and comment events are published here. */
   events: EventBus;
+  /** The agent an enqueued run's work runs (read per enqueue, like `/api/edit`'s). Absent: `runs.enqueue` is 503. */
+  agent?: () => AgentAdapter;
+  /** The work of one enqueued run. Default {@link agentRunWork} on {@link agent}. */
+  work?: (task: EnqueuedRunTask) => RunWork;
   /** Lanes allowed (the user's setting). Absent: an overlapping run queues. */
   lanes?: RunLaneOptions;
   /** Lease lifetime without a heartbeat (tests). Default the scheduler's 30 s. */
@@ -59,6 +106,95 @@ export interface DaemonRuns {
 }
 
 const BODY = { body: { maxBytes: 100_000, empty: {} } } as const;
+/** `runs.enqueue` carries up to 100 targets and drawn marks: a larger body than the other commands. */
+const ENQUEUE_BODY = { body: { maxBytes: 1_000_000 } } as const;
+
+/** One target of `runs.enqueue`, checked: what an enqueued run's work is built from. */
+export interface EnqueuedRunTask {
+  prompt: string;
+  /** The target as sent, `file:line[:col]` (a selection token taken out). */
+  target: string;
+  /** Its location, `file` root-relative with forward slashes. */
+  at: SourceLocation;
+  agent: AgentAdapter;
+}
+
+/** Lines of source the agent is shown on each side of the target. */
+const AROUND = 20;
+
+/**
+ * The work of one enqueued run: the agent edits the target in the run's tree (`ctx.root`: the project, or the run's
+ * lane), told the target and the lines around it. Every agent event renews the lease; its `ask_designer` waits on
+ * the run (`waiting`); its summary (headline first) and cost are the run's step.
+ */
+export function agentRunWork(task: EnqueuedRunTask): RunWork {
+  return async (ctx) => {
+    const lines = (await readFile(resolveInsideRoot(ctx.root, task.at.file), "utf8")).split("\n");
+    const start = Math.max(1, Math.min(task.at.line, lines.length) - AROUND);
+    const end = Math.min(lines.length, task.at.line + AROUND);
+    const result = await task.agent.run(
+      { prompt: task.prompt, context: { target: { ...task.at }, surroundingSource: lines.slice(start - 1, end).join("\n"), surroundingStartLine: start } },
+      {
+        cwd: ctx.root,
+        signal: ctx.signal,
+        runId: ctx.id,
+        onEvent: () => ctx.heartbeat(),
+        ask: (q) => ctx.ask({ text: q.text, ...(q.quickAnswers ? { quickAnswers: q.quickAnswers } : {}), ...(q.target ? { target: q.target } : {}) }),
+      },
+    );
+    const summary = result.headline ?? result.summary;
+    return { ...(summary ? { summary } : {}), ...(result.usage ? { usage: result.usage } : {}) };
+  };
+}
+
+/** The file part of a {@link guestLocationKey}: resolved inside the root, real path, case-folded. */
+function fileKeyOf(root: string, location: string): string | null | undefined {
+  const key = guestLocationKey(root, location);
+  return key ? key.slice(0, key.lastIndexOf(":")) : key;
+}
+
+/**
+ * The first lock (`file:line`, as saved by `lockKey`) in `file` (root-relative), or undefined. Locks are the daemon's
+ * own data, not a client's location: they are compared by file the way a guest's command is admitted (resolved inside
+ * the root, real path, case-folded). A lock that does not resolve counts (fail closed).
+ */
+function lockIn(root: string, locks: readonly string[], file: string): string | undefined {
+  const target = fileKeyOf(root, `${file}:1`);
+  return locks.find((lock) => {
+    const key = fileKeyOf(root, lock);
+    return !key || !target || key === target;
+  });
+}
+
+/** One checked target: its location as the client sent it (any selection token taken out) and as a plain location. */
+interface CheckedTarget {
+  input: string;
+  at: SourceLocation;
+}
+
+/**
+ * A target as a location of a file inside the project, through the resolver (`resolveSource`, the one place a
+ * client's location is parsed), or the reply refusing it (`refused`). A selection token is held to as in any edit: in a runtime
+ * session a target must be one, and a token that no longer holds is `409 stale-source`.
+ */
+function checkTarget(root: string, target: string): CheckedTarget | { refused: CommandReply } {
+  const bad = (why: string) => ({ refused: [400, { error: `${target} ${why}`, reason: "bad-target" }] as const });
+  let at: ReturnType<typeof resolveSource>;
+  try {
+    at = resolveSource(root, target);
+  } catch (error) {
+    if (error instanceof StaleSourceError) return { refused: [409, { error: error.message, reason: error.reason, why: error.why }] };
+    return bad("is not a file:line location inside the project.");
+  }
+  if (at.line < 1) return bad("is not a file:line location.");
+  try {
+    if (!statSync(at.abs).isFile()) return bad("is not a file in the project.");
+  } catch {
+    return bad("is not a file in the project.");
+  }
+  // Never spread `at`: its getters read the file. The plain location, named the one way the project names the file.
+  return { input: at.input, at: { ...plainLocation(at), file: relative(resolve(root), at.abs).split(sep).join("/") } };
+}
 
 /** A 400 for a body the command's schema refuses: the first rule it broke. */
 function invalid(error: { issues: ReadonlyArray<{ message: string }> }): CommandReply {
@@ -89,7 +225,47 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
   const unsubscribeQueue = scheduler.subscribeQueue((queued) => publish({ type: "runs.queue", queued }));
   const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
 
+  const work = opts.work ?? agentRunWork;
   const routes: CommandRoute[] = [
+    commandRoute(enqueueRunsCommand, ENQUEUE_BODY, (body) => {
+      const parsed = enqueueRunsCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      const { prompt, targets, budget, marks, mentions } = parsed.data;
+      const checked: CheckedTarget[] = [];
+      for (const target of targets) {
+        const one = checkTarget(opts.root, target);
+        if ("refused" in one) return one.refused;
+        checked.push(one);
+      }
+      const { locks } = readAgentControls(opts.root);
+      for (const { at } of checked) {
+        const lock = lockIn(opts.root, locks, at.file);
+        if (lock !== undefined) {
+          return [403, { error: `${at.file} holds an element locked from agents. Ask the designer to unlock it in Inspa.`, reason: "locked", lock }];
+        }
+      }
+      let agent: AgentAdapter | undefined;
+      try {
+        agent = opts.agent?.();
+      } catch {
+        agent = undefined; // no provider set up, or a settings file that can't be read: the same answer
+      }
+      if (!agent) return [503, { error: "No agent is set up to run this.", reason: "no-agent" }];
+      const runTargets: RunTarget[] = checked.map(({ input: target, at }) => ({
+        target,
+        scope: { files: [at.file], elements: [target] },
+        work: work({ prompt, target, at, agent }),
+      }));
+      const handles = scheduler.enqueue({
+        author: { agent: agent.name, ...(agent.model ? { model: agent.model } : {}) },
+        prompt,
+        ...(budget ? { budget } : {}),
+        ...(marks ? { marks: marks.map((m, i) => ({ ...m, n: m.n ?? i + 1 })) } : {}),
+        ...(mentions ? { mentions } : {}),
+        targets: runTargets,
+      });
+      return [200, { ok: true, runs: handles.map((h) => h.record()) }];
+    }),
     commandRoute(cancelRunCommand, BODY, (body) => {
       const parsed = cancelRunCommand.request.safeParse(body);
       if (!parsed.success) return invalid(parsed.error);

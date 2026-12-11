@@ -826,6 +826,64 @@ test.describe("MO-HI-5 motion on", () => {
   });
 });
 
+// MO-HI-5 (V3-10 › Motion): the Viewing banner enters from the top edge on glide: translateY -12 → 0, scale .96 → 1,
+// opacity 0 → 1, origin top centre. Reduced motion: a fade, no transform. The pose is read the moment the banner is
+// added (the layout effect has painted the from-pose, no frame has run yet).
+async function viewingEnterPose(page: Page) {
+  await send(page, "Pose one\n- color: var(--color-danger)");
+  await send(page, "Pose two\n- font-weight: 700");
+  await page.keyboard.press("Shift+H");
+  const list = page.getByTestId("history-entries");
+  await expect(list.getByTestId("history-entry")).toHaveCount(2, { timeout: 10_000 });
+  await page.evaluate(() => {
+    const w = window as unknown as { __pose: { motion?: string; transform: string; origin: string; opacity: string; tys: number[] } | null };
+    w.__pose = null;
+    const obs = new MutationObserver(() => {
+      const b = document.querySelector<HTMLElement>('[data-testid="editor-banner"][data-kind="viewing"]');
+      if (!b) return;
+      if (!w.__pose) w.__pose = { motion: b.dataset.motion, transform: b.style.transform, origin: b.style.transformOrigin, opacity: b.style.opacity, tys: [] };
+      const m = /translate\(\s*-?[\d.e-]+px,\s*(-?[\d.e-]+)px/.exec(b.style.transform);
+      if (m && b.dataset.state === "opening") w.__pose.tys.push(Number(m[1]));
+    });
+    obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-state"] });
+  });
+  await list.getByTestId("history-entry").filter({ hasText: "Pose one" }).click();
+  const banner = page.getByTestId("editor-banner");
+  await expect(page.getByTestId("history-viewing")).toHaveText("Viewing 1 turn ago · read-only");
+  await expect(banner).toHaveAttribute("data-state", "open", { timeout: 5000 });
+  await expect.poll(() => banner.evaluate((el) => el.style.transform)).toBe("");
+  return page.evaluate(() => (window as unknown as { __pose: { motion?: string; transform: string; origin: string; opacity: string; tys: number[] } }).__pose);
+}
+
+test.describe("MO-HI-5 enter, motion on", () => {
+  test.use({ reducedMotion: "no-preference" });
+  test("MO-HI-5: the Viewing banner enters from the top edge on glide (y -12, scale .96, origin top centre)", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    const pose = await viewingEnterPose(page);
+    expect(pose.motion).toBe("glide");
+    expect(pose.origin).toBe("50% 0%");
+    expect(Number(pose.opacity)).toBe(0);
+    const ty = Number(/translate\(\s*-?[\d.e-]+px,\s*(-?[\d.e-]+)px/.exec(pose.transform)?.[1]);
+    const sc = Number(/scale\(([\d.e-]+)/.exec(pose.transform)?.[1]);
+    expect(ty).toBeCloseTo(-12, 1);
+    expect(sc).toBeCloseTo(0.96, 2);
+    // It comes down: never above where it started, and it reaches rest (glide may overshoot by under 3%).
+    expect(pose.tys.every((y) => y >= -12.001 && y <= 0.4)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("mo-hi-5-enter.png") });
+  });
+});
+
+test("MO-HI-5 enter, reduced motion: the Viewing banner fades in with no transform", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  const pose = await viewingEnterPose(page);
+  expect(pose.motion).toBe("fade");
+  expect(pose.transform).toBe("");
+  expect(pose.tys).toEqual([]);
+});
+
 test("MO-HI-5 reduced motion: the words still crossfade on the fade, the width changes at once", async ({ page }) => {
   test.setTimeout(180_000);
   await page.emulateMedia({ reducedMotion: "reduce" });

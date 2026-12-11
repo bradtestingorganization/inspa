@@ -384,10 +384,150 @@
 .ed-hist-kv .k {
   color: var(--muted);
 }
-.ed-hist-code {
-  max-height: 200px;
+/* One change opened › Code (#880): editor 1's diff viewer in the slot, on the kit's dark code ground. */
+.ed-cd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ed-cd-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ed-cd-total {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ed-cd-toggle {
+  flex: none;
+  width: 116px;
+}
+.ed-cd-toggle > button {
+  height: 22px;
+}
+.ed-cd-file {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--r-3);
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 1px var(--code-line);
+  color: var(--code-ink);
+  overflow: hidden;
+}
+.ed-cd-fh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--code-line);
+  font-size: 11px;
+}
+.ed-cd-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.ed-cd-stat {
+  flex: none;
+  font-family: var(--mono);
+}
+.ed-cd-stat .a,
+.ed-cd-add .ed-cd-sign {
+  color: var(--code-add);
+}
+.ed-cd-stat .r,
+.ed-cd-del .ed-cd-sign {
+  color: var(--code-del);
+}
+.ed-cd-scroll {
+  max-height: 240px;
   overflow: auto;
-  margin: 0;
+}
+.ed-cd-table {
+  border-collapse: collapse;
+  width: 100%;
+  font: var(--fw-regular) 11px / 18px var(--mono);
+}
+.ed-cd-split {
+  table-layout: fixed;
+}
+.ed-cd-split .ed-cd-col-no {
+  width: 3em;
+}
+.ed-cd-table td {
+  padding: 0 6px;
+  vertical-align: top;
+}
+.ed-cd-no {
+  width: 1%;
+  min-width: 2em;
+  text-align: right;
+  color: var(--code-comment);
+  user-select: none;
+  white-space: nowrap;
+}
+.ed-cd-code {
+  white-space: pre;
+}
+.ed-cd-split .ed-cd-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ed-cd-sign {
+  display: inline-block;
+  width: 1.2em;
+  color: var(--code-comment);
+  font-weight: var(--fw-semibold);
+  user-select: none;
+}
+.ed-cd-add {
+  background: color-mix(in srgb, var(--code-add) 16%, transparent);
+}
+.ed-cd-del {
+  background: color-mix(in srgb, var(--code-del) 16%, transparent);
+}
+.ed-cd-empty {
+  background: color-mix(in srgb, var(--code-line) 50%, transparent);
+}
+.ed-cd-hunk td {
+  color: var(--code-comment);
+  text-align: center;
+}
+.ed-cd-gap td {
+  padding: 0;
+}
+.ed-cd-gap button {
+  width: 100%;
+  border: 0;
+  background: color-mix(in srgb, var(--code-line) 60%, transparent);
+  color: var(--code-hl);
+  font: inherit;
+  text-align: left;
+  padding: 1px 10px;
+  cursor: pointer;
+}
+.ed-cd-gap button:hover {
+  background: var(--code-line);
+}
+.ed-cd-gap button:focus-visible {
+  outline: 2px solid var(--code-hl);
+  outline-offset: -2px;
+}
+.ed-tok-comment,
+.ed-tok-punct {
+  color: var(--code-comment);
+}
+.ed-tok-keyword,
+.ed-tok-tag {
+  color: var(--code-hl);
 }
 .ed-hist-ft {
   display: flex;

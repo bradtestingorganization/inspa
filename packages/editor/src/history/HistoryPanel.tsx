@@ -16,7 +16,6 @@ import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
 import { fitFrames } from "../camera.js";
-import { diffLines } from "../inspector/CodeTab.js";
 import { BOTTOM, EDGE, glide, RAIL_EDGE, TOP } from "../inspector/glide.js";
 import { colorOfName } from "../people/CommentPins.js";
 import { checkRows, handoffScore, stepScoreChip } from "../runs/check.js";
@@ -27,6 +26,8 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
+import { CodeDiff } from "./CodeDiff.js";
+import { fileChanges } from "./diff.js";
 import { pulseChanged, shouldPulse } from "./pulse.js";
 import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
@@ -1178,18 +1179,9 @@ function StepCode({ n }: { n: number }) {
       live = false;
     };
   }, [n, stepDiff]);
-  const lines = load.kind === "ok" ? diffLines(load.diff) : [];
+  const files = useMemo(() => (load.kind === "ok" ? fileChanges(load.diff) : []), [load]);
   if (load.kind === "loading") return <p className="ed-hist-note">Reading the change…</p>;
   if (load.kind === "error") return <p className="ed-hist-note">Couldn't read this change.</p>;
-  if (!lines.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
-  return (
-    <pre className="v-code ed-hist-code" data-testid="history-code" aria-label="What this change did to the code">
-      {lines.map((l, k) => (
-        <span key={k} className={l.cls || undefined}>
-          {l.text}
-          {"\n"}
-        </span>
-      ))}
-    </pre>
-  );
+  if (!files.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
+  return <CodeDiff files={files} />;
 }

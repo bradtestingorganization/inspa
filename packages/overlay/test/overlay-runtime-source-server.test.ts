@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * An element a React Server Component made (#1530) cannot be selected without the build plugin
- * (mapping the server's stacks is #1433), and pointing at it says so. The whole overlay on the
+ * where its server stack cannot be mapped (anywhere but Next's App Router in development, #1372),
+ * and pointing at it says so. The whole overlay on the
  * repo's real React 19 development build, with the page as the local proxy puts it together.
  *
  * On the client such an element was never a `jsxDEV` call: React made its fiber from the server's
@@ -61,7 +62,11 @@ it("a Server Component's element is marked, selects nothing, and pointing at it 
     tick = set;
     return h("span", { id: "tick" }, n);
   }
-  lib.ReactDOM.flushSync(() => root.render(h("main", { id: "server" }, h("h1", { id: "title" }, "Studio"), h("p", { id: "client", "data-inspa-src": "components/Board.tsx:4:5" }, "Board"), h(Tick))));
+  lib.ReactDOM.flushSync(() =>
+    root.render(
+      h("main", { id: "server" }, h("h1", { id: "title" }, "Studio"), h("p", { id: "client", "data-inspa-src": "components/Board.tsx:4:5" }, "Board"), h(Tick)),
+    ),
+  );
   unmount = () => lib.ReactDOM.flushSync(() => root.unmount());
 
   for (const id of ["server", "title"]) {

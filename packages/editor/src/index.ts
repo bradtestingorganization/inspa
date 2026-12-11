@@ -186,6 +186,7 @@ export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
+export { ExplorePileChip, explorePileStore, pileLabel, setExplorePiles, unfoldPile } from "./drafts/ExplorePileChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 export { drawnOver, hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
 export { type BlankCommands } from "./drafts/blank.js";

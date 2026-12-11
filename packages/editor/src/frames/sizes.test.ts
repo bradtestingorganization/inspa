@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
-import { currentRow, deviceName, forcedTheme, hasThemeChip, parseCustomWidth, sizeLabel, sizeRows, spreadSizeWidths, themeLabel } from "./sizes.js";
+import {
+  currentRow,
+  deviceName,
+  sizeChipLine,
+  forcedTheme,
+  hasThemeChip,
+  parseCustomWidth,
+  sizeLabel,
+  sizeRows,
+  spreadSizeWidths,
+  themeLabel,
+} from "./sizes.js";
 
 const V: AppViewports = {
   breakpoints: [
@@ -81,5 +92,15 @@ describe("FR-6 theme chip", () => {
     expect(themeLabel("system")).toBe("System");
     expect(forcedTheme("light")).toBe("light");
     expect(forcedTheme("system")).toBeNull();
+  });
+});
+
+describe("size chip words (AU-4 #1193)", () => {
+  it("reads the device and the width, never W × H or a breakpoint code", () => {
+    expect(sizeChipLine(1280, false)).toBe("Desktop · 1280");
+    expect(sizeChipLine(1440, false)).toBe("Desktop · 1440");
+    expect(sizeChipLine(834, false)).toBe("Tablet · 834");
+    expect(sizeChipLine(390, false)).toBe("Phone · 390");
+    expect(sizeChipLine(1280, true)).toBe("Desktop");
   });
 });

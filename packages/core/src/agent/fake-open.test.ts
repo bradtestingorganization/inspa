@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeOpenPlan, planOpenRun, OpenPlanMissing, type OpenRunContext } from "@inspa/agents";
 import { ClaudeAgent, type SdkMessage } from "./claude.js";
 import { FakeAgent, FAKE_WIDER_HINT } from "./fake.js";
-import { FAKE_OPEN_LINE, fakeOpenPlan } from "./fake-open.js";
+import { FAKE_OPEN_LINE, fakeOpenPlan } from "@inspa/agents";
 import type { EditTask } from "./types.js";
 
 /** Ledgerly's screens, with the page files route resolution gives them. */
