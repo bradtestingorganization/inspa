@@ -45,11 +45,13 @@ test("#1300: scrubbing past open runs never paints a blank card over a frame, an
 
   // What each frame shows (its live app or its snapshot): viewing the past must not hide any of it.
   const shows = () =>
-    page.getByTestId("editor-frame").evaluateAll((els) =>
-      els.map((el) =>
-        Array.from(el.querySelectorAll<HTMLElement>("iframe.ed-app, img.ed-snap")).some((m) => m.offsetWidth > 0 && getComputedStyle(m).display !== "none"),
-      ),
-    );
+    page
+      .getByTestId("editor-frame")
+      .evaluateAll((els) =>
+        els.map((el) =>
+          Array.from(el.querySelectorAll<HTMLElement>("iframe.ed-app, img.ed-snap")).some((m) => m.offsetWidth > 0 && getComputedStyle(m).display !== "none"),
+        ),
+      );
   const showing = await shows();
 
   await page.keyboard.press("Shift+H");
