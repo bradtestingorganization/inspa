@@ -4,6 +4,8 @@
  *
  * - `/api/home/folders`: a person's own folders of designs and drafts, per computer. GET lists them with counts;
  *   POST creates one; PATCH renames one or files an item; DELETE removes one (its items go back to Unfiled).
+ * - `/api/home/drafts`: the drafts on this computer (#1182). GET lists them and Recently thrown away; PATCH renames
+ *   one or restores one; POST duplicates one; DELETE throws one away for 30 days (#1258).
  * - `/api/context`: context of the open project, or of a draft with `draft`. GET lists it; POST adds a file, link,
  *   transcript or doc; DELETE removes one by name. Context never belongs to a folder: a `folder` field is refused.
  *
@@ -93,14 +95,57 @@ const HomeDraftSchema = z.object({
   context: z.number().int().min(0),
 });
 
+/** A draft in Recently thrown away (#1258): restorable until `expiresAt` (30 days after it was thrown away). */
+const ThrownAwayDraftSchema = HomeDraftSchema.extend({ thrownAwayAt: z.string(), expiresAt: z.string() });
+
+/** Home's drafts: the live ones, and Recently thrown away. */
+const HomeDraftsListingSchema = z.object({ drafts: z.array(HomeDraftSchema), thrownAway: z.array(ThrownAwayDraftSchema) });
+
+/** A draft's name on Home (#1258): what a person types, at most 80 characters. */
+const DraftTitleSchema = z.string().trim().min(1).max(80);
+
 export const listHomeDraftsCommand = defineCommand({
   name: "project.listHomeDrafts",
   group: "project",
   method: "GET",
   path: "/api/home/drafts",
-  summary: "Every draft on this computer (no-repo folders under the projects folder), with frames, last opened and context count.",
+  summary:
+    "Every draft on this computer (no-repo folders under the projects folder), with frames, last opened and context count, and Recently thrown away (30 days).",
   request: NoRequestSchema,
-  response: z.object({ drafts: z.array(HomeDraftSchema) }),
+  response: HomeDraftsListingSchema,
+});
+
+export const updateHomeDraftCommand = defineCommand({
+  name: "project.updateHomeDraft",
+  group: "project",
+  method: "PATCH",
+  path: "/api/home/drafts",
+  summary: "Rename a draft (`id`, `name`), or bring one back from Recently thrown away (`id`, `restore: true`). Only the draft changes.",
+  request: z.union([
+    z.object({ id: DraftNameSchema, name: DraftTitleSchema }).strict(),
+    z.object({ id: DraftNameSchema, restore: z.literal(true) }).strict(),
+  ]),
+  response: HomeDraftsListingSchema.extend({ ok: z.literal(true) }),
+});
+
+export const duplicateHomeDraftCommand = defineCommand({
+  name: "project.duplicateHomeDraft",
+  group: "project",
+  method: "POST",
+  path: "/api/home/drafts",
+  summary: "Duplicate a draft: a copy named \"<name> copy\" with its drawing, intent and context, filed in the same Home folder.",
+  request: z.object({ id: DraftNameSchema }).strict(),
+  response: HomeDraftsListingSchema.extend({ ok: z.literal(true), draft: HomeDraftSchema }),
+});
+
+export const throwAwayHomeDraftCommand = defineCommand({
+  name: "project.throwAwayHomeDraft",
+  group: "project",
+  method: "DELETE",
+  path: "/api/home/drafts",
+  summary: "Throw a draft away (`?id=`): it waits in Recently thrown away for 30 days, restorable, then it is removed. Never touches a project's code.",
+  request: z.object({ id: DraftNameSchema }),
+  response: HomeDraftsListingSchema.extend({ ok: z.literal(true) }),
 });
 
 export const listContextCommand = defineCommand({
@@ -147,6 +192,9 @@ export const removeContextCommand = defineCommand({
 export const homeCommands = [
   listHomeFoldersCommand,
   listHomeDraftsCommand,
+  updateHomeDraftCommand,
+  duplicateHomeDraftCommand,
+  throwAwayHomeDraftCommand,
   createHomeFolderCommand,
   updateHomeFolderCommand,
   deleteHomeFolderCommand,
