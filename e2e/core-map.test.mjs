@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { DAEMON_ENTRY, reduce, reduceProject, ranPastLoad, sourceOf } from "./core-map.mjs";
+import { DAEMON_ENTRY, merge, pickProjects, reduce, reduceProject, ranPastLoad, sourceOf } from "./core-map.mjs";
 
 const root = "/repo";
 const sources = new Set(["packages/core/src/edit.ts", "packages/core/src/index.ts", "packages/cli/src/index.ts", "packages/cli/src/ui/Sheet.tsx"]);
@@ -69,5 +69,43 @@ describe("reduce", () => {
     const map = reduce(dir, root, exists);
     expect(map.projects).toEqual({ dev: { ran: [DAEMON_ENTRY], loaded: [DAEMON_ENTRY, "packages/core/src/edit.ts"] } });
     expect(map.unmapped).toEqual(["killed"]);
+  });
+});
+
+describe("merge", () => {
+  it("unions a project's sets across parts and keeps every other project as its part had it", () => {
+    const map = merge([
+      { projects: { a: { ran: ["x.ts"], loaded: ["x.ts", "y.ts"] }, b: { ran: [], loaded: ["y.ts"] } }, unmapped: ["dev"] },
+      { projects: { a: { ran: ["z.ts"], loaded: ["z.ts"] } }, unmapped: ["prod"] },
+    ]);
+    expect(map.projects).toEqual({ a: { ran: ["x.ts", "z.ts"], loaded: ["x.ts", "y.ts", "z.ts"] }, b: { ran: [], loaded: ["y.ts"] } });
+    expect(map.unmapped).toEqual(["dev", "prod"]);
+  });
+
+  it("keeps a project unmapped when any part had it unmapped (unmapped means it reaches everything)", () => {
+    const map = merge([{ projects: { a: { ran: ["x.ts"], loaded: ["x.ts"] } }, unmapped: [] }, { projects: {}, unmapped: ["a"] }]);
+    expect(map.projects).toEqual({});
+    expect(map.unmapped).toEqual(["a"]);
+  });
+});
+
+describe("pickProjects", () => {
+  const all = ["a", "b", "c", "draw-perf", "d", "e", "perf"];
+
+  it("takes every spec project but the perf ones with --all", () => {
+    expect(pickProjects("--all", undefined, all)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("splits the list into n parts by count, every project in exactly one", () => {
+    const parts = [1, 2, 3].map((i) => pickProjects("--all", `${i}/3`, all));
+    expect(parts).toEqual([["a", "d"], ["b", "e"], ["c"]]);
+    expect(parts.flat().sort()).toEqual(pickProjects("--all", undefined, all));
+  });
+
+  it("takes a comma list as given, and refuses a part outside 1..n", () => {
+    expect(pickProjects("perf,a", undefined, all)).toEqual(["perf", "a"]);
+    expect(() => pickProjects("--all", "0/4", all)).toThrow(/--part/);
+    expect(() => pickProjects("--all", "5/4", all)).toThrow(/--part/);
+    expect(() => pickProjects("--all", "x", all)).toThrow(/--part/);
   });
 });

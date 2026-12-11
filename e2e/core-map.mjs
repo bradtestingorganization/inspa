@@ -3,7 +3,16 @@
 // packages/cli and packages/core source files each e2e project reaches when it runs under the fake agent.
 //
 //   node e2e/core-map.mjs run <project>[,<project>...] [--out <dir>]   run each project once with V8 coverage on
+//   node e2e/core-map.mjs run --all [--part <i>/<n>] [--prune] [--out <dir>]
+//                                                   every spec project but CI_SKIP, or every n-th from the i-th
 //   node e2e/core-map.mjs reduce [--out <dir>] [--write <map.json>]     turn <dir>/raw/<project>/ into the map
+//   node e2e/core-map.mjs merge <map.json>... [--write <map.json>]      union part maps into one
+//
+// The full-suite map comes from .github/workflows/core-map.yml (dispatch only): each of its parts runs `run --all
+// --part i/4 --prune`, which reduces each project right after its run into <out>/core-map.json and deletes the raw
+// coverage (one file per exiting process, each listing every script it loaded: too big to keep for ~25 projects on
+// a runner or to upload), and a last job `merge`s the parts. Unmapped projects are reported, not a failure: `dev`
+// and `prod` never start `inspa`, so every full run has some.
 //
 // `run` sets NODE_V8_COVERAGE for the whole Playwright run of one project. startInspa spreads process.env into the
 // `inspa` child, so the daemon writes coverage when it exits (attach/cleanup.ts exits on SIGTERM). The workers, npm
@@ -31,6 +40,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { CI_SKIP } from "./affected.mjs";
+import { specProjects } from "./projects.mjs";
 
 export const product = fileURLToPath(new URL("..", import.meta.url));
 const PACKAGES = ["cli", "core"];
@@ -77,21 +88,72 @@ export function reduceProject(files, root = product, exists = existsSync) {
   return { ran: [...ran].sort(), loaded: [...loaded].sort() };
 }
 
+/** One project's entry from the V8 coverage files in `dir`: its sets, or null when the daemon wrote no coverage. */
+export function reduceDir(dir, root = product, exists = existsSync) {
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
+  const sets = reduceProject(files, root, exists);
+  return sets.loaded.includes(DAEMON_ENTRY) ? sets : null;
+}
+
 /** The whole map from `<out>/raw/<project>/*.json`. Projects without the daemon entry go to `unmapped`. */
 export function reduce(out, root = product, exists = existsSync) {
   const rawDir = join(out, "raw");
   const projects = {};
   const unmapped = [];
   for (const project of readdirSync(rawDir).sort()) {
-    const dir = join(rawDir, project);
-    const files = readdirSync(dir)
-      .filter((f) => f.endsWith(".json"))
-      .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
-    const sets = reduceProject(files, root, exists);
-    if (!sets.loaded.includes(DAEMON_ENTRY)) unmapped.push(project);
-    else projects[project] = sets;
+    const sets = reduceDir(join(rawDir, project), root, exists);
+    if (sets) projects[project] = sets;
+    else unmapped.push(project);
   }
   return { generated: new Date().toISOString(), projects, unmapped };
+}
+
+/**
+ * One map from several part maps (the workflow's parts). A project in more than one part gets the union of its sets;
+ * a project unmapped in any part stays unmapped (the safe direction: unmapped means "reaches every cli/core file").
+ */
+export function merge(maps) {
+  const sets = {};
+  const unmapped = new Set();
+  for (const map of maps) {
+    for (const p of map.unmapped ?? []) unmapped.add(p);
+    for (const [p, s] of Object.entries(map.projects ?? {})) {
+      const into = (sets[p] ??= { ran: new Set(), loaded: new Set() });
+      for (const f of s.ran) into.ran.add(f);
+      for (const f of s.loaded) into.loaded.add(f);
+    }
+  }
+  const projects = {};
+  for (const p of Object.keys(sets).sort()) {
+    if (unmapped.has(p)) continue;
+    projects[p] = { ran: [...sets[p].ran].sort(), loaded: [...sets[p].loaded].sort() };
+  }
+  return { generated: new Date().toISOString(), projects, unmapped: [...unmapped].sort() };
+}
+
+/**
+ * The projects `run` takes: a comma list as given, or with `--all` every spec project the e2e shards run (CI_SKIP's
+ * perf projects measure time, not reach, and fail their budgets under coverage). `part` "i/n" keeps every n-th
+ * project from the i-th (1-based), so n runners split the list evenly by count.
+ */
+export function pickProjects(list, part, all = specProjects().map((p) => p.name)) {
+  let projects = list === "--all" ? all.filter((p) => !CI_SKIP.includes(p)) : list.split(",");
+  if (part) {
+    const m = /^(\d+)\/(\d+)$/.exec(part);
+    const [i, n] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+    if (!(n >= 1 && i >= 1 && i <= n)) throw new Error(`--part wants i/n with 1 <= i <= n, got ${part}`);
+    projects = projects.filter((_, k) => k % n === i - 1);
+  }
+  return projects;
+}
+
+function printMap(map, write) {
+  for (const [p, s] of Object.entries(map.projects)) console.log(`${p}: ran ${s.ran.length}, loaded ${s.loaded.length}`);
+  // Reported, not a failure: `dev` and `prod` never start inspa. `select` treats them as reaching everything.
+  if (map.unmapped.length) console.log(`unmapped (no daemon coverage): ${map.unmapped.join(", ")}`);
+  console.log(`wrote ${write}`);
 }
 
 function arg(args, name, fallback) {
@@ -103,9 +165,14 @@ function main(argv) {
   const [cmd, ...args] = argv;
   // Not under test-results/: Playwright empties that at the start of every run, so project 2 would wipe project 1.
   const out = arg(args, "--out", join(tmpdir(), "inspa-core-map"));
-  if (cmd === "run" && args[0] && !args[0].startsWith("--")) {
+  if (cmd === "run" && args[0] && (args[0] === "--all" || !args[0].startsWith("--"))) {
+    const prune = args.includes("--prune");
+    const projects = pickProjects(args[0], arg(args, "--part"));
+    // With --prune each project is reduced as soon as it ran and its raw coverage deleted; the part map is
+    // rewritten after every project, so a job that times out still leaves what it finished.
+    const partMap = { generated: "", projects: {}, unmapped: [] };
     let failed = 0;
-    for (const project of args[0].split(",")) {
+    for (const project of projects) {
       const dir = join(out, "raw", project);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
@@ -119,19 +186,46 @@ function main(argv) {
         failed++;
         console.error(`core-map: ${project} exited ${r.status}; its coverage is kept`);
       }
+      if (prune) {
+        const sets = reduceDir(dir);
+        if (sets) partMap.projects[project] = sets;
+        else partMap.unmapped.push(project);
+        rmSync(dir, { recursive: true, force: true });
+        partMap.generated = new Date().toISOString();
+        writeFileSync(join(out, "core-map.json"), `${JSON.stringify(partMap, null, 2)}\n`);
+      }
     }
+    if (failed) console.error(`core-map: ${failed} of ${projects.length} projects had a red spec`);
     return failed ? 1 : 0;
   }
   if (cmd === "reduce") {
     const map = reduce(out);
     const write = arg(args, "--write", join(out, "core-map.json"));
     writeFileSync(write, `${JSON.stringify(map, null, 2)}\n`);
-    for (const [p, s] of Object.entries(map.projects)) console.log(`${p}: ran ${s.ran.length}, loaded ${s.loaded.length}`);
-    if (map.unmapped.length) console.log(`unmapped (no daemon coverage): ${map.unmapped.join(", ")}`);
-    console.log(`wrote ${write}`);
-    return map.unmapped.length ? 1 : 0;
+    printMap(map, write);
+    return 0;
   }
-  console.error("usage: node e2e/core-map.mjs run <project>[,<project>...] [--out dir] | reduce [--out dir] [--write file]");
+  if (cmd === "merge") {
+    const inputs = [];
+    for (let k = 0; k < args.length; k++) {
+      if (args[k] === "--write") k++;
+      else inputs.push(args[k]);
+    }
+    if (!inputs.length) return usage();
+    const map = merge(inputs.map((f) => JSON.parse(readFileSync(f, "utf8"))));
+    const write = arg(args, "--write", join(out, "core-map.json"));
+    writeFileSync(write, `${JSON.stringify(map, null, 2)}\n`);
+    printMap(map, write);
+    return 0;
+  }
+  return usage();
+}
+
+function usage() {
+  console.error(
+    "usage: node e2e/core-map.mjs run <project>[,<project>...] | --all [--part i/n] [--prune] [--out dir]\n" +
+      "       node e2e/core-map.mjs reduce [--out dir] [--write file] | merge <map.json>... [--write file]",
+  );
   return 2;
 }
 
