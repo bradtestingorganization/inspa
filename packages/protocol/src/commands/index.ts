@@ -19,6 +19,7 @@ import { intentionalCommands } from "./intentional.js";
 import { launcherCommands } from "./launcher.js";
 import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
+import { clientWorkspacesCommands } from "./client-workspaces.js";
 import { runsCommands } from "./runs.js";
 import { runQuestionsCommands } from "./run-questions.js";
 import { daemonRunQueueCommands } from "./run-queue.js";
@@ -62,6 +63,7 @@ export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
 export * from "./presence.js";
 export * from "./project.js";
+export * from "./client-workspaces.js";
 export * from "./compare-main.js";
 export * from "./tickets.js";
 export * from "./system.js";
@@ -104,6 +106,7 @@ export const COMMANDS: readonly Command[] = [
   ...inspectorWriteCommands,
   ...presenceCommands,
   ...projectCommands,
+  ...clientWorkspacesCommands,
   ...compareMainCommands,
   ...ticketsCommands,
   ...systemCommands,

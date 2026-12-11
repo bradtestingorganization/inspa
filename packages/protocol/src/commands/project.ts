@@ -76,6 +76,11 @@ export const ResolvedAgentSettingsSchema = z.object({
     optionsModel: z.string().optional(),
     planModel: z.string().optional(),
   }),
+  /**
+   * The client workspace these runs are under (#1014, `client-workspaces.ts`), when the project is under one: its
+   * agent and model replace the project's above. Left out under the project's own settings.
+   */
+  workspace: z.object({ id: z.string(), name: z.string() }).optional(),
 });
 
 /** One provider and its model list (core `ProviderInfo`). */
