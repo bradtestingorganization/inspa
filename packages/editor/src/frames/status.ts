@@ -2,7 +2,7 @@
  * Frame status words (FR-8; master doc › Canvas screens › E04 Frames › "FR-8 Frame status"). A frame that can't show
  * its screen says so inside itself, in inspa's own voice, with the next step. This file is the pure part: what the
  * card, the header chip and the live-region announcement say for each status, in Pro words or in Simple ones (plain
- * sentences: no stack trace, no file path, "Try to fix it"), plus the snapshot age. `FrameStatus.tsx` draws it.
+ * sentences: no stack trace, no file path, one action, Ask to fix), plus the snapshot age. `FrameStatus.tsx` draws it.
  * Loading is not here: FrameBody already shows nothing for 300 ms and then a skeleton (SH-3, `lod.ts` `showSkeleton`).
  */
 
@@ -76,18 +76,15 @@ export function statusCard(status: FrameStatusFact, depth: Depth = "repo", fix?:
           kind: "crashed",
           title: "This screen ran into a problem",
           body: fix === "tried" ? FIX_TRIED_LINE : "Something in the app stopped this screen from showing.",
-          actions: [
-            { slot: "fixError", label: "Try to fix it", primary: true },
-            { slot: "askToFix", label: "Ask to fix" },
-          ],
+          // One fix action (PM-Specs-AU › States, AU-4 #1193): Ask to fix, which puts the problem into the composer.
+          actions: [{ slot: "askToFix", label: "Ask to fix", primary: true }],
         };
       }
       const detail = [status.message];
       if (status.source) detail.push(sourceLabel(status.source));
-      const actions: StatusAction[] = [
-        { slot: "fixError", label: "Fix it", primary: true },
-        { slot: "askToFix", label: "Ask to fix" },
-      ];
+      // One fix action (PM-Specs-AU › States, AU-4 #1193): Ask to fix fills the composer with the screen and its error
+      // (FR-8); "Fix it" beside it did the same with no chance to edit, and the two read alike. Open file is not a fix.
+      const actions: StatusAction[] = [{ slot: "askToFix", label: "Ask to fix", primary: true }];
       if (status.source) actions.push({ slot: "openFile", label: "Open file" });
       return { kind: "crashed", title: "This screen crashed", detail, actions };
     }
