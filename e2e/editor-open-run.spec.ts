@@ -6,6 +6,8 @@
 //   2. The run card's first step is the agent's plan (the screen and the file), and the planned screen wears the aura;
 //      the screen's name on the card takes the camera there. The run lands, having edited the planned file.
 //   3. A screen focused with F, nothing else selected: the prompt goes to that screen, not open.
+//   5. A fresh links-only copy (Ledgerly, `/api/routes` router "links"; #1224 folded in), nothing selected: "Make the
+//      overdue rows louder" starts an open run that lands, with no routes refusal card.
 // Screenshots (composer empty, run card with the plan, light and dark) go to the test's output folder (the polish pass).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -141,4 +143,40 @@ test("a screen focused with F, nothing else selected: the prompt goes to that sc
   expect(body.route).toBe("/invoices");
   expect(body.selection?.src).toBe(`src/App.tsx:${at}`);
   await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame-name", "Invoices");
+});
+
+test("AC5: a fresh links-only app (Ledgerly), nothing selected: 'Make the overdue rows louder' runs and lands, no routes refusal", async ({ page }) => {
+  test.setTimeout(180_000);
+  // Its own fresh copy, no seeded workspace: the canvas is what a first open lays out (#1224, folded into #1134).
+  const fresh = makeDemoCopy(".e2e-editor-open-run-fresh-");
+  let child: ChildProcess | undefined;
+  try {
+    const started = await startInspa(fresh);
+    child = started.child;
+    const routes = (await (await fetch(new URL("/api/routes", started.url))).json()) as { router: string };
+    expect(routes.router).toBe("links");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+    await page.goto(new URL("/", started.url).toString());
+    await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("composer-target")).toHaveCount(0);
+    await page.keyboard.type("Make the overdue rows louder");
+    const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+    await page.keyboard.press("Enter");
+    const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string } };
+    expect(body.selection).toBeUndefined();
+    expect(body.target?.kind).toBe("open");
+    const stack = page.getByTestId("runs-stack");
+    await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
+    await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+    await expect(stack).not.toHaveAttribute("data-failed", "1");
+    await expect(page.getByTestId("run-failure")).toHaveCount(0);
+    await expect(page.getByText("Couldn't find where this app declares its routes")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("ac5-ledgerly-links-only-landed.png") });
+  } finally {
+    if (child) await killTree(child);
+    await removeDir(fresh);
+  }
 });
