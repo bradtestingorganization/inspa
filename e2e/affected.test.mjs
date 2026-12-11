@@ -20,6 +20,7 @@ import {
   loadMap,
   perfPlan,
   perfPlanOutput,
+  SHARED_CARVE_OUTS,
   select,
   UNIT_ALWAYS,
   unitDeps,
@@ -366,6 +367,53 @@ group("e2e/affected.mjs", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("a carved-out cli/core module runs its specs plus smoke, not everything; any other cli/core file still runs it all (#1135)", () => {
+    const smoke = loadHandWritten().smoke;
+    // #1159's changed files: the Figma import and its unit tests.
+    const figma = ciPlan(["packages/core/src/figma-import.ts", "packages/core/src/figma-import.test.ts", "packages/cli/src/figma-api.test.ts"]);
+    expect(figma.all).toBe(false);
+    expect(figma.shards).toBe(1);
+    expect(figma.projects.sort()).toEqual([...new Set([...smoke, "flow-options"])].sort());
+    const mcp = select(["packages/cli/src/mcp/coordination.ts", "packages/cli/src/routes/mcp-status.ts"]);
+    expect(mcp.all).toBe(false);
+    expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "data-gaps", "editor-composer-core", "editor-sheets"])].sort());
+    // Every carve-out names a real project, and its plain paths are real files.
+    const names = Object.keys(loadMap().projects);
+    for (const [p, globs] of Object.entries(SHARED_CARVE_OUTS)) {
+      expect(names).toContain(p);
+      for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
+    }
+    // Next to any other cli/core source the whole suite still runs.
+    for (const other of ["packages/core/src/index.ts", "packages/cli/src/command-check.ts", "packages/core/src/agent/fake.ts"]) {
+      const plan = ciPlan(["packages/core/src/figma-import.ts", other]);
+      expect(plan.all, other).toBe(true);
+      expect(plan.summary, other).toContain(`shared file changed: ${other}`);
+    }
+    // A carved-out file whose project is missing from the map is unmapped, so it still runs everything.
+    const map = loadMap();
+    const without = { ...map, projects: Object.fromEntries(Object.entries(map.projects).filter(([p]) => p !== "flow-options")) };
+    const lost = ciPlan(["packages/core/src/figma-import.ts"], without);
+    expect(lost.all).toBe(true);
+    expect(lost.summary).toContain("no project maps packages/core/src/figma-import.ts");
+  });
+
+  it("cli/core unit tests alone run only the always-run projects; perf still runs for them (#1135)", () => {
+    for (const f of [
+      "packages/core/src/decisions.test.ts",
+      "packages/cli/test/check.integration.test.ts",
+      "packages/core/src/edit/__snapshots__/x.test.ts.snap",
+    ]) {
+      const sel = select([f]);
+      expect(sel.all, f).toBe(false);
+      expect(sel.projects, f).toEqual(loadHandWritten().always);
+      expect(sel.unitAll, f).toBe(true);
+      expect(perfPlan([f]).run, f).toBe(true);
+    }
+    // A cli/core test helper that is not a *.test.* file is still shared.
+    expect(select(["packages/cli/test/self-signed.ts"]).all).toBe(true);
+    expect(perfPlan(["packages/core/src/figma-import.ts"]).summary).toBe("perf: run (shared file changed: packages/core/src/figma-import.ts)");
   });
 
   it("ci plan: shared files, CI files and unmapped sources run all 4 shards (#322)", () => {
