@@ -47,7 +47,7 @@ test("#1300: scrubbing past open runs never paints a blank card over a frame, an
   const shows = () =>
     page.getByTestId("editor-frame").evaluateAll((els) =>
       els.map((el) =>
-        [...el.querySelectorAll<HTMLElement>("iframe.ed-app, img.ed-snap")].some((m) => m.offsetWidth > 0 && getComputedStyle(m).display !== "none"),
+        Array.from(el.querySelectorAll<HTMLElement>("iframe.ed-app, img.ed-snap")).some((m) => m.offsetWidth > 0 && getComputedStyle(m).display !== "none"),
       ),
     );
   const showing = await shows();
