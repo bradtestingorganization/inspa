@@ -1,0 +1,11 @@
+{
+  "name": "e2e-fixture-tokens-json",
+  "version": "0.0.0",
+  "description": "e2e token fixture (TK-fx, #1529): Vite + React with W3C design tokens in tokens/tokens.json ($value, $type, {a.b.c} aliases, per-mode values in $extensions.mode as { \"dark\": ... }), built to src/tokens.css (:root and [data-theme=\"dark\"]) by build-tokens.mjs (`npm run tokens`; the built file is committed). A shell and two screens (/settings, /invoices) styled with var(). tokens.golden.json is the contract TK-1 (#1505) tests against. Run in a copy under examples/ (e2e/token-fixtures.spec.ts), so the repo's node_modules resolve.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "tokens": "node build-tokens.mjs"
+  }
+}
