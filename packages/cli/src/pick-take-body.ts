@@ -16,10 +16,7 @@ export const PICK_TAKE_BODY_NOT_OBJECT = "Body must be a JSON object";
 const MAX_REASON = 300;
 
 /** `why` and `rejected` from a pick request, checked: strings only, letters only, capped. */
-export function pickReasons(
-  o: Record<string, unknown>,
-  now: () => Date = () => new Date(),
-): DraftPickReasons {
+export function pickReasons(o: Record<string, unknown>, now: () => Date = () => new Date()): DraftPickReasons {
   const out: {
     why?: string;
     rejected?: Record<string, string>;
@@ -32,55 +29,28 @@ export function pickReasons(
     if (o.why.trim()) out.why = o.why.trim().slice(0, MAX_REASON);
   }
   if (o.rejected !== undefined) {
-    if (
-      !o.rejected ||
-      typeof o.rejected !== "object" ||
-      Array.isArray(o.rejected)
-    )
-      throw new BadRequest("rejected must map take letters to reasons");
+    if (!o.rejected || typeof o.rejected !== "object" || Array.isArray(o.rejected)) throw new BadRequest("rejected must map take letters to reasons");
     const rejected: Record<string, string> = {};
-    for (const [k, v] of Object.entries(
-      o.rejected as Record<string, unknown>,
-    )) {
-      if (!/^[A-Z]$/.test(k) || typeof v !== "string")
-        throw new BadRequest("rejected must map take letters to reasons");
+    for (const [k, v] of Object.entries(o.rejected as Record<string, unknown>)) {
+      if (!/^[A-Z]$/.test(k) || typeof v !== "string") throw new BadRequest("rejected must map take letters to reasons");
       if (v.trim()) rejected[k] = v.trim().slice(0, MAX_REASON);
     }
     out.rejected = rejected;
   }
   // Decision memory (#657): what it was judged on (RN-13), the votes with their reasons, and when.
   if (o.criteria !== undefined) {
-    if (
-      !Array.isArray(o.criteria) ||
-      o.criteria.length > MAX_CRITERIA ||
-      o.criteria.some((c) => typeof c !== "string")
-    )
-      throw new BadRequest(
-        `criteria must be a list of at most ${MAX_CRITERIA} words or phrases`,
-      );
-    const criteria = (o.criteria as string[])
-      .map((c) => c.replace(/\s+/g, " ").trim().slice(0, MAX_REASON))
-      .filter(Boolean);
+    if (!Array.isArray(o.criteria) || o.criteria.length > MAX_CRITERIA || o.criteria.some((c) => typeof c !== "string"))
+      throw new BadRequest(`criteria must be a list of at most ${MAX_CRITERIA} words or phrases`);
+    const criteria = (o.criteria as string[]).map((c) => c.replace(/\s+/g, " ").trim().slice(0, MAX_REASON)).filter(Boolean);
     if (criteria.length) out.criteria = criteria;
   }
   if (o.votes !== undefined) {
-    if (!Array.isArray(o.votes) || o.votes.length > MAX_VOTES)
-      throw new BadRequest(
-        `votes must be a list of at most ${MAX_VOTES} votes`,
-      );
+    if (!Array.isArray(o.votes) || o.votes.length > MAX_VOTES) throw new BadRequest(`votes must be a list of at most ${MAX_VOTES} votes`);
     out.votes = o.votes.map((v: unknown) => {
       const x = v as Record<string, unknown> | null;
-      if (
-        !x ||
-        typeof x !== "object" ||
-        typeof x.letter !== "string" ||
-        !/^[A-Z]$/.test(x.letter)
-      )
+      if (!x || typeof x !== "object" || typeof x.letter !== "string" || !/^[A-Z]$/.test(x.letter))
         throw new BadRequest("each vote needs the take letter it went to");
-      if (
-        (x.who !== undefined && typeof x.who !== "string") ||
-        (x.reason !== undefined && typeof x.reason !== "string")
-      )
+      if ((x.who !== undefined && typeof x.who !== "string") || (x.reason !== undefined && typeof x.reason !== "string"))
         throw new BadRequest("a vote's who and reason must be text");
       const who =
         typeof x.who === "string"
@@ -90,10 +60,7 @@ export function pickReasons(
               .trim()
               .slice(0, MAX_REASON)
           : "";
-      const reason =
-        typeof x.reason === "string"
-          ? x.reason.replace(/\s+/g, " ").trim().slice(0, MAX_REASON)
-          : "";
+      const reason = typeof x.reason === "string" ? x.reason.replace(/\s+/g, " ").trim().slice(0, MAX_REASON) : "";
       return {
         letter: x.letter,
         ...(who ? { who } : {}),
@@ -118,8 +85,7 @@ export function parsePickTakeBody(value: unknown): {
   body: Record<string, unknown>;
   reasons: DraftPickReasons;
 } {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new BadRequest(PICK_TAKE_BODY_NOT_OBJECT);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new BadRequest(PICK_TAKE_BODY_NOT_OBJECT);
   const body = value as Record<string, unknown>;
   return { body, reasons: pickReasons(body) };
 }
@@ -132,9 +98,7 @@ export function parsePickTakeBody(value: unknown): {
  */
 export const PICK_TAKE_REFUSALS: ReadonlyMap<
   string,
-  (
-    body: unknown,
-  ) =>
+  (body: unknown) =>
     | {
         status: 400;
         body: { ok: false; error: string; reason: "invalid-request" };

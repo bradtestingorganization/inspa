@@ -5,35 +5,21 @@
  * body is the route's to answer. Every reply is compared with the bare route's, with nothing in front.
  */
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  CHECKED_BODY_LIMITS,
-  CHECKED_WRITES,
-  EMPTY_AS_OBJECT,
-  MAX_CHECKED_BODY,
-  ROUTE_REFUSALS,
-} from "./command-check.js";
+import { CHECKED_BODY_LIMITS, CHECKED_WRITES, EMPTY_AS_OBJECT, MAX_CHECKED_BODY, ROUTE_REFUSALS } from "./command-check.js";
 import { MAX_BODY } from "./edit-routes/shared.js";
 import { PICK_TAKE_BODY_NOT_OBJECT } from "./pick-take-body.js";
 import { createProposalsApi } from "./proposals-api.js";
 import { recordPrototypeAsk } from "./prototypes.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
-const fakeUi = fileURLToPath(
-  new URL("../test/fixtures/fake-ui/", import.meta.url),
-);
+const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
 const PATH = "/api/prototypes/pick";
 const SLUG = "welcome";
 
@@ -46,18 +32,13 @@ let intentBefore: string;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "inspa-checked-pick-"));
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   git("init", "-q", "-b", "main");
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
   const dir = join(root, "inspa", "drafts", SLUG);
   mkdirSync(dir, { recursive: true });
-  for (const l of ["A", "B"])
-    writeFileSync(
-      join(dir, `${l}.tsx`),
-      `export default function Take${l}() { return <main>${l}</main>; }\n`,
-    );
+  for (const l of ["A", "B"]) writeFileSync(join(dir, `${l}.tsx`), `export default function Take${l}() { return <main>${l}</main>; }\n`);
   recordPrototypeAsk(root, SLUG, { prompt: "A welcome screen" });
   recordPrototypeAsk(root, SLUG, { prompt: "A welcome screen", takes: ["B"] });
   writeFileSync(join(root, "README.md"), "x\n");
@@ -96,36 +77,28 @@ function send(port: number, body: string): Promise<Reply> {
       "content-type": "application/json",
       "x-inspa-token": server.token,
     };
-    const req = request(
-      { host: "127.0.0.1", port, method: "POST", path: PATH, headers },
-      (res) => {
-        let text = "";
-        res.setEncoding("utf8");
-        res.on("data", (c) => (text += c));
-        res.on("end", () => {
-          try {
-            ok({
-              status: res.statusCode ?? 0,
-              json: JSON.parse(text) as Record<string, unknown>,
-            });
-          } catch {
-            fail(
-              new Error(`${res.statusCode}: not JSON: ${text.slice(0, 200)}`),
-            );
-          }
-        });
-      },
-    );
+    const req = request({ host: "127.0.0.1", port, method: "POST", path: PATH, headers }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (text += c));
+      res.on("end", () => {
+        try {
+          ok({
+            status: res.statusCode ?? 0,
+            json: JSON.parse(text) as Record<string, unknown>,
+          });
+        } catch {
+          fail(new Error(`${res.statusCode}: not JSON: ${text.slice(0, 200)}`));
+        }
+      });
+    });
     req.on("error", fail);
     req.end(body);
   });
 }
 
 /** Send `body` as JSON; `{ raw }` sends that text as it is. */
-const text = (body: unknown) =>
-  body && typeof body === "object" && "raw" in body
-    ? String(body.raw)
-    : JSON.stringify(body);
+const text = (body: unknown) => (body && typeof body === "object" && "raw" in body ? String(body.raw) : JSON.stringify(body));
 const routed = (body: unknown) => send(server.port, text(body));
 const own = (body: unknown) => send(barePort, text(body));
 
@@ -153,51 +126,15 @@ describe("Picking a take is checked by the router, in the route's words (#12)", 
     ["a null why", { ...ok, why: null }, "why must be a string"],
     ["rejected as a list", { ...ok, rejected: ["x"] }, REJECTED],
     ["rejected as null", { ...ok, rejected: null }, REJECTED],
-    [
-      "a rejected key that is no letter",
-      { ...ok, rejected: { [key]: "x" } },
-      REJECTED,
-    ],
-    [
-      "a rejected reason that is no string",
-      { ...ok, rejected: { B: { [value]: 1 } } },
-      REJECTED,
-    ],
-    [
-      "criteria as a string",
-      { ...ok, criteria: "x" },
-      "criteria must be a list of at most 12 words or phrases",
-    ],
-    [
-      "13 criteria",
-      { ...ok, criteria: Array.from({ length: 13 }, () => "x") },
-      "criteria must be a list of at most 12 words or phrases",
-    ],
-    [
-      "a criterion that is no string",
-      { ...ok, criteria: [5] },
-      "criteria must be a list of at most 12 words or phrases",
-    ],
-    [
-      "votes as an object",
-      { ...ok, votes: {} },
-      "votes must be a list of at most 100 votes",
-    ],
-    [
-      "a vote without a letter",
-      { ...ok, votes: [{ who: "Maya" }] },
-      "each vote needs the take letter it went to",
-    ],
-    [
-      "a vote for a lowercase letter",
-      { ...ok, votes: [{ letter: "b" }] },
-      "each vote needs the take letter it went to",
-    ],
-    [
-      "a vote whose reason is no string",
-      { ...ok, votes: [{ letter: "B", reason: 5 }] },
-      "a vote's who and reason must be text",
-    ],
+    ["a rejected key that is no letter", { ...ok, rejected: { [key]: "x" } }, REJECTED],
+    ["a rejected reason that is no string", { ...ok, rejected: { B: { [value]: 1 } } }, REJECTED],
+    ["criteria as a string", { ...ok, criteria: "x" }, "criteria must be a list of at most 12 words or phrases"],
+    ["13 criteria", { ...ok, criteria: Array.from({ length: 13 }, () => "x") }, "criteria must be a list of at most 12 words or phrases"],
+    ["a criterion that is no string", { ...ok, criteria: [5] }, "criteria must be a list of at most 12 words or phrases"],
+    ["votes as an object", { ...ok, votes: {} }, "votes must be a list of at most 100 votes"],
+    ["a vote without a letter", { ...ok, votes: [{ who: "Maya" }] }, "each vote needs the take letter it went to"],
+    ["a vote for a lowercase letter", { ...ok, votes: [{ letter: "b" }] }, "each vote needs the take letter it went to"],
+    ["a vote whose reason is no string", { ...ok, votes: [{ letter: "B", reason: 5 }] }, "a vote's who and reason must be text"],
   ])("refuses %s with the route's 400", async (_name, body, error) => {
     const [a, b] = await Promise.all([routed(body), own(body)]);
     expect(a).toEqual({

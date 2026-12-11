@@ -33,14 +33,8 @@ import {
 } from "@inspa/protocol";
 import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import {
-  ADD_ASSET_BODY_MAX,
-  ADD_ASSET_REFUSALS,
-} from "./edit-routes/asset-body.js";
-import {
-  ADD_FONT_BODY_MAX,
-  ADD_FONT_REFUSALS,
-} from "./edit-routes/font-body.js";
+import { ADD_ASSET_BODY_MAX, ADD_ASSET_REFUSALS } from "./edit-routes/asset-body.js";
+import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js";
 import { INSERT_REFUSALS } from "./edit-routes/insert-body.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { PICK_TAKE_REFUSALS } from "./pick-take-body.js";
@@ -50,24 +44,12 @@ import { HANDOFF_REFUSALS } from "./handoff-body.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
-import {
-  REPLACE_IMAGE_BODY_MAX,
-  REPLACE_IMAGE_REFUSALS,
-} from "./replace-image-body.js";
+import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-body.js";
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
-import {
-  SCRATCH_IMAGE_BODY_MAX,
-  SCRATCH_IMAGE_REFUSALS,
-} from "./routes/scratch-images.js";
+import { SCRATCH_IMAGE_BODY_MAX, SCRATCH_IMAGE_REFUSALS } from "./routes/scratch-images.js";
 import { SELECTION_REFUSALS } from "./selection-api.js";
-import {
-  SESSION_HANDOFF_BODY_MAX,
-  SESSION_HANDOFF_REFUSALS,
-} from "./session-handoff-body.js";
-import {
-  STATIC_HANDOFF_BODY_MAX,
-  STATIC_HANDOFF_REFUSALS,
-} from "./routes/static-handoff.js";
+import { SESSION_HANDOFF_BODY_MAX, SESSION_HANDOFF_REFUSALS } from "./session-handoff-body.js";
+import { STATIC_HANDOFF_BODY_MAX, STATIC_HANDOFF_REFUSALS } from "./routes/static-handoff.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
 const SESSION_WRITES = [
@@ -101,7 +83,8 @@ const SESSION_WRITES = [
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): a blank draft's `props`, a new explore
  * draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`. A shared selection's `revs`
- * (`presence.select`) and an insert's `props` (`edit.insert`) are such records too; they are checked, and refused in
+ * (`presence.select`), an insert's `props` (`edit.insert`) and a take pick's `rejected` (`edit.pickPrototypeTake`) are
+ * such records too; they are checked, and refused in
  * their route's words through {@link ROUTE_REFUSALS}, which never name a key.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
@@ -286,27 +269,15 @@ const invalid = (error: string) => ({
 /** Approve or reject: no `id` string is the route's "id is required"; a string that is no run id names the rule. */
 function heldRefusal(command: Command): RouteRefusal {
   return (body) => {
-    const id =
-      body && typeof body === "object"
-        ? (body as { id?: unknown }).id
-        : undefined;
+    const id = body && typeof body === "object" ? (body as { id?: unknown }).id : undefined;
     if (typeof id !== "string" || !id) return invalid(HELD_ID_REQUIRED);
     const parsed = command.request.safeParse(body);
-    return parsed.success
-      ? undefined
-      : invalid(
-          `${command.name}: invalid request: ${describeIssues(parsed.error)}`,
-        );
+    return parsed.success ? undefined : invalid(`${command.name}: invalid request: ${describeIssues(parsed.error)}`);
   };
 }
 
 /** Ask, answer or resolve: the route parses with the same schema and refuses in describeIssues' words. */
-function runsRouteRefusal(
-  schema:
-    | typeof AskRunRequestSchema
-    | typeof AnswerRunRequestSchema
-    | typeof ResolveRunRequestSchema,
-): RouteRefusal {
+function runsRouteRefusal(schema: typeof AskRunRequestSchema | typeof AnswerRunRequestSchema | typeof ResolveRunRequestSchema): RouteRefusal {
   return (body) => {
     if (!body || typeof body !== "object") return invalid(RUN_BODY_NOT_OBJECT);
     const parsed = schema.safeParse(body);
@@ -332,9 +303,7 @@ export const RUN_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
  * own words, which their clients and tests read: with an entry here, a checked write refuses the same bodies with the
  * same reply as before the check.
  */
-export type RouteRefusal = (
-  body: unknown,
-) => { status: ContentfulStatusCode; body: unknown } | undefined;
+export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; body: unknown } | undefined;
 
 /**
  * The checked writes that refuse in their route's words: Home folders (home-api.ts `HOME_FOLDER_REFUSALS`: 400
@@ -479,11 +448,8 @@ export function describeIssues(error: {
 }): string {
   return error.issues
     .map((issue) => {
-      const message =
-        issue.code === "unrecognized_keys" ? "An unknown key" : issue.message;
-      return issue.path.length
-        ? `"${issue.path.map(String).join(".")}": ${message}`
-        : message;
+      const message = issue.code === "unrecognized_keys" ? "An unknown key" : issue.message;
+      return issue.path.length ? `"${issue.path.map(String).join(".")}": ${message}` : message;
     })
     .join("; ");
 }
@@ -492,10 +458,7 @@ export function describeIssues(error: {
  * Check one read against the commands. Returns `undefined` when it may proceed (described and valid, or not
  * described), else the refusal to answer with.
  */
-export function checkQuery(
-  method: string,
-  url: URL,
-): { command: Command; error: string } | undefined {
+export function checkQuery(method: string, url: URL): { command: Command; error: string } | undefined {
   const m = method.toUpperCase();
   if (m !== "GET" && m !== "HEAD") return undefined;
   const path = decodedPath(url);
@@ -508,11 +471,7 @@ export function checkQuery(
   // The handlers read an empty value as no value (`params.get("theme") || null`), so `?theme=` is as good as no
   // theme: the query also passes when it does with its empty values left out.
   const given = Object.entries(query).filter(([, v]) => v !== "");
-  if (
-    given.length < Object.keys(query).length &&
-    command.request.safeParse(Object.fromEntries(given)).success
-  )
-    return undefined;
+  if (given.length < Object.keys(query).length && command.request.safeParse(Object.fromEntries(given)).success) return undefined;
   return {
     command,
     error: `${command.name}: invalid query: ${describeIssues(parsed.error)}`,
@@ -520,11 +479,7 @@ export function checkQuery(
 }
 
 /** The checked write for one request, or undefined when its body is not checked. */
-export function checkedWrite(
-  method: string,
-  url: URL,
-  checked: ReadonlySet<string> = CHECKED_WRITES,
-): Command | undefined {
+export function checkedWrite(method: string, url: URL, checked: ReadonlySet<string> = CHECKED_WRITES): Command | undefined {
   const m = method.toUpperCase();
   if (m === "GET" || m === "HEAD") return undefined;
   const path = decodedPath(url);
@@ -534,18 +489,14 @@ export function checkedWrite(
 }
 
 /** The whole body as bytes, or `{ over: true }` once more than `cap` bytes arrive (the rest is drained). */
-export function collectBody(
-  req: IncomingMessage,
-  cap: number,
-): Promise<StashedBody> {
+export function collectBody(req: IncomingMessage, cap: number): Promise<StashedBody> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let over = false;
     req.on("data", (chunk: Buffer | string) => {
       if (over) return;
-      const buf =
-        typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       size += buf.length;
       if (size > cap) {
         over = true;
@@ -554,13 +505,7 @@ export function collectBody(
       }
       chunks.push(buf);
     });
-    req.on("end", () =>
-      resolve(
-        over
-          ? { over: true }
-          : { over: false, bytes: Buffer.concat(chunks, size) },
-      ),
-    );
+    req.on("end", () => resolve(over ? { over: true } : { over: false, bytes: Buffer.concat(chunks, size) }));
     req.on("error", reject);
   });
 }
@@ -570,11 +515,7 @@ export function collectBody(
  * handler gives its own `BAD_JSON_MESSAGE`), over the cap (the handler gives its 413), or empty for a command whose
  * handler refuses an empty body itself. An empty body for a command on `emptyAsObject` is checked as `{}`.
  */
-export function checkBody(
-  command: Command,
-  body: StashedBody,
-  emptyAsObject: ReadonlySet<string> = EMPTY_AS_OBJECT,
-): string | undefined {
+export function checkBody(command: Command, body: StashedBody, emptyAsObject: ReadonlySet<string> = EMPTY_AS_OBJECT): string | undefined {
   if (body.over) return undefined;
   const text = body.bytes.toString("utf8");
   let value: unknown;
@@ -592,12 +533,7 @@ export function checkBody(
   if (parsed.success) return undefined;
   // The routes drop a `route` that isn't a same-origin path rather than refuse the request (edit-routes/request.ts
   // `parseRoute`; protocol's PageRouteSchema says so), so a body that passes without its `route` goes on to the handler.
-  if (
-    value &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    Object.hasOwn(value, "route")
-  ) {
+  if (value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "route")) {
     const { route: _dropped, ...rest } = value as Record<string, unknown>;
     if (command.request.safeParse(rest).success) return undefined;
   }
@@ -630,13 +566,10 @@ function judgedValue(body: StashedBody): unknown {
   }
 }
 
-const refusal = (error: string): string =>
-  JSON.stringify({ ok: false, error, reason: "invalid-request" });
+const refusal = (error: string): string => JSON.stringify({ ok: false, error, reason: "invalid-request" });
 
 /** The check as a router middleware: a refused read or write is answered `400 { ok: false, error, reason: "invalid-request" }`. */
-export function commandCheck(
-  opts: CommandCheckOptions = {},
-): MiddlewareHandler<NodeEnv> {
+export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<NodeEnv> {
   const writes = opts.writes ?? CHECKED_WRITES;
   const maxBody = opts.maxBody ?? MAX_CHECKED_BODY;
   const bodyLimits = opts.bodyLimits ?? CHECKED_BODY_LIMITS;
@@ -648,18 +581,14 @@ export function commandCheck(
     if (refused) return c.body(refusal(refused.error), 400, JSON_HEADERS);
     const command = checkedWrite(c.req.method, url, writes);
     if (command) {
-      const body = await collectBody(
-        c.env.incoming,
-        bodyLimits.get(command.name) ?? maxBody,
-      );
+      const body = await collectBody(c.env.incoming, bodyLimits.get(command.name) ?? maxBody);
       const error = checkBody(command, body, emptyAsObject);
       if (error) {
         const own = refusals.get(command.name);
         if (!own) return c.body(refusal(error), 400, JSON_HEADERS);
         const reply = own(judgedValue(body));
         // undefined: the route answers this body itself, so it gets the bytes like any other.
-        if (reply)
-          return c.body(JSON.stringify(reply.body), reply.status, JSON_HEADERS);
+        if (reply) return c.body(JSON.stringify(reply.body), reply.status, JSON_HEADERS);
       }
       stashBody(c.env.incoming, body);
     }
