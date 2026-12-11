@@ -1258,10 +1258,12 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
       // keyframes is the expensive part, so it runs every fourth frame (a heavy loop of its own would starve the very
       // frames it measures).
       //
-      // The top edge is read in a task just after each frame, stamped with that frame's time: liquid writes the
-      // transform in its own rAF callback, which may run before or after this one, so a read inside rAF can see the
-      // spring one frame late and pin the move of a 64 ms frame on a 16 ms gap (34.5 px "in 16.6 ms" under 4x CPU
-      // throttling; 26.3 px in 50 ms and 31.8 px in 150 ms on main-e2e 48734236799, #1131).
+      // The top edge is read once per frame after every rAF callback has run (a ResizeObserver on a probe this loop
+      // resizes each frame fires after the frame's layout), stamped with that frame's time: liquid writes the transform
+      // in its own rAF callback, which may run before or after this one, so a read inside rAF can see the spring one
+      // frame late and pin the move of a 64 ms frame on a 16 ms gap (34.5 px "in 16.6 ms" under 4x CPU throttling;
+      // 26.3 px in 50 ms and 31.8 px in 150 ms on main-e2e 48734236799, #1131), and a read in a task after the frame
+      // can be starved past several frames on a loaded machine.
       const tracking = page.evaluate(
         () =>
           new Promise<{ samples: { t: number; top: number; h: number; esc: boolean }[]; props: string[]; easings: string[] }>(
@@ -1276,15 +1278,21 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
               };
               document.addEventListener("keydown", onKey, true);
               const query = () => document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
-              const read = () => {
+              let frameAt = -1;
+              const probe = document.createElement("div");
+              probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;visibility:hidden";
+              document.body.append(probe);
+              const ro = new ResizeObserver(() => {
                 const c = query();
-                const at = document.timeline.currentTime;
-                if (!c || typeof at !== "number") return;
+                if (!c || frameAt < 0 || samples.at(-1)?.t === frameAt) return;
                 const r = c.getBoundingClientRect();
-                samples.push({ t: at, top: r.top, h: r.height, esc: escAt >= 0 });
-              };
+                samples.push({ t: frameAt, top: r.top, h: r.height, esc: escAt >= 0 });
+              });
+              ro.observe(probe);
               let n = 0;
-              const tick = () => {
+              const tick = (now: number) => {
+                frameAt = now;
+                probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
                 const c = query();
                 if (c && n++ % 4 === 0) {
                   for (const a of c.getAnimations({ subtree: true })) {
@@ -1298,12 +1306,17 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
                     }
                   }
                 }
-                setTimeout(read, 0);
-                const now = performance.now();
-                // Until the fold has had time to settle back into the line (glide settles in about 450 ms).
-                if ((escAt >= 0 && now - escAt > 900) || now - t0 > 8000) {
+                // Until the fold has settled back into the line (liquid marks it open again at rest), however slow
+                // the machine is.
+                const wall = performance.now();
+                const settled = escAt >= 0 && wall - escAt > 300 && c?.dataset.state === "open";
+                if (settled || wall - t0 > 30_000) {
                   document.removeEventListener("keydown", onKey, true);
-                  return setTimeout(() => resolve({ samples, props: [...props], easings: [...easings] }), 0);
+                  return setTimeout(() => {
+                    ro.disconnect();
+                    probe.remove();
+                    resolve({ samples, props: [...props], easings: [...easings] });
+                  }, 50);
                 }
                 requestAnimationFrame(tick);
               };
