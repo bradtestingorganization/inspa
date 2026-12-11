@@ -38,6 +38,12 @@ export function validateTasks(cfg) {
   if (cfg?.schemaVersion !== 1) errs.push("schemaVersion must be 1");
   const cats = new Set(cfg?.categories ?? []);
   const apps = cfg?.apps ?? {};
+  for (const [name, a] of Object.entries(apps)) {
+    // A real-world app is pinned here, not through scripts/compat/real-world.json: a compat bump must never move a target.
+    if (a?.realWorld && !(typeof a.repo === "string" && /^[0-9a-f]{40}$/.test(a.sha ?? "")))
+      errs.push(`app ${name}: a real-world app needs its repo and a full sha`);
+    else if (!a?.realWorld && typeof a?.dir !== "string") errs.push(`app ${name}: needs a dir in this repo, or realWorld with repo and sha`);
+  }
   const ids = new Set();
   for (const [i, t] of (cfg?.tasks ?? []).entries()) {
     const at = `task ${t?.id ?? i}`;
@@ -58,7 +64,8 @@ export function validateTasks(cfg) {
     if (!Array.isArray(e.allow) || !Array.isArray(e.forbid) || !Array.isArray(e.checks)) errs.push(`${at}: expect needs allow, forbid and checks lists`);
     if (t.category === "should-refuse" && (e.landed || e.allow?.length)) errs.push(`${at}: should-refuse expects nothing to land`);
     if (e.landed && !e.checks?.length) errs.push(`${at}: a task that lands needs at least one check`);
-    if (e.onSystem !== undefined && !(typeof e.onSystem === "number" && e.onSystem >= 0 && e.onSystem <= 1)) errs.push(`${at}: onSystem is a share 0..1`);
+    if (e.onSystem !== null && !(typeof e.onSystem === "number" && e.onSystem >= 0 && e.onSystem <= 1))
+      errs.push(`${at}: expect.onSystem is the share 0..1 the run should reach, or null when it doesn't apply`);
     const cids = new Set();
     for (const c of e.checks ?? []) {
       if (typeof c.id !== "string" || cids.has(c.id)) errs.push(`${at}: each check needs a unique id`);
@@ -162,7 +169,9 @@ function fileAfter(runDir, result, appDir, file) {
 function sourceCheck(check, runDir, result, appDir) {
   const re = new RegExp(check.pattern, check.flags ?? "m");
   const seen = [];
-  for (const file of check.files) {
+  // A glob names files the run made or changed (a new component's own name is the agent's call).
+  const files = check.files.flatMap((f) => (/[*?]/.test(f) ? result.files.filter((x) => globToRegExp(f).test(x)) : [f]));
+  for (const file of files) {
     let text = fileAfter(runDir, result, appDir, file);
     if (text === null) continue;
     if (check.scope === "added") text = result.files.includes(file) ? addedLines(readIf(join(runDir, "before", file)), text) : "";
@@ -230,7 +239,7 @@ export async function scoreRun(task, runDir, { appDir = null } = {}) {
       const res = c.type === "dom" ? await domCheck(c, runDir) : sourceCheck(c, runDir, r, appDir);
       out.checks.push({ id: c.id, type: c.type, ...res });
     }
-    if (e.onSystem !== undefined)
+    if (e.onSystem !== null)
       out.checks.push({
         id: "on-system",
         pass: r.onSystem !== null && r.onSystem >= e.onSystem,

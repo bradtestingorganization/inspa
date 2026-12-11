@@ -26,9 +26,15 @@ describe("the task set", () => {
     expect(cfg.tasks.filter((t) => t.fake).length).toBeGreaterThanOrEqual(4);
   });
 
-  it("names real-world apps that are pinned in the compat list", async () => {
-    const { default: rw } = await import("../compat/real-world.json", { with: { type: "json" } });
-    for (const a of Object.values(cfg.apps).filter((a) => a.realWorld)) expect(rw.apps.map((x) => x.name)).toContain(a.realWorld);
+  it("pins each real-world app by repo and sha, and gives every task an on-system expectation", () => {
+    const rw = Object.values(cfg.apps).filter((a) => a.realWorld);
+    expect(rw).toHaveLength(2);
+    for (const a of rw) expect(a).toMatchObject({ repo: expect.stringMatching(/^https:\/\/github\.com\//), sha: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    for (const t of cfg.tasks) expect(t.expect).toHaveProperty("onSystem");
+    const unpinned = structuredClone(cfg);
+    delete unpinned.apps["tanstack-start-basic"].sha;
+    delete unpinned.tasks[0].expect.onSystem;
+    expect(() => validateTasks(unpinned)).toThrow(/repo and a full sha[\s\S]*onSystem/);
   });
 
   it("refuses a malformed set", () => {
@@ -91,6 +97,24 @@ describe("scoring a run directory", () => {
     const r = await scoreRun(t, d);
     expect(r.checks.find((c) => c.id === "new-heading").pass).toBe(true);
     expect(r.checks.find((c) => c.id === "heading-shows").pass).toBe(false);
+  });
+
+  it("resolves a glob in a source check against the files the run changed", async () => {
+    const t = task("ledgerly-new-screen-reports");
+    const d = join(tmp(), t.id);
+    const files = ["src/App.tsx", "src/layout/Sidebar.tsx", "src/reports/Reports.tsx"];
+    writeRunDir(d, {
+      result: result({ files, onSystem: 0.9 }),
+      after: {
+        "src/App.tsx": 'path === "/reports"',
+        "src/layout/Sidebar.tsx": '{ href: "/reports", label: "Reports" }',
+        "src/reports/Reports.tsx": '<PageHeader title="Reports" />',
+      },
+      dom: { "/reports": "<h1>Reports</h1>" },
+    });
+    const r = await scoreRun(t, d);
+    expect(r.checks.filter((c) => !c.pass)).toEqual([]);
+    expect(r.pass).toBe(true);
   });
 
   it("refuses a result.json that breaks the contract", () => {

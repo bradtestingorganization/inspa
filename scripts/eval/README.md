@@ -5,8 +5,9 @@ The set stays put so scores compare over time: never change a task's meaning in 
 
 ## The task set
 
-24 tasks on `examples/ledgerly` and two pinned real-world apps from `scripts/compat/real-world.json`
-(`tanstack-start-basic`, `astro-framework-react`, at their pinned shas), across seven categories:
+24 tasks on `examples/ledgerly` and two real-world apps, `tanstack-start-basic` and `astro-framework-react`,
+pinned in `tasks.json` by repo, folder and sha (the shas `scripts/compat/real-world.json` had on 11 Dec 2026; the set
+keeps its own pin so a compat bump never moves a target). Seven categories:
 direct-styling, copy, layout, new-component, new-screen, nothing-selected and should-refuse (out of scope: the agent
 should decline and change nothing).
 
@@ -17,10 +18,12 @@ Each task has:
 - `expect.landed`: whether a step should land (`false` for should-refuse).
 - `expect.allow`: globs (relative to the app) of the files the run may change. Anything else is "outside scope".
 - `expect.forbid`: globs of files the run must never change.
-- `expect.checks`: `source` checks (a regex over the files as the run left them; `scope: "added"` looks only at
-  the lines the run added; `absent: true` passes when it does not match) and `dom` checks (a selector, optionally
+- `expect.checks`: `source` checks (a regex over the files as the run left them, passing when any of `files`
+  matches; a glob there matches the files the run changed, for a new file whose name is the agent's call;
+  `scope: "added"` looks only at the lines the run added; `absent: true` passes when it does not match) and `dom` checks (a selector, optionally
   with a text regex, on the route's DOM snapshot).
-- `expect.onSystem`: the on-system share (0..1) the run should reach, when it applies.
+- `expect.onSystem`: the on-system share (0..1) the run should reach, or `null` when it doesn't apply (copy,
+  should-refuse, an app with no design system).
 - `fake: true`: the fake agent passes it as scripted; the self-test runs these.
 
 ## The run directory (the contract for `inspa eval`)
