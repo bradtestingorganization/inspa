@@ -22,7 +22,7 @@ test.afterEach(async () => {
   if (app) await removeDir(app);
 });
 
-test("#1300: scrubbing past open runs shows every frame (dimmed, with a note), and File names the changed file", async ({ page }, info) => {
+test("#1300: scrubbing past open runs never paints a blank card over a frame, and File names the changed file", async ({ page }, info) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
@@ -42,6 +42,15 @@ test("#1300: scrubbing past open runs shows every frame (dimmed, with a note), a
     );
     await expect(steps).not.toHaveAttribute("aria-label", before, { timeout: 60_000 });
   }
+
+  // What each frame shows (its live app or its snapshot): viewing the past must not hide any of it.
+  const shows = () =>
+    page.getByTestId("editor-frame").evaluateAll((els) =>
+      els.map((el) =>
+        [...el.querySelectorAll<HTMLElement>("iframe.ed-app, img.ed-snap")].some((m) => m.offsetWidth > 0 && getComputedStyle(m).display !== "none"),
+      ),
+    );
+  const showing = await shows();
 
   await page.keyboard.press("Shift+H");
   const list = page.getByTestId("history-entries");
@@ -68,8 +77,12 @@ test("#1300: scrubbing past open runs shows every frame (dimmed, with a note), a
     if (l.img) continue;
     expect(l.view, JSON.stringify(l)).not.toBe("shot");
     expect(l.bg, JSON.stringify(l)).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
-    if (l.view === "missing") expect(l.note).toMatch(/^No picture from .+: shown as it is now$/);
+    if (l.view === "missing") expect(l.note).toMatch(/^No picture from \d{1,2}:\d{2}$/);
   }
+  const viewingShows = await shows();
+  expect(viewingShows.filter(Boolean).length, `before ${JSON.stringify(showing)} viewing ${JSON.stringify(viewingShows)}`).toBeGreaterThanOrEqual(
+    showing.filter(Boolean).length,
+  );
   await page.screenshot({ path: info.outputPath("viewing-2-turns-ago.png") });
 
   // ↵ opens the change: its File line names the file the run changed.

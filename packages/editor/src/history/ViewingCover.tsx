@@ -2,8 +2,8 @@
  * Viewing a History step (E12 SF-10: "Click: the canvas shows the app as it was then, read-only, with a Viewing 13:30 ·
  * Back to now banner"). Every frame gets a read-only cover while viewing. A frame whose screen no later step changed is
  * already as it was, so it stays live under the cover; any other shows its picture from then (`frameAtStep`). With no
- * picture (a step that recorded no screen may have changed any of them), the frame stays visible, dimmed, with a note
- * that it is shown as it is now (#1300): never a blank card. Rebuilt from the steps' pictures, not from an engine checkout of the files.
+ * picture (a step that recorded no screen may have changed any of them), the cover stays see-through, so the frame shows as
+ * it is, with a note that there is no picture from then (#1300): never a blank card. Rebuilt from the steps' pictures, not from an engine checkout of the files.
  */
 import { useEffect, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -47,7 +47,7 @@ function Cover({ frame, n, at }: { frame: Frame; n: number; at: string }) {
       {how.kind === "shot" && pic === undefined && <span className="ed-hist-viewing-why">Finding the picture…</span>}
       {noPic && (
         <span className="ed-hist-viewing-note" data-testid="history-viewing-note">
-          {how.kind === "none" ? "History doesn't keep pictures of this frame" : `No picture from ${at}: shown as it is now`}
+          {how.kind === "none" ? "History doesn't keep pictures of this frame" : `No picture from ${at}`}
         </span>
       )}
     </div>
