@@ -9,6 +9,7 @@
 //   5. OV-8 (#561): ⌘↓ and a drag (2 px insertion line, no long task) reorder the header's buttons in the JSX; ⌘Z.
 //   6. OV-9 (#561): a double-click on the page title types into the live app and writes the `title` prop at its call
 //      site; ⌘Z reverts. Text from data says so and nothing becomes editable.
+//      #1622: while a slow text lookup (held 1.5 s) runs, the chip reads "Finding the text…"; a refusal clears it.
 //   7. OV-14 (#487, #912): with the app's frame holding the keyboard, a ⌘-click selects (forwarded as inspa:click, the
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
@@ -666,6 +667,55 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
   await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
   await expect(page.getByTestId("editor-selchip")).not.toContainText("Editing text");
+  await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
+  expect(source()).toBe(before);
+});
+
+/** Holds every `GET /api/text` (where the text is written) for `ms`, as a busy dev server would (#1285). */
+async function slowTextLookup(page: Page, ms: number) {
+  await page.route(
+    (url) => url.pathname === "/api/text",
+    async (route) => {
+      await new Promise((r) => setTimeout(r, ms));
+      await route.continue();
+    },
+  );
+}
+
+test("OV-9 (#1622): while a slow text lookup runs the chip says Finding the text…, then the text is editable", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  await slowTextLookup(page, 1500);
+  const chip = page.getByTestId("editor-selchip");
+  const app2 = page.frameLocator("iframe.ed-app");
+  await doubleClickText(page, "PageHeader", "h1");
+  // The lookup is still running: the selection shows it is working, and nothing is editable yet.
+  await expect(chip).toHaveText("Finding the text…", { timeout: 1400 });
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
+  // Then the lookup answers and typing begins as usual.
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(chip).toHaveText("Editing text · ↵ keeps");
+  // ↵ with nothing typed ends it with no change.
+  await page.keyboard.press("Enter");
+  await expect(chip).not.toContainText("Editing text");
+  await expect(chip).not.toContainText("Finding");
+  expect(source()).toBe(before);
+});
+
+test("OV-9 (#1622): a slow lookup that is refused clears Finding the text… and says why", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  await slowTextLookup(page, 1500);
+  const chip = page.getByTestId("editor-selchip");
+  await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
+  await expect(chip).toHaveText("Finding the text…", { timeout: 1400 });
+  await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
+  await expect(chip).not.toContainText("Finding");
+  await expect(chip).not.toContainText("Editing text");
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
   expect(source()).toBe(before);
 });

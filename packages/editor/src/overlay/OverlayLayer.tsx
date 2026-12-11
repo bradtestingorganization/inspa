@@ -53,7 +53,7 @@ import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js
 import { indexOf, useOverlayKeys, walkTo } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
-import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
+import { EDITING_TEXT_CHIP, FINDING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
 import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
@@ -197,6 +197,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useBoundaryKeys(store, boundary, simple);
   // OV-9: while text is being typed into, no handles and the chip says "Editing text".
   const typing = useStore(textEditingOf(store), (s) => s.editing) !== null;
+  // #1622: the host is still looking up where the text is written (past 300 ms): the chip says it is working.
+  const finding = useStore(textEditingOf(store), (s) => s.pending?.shows === true);
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLDivElement>(null);
   // OV-11: the host's locks (from agents), L toggles the selection's, and the live region says so.
@@ -932,8 +934,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           }}
         />
         {activeSel.length > 0 &&
-          (typing ? (
-            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} state={ringState} />
+          (typing || finding ? (
+            // One chip from "Finding the text…" to "Editing text": its label crossfades (OV-3) instead of remounting.
+            <SelectionChip
+              key="typing"
+              className="k-selchip ed-ov-at"
+              text={typing ? EDITING_TEXT_CHIP : FINDING_TEXT_CHIP}
+              instant={reducedMotion}
+              onShow={null}
+              state={ringState}
+            />
           ) : chipLocked && !chipInside ? (
             <SelectionChip
               key="lock"
