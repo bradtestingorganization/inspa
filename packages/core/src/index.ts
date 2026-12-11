@@ -110,6 +110,7 @@ export * from "./guests.js";
 export * from "./handoff.js";
 export * from "./html-export/export.js";
 export * from "./html-export/zip.js";
+export * from "./html-export/sections.js";
 export * from "./html-stamp.js";
 export * from "./icons.js";
 export * from "./init/configSyntax.js";
