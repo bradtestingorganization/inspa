@@ -24,10 +24,16 @@ body {
   align-items: center;
   gap: 8px;
 }
+/* Form controls take the page's font, as .button does: each engine's own default for an <input>
+   (Chromium 13.33px Arial, WebKit a larger system font) made the render-diff a UA difference (#1129). */
 .field-input {
   padding: 6px 8px;
   border: 1px solid #c3cad4;
   border-radius: 6px;
+  font: inherit;
+}
+.field-input::placeholder {
+  color: #5b6675;
 }
 .panel {
   padding: 16px;

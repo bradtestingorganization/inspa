@@ -76,8 +76,9 @@ function applyToCard(card: RunCard, e: Exclude<RunEvent, { type: "run.created" }
         ...card,
         state: e.state,
         headline: e.headline ?? card.headline,
-        // What it waits for only means something while it is queued.
-        waitingOn: e.state === "queued" ? (e.waitingOn ?? card.waitingOn) : undefined,
+        // What it waits for only means something while it is queued, or running in a lane that is done and waits
+        // for the holder's lease to land; a `running` event without it means it no longer waits.
+        waitingOn: e.state === "queued" ? (e.waitingOn ?? card.waitingOn) : e.state === "running" ? e.waitingOn : undefined,
         // Held for the designer while it waits; any other state ends the hold.
         needsApproval: e.needsApproval ?? (e.state === "waiting" ? card.needsApproval : undefined),
         guest: e.guest ?? card.guest,

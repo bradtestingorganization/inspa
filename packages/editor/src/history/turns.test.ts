@@ -373,6 +373,24 @@ describe("History: the app as it was at a step (SF-10, the Viewing banner)", () 
     v.getState().viewStep(null);
     expect(v.getState().historyViewing).toBeNull();
   });
+
+  it("the Viewing banner's Restore to here asks History for the viewed step only when it is restorable", () => {
+    const v = createViewStore();
+    v.getState().openHistory();
+    // Not viewing: nothing to ask.
+    v.getState().restoreViewing();
+    expect(v.getState().historyRestoreAsk).toBeNull();
+    // Viewing a turn that restoring would not change (or an undone one): no ask.
+    v.getState().viewStep({ n: 3, at: "13:30", turnsAgo: 1, restorable: false });
+    v.getState().restoreViewing();
+    expect(v.getState().historyRestoreAsk).toBeNull();
+    // A restorable turn: History is asked for that step; taking the ask clears it.
+    v.getState().viewStep({ n: 3, at: "13:30", turnsAgo: 1, restorable: true });
+    v.getState().restoreViewing();
+    expect(v.getState().historyRestoreAsk).toBe(3);
+    v.getState().takeRestoreAsk();
+    expect(v.getState().historyRestoreAsk).toBeNull();
+  });
 });
 
 describe("T-HI-01: pending running run at top & restore turns", () => {

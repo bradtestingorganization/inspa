@@ -132,11 +132,29 @@ export interface RunRecord {
   stopReason?: "budget";
   /** For `conflict`: both versions of the element the run and the session clashed on (RN-7); absent when they could not be read. */
   merge?: RunMerge;
+  /**
+   * What it waits for (RN-3 Waiting card, `@inspa/protocol` `RunWaitSchema`): while `queued` because another run holds
+   * (or is about to hold) its files, and while `running` in a lane whose work is done and waits for the holder's lease
+   * to land. Absent while it waits only for a free slot, and once it goes.
+   */
+  waitingOn?: RunWait;
   /** Scheduler only: ISO times. */
   queuedAt: string;
   startedAt?: string;
   endedAt?: string;
 }
+
+/** What a waiting run waits for (`@inspa/protocol` `RunWaitSchema`): the run in its way, whose it is, and on what. */
+export interface RunWait {
+  runId?: string;
+  /** The holder's name: the person who asked for it, else its agent ("Maya", "Claude Code"). */
+  holder: string;
+  /** The files it waits for, by name: "StatusPill.tsx", "StatusPill.tsx and 2 more files". */
+  scope: string;
+}
+
+/** The longest one-line text a run event carries (`@inspa/protocol` `MAX_RUN_LINE`). */
+const MAX_WAIT_LINE = 200;
 
 /** What a run asks the designer (`@inspa/protocol` `RunQuestionSchema`, RN-6). */
 export interface RunQuestion {
@@ -662,42 +680,84 @@ export class RunScheduler {
     return n;
   }
 
-  /** Start every queued run that can start, oldest first. */
+  /** Start every queued run that can start, oldest first. A run that can't go says what it waits for. */
   private pump(): void {
     if (this.closed) return;
-    const ahead: LeaseScope[] = [];
+    const ahead: { id: string; scope: LeaseScope }[] = [];
     /** Lane runs still working: they hold no lease yet, but a later run on their files lands after them. */
-    const lanesWorking: LeaseScope[] = [];
+    const lanesWorking: { id: string; scope: LeaseScope }[] = [];
+    const overlapping = (list: { id: string; scope: LeaseScope }[], scope: LeaseScope) =>
+      list.filter((o) => this.leases.overlaps(o.scope, scope)).map((o) => o.id);
     for (const id of this.order) {
       const e = this.entries.get(id)!;
       if (e.over) continue;
       if (e.lane && !e.landWait && e.run.state !== "queued" && e.run.state !== "landing") {
-        lanesWorking.push(e.scope);
+        lanesWorking.push({ id, scope: e.scope });
         continue;
       }
-      const blockedByQueue = ahead.some((s) => this.leases.overlaps(s, e.scope));
+      const queuedAhead = overlapping(ahead, e.scope);
       if (e.landWait) {
         // A lane run done working takes the lease to land as soon as it is free, before later runs.
-        if (!blockedByQueue && this.leases.acquire(id, e.scope).ok) {
+        if (!queuedAhead.length && this.leases.acquire(id, e.scope).ok) {
           const go = e.landWait;
           e.landWait = undefined;
+          delete e.run.waitingOn; // its landing tells listeners
           go();
-        } else ahead.push(e.scope);
+        } else {
+          this.waitOn(e, [...this.leases.blockers(e.scope, id), ...queuedAhead]);
+          ahead.push({ id, scope: e.scope });
+        }
         continue;
       }
       if (e.run.state !== "queued") continue;
-      if (blockedByQueue) {
-        ahead.push(e.scope);
+      if (queuedAhead.length) {
+        // An earlier queued run takes these files first; the run that holds them now is the one to name, if any.
+        this.waitOn(e, [...this.leases.blockers(e.scope, id), ...queuedAhead]);
+        ahead.push({ id, scope: e.scope });
         continue;
       }
-      const held = this.leases.blockers(e.scope, id).length > 0 || lanesWorking.some((s) => this.leases.overlaps(s, e.scope));
+      const holders = [...this.leases.blockers(e.scope, id), ...overlapping(lanesWorking, e.scope)];
+      const held = holders.length > 0;
       if (!held && this.going() < this.maxRuns && this.leases.acquire(id, e.scope).ok) this.start(e);
       else if (held && this.laneFor(e)) {
         e.lane = { dir: join(this.root, SCRATCH_DIR, "worktrees", id), closed: false };
         e.run.lane = e.lane.dir;
         this.start(e);
-      } else ahead.push(e.scope);
+      } else {
+        // Held: it names the run in its way. Not held: it only waits for a free slot (Queued, no holder).
+        this.waitOn(e, holders);
+        ahead.push({ id, scope: e.scope });
+      }
     }
+  }
+
+  /** Set what the run waits for: the first of `ids` still in the scheduler, or nothing. Tells listeners when it changed. */
+  private waitOn(e: Entry, ids: string[]): void {
+    let wait: RunWait | undefined;
+    for (const id of ids) {
+      const other = this.entries.get(id);
+      if (!other || id === e.run.id) continue;
+      wait = this.waitFor(e, other);
+      break;
+    }
+    if (JSON.stringify(wait) === JSON.stringify(e.run.waitingOn)) return;
+    if (wait) e.run.waitingOn = wait;
+    else delete e.run.waitingOn;
+    this.changed(e);
+  }
+
+  /** What `e` waits for while `other` holds (or is about to hold) some of its files. */
+  private waitFor(e: Entry, other: Entry): RunWait {
+    const files = [
+      ...e.scope.write.filter((f) => this.leases.overlaps({ write: [f] }, other.scope)),
+      ...(e.scope.read ?? []).filter((f) => this.leases.overlaps({ write: [], read: [f] }, other.scope)),
+    ];
+    const shown = files.length ? files : e.run.scope.files;
+    const name = shown[0]!.split("/").pop() || shown[0]!;
+    const more = shown.length - 1;
+    const scope = more > 0 ? `${name} and ${more} more ${more === 1 ? "file" : "files"}` : name;
+    const holder = (other.run.author.person?.trim() || other.run.author.agent.trim() || "Another run").replace(/[\r\n]+/g, " ");
+    return { runId: other.run.id, holder: holder.slice(0, MAX_WAIT_LINE), scope: scope.slice(0, MAX_WAIT_LINE) };
   }
 
   /** Whether a run whose files are held may open a lane now. */
@@ -706,6 +766,7 @@ export class RunScheduler {
   }
 
   private start(e: Entry): void {
+    delete e.run.waitingOn;
     e.run.state = "running";
     e.run.startedAt = new Date().toISOString();
     this.changed(e);
@@ -738,6 +799,7 @@ export class RunScheduler {
     const pending = e.pending;
     e.pending = undefined;
     delete e.run.question;
+    delete e.run.waitingOn;
     Object.assign(e.run, extra, { state, endedAt: new Date().toISOString() });
     this.leases.release(e.run.id);
     if (!e.controller.signal.aborted) e.controller.abort(new RunEnded(state));
