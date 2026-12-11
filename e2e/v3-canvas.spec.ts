@@ -244,6 +244,48 @@ test.describe("reduced motion", () => {
     expect(back.width).toBeCloseTo(s1.width, 0);
   });
 
+  test("T-CV-05 / MO-CV-3: a selection above the Screens panel's rows, though over it on x: the frame below still ends clear of it (#1157 part 4)", async ({ page }) => {
+    // Dashboard selected and panned up past the panel's top (64 px), with Customers whole below it: the rail's MO-LS-4
+    // has nothing to shift (Dashboard isn't under the panel), so the canvas makes the room for Customers.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    await selectFrame(page, "s1");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    // Zoom in to about 50 % over Dashboard (a ⌘-wheel), so the gap between the rows is wide enough to park in.
+    const z0 = await boxOf(frame(page, "s1"));
+    await page.mouse.move(z0.x + z0.width / 2, z0.y + z0.height / 2);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -40);
+    await page.keyboard.up("Control");
+    await cameraStill(page);
+    // Pan so Dashboard (its header lane included) ends at y 40, above the panel, and Customers sits at x 120.
+    const s1 = await boxOf(frame(page, "s1"));
+    const s3 = await boxOf(frame(page, "s3"));
+    await page.mouse.wheel(s3.x - 120, s1.y + s1.height - 40);
+    await cameraStill(page);
+    const safe = await safeRect(page);
+    const top = await boxOf(frame(page, "s1"));
+    const below = await boxOf(frame(page, "s3"));
+    expect(top.y + top.height, "Dashboard ends above the panel's rows").toBeLessThan(63);
+    expect(below.y - 28, "Customers is whole: its header lane in the safe area").toBeGreaterThanOrEqual(safe.y - 1);
+    expect(below.y + below.height).toBeLessThanOrEqual(safe.y + safe.height + 1);
+    expect(below.x).toBeGreaterThanOrEqual(safe.x - 1);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-4-selection-above-before.png") });
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-5-selection-above-panel-open.png") });
+    const side = await boxOf(page.getByTestId("editor-side"));
+    const insp = await boxOf(page.getByTestId("editor-inspector"));
+    const after = await boxOf(frame(page, "s3"));
+    expect(after.x, "Customers clear of the Screens panel").toBeGreaterThanOrEqual(side.x + side.width);
+    expect(after.x + after.width, "Customers clear of the inspector").toBeLessThanOrEqual(insp.x);
+    expect(after.y, "a pan along x only").toBeCloseTo(below.y, 0);
+    await expect(frame(page, "s1")).toHaveAttribute("data-selected", "");
+  });
+
   test("T-CV-05 / MO-CV-3: with nothing selected, opening the Screens panel leaves no frame under it, without ⇧1 (#1157)", async ({ page }) => {
     await open(page, "?debug=safe");
     // A narrow window, so the fitted frames fill the safe area's width: a pan alone can't clear the panel.
