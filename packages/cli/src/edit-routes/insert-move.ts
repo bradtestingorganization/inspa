@@ -163,7 +163,6 @@ export function createInsertMoveApi(opts: EditApiOptions) {
     }
   }
 
-
   async function handleMove(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let body: { src: string; target: string; where: MoveWhere };
     let route: string | undefined;
@@ -237,7 +236,6 @@ export function createInsertMoveApi(opts: EditApiOptions) {
       st.busy = false;
     }
   }
-
 
   async function handleStructure(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let body: { op: StructureOp; srcs: string[] };
@@ -318,7 +316,6 @@ export function createInsertMoveApi(opts: EditApiOptions) {
     }
   }
 
-
   /** Create component from selection (#408): extract the element at `src` into a new file, one `component` step. */
   async function handleCreateComponent(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let body: { src: string; name: string };
@@ -381,7 +378,6 @@ export function createInsertMoveApi(opts: EditApiOptions) {
       st.busy = false;
     }
   }
-
 
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (path === "/api/insert") {
