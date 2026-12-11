@@ -6,7 +6,8 @@
  *  - the House rules in `inspa/rules.md` or `.inspa/rules.md` and the designer controls in `.inspa/controls.json`,
  *  - the team's prompt recipes in `inspa.config.json`,
  *  - the canvas layout in `.inspa/workspace.json` (core `workspace.ts`),
- *  - the app's routes (the Pages tab, core `routes.ts`).
+ *  - the app's routes (the Pages tab, core `routes.ts`),
+ *  - an HTML/CSS project's shared sections (Screens › Shared sections, core `html-export/sections.ts`).
  *
  * Every write answers 404 with no project root, 400 on a value core refuses, 413 on a body too large.
  *
@@ -550,6 +551,38 @@ export const addRouteCommand = defineCommand({
   }),
 });
 
+// ---------------------------------------------------------------------------------------------------------------
+// Shared sections (#1413, C07): an HTML/CSS project's partials
+
+/** One shared section of an HTML/CSS project (core `SharedSection`). */
+export const SharedSectionSchema = z.object({
+  /** The partial's file name without `.html`: `site-header`. */
+  name: z.string(),
+  /** Its web component tag on export: `site-feature-card`. */
+  tag: z.string(),
+  /** Project-relative POSIX path: `components/site-header.html`. */
+  file: z.string(),
+  /** The pages that include it (directly or through another partial), in path order. */
+  pages: z.array(z.string()),
+  /** Every use across those pages. */
+  uses: z.number().int().nonnegative(),
+  /** Uses per page. */
+  usesByPage: z.record(z.string(), z.number().int().nonnegative()),
+  /** "2 pages" when each page uses it once, else "5 uses". */
+  label: z.string(),
+});
+
+export const sharedSectionsCommand = defineCommand({
+  name: "project.sections",
+  group: "project",
+  method: "GET",
+  path: "/api/sections",
+  summary:
+    'An HTML/CSS project\'s shared sections for Screens › Shared sections: each partial pages include, with its file, the pages that use it and a "2 pages" / "5 uses" label. Empty for any other project or with no project root.',
+  request: NoRequestSchema,
+  response: z.object({ sections: z.array(SharedSectionSchema) }),
+});
+
 export const projectCommands = [
   getSettingsCommand,
   putSettingsCommand,
@@ -568,4 +601,5 @@ export const projectCommands = [
   putWorkspaceCommand,
   appRoutesCommand,
   addRouteCommand,
+  sharedSectionsCommand,
 ] as const;
