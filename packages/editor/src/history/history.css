@@ -98,7 +98,11 @@
 }
 
 /* Turn card (State 1, MO-HI-1/3/9) */
+/* #1178 (T-MO-08): a turn out of the timeline's view skips its own layout and paint, so a long History (~130 turns)
+   doesn't lay every card out on each forced layout while it opens, mounts its later turns and closes. */
 .ed-turn {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
   position: relative;
   display: flex;
   flex-direction: column;

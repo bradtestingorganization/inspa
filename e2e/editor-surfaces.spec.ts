@@ -52,6 +52,11 @@ const GIT_WORDS = /\b(commit|branch|PR|pull|push|main|merge)\b/i;
 
 test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then the next one along the toolbar is instant", async ({ page }) => {
   await open(page);
+  // Rest only once the first screen has settled: its app loading under a resting pointer (a window blur, a scroll)
+  // ends the pending 300 ms rest, and a pointer that never moves again gets no tooltip (#880, #1322 e2e (3)).
+  const first = page.getByTestId("editor-frame").first();
+  await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
+  await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
   const steps = page.getByTestId("editor-steps");
   const mark = page.getByTestId("editor-mark");

@@ -16,9 +16,10 @@
  * A run stopped at its ceiling (`budget`: tokens are `inputTokens + outputTokens`, dollars `costUsd` when the
  * provider reports it) is `stopped` with `stopReason: "budget"` and does not land; its steps stay on its ref.
  *
- * These commands join `COMMANDS` (and `runsCommands`) with their routes, once the daemon serves the scheduler's runs;
- * `commands.test.ts` holds every listed command to a route the CLI serves. Likewise `RunQueueEventSchema` joins
- * `DaemonEventSchema` once the daemon sends it.
+ * The daemon owns one run scheduler (cli `scheduler-routes.ts`) and serves `runs.cancel`, `runs.stopAll` and
+ * `runs.reorder` on it ({@link daemonRunQueueCommands}, in `COMMANDS`), and sends `runs.queue` (in `DaemonEventSchema`).
+ * `runs.enqueue` joins `COMMANDS` with its route once the daemon turns a target into a scope and an agent's work;
+ * `commands.test.ts` holds every listed command to a route the CLI serves.
  */
 
 import { z } from "zod";
@@ -97,3 +98,6 @@ export const RunQueueEventSchema = z.object({
 export type RunQueueEvent = z.infer<typeof RunQueueEventSchema>;
 
 export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;
+
+/** The queue commands the daemon serves today (`COMMANDS`): all of {@link runQueueCommands} but `runs.enqueue`. */
+export const daemonRunQueueCommands = [cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;

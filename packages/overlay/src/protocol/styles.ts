@@ -16,7 +16,9 @@ export type {
   InspectMessage,
   InspectedProperty,
   MoveSelectionMessage,
+  BoxRef,
   ReorderPreviewMessage,
+  ReorderRoomMessage,
   StyleChange,
   StylePreviewMessage,
   StylesMessage,
@@ -25,4 +27,3 @@ export type {
 } from "@inspa/protocol";
 
 export { INSPECTED_PROPERTIES };
-

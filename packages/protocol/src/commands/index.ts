@@ -21,6 +21,8 @@ import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
 import { runsCommands } from "./runs.js";
 import { runQuestionsCommands } from "./run-questions.js";
+import { daemonRunQueueCommands } from "./run-queue.js";
+import { questionCommands } from "./questions.js";
 import { guestCommands } from "./guests.js";
 import { proposalsCommands } from "./proposals.js";
 import { exploreCommands } from "./explore.js";
@@ -110,6 +112,8 @@ export const COMMANDS: readonly Command[] = [
   ...intentionalCommands,
   ...runsCommands,
   ...runQuestionsCommands,
+  ...daemonRunQueueCommands,
+  ...questionCommands,
   ...guestCommands,
   ...proposalsCommands,
   ...exploreCommands,
