@@ -370,6 +370,65 @@ test("a screen focused with F is the composer's target; its chip names the route
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
 });
 
+// SR-3 (#1140): with Interact on, a link clicked inside a frame navigates it. The header shows the page it landed on
+// with "Keep /customers", the next prompt carries the landed route, and Keep makes it the screen's route.
+test("a frame that followed a link: the prompt carries the landed route, and Keep rewrites the screen's route", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 } });
+  await page.keyboard.press("f");
+  await expect(page.locator('[data-frame="s2"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const inv = page.frameLocator('[data-frame="s2"] iframe');
+  await expect(inv.locator("h1")).toHaveText("Invoices", { timeout: 30_000 });
+  await page.keyboard.press("i");
+  await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+  const iframe = page.locator('[data-frame="s2"] iframe');
+  const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await inv
+    .getByRole("link", { name: "Customers", exact: true })
+    .first()
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+  await page.mouse.click(f.x + r.x * f.k, f.y + r.y * f.k);
+  await expect(inv.locator("h1")).toHaveText("Customers");
+  const header = page.locator('[data-frame="s2"]').getByTestId("editor-frame-header");
+  await expect(header.getByTestId("editor-frame-landed")).toHaveText("→ /customers");
+  await expect(header.getByTestId("editor-frame-keep")).toHaveText("Keep /customers");
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: info.outputPath("drift-header.png") });
+  if (process.env.INSPA_SHOTS) await page.screenshot({ path: `${process.env.INSPA_SHOTS}/drift-header.png` });
+  // The next prompt is about the page the frame shows now.
+  let sent: { route?: string; selection: { src: string }; screen?: { route: string; page?: string } } | null = null;
+  await page.route("**/api/edit", (rt) => {
+    sent = rt.request().postDataJSON() as typeof sent;
+    return rt.fulfill({ status: 400, json: { ok: false, error: "held by the test", reason: "test" } });
+  });
+  // Still focused: the chip names the page the frame shows now.
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices · /customers");
+  // The app's frame has the keyboard after the click inside it: take it back by clicking the composer.
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.type("Calmer header");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent, { timeout: 10_000 }).not.toBeNull();
+  expect(sent!.route).toBe("/customers");
+  expect(sent!.screen?.route).toBe("/customers");
+  expect(sent!.selection.src).toMatch(/^src\/customers\/CustomersPage\.tsx:\d+/);
+  // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
+  await page.keyboard.press("Escape");
+  const saved = page.waitForRequest((rq) => rq.url().endsWith("/api/workspace") && rq.method() === "PUT");
+  await header.getByTestId("editor-frame-keep").click();
+  const ws = (await saved).postDataJSON() as { screens: Array<{ id: string; route: string }> };
+  expect(ws.screens.find((x) => x.id === "s2")!.route).toBe("/customers");
+  await expect(header.getByTestId("editor-frame-landed")).toHaveCount(0);
+  // Put the layout back for the tests after this one.
+  seedWorkspace(app, WORKSPACE);
+});
+
 test("two selected screens and one prompt start two runs", async ({ page }) => {
   test.setTimeout(180_000);
   await withRouter(page);

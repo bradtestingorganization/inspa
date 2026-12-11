@@ -228,6 +228,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const drawn = useView((v) => v.drawSelection);
   // SR-3: the focused screen is the prompt's scope; its chip names the route.
   const focused = useView((v) => v.focusedFrame);
+  const focusedLanded = useLandedOf(focused, frames);
   const hidden = useView((v) => v.chromeHidden);
   // SF-10: viewing a History step is read-only. The text stays and can be typed; sending waits for Back to now.
   const viewingAt = useView((v) => v.historyViewing?.at ?? null);
@@ -1033,7 +1034,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 targets.length > 0 &&
                 // V3-08 CM-3: one chip per kind of target ("StatusPill · 3"), never "App" or a tag (chip.ts); each comes
                 // off alone; a count chip past four. The glyph is the chip's kind (data-kind, drawn by CSS).
-                chipsFor(targets, frames, focused)
+                chipsFor(targets, frames, focused, focusedLanded)
                   .map((c) => ({ chip: c.label, label: c.label, i: c.indexes.length === 1 ? c.indexes[0]! : -1, kind: c.kind, indexes: c.indexes }))
                   .map(({ chip, label, i, kind, indexes }) => (
                     <span
@@ -1515,4 +1516,16 @@ function landedOf(frameId: string | null, frames: readonly Frame[], landed: Read
   const f = frameId ? frames.find((x) => x.id === frameId) : undefined;
   const drift = f && !f.draft ? driftOf(f.route, landed?.[f.id]) : null;
   return drift ? { landed: drift } : {};
+}
+
+const NO_OVERLAY = { subscribe: () => () => undefined, getState: () => ({ landed: {} as Readonly<Record<string, string>> }) };
+
+/** SR-3: the page frame `id` landed on when it drifted from its route (for the focused screen's chip). */
+function useLandedOf(id: string | null, frames: readonly Frame[]): string | undefined {
+  const store = useContext(OverlayContext) ?? NO_OVERLAY;
+  const at = useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => (id ? store.getState().landed[id] : undefined),
+  );
+  return landedOf(id, frames, id && at ? { [id]: at } : undefined).landed;
 }
