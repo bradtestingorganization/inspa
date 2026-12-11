@@ -228,6 +228,32 @@ d=$(mktemp -d) && mkdir $d/src && printf '[package]\nname = "deep-link-tests"\nv
 
 The two versions are the ones in `Cargo.lock`; on a Mac, `cargo test -j 2 --lib deep_link` runs the same tests in the app's crate.
 
+## Notifications
+
+SF-9 (master doc › E12 Surfaces, #961): when a run lands or needs the person while Inspa is in the background, the editor asks the shell for a native notification.
+From a page that is allowed to call it:
+
+```js
+window.__inspaNotificationClick = (tag) => { /* return to the place for this tag */ };
+await window.__TAURI__.core.invoke("notify", { title: "Added the totals row", body: "See changes", tag: "inspa-landed-r1" });
+// → resolves with nothing; rejects with a sentence when the note is refused or the system could not show it
+```
+
+- **What is shown** (`src/notify.rs`): the title and body on one line, cut to 120 and 400 characters; an empty title is refused.
+  The tag is letters, digits and `-_.:/` only (at most 512 bytes); the same tag keeps its notification id, so where the system can, it replaces the earlier one instead of stacking a second.
+- **A click** brings the window forward (show, unminimize, focus), then runs `window.__inspaNotificationClick(tag)` in the page, the tag as a JSON string, when the page has set that function.
+  `tauri-plugin-notification` reports the click as far as the system does: on Windows only while the toast is on screen, not from the Action Center.
+  The shell remembers the last 64 tags; a click on an older one only brings the window forward.
+- **Who may call it.** Only the launcher's origin, like Check in Chrome (`allow-notify`, declared in `build.rs`). The page never gets the plugin's own commands.
+- **Permission.** macOS asks the person the first time a notification is shown; desktop apps need no permission from the page.
+
+Its tests use only `std` and `serde_json`, so they run off a Mac too, in a throwaway crate, from `src-tauri`:
+
+```sh
+d=$(mktemp -d) && mkdir $d/src && printf '[package]\nname = "notify-tests"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\nserde_json = "=1.0.154"\n' > $d/Cargo.toml \
+  && echo "#[path = \"$PWD/src/notify.rs\"] pub mod notify;" > $d/src/lib.rs && cargo test -j 2 --manifest-path $d/Cargo.toml; rm -rf $d
+```
+
 ## Check in Chrome
 
 Frames on macOS are WebKit; `open_in_chrome` (#224) opens frames in the person's own Chrome so they can see them in Chromium.
