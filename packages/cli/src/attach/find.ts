@@ -624,9 +624,13 @@ async function checkServer(
   // two Next projects side by side, where the listener lookup sees no process, attached each to the other's server).
   // Where a lookup ran and could not name the process, it is not taken; on a platform without one, it stays the only proof.
   if (print.ok && deps.owners && project.framework === "next") {
-    return check("unconfirmed", `${url} answers like a Next dev server, but no process could be found listening there, and a Next server does not say which app it serves`, {
-      verifiedBy: "fingerprint",
-    });
+    return check(
+      "unconfirmed",
+      `${url} answers like a Next dev server, but no process could be found listening there, and a Next server does not say which app it serves`,
+      {
+        verifiedBy: "fingerprint",
+      },
+    );
   }
   return check(print.ok ? "accepted" : "other-project", `${url}: ${print.reason}`, { verifiedBy: "fingerprint" });
 }
