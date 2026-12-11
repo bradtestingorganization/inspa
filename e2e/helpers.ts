@@ -6,6 +6,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { APP_FRAME } from "./inspa-process.ts";
 
 export * from "./inspa-process.ts";
+// "X is still there after N s" on the page clock instead of a fixed sleep (#1495).
+export * from "./clock.ts";
 
 /**
  * Retry an assertion on the app iframe, reloading the iframe after each failed attempt (#298).
