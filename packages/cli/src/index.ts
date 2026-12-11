@@ -530,6 +530,17 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       if (!res.ok) throw new Error(`The option shot answered ${res.status}.`);
       return Buffer.from(await res.arrayBuffer());
     },
+    // Draft frames (DX-3, #1197): a picture of the draft's harness page on the app, from the same shot endpoint.
+    shootDraft: async (shot) => {
+      if (!late.inspa) throw new Error("Inspa isn't running yet.");
+      const q = new URLSearchParams({ route: shot.route, w: String(shot.width), h: String(shot.height) });
+      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
+        headers: { "x-inspa-token": late.inspa.token },
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!res.ok) throw new Error(`The draft shot answered ${res.status}.`);
+      return Buffer.from(await res.arrayBuffer());
+    },
   });
   const figmaApi = createFigmaApi({ root: opts.cwd, session });
   const importProjectApi = createImportProjectApi();

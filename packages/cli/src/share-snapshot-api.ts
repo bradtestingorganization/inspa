@@ -22,6 +22,12 @@
  *   route and size. Only the current set can be shot. An option whose shot fails is left out and counted
  *   (`optionsLeftOut`), never blocking the publish; `options: false` in the request leaves them all out. The pictures
  *   are files of the snapshot, so they pass the same scan as the build.
+ * - drafts (DX-3, #1197; master doc › PF-Explore 03 Crit): a screen draft or an explore draft has no route in the
+ *   built app, so each draft the request names is a picture of its harness page (`/__inspa/proto/<slug>` or the
+ *   component page an explore take renders at; the schema takes nothing else, and the shot never leaves the app's
+ *   origin), shot through the canvas shot endpoint at the draft's own size. The snapshot shows them side by side at a
+ *   lo-fi look. A draft whose shot fails is left out and counted (`draftsLeftOut`); an explore set alone (no routed
+ *   frame) is a snapshot too, and one whose every shot failed is a 422 `refused` before anything is built.
  *
  * Pages being off doesn't block: the snapshot is published (the first one creates the `inspa-pages` branch a repo
  * admin then selects in Settings › Pages) with `url: null` and `pagesSetup`, the steps left. When the designer is
@@ -105,6 +111,8 @@ export interface ShareSnapshotApiOptions {
   options?: () => ShareOption[];
   /** The option shot endpoint: a PNG of option `id` at `shot`'s route and size. A throw leaves that option out. */
   shootOption?: (id: string, shot: OptionShotSpec) => Promise<Buffer>;
+  /** The canvas shot endpoint on the app: a PNG of a draft's harness page at `shot`'s route and size. A throw leaves it out. */
+  shootDraft?: (shot: OptionShotSpec) => Promise<Buffer>;
   env?: Env;
 }
 
@@ -148,6 +156,34 @@ export async function shootOptions(
     ),
   );
   const shots = results.filter((r): r is NonNullable<typeof r> => r !== null).map(({ route: _r, ...s }) => s);
+  return { shots, leftOut: results.length - shots.length };
+}
+
+/** A draft the request names (protocol `SnapshotDraftSchema`). */
+export interface ShareDraft {
+  id: string;
+  name: string;
+  route: string;
+  width?: number;
+  height?: number;
+}
+
+/** Shoot every draft at its own route and size; the ones that fail (or with no shooter) are counted, not thrown. */
+export async function shootDrafts(
+  drafts: readonly ShareDraft[],
+  shoot: ((shot: OptionShotSpec) => Promise<Buffer>) | undefined,
+): Promise<{ shots: SnapshotOptionShot[]; leftOut: number }> {
+  if (!shoot) return { shots: [], leftOut: drafts.length };
+  const results = await Promise.all(
+    drafts.map((d) => {
+      const shot = optionShotSpec(d);
+      return shoot(shot).then(
+        (png): SnapshotOptionShot => ({ id: d.id, name: d.name, png, width: shot.width, height: shot.height }),
+        () => null,
+      );
+    }),
+  );
+  const shots = results.filter((r): r is SnapshotOptionShot => r !== null);
   return { shots, leftOut: results.length - shots.length };
 }
 
@@ -351,7 +387,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     if (busy) return sendJson(res, 409, { ok: false, reason: "busy", error: "A snapshot is already publishing. Wait for it, then share again." });
     busy = true;
     try {
-      const { title, frames, publicAcknowledged, options: wantOptions } = parsed.data;
+      const { title, frames, drafts: wantDrafts = [], publicAcknowledged, options: wantOptions } = parsed.data;
       if (publicAcknowledged === true) writePublicAcknowledged(opts.root);
       const acknowledged = publicAcknowledged ?? readPublicAcknowledged(opts.root);
       const base = { root: opts.root, remote: SNAPSHOT_REMOTE, title, frames };
@@ -363,8 +399,16 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
       const fixtures = readSnapshotFixtures(opts.root);
       const sample = buildSnapshotData(opts.root);
-      const open = wantOptions === false || !opts.shootOption ? [] : (opts.options?.() ?? []);
+      const open = wantOptions === false || !opts.shootOption || !frames[0] ? [] : (opts.options?.() ?? []);
       const options = open.length ? await shootOptions(open, opts.shootOption!, optionShotSpec(frames[0]!)) : null;
+      const drafts = wantDrafts.length ? await shootDrafts(wantDrafts, opts.shootDraft) : null;
+      if (!frames.length && !drafts?.shots.length) {
+        return sendJson(res, 422, {
+          ok: false,
+          reason: "refused",
+          error: "Couldn't take a picture of the drafts. Check that the app is running, then share again.",
+        });
+      }
       const result = await publish({
         ...base,
         publicAcknowledged: true,
@@ -374,9 +418,13 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         fixtures: fixtures.synthetic,
         ...(sample.data ? { data: sample.data } : {}),
         ...(options?.shots.length ? { options: options.shots } : {}),
+        ...(drafts?.shots.length ? { drafts: drafts.shots } : {}),
         gitEnv: snapshotGitEnv(url, token(), env),
       });
-      const optionCounts = options ? { options: options.shots.length, optionsLeftOut: options.leftOut } : {};
+      const optionCounts = {
+        ...(options ? { options: options.shots.length, optionsLeftOut: options.leftOut } : {}),
+        ...(drafts ? { drafts: drafts.shots.length, draftsLeftOut: drafts.leftOut } : {}),
+      };
       sendJson(
         res,
         200,
