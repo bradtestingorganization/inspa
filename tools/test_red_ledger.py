@@ -104,6 +104,28 @@ class Filing(unittest.TestCase):
         self.assertIn("platform triages it", self.posts[0][2]["body"])
 
 
+    def test_a_ticket_naming_the_test_id_takes_it_and_new_tests_group_per_spec_file(self):
+        a = "e2e/editor-composer-core.spec.ts › offline, prompts queue locally and go in order once back"
+        b = "e2e/editor-composer-core.spec.ts › @ lists the screens and agents; a pick is a grey chip (dark)"
+        r = cm.red_tests([red(i, br, [X, a, b]) for i, br in enumerate("abc")], lane=LANES.get)
+        open_issues = [{"number": 1324, "title": "T-CV-06 is red on main", "body": "", "labels": []},
+                       {"number": 1135, "title": "CI T-CV-06", "body": "", "labels": []},
+                       {"number": 77, "title": "T-CV-066 other", "body": "", "labels": []},
+                       {"number": 5, "title": "Surfaces as V3-11 draws them", "body": "T-CV-06 polish", "labels": []}]
+        out = rl.file_reds(r, open_issues, "2026-12-11")
+        self.assertEqual(out, {X: "#1324 (commented)", a: "#2000 (new)", b: "#2000 (new)"})
+        (_, _, body), = self.posts  # one ticket for the spec file's two tests
+        self.assertIn("(+1 more)", body["title"])
+        self.assertIn(rl.FILE_MARK.format("e2e/editor-composer-core.spec.ts"), body["body"])
+        self.assertIn(rl.KEY_MARK.format(rl.key(a)), body["body"])
+        self.assertIn(rl.KEY_MARK.format(rl.key(b)), body["body"])
+        # Tomorrow a third test of that file goes to the same ticket, by its file marker.
+        c = "e2e/editor-composer-core.spec.ts › two selected screens and one prompt start two runs"
+        r2 = cm.red_tests([red(i, br, [c]) for i, br in enumerate("abc")], lane=LANES.get)
+        self.assertEqual(rl.file_reds(r2, open_issues, "2026-12-12"), {c: "#2000 (commented)"})
+        self.assertEqual(len(self.posts), 1)
+
+
 class Summary(unittest.TestCase):
     def test_five_lines_with_rate_trend_and_top_tests(self):
         day = {"first_pass_green_rate": 0.5, "outcomes": {"success": 6, "failure": 4, "cancelled": 1},

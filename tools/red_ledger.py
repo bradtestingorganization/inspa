@@ -34,8 +34,12 @@ CI_TICKET = 1135  # CI speed and green rate (docs/company.md "CI targets")
 SUMMARY_MARK = re.compile(r"<!-- red-ledger-summary rate=([\d.]+|none) -->")
 KEY_MARK = "<!-- red-ledger test={} -->"
 ROW_MARK = "<!-- red-ledger-row test={} day={} -->"
+FILE_MARK = "<!-- red-ledger file={} -->"
 TRIAGE_LANE = "platform"  # a test no lane owns (a spec affected.mjs can't place) goes to platform for triage
-NOT_A_HOME = {CI_TICKET, board.FLAKE_TICKET, 1527}  # tickets that name many tests but own none of them
+# Tickets that name many tests but own none of them: CI's, the flaky-tests ledger's, this one's, and #1362 (whether PR
+# shards may skip main-red tests: the founder's call, never a home for a red test).
+NOT_A_HOME = {CI_TICKET, board.FLAKE_TICKET, 1527, 1362}
+FLAKY_TITLE = re.compile(r"flak|\bred\b|\bfail(?:s|ing|ed)?\b|main-e2e|\be2e\b", re.I)
 MIN_TITLE = 12  # a test title shorter than this is too generic to match an existing ticket by
 
 
@@ -81,60 +85,96 @@ def row_text(t: dict) -> str:
             f"{t['last'][:16]}; lane {t.get('lane') or '?'}.")
 
 
+# A test's ID from the master doc's boards, as specs name them: T-CV-06, SF-8, RN-4, MO-HI-9, T-PAR-03, V3-10.
+TEST_ID = re.compile(r"\b(?:[A-Z]{1,3}-)?[A-Z][A-Z0-9]{0,3}-\d{1,3}\b")
+
+
+def ids_of(test: str) -> list[str]:
+    return TEST_ID.findall(title_of(test))
+
+
+def homes(open_issues: list[dict]) -> list[dict]:
+    return [i for i in open_issues if i.get("number") not in NOT_A_HOME and "company-status" not in board.labels_of(i)]
+
+
 def find_ticket(t: dict, open_issues: list[dict]) -> dict | None:
-    """The open ticket that already covers test `t`: one carrying its marker, else one whose title or body names the
-    test's title (long enough not to be generic), the test's lane first."""
+    """The open ticket that already covers test `t`: one carrying its marker; else one whose title or body names the
+    test's title (long enough not to be generic) or one of its IDs (T-CV-06); else the ledger's ticket for its spec
+    file. The test's lane first, then the oldest."""
     mark = KEY_MARK.format(key(t["test"]))
     for i in open_issues:
         if mark in (i.get("body") or ""):
             return i
-    title = title_of(t["test"])
-    if len(title) < MIN_TITLE:
-        return None
-    hits = [i for i in open_issues if i.get("number") not in NOT_A_HOME and "company-status" not in board.labels_of(i)
-            and (title in (i.get("title") or "") or title in (i.get("body") or ""))]
+    title, ids = title_of(t["test"]), ids_of(t["test"])
+
+    def names(i: dict) -> bool:
+        text = (i.get("title") or "") + "\n" + (i.get("body") or "")
+        if len(title) >= MIN_TITLE and title in text:
+            return True
+        # An ID alone is named by feature tickets too (SF-8 is a board component): only a flake or red ticket counts.
+        return bool(FLAKY_TITLE.search(i.get("title") or "")) and any(
+            re.search(rf"\b{re.escape(x)}\b", text) for x in ids)
+
+    hits = [i for i in homes(open_issues) if names(i)]
+    if not hits:
+        fmark = FILE_MARK.format(t["file"])
+        hits = [i for i in open_issues if fmark in (i.get("body") or "")]
     hits.sort(key=lambda i: (board.lane_of(i) != ticket_lane(t), i["number"]))
     return hits[0] if hits else None
 
 
+def why(t: dict) -> str:
+    return "on main" if t["main_fails"] else f"on {t['branches']} branches"
+
+
 def file_reds(reds: dict, open_issues: list[dict], day: str, dry_run: bool = False) -> dict[str, str]:
-    """For each test to file: a comment on its open ticket (once a day) or a new ticket in its lane. Returns test ->
-    "#N (new|commented|already today)"."""
+    """Each test to file goes to the open ticket that covers it (one comment per ticket a day, a row per test it has
+    not had today), else to a new ticket in its lane: one per spec file, listing its tests, so a file's tests (one
+    cause, usually) never make several tickets. Returns test -> "#N (new|commented|already today)"."""
     out: dict[str, str] = {}
     since = dt.datetime.fromisoformat(day + "T00:00:00+00:00")
-    for t in reds["tests"]:
-        if not t["to_file"]:
-            continue
-        k = key(t["test"])
-        why = "on main" if t["main_fails"] else f"on {t['branches']} branches"
-        found = find_ticket(t, open_issues)
-        if found:
-            n = found["number"]
-            row = ROW_MARK.format(k, day)
-            if any(row in (c.get("body") or "") for c in ([] if dry_run else board.comments(n, since=since))):
-                out[t["test"]] = f"#{n} (already today)"
-                continue
-            if not dry_run:
-                board.comment(n, f"{row}\nRed-test ledger ({day}): this test is red {why}. {row_text(t)} "
-                                 "Fix it at the source; never skip, retry-to-green or quarantine it (#1527).")
-            out[t["test"]] = f"#{n} (commented)"
-            continue
-        lane = ticket_lane(t)
-        body = (f"{KEY_MARK.format(k)}\nThe red-test ledger (#1527) found this e2e test red {why} in the last day, so "
-                f"it is not one PR's fault: every lane pays a rerun.\n\n{row_text(t)}\n\n"
-                + ("" if t.get("lane") in board.LANES else
-                   f"No lane owns `{t['file']}` by docs/ownership.md or e2e/affected.mjs; platform triages it.\n\n")
-                + "Acceptance criteria\n- The cause is fixed at the source (the test, its fixture or the feature)\n"
-                  "- The test passes 20/20 locally under `INSPA_AGENT=fake`\n"
-                  "- Not skipped, retried-to-green or quarantined\n\nSource: master doc › PM-Specs-CS (CS-2, CS-3).")
+    todo = [t for t in reds["tests"] if t["to_file"]]
+    found: dict[int, list[dict]] = {}
+    fresh: dict[str, list[dict]] = {}
+    for t in todo:
+        home = find_ticket(t, open_issues)
+        if home:
+            found.setdefault(home["number"], []).append(t)
+        else:
+            fresh.setdefault(t["file"], []).append(t)
+    for n, ts in found.items():
+        seen = "\n".join(c.get("body") or "" for c in ([] if dry_run else board.comments(n, since=since)))
+        new = [t for t in ts if ROW_MARK.format(key(t["test"]), day) not in seen]
+        for t in ts:
+            out[t["test"]] = f"#{n} (" + ("commented" if t in new else "already today") + ")"
+        if new and not dry_run:
+            board.comment(n, "\n".join(ROW_MARK.format(key(t["test"]), day) for t in new)
+                          + f"\nRed-test ledger ({day}, #1527): red in CI over the last day, not one PR's fault.\n\n"
+                          + "\n".join(f"- red {why(t)}: {row_text(t)}" for t in new)
+                          + "\n\nFix it at the source; never skip, retry-to-green or quarantine it.")
+    for file, ts in fresh.items():
+        lane = ticket_lane(ts[0])
         if dry_run:
-            out[t["test"]] = f"new in {lane} (dry run)"
+            for t in ts:
+                out[t["test"]] = f"new in {lane} (dry run)"
             continue
+        body = ("\n".join([FILE_MARK.format(file)] + [KEY_MARK.format(key(t["test"])) for t in ts])
+                + f"\nThe red-test ledger (#1527) found {len(ts)} test(s) in `{file}` red on several branches or on "
+                  "main over the last day, so they are not one PR's fault: every lane pays a rerun.\n\n"
+                + "\n".join(f"- red {why(t)}: {row_text(t)}" for t in ts) + "\n\n"
+                + ("" if ts[0].get("lane") in board.LANES else
+                   f"No lane owns `{file}` by docs/ownership.md or e2e/affected.mjs; platform triages it.\n\n")
+                + "Acceptance criteria\n- The cause is fixed at the source (the test, its fixture or the feature)\n"
+                  "- Each test passes 20/20 locally under `INSPA_AGENT=fake`\n"
+                  "- Nothing skipped, retried-to-green or quarantined\n\n"
+                  "Source: master doc › PM-Specs-CS (CS-2, CS-3).")
         made = board.gh("POST", board.R("issues"), {
-            "title": f"Red e2e test: {title_of(t['test'])[:90]} ({os.path.basename(t['file'])})",
+            "title": f"Red e2e: {os.path.basename(file)}: {title_of(ts[0]['test'])[:70]}"
+                     + (f" (+{len(ts) - 1} more)" if len(ts) > 1 else ""),
             "body": body, "labels": ["todo", "P2", f"lane:{lane}"]}) or {}
-        open_issues.append(made)  # a second row for the same test (two projects) finds it
-        out[t["test"]] = f"#{made.get('number')} (new)"
+        open_issues.append(made)
+        for t in ts:
+            out[t["test"]] = f"#{made.get('number')} (new)"
     return out
 
 
