@@ -33,7 +33,9 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   what a recheck buys is one number. A PR is told apart by number only: a batch's run-name gives no member heads.
   Each `check` red is listed with its run id, PRs, step and the vitest tests that failed in it (one log read per such
   run), and a test red in check reds of two or more different PR sets is marked a likely flake, so whether a recheck
-  caught a real break needs no manual log reading.
+  caught a real break needs no manual log reading. Merge-check runs per merged PR (#1642): the window's runs over the
+  PRs merged in it (closed pulls, newest updated first, read until one was updated before the window), and how many
+  of those merged PRs any run checked, and in a batch run: what batching first checks (#1642) saves shows up here.
 
   python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--merge-check] [--json]
 
@@ -255,10 +257,11 @@ def red_kind(step: str | None) -> str:
 
 
 def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None,
-                red_tests: dict[int, list[str]] | None = None) -> dict:
+                red_tests: dict[int, list[str]] | None = None, merged: list[int] | None = None) -> dict:
     """The merge-check numbers for `runs` (merge-check.yml workflow_dispatch runs, any order), `red_steps` (red run
-    id -> the name of its failing step, None when no step failed, e.g. a timeout) and `red_tests` (red run id -> the
-    tests that failed in it, for `check` reds): see the module doc."""
+    id -> the name of its failing step, None when no step failed, e.g. a timeout), `red_tests` (red run id -> the
+    tests that failed in it, for `check` reds) and `merged` (the PR numbers merged in the window, None when not
+    read): see the module doc."""
     red_steps, red_tests = red_steps or {}, red_tests or {}
     check_reds: list[dict] = []
     reds = {"first": {"stale": 0, "conflict": 0, "check": 0}, "recheck": {"stale": 0, "conflict": 0, "check": 0}}
@@ -268,6 +271,7 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
     green_at: dict[str, str] = {}  # PR number -> end of its first green run
     per_pr: dict[str, int] = {}
     sizes: dict[int, int] = {}
+    batched: set[str] = set()  # PRs named in a run of two or more
     re_n, re_out, re_min = 0, {"success": 0, "failure": 0, "cancelled": 0}, 0.0
     for r in sorted(runs, key=lambda r: r.get("created_at") or ""):
         m = board.CHECK_TITLE.match(r.get("display_title") or "")
@@ -275,6 +279,8 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
             continue
         prs = m.group(2).split(",") if m.group(2) else [m.group(1)]
         sizes[len(prs)] = sizes.get(len(prs), 0) + 1
+        if len(prs) > 1:
+            batched |= set(prs)
         for n in prs:
             per_pr[n] = per_pr.get(n, 0) + 1
         again = all(n in green_at and green_at[n] <= (r.get("created_at") or "") for n in prs)
@@ -302,6 +308,11 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
     dist: dict[int, int] = {}
     for k in per_pr.values():
         dist[k] = dist.get(k, 0) + 1
+    landed = {str(n) for n in merged or []}
+    per_merged = None
+    if merged is not None:
+        per_merged = {"merged": len(landed), "runs_per_merged": round(len(runs) / len(landed), 2) if landed else None,
+                      "checked": len(landed & set(per_pr)), "batched": len(landed & batched)}
     return {
         "runs": len(runs),
         "outcomes": {k: sum(1 for r in runs if r.get("conclusion") == k) for k in ("success", "failure", "cancelled")},
@@ -312,6 +323,7 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
         "rechecks_after_green_minutes": round(re_min, 1),
         "reds_by_kind": reds,
         "check_reds": check_reds,
+        "per_merged_pr": per_merged,
     }
 
 
@@ -326,7 +338,11 @@ def render_merge_check(m: dict) -> str:
         f"rechecks after a green (every PR in the run already had a green merge-check): {m['rechecks_after_green']} "
         f"runs ({share}), {fmt(m['rechecks_after_green_minutes'])}; {ro['success']} green, {ro['failure']} red, "
         f"{ro['cancelled']} cancelled",
-    ] + [f"  {k} reds: {v['check']} failed check (build, lint, typecheck or tests), {v['conflict']} conflicted, "
+    ] + ([] if not m.get("per_merged_pr") else [
+        "merge-check runs per merged PR: {r} ({runs} runs, {merged} PRs merged; {checked} of them checked in a run, "
+        "{batched} in a batch)".format(r=m["per_merged_pr"]["runs_per_merged"] if m["per_merged_pr"]["merged"] else "-",
+                                       runs=m["runs"], **m["per_merged_pr"])
+    ]) + [f"  {k} reds: {v['check']} failed check (build, lint, typecheck or tests), {v['conflict']} conflicted, "
          f"{v['stale']} stale inputs" for k, v in (("first-run", m["reds_by_kind"]["first"]),
                                                     ("recheck", m["reds_by_kind"]["recheck"]))]
         + [f"  check red: run {c['run']} ({', '.join('#' + n for n in c['prs'])}; "
@@ -344,6 +360,24 @@ def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str
         rs = got.get("workflow_runs", [])
         out += rs
         if len(rs) < 100:
+            break
+    return out
+
+
+def fetch_merged(since: str, pages: int = 10) -> list[int]:
+    """The numbers of the PRs merged at or after `since`: closed pulls, newest updated first, read page by page until
+    one was last updated before `since` (a PR merged in the window was updated in it too)."""
+    out: list[int] = []
+    start = ts(since)
+    for page in range(1, pages + 1):
+        got = board.gh("GET", board.R(f"pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}"))
+        got = got if isinstance(got, list) else []
+        for p in got:
+            at = ts(p.get("merged_at"))
+            if at and at >= start:
+                out.append(p["number"])
+        last = ts(got[-1].get("updated_at")) if got else None
+        if len(got) < 100 or (last and last < start):
             break
     return out
 
@@ -404,7 +438,7 @@ def main(argv: list[str] | None = None) -> int:
         steps = {rid: step for rid, (_, step) in failed.items()}
         tests = {rid: vitest_failures(board.job_log(jid)) for rid, (jid, step) in failed.items()
                  if jid and red_kind(step) == "check"}
-        m["merge_check"] = merge_check(mc, steps, tests)
+        m["merge_check"] = merge_check(mc, steps, tests, fetch_merged(since))
         text += "\n" + render_merge_check(m["merge_check"])
     print(json.dumps(m, indent=2) if a.json else text)
     return 0
