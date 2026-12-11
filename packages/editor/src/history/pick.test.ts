@@ -43,8 +43,18 @@ describe("a pick's Why view (#1196)", () => {
   });
 
   it("says an option was thrown away, and keeps its reasons and score (DX-6)", () => {
-    const thrown = { ...decision, losers: decision.losers.map((l) => ({ ...l, lives: { kind: "thrown-away" as const, id: l.lives.kind === "explore-draft" ? l.lives.id : "x", session: "s1" } })) };
-    expect(whyRows(thrown).filter((r) => r.key.startsWith("lost-")).map((r) => [r.label, r.text, r.score])).toEqual([
+    const thrown = {
+      ...decision,
+      losers: decision.losers.map((l) => ({
+        ...l,
+        lives: { kind: "thrown-away" as const, id: l.lives.kind === "explore-draft" ? l.lives.id : "x", session: "s1" },
+      })),
+    };
+    expect(
+      whyRows(thrown)
+        .filter((r) => r.key.startsWith("lost-"))
+        .map((r) => [r.label, r.text, r.score]),
+    ).toEqual([
       ["A lost · thrown away", "too busy", "50% on-system"],
       ["C lost · thrown away", "No reason given", null],
     ]);

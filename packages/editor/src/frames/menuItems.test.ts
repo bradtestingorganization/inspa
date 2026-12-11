@@ -105,7 +105,10 @@ describe("frame menu: Make it real (FR-19)", () => {
 describe("throwing explore drafts away (DX-6, #1257)", () => {
   const remove = () => undefined;
   it("reads Throw away on an explore draft, and offers the set when it has more than one", () => {
-    const rows = frameMenuItems({ remove, throwAwaySet: remove }, { simple: true, explore: true, exploreDraft: true, live: false, exploreSet: { name: "plans", size: 3 } });
+    const rows = frameMenuItems(
+      { remove, throwAwaySet: remove },
+      { simple: true, explore: true, exploreDraft: true, live: false, exploreSet: { name: "plans", size: 3 } },
+    );
     expect(rows.filter((r) => r.id === "remove" || r.id === "throwAwaySet").map((r) => [r.id, r.label, r.disabled, r.danger])).toEqual([
       ["remove", "Throw away", false, true],
       ["throwAwaySet", "Throw away the set (3)", false, true],

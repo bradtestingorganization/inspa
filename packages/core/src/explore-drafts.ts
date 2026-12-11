@@ -615,7 +615,9 @@ export function thrownRecordPath(pick: string, id: string): string {
  */
 export function exploreSetIds(records: readonly ExploreDraftRecord[], set: string): string[] {
   if (!isDraftName(set)) return [];
-  return records.filter((r) => r.id === set || (r.id.length === set.length + 2 && r.id.startsWith(`${set}-`) && /-[a-z]$/.test(r.id)) || r.rejected?.pick === set).map((r) => r.id);
+  return records
+    .filter((r) => r.id === set || (r.id.length === set.length + 2 && r.id.startsWith(`${set}-`) && /-[a-z]$/.test(r.id)) || r.rejected?.pick === set)
+    .map((r) => r.id);
 }
 
 /**
@@ -636,7 +638,8 @@ export async function deleteExploreDrafts(root: string, sessionId: string, which
       const rec = await gitOk(top, ["cat-file", "blob", `${tip}:${id}/${EXPLORE_RECORD_FILE}`]);
       const record = rec ? parseRecord(rec) : undefined;
       if (!(await dropFolder(top, env, tip, id))) continue;
-      if (record?.rejected && isDraftName(record.rejected.pick)) await addBlob(top, env, thrownRecordPath(record.rejected.pick, id), `${JSON.stringify(record, null, 2)}\n`);
+      if (record?.rejected && isDraftName(record.rejected.pick))
+        await addBlob(top, env, thrownRecordPath(record.rejected.pick, id), `${JSON.stringify(record, null, 2)}\n`);
       dropped.push(id);
     }
     return dropped.length > 0;

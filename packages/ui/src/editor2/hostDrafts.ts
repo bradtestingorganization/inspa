@@ -274,7 +274,9 @@ export const THROW_AWAY_UNDO_MS = 10_000;
  */
 export function exploreSetOf(all: readonly ExploreDraftRecord[], rec: ExploreDraftRecord): { name: string; size: number } | undefined {
   const name = rec.rejected?.pick ?? (/-[a-z]$/.test(rec.id) ? rec.id.slice(0, -2) : rec.id);
-  const size = all.filter((r) => r.id === name || (r.id.length === name.length + 2 && r.id.startsWith(`${name}-`) && /-[a-z]$/.test(r.id)) || r.rejected?.pick === name).length;
+  const size = all.filter(
+    (r) => r.id === name || (r.id.length === name.length + 2 && r.id.startsWith(`${name}-`) && /-[a-z]$/.test(r.id)) || r.rejected?.pick === name,
+  ).length;
   return size > 1 ? { name, size } : undefined;
 }
 

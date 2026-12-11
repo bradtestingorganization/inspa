@@ -137,7 +137,11 @@ test("Throw away the set after a pick: every take goes in one change, and Decisi
 
   // AC3: the decision stays: its reasons, criteria and why, each loser marked thrown away.
   const found = (await (await api(request, "get", "/api/decisions?q=too%20busy")).json()) as {
-    decisions: Array<{ chosen: { letter: string; why?: string }; criteria: string[]; losers: Array<{ letter: string; reasons: string[]; lives: { kind: string } }> }>;
+    decisions: Array<{
+      chosen: { letter: string; why?: string };
+      criteria: string[];
+      losers: Array<{ letter: string; reasons: string[]; lives: { kind: string } }>;
+    }>;
   };
   expect(found.decisions).toHaveLength(1);
   expect(found.decisions[0]!.chosen).toMatchObject({ letter: "B", why: "clearest plan cards" });

@@ -626,7 +626,12 @@ describe("explore drafts are free to throw away: one or a whole set, one undo, d
 
   it("throws option C away in one change and Undo brings back the same draft, nothing else touched (AC1, AC2)", async () => {
     await threeTakes();
-    const before = { status: clean(), head: sh(root, "rev-parse", "HEAD"), branches: sh(root, "for-each-ref", "refs/heads"), session: sh(root, "rev-parse", s.ref) };
+    const before = {
+      status: clean(),
+      head: sh(root, "rev-parse", "HEAD"),
+      branches: sh(root, "for-each-ref", "refs/heads"),
+      session: sh(root, "rev-parse", s.ref),
+    };
     const c = await readExploreDraft(root, s.id, "plans-c");
     const tip = sh(root, "rev-parse", exploreRef(s.id));
 
@@ -634,7 +639,12 @@ describe("explore drafts are free to throw away: one or a whole set, one undo, d
     expect(sh(root, "rev-list", "--count", `${tip}..${exploreRef(s.id)}`)).toBe("1");
     expect(tree().some((f) => f.startsWith("plans-c/"))).toBe(false);
     expect((await listExploreDrafts(root, s.id)).map((r) => r.id)).toEqual(["plans-a", "plans-b", "loose"]);
-    expect({ status: clean(), head: sh(root, "rev-parse", "HEAD"), branches: sh(root, "for-each-ref", "refs/heads"), session: sh(root, "rev-parse", s.ref) }).toEqual(before);
+    expect({
+      status: clean(),
+      head: sh(root, "rev-parse", "HEAD"),
+      branches: sh(root, "for-each-ref", "refs/heads"),
+      session: sh(root, "rev-parse", s.ref),
+    }).toEqual(before);
 
     const back = await restoreExploreDrafts(root, s.id, ["plans-c"]);
     expect(back.map((r) => r.id)).toEqual(["plans-c"]);

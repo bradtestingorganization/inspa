@@ -354,7 +354,11 @@ describe("explore-draft routes (FR-19)", () => {
     expect(set.body.ids).toEqual(["plans-a", "plans-b", "plans-c"]);
     expect(status()).toBe("");
     const found = (await call("GET", "/api/decisions?q=too%20busy")).body as {
-      decisions: Array<{ chosen: { letter: string; why?: string }; criteria: string[]; losers: Array<{ letter: string; reasons: string[]; lives: { kind: string } }> }>;
+      decisions: Array<{
+        chosen: { letter: string; why?: string };
+        criteria: string[];
+        losers: Array<{ letter: string; reasons: string[]; lives: { kind: string } }>;
+      }>;
     };
     expect(found.decisions).toHaveLength(1);
     const d = found.decisions[0]!;
