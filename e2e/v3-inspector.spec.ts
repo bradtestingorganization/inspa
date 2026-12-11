@@ -409,8 +409,8 @@ test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope c
     expect(n).toBeGreaterThanOrEqual(1);
     const every = page.getByTestId("editor-applies-component").locator(".c");
     if (await every.count()) expect(Number(await every.textContent())).toBeGreaterThanOrEqual(n);
-    // The canvas rings the Like this scope at rest (MO-INS-5).
-    await expect(page.getByTestId("editor-overlay").locator("[data-like]").first()).toBeVisible();
+    // At rest the canvas keeps V3-03's one ring: only a pick blooms the Like this rings (MO-INS-5).
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
     // AC3: the source line names the screen, not its route.
     await expect(page.getByTestId("editor-inspector-src")).toHaveText(/StatusPill\.tsx:\d+ · on Invoices$/);
     // AC2: Used on shows the screens and a sentence that follows Applies to.

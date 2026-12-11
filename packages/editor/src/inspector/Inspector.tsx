@@ -630,11 +630,14 @@ function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame |
   const options = appliesOptions(facts);
   // MO-INS-5: Like this rings every element in the scope on the canvas (overlay/LikeRings.tsx draws them).
   const inspector = useInspectorApi();
+  // Only a pick rings them (MO-INS-5 "Applies to changes"): the Like this a sheet opens on (AU-6) leaves the canvas to
+  // V3-03, where a selection shows one ring until ⌘⇧A or the bar's Like this blooms the rest.
+  const picked = chosen?.src === el.src && chosen.choice === "like";
   useEffect(() => {
-    if (choice !== "like") return;
+    if (choice !== "like" || !picked) return;
     inspector.getState().setLike({ frameId: el.frameId, src: el.src, ...(el.usage ? { usage: el.usage } : {}) });
     return () => inspector.getState().setLike(null);
-  }, [choice, el.frameId, el.src, el.usage, inspector]);
+  }, [choice, picked, el.frameId, el.src, el.usage, inspector]);
   // V3-07 Announcements: "Applies to Like this, 3 elements" on a scope change (not on select: the overlay says that).
   const [said, setSaid] = useState("");
   const pick = (next: AppliesChoice) => {
