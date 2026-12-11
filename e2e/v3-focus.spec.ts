@@ -139,7 +139,7 @@ test("T-FO-07: keys follow focus: 'v' typed in the composer is text; after Esc, 
   await expect(page.getByTestId("composer-input")).toBeFocused();
   await page.keyboard.type("move v");
   await expect(page.getByTestId("composer-input")).toHaveValue("move v");
-  await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-input")).not.toBeFocused();
   await page.keyboard.press("p");

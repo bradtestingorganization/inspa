@@ -45,7 +45,7 @@ export function placeThumb(thumb: HTMLElement, on: HTMLElement, animate: boolean
 }
 
 /**
- * Keeps the track's thumb on its current item (`[aria-checked=true]` or `[aria-selected=true]`): it glides when the
+ * Keeps the track's thumb on its current item (`[aria-checked=true]` but not a switch, `[aria-selected=true]` or `[aria-pressed=true]`): it glides when the
  * current item changes, and follows a resize of the track at once.
  */
 export function useSegThumb(track: RefObject<HTMLElement | null>, current: string | null, glide = "seg-thumb"): void {
@@ -57,7 +57,7 @@ export function useSegThumb(track: RefObject<HTMLElement | null>, current: strin
     const thumb = t?.querySelector<HTMLElement>(`:scope > [data-glide="${glide}"]`);
     // Not laid out (a hidden segment): nothing to measure until it shows again.
     if (!t || !thumb || !t.offsetParent) return;
-    const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"], :scope > [aria-selected="true"]');
+    const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"]:not([role="switch"]), :scope > [aria-selected="true"], :scope > [aria-pressed="true"]');
     thumb.hidden = !on;
     if (!on) {
       last.current = null;
@@ -80,7 +80,7 @@ export function useSegThumb(track: RefObject<HTMLElement | null>, current: strin
       if (t.offsetWidth === w) return;
       w = t.offsetWidth;
       const thumb = t.querySelector<HTMLElement>(`:scope > [data-glide="${glide}"]`);
-      const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"], :scope > [aria-selected="true"]');
+      const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"]:not([role="switch"]), :scope > [aria-selected="true"], :scope > [aria-pressed="true"]');
       if (thumb && on) placeThumb(thumb, on, false, reduced);
     });
     ro.observe(t);
