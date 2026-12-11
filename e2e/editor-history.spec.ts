@@ -547,6 +547,12 @@ test("one change opened › Code: the check's findings sit under the added line 
   await expect(notes).toHaveText(["#d92d20 is not a token; use --color-danger", "Says “click here” · copy"]);
   await expect(notes.first()).toHaveClass(/ed-cd-fi--block/);
   await expect(notes.nth(1)).not.toHaveClass(/ed-cd-fi--block/);
+  // A long code line widens the table past its box; each finding still ends inside the box, wrapped, not cut off.
+  const box = (await file.locator(".ed-cd-scroll").boundingBox())!;
+  for (const n of await notes.all()) {
+    const r = (await n.boundingBox())!;
+    expect(r.x + r.width, "the finding ends inside the code box").toBeLessThanOrEqual(box.x + box.width + 0.5);
+  }
   const line = await notes.first().getAttribute("data-line");
   const above = row.locator("xpath=preceding-sibling::tr[1]");
   await expect(above).toHaveAttribute("data-kind", "add");

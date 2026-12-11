@@ -450,6 +450,7 @@
 .ed-cd-scroll {
   max-height: 240px;
   overflow: auto;
+  container-type: inline-size;
 }
 .ed-cd-table {
   border-collapse: collapse;
@@ -536,9 +537,16 @@
   font: var(--fw-regular) 11px / 16px var(--sans);
   white-space: normal;
   overflow-wrap: anywhere;
+  /* A long code line widens the table past the box; the finding stays in view and wraps at the box's width. */
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  max-width: calc(100cqi - 7em); /* the two line-number cells */
 }
 .ed-cd-split .ed-cd-fi {
   padding-left: 6px;
+  position: static;
+  max-width: none;
 }
 .ed-cd-fi--block {
   background: color-mix(in srgb, var(--code-del) 12%, transparent);
