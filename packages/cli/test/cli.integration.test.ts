@@ -267,7 +267,7 @@ describe("inspa run: friendly errors", () => {
     // Past detection, it stops at the (deliberately) missing UI build.
     expect(await run(["--no-open", "--url", "http://localhost:3000"], sink, dir)).toBe(1);
     expect(log.err).not.toContain("can't tell what kind of app");
-    expect(log.err).toContain("Run `npm run build` in product/ first.");
+    expect(log.err).toContain("Run `npm run build` in the Inspa folder first.");
   });
 
   it("accepts a Next.js app and says Next support is in preview", async () => {
@@ -284,7 +284,7 @@ describe("inspa run: friendly errors", () => {
     expect(log.out).toContain("Next.js support is in preview");
     expect(log.out).not.toMatch(/needs `withInspa`|vite\.config/);
     expect(log.err).not.toContain("No vite.config found");
-    expect(log.err).toContain("Run `npm run build` in product/ first.");
+    expect(log.err).toContain("Run `npm run build` in the Inspa folder first.");
   });
 
   it("explains a missing UI build", async () => {
@@ -294,7 +294,7 @@ describe("inspa run: friendly errors", () => {
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
     expect(await run(["--no-open", "--url", "http://localhost:5173"], sink, fakeApp)).toBe(1);
-    expect(log.err).toContain("Run `npm run build` in product/ first.");
+    expect(log.err).toContain("Run `npm run build` in the Inspa folder first.");
   });
 
   it("runs until SIGINT, then stops cleanly", async () => {

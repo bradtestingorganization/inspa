@@ -136,7 +136,7 @@ describe("inspa --url https://… --ca <file> (#851)", () => {
     // Past the CA, it stops at the (deliberately) missing UI build: nothing is started.
     expect(await run(["--no-open", "--url", "https://127.0.0.1:9", "--ca", "company-ca.pem"], sink, dir)).toBe(1);
     expect(log.out).toContain("Trusting the CA CN=127.0.0.1 (--ca) for https://127.0.0.1:9");
-    expect(log.err).toContain("Run `npm run build` in product/ first.");
+    expect(log.err).toContain("Run `npm run build` in the Inspa folder first.");
   });
 
   it("stops before anything starts when the file is missing or not a certificate", async () => {

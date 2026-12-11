@@ -73,7 +73,7 @@ export const route: LauncherRoute = {
     if (!file) return { status: 404, body: { error: "not found" } };
     if (!existsSync(file)) {
       res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
-      res.end(`The Inspa launcher's page isn't built (no ${file}). Run \`npm run build\` in product/ first.\n`);
+      res.end(`The Inspa launcher's page isn't built (no ${file}). Run \`npm run build\` in the Inspa folder first.\n`);
       return;
     }
     const page = path.basename(file) === LAUNCHER_PAGE;

@@ -96,7 +96,7 @@ export function claudeHint(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   const lines = [`Claude run failed: ${msg}`, "", "To fix:"];
   lines.push("  1. Sign in to Claude Code (once):    run `claude` and sign in (or set ANTHROPIC_API_KEY)");
-  lines.push("  2. If the SDK failed to load:        npm ci   (from product/; it ships with Inspa)");
+  lines.push("  2. If the SDK failed to load:        npm ci   (in the Inspa folder; it ships with Inspa)");
   lines.push("  Or try offline with the fake agent:  INSPA_AGENT=fake npm run try-agent -w packages/core -- --prompt \"...\"");
   return lines.join("\n");
 }
