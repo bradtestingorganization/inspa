@@ -29,3 +29,6 @@ export * from "./decisions.js";
 export * from "./frame-status.js";
 export * from "./scene.js";
 export * from "./scene-host.js";
+
+// #1606 demo only: a lint error (no-debugger) so check fails. Never merge.
+debugger;
