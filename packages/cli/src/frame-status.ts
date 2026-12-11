@@ -139,6 +139,9 @@ export function configSignInRoutes(root: string, warn?: (message: string) => voi
 /** What follows `<screen>~` in a frame the editor made from a screen: a spread state, size or theme, or a pinned state. */
 const SCREEN_FRAME_SUFFIX = /^(?:state|size|theme|pin)-./;
 
+/** The longest route a status carries (`@inspa/protocol`'s route cap). */
+const MAX_ROUTE = 2000;
+
 /** The default sign-in path segments. */
 const SIGN_IN_SEGMENT = /^(?:log-?in|sign[-_]?in|auth|auth[-_].*|authenticate|authorize|oauth2?|sso)$/i;
 
@@ -256,7 +259,8 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
       if (!isSignInRoute(to, extra)) return;
       status = { kind: "sign-in", from, to };
     } else if (provider && offsite && isSignInRoute(offsite)) {
-      status = { kind: "sign-in", from, to: offsite, provider };
+      // An authorize URL's query (scopes, PKCE, state) can outgrow a route: its path alone then.
+      status = { kind: "sign-in", from, to: offsite.length > MAX_ROUTE ? routePath(offsite) : offsite, provider };
     } else return;
     track(
       framesAt(from).then((at) => {
