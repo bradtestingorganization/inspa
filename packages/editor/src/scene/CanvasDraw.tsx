@@ -10,8 +10,12 @@
  *   Delete removes the picked layers; ⌘Z / ⇧⌘Z undo and redo the drawing (one step per draw).
  * - The picked layers ride to the composer as chips (`view.drawSelection`).
  *
- * Not here yet (DR-3…DR-6, DR-8, DR-9): resize handles and snapping, the layer tree, Stack and Grid, the inspector's Draw
- * section, pen, pencil and image, the project's own components, and Make this from a drawing into code.
+ * - WF-2 (DR-3): the picked layers get eight resize handles (⇧ keeps the aspect, ⌥ from the centre) and a rotate knob
+ *   (⇧ 15° steps); a move or resize snaps through `snapBox` with pink guides (⌘/Ctrl held: no snap); a drop into a drawn
+ *   frame reparents through the scene's `move`; arrows nudge 1 px, ⇧ 10. Each gesture is one transaction, one undo step.
+ *
+ * Not here yet (DR-4…DR-6, DR-8, DR-9): Stack and Grid, the inspector's Draw section, pen and image, the project's own
+ * components, and Make this from a drawing into code. A rotated layer's handles stay axis-aligned.
  */
 import { type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
