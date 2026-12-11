@@ -17,6 +17,10 @@
 // The hand-written map (`e2e/affected.json`) has:
 //   always   projects that run on every PR that changes product/ (check-pass: a real `inspa` lands a fake-agent edit)
 //   shared   globs that make every project run (main.tsx, helpers.ts, core, cli, the config, the lockfile ...)
+//            Not this file or affected.json (#1135): no spec, helper or playwright.config.ts loads them, so the suite
+//            can't break with them; they only choose what a PR runs, and their unit tests (affected.test.mjs, in
+//            `UNIT_ALL`: the whole unit suite) are what check them. e2e/projects.mjs stays shared: playwright.config.ts
+//            builds its projects from it.
 // `SHARED_CARVE_OUTS` and `SHARED_UNIT_TESTS` (below, #1135) take some cli/core files out of `shared`.
 //   unitAll  globs that make the whole unit suite run instead of `vitest related`
 //   manual   project -> globs for what the name rule can't see (e.g. a spec that exercises a file whose name
@@ -52,8 +56,6 @@ const DEFAULTS = {
     "examples/ledgerly/**",
     "e2e/helpers.ts",
     "e2e/tsconfig.json",
-    "e2e/affected.mjs",
-    "e2e/affected.json",
     "e2e/projects.mjs",
     "playwright.config.ts",
     "package.json",

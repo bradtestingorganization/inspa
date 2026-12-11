@@ -49,8 +49,6 @@
     "e2e/helpers.ts",
     "e2e/fake-hold.ts",
     "e2e/tsconfig.json",
-    "e2e/affected.mjs",
-    "e2e/affected.json",
     "e2e/projects.mjs",
     "playwright.config.ts",
     "package.json",
