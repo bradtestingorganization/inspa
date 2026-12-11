@@ -121,10 +121,7 @@ export function withDrafts(
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
     frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src && abs(appUrl, r.src) });
     const rec = explore.find((e) => `explore:${e.id}` === id);
-    const peers =
-      rec && !rec.rejected
-        ? explore.filter((e) => e !== rec && !e.rejected && JSON.stringify(e.parent) === JSON.stringify(rec.parent)).map((e) => `explore:${e.id}`)
-        : [];
+    const peers = rec && !rec.rejected ? explorePeers(rec, explore).map((e) => `explore:${e.id}`) : [];
     facts[id] = {
       ...blank("explore", r.facts.file),
       viewport: EXPLORE_W,
@@ -160,6 +157,25 @@ export function withDrafts(
     facts[id] = { ...blank("draft", p.proposalFile), viewport: EXPLORE_W, proposal: { name: p.name } };
   });
   return { frames, facts };
+}
+
+/** A ×3 take's set: `<stem>-<letter>` asked as `… (take <LETTER>)` (core `exploreFromPrompt`, the sketch-drafts route). */
+function setOf(e: ExploreDraftRecord): string | null {
+  const id = /^(.+)-([a-z])$/.exec(e.id);
+  const asked = /\(take ([A-Z])\)$/.exec(e.intent.asked);
+  return id && asked && id[2] === asked[1]!.toLowerCase() ? id[1]! : null;
+}
+
+/**
+ * The explore drafts a Pick on `rec` decides between (FR-19, #1314): the other live takes of its own ×3 set (the same
+ * stem and parent), so picking B of a sketch's set rejects A and C and never an older draft drawn on the same canvas.
+ * A draft from no set keeps the drafts with its parent as its peers.
+ */
+export function explorePeers(rec: ExploreDraftRecord, explore: readonly ExploreDraftRecord[]): ExploreDraftRecord[] {
+  const same = (e: ExploreDraftRecord) => e !== rec && !e.rejected && JSON.stringify(e.parent) === JSON.stringify(rec.parent);
+  const set = setOf(rec);
+  if (set) return explore.filter((e) => same(e) && setOf(e) === set);
+  return explore.filter((e) => same(e) && setOf(e) === null);
 }
 
 /** Everything the canvas needs from the daemon for drafts. Each read fails to empty: no drafts is a normal project. */
@@ -323,22 +339,38 @@ export async function makeExploreDraftReal(
 /**
  * Make this on a drawing (P0-12, #449, #1149; PF-Explore "Sketch to lo-fi draft"): `POST /api/sketch-drafts` makes one
  * lo-fi explore draft (`takes: 1`, Decisions › Defaults) from the marks, built from the project's components (the
- * starter kit when it has none), with no agent run. Drawn over a screen it carries the screen's route as its parent, so
- * it sits beside it. The canvas reloads and the toast names the draft; a refusal says why in the route's own words and
- * nothing changes. The drawing stays on the canvas: it is the reference (E16). Resolves true when the draft was made.
+ * starter kit when it has none), with no agent run. ×3 (`takes` 3, #1314; PF-Explore 02 Sketch "×3 when you ask") makes
+ * three, kept as one explore set (`<name>-a`, `-b`, `-c`, each with Pick). Drawn over a screen it carries the screen's
+ * route as its parent, so it sits beside it, and the screen's page file when route discovery knows it, so the takes start
+ * from that screen's code (#775, #816). The canvas reloads and the toast names the draft; a refusal says why in the
+ * route's own words and nothing changes. The drawing stays on the canvas: it is the reference (E16). Resolves true when
+ * the draft was made.
  */
-export async function makeSketchDraft(marks: readonly SketchDraftMark[], over: { name: string; route?: string }, refresh: () => void): Promise<boolean> {
+export async function makeSketchDraft(
+  marks: readonly SketchDraftMark[],
+  over: { name: string; route?: string; file?: string },
+  refresh: () => void,
+  takes: 1 | 3 = 1,
+): Promise<boolean> {
   const name = sketchDraftName(over.name);
+  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}) } } : {};
   let reply: Record<string, unknown>;
   try {
-    reply = await call("POST", "/api/sketch-drafts", { marks, name, takes: 1, ...(over.route ? { parent: { route: over.route } } : {}) });
+    reply = await call("POST", "/api/sketch-drafts", { marks, name, takes, ...parent });
   } catch (e) {
     toast(sentence(e));
     return false;
   }
   refresh();
-  toast(`Made a lo-fi draft, ${typeof reply.name === "string" ? reply.name : name}`);
+  const made = typeof reply.name === "string" ? reply.name : name;
+  toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}` : `Made a lo-fi draft, ${made}`);
   return true;
+}
+
+/** The page file route discovery found for `route` (SR-1's `page`), or undefined: the takes then start from a blank page. */
+async function pageFileOf(api: InspaApi | undefined, route: string): Promise<string | undefined> {
+  const list = await api?.getRoutes?.().catch(() => undefined);
+  return list?.routes.find((r) => r.path === route && r.page?.file)?.page?.file;
 }
 
 /**
@@ -356,11 +388,12 @@ export function draftCommands(
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
-    makeSketch: (marks, over) => {
+    makeSketch: async (marks, over, takes = 1) => {
       const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
       // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
       const route = over && facts.getState().frames[over]?.kind === "route" ? f?.route : undefined;
-      return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}) }, refresh);
+      const file = route ? await pageFileOf(api, route) : undefined;
+      return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}) }, refresh, takes);
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     remove: (id: string) => {
