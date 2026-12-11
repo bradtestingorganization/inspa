@@ -6,14 +6,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  applyLeash,
   CONTROLS_FILE,
   DEFAULT_ASK_FIRST,
   DEFAULT_CONTROLS,
   DEFAULT_GUEST_SETTINGS,
   describeControls,
   HOUSE_RULES_FILE,
+  leashFor,
   lockedAmong,
   lockKey,
+  parseRunLeash,
   readAgentControls,
   readHouseRules,
   runEdit,
@@ -186,6 +189,58 @@ describe("controls in an edit (runEdit)", () => {
     const seen: EditTask[] = [];
     await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen) }).result;
     expect(seen[0]!.visualOnly).toBe(false);
+  });
+  it("a run's leash (#1009, CM-3e) is over the project's Visual only for that run, and nothing is written", async () => {
+    writeAgentControls(dir, { visualOnly: true });
+    const saved = readFileSync(path.join(dir, CONTROLS_FILE), "utf8");
+    const seen: EditTask[] = [];
+    await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen), leash: leashFor("auto") }).result;
+    await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen) }).result;
+    writeAgentControls(dir, { visualOnly: false });
+    await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen), leash: leashFor("visual") }).result;
+    expect(seen.map((t) => t.visualOnly)).toEqual([false, true, true]);
+    writeAgentControls(dir, { visualOnly: true });
+    expect(readFileSync(path.join(dir, CONTROLS_FILE), "utf8")).toBe(saved);
+  });
+});
+
+describe("a run's leash (#1009, E10 › CM-3e)", () => {
+  it("leashFor: Ask holds every file, Visual only is the house rules at 5 files, Auto drops the behaviour hold", () => {
+    expect(leashFor("ask")).toEqual({ visualOnly: true, approval: { maxFiles: 0 } });
+    expect(leashFor("visual")).toEqual({ visualOnly: true, approval: { maxFiles: 5 } });
+    expect(leashFor("auto")).toEqual({ visualOnly: false, approval: { maxFiles: 5 } });
+  });
+
+  it("parseRunLeash: a mode, or the controls' shape; anything else throws with the reason", () => {
+    expect(parseRunLeash(undefined)).toBeUndefined();
+    expect(parseRunLeash(null)).toBeUndefined();
+    expect(parseRunLeash("auto")).toEqual(leashFor("auto"));
+    expect(parseRunLeash({ visualOnly: false })).toEqual({ visualOnly: false });
+    expect(parseRunLeash({ approval: { maxFiles: 2 } })).toEqual({ approval: { maxFiles: 2 } });
+    expect(parseRunLeash({ approval: {} })).toEqual({});
+    expect(() => parseRunLeash("yolo")).toThrow(/mode must be/);
+    expect(() => parseRunLeash(["auto"])).toThrow(/mode must be/);
+    expect(() => parseRunLeash({ scope: "screen" })).toThrow(/mode must be/);
+    expect(() => parseRunLeash({ visualOnly: "no" })).toThrow(/visualOnly/);
+    expect(() => parseRunLeash({ approval: { maxFiles: 1001 } })).toThrow(/maxFiles/);
+    expect(() => parseRunLeash({ approval: { newDependencies: false } })).toThrow(/approval/);
+  });
+
+  it("applyLeash: only the fields it names change; locks, scope and the other ask-first rules stay the project's", () => {
+    const project = {
+      ...DEFAULT_CONTROLS,
+      scope: "element" as const,
+      locks: ["src/A.tsx:3"],
+      approval: { maxFiles: 9, newDependencies: false, lockedElements: true },
+    };
+    expect(applyLeash(project, undefined)).toBe(project);
+    expect(applyLeash(project, leashFor("ask"))).toEqual({
+      ...project,
+      visualOnly: true,
+      approval: { maxFiles: 0, newDependencies: false, lockedElements: true },
+    });
+    expect(applyLeash(project, { visualOnly: false })).toEqual({ ...project, visualOnly: false });
+    expect(project.approval.maxFiles).toBe(9);
   });
 });
 

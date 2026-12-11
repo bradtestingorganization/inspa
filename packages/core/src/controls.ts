@@ -203,6 +203,66 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   return out;
 }
 
+/** The composer's permission mode (E10 › CM-3e; protocol `RunModeSchema`). */
+export type RunMode = "ask" | "visual" | "auto";
+
+/**
+ * A run's leash (#1009, E10 › CM-3e; protocol `RunLeashSchema`): the controls one run is held by, over the project's
+ * `.inspa/controls.json`. A field left out keeps the project's value. Never written to disk, so two runs with
+ * different modes, or a guest's run, never race on the file.
+ */
+export interface RunLeash {
+  visualOnly?: boolean;
+  approval?: { maxFiles?: number };
+}
+
+/**
+ * What a mode means (the editor's `modeControls`): Ask holds every run that changes a file; Visual only is the house
+ * rules with at most 5 files; Auto drops the behaviour hold.
+ */
+export function leashFor(mode: RunMode): { visualOnly: boolean; approval: { maxFiles: number } } {
+  return { visualOnly: mode !== "auto", approval: { maxFiles: mode === "ask" ? 0 : DEFAULT_ASK_FIRST.maxFiles } };
+}
+
+/**
+ * Read a request's `mode` (protocol `RunLeashSchema`): undefined when absent, else the leash. Throws with the reason
+ * for anything else (the route answers 400).
+ */
+export function parseRunLeash(raw: unknown): RunLeash | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (raw === "ask" || raw === "visual" || raw === "auto") return leashFor(raw);
+  const shape = 'mode must be "ask", "visual" or "auto", or { visualOnly?, approval?: { maxFiles? } }';
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(shape);
+  const o = raw as Record<string, unknown>;
+  if (Object.keys(o).some((k) => k !== "visualOnly" && k !== "approval")) throw new Error(shape);
+  const out: RunLeash = {};
+  if ("visualOnly" in o) {
+    if (typeof o.visualOnly !== "boolean") throw new Error("mode.visualOnly must be true or false");
+    out.visualOnly = o.visualOnly;
+  }
+  if ("approval" in o) {
+    const a = o.approval;
+    if (!a || typeof a !== "object" || Array.isArray(a) || Object.keys(a).some((k) => k !== "maxFiles"))
+      throw new Error("mode.approval must be an object: { maxFiles? }");
+    const max = (a as { maxFiles?: unknown }).maxFiles;
+    if (max !== undefined) {
+      if (!isMaxFiles(max)) throw new Error(`mode.approval.maxFiles must be a whole number from 0 to ${MAX_ASK_FIRST_FILES}`);
+      out.approval = { maxFiles: max };
+    }
+  }
+  return out;
+}
+
+/** The controls one run is held by: the project's, with the run's leash over them (pure; nothing is read or written). */
+export function applyLeash(controls: AgentControls, leash: RunLeash | undefined): AgentControls {
+  if (!leash) return controls;
+  return {
+    ...controls,
+    ...(leash.visualOnly === undefined ? {} : { visualOnly: leash.visualOnly }),
+    approval: { ...controls.approval, ...(leash.approval?.maxFiles === undefined ? {} : { maxFiles: leash.approval.maxFiles }) },
+  };
+}
+
 /**
  * The first lock, as saved, that one of `srcs` meets, or null. Without `root`, a location meets a lock when its
  * {@link lockKey} is the same text. With `root` (#198), also when both resolve to the same file and line the way a

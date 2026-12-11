@@ -40,7 +40,7 @@ import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSy
 import { checkRebuilt, componentsWithSource, sortFindings, type RebuiltComponent } from "../guardrails/rebuilt.js";
 import { applyHouseRules, readHouseRules } from "../rules.js";
 import { listContextFiles } from "../context-files.js";
-import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
+import { applyLeash, describeControls, lockedAmong, readAgentControls, type RunLeash } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
 import { criticsCheck } from "./check-critics.js";
 import { typeCheck } from "./check-types.js";
@@ -124,6 +124,11 @@ export interface RunEditOptions {
    * the error and freeing the root. Default 2000 ms.
    */
   cancelGraceMs?: number;
+  /**
+   * CM-3e (#1009): this run's leash over the project's `.inspa/controls.json` (Visual only, Ask first's `maxFiles`), for
+   * this run only: the agent's prompt and the hold before it lands follow it. Nothing is written to disk.
+   */
+  leash?: RunLeash;
   /** Variant index/count, passed through to the agent (used by the variants flow). */
   variant?: number;
   variantCount?: number;
@@ -715,7 +720,8 @@ async function execute(
     }
     if (opts.selection.component) target.component = opts.selection.component;
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
-    const controls = readAgentControls(root);
+    // CM-3e (#1009): the run's own leash, when it came with one, is over the project's controls for this run only.
+    const controls = applyLeash(readAgentControls(root), opts.leash);
     // #198: locations are compared resolved (`./src/App.tsx:7` meets the lock on `src/App.tsx:7`), as guest admission does.
     const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
     if (locked)

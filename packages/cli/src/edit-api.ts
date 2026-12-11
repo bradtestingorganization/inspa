@@ -32,6 +32,11 @@
  *   picked `fix` on its failure card (`POST /api/runs/resolve`); 409 `not-fixed` otherwise. The held step's files are
  *   written first (refused, nothing written, when one changed since); if this run fails too they go back again.
  *
+ *   `mode?: "ask" | "visual" | "auto" | { visualOnly?, approval?: { maxFiles? } }` (#1009, E10 › CM-3e): the run's
+ *   leash. It is over `.inspa/controls.json` for this run only (the prompt's Visual only rule and the Ask first hold
+ *   below follow it) and is never written to disk; left out, the project's controls apply. A guest's run ignores it:
+ *   the host's controls always hold a guest.
+ *
  * `route` (here and on /api/text-edit and /api/prop-edit, #264) is the app path the
  * designer was on; the session step records it so History can reopen that page.
  *
@@ -488,12 +493,22 @@ export function createEditApi(opts: EditApiOptions) {
         ...(input.replaces ? { replaces: input.replaces } : {}),
         ...(images.length ? { images } : {}),
       });
-      const { asset: _upload, fromHeldStep: _held, ...rest } = input;
+      // CM-3e (#1009): a guest's run is always held by the host's controls; its `mode` is not the guest's to loosen.
+      const { asset: _upload, fromHeldStep: _held, leash: asked, ...rest } = input;
+      const leash = guest ? undefined : asked;
       const as = guest ? { author: guest.author, sandbox: guest.sandbox, onJob: guest.onJob } : {};
       const landed = await runJob(
         req,
         res,
-        { ...rest, images, ...(asset ? { asset } : {}), ...(fix ? { fix } : {}), ...(screenScoped ? { screenScope: screenScoped } : {}), ...as },
+        {
+          ...rest,
+          images,
+          ...(asset ? { asset } : {}),
+          ...(fix ? { fix } : {}),
+          ...(screenScoped ? { screenScope: screenScoped } : {}),
+          ...(leash ? { leash } : {}),
+          ...as,
+        },
         agent,
         controller,
         session,
@@ -737,6 +752,7 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.marks?.length ? { marks: input.marks } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
       ...(input.oneFix ? { oneFix: true } : {}),
+      ...(input.leash ? { leash: input.leash } : {}),
       ...(input.asset
         ? {
             asset: {
