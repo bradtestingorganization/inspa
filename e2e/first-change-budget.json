@@ -1,13 +1,41 @@
 {
   "_readme": "Time-to-first-change budgets for e2e/first-change.spec.ts (#1392), one row per stack, per phase in ms: the median measured when the spec landed (2026-12-11, Linux cloud session with other agents' e2e runs on the same machine, the spec's 2 workers in parallel; vite 3 runs, next16 2 runs so the slower of the two) + 25%, rounded up to the next 100 ms, with a 1000 ms floor so a sub-second phase doesn't flake on scheduler noise. webpack is null until #1388 lets the launcher open it: measure it then and fill the row in. A stack's total must also stay under 60 s. Raise a budget only in a PR that says why the phase got slower.",
   "measuredMs": {
-    "vite": { "launch": 1182, "open": 748, "dev": 2401, "overlay": 1981, "select": 1144, "edit": 992 },
-    "next16": { "launch": 1209, "open": 2343, "dev": 8760, "overlay": 2930, "select": 935, "edit": 2209 },
+    "vite": {
+      "launch": 1182,
+      "open": 748,
+      "dev": 2401,
+      "overlay": 1981,
+      "select": 1144,
+      "edit": 992
+    },
+    "next16": {
+      "launch": 1209,
+      "open": 2343,
+      "dev": 8760,
+      "overlay": 2930,
+      "select": 935,
+      "edit": 2209
+    },
     "webpack": null
   },
   "budgetMs": {
-    "vite": { "launch": 1500, "open": 1000, "dev": 3100, "overlay": 2500, "select": 1500, "edit": 1300 },
-    "next16": { "launch": 1600, "open": 3000, "dev": 11000, "overlay": 3700, "select": 1200, "edit": 2800 },
+    "vite": {
+      "launch": 1500,
+      "open": 1000,
+      "dev": 3100,
+      "overlay": 2500,
+      "select": 1500,
+      "edit": 1300
+    },
+    "next16": {
+      "launch": 1600,
+      "open": 3000,
+      "dev": 11000,
+      "overlay": 3700,
+      "select": 1200,
+      "edit": 2800
+    },
     "webpack": null
   }
 }

@@ -27,7 +27,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
-import { acquireLock, gitBaseline, prepareLockfileFixture } from "../scripts/compat/lib/prepare.mjs";
+import {
+  acquireLock,
+  gitBaseline,
+  prepareLockfileFixture,
+} from "../scripts/compat/lib/prepare.mjs";
 import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers";
 
@@ -52,13 +56,43 @@ interface Stack {
 }
 
 const STACKS: Stack[] = [
-  { key: "vite", fixture: "react-router-app", install: "workspace", route: "/", selector: "h1", from: "Home", to: "Welcome", file: "src/screens/HomePage.tsx" },
-  { key: "next16", fixture: "next16-app", install: "lockfile", route: "/invoices", selector: "h1.page-title", from: "Invoices", to: "Bills", file: "app/invoices/page.jsx" },
+  {
+    key: "vite",
+    fixture: "react-router-app",
+    install: "workspace",
+    route: "/",
+    selector: "h1",
+    from: "Home",
+    to: "Welcome",
+    file: "src/screens/HomePage.tsx",
+  },
+  {
+    key: "next16",
+    fixture: "next16-app",
+    install: "lockfile",
+    route: "/invoices",
+    selector: "h1.page-title",
+    from: "Invoices",
+    to: "Bills",
+    file: "app/invoices/page.jsx",
+  },
   // The webpack app's heading comes from data ({screen.title}); its nav link's text is written in the JSX.
-  { key: "webpack", fixture: "webpack-app", install: "lockfile", route: "/invoices", selector: 'nav a[href="/clients"]', from: "Clients", to: "Customers", file: "src/App.tsx", gatedBy: 1388 },
+  {
+    key: "webpack",
+    fixture: "webpack-app",
+    install: "lockfile",
+    route: "/invoices",
+    selector: 'nav a[href="/clients"]',
+    from: "Clients",
+    to: "Customers",
+    file: "src/App.tsx",
+    gatedBy: 1388,
+  },
 ];
 
-const budgetFile = JSON.parse(readFileSync(new URL("./first-change-budget.json", import.meta.url), "utf8")) as {
+const budgetFile = JSON.parse(
+  readFileSync(new URL("./first-change-budget.json", import.meta.url), "utf8"),
+) as {
   budgetMs: Record<Stack["key"], Record<Phase, number> | null>;
 };
 
@@ -66,7 +100,20 @@ test.describe.configure({ retries: 0 });
 
 /** A working copy of the fixture, its own git repo, with a one-screen canvas at the stack's route. */
 async function prepare(s: Stack): Promise<{ dir: string; owned: boolean }> {
-  const workspace = { schemaVersion: 1, screens: [{ id: "s1", route: s.route, viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
+  const workspace = {
+    schemaVersion: 1,
+    screens: [
+      {
+        id: "s1",
+        route: s.route,
+        viewport: "desktop",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 800,
+      },
+    ],
+  };
   const source = join(product, "e2e", "fixtures", s.fixture);
   if (s.install === "workspace") {
     const dir = makeDemoCopy(`.e2e-first-change-${s.key}-`, source);
@@ -75,7 +122,11 @@ async function prepare(s: Stack): Promise<{ dir: string; owned: boolean }> {
   }
   const release = (await acquireLock()) as () => Promise<void> | void;
   try {
-    const { workDir } = prepareLockfileFixture(source, `e2e-first-change-${s.fixture}`, { log: (m: string) => console.log(m) }) as { workDir: string };
+    const { workDir } = prepareLockfileFixture(
+      source,
+      `e2e-first-change-${s.fixture}`,
+      { log: (m: string) => console.log(m) },
+    ) as { workDir: string };
     gitBaseline(workDir);
     seedWorkspace(workDir, workspace);
     return { dir: workDir, owned: false };
@@ -99,7 +150,10 @@ async function appRect(page: Page, selector: string) {
       const b = el.getBoundingClientRect();
       return { x: b.left, y: b.top, width: b.width, height: b.height };
     });
-  return { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+  return {
+    x: f.x + (r.x + r.width / 2) * f.k,
+    y: f.y + (r.y + r.height / 2) * f.k,
+  };
 }
 
 for (const s of STACKS) {
@@ -117,7 +171,9 @@ for (const s of STACKS) {
       }
     });
 
-    test(`${s.key}: launcher → open → select → direct edit lands within budget`, async ({ page }, info) => {
+    test(`${s.key}: launcher → open → select → direct edit lands within budget`, async ({
+      page,
+    }, info) => {
       test.setTimeout(600_000);
       ({ dir, owned } = await prepare(s));
       const before = readFileSync(join(dir, s.file), "utf8");
@@ -137,41 +193,71 @@ for (const s of STACKS) {
         }
         window.addEventListener("message", (e: MessageEvent) => {
           const w = window as unknown as { __readyAt?: number };
-          if (w.__readyAt !== undefined || (e.data as { type?: string })?.type !== "inspa:ready") return;
-          const frames = Array.from(document.querySelectorAll<HTMLIFrameElement>("[data-frame] iframe"));
-          if (frames.some((fr) => fr.contentWindow === e.source)) w.__readyAt = Date.now();
+          if (
+            w.__readyAt !== undefined ||
+            (e.data as { type?: string })?.type !== "inspa:ready"
+          )
+            return;
+          const frames = Array.from(
+            document.querySelectorAll<HTMLIFrameElement>("[data-frame] iframe"),
+          );
+          if (frames.some((fr) => fr.contentWindow === e.source))
+            w.__readyAt = Date.now();
         });
       });
       await page.goto(launcher.url);
       const field = page.getByLabel("Folder path");
       await field.fill(dir);
       const launcherOrigin = new URL(launcher.url).origin;
-      const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, { timeout: 240_000, waitUntil: "commit" });
+      const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, {
+        timeout: 240_000,
+        waitUntil: "commit",
+      });
       onEditor.catch(() => {});
       await field.press("Enter");
       const refused = page.getByText(/doesn.t look like an app/i);
       const started = page.getByRole("heading", { name: "Starting your app" });
-      await expect(started.or(refused).first()).toBeVisible({ timeout: 60_000 });
+      await expect(started.or(refused).first()).toBeVisible({
+        timeout: 60_000,
+      });
       if (s.gatedBy && (await refused.isVisible())) {
-        test.fail(true, `#${s.gatedBy}: the launcher's gate refuses a ${s.key} folder until it lands`);
-        throw new Error(`the launcher refused the ${s.fixture} folder: ${await refused.first().textContent()}`);
+        test.fail(
+          true,
+          `#${s.gatedBy}: the launcher's gate refuses a ${s.key} folder until it lands`,
+        );
+        throw new Error(
+          `the launcher refused the ${s.fixture} folder: ${await refused.first().textContent()}`,
+        );
       }
       at.open = Date.now();
       await onEditor;
       at.dev = Date.now();
-      await page.waitForFunction(() => (window as unknown as { __readyAt?: number }).__readyAt !== undefined, null, { timeout: 180_000 });
-      at.overlay = (await page.evaluate(() => (window as unknown as { __readyAt: number }).__readyAt)) as number;
+      await page.waitForFunction(
+        () =>
+          (window as unknown as { __readyAt?: number }).__readyAt !== undefined,
+        null,
+        { timeout: 180_000 },
+      );
+      at.overlay = (await page.evaluate(
+        () => (window as unknown as { __readyAt: number }).__readyAt,
+      )) as number;
 
       const doc = page.locator("[data-frame] iframe").first().contentFrame();
       const target = doc.locator(s.selector).first();
       await expect(target).toHaveText(s.from, { timeout: 30_000 });
-      await expect(target).toHaveAttribute("data-inspa-src", /:\d+:\d+$/, { timeout: 30_000 });
+      await expect(target).toHaveAttribute("data-inspa-src", /:\d+:\d+$/, {
+        timeout: 30_000,
+      });
       const m = await appRect(page, s.selector);
       await page.mouse.move(m.x, m.y);
-      await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("editor-hover")).toBeVisible({
+        timeout: 15_000,
+      });
       await page.mouse.down();
       await page.mouse.up();
-      await expect(page.getByTestId("editor-sel")).toHaveCount(1, { timeout: 15_000 });
+      await expect(page.getByTestId("editor-sel")).toHaveCount(1, {
+        timeout: 15_000,
+      });
       at.select = Date.now();
 
       // The inspector may ease the camera once something is selected: double-click where the text is now.
@@ -185,20 +271,36 @@ for (const s of STACKS) {
         .toBeLessThan(0.5);
       const n = await appRect(page, s.selector);
       await page.mouse.dblclick(n.x, n.y);
-      await expect(doc.locator(`${s.selector}[contenteditable]`)).toHaveCount(1, { timeout: 10_000 });
+      await expect(doc.locator(`${s.selector}[contenteditable]`)).toHaveCount(
+        1,
+        { timeout: 10_000 },
+      );
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type(s.to);
-      const typed = page.waitForResponse((r) => r.request().method() === "POST" && /^\/api\/text-edit$/.test(new URL(r.url()).pathname));
+      const typed = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          /^\/api\/text-edit$/.test(new URL(r.url()).pathname),
+      );
       await page.keyboard.press("Enter");
       expect((await typed).status()).toBe(200);
       const source = () => readFileSync(join(dir, s.file), "utf8");
-      await expect.poll(source, { timeout: 15_000, intervals: [50] }).toContain(`>${s.to}<`);
+      await expect
+        .poll(source, { timeout: 15_000, intervals: [50] })
+        .toContain(`>${s.to}<`);
       at.edit = Date.now();
 
       // Out of the timed window: the frame shows it, and it survives a reload of the editor.
       await expect(target).toHaveText(s.to, { timeout: 15_000 });
       await page.reload();
-      await expect(page.locator("[data-frame] iframe").first().contentFrame().locator(s.selector).first()).toHaveText(s.to, { timeout: 60_000 });
+      await expect(
+        page
+          .locator("[data-frame] iframe")
+          .first()
+          .contentFrame()
+          .locator(s.selector)
+          .first(),
+      ).toHaveText(s.to, { timeout: 60_000 });
       expect(source()).toContain(`>${s.to}<`);
 
       const ms = {} as Record<Phase, number>;
@@ -211,23 +313,47 @@ for (const s of STACKS) {
       const budget = budgetFile.budgetMs[s.key];
       const table = [
         `phase    ms       budget`,
-        ...PHASES.map((p) => `${p.padEnd(8)} ${String(ms[p]).padStart(6)}   ${budget ? String(budget[p]).padStart(6) : "     -"}`),
+        ...PHASES.map(
+          (p) =>
+            `${p.padEnd(8)} ${String(ms[p]).padStart(6)}   ${budget ? String(budget[p]).padStart(6) : "     -"}`,
+        ),
         `total    ${String(total).padStart(6)}   ${String(TOTAL_MS).padStart(6)}`,
       ].join("\n");
-      console.log(`\nTime to first change (#1392), ${s.key} (${s.fixture}):\n${table}\n`);
-      await info.attach(`first-change-${s.key}.txt`, { body: table, contentType: "text/plain" });
-      info.annotations.push({ type: "timing", description: `${s.key} ${JSON.stringify({ ...ms, total })}` });
+      console.log(
+        `\nTime to first change (#1392), ${s.key} (${s.fixture}):\n${table}\n`,
+      );
+      await info.attach(`first-change-${s.key}.txt`, {
+        body: table,
+        contentType: "text/plain",
+      });
+      info.annotations.push({
+        type: "timing",
+        description: `${s.key} ${JSON.stringify({ ...ms, total })}`,
+      });
 
-      const over = budget ? PHASES.filter((p) => ms[p] > budget[p]).map((p) => `${p} ${ms[p]} ms > ${budget[p]} ms`) : [];
-      expect(over, `${s.key}: phase over its budget in e2e/first-change-budget.json (the phase that grew):\n${table}`).toEqual([]);
-      expect(total, `${s.key}: time to first change over ${TOTAL_MS} ms:\n${table}`).toBeLessThan(TOTAL_MS);
+      const over = budget
+        ? PHASES.filter((p) => ms[p] > budget[p]).map(
+            (p) => `${p} ${ms[p]} ms > ${budget[p]} ms`,
+          )
+        : [];
+      expect(
+        over,
+        `${s.key}: phase over its budget in e2e/first-change-budget.json (the phase that grew):\n${table}`,
+      ).toEqual([]);
+      expect(
+        total,
+        `${s.key}: time to first change over ${TOTAL_MS} ms:\n${table}`,
+      ).toBeLessThan(TOTAL_MS);
     });
   });
 }
 
 function gitRestore(dir: string, file: string): void {
   try {
-    execFileSync("git", ["checkout", "--", file], { cwd: dir, stdio: "ignore" });
+    execFileSync("git", ["checkout", "--", file], {
+      cwd: dir,
+      stdio: "ignore",
+    });
   } catch {
     // Nothing to put back.
   }
