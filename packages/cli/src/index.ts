@@ -10,13 +10,13 @@ import { runCheck } from "./check.js";
 import { runLogin, runLogout, runWhoami, type CloudDeps } from "./cloud-auth.js";
 import { runRemovedProjectHosting } from "./no-project-hosting.js";
 import { runShare } from "./share.js";
-import { openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
+import { clearsCrashOnFileChange, openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
 import { frameUpdatesFor, hasNodeModules } from "./attach/frame-updates.js";
 import { createLocalFrame } from "./attach/local-frame.js";
 import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type DevServerPlan } from "./attach/connect.js";
-import { findViteConfig, type DevServer } from "./devserver.js";
+import type { DevServer } from "./devserver.js";
 import { createVariantsApi } from "./api.js";
 import { createSessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
@@ -479,10 +479,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // `via: "local"` (#851): the clone's own dev server starts on request (POST /api/frame-updates/local), never here.
   // Its proxy shares the app proxy's fixtures (#242), so its API calls record, replay and fall back as the preview's do.
   const localFrame = createLocalFrame({ cwd: opts.cwd, frameUpdates, startDevServer: app.startLocalDevServer, out: io.out });
-  // With the Vite plugin and no proxy the daemon hears no hot-reload socket: a crash is cleared when its file changes
-  // instead (the plugin's overlay posts the error again if the page still throws). See ./frame-status.ts.
+  // With a build plugin (Vite, or Next with @inspa/next) and no proxy the daemon hears no hot-reload socket: a crash
+  // is cleared when its file changes instead (the plugin's overlay posts the error again if the page still throws).
+  // See ./frame-status.ts and clearsCrashOnFileChange in ./app-proxy.ts.
   const stopCrashClearing =
-    !app.proxied && findViteConfig(opts.cwd)
+    clearsCrashOnFileChange(opts.cwd, app.proxied)
       ? events.subscribe((frame) => {
           if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
         })
