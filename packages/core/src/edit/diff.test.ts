@@ -108,7 +108,6 @@ describe("runEdit diffs", () => {
     expect(done.diffs!.map((d) => d.file)).toEqual(["src/App.tsx"]);
   });
 
-
   it("puts a per-file diff on the done event", async () => {
     const done = await runEdit({
       root,
