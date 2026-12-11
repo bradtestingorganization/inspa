@@ -115,7 +115,9 @@ export function report({ over, fresh, under }) {
     for (const f of findings) out.push(`  ${where(f)}`);
   }
   for (const { file, count, allowed } of under) {
-    out.push(`${file}: ${count} fixed sleeps of ${MIN_MS} ms or more, ${ALLOW_FILE} still says ${allowed}: good, now lower it with \`node scripts/lint-e2e-sleeps.mjs --update\` and commit the file (any lane may)`);
+    out.push(
+      `${file}: ${count} fixed sleeps of ${MIN_MS} ms or more, ${ALLOW_FILE} still says ${allowed}: good, now lower it with \`node scripts/lint-e2e-sleeps.mjs --update\` and commit the file (any lane may)`,
+    );
   }
   return out;
 }

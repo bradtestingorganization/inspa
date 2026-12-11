@@ -17,12 +17,7 @@ export * from "./clock.ts";
  * `frame` is the iframe's selector on the Inspa page: the app frame by default, or a
  * breakpoint frame, a variant preview tile, a full-screen option.
  */
-export async function expectInApp(
-  page: Page,
-  assertion: () => Promise<unknown>,
-  total = 120_000,
-  frame: string = APP_FRAME,
-): Promise<void> {
+export async function expectInApp(page: Page, assertion: () => Promise<unknown>, total = 120_000, frame: string = APP_FRAME): Promise<void> {
   // Only reload a frame that has finished loading and still fails the assertion (#484). Under heavy
   // load one full Vite page load (a module graph of hundreds of requests) can take longer than an
   // attempt; reloading it then threw that progress away every attempt, and the frame never rendered
@@ -71,7 +66,10 @@ export async function frameReadyState(page: Page, frame: string = APP_FRAME): Pr
 
 /** One line on what the iframe at `frame` shows right now: its src, its document's URL, readyState and text. */
 export async function describeFrame(page: Page, frame: string = APP_FRAME): Promise<string> {
-  const count = await page.locator(frame).count().catch(() => -1);
+  const count = await page
+    .locator(frame)
+    .count()
+    .catch(() => -1);
   if (count < 1) return `no such iframe (count ${count})`;
   const src = await page
     .locator(frame)
@@ -254,8 +252,14 @@ export async function openToken(page: Page, name: string): Promise<void> {
 /** Ink select (InkSelect): open the field named `label` inside `scope`, then pick the item named `item` from its menu. */
 export async function pickInkSelect(scope: Page | Locator, label: string, item: string): Promise<void> {
   const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  await scope.getByRole("button", { name: new RegExp(`^${esc}(\\s|$)`) }).first().click();
-  await scope.getByRole("group", { name: `${label} menu` }).getByRole("button", { name: item, exact: true }).click();
+  await scope
+    .getByRole("button", { name: new RegExp(`^${esc}(\\s|$)`) })
+    .first()
+    .click();
+  await scope
+    .getByRole("group", { name: `${label} menu` })
+    .getByRole("button", { name: item, exact: true })
+    .click();
 }
 
 /** Like openChangeDetails, for a change that is listed twice in Changes (grouped by design system / screen): the first entry. */
