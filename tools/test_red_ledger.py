@@ -72,7 +72,8 @@ class Filing(unittest.TestCase):
 
     def test_new_ticket_in_the_lane_or_a_comment_on_the_open_one(self):
         # #1498 names X's title: it gets a comment, not a second ticket. Y has none: a new editor ticket.
-        open_issues = [{"number": 1498, "title": "T-CV-06 flake",
+        open_issues = [{"number": 1135, "title": "CI", "body": "reduced motion › T-CV-06: header lane", "labels": []},
+                       {"number": 1498, "title": "T-CV-06 flake",
                         "body": "reduced motion › T-CV-06: header lane is red", "labels": [{"name": "lane:editor"}]}]
         out = rl.file_reds(reds(), open_issues, "2026-12-11")
         self.assertEqual(out, {X: "#1498 (commented)", Y: "#2000 (new)"})

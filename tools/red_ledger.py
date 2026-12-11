@@ -35,6 +35,7 @@ SUMMARY_MARK = re.compile(r"<!-- red-ledger-summary rate=([\d.]+|none) -->")
 KEY_MARK = "<!-- red-ledger test={} -->"
 ROW_MARK = "<!-- red-ledger-row test={} day={} -->"
 TRIAGE_LANE = "platform"  # a test no lane owns (a spec affected.mjs can't place) goes to platform for triage
+NOT_A_HOME = {CI_TICKET, board.FLAKE_TICKET, 1527}  # tickets that name many tests but own none of them
 MIN_TITLE = 12  # a test title shorter than this is too generic to match an existing ticket by
 
 
@@ -90,7 +91,8 @@ def find_ticket(t: dict, open_issues: list[dict]) -> dict | None:
     title = title_of(t["test"])
     if len(title) < MIN_TITLE:
         return None
-    hits = [i for i in open_issues if title in (i.get("title") or "") or title in (i.get("body") or "")]
+    hits = [i for i in open_issues if i.get("number") not in NOT_A_HOME and "company-status" not in board.labels_of(i)
+            and (title in (i.get("title") or "") or title in (i.get("body") or ""))]
     hits.sort(key=lambda i: (board.lane_of(i) != ticket_lane(t), i["number"]))
     return hits[0] if hits else None
 
