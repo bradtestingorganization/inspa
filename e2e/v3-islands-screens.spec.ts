@@ -211,8 +211,26 @@ test("6: first open, Library included, logs no TypeError from a Library preview"
   const card = panel.locator(".v-libc").filter({ hasText: "InvoiceTable" });
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeVisible();
-  // Every preview on screen has loaded (lazy iframes) and had time to run.
-  await page.waitForTimeout(4000);
+  // Every preview on screen has loaded (lazy iframes) and rendered, or one has already logged its TypeError: wait for
+  // that state itself, not a fixed sleep (scripts/lint-e2e-sleeps.mjs).
+  await expect
+    .poll(
+      async () => {
+        if (errors.some((e) => /TypeError/.test(e))) return true;
+        const frames = await panel.locator("iframe.ed-lib-pv").elementHandles();
+        for (const h of frames) {
+          if (!(await h.isVisible())) continue;
+          const f = await h.contentFrame();
+          const ready = await f
+            ?.evaluate(() => document.readyState === "complete" && !!document.body && document.body.querySelector(":not(script)") != null)
+            .catch(() => false);
+          if (!ready) return false;
+        }
+        return true;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
   await info.attach("library.png", { body: await page.screenshot(), contentType: "image/png" });
   expect(errors.filter((e) => /TypeError/.test(e))).toEqual([]);
   // A card that can't preview says "Needs data" at ≥ 4.5:1 in both themes (POL-Feel; the preview box is white in both).
