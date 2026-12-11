@@ -913,6 +913,16 @@ test("AU-11 empty state: a fresh project's History says nothing has changed yet,
   await expect(history.getByTestId("history-turns-count")).toHaveCount(0);
   const axe = await new AxeBuilder({ page }).include('[data-testid="editor-inspector"]').analyze();
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  // Polish evidence: the empty state in light and dark (board state 4 is drawn dark).
+  const dir = process.env.INSPA_POLISH_DIR;
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.evaluate((s) => {
+      document.documentElement.dataset.theme = s;
+    }, scheme);
+    await expect(empty).toBeVisible();
+    if (dir) await page.screenshot({ path: join(dir, `au11-history-empty-${scheme}.png`) });
+  }
 });
 
 test("AU-11 turn card: avatar on a tinted disc, relative time with the absolute on hover, the agent's name, the prompt once, a listbox of options", async ({ page }) => {
