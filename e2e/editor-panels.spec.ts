@@ -446,7 +446,14 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
   test.info().annotations.push({
     type: "long tasks",
-    description: JSON.stringify({ drag: ms(drag), click: ms(click), flight: ms(flight), landedAt: Math.round(marks.landed! - marks.click!), liveAt: Math.round(marks.live! - marks.click!), all: ms(long) }),
+    description: JSON.stringify({
+      drag: ms(drag),
+      click: ms(click),
+      flight: ms(flight),
+      landedAt: Math.round(marks.landed! - marks.click!),
+      liveAt: Math.round(marks.live! - marks.click!),
+      all: ms(long),
+    }),
   });
   if (!process.env.INSPA_E2E_SKIP_PERF) {
     expect(ms(drag.filter((l) => l.d > 50)), "long tasks while the edge drags").toEqual([]);
