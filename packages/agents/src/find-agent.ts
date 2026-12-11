@@ -107,7 +107,10 @@ export function fetchedAgentPath(bin: AgentBinary, deps: Pick<FindAgentDeps, "da
   if (!deps.dataDir) return undefined;
   const p = pathApi(deps.platform);
   const root = p.join(deps.dataDir, bin);
-  for (const version of deps.readDir(root).filter((v) => /^\d+(\.\d+)*$/.test(v)).sort(byVersionDesc)) {
+  for (const version of deps
+    .readDir(root)
+    .filter((v) => /^\d+(\.\d+)*$/.test(v))
+    .sort(byVersionDesc)) {
     for (const name of exeNames(bin, deps.platform)) {
       const file = p.join(root, version, name);
       if (deps.isFile(file)) return file;

@@ -93,7 +93,9 @@ export function agentInstallInfo(agent: string, find: FindAgentDeps, bundled: (b
   const found = findAgentExecutable(bin, find);
   if (found) return { state: "installed", source: found.source, path: found.path };
   if (bundled(bin)) return { state: "installed", source: "bundled" };
-  return bin === "claude" ? { state: "not-installed", message: CLAUDE_INSTALL_HINT, action: GET_CLAUDE_CODE } : { state: "not-installed", message: CODEX_INSTALL_HINT };
+  return bin === "claude"
+    ? { state: "not-installed", message: CLAUDE_INSTALL_HINT, action: GET_CLAUDE_CODE }
+    : { state: "not-installed", message: CODEX_INSTALL_HINT };
 }
 
 function downloadingMessage(p: AgentDownloadProgress): string {
@@ -155,7 +157,14 @@ export function startSetup(opts: SetupOptions): Setup {
       signal: abort.signal,
       ...(opts.fetch ? { fetch: opts.fetch } : {}),
       onProgress: (p) => {
-        if (download === current) current.state = { state: "downloading", message: downloadingMessage(p), received: p.received, ...(p.total ? { total: p.total } : {}), ...(p.version ? { version: p.version } : {}) };
+        if (download === current)
+          current.state = {
+            state: "downloading",
+            message: downloadingMessage(p),
+            received: p.received,
+            ...(p.total ? { total: p.total } : {}),
+            ...(p.version ? { version: p.version } : {}),
+          };
       },
     }).then(
       (r) => {
@@ -192,7 +201,12 @@ export function startSetup(opts: SetupOptions): Setup {
     });
   }
   return {
-    info: () => ({ agent: selectedAgent(deps.env), signIn: signInInfo(deps), browser: browser ? browser.getStatus() : { state: "unknown" }, install: install() }),
+    info: () => ({
+      agent: selectedAgent(deps.env),
+      signIn: signInInfo(deps),
+      browser: browser ? browser.getStatus() : { state: "unknown" },
+      install: install(),
+    }),
     handle: async (req, res) => {
       const path = new URL(req.url ?? "/", "http://x").pathname;
       if (path !== "/api/setup/agent/get" && path !== "/api/setup/agent/cancel") return false;

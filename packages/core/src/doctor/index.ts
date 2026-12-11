@@ -53,14 +53,7 @@ export interface DoctorDeps {
   pluginInstallCommand?: string;
 }
 
-export const VITE_CONFIG_NAMES = [
-  "vite.config.ts",
-  "vite.config.mts",
-  "vite.config.js",
-  "vite.config.mjs",
-  "vite.config.cts",
-  "vite.config.cjs",
-] as const;
+export const VITE_CONFIG_NAMES = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs", "vite.config.cts", "vite.config.cjs"] as const;
 
 export const CLAUDE_SDK = "@anthropic-ai/claude-agent-sdk";
 /** The OpenAI Codex SDK (#530); same value as `OPENAI_SDK` in agent/openai.ts. */

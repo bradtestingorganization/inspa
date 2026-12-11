@@ -454,8 +454,7 @@ describe("claudeSignInStatus / checkSignIn (#184)", () => {
 
 describe("openaiSignInStatus / checkSignIn for openai (#530)", () => {
   const home = "/home/d";
-  const deps = (env: Record<string, string>, files: Record<string, string> = {}) =>
-    fakeDeps({ env: { INSPA_AGENT: "openai", ...env }, files }).deps;
+  const deps = (env: Record<string, string>, files: Record<string, string> = {}) => fakeDeps({ env: { INSPA_AGENT: "openai", ...env }, files }).deps;
 
   it("accepts OPENAI_API_KEY / CODEX_API_KEY", () => {
     expect(openaiSignInStatus(deps({ OPENAI_API_KEY: "sk" }))).toEqual({ signedIn: true, via: "OPENAI_API_KEY" });

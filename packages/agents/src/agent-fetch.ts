@@ -80,14 +80,16 @@ export async function fetchClaudeCode(opts: FetchClaudeOptions): Promise<{ path:
   const signal = opts.signal;
 
   const version = (await (await getOk(f, `${base}/stable`, signal)).text()).trim();
-  if (!/^\d+(\.\d+)*$/.test(version)) throw new AgentDownloadError(`The Claude Code download named an unexpected version (${JSON.stringify(version.slice(0, 40))}).`);
+  if (!/^\d+(\.\d+)*$/.test(version))
+    throw new AgentDownloadError(`The Claude Code download named an unexpected version (${JSON.stringify(version.slice(0, 40))}).`);
   opts.onProgress?.({ version, received: 0 });
 
   const manifest = (await (await getOk(f, `${base}/${version}/manifest.json`, signal)).json().catch(() => ({}))) as {
     platforms?: Record<string, { checksum?: string }>;
   };
   const checksum = manifest.platforms?.[platform]?.checksum?.toLowerCase();
-  if (!checksum || !/^[0-9a-f]{64}$/.test(checksum)) throw new AgentDownloadError(`The Claude Code download has no checksum for ${platform}, so it wasn't installed.`);
+  if (!checksum || !/^[0-9a-f]{64}$/.test(checksum))
+    throw new AgentDownloadError(`The Claude Code download has no checksum for ${platform}, so it wasn't installed.`);
 
   const exe = platform.startsWith("win32") ? "claude.exe" : "claude";
   const dir = join(opts.dataDir, "claude", version);

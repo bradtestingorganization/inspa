@@ -216,9 +216,15 @@ describe("applyFakeEdit", () => {
   });
 
   it("merges design styles into an earlier fake edit; a shorthand drops its longhands", () => {
-    const a = applyFakeEdit(APP, { line: 4 }, 0, [["paddingLeft", "1px"], ["color", "red"]]).source;
+    const a = applyFakeEdit(APP, { line: 4 }, 0, [
+      ["paddingLeft", "1px"],
+      ["color", "red"],
+    ]).source;
     const b = applyFakeEdit(a, { line: 4 }, 0, [["padding", "2px"]]);
-    expect(b.entries).toEqual([["color", "red"], ["padding", "2px"]]);
+    expect(b.entries).toEqual([
+      ["color", "red"],
+      ["padding", "2px"],
+    ]);
     expect(b.source).toContain(`style={{ color: "red", padding: "2px" }}`);
   });
 
@@ -226,7 +232,9 @@ describe("applyFakeEdit", () => {
     const src = `const x = <a href="/">a</a><b {...rest} title={"}"} />;\n`;
     const r = applyFakeEdit(src, { line: 1, column: 18 });
     expect(r.tag).toBe("b");
-    expect(r.source).toBe(`const x = <a href="/">a</a><b data-inspa-edit="a" style={{ backgroundColor: "var(--inspa-fake-a, #fde68a)" }} {...rest} title={"}"} />;\n`);
+    expect(r.source).toBe(
+      `const x = <a href="/">a</a><b data-inspa-edit="a" style={{ backgroundColor: "var(--inspa-fake-a, #fde68a)" }} {...rest} title={"}"} />;\n`,
+    );
   });
 
   it("throws when there is no tag on the line, or the line is past the end", () => {
@@ -297,11 +305,16 @@ describe("FakeAgent.run", () => {
         attempt: 2,
         basedOn: { letter: "b" },
         history: [{ prompt: "x", summary: "y" }] as EditTask["history"],
-        images: [{ mediaType: "image/png", data: "" }, { mediaType: "image/png", data: "" }] as EditTask["images"],
+        images: [
+          { mediaType: "image/png", data: "" },
+          { mediaType: "image/png", data: "" },
+        ] as EditTask["images"],
         asset: { path: "src/assets/icon.svg" } as EditTask["asset"],
       }),
     );
-    expect(result.summary).toMatch(/ \(attempt 2\) \(like option B\) \(with 1 earlier step\) \(with 2 reference images\) and data-inspa-asset="src\/assets\/icon.svg"$/);
+    expect(result.summary).toMatch(
+      / \(attempt 2\) \(like option B\) \(with 1 earlier step\) \(with 2 reference images\) and data-inspa-asset="src\/assets\/icon.svg"$/,
+    );
     const app = await read("src/App.tsx");
     expect(app).toContain(`data-inspa-asset="src/assets/icon.svg"`);
     expect(app).toContain("--inspa-fake-a-2");
@@ -350,9 +363,7 @@ describe("FakeAgent.run", () => {
   });
 
   it("@media lines go into that block of the stylesheet (#395)", async () => {
-    const { result } = await run(
-      task({ prompt: "- @media (max-width: 640px) padding: 4px\n- @media (max-width: 640px) rule: .title in src/app.css" }),
-    );
+    const { result } = await run(task({ prompt: "- @media (max-width: 640px) padding: 4px\n- @media (max-width: 640px) rule: .title in src/app.css" }));
     expect(await read("src/app.css")).toMatch(/@media \(max-width: 640px\) \{\s*\.title \{\s*padding: 4px;/);
     expect(result.changedFiles).toEqual(["src/app.css"]);
     expect(result.headline).toBe("Restyled the selected element at (max-width: 640px)");

@@ -141,4 +141,12 @@ export const cancelGetAgentCommand = defineCommand({
   response: z.object({ install: AgentInstallSchema.nullable() }),
 });
 
-export const setupCommands = [healthCommand, configCommand, setupCommand, getAgentCommand, cancelGetAgentCommand, localFrameStartCommand, localFrameStatusCommand] as const;
+export const setupCommands = [
+  healthCommand,
+  configCommand,
+  setupCommand,
+  getAgentCommand,
+  cancelGetAgentCommand,
+  localFrameStartCommand,
+  localFrameStatusCommand,
+] as const;

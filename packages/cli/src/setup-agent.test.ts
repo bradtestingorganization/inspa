@@ -87,7 +87,8 @@ describe("POST /api/setup/agent/get and /cancel (#1390), against a local release
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  const install = async () => ((await (await fetch(`${apiUrl}/api/setup`)).json()) as { install: { state: string; received?: number; source?: string } }).install;
+  const install = async () =>
+    ((await (await fetch(`${apiUrl}/api/setup`)).json()) as { install: { state: string; received?: number; source?: string } }).install;
   const until = async (ok: (i: Awaited<ReturnType<typeof install>>) => boolean) => {
     for (let i = 0; i < 200; i++) {
       const s = await install();

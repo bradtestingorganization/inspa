@@ -84,15 +84,7 @@ const PATTERNS: Array<{ kind: Exclude<AgentErrorKind, "other">; any: RegExp[]; o
   },
   {
     kind: "rate-limited",
-    any: [
-      /rate[ _-]?limit/i,
-      /\b429\b/,
-      /too many requests/i,
-      /\bquota\b/i,
-      /usage limit/i,
-      /credit balance/i,
-      /\boverloaded\b/i,
-    ],
+    any: [/rate[ _-]?limit/i, /\b429\b/, /too many requests/i, /\bquota\b/i, /usage limit/i, /credit balance/i, /\boverloaded\b/i],
   },
 ];
 

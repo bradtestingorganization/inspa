@@ -5,9 +5,17 @@ import { AgentError, classifyAgentError, toAgentError, type AgentErrorKind, type
 const CASES: Array<[AgentProvider, AgentErrorKind, string]> = [
   // Claude (Agent SDK / Claude Code)
   ["claude", "not-installed", "Inspa could not load @anthropic-ai/claude-agent-sdk, which ships with Inspa; its install looks incomplete."],
-  ["claude", "not-installed", "Claude Code executable not found at /x/node_modules/@anthropic-ai/claude-agent-sdk/cli.js. Is options.pathToClaudeCodeExecutable set?"],
+  [
+    "claude",
+    "not-installed",
+    "Claude Code executable not found at /x/node_modules/@anthropic-ai/claude-agent-sdk/cli.js. Is options.pathToClaudeCodeExecutable set?",
+  ],
   // #1390: what the SDK says in the desktop build (installed with --omit=optional), reproduced on the bundle layout.
-  ["claude", "not-installed", "Native CLI binary for linux-x64 not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable."],
+  [
+    "claude",
+    "not-installed",
+    "Native CLI binary for linux-x64 not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable.",
+  ],
   ["claude", "auth", "Claude run failed (error_during_execution): Invalid API key · Please run /login"],
   ["claude", "auth", 'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}'],
   ["claude", "rate-limited", "Claude run failed (error_during_execution): Claude AI usage limit reached|1762790400"],
