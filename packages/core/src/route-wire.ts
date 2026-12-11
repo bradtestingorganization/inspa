@@ -489,7 +489,10 @@ function writeAndReadBack(root: string, plan: RouteWirePlan & { file: string; af
 }
 
 /** A route declaration found by its full path: a JSX `<Route>` or a route object, and whether it has child routes. */
-function findDeclaration(sf: ts.SourceFile, route: string): Array<{ node: ts.JsxElement | ts.JsxSelfClosingElement | ts.ObjectLiteralExpression; kids: boolean }> {
+function findDeclaration(
+  sf: ts.SourceFile,
+  route: string,
+): Array<{ node: ts.JsxElement | ts.JsxSelfClosingElement | ts.ObjectLiteralExpression; kids: boolean }> {
   const out: Array<{ node: ts.JsxElement | ts.JsxSelfClosingElement | ts.ObjectLiteralExpression; kids: boolean }> = [];
   const want = pattern(route);
   const visit = (node: ts.Node, base: string): void => {
@@ -527,7 +530,8 @@ export function planRouteRepoint(root: string, route: string, file: string, comp
   const found = discoverRoutes(abs);
   if (found.router === "links" || found.router === "none")
     throw new RouteWireError("This app has no router config inspa can read (its pages are switched by hand), so the route wasn't changed", "no-router");
-  if (found.router === "file-routes") throw new RouteWireError("This app takes its routes from its files, so each route has a page of its own already", "unsupported");
+  if (found.router === "file-routes")
+    throw new RouteWireError("This app takes its routes from its files, so each route has a page of its own already", "unsupported");
   const same = found.routes.filter((r) => r.source === "router" && pattern(r.path) === pattern(p));
   if (!same.length) throw new RouteWireError(`${p} isn't a route of this app yet`, "not-found");
   const declared = same[0]!;
@@ -543,7 +547,9 @@ export function planRouteRepoint(root: string, route: string, file: string, comp
   const hits = findDeclaration(sf, p);
   if (hits.length !== 1)
     throw new RouteWireError(
-      hits.length ? `${p} is declared ${hits.length} times in ${routerFile}, so inspa can't tell which to change` : `Couldn't find where ${routerFile} declares ${p}`,
+      hits.length
+        ? `${p} is declared ${hits.length} times in ${routerFile}, so inspa can't tell which to change`
+        : `Couldn't find where ${routerFile} declares ${p}`,
       "unsupported",
     );
   const { node, kids } = hits[0]!;

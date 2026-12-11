@@ -85,7 +85,16 @@ test("Make it a page on a placeholder screen writes its page, repoints its route
 
   const res = await request.post(url("/api/drafts/make-page"), { headers: headers(), data: { name: "Settings", route: "/settings", existing: true } });
   expect(res.status(), await res.text()).toBe(200);
-  const made = (await res.json()) as { ok: boolean; route: string; file: string; component: string; routerFile?: string; files: string[]; message: string; step?: number };
+  const made = (await res.json()) as {
+    ok: boolean;
+    route: string;
+    file: string;
+    component: string;
+    routerFile?: string;
+    files: string[];
+    message: string;
+    step?: number;
+  };
   expect(made).toMatchObject({ ok: true, route: "/settings", file: PAGE, component: "Settings", routerFile: "src/App.tsx" });
   expect(made.files.sort()).toEqual([PAGE, "src/App.tsx"].sort());
   expect(made.message).not.toMatch(GIT_WORDS);
