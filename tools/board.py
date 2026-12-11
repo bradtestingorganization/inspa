@@ -349,8 +349,9 @@ def drop_claim(n: int, posted, winner: str | None) -> None:
     me = agent_id()
     try:
         gh("PATCH", R(f"issues/comments/{cid}"),
-           {"body": f"<!-- lost agent={me} -->\n`{me}` tried to claim this but `{winner}` claimed it first; "
-                    f"`{me}` holds nothing here."})
+           {"body": f"<!-- lost agent={me} -->\n`{me}` tried to claim this but "
+                    + (f"`{winner}` claimed it first" if winner else "no claim was visible yet")
+                    + f"; `{me}` holds nothing here."})
     except RuntimeError as e:
         print(f"board: couldn't mark the lost claim on #{n} ({str(e)[:200]})", file=sys.stderr)
 
@@ -372,10 +373,11 @@ def try_claim(i) -> bool:
         return False
     set_labels(n, add=["in-progress"], remove=["todo"])
     # #1239: one more read after the labels (a second or two later): a claim posted before mine that the first read
-    # missed (comment-list lag) wins. Labels stay: that claimer sets the same ones.
+    # missed (comment-list lag) wins. Labels stay: that claimer sets the same ones. My claim stays too: if that
+    # claimer's own reads lagged and it gave up, an in-progress ticket with no claim left is one reap never frees.
     winner = holder_of(comments(n), since)
     if winner != me:
-        drop_claim(n, posted, winner)
+        print(f"board: #{n}: `{winner}` claimed it before me after all; leaving it to them", file=sys.stderr)
         return False
     return True
 

@@ -2096,9 +2096,11 @@ class OneWinner(unittest.TestCase):
             return got
 
         t.gh = lagging
-        self.assertFalse(t.claim("me"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(t.claim("me"))
         self.assertEqual(len(reads), 2)
-        self.assertEqual(self.claims(t), ["early"])
+        self.assertEqual(board.holder_of(t.comments), "early")
+        self.assertEqual(self.claims(t), ["early", "me"])  # mine stays, so reap can still free the ticket
 
     def test_agent_id_warnings(self):
         cases = {None: "unset", "editor-s2-20261211T0106": "orchestrator", "editor-s2-20261211T0106-eng-2": None,
