@@ -2,12 +2,7 @@
 // a radio group with their counts, a click and ← → pick, and a segment that can't be picked stays in place,
 // aria-disabled, with a tooltip that says why.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import {
-  AppliesTo,
-  appliesOptions,
-  validAppliesTo,
-  type AppliesToChoice,
-} from "@inspa/editor";
+import { AppliesTo, appliesOptions, validAppliesTo, type AppliesToChoice } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(() => cleanup());
@@ -15,13 +10,7 @@ afterEach(() => cleanup());
 function mount(canCarry: boolean, value?: AppliesToChoice) {
   const onChange = vi.fn();
   const facts = { canCarry, likeThis: 3, uses: 11 };
-  render(
-    <AppliesTo
-      options={appliesOptions(facts)}
-      value={value ?? validAppliesTo(null, facts)}
-      onChange={onChange}
-    />,
-  );
+  render(<AppliesTo options={appliesOptions(facts)} value={value ?? validAppliesTo(null, facts)} onChange={onChange} />);
   return { onChange };
 }
 
@@ -31,9 +20,7 @@ describe("AppliesTo", () => {
   it("shows This one, Like this and Everywhere (V3-07; the Component choice) with their counts, the default (Like this) checked", () => {
     mount(true);
     const group = screen.getByRole("radiogroup", { name: "Applies to" });
-    expect(
-      [...group.querySelectorAll("[role=radio]")].map((r) => r.textContent),
-    ).toEqual(["This one", "Like this3", "Everywhere11"]);
+    expect([...group.querySelectorAll("[role=radio]")].map((r) => r.textContent)).toEqual(["This one", "Like this3", "Everywhere11"]);
     expect(seg("like").getAttribute("aria-checked")).toBe("true");
     expect(seg("like").tabIndex).toBe(0);
     expect(seg("component").tabIndex).toBe(-1);

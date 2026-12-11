@@ -23,8 +23,7 @@ export interface UsedOnFacts {
   screens: number;
 }
 
-const plural = (n: number, w: string) =>
-  n === 1 ? w : /(s|x|ch|sh)$/.test(w) ? `${w}es` : `${w}s`;
+const plural = (n: number, w: string) => (n === 1 ? w : /(s|x|ch|sh)$/.test(w) ? `${w}es` : `${w}s`);
 
 export function usedOnSentence(f: UsedOnFacts): string {
   const on = f.screen ? ` on ${f.screen}` : "";
@@ -34,10 +33,7 @@ export function usedOnSentence(f: UsedOnFacts): string {
     if (n === 1) return `Like this changes only this ${f.name}${on}.`;
     return `Like this changes the ${n !== undefined ? `${n} ` : ""}${plural(2, f.name)} like this one${on} only.`;
   }
-  const all =
-    f.uses !== undefined
-      ? `all ${f.uses} ${plural(f.uses, f.name)}`
-      : `every ${f.name}`;
+  const all = f.uses !== undefined ? `all ${f.uses} ${plural(f.uses, f.name)}` : `every ${f.name}`;
   const where = f.screens > 1 ? ` on ${f.screens} screens` : on;
   return `Everywhere changes ${all}${where}.`;
 }

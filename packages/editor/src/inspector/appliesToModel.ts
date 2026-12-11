@@ -42,8 +42,7 @@ export interface AppliesFacts {
 }
 
 /** Why This one and Like this can't be picked when nothing at the call site can carry the edit. */
-export const NO_CALL_SITE =
-  "Editing one instance needs a write at its call site, which this editor can't make yet: edits change the component";
+export const NO_CALL_SITE = "Editing one instance needs a write at its call site, which this editor can't make yet: edits change the component";
 
 /**
  * The counts for the segments, from what the editor already has: Like this from the frame's layers tree (the
@@ -58,11 +57,8 @@ export function appliesCounts(
 ): Pick<AppliesFacts, "likeThis" | "uses"> {
   const out: Pick<AppliesFacts, "likeThis" | "uses"> = {};
   if (uses !== undefined) out.uses = uses;
-  const node =
-    tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
-  const c = node
-    ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated })
-    : null;
+  const node = tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
+  const c = node ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated }) : null;
   if (c?.isComponent) {
     out.likeThis = c.onScreen;
     // Everywhere counts what an edit changes, like Like this: every instance, never fewer than this screen holds (AU-6:
@@ -92,13 +88,8 @@ export function appliesOptions(f: AppliesFacts): AppliesOption[] {
 }
 
 /** The choice that holds: `chosen` when it can be picked, else the default. */
-export function validAppliesTo(
-  chosen: AppliesTo | null,
-  f: AppliesFacts,
-): AppliesTo {
-  const opt = chosen
-    ? appliesOptions(f).find((o) => o.id === chosen)
-    : undefined;
+export function validAppliesTo(chosen: AppliesTo | null, f: AppliesFacts): AppliesTo {
+  const opt = chosen ? appliesOptions(f).find((o) => o.id === chosen) : undefined;
   return opt && !opt.disabled ? opt.id : defaultAppliesTo(f.canCarry);
 }
 
@@ -106,13 +97,8 @@ export function validAppliesTo(
  * What an edit at this reach writes to, for Used on's outlines (IN-11): Component, the component's whole file; This
  * one and Like this, the instance's own line. Null when `src` isn't a `file:line` source.
  */
-export function appliesTarget(
-  choice: AppliesTo,
-  src: string,
-): BlastTarget | null {
+export function appliesTarget(choice: AppliesTo, src: string): BlastTarget | null {
   const loc = parseSrcLocation(src);
   if (!loc) return null;
-  return choice === "component"
-    ? { file: loc.file }
-    : { file: loc.file, line: loc.line };
+  return choice === "component" ? { file: loc.file } : { file: loc.file, line: loc.line };
 }

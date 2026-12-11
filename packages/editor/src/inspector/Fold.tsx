@@ -9,40 +9,22 @@
  * velocity. The body keeps data-state (opening | open | closing | closed). Reduced motion: no clip, a 120 ms fade of
  * the body.
  */
-import {
-  dur,
-  liquid,
-  prefersReducedMotion,
-  springAt,
-  springs,
-} from "@inspa/kit/motion";
-import {
-  type ReactNode,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { dur, liquid, prefersReducedMotion, springAt, springs } from "@inspa/kit/motion";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { fitSummary, SUMMARY_SEP } from "./designModel.js";
 
 type Rect = { left: number; top: number; width: number; height: number };
 
 /** The clip of a body `p` open (0 shut, 1 open), from its top edge. */
-const clipAt = (p: number) =>
-  `inset(0px 0px ${Math.max(0, Math.round((1 - p) * 10000) / 100)}% 0px)`;
+const clipAt = (p: number) => `inset(0px 0px ${Math.max(0, Math.round((1 - p) * 10000) / 100)}% 0px)`;
 
 /** The sections after `el` in its column, and where each is now. */
-function below(
-  el: HTMLElement | null,
-): Array<{ node: HTMLElement; rect: Rect }> {
+function below(el: HTMLElement | null): Array<{ node: HTMLElement; rect: Rect }> {
   const out: Array<{ node: HTMLElement; rect: Rect }> = [];
   for (let n = el?.nextElementSibling; n; n = n.nextElementSibling) {
     if (!(n instanceof HTMLElement) || !n.offsetParent) continue;
     const r = n.getBoundingClientRect();
-    out.push({
-      node: n,
-      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-    });
+    out.push({ node: n, rect: { left: r.left, top: r.top, width: r.width, height: r.height } });
   }
   return out;
 }
@@ -66,15 +48,7 @@ export interface FoldProps {
   children: ReactNode;
 }
 
-export function Fold({
-  section,
-  title,
-  summary,
-  open,
-  onToggle,
-  actions,
-  children,
-}: FoldProps) {
+export function Fold({ section, title, summary, open, onToggle, actions, children }: FoldProps) {
   const id = useId();
   const reduced = prefersReducedMotion();
   const root = useRef<HTMLDivElement>(null);
@@ -98,11 +72,7 @@ export function Fold({
       if (!node.isConnected) continue;
       const now = node.getBoundingClientRect();
       if (Math.abs(now.top - rect.top) < 0.5) continue;
-      void liquid.morph(
-        node,
-        { left: now.left, top: rect.top, width: now.width, height: now.height },
-        { spring: "glide" },
-      );
+      void liquid.morph(node, { left: now.left, top: rect.top, width: now.width, height: now.height }, { spring: "glide" });
     }
     before.current = [];
   };
@@ -127,9 +97,7 @@ export function Fold({
       if (open) {
         setShown(true);
         el.dataset.state = "opening";
-        void liquid
-          .enter(el, { reduce: true })
-          .then(() => (el.dataset.state = open ? "open" : el.dataset.state!));
+        void liquid.enter(el, { reduce: true }).then(() => (el.dataset.state = open ? "open" : el.dataset.state!));
       } else {
         setShown(false);
         el.dataset.state = "closed";
@@ -147,14 +115,7 @@ export function Fold({
     const target = open ? 1 : 0;
     const { stiffness: k, damping: c } = springs.glide;
     // Rows fade up 4 px, 40 ms after the shape, 24 ms apart (V3-01 M5), only on the way in.
-    const rows =
-      open && r.p < 0.05
-        ? [
-            ...el.querySelectorAll<HTMLElement>(
-              ":scope > * > *, :scope > *:not(:has(> *))",
-            ),
-          ].slice(0, 12)
-        : [];
+    const rows = open && r.p < 0.05 ? [...el.querySelectorAll<HTMLElement>(":scope > * > *, :scope > *:not(:has(> *))")].slice(0, 12) : [];
     const t0 = performance.now();
     let last = t0;
     const tick = (now: number) => {
@@ -171,8 +132,7 @@ export function Fold({
         const after = now - t0 - 40 - 24 * Math.min(i, 5);
         const q = after <= 0 ? 0 : Math.min(1, springAt(springs.glide, after));
         row.style.opacity = String(q);
-        row.style.transform =
-          q >= 1 ? "" : `translate(0px, ${(4 * (1 - q)).toFixed(2)}px)`;
+        row.style.transform = q >= 1 ? "" : `translate(0px, ${(4 * (1 - q)).toFixed(2)}px)`;
       });
       const rest = Math.abs(r.p - target) < 0.002 && Math.abs(r.v) < 0.01;
       const rowsDone = !rows.length || now - t0 > 40 + 24 * 5 + dur.glide;
@@ -206,12 +166,7 @@ export function Fold({
   useLayoutEffect(() => () => cancelAnimationFrame(reveal.current.raf), []);
 
   return (
-    <div
-      ref={root}
-      className="v-sec ed-fold"
-      data-testid={`editor-design-${section}`}
-      data-open={open ? "" : undefined}
-    >
+    <div ref={root} className="v-sec ed-fold" data-testid={`editor-design-${section}`} data-open={open ? "" : undefined}>
       <div className="ed-fold-h">
         <button
           type="button"
@@ -245,13 +200,7 @@ export function Fold({
         </button>
         {open && actions}
       </div>
-      <div
-        ref={body}
-        id={id}
-        className="ed-fold-body"
-        data-fold-body=""
-        hidden={!shown}
-      >
+      <div ref={body} id={id} className="ed-fold-body" data-fold-body="" hidden={!shown}>
         {children}
       </div>
     </div>
@@ -285,18 +234,11 @@ function FoldSummary({ text }: { text: string }) {
   // Drop one token at a time until it fits (a summary holds at most three, so this settles within a few layouts).
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && keep > 0 && el.scrollWidth > el.clientWidth + 0.5)
-      setKeep(keep - 1);
+    if (el && keep > 0 && el.scrollWidth > el.clientWidth + 0.5) setKeep(keep - 1);
   }, [keep, text]);
   const shown = fitSummary(tokens, keep);
   return (
-    <span
-      ref={ref}
-      className="sum"
-      title={shown === text ? undefined : text}
-      data-testid="editor-fold-summary"
-      data-fit={shown === text ? "whole" : "dropped"}
-    >
+    <span ref={ref} className="sum" title={shown === text ? undefined : text} data-testid="editor-fold-summary" data-fit={shown === text ? "whole" : "dropped"}>
       {shown}
     </span>
   );

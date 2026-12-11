@@ -48,13 +48,7 @@ import type { AppliesTo } from "./appliesToModel.js";
 import { ImageSection, SwapSection, TextSection } from "./Structure.js";
 import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
-import {
-  displayValue,
-  isMixed,
-  parseLength,
-  type FieldValue,
-  type Token,
-} from "./fieldModel.js";
+import { displayValue, isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
@@ -98,9 +92,7 @@ function useFolds(kind: SectionKind) {
   const lastEdited = useInspector((s) => s.lastSection);
   const inspector = useInspectorApi();
   const short = useShortWindow();
-  const [chosen, setChosen] = useState<Set<SectionId> | null>(() =>
-    short ? new Set<SectionId>() : memory.get(kind),
-  );
+  const [chosen, setChosen] = useState<Set<SectionId> | null>(() => (short ? new Set<SectionId>() : memory.get(kind)));
   const prevShort = useRef(short);
   useEffect(() => {
     if (short === prevShort.current) return;
@@ -108,8 +100,7 @@ function useFolds(kind: SectionKind) {
     // V3-12 MO-TH-5: crossing below 760 px tall folds inspector sections to headers; widening back restores defaults.
     setChosen(short ? new Set<SectionId>() : memory.get(kind));
   }, [short, kind, memory]);
-  const open =
-    chosen ?? (short ? new Set<SectionId>() : defaultOpen(kind, lastEdited));
+  const open = chosen ?? (short ? new Set<SectionId>() : defaultOpen(kind, lastEdited));
   return {
     isOpen: (id: SectionId) => open.has(id),
     toggle: (id: SectionId) => {
@@ -121,8 +112,7 @@ function useFolds(kind: SectionKind) {
       if (!short) memory.set(kind, next);
     },
     edited: (id: SectionId) => {
-      if (inspector.getState().lastSection !== id)
-        inspector.getState().setLastSection(id);
+      if (inspector.getState().lastSection !== id) inspector.getState().setLastSection(id);
     },
   };
 }
@@ -136,10 +126,7 @@ interface FieldSpec {
   kind: "space" | "colour" | "raw";
   read: (s: Styles) => FieldValue;
   /** The CSS change for a new value of this field, given one element's styles. */
-  change: (
-    v: FieldValue,
-    s: Styles,
-  ) => { prop: string; value: string; from: string; preview: string };
+  change: (v: FieldValue, s: Styles) => { prop: string; value: string; from: string; preview: string };
   swatch?: boolean;
   /** The tokens the picker lists, when they differ from the field's own (shadows: the field doesn't step them). */
   pick?: readonly Token[];
@@ -148,10 +135,7 @@ interface FieldSpec {
 }
 
 /** The tokens whose name matches `re`, with a size when `sized`. */
-const named = (tokens: readonly Token[], re: RegExp, sized: boolean) =>
-  tokens.filter(
-    (t) => re.test(t.name) && (!sized || parseLength(t.value) !== null),
-  );
+const named = (tokens: readonly Token[], re: RegExp, sized: boolean) => tokens.filter((t) => re.test(t.name) && (!sized || parseLength(t.value) !== null));
 
 const NOTE = "Couldn't save that. It's back as it was.";
 
@@ -186,22 +170,13 @@ export function DesignSections({
   const space = tokensOf("space", tokens);
   const colour = tokensOf("colour", tokens);
   const radius = named(tokens, /radius|rounded|corner/i, true);
-  const type = named(
-    tokens,
-    /(^|-)(text|font-size|fs|type)(-|$)/i,
-    true,
-  ).filter((t) => !colour.includes(t));
+  const type = named(tokens, /(^|-)(text|font-size|fs|type)(-|$)/i, true).filter((t) => !colour.includes(t));
   const shadow = named(tokens, /shadow|elevation|(^|-)sh-/i, false);
   const all = target.styles;
   // MO-INS-17: reading the component, skeleton rows breathe where the sections will be; they crossfade in when ready.
   if (!all)
     return (
-      <div
-        className="ed-insp-skel"
-        data-testid="editor-design-loading"
-        role="status"
-        aria-label={`Reading ${els[0]?.name ?? "the styles"}`}
-      >
+      <div className="ed-insp-skel" data-testid="editor-design-loading" role="status" aria-label={`Reading ${els[0]?.name ?? "the styles"}`}>
         {[0, 1, 2, 3].map((i) => (
           <span key={i} className="r" />
         ))}
@@ -220,12 +195,7 @@ export function DesignSections({
       const x = side === "x" ? cssOf(v) : cssOfComputed(b.x, space);
       const py = side === "y" ? previewOf(v) : b.y;
       const px = side === "x" ? previewOf(v) : b.x;
-      return {
-        prop: "padding",
-        value: `${y} ${x}`,
-        from: paddingFrom(s),
-        preview: `${py} ${px}`,
-      };
+      return { prop: "padding", value: `${y} ${x}`, from: paddingFrom(s), preview: `${py} ${px}` };
     },
   });
   const sideSpec = (box: Box, side: Side): FieldSpec => ({
@@ -252,12 +222,7 @@ export function DesignSections({
     kind,
     swatch,
     read: (s) => asField(s[read], list, kind),
-    change: (v, s) => ({
-      prop,
-      value: cssOf(v),
-      from: s[read] ?? "",
-      preview: previewOf(v),
-    }),
+    change: (v, s) => ({ prop, value: cssOf(v), from: s[read] ?? "", preview: previewOf(v) }),
   });
 
   // IN-3 in a CSS project: the media query, and the themes unless it's light alone (the element's own rule). Only when
@@ -267,30 +232,17 @@ export function DesignSections({
     ? {}
     : {
         ...(scope.css.media ? { media: scope.css.media } : {}),
-        ...(scope.css.themes.length === 1 && scope.css.themes[0] === "light"
-          ? {}
-          : { themes: scope.css.themes }),
+        ...(scope.css.themes.length === 1 && scope.css.themes[0] === "light" ? {} : { themes: scope.css.themes }),
       };
   const write = async (spec: FieldSpec, v: FieldValue) => {
     if (!commands.writeStyle) return false;
     const bySrc = new Map<string, { change: DesignChange; el: ElementRef }>();
     els.forEach((e, i) => {
       // An instance's edit is at its call site, so two instances of one component are two writes.
-      const key =
-        appliesTo === "component" || !appliesTo
-          ? e.src
-          : `${e.src}|${e.usage ?? ""}`;
+      const key = appliesTo === "component" || !appliesTo ? e.src : `${e.src}|${e.usage ?? ""}`;
       if (bySrc.has(key)) return;
       const c = spec.change(v, all[i] ?? {});
-      bySrc.set(key, {
-        el: e,
-        change: {
-          prop: c.prop,
-          value: c.value,
-          from: c.from,
-          ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}),
-        },
-      });
+      bySrc.set(key, { el: e, change: { prop: c.prop, value: c.value, from: c.from, ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}) } });
     });
     for (const { change, el } of bySrc.values()) {
       const ok = await commands.writeStyle({
@@ -318,19 +270,11 @@ export function DesignSections({
     foldSummary(
       list.map((s) => {
         const v = sharedStyles(all, s.read);
-        const shown = isMixed(v)
-          ? "Mixed"
-          : displayValue(v).replace(/^(-?\d*\.?\d+)px$/, "$1");
-        return labelled && shown && /^-?\d/.test(shown)
-          ? `${s.label} ${shown}`
-          : shown;
+        const shown = isMixed(v) ? "Mixed" : displayValue(v).replace(/^(-?\d*\.?\d+)px$/, "$1");
+        return labelled && shown && /^-?\d/.test(shown) ? `${s.label} ${shown}` : shown;
       }),
     );
-  const field = (
-    spec: FieldSpec,
-    list: readonly Token[],
-    section: SectionId,
-  ) => {
+  const field = (spec: FieldSpec, list: readonly Token[], section: SectionId) => {
     const value = sharedStyles(all, spec.read);
     const swatch = spec.swatch && !isMixed(value) ? previewOf(value) : null;
     const pickable = (spec.pick ?? list).length > 0;
@@ -344,13 +288,7 @@ export function DesignSections({
           else anchors.current.delete(spec.id);
         }}
       >
-        {swatch !== null && (
-          <span
-            className="v-sw ed-design-sw"
-            style={{ background: swatch }}
-            aria-hidden="true"
-          />
-        )}
+        {swatch !== null && <span className="v-sw ed-design-sw" style={{ background: swatch }} aria-hidden="true" />}
         <Field
           label={spec.label}
           name={spec.name}
@@ -365,16 +303,10 @@ export function DesignSections({
           onEdited={() => folds.edited(section)}
           onCommit={commands.writeStyle ? (v) => write(spec, v) : () => false}
           {...(pickable ? { onPick: () => setPicking(spec.id) } : {})}
-          {...(list.length
-            ? { onMatch: (t: Token) => picked(spec, { token: t }) }
-            : {})}
+          {...(list.length ? { onMatch: (t: Token) => picked(spec, { token: t }) } : {})}
         />
         {notes[spec.id] && (
-          <p
-            className="ed-f-note"
-            role="status"
-            data-testid={`editor-field-${spec.id}-note`}
-          >
+          <p className="ed-f-note" role="status" data-testid={`editor-field-${spec.id}-note`}>
             {notes[spec.id]}
           </p>
         )}
@@ -414,9 +346,7 @@ export function DesignSections({
         name={open.spec.name}
         value={sharedStyles(all, open.spec.read)}
         tokens={open.spec.pick ?? open.list}
-        kind={
-          open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")
-        }
+        kind={open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")}
         swatches={open.spec.kind === "colour"}
         onPreview={(v) => {
           const c = open.spec.change(v, all[0] ?? {});
@@ -443,75 +373,24 @@ export function DesignSections({
     );
   };
 
-  const fillSpec = simpleProp(
-    "fill",
-    "Fill",
-    "Fill",
-    "background-color",
-    "colour",
-    colour,
-    true,
-  );
-  const textSpec = simpleProp(
-    "text",
-    "Text",
-    "Text colour",
-    "color",
-    "colour",
-    colour,
-    true,
-  );
-  const typeSize: FieldSpec = {
-    ...simpleProp("size", "Size", "Font size", "font-size", "space", type),
-    group: "Type",
-  };
-  const typeWeight = simpleProp(
-    "weight",
-    "Wt",
-    "Weight",
-    "font-weight",
-    "raw",
-    NO_TOKENS,
-  );
-  const radiusSpec: FieldSpec = {
-    ...simpleProp(
-      "radius",
-      "R",
-      "Radius",
-      "border-radius",
-      "space",
-      radius,
-      false,
-      "border-top-left-radius",
-    ),
-    group: "Radius",
-  };
-  const shadowSpec: FieldSpec = {
-    ...simpleProp("shadow", "Sh", "Shadow", "box-shadow", "raw", NO_TOKENS),
-    pick: shadow,
-    group: "Shadow",
-  };
+  const fillSpec = simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true);
+  const textSpec = simpleProp("text", "Text", "Text colour", "color", "colour", colour, true);
+  const typeSize: FieldSpec = { ...simpleProp("size", "Size", "Font size", "font-size", "space", type), group: "Type" };
+  const typeWeight = simpleProp("weight", "Wt", "Weight", "font-weight", "raw", NO_TOKENS);
+  const radiusSpec: FieldSpec = { ...simpleProp("radius", "R", "Radius", "border-radius", "space", radius, false, "border-top-left-radius"), group: "Radius" };
+  const shadowSpec: FieldSpec = { ...simpleProp("shadow", "Sh", "Shadow", "box-shadow", "raw", NO_TOKENS), pick: shadow, group: "Shadow" };
   // The browser's EyeDropper (Chromium): a colour from anywhere on screen, written raw (the picker can then make it a token).
   // Without it, the frame's own overlay picks (overlay/eyedrop.ts): the colour of the element you click in the page.
   const overlayStore = useContext(OverlayContext);
-  const eyedropper =
-    typeof window !== "undefined" && ("EyeDropper" in window || !!frame?.src);
+  const eyedropper = typeof window !== "undefined" && ("EyeDropper" in window || !!frame?.src);
   const eyedrop = async (spec: FieldSpec) => {
     try {
       if ("EyeDropper" in window) {
-        const Dropper = (
-          window as unknown as {
-            EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> };
-          }
-        ).EyeDropper;
+        const Dropper = (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
         const { sRGBHex } = await new Dropper().open();
         picked(spec, { raw: sRGBHex });
       } else if (frame) {
-        const hex = await pickColourFromFrame(
-          frame,
-          overlayStore,
-          "background",
-        );
+        const hex = await pickColourFromFrame(frame, overlayStore, "background");
         if (hex) picked(spec, { raw: hex });
       }
     } catch {
@@ -531,10 +410,7 @@ export function DesignSections({
     if (!clip || !commands.writeStyle) return;
     const px = clip.values["pad-x"];
     const py = clip.values["pad-y"];
-    const pad =
-      px && py && !isMixed(px) && !isMixed(py)
-        ? `${cssOf(py)} ${cssOf(px)}`
-        : null;
+    const pad = px && py && !isMixed(px) && !isMixed(py) ? `${cssOf(py)} ${cssOf(px)}` : null;
     const seen = new Set<string>();
     for (const [i, e] of els.entries()) {
       if (seen.has(e.src)) continue;
@@ -546,19 +422,10 @@ export function DesignSections({
         const hit = specs.get(id);
         if (!hit || id === "pad-x" || id === "pad-y") continue;
         const c = hit.spec.change(v, style);
-        if (c.from !== "" && c.value !== c.from)
-          byProp.set(c.prop, { prop: c.prop, value: c.value, from: c.from });
+        if (c.from !== "" && c.value !== c.from) byProp.set(c.prop, { prop: c.prop, value: c.value, from: c.from });
       }
-      if (
-        pad !== null &&
-        paddingFrom(style) !== "" &&
-        pad !== paddingFrom(style)
-      )
-        byProp.set("padding", {
-          prop: "padding",
-          value: pad,
-          from: paddingFrom(style),
-        });
+      if (pad !== null && paddingFrom(style) !== "" && pad !== paddingFrom(style))
+        byProp.set("padding", { prop: "padding", value: pad, from: paddingFrom(style) });
       const changes = [...byProp.values()];
       if (!changes.length) continue;
       const ok = await commands
@@ -580,21 +447,14 @@ export function DesignSections({
   };
   const styleClipRow = () => (
     <div className="v-sec ed-insp-actions" data-testid="editor-design-clip">
-      <button
-        type="button"
-        className="ip-kit-btn ip-kit-btn--sm"
-        data-testid="editor-style-copy"
-        onClick={copyStyle}
-      >
+      <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-style-copy" onClick={copyStyle}>
         Copy style
       </button>
       <button
         type="button"
         className="ip-kit-btn ip-kit-btn--sm"
         aria-disabled={clip ? undefined : true}
-        title={
-          clip ? `Paste the style of ${clip.source}` : "Copy a style first"
-        }
+        title={clip ? `Paste the style of ${clip.source}` : "Copy a style first"}
         data-testid="editor-style-paste"
         onClick={() => void pasteStyle()}
       >
@@ -602,53 +462,19 @@ export function DesignSections({
       </button>
     </div>
   );
-  const sizes = [
-    simpleProp("w", "W", "Width", "width", "raw", NO_TOKENS),
-    simpleProp("h", "H", "Height", "height", "raw", NO_TOKENS),
-  ];
+  const sizes = [simpleProp("w", "W", "Width", "width", "raw", NO_TOKENS), simpleProp("h", "H", "Height", "height", "raw", NO_TOKENS)];
   const flex = /flex|grid/.test(first.display ?? "");
   return (
     <>
-      {els.length === 1 && (
-        <TextSection el={els[0]!} frame={frame} onDone={target.refresh} />
-      )}
-      <Fold
-        section="layout"
-        title="Layout"
-        summary={sum(sizes, true)}
-        open={folds.isOpen("layout")}
-        onToggle={() => folds.toggle("layout")}
-      >
-        <div className="v-g2">
-          {sizes.map((s) => field(s, NO_TOKENS, "layout"))}
-        </div>
+      {els.length === 1 && <TextSection el={els[0]!} frame={frame} onDone={target.refresh} />}
+      <Fold section="layout" title="Layout" summary={sum(sizes, true)} open={folds.isOpen("layout")} onToggle={() => folds.toggle("layout")}>
+        <div className="v-g2">{sizes.map((s) => field(s, NO_TOKENS, "layout"))}</div>
         {flex && (
           <div className="v-g3">
             {[
-              simpleProp(
-                "dir",
-                "Dir",
-                "Direction",
-                "flex-direction",
-                "raw",
-                NO_TOKENS,
-              ),
-              simpleProp(
-                "align",
-                "Al",
-                "Align",
-                "align-items",
-                "raw",
-                NO_TOKENS,
-              ),
-              simpleProp(
-                "justify",
-                "Ju",
-                "Justify",
-                "justify-content",
-                "raw",
-                NO_TOKENS,
-              ),
+              simpleProp("dir", "Dir", "Direction", "flex-direction", "raw", NO_TOKENS),
+              simpleProp("align", "Al", "Align", "align-items", "raw", NO_TOKENS),
+              simpleProp("justify", "Ju", "Justify", "justify-content", "raw", NO_TOKENS),
             ].map((s) => field(s, NO_TOKENS, "layout"))}
           </div>
         )}
@@ -656,22 +482,12 @@ export function DesignSections({
       <Fold
         section="spacing"
         title="Spacing"
-        summary={sum(
-          fourOpen
-            ? SIDES.map((k) => sideSpec("padding", k))
-            : [pad("x"), pad("y")],
-        )}
+        summary={sum(fourOpen ? SIDES.map((k) => sideSpec("padding", k)) : [pad("x"), pad("y")])}
         open={folds.isOpen("spacing")}
         onToggle={() => folds.toggle("spacing")}
         actions={
           !unevenPad && (
-            <button
-              type="button"
-              className="n"
-              aria-pressed={fourOpen}
-              onClick={() => setFour(!fourOpen)}
-              data-testid="editor-design-sides"
-            >
+            <button type="button" className="n" aria-pressed={fourOpen} onClick={() => setFour(!fourOpen)} data-testid="editor-design-sides">
               {fourOpen ? "X and Y" : "4 sides"}
             </button>
           )
@@ -688,15 +504,7 @@ export function DesignSections({
             {field(pad("y"), space, "spacing")}
           </div>
         )}
-        {flex && (
-          <div className="v-g2">
-            {field(
-              simpleProp("gap", "Gap", "Gap", "gap", "space", space),
-              space,
-              "spacing",
-            )}
-          </div>
-        )}
+        {flex && <div className="v-g2">{field(simpleProp("gap", "Gap", "Gap", "gap", "space", space), space, "spacing")}</div>}
       </Fold>
       <Fold
         section="margin"
@@ -705,56 +513,15 @@ export function DesignSections({
         open={folds.isOpen("margin")}
         onToggle={() => folds.toggle("margin")}
       >
-        <div className="v-g2">
-          {SIDES.map((k) => field(sideSpec("margin", k), space, "margin"))}
-        </div>
+        <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space, "margin"))}</div>
       </Fold>
-      <Fold
-        section="type"
-        title="Type"
-        summary={sum([typeSize, typeWeight])}
-        open={folds.isOpen("type")}
-        onToggle={() => folds.toggle("type")}
-      >
+      <Fold section="type" title="Type" summary={sum([typeSize, typeWeight])} open={folds.isOpen("type")} onToggle={() => folds.toggle("type")}>
         <div className="v-g2">
           {field(typeSize, type, "type")}
-          {field(
-            simpleProp(
-              "lh",
-              "LH",
-              "Line height",
-              "line-height",
-              "raw",
-              NO_TOKENS,
-            ),
-            NO_TOKENS,
-            "type",
-          )}
+          {field(simpleProp("lh", "LH", "Line height", "line-height", "raw", NO_TOKENS), NO_TOKENS, "type")}
           {field(typeWeight, NO_TOKENS, "type")}
-          {field(
-            simpleProp(
-              "case",
-              "Case",
-              "Case",
-              "text-transform",
-              "raw",
-              NO_TOKENS,
-            ),
-            NO_TOKENS,
-            "type",
-          )}
-          {field(
-            simpleProp(
-              "align",
-              "Align",
-              "Text align",
-              "text-align",
-              "raw",
-              NO_TOKENS,
-            ),
-            NO_TOKENS,
-            "type",
-          )}
+          {field(simpleProp("case", "Case", "Case", "text-transform", "raw", NO_TOKENS), NO_TOKENS, "type")}
+          {field(simpleProp("align", "Align", "Text align", "text-align", "raw", NO_TOKENS), NO_TOKENS, "type")}
         </div>
       </Fold>
       <Fold
@@ -793,81 +560,22 @@ export function DesignSections({
         <div className="v-g2">
           {field(radiusSpec, radius, "border")}
           {field(shadowSpec, NO_TOKENS, "border")}
+          {field(simpleProp("opacity", "Op", "Opacity", "opacity", "raw", NO_TOKENS), NO_TOKENS, "border")}
+          {field(simpleProp("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS), NO_TOKENS, "border")}
+          {field(simpleProp("bw", "B", "Border width", "border-width", "raw", NO_TOKENS, false, "border-top-width"), NO_TOKENS, "border")}
+          {field(simpleProp("bs", "Style", "Border style", "border-style", "raw", NO_TOKENS, false, "border-top-style"), NO_TOKENS, "border")}
           {field(
-            simpleProp("opacity", "Op", "Opacity", "opacity", "raw", NO_TOKENS),
-            NO_TOKENS,
-            "border",
-          )}
-          {field(
-            simpleProp("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS),
-            NO_TOKENS,
-            "border",
-          )}
-          {field(
-            simpleProp(
-              "bw",
-              "B",
-              "Border width",
-              "border-width",
-              "raw",
-              NO_TOKENS,
-              false,
-              "border-top-width",
-            ),
-            NO_TOKENS,
-            "border",
-          )}
-          {field(
-            simpleProp(
-              "bs",
-              "Style",
-              "Border style",
-              "border-style",
-              "raw",
-              NO_TOKENS,
-              false,
-              "border-top-style",
-            ),
-            NO_TOKENS,
-            "border",
-          )}
-          {field(
-            {
-              ...simpleProp(
-                "bc",
-                "Col",
-                "Border colour",
-                "border-color",
-                "colour",
-                colour,
-                true,
-                "border-top-color",
-              ),
-              group: "Colour",
-            },
+            { ...simpleProp("bc", "Col", "Border colour", "border-color", "colour", colour, true, "border-top-color"), group: "Colour" },
             colour,
             "border",
           )}
         </div>
       </Fold>
-      {els.length === 1 && (
-        <AccessibilitySection
-          el={els[0]!}
-          frame={frame}
-          a11y={target.a11y}
-          onDone={target.refresh}
-        />
-      )}
-      {els.length === 1 && (
-        <ImageSection el={els[0]!} onDone={target.refresh} />
-      )}
-      {els.length === 1 && (
-        <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />
-      )}
+      {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
+      {els.length === 1 && <ImageSection el={els[0]!} onDone={target.refresh} />}
+      {els.length === 1 && <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />}
       {styleClipRow()}
-      {els.length === 1 && (
-        <ElementActions el={els[0]!} frame={frame} onDone={target.refresh} />
-      )}
+      {els.length === 1 && <ElementActions el={els[0]!} frame={frame} onDone={target.refresh} />}
       {picker()}
     </>
   );

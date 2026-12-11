@@ -1,7 +1,7 @@
 // IN-11 Used on, the blast radius (#233, P0-8), in a real Editor under jsdom: three live screens each report the srcs
 // on their page (`inspa:page-srcs`); StatusPill renders on two of them. Selecting it shows those two screens, each with
 // its snapshot tile (re-shot when the source refreshes it, as after a hot reload), outlined at the Component default,
-// and "Changes 2 screens"; a click selects that screen. A component on one screen only shows no Used on.
+// and "Changes 2 screens"; a click selects that screen. A component on one screen shows that screen and the sentence.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createDocStore, createFakeSnapshotSource, createSessionStore, createViewStore, Editor, type Frame } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -92,12 +92,14 @@ describe("Used on, the blast radius (IN-11, P0-8)", () => {
     expect(view.getState().selected).toBe("over");
   });
 
-  it("a component on one screen only: no Used on", async () => {
+  it("a component on one screen only: Used on is that screen and the sentence (V3-07, AU-6), no screens count", async () => {
     await mount();
     clickIn("inv", 100, 150);
     await screen.findByTestId("editor-inspector-header");
     expect(screen.getByTestId("editor-inspector-name").textContent).toBe("InvoiceTable");
-    expect(screen.queryByTestId("editor-inspector-usedon")).toBeNull();
+    const section = await screen.findByTestId("editor-inspector-usedon");
+    expect(section.querySelectorAll('[data-testid="editor-usedon-screen"]').length).toBe(1);
+    expect(screen.getByTestId("editor-usedon-sentence").textContent).toMatch(/on Invoices/);
     expect(screen.queryByTestId("editor-usedon-changes")).toBeNull();
   });
 });

@@ -42,83 +42,28 @@ import {
 } from "react";
 import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
-import {
-  checkInChrome,
-  chromeTargets,
-  openFailureText,
-  openInDefaultBrowser,
-  type OpenResult,
-} from "../frames/checkInChrome.js";
-import {
-  OverlayContext,
-  useOverlay,
-  type ElementRef,
-} from "../overlay/selection.js";
+import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type OpenResult } from "../frames/checkInChrome.js";
+import { OverlayContext, useOverlay, type ElementRef } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
 import { SegThumb, useSegThumb } from "./segThumb.js";
-import {
-  useCommands,
-  useDoc,
-  useSession,
-  useView,
-  useViewApi,
-} from "../stores.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
-import {
-  frameOf,
-  inspected,
-  isOpen,
-  multiSummary,
-  multiTitle,
-  sourceLabel,
-  type Inspected,
-} from "./context.js";
+import { frameOf, inspected, isOpen, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { AppliesTo } from "./AppliesTo.js";
 import { useFrameTree } from "../layers/LayersPanel.js";
 import { usedOnSentence, type UsedOnFacts } from "./usedOnSentence.js";
-import {
-  appliesCounts,
-  appliesOptions,
-  appliesTarget,
-  validAppliesTo,
-  type AppliesFacts,
-  type AppliesTo as AppliesChoice,
-} from "./appliesToModel.js";
+import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
-import {
-  clearShift,
-  elementRect,
-  flyTo,
-  frameRect,
-  glide,
-  panelRect,
-  RAIL_EDGE,
-} from "./glide.js";
-import {
-  scopeText,
-  sizeOptions,
-  themeOptions,
-  type Scope,
-  type SizeAt,
-  type Theme,
-} from "./scope.js";
+import { clearShift, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
+import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
-import {
-  INSPECTOR_MAX,
-  INSPECTOR_MIN,
-  useInspector,
-  useInspectorApi,
-} from "./store.js";
+import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
 import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext, useThumb } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
-import {
-  activeTenant,
-  slotWidthFor,
-  type SlotTenant,
-} from "../history/slot.js";
+import { activeTenant, slotWidthFor, type SlotTenant } from "../history/slot.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import { RunInspectorBody } from "../runs/RunInspector.js";
 import type { RunsHost } from "../runs/Runs.js";
@@ -147,10 +92,7 @@ function canvasOf(el: Element | null): HTMLElement | null {
 }
 
 /** Where the selection is on screen, for the camera's ease (the first element of several). */
-function selectionRect(
-  what: Inspected,
-  cam: { x: number; y: number; zoom: number },
-) {
+function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: number }) {
   if (what.kind === "frame") return frameRect(what.frame, cam);
   if (what.kind === "none" || !what.frame) return null;
   const el = what.kind === "multi" ? what.els[0] : what.el;
@@ -162,11 +104,7 @@ const EMPTY_RUNS_STORE = {
   subscribe: () => () => {},
 } as unknown as RunsHost["store"];
 
-export function Inspector({
-  breakpoints,
-  snapshots = NO_SNAPSHOTS,
-  runs,
-}: InspectorProps) {
+export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: InspectorProps) {
   const view = useViewApi();
   const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
@@ -174,21 +112,11 @@ export function Inspector({
   const sheet = useView((s) => s.sheet);
   const chromeHidden = useView((s) => s.chromeHidden);
   const frames = useDoc((s) => s.frames);
-  const runInspecting = useStore(
-    runs?.store ?? EMPTY_RUNS_STORE,
-    (s) => s.inspecting,
-  );
-  const what = useMemo(
-    () => inspected(selection, selected, frames),
-    [selection, selected, frames],
-  );
+  const runInspecting = useStore(runs?.store ?? EMPTY_RUNS_STORE, (s) => s.inspecting);
+  const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
   // V3-07 / V3-10: one right-slot island hosts inspect, run, or history cleanly, keeping underlying selection intact.
   const hasSelection = isOpen(what, false);
-  const tenant = activeTenant({
-    historyOpen: sheet === "history",
-    runInspecting,
-    hasSelection,
-  });
+  const tenant = activeTenant({ historyOpen: sheet === "history", runInspecting, hasSelection });
   const open = tenant !== null && !chromeHidden;
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, tenant !== null);
@@ -216,14 +144,11 @@ export function Inspector({
     if (!vw || !vh) return;
     const cam = view.getState().camera;
     const r = selectionRect(what, cam);
-    const dx = r
-      ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE)
-      : 0;
+    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
     if (dx) glide(view, { ...cam, x: cam.x + dx });
   }, [active, open, what, view, store]);
 
-  if (!present || (active === "inspect" && content.kind === "none"))
-    return null;
+  if (!present || (active === "inspect" && content.kind === "none")) return null;
   return (
     <RightSlotSheet
       tenant={active}
@@ -280,13 +205,7 @@ function RightSlotSheet({
       ref={root}
       className="v-insp ed-insp"
       role="complementary"
-      aria-label={
-        tenant === "history"
-          ? "History"
-          : tenant === "run"
-            ? "Run"
-            : "Inspector"
-      }
+      aria-label={tenant === "history" ? "History" : tenant === "run" ? "Run" : "Inspector"}
       data-region="inspector"
       data-testid="editor-inspector"
       data-tenant={tenant}
@@ -307,11 +226,7 @@ function RightSlotSheet({
       ) : content.kind !== "none" ? (
         <>
           {viewingAt && (
-            <p
-              className="ed-insp-viewing"
-              role="status"
-              data-testid="inspector-viewing"
-            >
+            <p className="ed-insp-viewing" role="status" data-testid="inspector-viewing">
               {viewingNote(viewingAt)}
             </p>
           )}
@@ -354,12 +269,7 @@ function WidthGrip() {
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    store
-      .getState()
-      .setWidth(
-        store.getState().width +
-          (e.key === "ArrowLeft" ? WIDTH_STEP : -WIDTH_STEP),
-      );
+    store.getState().setWidth(store.getState().width + (e.key === "ArrowLeft" ? WIDTH_STEP : -WIDTH_STEP));
   };
   return (
     <div
@@ -397,14 +307,7 @@ function CloseButton() {
         view.getState().select(null);
       }}
     >
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        aria-hidden="true"
-      >
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
         <path d="M4 4l8 8M12 4l-8 8" />
       </svg>
     </button>
@@ -413,19 +316,9 @@ function CloseButton() {
 
 /** IN-2: the kind icon. */
 function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
-  const common = {
-    viewBox: "0 0 16 16",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.5,
-    "aria-hidden": true,
-  } as const;
+  const common = { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, "aria-hidden": true } as const;
   return (
-    <span
-      className="ed-insp-kind"
-      data-kind={kind}
-      data-testid="editor-inspector-kind"
-    >
+    <span className="ed-insp-kind" data-kind={kind} data-testid="editor-inspector-kind">
       {kind === "component" ? (
         <svg {...common} strokeLinejoin="round">
           <path d="M8 2.5L13.5 8 8 13.5 2.5 8z" />
@@ -443,24 +336,12 @@ function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
   );
 }
 
-function Body({
-  what,
-  canvas,
-}: {
-  what: Exclude<Inspected, { kind: "none" }>;
-  canvas: () => HTMLElement | null;
-}) {
+function Body({ what, canvas }: { what: Exclude<Inspected, { kind: "none" }>; canvas: () => HTMLElement | null }) {
   if (what.kind === "frame") return <FrameContext frame={what.frame} />;
   return <SelectionContext what={what} canvas={canvas} />;
 }
 
-function SelectionContext({
-  what,
-  canvas,
-}: {
-  what: Exclude<Inspected, { kind: "none" | "frame" }>;
-  canvas: () => HTMLElement | null;
-}) {
+function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "none" | "frame" }>; canvas: () => HTMLElement | null }) {
   const commands = useCommands();
   const tab = useInspector((s) => s.tab);
   const store = useInspectorApi();
@@ -469,11 +350,7 @@ function SelectionContext({
   const multi = what.kind === "multi";
   const el = multi ? what.els[0]! : what.el;
   const name = multi ? multiTitle(what.els.length) : el.name;
-  const kind = multi
-    ? null
-    : what.kind === "component"
-      ? "component"
-      : "element";
+  const kind = multi ? null : what.kind === "component" ? "component" : "element";
   const current = tab;
   const tabs: Array<{ id: "design" | "code"; label: string }> = [
     { id: "design", label: "Design" },
@@ -497,49 +374,28 @@ function SelectionContext({
   // MO-INS-4: one thumb glides between Design and Code.
   useSegThumb(track, current);
   // MO-INS-3: another selection keeps the sheet's shape; its name and source crossfade in place.
-  const who = multi
-    ? `multi:${what.els.length}`
-    : `${el.frameId}|${el.src}|${el.nth}`;
+  const who = multi ? `multi:${what.els.length}` : `${el.frameId}|${el.src}|${el.nth}`;
   return (
     <>
       <div className="v-ih" data-testid="editor-inspector-header">
         <div className="t">
           {kind && <KindIcon kind={kind} />}
-          <span
-            key={who}
-            className="n ed-xfade"
-            data-testid="editor-inspector-name"
-          >
+          <span key={who} className="n ed-xfade" data-testid="editor-inspector-name">
             {name}
           </span>
           {frame && <ScopeChip frame={frame} />}
           <CloseButton />
         </div>
         {multi ? (
-          <span
-            key={who}
-            className="src ed-xfade"
-            data-testid="editor-inspector-src"
-          >
+          <span key={who} className="src ed-xfade" data-testid="editor-inspector-src">
             {multiSummary(what.els)}
           </span>
         ) : (
-          <SourceLine
-            key={who}
-            src={el.src}
-            frame={frame}
-            open={commands.openSource}
-          />
+          <SourceLine key={who} src={el.src} frame={frame} open={commands.openSource} />
         )}
       </div>
       {
-        <div
-          ref={track}
-          className="v-iseg ed-seg ed-tabs"
-          role="tablist"
-          aria-label="Inspector tabs"
-          onKeyDown={onTabKey}
-        >
+        <div ref={track} className="v-iseg ed-seg ed-tabs" role="tablist" aria-label="Inspector tabs" onKeyDown={onTabKey}>
           <SegThumb />
           {tabs.map((t) => (
             <button
@@ -559,12 +415,7 @@ function SelectionContext({
           ))}
         </div>
       }
-      <TabBody
-        key={current}
-        id={`${ids}-panel`}
-        labelledBy={`${ids}-${current}`}
-        animate={switched.current}
-      >
+      <TabBody key={current} id={`${ids}-panel`} labelledBy={`${ids}-${current}`} animate={switched.current}>
         {current === "code" ? (
           <CodeTab els={multi ? what.els : [what.el]} />
         ) : // IN-4 Applies to, then the Design sections (#547), then IN-11 Used on; IN-5 Props comes with the rest of #547.
@@ -572,19 +423,8 @@ function SelectionContext({
           <ComponentDesign el={what.el} frame={frame} canvas={canvas} />
         ) : (
           <>
-            <DesignSections
-              frame={frame}
-              els={multi ? what.els : [what.el]}
-              kind="element"
-            />
-            {multi && (
-              <UsedOnSection
-                el={what.els[0]!}
-                els={what.els}
-                edit={null}
-                canvas={canvas}
-              />
-            )}
+            <DesignSections frame={frame} els={multi ? what.els : [what.el]} kind="element" />
+            {multi && <UsedOnSection el={what.els[0]!} els={what.els} edit={null} canvas={canvas} />}
           </>
         )}
       </TabBody>
@@ -593,46 +433,21 @@ function SelectionContext({
 }
 
 /** MO-INS-4: a tab's body comes in on glide (y 6 → 0, from its top edge) as the thumb glides; the old one is gone at once. */
-function TabBody({
-  id,
-  labelledBy,
-  animate,
-  children,
-}: {
-  id: string;
-  labelledBy: string;
-  animate: boolean;
-  children: React.ReactNode;
-}) {
+function TabBody({ id, labelledBy, animate, children }: { id: string; labelledBy: string; animate: boolean; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (animate && ref.current)
-      void liquid.enter(ref.current, { spring: "glide", origin: "50% 0%" });
+    if (animate && ref.current) void liquid.enter(ref.current, { spring: "glide", origin: "50% 0%" });
     // Only on mount: a body that stays is not entered again.
   }, []);
   return (
-    <div
-      ref={ref}
-      className="ed-insp-body"
-      role="tabpanel"
-      id={id}
-      aria-labelledby={labelledBy}
-    >
+    <div ref={ref} className="ed-insp-body" role="tabpanel" id={id} aria-labelledby={labelledBy}>
       {children}
     </div>
   );
 }
 
 /** IN-2: the source path and line in mono; a click opens it in the editor app. */
-function SourceLine({
-  src,
-  frame,
-  open,
-}: {
-  src: string;
-  frame: Frame | null;
-  open: ((src: string) => void) | undefined;
-}) {
+function SourceLine({ src, frame, open }: { src: string; frame: Frame | null; open: ((src: string) => void) | undefined }) {
   const label = sourceLabel(src);
   return (
     <button
@@ -719,10 +534,7 @@ function ScopeMenu({
     const a = anchor.current?.getBoundingClientRect();
     if (!a) return;
     const w = ref.current?.offsetWidth || 248;
-    setAt({
-      left: Math.max(12, Math.min(a.left, window.innerWidth - 12 - w)),
-      top: a.bottom + 4,
-    });
+    setAt({ left: Math.max(12, Math.min(a.left, window.innerWidth - 12 - w)), top: a.bottom + 4 });
   }, [anchor]);
   // docs/polish.md, Menus: scale .97 to 1 and fade, from the kit's start pose.
   useLayoutEffect(() => {
@@ -731,9 +543,7 @@ function ScopeMenu({
     el.setAttribute("data-starting-style", "");
     let second = 0;
     const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() =>
-        el.removeAttribute("data-starting-style"),
-      );
+      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
     });
     return () => {
       cancelAnimationFrame(first);
@@ -751,8 +561,7 @@ function ScopeMenu({
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node | null;
-      if (t && (ref.current?.contains(t) || anchor.current?.contains(t)))
-        return;
+      if (t && (ref.current?.contains(t) || anchor.current?.contains(t))) return;
       close.current(false);
     };
     document.addEventListener("keydown", onKey, true);
@@ -765,31 +574,12 @@ function ScopeMenu({
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const items = [
-      ...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]") ??
-        []),
-    ];
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]") ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
-    items[
-      (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
-    ]?.focus();
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   };
-  const row = (
-    on: boolean,
-    label: string,
-    prefix: string,
-    pick: () => void,
-    testId: string,
-  ) => (
-    <button
-      key={testId}
-      type="button"
-      role="menuitemradio"
-      aria-checked={on}
-      className={`v-li${on ? " v-li--on" : ""}`}
-      data-testid={testId}
-      onClick={pick}
-    >
+  const row = (on: boolean, label: string, prefix: string, pick: () => void, testId: string) => (
+    <button key={testId} type="button" role="menuitemradio" aria-checked={on} className={`v-li${on ? " v-li--on" : ""}`} data-testid={testId} onClick={pick}>
       {label}
       {prefix && <span className="k2">{prefix}</span>}
     </button>
@@ -807,25 +597,13 @@ function ScopeMenu({
       <div role="group" aria-label="Sizes">
         <span className="v-gh">Write this edit to</span>
         {sizeOptions(size, tailwind).map((o) =>
-          row(
-            scope.size === o.id,
-            o.label,
-            o.prefix,
-            () => onPick({ ...scope, size: o.id }),
-            `editor-scope-size-${o.id}`,
-          ),
+          row(scope.size === o.id, o.label, o.prefix, () => onPick({ ...scope, size: o.id }), `editor-scope-size-${o.id}`),
         )}
       </div>
       <div className="v-sep" role="separator" />
       <div role="group" aria-label="Themes">
         {themeOptions(theme, tailwind).map((o) =>
-          row(
-            scope.theme === o.id,
-            o.label,
-            o.prefix,
-            () => onPick({ ...scope, theme: o.id }),
-            `editor-scope-theme-${o.id}`,
-          ),
+          row(scope.theme === o.id, o.label, o.prefix, () => onPick({ ...scope, theme: o.id }), `editor-scope-theme-${o.id}`),
         )}
       </div>
     </div>
@@ -840,41 +618,21 @@ function ScopeMenu({
  * line, inside the component's file, so it is a Component edit (appliesToModel.ts). The counts come from the frame's
  * layers tree (asked the way the Layers panel asks it) and the component's uses (`getUses`), each left out until known.
  */
-function ComponentDesign({
-  el,
-  frame,
-  canvas,
-}: {
-  el: ElementRef;
-  frame: Frame | null;
-  canvas: () => HTMLElement | null;
-}) {
-  const [chosen, setChosen] = useState<{
-    src: string;
-    choice: AppliesChoice;
-  } | null>(null);
+function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame | null; canvas: () => HTMLElement | null }) {
+  const [chosen, setChosen] = useState<{ src: string; choice: AppliesChoice } | null>(null);
   const counts = useAppliesCounts(el, frame);
   const commands = useCommands();
   // The host sends an instance's edit to the agent at its call site, so This one and Like this can be picked; Component stays the default (a direct write).
   const facts: AppliesFacts = { canCarry: !!commands.writeStyle, ...counts };
   // V3-07 state 1 (AU-6): a new selection opens on Like this when it can be picked, never Everywhere (validAppliesTo's default).
-  const choice = validAppliesTo(
-    chosen?.src === el.src ? chosen.choice : null,
-    facts,
-  );
+  const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : null, facts);
   const edit = useMemo(() => appliesTarget(choice, el.src), [choice, el.src]);
   const options = appliesOptions(facts);
   // MO-INS-5: Like this rings every element in the scope on the canvas (overlay/LikeRings.tsx draws them).
   const inspector = useInspectorApi();
   useEffect(() => {
     if (choice !== "like") return;
-    inspector
-      .getState()
-      .setLike({
-        frameId: el.frameId,
-        src: el.src,
-        ...(el.usage ? { usage: el.usage } : {}),
-      });
+    inspector.getState().setLike({ frameId: el.frameId, src: el.src, ...(el.usage ? { usage: el.usage } : {}) });
     return () => inspector.getState().setLike(null);
   }, [choice, el.frameId, el.src, el.usage, inspector]);
   // V3-07 Announcements: "Applies to Like this, 3 elements" on a scope change (not on select: the overlay says that).
@@ -882,59 +640,27 @@ function ComponentDesign({
   const pick = (next: AppliesChoice) => {
     setChosen({ src: el.src, choice: next });
     const o = options.find((x) => x.id === next);
-    if (o)
-      setSaid(
-        `Applies to ${o.label}${o.count !== undefined ? `, ${o.count} ${o.count === 1 ? "element" : "elements"}` : ""}`,
-      );
+    if (o) setSaid(`Applies to ${o.label}${o.count !== undefined ? `, ${o.count} ${o.count === 1 ? "element" : "elements"}` : ""}`);
   };
   return (
     <>
       <AppliesTo options={options} value={choice} onChange={pick} />
-      <p
-        className="ed-f-vh"
-        role="status"
-        aria-live="polite"
-        data-testid="editor-inspector-live"
-      >
+      <p className="ed-f-vh" role="status" aria-live="polite" data-testid="editor-inspector-live">
         {said}
       </p>
       <PropsSection el={el} {...(frame?.route ? { route: frame.route } : {})} />
-      {el.usage && (
-        <SlotsSection
-          site={el.usage}
-          {...(frame?.route ? { route: frame.route } : {})}
-          version={0}
-          onDone={() => undefined}
-        />
-      )}
-      <DesignSections
-        frame={frame}
-        els={[el]}
-        appliesTo={choice}
-        kind="component"
-      />
-      <UsedOnSection
-        el={el}
-        edit={edit}
-        canvas={canvas}
-        say={{ choice, name: el.name, screen: frame?.name ?? null, ...counts }}
-      />
+      {el.usage && <SlotsSection site={el.usage} {...(frame?.route ? { route: frame.route } : {})} version={0} onDone={() => undefined} />}
+      <DesignSections frame={frame} els={[el]} appliesTo={choice} kind="component" />
+      <UsedOnSection el={el} edit={edit} canvas={canvas} say={{ choice, name: el.name, screen: frame?.name ?? null, ...counts }} />
     </>
   );
 }
 
 /** IN-4's counts for `el`: Like this from its frame's layers tree, Component from the component's uses. */
-function useAppliesCounts(
-  el: ElementRef,
-  frame: Frame | null,
-): Pick<AppliesFacts, "likeThis" | "uses"> {
+function useAppliesCounts(el: ElementRef, frame: Frame | null): Pick<AppliesFacts, "likeThis" | "uses"> {
   const { getUses } = useCommands();
   const live = frame && !frame.draft && frame.src ? frame : null;
-  const { tree } = useFrameTree(
-    live ? live.id : null,
-    live ? live.src! : null,
-    0,
-  );
+  const { tree } = useFrameTree(live ? live.id : null, live ? live.src! : null, 0);
   const [uses, setUses] = useState<{ name: string; n: number } | null>(null);
   useEffect(() => {
     if (!getUses || !el.isComponent) return;
@@ -949,15 +675,7 @@ function useAppliesCounts(
     };
   }, [getUses, el.name, el.isComponent]);
   const ready = tree.status === "ready" ? tree : null;
-  return useMemo(
-    () =>
-      appliesCounts(
-        ready,
-        el,
-        uses && uses.name === el.name ? uses.n : undefined,
-      ),
-    [ready, el, uses],
-  );
+  return useMemo(() => appliesCounts(ready, el, uses && uses.name === el.name ? uses.n : undefined), [ready, el, uses]);
 }
 
 /** IN-11 Used on: the blast radius of an edit at the Applies to choice, before it lands (P0-8). */
@@ -988,29 +706,22 @@ function UsedOnSection({
       const loc = parseSrcLocation(e.src);
       // A Component edit writes the component's file, so what it changes is every screen that renders it; an instance
       // edit (This one, Like this) changes the screens that render its line. With none chosen (several things): the line.
-      const one = usedOn(
-        frames,
-        srcs,
-        loc ? { file: loc.file } : null,
-        edit ?? (loc ? { file: loc.file, line: loc.line } : null),
-        e.frameId,
-      );
+      const one = usedOn(frames, srcs, loc ? { file: loc.file } : null, edit ?? (loc ? { file: loc.file, line: loc.line } : null), e.frameId);
       for (const f of one.screens) if (!screens.includes(f)) screens.push(f);
       for (const id of one.changes) if (!changes.includes(id)) changes.push(id);
     }
-    return {
-      screens: [
-        ...screens.filter((f) => changes.includes(f.id)),
-        ...screens.filter((f) => !changes.includes(f.id)),
-      ],
-      changes,
-    };
-  }, [frames, srcs, edit, all]);
+    // V3-07 Used on is always there for one component (AU-6): on one screen it is that screen, and the sentence says
+    // the edit stays on it. Several things selected keep IN-11's rule: nothing to warn about on one screen.
+    if (!screens.length && say) {
+      const here = frames.find((f) => f.id === el.frameId);
+      if (here) return { screens: [here], changes: [here.id] };
+    }
+    return { screens: [...screens.filter((f) => changes.includes(f.id)), ...screens.filter((f) => !changes.includes(f.id))], changes };
+  }, [frames, srcs, edit, all, say, el.frameId]);
   if (!u.screens.length) return null;
   const go = (f: Frame) => {
     const c = canvas();
-    if (c?.clientWidth && c.clientHeight)
-      flyTo(view, f, c.clientWidth, c.clientHeight, store.getState().width);
+    if (c?.clientWidth && c.clientHeight) flyTo(view, f, c.clientWidth, c.clientHeight, store.getState().width);
     view.getState().select(f.id);
   };
   const shown = u.screens.slice(0, THUMBS);
@@ -1019,19 +730,12 @@ function UsedOnSection({
     <div className="v-sec" data-testid="editor-inspector-usedon">
       <span className="v-sh">
         Used on
-        <span className="n">
-          {u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}
-        </span>
+        <span className="n">{u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}</span>
       </span>
       {
         <div className="v-blast">
           {shown.map((f) => (
-            <UsedOnThumb
-              key={f.id}
-              frame={f}
-              hit={u.changes.includes(f.id)}
-              onGo={go}
-            />
+            <UsedOnThumb key={f.id} frame={f} hit={u.changes.includes(f.id)} onGo={go} />
           ))}
           {more > 0 && (
             <span className="more" aria-label={`and ${more} more`}>
@@ -1042,21 +746,13 @@ function UsedOnSection({
       }
       {/* V3-07 Used on: one sentence saying what the current scope will change; it crossfades when Applies to changes (MO-INS-6). */}
       {say && (
-        <p
-          key={say.choice}
-          className="ed-insp-note ed-insp-blast ed-xfade"
-          aria-live="polite"
-          data-testid="editor-usedon-sentence"
-        >
+        <p key={say.choice} className="ed-insp-note ed-insp-blast ed-xfade" aria-live="polite" data-testid="editor-usedon-sentence">
           {usedOnSentence({ ...say, screens: u.changes.length })}
         </p>
       )}
       {/* P0-8: before the edit lands, how many screens it changes (the outlined ones), the current one included. */}
       {u.changes.length > 1 && (
-        <p
-          className="ed-insp-note ed-insp-blast"
-          data-testid="editor-usedon-changes"
-        >
+        <p className="ed-insp-note ed-insp-blast" data-testid="editor-usedon-changes">
           Changes {u.changes.length} screens
         </p>
       )}
@@ -1065,15 +761,7 @@ function UsedOnSection({
 }
 
 /** One Used on screen: its snapshot tile (re-shot after a hot reload), outlined when this edit changes it. */
-function UsedOnThumb({
-  frame: f,
-  hit,
-  onGo,
-}: {
-  frame: Frame;
-  hit: boolean;
-  onGo: (f: Frame) => void;
-}) {
+function UsedOnThumb({ frame: f, hit, onGo }: { frame: Frame; hit: boolean; onGo: (f: Frame) => void }) {
   const tile = useThumb(f.id);
   return (
     <button
@@ -1111,14 +799,8 @@ function FrameContext({ frame }: { frame: Frame }) {
   useEffect(() => setFailed(null), [frame.id]);
   const targets = chromeTargets([frame], [frame.id], appUrl);
   // In the click's own task: an await before it loses the gesture and the pop-up blocker stops the window.
-  const check = () =>
-    void checkInChrome(targets).then((r) =>
-      setFailed(r === "opened" ? null : r),
-    );
-  const fallback = () =>
-    void openInDefaultBrowser(targets).then((r) =>
-      setFailed(r === "opened" ? null : r),
-    );
+  const check = () => void checkInChrome(targets).then((r) => setFailed(r === "opened" ? null : r));
+  const fallback = () => void openInDefaultBrowser(targets).then((r) => setFailed(r === "opened" ? null : r));
   const note = failed ? openFailureText(failed) : null;
   return (
     <>
@@ -1145,11 +827,7 @@ function FrameContext({ frame }: { frame: Frame }) {
             type="button"
             className="ip-kit-btn ip-kit-btn--sm"
             aria-disabled={targets.length ? undefined : true}
-            title={
-              targets.length
-                ? "Open this screen in Chrome at its size"
-                : "Nothing to open: no app is running for this screen"
-            }
+            title={targets.length ? "Open this screen in Chrome at its size" : "Nothing to open: no app is running for this screen"}
             data-testid="editor-inspector-chrome"
             onClick={targets.length ? check : undefined}
           >
@@ -1160,11 +838,7 @@ function FrameContext({ frame }: { frame: Frame }) {
               type="button"
               className="ip-kit-btn ip-kit-btn--sm"
               aria-disabled={compare ? undefined : true}
-              title={
-                compare
-                  ? undefined
-                  : "Nothing to compare: no app is running for this screen"
-              }
+              title={compare ? undefined : "Nothing to compare: no app is running for this screen"}
               data-testid="editor-inspector-compare"
               onClick={compare ? () => compare(frame.id) : undefined}
             >
@@ -1172,20 +846,12 @@ function FrameContext({ frame }: { frame: Frame }) {
             </button>
           )}
           {note && (
-            <p
-              className="ed-insp-note"
-              role="status"
-              data-testid="editor-inspector-chrome-note"
-            >
+            <p className="ed-insp-note" role="status" data-testid="editor-inspector-chrome-note">
               {note}
               {failed === "chrome-failed" && (
                 <>
                   {" "}
-                  <button
-                    type="button"
-                    className="ed-insp-link"
-                    onClick={fallback}
-                  >
+                  <button type="button" className="ed-insp-link" onClick={fallback}>
                     Open in default browser
                   </button>
                 </>

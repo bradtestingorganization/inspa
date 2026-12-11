@@ -11,28 +11,11 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
-  screens: [
-    {
-      id: "s1",
-      route: "/invoices",
-      label: "Invoices",
-      viewport: "desktop",
-      x: 0,
-      y: 0,
-      w: 1280,
-      h: 800,
-    },
-  ],
+  screens: [{ id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
   sections: [],
   flows: [],
 };
@@ -58,10 +41,7 @@ test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   hold?.remove();
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
@@ -80,26 +60,13 @@ async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(FRAME)).toHaveAttribute("data-loaded", "", {
-    timeout: 60_000,
-  });
-  await expect(
-    page.frameLocator(FRAME).locator(".invoice-table .pill").first(),
-  ).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute(
-    "data-boxes",
-    /[1-9]/,
-    { timeout: 30_000 },
-  );
+  await expect(page.locator(FRAME)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.frameLocator(FRAME).locator(".invoice-table .pill").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
 /** Where `sel` (the nth match) is on the page, through the frame's zoom. */
-async function pagePoint(
-  page: Page,
-  sel: string,
-  nth = 0,
-  at: "left" | "right" = "left",
-) {
+async function pagePoint(page: Page, sel: string, nth = 0, at: "left" | "right" = "left") {
   const f = await page.locator(FRAME).evaluate((el: HTMLIFrameElement) => {
     const r = el.getBoundingClientRect();
     return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
@@ -110,31 +77,18 @@ async function pagePoint(
     .nth(nth)
     .evaluate((el, side) => {
       const b = el.getBoundingClientRect();
-      return {
-        x: side === "right" ? b.right - 6 : b.left + 8,
-        y: b.top + b.height / 2,
-      };
+      return { x: side === "right" ? b.right - 6 : b.left + 8, y: b.top + b.height / 2 };
     }, at);
   return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
 }
 
 /** Hovers `sel` until the overlay names it `name`, then clicks it. */
-async function select(
-  page: Page,
-  sel: string,
-  name: string,
-  nth = 0,
-  at: "left" | "right" = "left",
-) {
+async function select(page: Page, sel: string, name: string, nth = 0, at: "left" | "right" = "left") {
   await expect(async () => {
     const p = await pagePoint(page, sel, nth, at);
     await page.mouse.move(5, 5);
     await page.mouse.move(p.x, p.y);
-    await expect(page.getByTestId("editor-hover")).toHaveAttribute(
-      "data-name",
-      name,
-      { timeout: 1000 },
-    );
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1000 });
   }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
@@ -153,16 +107,12 @@ async function unfold(page: Page, section: string) {
   await expect(head).toBeVisible({ timeout: 15_000 });
   if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
   await expect(head).toHaveAttribute("aria-expanded", "true");
-  await expect(
-    page.getByTestId(`editor-design-${section}`).locator("[data-fold-body]"),
-  ).toHaveAttribute("data-state", "open");
+  await expect(page.getByTestId(`editor-design-${section}`).locator("[data-fold-body]")).toHaveAttribute("data-state", "open");
 }
 
 /** StatusPill's source, both files: the engine writes a direct style edit where it can (an inline style on the JSX here). */
 function source(): string {
-  return ["src/components/StatusPill.tsx", "src/components/StatusPill.css"]
-    .map((f) => readFileSync(join(app, f), "utf8"))
-    .join("\n");
+  return ["src/components/StatusPill.tsx", "src/components/StatusPill.css"].map((f) => readFileSync(join(app, f), "utf8")).join("\n");
 }
 
 /** The token chip of a field: its name as shown. */
@@ -185,27 +135,18 @@ async function sheetTexts(insp: Locator): Promise<string[]> {
   });
 }
 
-test("T-INS-05: selecting a StatusPill opens the sheet on it, its source line, and no raw variable anywhere", async ({
-  page,
-}) => {
+test("T-INS-05: selecting a StatusPill opens the sheet on it, its source line, and no raw variable anywhere", async ({ page }) => {
   await open(page);
   const insp = await selectPill(page);
   await expect(insp).toHaveAttribute("data-tenant", "inspect");
   // The sheet names its motion token (glide; the fade under the suite's default reduced motion, V3-01 M8).
   await expect(insp).toHaveAttribute("data-motion", /^(glide|fade)$/);
-  await expect(page.getByTestId("editor-inspector-name")).toHaveText(
-    "StatusPill",
-  );
+  await expect(page.getByTestId("editor-inspector-name")).toHaveText("StatusPill");
   // The file name, not its path (V3-07 Header: "StatusPill.tsx:7 · on Invoices").
-  await expect(page.getByTestId("editor-inspector-src")).toHaveText(
-    /^StatusPill\.tsx:\d+ · on Invoices$/,
-  );
+  await expect(page.getByTestId("editor-inspector-src")).toHaveText(/^StatusPill\.tsx:\d+ · on Invoices$/);
   // Wait for the styles (the skeleton reads the component first), then open every section so folded values count too.
-  await expect(page.getByTestId("editor-design-colour-head")).toBeVisible({
-    timeout: 15_000,
-  });
-  for (const s of ["layout", "spacing", "type", "colour", "border"])
-    await unfold(page, s);
+  await expect(page.getByTestId("editor-design-colour-head")).toBeVisible({ timeout: 15_000 });
+  for (const s of ["layout", "spacing", "type", "colour", "border"]) await unfold(page, s);
   const texts = await sheetTexts(insp);
   expect(texts.length).toBeGreaterThan(10);
   const bad = texts.filter((t) => /--[a-z]|var\(|…$/.test(t));
@@ -218,16 +159,13 @@ test("T-INS-05: selecting a StatusPill opens the sheet on it, its source line, a
   await expect(fill.locator(".ed-res")).toHaveText(/^#[0-9a-f]{6}$/);
 });
 
-test("T-INS-06: Esc on the canvas removes the sheet after its exit; the empty inspector never renders", async ({
-  page,
-}) => {
+test("T-INS-06: Esc on the canvas removes the sheet after its exit; the empty inspector never renders", async ({ page }) => {
   await open(page);
   await page.evaluate(() => {
     const w = window as unknown as { __sawEmpty?: boolean };
     w.__sawEmpty = false;
     new MutationObserver(() => {
-      if (document.querySelector('[data-testid="editor-inspector-empty"]'))
-        w.__sawEmpty = true;
+      if (document.querySelector('[data-testid="editor-inspector-empty"]')) w.__sawEmpty = true;
     }).observe(document.body, { subtree: true, childList: true });
   });
   // Nothing selected: no sheet at all.
@@ -236,25 +174,15 @@ test("T-INS-06: Esc on the canvas removes the sheet after its exit; the empty in
   await page.mouse.move(5, 450);
   await page.keyboard.press("Escape");
   await expect(insp).toHaveAttribute("data-state", "closing");
-  await expect(page.getByTestId("editor-inspector")).toHaveCount(0, {
-    timeout: 2000,
-  });
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { __sawEmpty?: boolean }).__sawEmpty,
-    ),
-  ).toBe(false);
+  await expect(page.getByTestId("editor-inspector")).toHaveCount(0, { timeout: 2000 });
+  expect(await page.evaluate(() => (window as unknown as { __sawEmpty?: boolean }).__sawEmpty)).toBe(false);
   // The close button does the same.
   await selectPill(page);
   await page.getByTestId("editor-inspector-close").click();
-  await expect(page.getByTestId("editor-inspector")).toHaveCount(0, {
-    timeout: 2000,
-  });
+  await expect(page.getByTestId("editor-inspector")).toHaveCount(0, { timeout: 2000 });
 });
 
-test("T-INS-07: Like this rings every match on the canvas and the thumb glides onto it", async ({
-  page,
-}) => {
+test("T-INS-07: Like this rings every match on the canvas and the thumb glides onto it", async ({ page }) => {
   await open(page);
   await selectPill(page);
   const like = page.getByTestId("editor-applies-like");
@@ -277,15 +205,9 @@ test("T-INS-07: Like this rings every match on the canvas and the thumb glides o
   expect(visible).toBeLessThanOrEqual(n);
   await like.click();
   await expect(like).toHaveAttribute("aria-checked", "true");
-  await expect(
-    page.getByTestId("editor-overlay").locator("[data-like]"),
-  ).toHaveCount(visible);
-  await expect(page.getByTestId("editor-inspector-live")).toHaveText(
-    `Applies to Like this, ${n} elements`,
-  );
-  const thumb = page
-    .getByTestId("editor-inspector-applies")
-    .locator('[data-glide="seg-thumb"]');
+  await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(visible);
+  await expect(page.getByTestId("editor-inspector-live")).toHaveText(`Applies to Like this, ${n} elements`);
+  const thumb = page.getByTestId("editor-inspector-applies").locator('[data-glide="seg-thumb"]');
   await expect(thumb).toHaveCount(1);
   // After the glide settles, the thumb sits on the button.
   await expect(async () => {
@@ -298,28 +220,19 @@ test("T-INS-07: Like this rings every match on the canvas and the thumb glides o
   }).toPass({ timeout: 3000 });
   // Back to Everywhere: the rings go.
   await page.getByTestId("editor-applies-component").click();
-  await expect(
-    page.getByTestId("editor-overlay").locator("[data-like]"),
-  ).toHaveCount(0);
+  await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
   // The tabs have the same gliding thumb.
   await page.getByTestId("editor-inspector-tab-code").click();
-  const tabThumb = page
-    .getByTestId("editor-inspector")
-    .locator('[role="tablist"] [data-glide="seg-thumb"]');
+  const tabThumb = page.getByTestId("editor-inspector").locator('[role="tablist"] [data-glide="seg-thumb"]');
   await expect(tabThumb).toHaveCount(1);
   await expect(async () => {
-    const [t, b] = await Promise.all([
-      tabThumb.boundingBox(),
-      page.getByTestId("editor-inspector-tab-code").boundingBox(),
-    ]);
+    const [t, b] = await Promise.all([tabThumb.boundingBox(), page.getByTestId("editor-inspector-tab-code").boundingBox()]);
     expect(Math.abs(t!.x - b!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(t!.width - b!.width)).toBeLessThanOrEqual(1);
   }).toPass({ timeout: 3000 });
 });
 
-test("T-INS-08: ↑ on the spacing X field steps to the next token, the frame follows, ⌘Z puts it back", async ({
-  page,
-}) => {
+test("T-INS-08: ↑ on the spacing X field steps to the next token, the frame follows, ⌘Z puts it back", async ({ page }) => {
   await open(page);
   const before = source();
   await selectPill(page);
@@ -328,13 +241,8 @@ test("T-INS-08: ↑ on the spacing X field steps to the next token, the frame fo
   await expect(x).toHaveAttribute("data-value-kind", "token");
   const from = (await chip(x).textContent())!.trim();
   expect(from).toMatch(/^space-\d+$/);
-  const pill = page
-    .frameLocator(FRAME)
-    .locator(".invoice-table .pill--overdue")
-    .first();
-  const startPad = await pill.evaluate(
-    (el) => getComputedStyle(el).paddingLeft,
-  );
+  const pill = page.frameLocator(FRAME).locator(".invoice-table .pill--overdue").first();
+  const startPad = await pill.evaluate((el) => getComputedStyle(el).paddingLeft);
   await x.locator("input").focus();
   await page.keyboard.press("ArrowUp");
   await expect(chip(x)).not.toHaveText(from);
@@ -348,19 +256,13 @@ test("T-INS-08: ↑ on the spacing X field steps to the next token, the frame fo
   await expect.poll(source, { timeout: 15_000 }).toContain(`var(--${to})`);
   await expect(pill).toHaveCSS("padding-left", stepped, { timeout: 15_000 });
   // The change is a step in History once it has landed (the History button's dot); then ⌘Z takes it back.
-  await expect(page.getByTestId("editor-steps")).toHaveAttribute(
-    "data-new",
-    "",
-    { timeout: 30_000 },
-  );
+  await expect(page.getByTestId("editor-steps")).toHaveAttribute("data-new", "", { timeout: 30_000 });
   await page.locator("body").press("ControlOrMeta+z");
   await expect.poll(source, { timeout: 15_000 }).toBe(before);
   await expect(pill).toHaveCSS("padding-left", startPad, { timeout: 15_000 });
 });
 
-test("T-INS-09: the fill chip opens the swatch picker on the current token; → and ↵ pick the next one", async ({
-  page,
-}) => {
+test("T-INS-09: the fill chip opens the swatch picker on the current token; → and ↵ pick the next one", async ({ page }) => {
   await open(page);
   await selectPill(page);
   await unfold(page, "colour");
@@ -375,44 +277,27 @@ test("T-INS-09: the fill chip opens the swatch picker on the current token; → 
   await expect(focused).toHaveCount(1);
   await expect(focused).toHaveAttribute("data-token", current!);
   // Swatches go 8 to a row.
-  await expect(picker.locator(".ed-swatches")).toHaveCSS(
-    "grid-template-columns",
-    /^(\S+\s){7}\S+$/,
-  );
-  const next = await picker
-    .locator('[role="option"][data-token]')
-    .evaluateAll((els, cur) => {
-      const i = els.findIndex((e) => e.getAttribute("data-token") === cur);
-      return els[i + 1]?.getAttribute("data-token") ?? null;
-    }, current);
+  await expect(picker.locator(".ed-swatches")).toHaveCSS("grid-template-columns", /^(\S+\s){7}\S+$/);
+  const next = await picker.locator('[role="option"][data-token]').evaluateAll((els, cur) => {
+    const i = els.findIndex((e) => e.getAttribute("data-token") === cur);
+    return els[i + 1]?.getAttribute("data-token") ?? null;
+  }, current);
   expect(next).toBeTruthy();
   await page.keyboard.press("ArrowRight");
   await expect(focused).toHaveAttribute("data-token", next!);
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("editor-tokpick")).toHaveCount(0, {
-    timeout: 2000,
-  });
+  await expect(page.getByTestId("editor-tokpick")).toHaveCount(0, { timeout: 2000 });
   await expect(chip(fill)).toHaveText(next!.replace(/^--/, ""));
   await expect(fill.locator("input")).toBeFocused();
 });
 
-test("T-INS-10: scrubbing the X field steps two tokens for 24 px; Esc before release keeps the value", async ({
-  page,
-}) => {
+test("T-INS-10: scrubbing the X field steps two tokens for 24 px; Esc before release keeps the value", async ({ page }) => {
   await open(page);
   await selectPill(page);
   await unfold(page, "spacing");
   const x = page.getByTestId("editor-field-pad-x");
   // The demo's space scale (examples/ledgerly tokens.css): space-1 4px … space-7 48px, in order.
-  const scale = [
-    "space-1",
-    "space-2",
-    "space-3",
-    "space-4",
-    "space-5",
-    "space-6",
-    "space-7",
-  ];
+  const scale = ["space-1", "space-2", "space-3", "space-4", "space-5", "space-6", "space-7"];
   const from = (await chip(x).textContent())!.trim();
   expect(scale).toContain(from);
   const box = (await x.boundingBox())!;
@@ -430,24 +315,16 @@ test("T-INS-10: scrubbing the X field steps two tokens for 24 px; Esc before rel
   await page.mouse.down();
   await page.mouse.move(box.x + 8 + 24, y, { steps: 6 });
   await page.mouse.up();
-  await expect(chip(x)).toHaveText(scale[scale.indexOf(from) + 2]!, {
-    timeout: 15_000,
-  });
-  await expect
-    .poll(source, { timeout: 15_000 })
-    .toContain(`var(--${scale[scale.indexOf(from) + 2]})`);
+  await expect(chip(x)).toHaveText(scale[scale.indexOf(from) + 2]!, { timeout: 15_000 });
+  await expect.poll(source, { timeout: 15_000 }).toContain(`var(--${scale[scale.indexOf(from) + 2]})`);
 });
 
-test("T-INS-11: folding Type keeps a summary on its header, and a reload keeps it folded", async ({
-  page,
-}) => {
+test("T-INS-11: folding Type keeps a summary on its header, and a reload keeps it folded", async ({ page }) => {
   await open(page);
   await selectPill(page);
   await unfold(page, "type");
   const head = page.getByTestId("editor-design-type-head");
-  const body = page
-    .getByTestId("editor-design-type")
-    .locator("[data-fold-body]");
+  const body = page.getByTestId("editor-design-type").locator("[data-fold-body]");
   await head.click();
   await expect(head).toHaveAttribute("aria-expanded", "false");
   await expect(body).toHaveAttribute("data-state", "closed");
@@ -461,25 +338,13 @@ test("T-INS-11: folding Type keeps a summary on its header, and a reload keeps i
   await expect(head).toHaveAttribute("aria-expanded", "false");
   await expect(head).toHaveAttribute("aria-controls", /.+/);
   await page.reload();
-  await expect(page.locator(FRAME)).toHaveAttribute("data-loaded", "", {
-    timeout: 60_000,
-  });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute(
-    "data-boxes",
-    /[1-9]/,
-    { timeout: 30_000 },
-  );
+  await expect(page.locator(FRAME)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
   await selectPill(page);
-  await expect(page.getByTestId("editor-design-type-head")).toHaveAttribute(
-    "aria-expanded",
-    "false",
-    { timeout: 15_000 },
-  );
+  await expect(page.getByTestId("editor-design-type-head")).toHaveAttribute("aria-expanded", "false", { timeout: 15_000 });
 });
 
-test("T-INS-13: selecting at the far right of the frame makes room: the element clears the sheet by 8 px", async ({
-  page,
-}) => {
+test("T-INS-13: selecting at the far right of the frame makes room: the element clears the sheet by 8 px", async ({ page }) => {
   await open(page);
   // The status pills sit in the table's last column, at the frame's right edge, under where the sheet comes in.
   await select(page, ".invoice-table .pill", "StatusPill", 1, "right");
@@ -493,49 +358,28 @@ test("T-INS-13: selecting at the far right of the frame makes room: the element 
   }).toPass({ timeout: 3000 });
 });
 
-test("T-INS-14: the sheet and the picker in light and dark, and axe finds nothing on them", async ({
-  page,
-}) => {
+test("T-INS-14: the sheet and the picker in light and dark, and axe finds nothing on them", async ({ page }) => {
   test.setTimeout(120_000);
   const dir = process.env.INSPA_POLISH_DIR;
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page);
     const insp = await selectPill(page);
-    await expect(page.getByTestId("editor-design-colour-head")).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(page.getByTestId("editor-design-colour-head")).toBeVisible({ timeout: 15_000 });
     const shot = async (name: string) => {
-      if (dir)
-        await insp.screenshot({ path: join(dir, `ins-${name}-${scheme}.png`) });
+      if (dir) await insp.screenshot({ path: join(dir, `ins-${name}-${scheme}.png`) });
     };
     await shot("rest");
     await page.getByTestId("editor-applies-like").click();
     await shot("like");
-    const axe = await new AxeBuilder({ page })
-      .include('[data-testid="editor-inspector"]')
-      .analyze();
-    expect(
-      axe.violations.map(
-        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`,
-      ),
-    ).toEqual([]);
+    const axe = await new AxeBuilder({ page }).include('[data-testid="editor-inspector"]').analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     await unfold(page, "colour");
     await page.getByTestId("editor-field-fill").locator("input").click();
-    await expect(page.getByTestId("editor-tokpick")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
-    if (dir)
-      await page.screenshot({ path: join(dir, `ins-picker-${scheme}.png`) });
-    const axePick = await new AxeBuilder({ page })
-      .include('[data-testid="editor-tokpick"]')
-      .analyze();
-    expect(
-      axePick.violations.map(
-        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`,
-      ),
-    ).toEqual([]);
+    await expect(page.getByTestId("editor-tokpick")).toHaveAttribute("data-state", "open");
+    if (dir) await page.screenshot({ path: join(dir, `ins-picker-${scheme}.png`) });
+    const axePick = await new AxeBuilder({ page }).include('[data-testid="editor-tokpick"]').analyze();
+    expect(axePick.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     await page.keyboard.press("Escape");
     await page.getByTestId("editor-design-type-head").click();
     await shot("folded");
@@ -544,9 +388,7 @@ test("T-INS-14: the sheet and the picker in light and dark, and axe finds nothin
   }
 });
 
-test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope changes, summaries end on a whole token", async ({
-  page,
-}) => {
+test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope changes, summaries end on a whole token", async ({ page }) => {
   test.setTimeout(120_000);
   const dir = process.env.INSPA_POLISH_DIR;
   for (const scheme of ["light", "dark"] as const) {
@@ -558,55 +400,34 @@ test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope c
     await expect(like).toHaveAttribute("aria-checked", "true", {
       timeout: 15_000,
     });
-    await expect(page.getByTestId("editor-applies-component")).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
+    await expect(page.getByTestId("editor-applies-component")).toHaveAttribute("aria-checked", "false");
     await expect(like.locator(".c")).toHaveText(/^\d+$/, { timeout: 15_000 });
     const n = Number(await like.locator(".c").textContent());
     expect(n).toBeGreaterThanOrEqual(1);
     const every = page.getByTestId("editor-applies-component").locator(".c");
-    if (await every.count())
-      expect(Number(await every.textContent())).toBeGreaterThanOrEqual(n);
+    if (await every.count()) expect(Number(await every.textContent())).toBeGreaterThanOrEqual(n);
     // The canvas rings the Like this scope at rest (MO-INS-5).
-    await expect(
-      page.getByTestId("editor-overlay").locator("[data-like]").first(),
-    ).toBeVisible();
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]").first()).toBeVisible();
     // AC3: the source line names the screen, not its route.
-    await expect(page.getByTestId("editor-inspector-src")).toHaveText(
-      /StatusPill\.tsx:\d+ · on Invoices$/,
-    );
+    await expect(page.getByTestId("editor-inspector-src")).toHaveText(/StatusPill\.tsx:\d+ · on Invoices$/);
     // AC2: Used on shows the screens and a sentence that follows Applies to.
     const usedOn = page.getByTestId("editor-inspector-usedon");
-    await expect(
-      usedOn.getByTestId("editor-usedon-screen").first(),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(usedOn.getByTestId("editor-usedon-screen").first()).toBeVisible({ timeout: 15_000 });
     const sentence = page.getByTestId("editor-usedon-sentence");
-    await expect(sentence).toHaveText(
-      `Like this changes the ${n} StatusPills like this one on Invoices only.`,
-    );
-    if (dir)
-      await insp.screenshot({ path: join(dir, `au6-rest-like-${scheme}.png`) });
+    await expect(sentence).toHaveText(`Like this changes the ${n} StatusPills like this one on Invoices only.`);
+    if (dir) await insp.screenshot({ path: join(dir, `au6-rest-like-${scheme}.png`) });
     await page.getByTestId("editor-applies-one").click();
-    await expect(sentence).toHaveText(
-      "This one changes only this StatusPill on Invoices.",
-    );
+    await expect(sentence).toHaveText("This one changes only this StatusPill on Invoices.");
     await page.getByTestId("editor-applies-component").click();
-    await expect(sentence).toHaveText(
-      /^Everywhere changes (all \d+ StatusPills|every StatusPill) on Invoices\.$/,
-    );
+    await expect(sentence).toHaveText(/^Everywhere changes (all \d+ StatusPills|every StatusPill) on Invoices\.$/);
     if (dir)
       await usedOn.screenshot({
         path: join(dir, `au6-usedon-everywhere-${scheme}.png`),
       });
     await page.getByTestId("editor-applies-like").click();
-    await expect(sentence).toHaveText(
-      `Like this changes the ${n} StatusPills like this one on Invoices only.`,
-    );
+    await expect(sentence).toHaveText(`Like this changes the ${n} StatusPills like this one on Invoices only.`);
     // AC4: at 296 px every folded summary ends on a whole token or "+n", and none overflows its header.
-    expect(Math.round((await insp.boundingBox())!.width)).toBeLessThanOrEqual(
-      296,
-    );
+    expect(Math.round((await insp.boundingBox())!.width)).toBeLessThanOrEqual(296);
     const sums = insp.getByTestId("editor-fold-summary");
     await expect(sums.first()).toBeVisible({ timeout: 15_000 });
     const all = await sums.evaluateAll((els) =>
@@ -622,25 +443,16 @@ test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope c
       const parts = s.text.split(" · ");
       // Each part is a whole token of the full summary, or the "+n" at the end.
       const full = (s.full ?? s.text).split(" · ");
-      parts.forEach((p, i) =>
-        i === parts.length - 1 && /^\+\d+$/.test(p)
-          ? null
-          : expect(full).toContain(p),
-      );
+      parts.forEach((p, i) => (i === parts.length - 1 && /^\+\d+$/.test(p) ? null : expect(full).toContain(p)));
     }
     // Layout's summary reads its keys ("W 51 · H 24"), never bare numbers.
-    const layout = page
-      .getByTestId("editor-design-layout-head")
-      .getByTestId("editor-fold-summary");
+    const layout = page.getByTestId("editor-design-layout-head").getByTestId("editor-fold-summary");
     if (await layout.count()) await expect(layout).not.toHaveText(/^\d/);
-    if (dir)
-      await insp.screenshot({ path: join(dir, `au6-folded-${scheme}.png`) });
+    if (dir) await insp.screenshot({ path: join(dir, `au6-folded-${scheme}.png`) });
   }
 });
 
-test("T-INS-12: inspect, run, and history share one editor-inspector DOM element via data-tenant", async ({
-  page,
-}) => {
+test("T-INS-12: inspect, run, and history share one editor-inspector DOM element via data-tenant", async ({ page }) => {
   await open(page);
   await selectPill(page);
   const slot = page.getByTestId("editor-inspector");
@@ -649,79 +461,37 @@ test("T-INS-12: inspect, run, and history share one editor-inspector DOM element
 
   hold!.hold();
   try {
-    const lines = readFileSync(
-      join(app, "src/billing/InvoiceTable.tsx"),
-      "utf8",
-    ).split(/\r?\n/);
-    const at =
-      lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
+    const lines = readFileSync(join(app, "src/billing/InvoiceTable.tsx"), "utf8").split(/\r?\n/);
+    const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
     await page.evaluate(
       ([src]) =>
         window.dispatchEvent(
           new CustomEvent("inspa:prompt", {
-            detail: {
-              prompt: "Inspect tenant run",
-              selection: {
-                src,
-                component: "InvoiceTable",
-                tag: "th",
-                text: "Status",
-              },
-            },
+            detail: { prompt: "Inspect tenant run", selection: { src, component: "InvoiceTable", tag: "th", text: "Status" } },
           }),
         ),
       [`src/billing/InvoiceTable.tsx:${at}:11`],
     );
-    const title = page
-      .getByTestId("runs-stack")
-      .getByTestId("run-line-title")
-      .first();
+    const title = page.getByTestId("runs-stack").getByTestId("run-line-title").first();
     await expect(title).toBeVisible({ timeout: 5000 });
     await title.click();
-    const runOpen = page
-      .getByTestId("runs-stack")
-      .getByTestId("run-open")
-      .first();
+    const runOpen = page.getByTestId("runs-stack").getByTestId("run-open").first();
     await expect(runOpen).toBeVisible({ timeout: 5000 });
     await runOpen.click();
 
     await expect(slot).toHaveAttribute("data-tenant", "run", { timeout: 5000 });
-    expect(
-      await page.evaluate(
-        (el) =>
-          el === document.querySelector('[data-testid="editor-inspector"]'),
-        handle,
-      ),
-    ).toBe(true);
+    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
 
     await page.keyboard.press("Escape");
-    await expect(slot).toHaveAttribute("data-tenant", "inspect", {
-      timeout: 5000,
-    });
-    expect(
-      await page.evaluate(
-        (el) =>
-          el === document.querySelector('[data-testid="editor-inspector"]'),
-        handle,
-      ),
-    ).toBe(true);
+    await expect(slot).toHaveAttribute("data-tenant", "inspect", { timeout: 5000 });
+    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
 
     await page.keyboard.press("Shift+H");
-    await expect(slot).toHaveAttribute("data-tenant", "history", {
-      timeout: 5000,
-    });
-    expect(
-      await page.evaluate(
-        (el) =>
-          el === document.querySelector('[data-testid="editor-inspector"]'),
-        handle,
-      ),
-    ).toBe(true);
+    await expect(slot).toHaveAttribute("data-tenant", "history", { timeout: 5000 });
+    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
 
     await page.keyboard.press("Escape");
-    await expect(slot).toHaveAttribute("data-tenant", "inspect", {
-      timeout: 5000,
-    });
+    await expect(slot).toHaveAttribute("data-tenant", "inspect", { timeout: 5000 });
     await page.keyboard.press("ControlOrMeta+Period");
   } finally {
     hold!.release();
