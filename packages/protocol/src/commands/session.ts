@@ -37,6 +37,7 @@ export const SessionStepKindSchema = z.enum([
   "delete",
   "component",
   "revert",
+  "pick",
 ]);
 
 /** Where an edit's time went (core `EditTiming`), every `…Ms` counted from `queuedAt`. */

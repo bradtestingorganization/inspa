@@ -12,7 +12,7 @@
     "examples/*"
   ],
   "scripts": {
-    "build": "turbo run build --output-logs=new-only",
+    "build": "node scripts/clear-bundle-dist.mjs && turbo run build --output-logs=new-only",
     "postinstall": "node scripts/lockfile-libc.mjs && node scripts/lockfile-pnpm.mjs --postinstall",
     "typecheck": "npm run typecheck:built",
     "typecheck:built": "turbo run typecheck --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=@inspa/next --filter=@inspa/editor --filter=ledgerly && turbo run typecheck:kit --output-logs=new-only && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
@@ -26,7 +26,7 @@
     "test:cached": "turbo run test test:root --output-logs=new-only",
     "test:root": "vitest run --project packages --project packages-isolated e2e/ scripts/ apps/",
     "test:watch": "vitest",
-    "pree2e": "turbo run build --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=ledgerly",
+    "pree2e": "node scripts/clear-bundle-dist.mjs && turbo run build --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=ledgerly",
     "e2e": "playwright test",
     "test:e2e": "npm run e2e",
     "e2e:record": "npm run pree2e && node e2e/record.mjs",
