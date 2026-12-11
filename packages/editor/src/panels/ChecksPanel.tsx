@@ -28,6 +28,7 @@ import "./library.css";
 import type { CheckRow } from "./commands.js";
 import { isLiveFrame, useBridgeFor, useFrameBridge } from "./frameBridge.js";
 import type { Frame } from "../doc.js";
+import { iframeOf } from "../layers/LayersPanel.js";
 import { tip } from "../surfaces/tips.js";
 import { railCounts } from "./counts.js";
 import { activeRows, dismissedChecks, useDismissed } from "./dismissed.js";
@@ -64,8 +65,19 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
   return <FrameChecks title={title} onClose={onClose} frame={frame} bridge={bridge} />;
 }
 
-/** The page's facts, asked on and kept current while the panel is open. */
+/** How long a loaded page has to answer before the panel says "No answer from the page". */
+const ANSWER_MS = 6000;
+/** How long a screen that is still loading may take before the panel gives up on it (its frame shows why). */
+const LOADING_MS = 30_000;
+
+/**
+ * The page's facts, asked on and kept current while the panel is open. Asked again whenever the screen's frame
+ * loads or its page says `inspa:ready` (#1343): an ask sent while the frame is still loading goes to a page that is
+ * about to be replaced, and a full reload starts a page that was never asked. Each ask restarts the wait for an
+ * answer, and a screen still loading gets its load's time before the panel says it has no answer.
+ */
 function useAuditRows(
+  frameId: string | null,
   bridge: ReturnType<typeof useBridgeFor>,
   auditPage: ((elements: unknown[]) => Promise<CheckRow[]>) | undefined,
   attempt: number,
@@ -75,32 +87,54 @@ function useAuditRows(
   useEffect(() => {
     if (!bridge || !auditPage) return setAudit({ status: "waiting" });
     let live = true;
+    let answered = false;
+    let stuck: ReturnType<typeof setTimeout> | undefined;
     setAudit((a) => (a.status === "ready" ? a : { status: "working" }));
+    const ask = () => {
+      bridge.post({ type: "inspa:get-audit", version: PROTOCOL_VERSION, on: true });
+      if (answered) return;
+      // A page that went quiet then reloaded gets its chance again: the error gives way to the skeleton.
+      setAudit((a) => (a.status === "error" ? { status: "working" } : a));
+      clearTimeout(stuck);
+      const frame = frameId ? iframeOf(frameId) : null;
+      const loading = !!frame && !frame.hasAttribute("data-loaded");
+      stuck = setTimeout(
+        () => live && !answered && setAudit((a) => (a.status === "ready" ? a : { status: "error", message: "No answer from the page" })),
+        loading ? LOADING_MS : ANSWER_MS,
+      );
+    };
     const off = bridge.onMessage((m) => {
       if (m.type === "inspa:audit") {
+        answered = true;
+        clearTimeout(stuck);
         auditPage(m.elements).then(
           (rows) => live && setAudit({ status: "ready", rows }),
           (e: unknown) => live && setAudit({ status: "error", message: e instanceof Error ? e.message : String(e) }),
         );
-      } else if (m.type === "inspa:stress-result") onStress?.(m.modes, m.broken);
+      } else if (m.type === "inspa:ready") ask();
+      else if (m.type === "inspa:stress-result") onStress?.(m.modes, m.broken);
     });
-    bridge.post({ type: "inspa:get-audit", version: PROTOCOL_VERSION, on: true });
-    const stuck = setTimeout(() => live && setAudit((a) => (a.status === "ready" ? a : { status: "error", message: "No answer from the page" })), 6000);
+    const onLoad = (e: Event) => {
+      if (frameId && e.target instanceof HTMLIFrameElement && e.target === iframeOf(frameId)) ask();
+    };
+    document.addEventListener("load", onLoad, true);
+    ask();
     return () => {
       live = false;
       clearTimeout(stuck);
+      document.removeEventListener("load", onLoad, true);
       off();
       bridge.post({ type: "inspa:get-audit", version: PROTOCOL_VERSION, on: false });
       bridge.post({ type: "inspa:stress", version: PROTOCOL_VERSION, modes: [] });
     };
-  }, [bridge, auditPage, attempt]);
+  }, [frameId, bridge, auditPage, attempt]);
   return audit;
 }
 
 /** One live screen's audit, reported up; draws nothing. */
 function Collect({ frame, report }: { frame: Frame; report: (id: string, audit: Audit, bridge: ReturnType<typeof useBridgeFor>) => void }) {
   const bridge = useBridgeFor(frame);
-  const audit = useAuditRows(bridge, useCommands().panels?.auditPage, 0);
+  const audit = useAuditRows(frame.id, bridge, useCommands().panels?.auditPage, 0);
   useEffect(() => report(frame.id, audit, bridge), [report, frame.id, audit, bridge]);
   return null;
 }
@@ -312,7 +346,7 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
     setModes(m);
     setBroken(b);
   }, []);
-  const audit = useAuditRows(bridge, auditPage, attempt, onStress);
+  const audit = useAuditRows(frame?.id ?? null, bridge, auditPage, attempt, onStress);
 
   const select = (src: string) => bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src });
 
