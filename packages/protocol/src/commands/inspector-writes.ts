@@ -1,5 +1,5 @@
 /**
- * Commands: the inspector's writes that need no agent (cli `style-edit-api.ts`, `tailwind-api.ts`, `set-attr-api.ts`,
+ * Commands: the inspector's writes that need no agent (cli `style-edit-api.ts`, `motion-api.ts`, `tailwind-api.ts`, `set-attr-api.ts`,
  * `replace-text-api.ts`, `revert-element-api.ts`, `selection-colours-api.ts`). A style change into the element's own
  * CSS rule, Tailwind classes, Add label, find and replace text, reset element to session start, and the selection's
  * colours swapped for a token.
@@ -373,8 +373,68 @@ export const selectionColoursCommand = defineCommand({
   }),
 });
 
+/** One transition (core `MotionTransition`): a CSS property (Tailwind also `colors`, `default`), times in ms, a CSS easing or a POL-Motion spring (`spring.pick`). */
+const MotionTransitionSchema = z.object({
+  property: z.string().min(1),
+  durationMs: z.number().min(0).max(60_000),
+  easing: z.string().min(1).max(300),
+  delayMs: z.number().min(0).max(60_000),
+});
+
+/** One declaration in a state; `""` removes it on a write. Tailwind state reads are `{ prop: "class", value: <utility> }`. */
+const MotionDeclSchema = z.object({ prop: z.string().min(1), value: z.string().max(300) });
+
+const MotionStatesSchema = z.object({
+  hover: z.array(MotionDeclSchema).optional(),
+  active: z.array(MotionDeclSchema).optional(),
+  focusVisible: z.array(MotionDeclSchema).optional(),
+});
+
+/** What the element's motion reads as (core `MotionRead`). */
+const MotionReadShape = {
+  transition: z.array(MotionTransitionSchema),
+  states: MotionStatesSchema,
+  /** Where it is written, `file:line`. */
+  source: z.string(),
+  system: z.enum(["css", "css-module", "tailwind", "inline", "library", "none"]),
+  writable: z.boolean(),
+  /** Why it can't be written (a JS animation library, nowhere certain to write). */
+  why: z.string().optional(),
+};
+
+export const motionReadCommand = defineCommand({
+  name: "edit.motion.read",
+  group: "edit",
+  method: "GET",
+  path: "/api/motion",
+  summary:
+    "An element's transition and its hover / press / focus-visible states as its source says (CSS, CSS module, Tailwind, inline style; Framer Motion and GSAP read-only with `why`) (MO-2).",
+  request: z.object({ sel: SourceLocationSchema }),
+  response: z.object({ ok: z.literal(true), ...MotionReadShape }),
+});
+
+export const motionWriteCommand = defineCommand({
+  name: "edit.motion",
+  group: "edit",
+  method: "POST",
+  path: "/api/motion",
+  summary:
+    "Write an element's transition and state styles into its own styling system as one `inspector` step (MO-2). 422 `library`, `unchanged`, and `no-rule`, `ambiguous`, `unsupported` (with `agent: true`); 404 `not-found`.",
+  request: z.object({
+    sel: SourceLocationSchema,
+    patch: z
+      .object({ transition: z.array(MotionTransitionSchema).max(12).optional(), states: MotionStatesSchema.optional() })
+      .refine((p) => p.transition !== undefined || p.states !== undefined, "send `transition` or `states`"),
+    direct: DirectTextSchema.optional(),
+    route: PageRouteSchema.optional(),
+  }),
+  response: z.object({ ...WriteReplyShape, motion: z.object(MotionReadShape) }),
+});
+
 export const inspectorWriteCommands = [
   styleEditCommand,
+  motionReadCommand,
+  motionWriteCommand,
   tailwindInfoCommand,
   tailwindEditCommand,
   attrInfoCommand,
