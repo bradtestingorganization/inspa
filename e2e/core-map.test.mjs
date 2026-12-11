@@ -140,10 +140,16 @@ describe("per-daemon completeness", () => {
     put("partial", "coverage-200-1-0.json", daemon);
     // A run from before the mark: no marks, daemon coverage present, mapped as before.
     put("unmarked", "coverage-300-1-0.json", daemon);
+    // Daemon coverage complete, but the run stayed red: it stopped at the failure and reached less.
+    put("red", "daemon-400.started", "[]");
+    put("red", "coverage-400-1-0.json", daemon);
+    put("red", "red.exit", "1\n");
     const map = reduce(dir, root, exists);
     expect(Object.keys(map.projects)).toEqual(["unmarked", "whole"]);
-    expect(map.unmapped).toEqual(["partial"]);
+    expect(map.unmapped).toEqual(["partial", "red"]);
     expect(map.lost).toEqual({ partial: { started: 2, lost: 1 } });
+    expect(map.red).toEqual(["red"]);
+    expect(merge([map, { projects: {}, unmapped: ["x"], red: ["x"] }]).red).toEqual(["red", "x"]);
     expect(merge([map, { projects: {}, unmapped: ["partial"], lost: { partial: { started: 1, lost: 1 } } }]).lost).toEqual({
       partial: { started: 3, lost: 2 },
     });

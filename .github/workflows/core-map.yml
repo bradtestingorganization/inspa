@@ -6,9 +6,9 @@
 #
 # Each of the 4 parts runs every 4th spec project (perf and draw-perf excluded, see CI_SKIP in e2e/affected.mjs) one
 # at a time with coverage on, reduces each right after it ran and deletes the raw coverage (`--prune`), and uploads a
-# small part map. `merge` unions the parts into core-map.json. A red spec does not stop the run: it still reached
-# what it reached, so the uploads run whatever `run` exited with. A project one of whose `inspa` daemons wrote no
-# coverage is listed under `lost` and `unmapped`, never mapped with a partial set. Before e2e/affected.mjs's `select`
+# small part map. `merge` unions the parts into core-map.json. A red spec does not stop the run (the uploads run
+# whatever `run` exited with), but it does not map: a project still red after one retry, or one of whose `inspa`
+# daemons wrote no coverage, is listed under `red` or `lost` and `unmapped`, never mapped with a partial set. Before e2e/affected.mjs's `select`
 # uses a map, read the "Rules for whoever wires this into select" in e2e/core-map.mjs.
 name: core-map
 

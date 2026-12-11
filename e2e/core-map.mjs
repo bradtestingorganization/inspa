@@ -32,7 +32,9 @@
 //     reaching every cli/core file, as today;
 //   - the check is per daemon: `run` preloads core-map-mark.mjs, which marks every `inspa` process a spec starts, and
 //     a project with a marked daemon whose pid wrote no coverage (SIGKILLed after killTree's grace) is listed under
-//     `lost` and `unmapped`, never mapped with a partial set.
+//     `lost` and `unmapped`, never mapped with a partial set;
+//   - a project whose run stayed red after one retry stopped at its failure, so it is listed under `red` and
+//     `unmapped` too. Every project under `unmapped` (no daemon, lost daemon, red) reaches every cli/core file.
 // `ran` also counts callbacks that run while a module loads (a table built with .map at the top level, as in
 // core/figma-import.ts): that is top-level work, so counting it is the safe direction.
 import { spawnSync } from "node:child_process";
@@ -107,13 +109,18 @@ export function reduceDir(dir, root = product, exists = existsSync) {
   const started = names.map((n) => /^daemon-(\d+)\.started$/.exec(n)?.[1]).filter(Boolean);
   const lost = started.filter((pid) => !covered.has(pid)).length;
   const sets = reduceProject(files, root, exists);
-  return { sets: sets.loaded.includes(DAEMON_ENTRY) ? sets : null, started: started.length, lost };
+  const red = names.includes(RED);
+  return { sets: sets.loaded.includes(DAEMON_ENTRY) ? sets : null, started: started.length, lost, red };
 }
 
-/** Adds one project's reduceDir result to `map`: mapped only with daemon coverage and no lost daemon. */
-function place(map, project, { sets, started, lost }) {
+/**
+ * Adds one project's reduceDir result to `map`: mapped only with daemon coverage, no lost daemon and a green run. A
+ * red run stopped at its failure and reached less than a green one, so it goes to `red` and `unmapped`.
+ */
+function place(map, project, { sets, started, lost, red }) {
   if (lost) map.lost[project] = { started, lost };
-  if (sets && !lost) map.projects[project] = sets;
+  if (red) map.red.push(project);
+  if (sets && !lost && !red) map.projects[project] = sets;
   else map.unmapped.push(project);
 }
 
@@ -123,7 +130,7 @@ function place(map, project, { sets, started, lost }) {
  */
 export function reduce(out, root = product, exists = existsSync) {
   const rawDir = join(out, "raw");
-  const map = { generated: new Date().toISOString(), projects: {}, unmapped: [], lost: {} };
+  const map = { generated: new Date().toISOString(), projects: {}, unmapped: [], lost: {}, red: [] };
   for (const project of readdirSync(rawDir).sort()) place(map, project, reduceDir(join(rawDir, project), root, exists));
   return map;
 }
@@ -136,7 +143,9 @@ export function merge(maps) {
   const sets = {};
   const unmapped = new Set();
   const lost = {};
+  const red = new Set();
   for (const map of maps) {
+    for (const p of map.red ?? []) red.add(p);
     for (const p of map.unmapped ?? []) unmapped.add(p);
     for (const [p, l] of Object.entries(map.lost ?? {})) {
       lost[p] = { started: (lost[p]?.started ?? 0) + l.started, lost: (lost[p]?.lost ?? 0) + l.lost };
@@ -152,7 +161,7 @@ export function merge(maps) {
     if (unmapped.has(p)) continue;
     projects[p] = { ran: [...sets[p].ran].sort(), loaded: [...sets[p].loaded].sort() };
   }
-  return { generated: new Date().toISOString(), projects, unmapped: [...unmapped].sort(), lost };
+  return { generated: new Date().toISOString(), projects, unmapped: [...unmapped].sort(), lost, red: [...red].sort() };
 }
 
 /**
@@ -171,6 +180,9 @@ export function pickProjects(list, part, all = specProjects().map((p) => p.name)
   return projects;
 }
 
+/** Left in a project's raw folder when its Playwright run was red. */
+const RED = "red.exit";
+
 const MARK = `--import ${new URL("./core-map-mark.mjs", import.meta.url).href}`;
 /** NODE_OPTIONS with core-map-mark.mjs preloaded, an existing value kept. */
 export function withMark(options) {
@@ -181,8 +193,9 @@ export function withMark(options) {
 function printMap(map, write) {
   for (const [p, s] of Object.entries(map.projects)) console.log(`${p}: ran ${s.ran.length}, loaded ${s.loaded.length}`);
   // Reported, not a failure: `dev` and `prod` never start inspa. `select` treats them as reaching everything.
-  if (map.unmapped.length) console.log(`unmapped (no or partial daemon coverage): ${map.unmapped.join(", ")}`);
+  if (map.unmapped.length) console.log(`unmapped (no daemon coverage, a lost daemon, or red): ${map.unmapped.join(", ")}`);
   for (const [p, l] of Object.entries(map.lost ?? {})) console.log(`${p}: ${l.lost} of ${l.started} daemons wrote no coverage`);
+  if (map.red?.length) console.log(`red (a spec failed, so its run reached less): ${map.red.join(", ")}`);
   console.log(`wrote ${write}`);
 }
 
@@ -200,21 +213,23 @@ function main(argv) {
     const projects = pickProjects(args[0], arg(args, "--part"));
     // With --prune each project is reduced as soon as it ran and its raw coverage deleted; the part map is
     // rewritten after every project, so a job that times out still leaves what it finished.
-    const partMap = { generated: "", projects: {}, unmapped: [], lost: {} };
+    const partMap = { generated: "", projects: {}, unmapped: [], lost: {}, red: [] };
     let failed = 0;
     for (const project of projects) {
       const dir = join(out, "raw", project);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const r = spawnSync("npx", ["playwright", "test", "--project", project, "--retries", "0"], {
+      const r = spawnSync("npx", ["playwright", "test", "--project", project, "--retries", "1"], {
         cwd: product,
         stdio: "inherit",
         env: { ...process.env, INSPA_AGENT: "fake", NODE_V8_COVERAGE: dir, NODE_OPTIONS: withMark(process.env.NODE_OPTIONS) },
       });
-      // A red spec still reached what it reached; say so, the map is kept.
+      // One retry: a test that passes on it leaves the coverage of both attempts, a superset. A run still red stopped
+      // at its failure and reached less than a green one: the mark keeps it out of `projects` (`red`, `unmapped`).
       if (r.status !== 0) {
         failed++;
-        console.error(`core-map: ${project} exited ${r.status}; its coverage is kept`);
+        writeFileSync(join(dir, RED), `${r.status}\n`);
+        console.error(`core-map: ${project} exited ${r.status}; it is listed as red and unmapped`);
       }
       if (prune) {
         place(partMap, project, reduceDir(dir));
