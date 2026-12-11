@@ -60,7 +60,12 @@ describe("app status (#1356)", () => {
   });
 
   it("answers only GET, and is not served without a status source", async () => {
-    const base = await serve({ managed: () => false, running: () => false, start: async () => "", status: async () => ({ state: "stopped", managed: false, url: "http://localhost:3000" }) });
+    const base = await serve({
+      managed: () => false,
+      running: () => false,
+      start: async () => "",
+      status: async () => ({ state: "stopped", managed: false, url: "http://localhost:3000" }),
+    });
     const post = await fetch(`${base}/api/app/status`, { method: "POST" });
     expect(post.status).toBe(405);
     expect(post.headers.get("allow")).toBe("GET");
