@@ -51,7 +51,9 @@ export type CheckpointKind =
   | "duplicate"
   | "delete"
   | "component"
-  | "revert";
+  | "revert"
+  /** An explore pick (#1196, PF-Explore › "It remembers"): a step that records the pick and changes no file. */
+  | "pick";
 
 /**
  * Who made a step (#141): `@inspa/protocol`'s `StepAuthor` (history.ts), the run record's `author`. Written out here

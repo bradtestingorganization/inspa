@@ -19,6 +19,9 @@ import {
   makeExploreDraftReal,
   materializeExploreDraft,
   readExploreDraft,
+  pickExploreDraft,
+  pickMetricNote,
+  readExplorePickTrail,
   readPickIntent,
   rejectedOf,
   restoreExploreDraft,
@@ -506,7 +509,7 @@ describe("rendering explore drafts from the ref (#721, FR-19, FR-18)", () => {
       intent: { asked: "make this" },
       files: { "A.tsx": welcome("Kit"), "A.css": ".a { padding: var(--space-4); }\n", "kit/tokens.css": ":root {\n  --kit-gap: 12px;\n}\n" },
     });
-    expect(await checkExploreDraft(root, s.id, onSystem.id)).toEqual({ offToken: 0, proposals: [] });
+    expect(await checkExploreDraft(root, s.id, onSystem.id)).toEqual({ offToken: 0, proposals: [], score: { tokens: 1, components: 0, raw: 0, share: 1 } });
     const off = await createExploreDraft(root, s.id, { name: "Off", intent: { asked: "make this" }, files: { "A.css": ".a {\n  color: #3a5bff;\n}\n" } });
     const found = await checkExploreDraft(root, s.id, off.id);
     expect(found!.offToken).toBe(1);
@@ -530,5 +533,59 @@ describe("rendering explore drafts from the ref (#721, FR-19, FR-18)", () => {
     expect(await writeExploreDraftFiles(root, s.id, "nope", { "B.tsx": "x" })).toBeUndefined();
     await expect(writeExploreDraftFiles(root, s.id, made.id, { "../B.tsx": "x" })).rejects.toThrow(ExploreDraftError);
     expect(clean()).toBe("");
+  });
+});
+
+describe("an explore pick leaves a trail (#1196, PF-Explore › It remembers, DX-2)", () => {
+  const clean = () => sh(root, "status", "--porcelain", "--untracked-files=all");
+  it("keeps the criteria, the winner's why, each loser's reasons and every option's metrics, with no file or branch touched", async () => {
+    const [a, b, c] = await threeBesideWelcome();
+    const before = { status: clean(), head: sh(root, "rev-parse", "HEAD"), branches: sh(root, "for-each-ref", "refs/heads") };
+    const picked = await pickExploreDraft(root, s.id, {
+      name: "welcome",
+      winner: b!.id,
+      losers: [a!.id, c!.id],
+      why: "the preview sells it",
+      criteria: ["calm", " works on phone "],
+      reasons: { [a!.id]: ["too dense"], [c!.id]: ["split breaks on phone"] },
+      step: { n: 4, session: s.id },
+    });
+    expect({ status: clean(), head: sh(root, "rev-parse", "HEAD"), branches: sh(root, "for-each-ref", "refs/heads") }).toEqual(before);
+    expect(picked.trail).toMatchObject({
+      name: "welcome",
+      winner: b!.id,
+      why: "the preview sells it",
+      criteria: ["calm", "works on phone"],
+      losers: [
+        { id: a!.id, reasons: ["too dense"] },
+        { id: c!.id, reasons: ["split breaks on phone"] },
+      ],
+      step: 4,
+    });
+    // Every option was checked at pick time, the winner first; each loser keeps its metrics and the criteria.
+    expect(picked.metrics.map((m) => m.id)).toEqual([b!.id, a!.id, c!.id]);
+    for (const m of picked.metrics) expect(m.offToken).toBeGreaterThanOrEqual(0);
+    for (const r of picked.rejected) {
+      expect(r.rejected?.criteria).toEqual(["calm", "works on phone"]);
+      expect(r.rejected?.metrics?.score).toBeDefined();
+    }
+    expect(await readExplorePickTrail(root, s.id, "welcome")).toEqual(picked.trail);
+    const intent = (await readPickIntent(root, s.id, "welcome"))!;
+    expect(intent).toMatchObject({ criteria: ["calm", "works on phone"], pickedStep: 4, pickedSession: s.id });
+    expect(intent.pickedAt).toBeTruthy();
+  });
+
+  it("says each option's metrics in a few words", () => {
+    expect(pickMetricNote({ onSystem: 0.923, offToken: 1 })).toBe("92% on-system · 1 off-token");
+    expect(pickMetricNote({ offToken: 0 })).toBe("nothing to score · 0 off-tokens");
+  });
+
+  it("with no criteria and no step, the pick still keeps its trail", async () => {
+    const [a, b] = await threeBesideWelcome();
+    const picked = await pickExploreDraft(root, s.id, { name: "welcome", winner: a!.id, losers: [b!.id] });
+    expect(picked.trail.criteria).toEqual([]);
+    expect(picked.trail.step).toBeUndefined();
+    expect((await readPickIntent(root, s.id, "welcome"))!.criteria).toBeUndefined();
+    expect(await readExplorePickTrail(root, s.id, "nope")).toBeUndefined();
   });
 });

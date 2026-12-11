@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ExploreDraftError, exploreRef, getAgent, parentSeedOf, parentSeedReference } from "@inspa/core";
 import { findCommand } from "@inspa/protocol";
 import { createEditRoutes } from "./edit-routes.js";
+import { createDecisionsApi } from "./decisions-api.js";
 import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest } from "./explore-drafts-api.js";
 import { rewriteRelativeImports, takeRootSrc, withDefaultExport } from "./explore-prompt.js";
 import { createSketchDraftsApi } from "./sketch-drafts-api.js";
@@ -83,7 +84,7 @@ beforeEach(async () => {
   git(dir, "commit", "-q", "-m", "init");
   session = createSessionState(dir, { resume: false });
   // Never a real agent: a prompt in an explore project runs the fake one.
-  const api = createEditRoutes({ root: dir, session, agent: () => getAgent("fake") }, [createSketchDraftsApi, createExploreDraftsApi]);
+  const api = createEditRoutes({ root: dir, session, agent: () => getAgent("fake") }, [createSketchDraftsApi, createExploreDraftsApi, createDecisionsApi]);
   server = createServer((req, res) => {
     const p = new URL(req.url ?? "/", "http://x").pathname;
     if (session.handle(req, res)) return;
@@ -360,17 +361,77 @@ describe("explore-draft routes (FR-19)", () => {
 
   it("picks one with a reason: the others stay on the ref, Rejected with theirs, and the pick's record lists every take", async () => {
     await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    const before = {
+      status: status(),
+      head: git(dir, "rev-parse", "HEAD"),
+      branch: git(dir, "branch", "--show-current"),
+      refs: git(dir, "for-each-ref", "refs/heads"),
+    };
     const r = await call("POST", "/api/explore-drafts/plans-b/pick", {
       losers: ["plans-a", "plans-c"],
       why: "clearest plan cards",
+      criteria: ["scannable", "works on phone"],
       reasons: { "plans-a": ["too busy"], "plans-c": ["button too far down"] },
     });
     expect(r.status).toBe(200);
+    // #1196 AC3: the pick moves no branch and touches no file: git status, HEAD and every branch are as they were.
+    expect({
+      status: status(),
+      head: git(dir, "rev-parse", "HEAD"),
+      branch: git(dir, "branch", "--show-current"),
+      refs: git(dir, "for-each-ref", "refs/heads"),
+    }).toEqual(before);
+    // #1196 AC1/AC2: a History step "Picked B · plans" whose Why holds the criteria, the reasons and each option's score.
+    const sess = session.current()!;
+    const stepAt = r.body.step as number;
+    expect(stepAt).toBe(sess.cur);
+    const pickStep = sess.checkpoints[stepAt]!;
+    expect(pickStep.prompt).toBe("Picked B · plans");
+    expect(pickStep.summary).toMatch(
+      /^Criteria: scannable, works on phone · B: clearest plan cards · A: too busy · C: button too far down · Scores: A \d+% on-system · \d+ off-tokens?; B /,
+    );
+    const trail = r.body.trail as {
+      criteria: string[];
+      why: string;
+      option: string;
+      step: number;
+      losers: Array<{ id: string; option: string; reasons: string[] }>;
+      metrics: Array<{ id: string; option: string; offToken: number; onSystem?: number }>;
+    };
+    expect(trail).toMatchObject({ option: "B", why: "clearest plan cards", criteria: ["scannable", "works on phone"], step: stepAt });
+    expect(trail.losers).toEqual([
+      { id: "plans-a", option: "A", reasons: ["too busy"] },
+      { id: "plans-c", option: "C", reasons: ["button too far down"] },
+    ]);
+    expect(trail.metrics.map((m) => [m.id, m.option, typeof m.offToken])).toEqual([
+      ["plans-b", "B", "number"],
+      ["plans-a", "A", "number"],
+      ["plans-c", "C", "number"],
+    ]);
+    expect(JSON.parse(git(dir, "show", `${exploreRef(sess.id)}:_picks/plans/pick.json`))).toEqual(trail);
+    const kept = git(dir, "show", `${exploreRef(sess.id)}:_picks/plans/intent.md`);
+    expect(kept).toContain("criteria: [scannable, works on phone]");
+    expect(kept).toContain(`picked-step: ${stepAt}`);
     expect(findCommand("POST", "/api/explore-drafts/plans-b/pick")!.response.safeParse(r.body).success).toBe(true);
     const rejected = r.body.rejected as Array<{ id: string; rejected: { pick: string; option: string; won: string; reasons: string[] } }>;
     expect(rejected.map((d) => [d.id, d.rejected])).toEqual([
-      ["plans-a", { pick: "plans", option: "A", won: "B", reasons: ["too busy"] }],
-      ["plans-c", { pick: "plans", option: "C", won: "B", reasons: ["button too far down"] }],
+      ["plans-a", expect.objectContaining({ pick: "plans", option: "A", won: "B", reasons: ["too busy"], criteria: ["scannable", "works on phone"] })],
+      [
+        "plans-c",
+        expect.objectContaining({ pick: "plans", option: "C", won: "B", reasons: ["button too far down"], criteria: ["scannable", "works on phone"] }),
+      ],
+    ]);
+    // DX-2: each loser keeps its check pass metrics from pick time, as a variant pick's losers do.
+    for (const d of rejected) expect((d.rejected as { metrics?: { score?: unknown } }).metrics?.score).toBeDefined();
+    // #1196: the pick is in the Decisions search, linked to its History step, with the criteria and every score.
+    const decisions = (await call("GET", "/api/decisions?q=scannable")).body as {
+      decisions?: Array<{ name: string; criteria: string[]; links: { step?: number }; losers: Array<{ letter: string; reasons: string[] }> }>;
+    };
+    const found = (decisions.decisions ?? []).find((d) => d.name === "plans");
+    expect(found).toMatchObject({ criteria: ["scannable", "works on phone"], links: { step: r.body.step } });
+    expect(found!.losers.map((l) => [l.letter, l.reasons])).toEqual([
+      ["A", ["too busy"]],
+      ["C", ["button too far down"]],
     ]);
     const intent = r.body.intent as { status: string; takes: Array<{ letter: string; note?: string }> };
     expect(intent.status).toBe("picked B");
@@ -388,7 +449,7 @@ describe("explore-draft routes (FR-19)", () => {
       ["plans-c", true],
     ]);
     expect(status()).toBe("");
-    expect(s.checkpoints).toHaveLength(1);
+    expect(s.checkpoints).toHaveLength(2);
 
     const made = await call("POST", "/api/explore-drafts/plans-b/make-real");
     expect(made.status).toBe(200);
