@@ -457,6 +457,120 @@ test.describe("T-HI-11 (motion on): slot morph curves, compositor-only, and sing
   });
 });
 
+test.describe("MO-HI-9 (motion on): a new turn is born at the top and the cards below FLIP down", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("MO-HI-9: Restore adds a card that enters on soft while the older cards glide down on transform only", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await send(page, "Turn one change\n- color: var(--color-danger)");
+    await send(page, "Turn two change\n- font-weight: 700");
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(2);
+    await expect(page.getByTestId("history-entry").first()).not.toHaveAttribute("data-born", "");
+    const ids = await page.getByTestId("history-entry").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.entry!));
+    await page.getByTestId("history-entry").nth(1).click();
+
+    // Sample every frame from the click until the new card has settled.
+    const sampling = page.evaluate(
+      (old) =>
+        new Promise<{ born: string[]; motions: string[]; states: string[]; moved: string[]; props: string[]; tops: Record<string, number[]> }>((resolve) => {
+          const born = new Set<string>();
+          const motions: string[] = [];
+          const states: string[] = [];
+          const moved = new Set<string>();
+          const props = new Set<string>();
+          const tops: Record<string, number[]> = {};
+          const t0 = performance.now();
+          const tick = () => {
+            for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
+              const id = el.dataset.entry!;
+              if (el.hasAttribute("data-born")) {
+                born.add(id);
+                if (el.dataset.motion) motions.push(el.dataset.motion);
+                if (el.dataset.state) states.push(el.dataset.state);
+              }
+              if (old.includes(id)) (tops[id] ??= []).push(Math.round(el.getBoundingClientRect().top));
+              for (const a of el.getAnimations()) {
+                const eff = a.effect as KeyframeEffect | null;
+                if (!eff || a instanceof CSSAnimation || a instanceof CSSTransition) continue;
+                if (old.includes(id)) moved.add(id);
+                for (const kf of eff.getKeyframes()) {
+                  for (const k of Object.keys(kf)) if (!["offset", "easing", "composite", "computedOffset"].includes(k)) props.add(k);
+                }
+              }
+            }
+            const settled =
+              born.size > 0 &&
+              states.at(-1) === "open" &&
+              [...moved].every((id) => {
+                const el = document.querySelector<HTMLElement>(`[data-entry="${id}"]`);
+                return !el?.getAnimations().some((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
+              });
+            if (settled || performance.now() - t0 > 8000) {
+              return resolve({ born: [...born], motions, states, moved: [...moved], props: [...props], tops });
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+      ids,
+    );
+    await page.getByTestId("history-revert-turn").click();
+    const res = await sampling;
+
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    const first = page.getByTestId("history-entry").first();
+    // The Restore card is the one born at the top, on liquid's soft spring.
+    expect(res.born).toEqual([await first.getAttribute("data-entry")]);
+    expect(res.motions).toContain("soft");
+    expect(res.states).toContain("opening");
+    await expect(first).toHaveAttribute("data-state", "open");
+    // Both older cards glided down with a FLIP on transform only, never a jump: each frame's top is at or below the last.
+    expect(res.moved.sort()).toEqual([...ids].sort());
+    for (const p of res.props) expect(["transform", "opacity"]).toContain(p);
+    for (const id of ids) {
+      const t = res.tops[id]!;
+      expect(t.length).toBeGreaterThan(3);
+      for (let i = 1; i < t.length; i++) expect(t[i]!).toBeGreaterThanOrEqual(t[i - 1]! - 1);
+      expect(new Set(t).size).toBeGreaterThan(2);
+    }
+  });
+
+  test("MO-HI-9 reduced motion: the list reflows at once and the new card only fades", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page);
+    await send(page, "Turn one change\n- color: var(--color-danger)");
+    await send(page, "Turn two change\n- font-weight: 700");
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history-entry")).toHaveCount(2);
+    await page.getByTestId("history-entry").nth(1).click();
+    const flips = page.evaluate(
+      () =>
+        new Promise<{ motions: string[]; flips: number }>((resolve) => {
+          const motions: string[] = [];
+          let flips = 0;
+          const t0 = performance.now();
+          const tick = () => {
+            for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="history-entry"]'))) {
+              if (el.hasAttribute("data-born") && el.dataset.motion) motions.push(el.dataset.motion);
+              flips += el.getAnimations().filter((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)).length;
+            }
+            if (performance.now() - t0 > 2500) return resolve({ motions, flips });
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("history-revert-turn").click();
+    const res = await flips;
+    await expect(page.getByTestId("history-entry")).toHaveCount(3);
+    expect(res.flips).toBe(0);
+    expect(new Set(res.motions)).toEqual(new Set(["fade"]));
+  });
+});
+
 test("T-HI-12: light and dark screenshots and axe audit across History open, viewing, and opened change", async ({ page }, info) => {
   test.setTimeout(180_000);
   const dir = process.env.INSPA_POLISH_DIR;
