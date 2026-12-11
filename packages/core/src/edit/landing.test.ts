@@ -9,7 +9,22 @@ import { buildEditPrompt } from "../agent/prompt.js";
 import { EditGuard } from "@inspa/agents";
 import { FAKE_ELSEWHERE_LINE, locateShown } from "../agent/fake.js";
 import { writeFileAtomic } from "../atomic-write.js";
-import { elementAt, FILE_CHANGED_AT_START_MESSAGE, alsoChangedNote, FILE_CHANGED_MESSAGE, importsOnlyAdded, LandingGuard, exactText, formatShape, HOOK_WINDOW_MS, lineHunks, RECOVERED_KEEP, refusedMessage, relocate, strayHunks } from "./landing.js";
+import {
+  elementAt,
+  FILE_CHANGED_AT_START_MESSAGE,
+  alsoChangedNote,
+  FILE_CHANGED_MESSAGE,
+  importsOnlyAdded,
+  LandingGuard,
+  exactText,
+  formatShape,
+  HOOK_WINDOW_MS,
+  lineHunks,
+  RECOVERED_KEEP,
+  refusedMessage,
+  relocate,
+  strayHunks,
+} from "./landing.js";
 
 const PAIR = `import React from "react";
 
@@ -218,7 +233,11 @@ interface Ran {
   split?: EditSplit;
 }
 
-async function run(agent: AgentAdapter, selection: { src: string; component?: string; also?: Array<{ src: string }> } = LEDE, extra: { parallel?: number } = {}): Promise<Ran> {
+async function run(
+  agent: AgentAdapter,
+  selection: { src: string; component?: string; also?: Array<{ src: string }> } = LEDE,
+  extra: { parallel?: number } = {},
+): Promise<Ran> {
   const events: EditEvent[] = [];
   let split: EditSplit | undefined;
   const job = runEdit({ root: dir, selection, prompt: "make this text red", agent, onSplit: (x) => (split = x), ...extra });
@@ -234,7 +253,8 @@ const UNSURE = "Someone saved src/Pair.tsx while your agent was writing it, and 
  * The first line of a refusal that was undone (#1787): it always names the copy of the file as it
  * was, since a save in the same instant as the agent's write cannot always be told from it.
  */
-const UNDONE_FIRST = /^The file changed while your agent was working, so the change was undone\. Your files? as (it was|they were) (is|are) saved at \.inspa\/recovered\/.+?\. Try again\./;
+const UNDONE_FIRST =
+  /^The file changed while your agent was working, so the change was undone\. Your files? as (it was|they were) (is|are) saved at \.inspa\/recovered\/.+?\. Try again\./;
 const refused = { type: "error", reason: "agent-failed", message: expect.stringMatching(UNDONE_FIRST) };
 
 /** Every file under `.inspa/recovered/<time>/` (paths relative to that folder, `saves/<n>/` kept) → its texts, oldest first. */
@@ -313,14 +333,39 @@ for (const [kind, how] of KINDS) {
       ["a parent of several lines selected, a line removed above, by line: it lands on the parent's child", { locate: "line" }, withoutComment, LIST],
       ["a parent selected, a line added above: it edits the first element inside it", { locate: "child" }, lineAbove, LIST],
       ["a line added above: it changes another part of the file", { locate: "elsewhere" }, lineAbove, LEDE],
-      ["a line added below the element: it changes another part of the file", { locate: "elsewhere" }, () => edit("src/Pair.tsx", (was) => `${was}// a note at the end\n`), LEDE],
+      [
+        "a line added below the element: it changes another part of the file",
+        { locate: "elsewhere" },
+        () => edit("src/Pair.tsx", (was) => `${was}// a note at the end\n`),
+        LEDE,
+      ],
       ["a line added above: it writes the whole file from what it read before the save, which takes the save out", { stale: true }, lineAbove, LEDE],
       ["a line added below: the same rewrite from an earlier read", { stale: true }, () => edit("src/Pair.tsx", (was) => `${was}// a note at the end\n`), LEDE],
-      ["the save removes the selected element, by line: it lands on what is there now", { locate: "line" }, () => edit("src/Pair.tsx", (was) => was.replace('      <p className="lede">plain b</p>\n', "")), LEDE],
-      ["the save edits the selected element: it is no longer the element that was selected", {}, () => edit("src/Pair.tsx", (was) => was.replace("plain b", "rewritten by hand")), LEDE],
-      ["a line added between two identical elements, by line: it lands on the new line", { locate: "line" }, () => edit("src/Pair.tsx", (was) => was.replace("        <li>item</li>\n", "        <li>item</li>\n        <li>new</li>\n")), SECOND_ITEM],
+      [
+        "the save removes the selected element, by line: it lands on what is there now",
+        { locate: "line" },
+        () => edit("src/Pair.tsx", (was) => was.replace('      <p className="lede">plain b</p>\n', "")),
+        LEDE,
+      ],
+      [
+        "the save edits the selected element: it is no longer the element that was selected",
+        {},
+        () => edit("src/Pair.tsx", (was) => was.replace("plain b", "rewritten by hand")),
+        LEDE,
+      ],
+      [
+        "a line added between two identical elements, by line: it lands on the new line",
+        { locate: "line" },
+        () => edit("src/Pair.tsx", (was) => was.replace("        <li>item</li>\n", "        <li>item</li>\n        <li>new</li>\n")),
+        SECOND_ITEM,
+      ],
       ["two identical elements, a line added above, by line: it lands on the first of them", { locate: "line" }, lineAbove, SECOND_ITEM],
-      ["one of two identical elements removed: which one is left cannot be told", {}, () => edit("src/Pair.tsx", (was) => was.replace("        <li>item</li>\n", "")), SECOND_ITEM],
+      [
+        "one of two identical elements removed: which one is left cannot be told",
+        {},
+        () => edit("src/Pair.tsx", (was) => was.replace("        <li>item</li>\n", "")),
+        SECOND_ITEM,
+      ],
     ];
     for (const [name, villain, save, selection] of cases) {
       it(name, async () => {
@@ -518,7 +563,12 @@ describe("imports after a save under the run: only added ones pass", () => {
   const theirImport = (was: string) => was.replace('import React from "react";', 'import React, { useMemo } from "react";');
 
   it("an added import with a change to the element is accepted", async () => {
-    const { last } = await run(during(withImports((was) => was.replace("\n\n//", '\nimport "./red.css";\n\n//')), lineAbove));
+    const { last } = await run(
+      during(
+        withImports((was) => was.replace("\n\n//", '\nimport "./red.css";\n\n//')),
+        lineAbove,
+      ),
+    );
     expect(last).toMatchObject({ type: "done" });
   });
 
@@ -912,7 +962,10 @@ describe("QA of #1776: a second save right after the agent's write is the person
         const abs = join(opts.cwd, "src/Pair.tsx");
         opts.beforeWrite?.(abs);
         writeFileSync(abs, readFileSync(abs, "utf8").replace('<p className="hint">plain a</p>', '<p className="hint red">plain a</p>'));
-        writeFileSync(abs, readFileSync(abs, "utf8").replace('<p className="hint red">plain a</p>\n', `<p className="hint red">plain a</p>\n      ${SECOND}\n`)); // same instant
+        writeFileSync(
+          abs,
+          readFileSync(abs, "utf8").replace('<p className="hint red">plain a</p>\n', `<p className="hint red">plain a</p>\n      ${SECOND}\n`),
+        ); // same instant
         return { changedFiles: ["src/Pair.tsx"], summary: "done", announced: true };
       },
     };
@@ -929,7 +982,9 @@ describe("QA of #1776: a second save right after the agent's write is the person
     const { last } = await run(during(new FakeAgent({ locate: "line" }), lineAbove));
     expect(last.type).toBe("error");
     const message = last.type === "error" ? last.message : "";
-    expect(message).toContain("src/Pair.tsx was left as it is, with your agent's change in it: Inspa could not save a copy of it first, so it did not write over it.");
+    expect(message).toContain(
+      "src/Pair.tsx was left as it is, with your agent's change in it: Inspa could not save a copy of it first, so it did not write over it.",
+    );
     expect(message).not.toContain("undone");
     expect(marked(await text())).toHaveLength(1); // the agent's (wrong) change is still there: nothing was written
     expect((await text()).startsWith(`${SAVED}\n`)).toBe(true);
@@ -1016,7 +1071,12 @@ describe("a refused edit that cannot be put back says so, and keeps the save (#1
   it("refusedMessage", () => {
     const none = { kept: [], backups: [], saves: [] };
     expect(refusedMessage(none)).toBe(FILE_CHANGED_MESSAGE);
-    expect(refusedMessage({ ...none, kept: [{ file: "a.tsx", copy: ".inspa/recovered/t/a.tsx" }, { file: "b.tsx", created: true }, { file: "c.tsx" }, { file: "d.tsx", left: true }] })).toBe(
+    expect(
+      refusedMessage({
+        ...none,
+        kept: [{ file: "a.tsx", copy: ".inspa/recovered/t/a.tsx" }, { file: "b.tsx", created: true }, { file: "c.tsx" }, { file: "d.tsx", left: true }],
+      }),
+    ).toBe(
       "The file changed while your agent was working, and Inspa could not undo the agent's change everywhere. " +
         "a.tsx still has your agent's change in it, with anything saved after it. What it held before your agent wrote it is kept in .inspa/recovered/t/a.tsx. " +
         "b.tsx still has your agent's change in it, with anything saved after it. It did not exist before your agent wrote it. " +
@@ -1033,7 +1093,16 @@ describe("a refused edit that cannot be put back says so, and keeps the save (#1
       "The file changed while your agent was working, so the change was undone. Your file as it was is saved at .inspa/recovered/t/a.tsx. Try again. " +
         "a.tsx may have lost a recent change of yours (2 lines that Inspa cannot tell were your agent's), saved at the same moment as your agent's write.",
     );
-    expect(refusedMessage({ kept: [{ file: "a.tsx", mixed: true }], backups: [{ file: "a.tsx", copy: "x/a.tsx" }, { file: "b.css", copy: "x/b.css" }], saves: [] })).toBe(
+    expect(
+      refusedMessage({
+        kept: [{ file: "a.tsx", mixed: true }],
+        backups: [
+          { file: "a.tsx", copy: "x/a.tsx" },
+          { file: "b.css", copy: "x/b.css" },
+        ],
+        saves: [],
+      }),
+    ).toBe(
       "The file changed while your agent was working, so the change was undone. Your files as they were are saved at x/a.tsx, x/b.css. Try again. " +
         "a.tsx may have lost a recent change of yours, saved at the same moment as your agent's write.",
     );
@@ -1055,7 +1124,11 @@ describe("a refused edit that cannot be put back says so, and keeps the save (#1
     expect(await text()).toBe(PAIR);
     expect(await readFile(join(dir, put.backups[0]!.copy), "utf8")).toContain("// unseen save");
     expect(refusedMessage(put)).toContain("src/Pair.tsx may have lost a recent change of yours (1 line that Inspa cannot tell were your agent's)");
-    expect(refusedMessage(put).startsWith(`The file changed while your agent was working, so the change was undone. Your file as it was is saved at ${put.backups[0]!.copy}.`)).toBe(true);
+    expect(
+      refusedMessage(put).startsWith(
+        `The file changed while your agent was working, so the change was undone. Your file as it was is saved at ${put.backups[0]!.copy}.`,
+      ),
+    ).toBe(true);
   });
 
   it("keeps the newest RECOVERED_KEEP folders of copies", async () => {
@@ -1284,7 +1357,11 @@ describe("LandingGuard", () => {
     const g = guard(9, 7);
     await lineAbove();
     g.beforeWrite("src/Pair.tsx");
-    await edit("src/Pair.tsx", (was) => was.replace('import React from "react";', 'import React from "react";\nimport { Red } from "./Red";').replace('<p className="lede">', '<p className="lede red">'));
+    await edit("src/Pair.tsx", (was) =>
+      was
+        .replace('import React from "react";', 'import React from "react";\nimport { Red } from "./Red";')
+        .replace('<p className="lede">', '<p className="lede red">'),
+    );
     expect(await g.verify(["src/Pair.tsx"])).toMatchObject({ split: { outside: [] } });
   });
 
@@ -1330,7 +1407,8 @@ describe("LandingGuard", () => {
 });
 
 describe("strayHunks: is the agent's change a change to the selected element itself", () => {
-  const stray = (after: string, line: number, column: number) => strayHunks(PAIR, after, "src/Pair.tsx", [elementAt(PAIR, "src/Pair.tsx", line, column)!]).length;
+  const stray = (after: string, line: number, column: number) =>
+    strayHunks(PAIR, after, "src/Pair.tsx", [elementAt(PAIR, "src/Pair.tsx", line, column)!]).length;
 
   it("its opening tag, its text and its children are its own", () => {
     expect(stray(PAIR.replace('<p className="lede">', '<p className="lede red">'), 9, 7)).toBe(0);
@@ -1449,7 +1527,7 @@ describe("the Claude adapter says what it is about to write", () => {
         const abs = join(opts.cwd, task.context.target.file);
         guard.permit("Edit", { file_path: abs });
         const lines = (await readFile(abs, "utf8")).split("\n");
-        lines[task.context.target.line - 1] = lines[task.context.target.line - 1]!.replace("<p ", '<p data-wrong ');
+        lines[task.context.target.line - 1] = lines[task.context.target.line - 1]!.replace("<p ", "<p data-wrong ");
         await writeWhole(abs, lines.join("\n"));
         return { changedFiles: [...guard.changed], summary: "done", announced: true };
       },
@@ -1550,7 +1628,10 @@ describe("#1780: an adapter that says what its agent will write: only that text 
             const next = readFileSync(abs, "utf8").replace('<p className="hint">plain a</p>', '<p className="hint red">plain a</p>');
             announce(opts, abs, next, content);
             writeFileSync(abs, next);
-            writeFileSync(abs, readFileSync(abs, "utf8").replace('<p className="hint red">plain a</p>\n', `<p className="hint red">plain a</p>\n      ${SECOND}\n`));
+            writeFileSync(
+              abs,
+              readFileSync(abs, "utf8").replace('<p className="hint red">plain a</p>\n', `<p className="hint red">plain a</p>\n      ${SECOND}\n`),
+            );
             return { changedFiles: ["src/Pair.tsx"], summary: "done", announced: true };
           },
         };
@@ -1696,11 +1777,22 @@ describe("#1780: an adapter that says what its agent will write: only that text 
      * What a Claude run does with its EditGuard, without the SDK: the stream's `tool_use` block, the
      * permission callback, the tool's write, its PostToolUse hook, then the stream's `tool_result`.
      */
-    const claudeLike = (tool: "Edit" | "MultiEdit" | "Write", input: (abs: string, was: string) => Record<string, unknown>, apply: (was: string) => string, call: Call | (() => Promise<void>) = {}): AgentAdapter => ({
+    const claudeLike = (
+      tool: "Edit" | "MultiEdit" | "Write",
+      input: (abs: string, was: string) => Record<string, unknown>,
+      apply: (was: string) => string,
+      call: Call | (() => Promise<void>) = {},
+    ): AgentAdapter => ({
       name: "claude",
       async run(_task, opts) {
         const c: Call = typeof call === "function" ? { between: call } : call;
-        const guard = new EditGuard({ cwd: opts.cwd, emit: opts.onEvent ?? (() => {}), stopped: () => false, beforeWrite: opts.beforeWrite, afterWrite: opts.afterWrite });
+        const guard = new EditGuard({
+          cwd: opts.cwd,
+          emit: opts.onEvent ?? (() => {}),
+          stopped: () => false,
+          beforeWrite: opts.beforeWrite,
+          afterWrite: opts.afterWrite,
+        });
         const abs = join(opts.cwd, "src/Pair.tsx");
         const args = { file_path: abs, ...input(abs, await readFile(abs, "utf8")) };
         if (!c.unseen) guard.see({ type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_1", name: tool, input: args }] } });
@@ -1746,7 +1838,12 @@ describe("#1780: an adapter that says what its agent will write: only that text 
     });
 
     it("Write: its content is the agent's write", async () => {
-      const { last, split } = await run(afterwards(claudeLike("Write", (_abs, was) => ({ content: lede(was) }), lede), noteAtEnd));
+      const { last, split } = await run(
+        afterwards(
+          claudeLike("Write", (_abs, was) => ({ content: lede(was) }), lede),
+          noteAtEnd,
+        ),
+      );
       expect(last).toMatchObject({ type: "done", files: ["src/Pair.tsx"] });
       expect(split?.after.get("src/Pair.tsx")).toBe(lede(PAIR));
     });
@@ -1772,13 +1869,22 @@ describe("#1780: an adapter that says what its agent will write: only that text 
       }
 
       it("Write, with the person saving during the tool call before the agent's write: the save is theirs; the agent wrote over it, so refused and their save is back", async () => {
-        const { last } = await run(claudeLike("Write", (_abs, was) => ({ content: lede(was) }), () => lede(PAIR), { between: () => saveSeen(() => edit("src/Pair.tsx", (was) => `${MINE}\n${was}`)), hook: format }));
+        const { last } = await run(
+          claudeLike(
+            "Write",
+            (_abs, was) => ({ content: lede(was) }),
+            () => lede(PAIR),
+            { between: () => saveSeen(() => edit("src/Pair.tsx", (was) => `${MINE}\n${was}`)), hook: format },
+          ),
+        );
         await expectRefused(last);
         expect(await text()).toBe(theirs);
       });
 
       it("Edit, with the person saving during the tool call before the agent's write: the save is never the agent's (refused, nothing written back)", async () => {
-        const { last } = await run(claudeLike("Edit", editLede, lede, { between: () => saveSeen(() => edit("src/Pair.tsx", (was) => `${MINE}\n${was}`)), hook: format }));
+        const { last } = await run(
+          claudeLike("Edit", editLede, lede, { between: () => saveSeen(() => edit("src/Pair.tsx", (was) => `${MINE}\n${was}`)), hook: format }),
+        );
         expect(last.type === "error" && last.message).toContain(UNSURE);
         expect(await text()).toBe(format(lede(theirs)));
       });
@@ -1811,8 +1917,16 @@ describe("#1780: an adapter that says what its agent will write: only that text 
       });
 
       for (const [what, extra, theirsEdit] of [
-        ["parentheses that change the grouping: (1 + 2) * 3 becomes 1 + 2 * 3", "export const n = (1 + 2) * 3;\n", (was: string) => was.replace("(1 + 2) * 3", "1 + 2 * 3")],
-        ["a space inside a template literal: `note ${n} wide` becomes `note ${n}wide`", "export const c = `note ${n} wide`;\n", (was: string) => was.replace("${n} wide", "${n}wide")],
+        [
+          "parentheses that change the grouping: (1 + 2) * 3 becomes 1 + 2 * 3",
+          "export const n = (1 + 2) * 3;\n",
+          (was: string) => was.replace("(1 + 2) * 3", "1 + 2 * 3"),
+        ],
+        [
+          "a space inside a template literal: `note ${n} wide` becomes `note ${n}wide`",
+          "export const c = `note ${n} wide`;\n",
+          (was: string) => was.replace("${n} wide", "${n}wide"),
+        ],
       ] as const) {
         it(`QA of #1794: inside the hook window, ${what}: the person's, split off`, async () => {
           const withExtra = (was: string) => `${lede(was)}${extra}`;
@@ -1858,7 +1972,8 @@ describe("#1780: an adapter that says what its agent will write: only that text 
 
       it("imports put in another order are not a formatter's output here: that rewrite is split off as someone else's, never refused", async () => {
         const two = (was: string) => lede(was).replace('import React from "react";', 'import React from "react";\nimport { a } from "./a";');
-        const sorted = (was: string) => was.replace('import React from "react";\nimport { a } from "./a";', 'import { a } from "./a";\nimport React from "react";');
+        const sorted = (was: string) =>
+          was.replace('import React from "react";\nimport { a } from "./a";', 'import { a } from "./a";\nimport React from "react";');
         const { last, split } = await run(claudeLike("Write", (_abs, was) => ({ content: two(was) }), two, { hook: sorted }));
         expect(last).toMatchObject({ type: "done", files: ["src/Pair.tsx"] });
         expect(split?.after.get("src/Pair.tsx")).toBe(two(PAIR));
