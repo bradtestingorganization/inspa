@@ -203,6 +203,9 @@ test("T-INS-07: Like this rings every match on the canvas and the thumb glides o
     );
   expect(visible).toBeGreaterThan(1);
   expect(visible).toBeLessThanOrEqual(n);
+  // The sheet opens on Like this (V3-07 at rest, AU-6): step off it and back so the pick announces and the thumb glides.
+  await page.getByTestId("editor-applies-one").click();
+  await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
   await like.click();
   await expect(like).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(visible);

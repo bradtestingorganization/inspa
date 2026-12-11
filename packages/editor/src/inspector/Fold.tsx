@@ -216,7 +216,8 @@ function FoldSummary({ text }: { text: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const tokens = text.split(SUMMARY_SEP);
   const [keep, setKeep] = useState(tokens.length);
-  // Re-fit from the whole text when the sheet's width changes.
+  const [width, setWidth] = useState(0);
+  // Re-fit from the whole text when the sheet's width changes (296 px, 280 at 1280 to 1439).
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -226,16 +227,18 @@ function FoldSummary({ text }: { text: string }) {
       if (now !== w) {
         w = now;
         setKeep(tokens.length);
+        setWidth(now);
       }
     });
     if (el.parentElement) ro.observe(el.parentElement);
     return () => ro.disconnect();
   }, [tokens.length]);
-  // Drop one token at a time until it fits (a summary holds at most three, so this settles within a few layouts).
+  // Drop one token at a time until it fits (a summary holds at most three, so this settles within a few layouts); a
+  // new width starts again from the whole text.
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && keep > 0 && el.scrollWidth > el.clientWidth + 0.5) setKeep(keep - 1);
-  }, [keep, text]);
+  }, [keep, text, width]);
   const shown = fitSummary(tokens, keep);
   return (
     <span ref={ref} className="sum" title={shown === text ? undefined : text} data-testid="editor-fold-summary" data-fit={shown === text ? "whole" : "dropped"}>
