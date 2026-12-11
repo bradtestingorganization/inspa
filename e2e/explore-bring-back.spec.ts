@@ -160,7 +160,9 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => drafts(request), { timeout: 15_000 }).toEqual({ "plans-a": "candidate", "plans-b": "candidate", "plans-c": "rejected (A won)" });
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(() => drafts(request), { timeout: 15_000 }).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
+  await expect
+    .poll(() => drafts(request), { timeout: 15_000 })
+    .toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
   await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
   await expect(frame(page, "plans-a").getByTestId("editor-frame-rejected")).toHaveCount(0, { timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("undone-twice.png") });

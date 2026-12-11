@@ -49,8 +49,19 @@ beforeEach(async () => {
     ["plans-b", "B"],
     ["plans-c", "C"],
   ] as const)
-    await createExploreDraft(root, s.id, { name, parent, intent: { asked: `Plans: take ${take}` }, files: { [`${take}.tsx`]: `export default function P() { return <main>${take}</main>; }\n` } });
-  await pickExploreDraft(root, s.id, { name: "plans", winner: "plans-a", losers: ["plans-b", "plans-c"], why: "calmest", reasons: { "plans-b": ["too busy"] } });
+    await createExploreDraft(root, s.id, {
+      name,
+      parent,
+      intent: { asked: `Plans: take ${take}` },
+      files: { [`${take}.tsx`]: `export default function P() { return <main>${take}</main>; }\n` },
+    });
+  await pickExploreDraft(root, s.id, {
+    name: "plans",
+    winner: "plans-a",
+    losers: ["plans-b", "plans-c"],
+    why: "calmest",
+    reasons: { "plans-b": ["too busy"] },
+  });
   await checkpoint(s, { kind: "pick", prompt: "Picked A · plans" });
 });
 
@@ -61,7 +72,8 @@ async function step(plan: { files: Record<string, string> }, prompt: string) {
   const cp = await checkpoint(s, { kind: "pick", prompt });
   await applyExploreStep(root, s.id, cp.at, plan.files);
 }
-const state = async () => Object.fromEntries((await listExploreDrafts(root, s.id)).map((r) => [r.id, r.rejected ? `rejected (${r.rejected.won ?? "?"} won)` : "candidate"]));
+const state = async () =>
+  Object.fromEntries((await listExploreDrafts(root, s.id)).map((r) => [r.id, r.rejected ? `rejected (${r.rejected.won ?? "?"} won)` : "candidate"]));
 
 describe("bring back, pick instead, one undo each (DX-9)", () => {
   it("brings B back as a candidate, its reasons kept in the decision as brought back", async () => {

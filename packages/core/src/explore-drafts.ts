@@ -1312,7 +1312,9 @@ export async function planBringBack(root: string, sessionId: string, id: string)
         /* a trail that doesn't parse is left as it is */
       }
     }
-    const intent = intentWithNote(await blobAt(top, tip, intentPath(name)), option, (was) => (was && !/brought back$/.test(was) ? `${was}; brought back` : (was ?? "brought back")));
+    const intent = intentWithNote(await blobAt(top, tip, intentPath(name)), option, (was) =>
+      was && !/brought back$/.test(was) ? `${was}; brought back` : (was ?? "brought back"),
+    );
     if (intent !== null) files[intentPath(name)] = intent;
   }
   return { name, option, files };
