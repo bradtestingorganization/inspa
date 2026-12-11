@@ -89,6 +89,26 @@ describe("fileDiffs", () => {
 });
 
 describe("runEdit diffs", () => {
+  it("leaves node_modules/** out of an edit's files in a project with no .gitignore (#1455)", async () => {
+    const fake = new FakeAgent();
+    const agent: typeof fake = Object.assign(Object.create(fake) as FakeAgent, {
+      async run(...args: Parameters<FakeAgent["run"]>) {
+        // What Vite's dep optimizer writes while a turn runs.
+        await mkdir(join(root, "node_modules/.vite/deps_temp_1a2b"), { recursive: true });
+        await writeFile(join(root, "node_modules/.vite/deps_temp_1a2b/react.js"), "export default 1;\n");
+        await mkdir(join(root, "node_modules/.vite/deps"), { recursive: true });
+        await writeFile(join(root, "node_modules/.vite/deps/react.js"), "export default 1;\n");
+        return fake.run(...args);
+      },
+    });
+    const done = await runEdit({ root, selection: { src: "src/App.tsx:4:7", component: "App" }, prompt: "make it pop", agent }).result;
+    expect(done.type).toBe("done");
+    if (done.type !== "done") return;
+    expect(done.files).toEqual(["src/App.tsx"]);
+    expect(done.diffs!.map((d) => d.file)).toEqual(["src/App.tsx"]);
+  });
+
+
   it("puts a per-file diff on the done event", async () => {
     const done = await runEdit({
       root,

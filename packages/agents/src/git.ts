@@ -59,13 +59,26 @@ async function hashFile(abs: string): Promise<string> {
   }
 }
 
-/** Snapshot the dirty (modified, added, deleted, untracked) files under `root`. */
+/**
+ * Never part of an edit's files (#1455): installed packages and what tools write into them during
+ * a turn (Vite's dep optimizer fills `node_modules/.vite/deps/**` and `deps_temp_*`). A project
+ * with no `.gitignore`, common on first open, otherwise lists every one of them as untracked, and
+ * the snapshot hashed each installed file on every turn.
+ */
+const NODE_MODULES_PATHSPEC = ":(exclude,glob)**/node_modules/**";
+
+/** Whether a root-relative path is `node_modules` or inside one, at any depth. */
+function inNodeModules(rel: string): boolean {
+  return rel.split("/").includes("node_modules");
+}
+
+/** Snapshot the dirty (modified, added, deleted, untracked) files under `root`, minus anything in `node_modules/`. */
 export async function snapshotTree(root: string): Promise<TreeSnapshot> {
   // Porcelain paths are relative to the repo top level. Strip root's prefix within the
   // repo rather than comparing absolute paths: on Windows, os.tmpdir() can be an 8.3
   // short path (RUNNER~1) while git reports the long one, so path.relative() breaks.
   const { prefix } = await repoPaths(root);
-  const out = await git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]);
+  const out = await git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".", NODE_MODULES_PATHSPEC]);
   const entries = out.split("\0");
   const snap: TreeSnapshot = new Map();
   for (let i = 0; i < entries.length; i++) {
@@ -77,6 +90,9 @@ export async function snapshotTree(root: string): Promise<TreeSnapshot> {
     if (status[0] === "R" || status[0] === "C") i++;
     if (!path.startsWith(prefix)) continue;
     const rel = path.slice(prefix.length);
+    // The pathspec keeps git from listing them; this also drops a symlinked `node_modules`, which
+    // git lists as one bare entry the glob doesn't match.
+    if (inNodeModules(rel)) continue;
     snap.set(rel, `${status}:${await hashFile(join(root, rel))}`);
   }
   // Drafts (prototype screens and component proposals, #28) live in the committed `inspa/drafts/`,
