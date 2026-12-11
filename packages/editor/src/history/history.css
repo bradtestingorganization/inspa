@@ -480,3 +480,26 @@
     animation: k-fade 160ms linear both;
   }
 }
+
+/* V3-10 MO-HI-8: See changes opens History, the camera glides to the changed frame and its Changed ring pulses once:
+   scale 1 -> 1.02 -> 1 while the ring (ok, the Changed chip's colour) comes up from .4 to full opacity, then lets go.
+   A layer over the frame: transform and opacity only. Reduced motion: no pulse (history/pulse.ts also skips it). */
+.ed-fr[data-changed-pulse]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 4px;
+  box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--ok);
+  pointer-events: none;
+  animation: ed-changed-pulse var(--dur-soft) var(--spring-soft) forwards;
+}
+@keyframes ed-changed-pulse {
+  0% { opacity: 0.4; transform: scale(1); }
+  45% { opacity: 1; transform: scale(1.02); }
+  80% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-fr[data-changed-pulse]::after { animation: none; opacity: 0; }
+}
