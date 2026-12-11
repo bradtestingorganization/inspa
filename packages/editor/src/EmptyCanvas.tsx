@@ -50,7 +50,8 @@ import type { Depth } from "./session.js";
 export function emptyWords(project: string | null, depth: Depth, card: CanvasCard = "empty"): { title: string; body: string } {
   if (card === "no-routes") {
     const app = project ?? "this app";
-    if (depth === "draft") return { title: "Only one page found", body: `inspa opened ${app}'s start page. Pick another way in, or close this and design on it.` };
+    if (depth === "draft")
+      return { title: "Only one page found", body: `inspa opened ${app}'s start page. Pick another way in, or close this and design on it.` };
     return {
       title: `No routes found in ${app}`,
       body: "inspa opened the app's one screen, at /. Pick another way in, or close this and design on it.",
@@ -149,7 +150,14 @@ function EmptyCard({
       <span className="ed-empty-h">
         <span className="ed-empty-t">{words.title}</span>
         {onClose ? (
-          <button type="button" className="ed-empty-x ed-press" aria-label="Close" title="Close · Esc" onClick={onClose} data-testid="editor-canvas-empty-close">
+          <button
+            type="button"
+            className="ed-empty-x ed-press"
+            aria-label="Close"
+            title="Close · Esc"
+            onClick={onClose}
+            data-testid="editor-canvas-empty-close"
+          >
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
             </svg>

@@ -49,7 +49,14 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
   it("an app with pages lays them out and never says there are no routes", async () => {
     const { doc, saveWorkspace } = host({ fresh: true, router: "react-router", routes: [{ path: "/" }, { path: "/projects" }] });
     await waitFor(() => expect(saveWorkspace).toHaveBeenCalled());
-    await waitFor(() => expect(doc.getState().frames.map((f) => f.route).sort()).toEqual(["/", "/projects"]));
+    await waitFor(() =>
+      expect(
+        doc
+          .getState()
+          .frames.map((f) => f.route)
+          .sort(),
+      ).toEqual(["/", "/projects"]),
+    );
     expect(doc.getState().pages.noRoutes).toBeFalsy();
   });
 
