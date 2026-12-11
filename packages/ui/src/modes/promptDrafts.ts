@@ -83,7 +83,9 @@ export async function startFirstDrafts(
   try {
     const made = [await api.newPrototype({ prompt: `${prompt}\n\nWrite the first screen of this as a draft.` })];
     for (const m of made) await opts.place?.(m).catch(() => undefined);
+    // The card's title says which drafts it made, at every depth (a draft file's card shows no steps feed).
     runs.getState().patch(id, {
+      prompt: `${title} · ${madeDraftsLine(made)}`,
       state: "landed",
       activity: madeDraftsLine(made),
       changed: made.map((m) => m.file),

@@ -47,6 +47,10 @@ test("a prompt project's first run starts by itself and writes draft frames, nev
     .poll(() => (existsSync(drafts) ? readdirSync(drafts).filter((d) => existsSync(join(drafts, d, "A.tsx"))) : []), { timeout: 60_000 })
     .toHaveLength(1);
   const slug = readdirSync(drafts).find((d) => existsSync(join(drafts, d, "A.tsx")))!;
+  // The run card says which draft it made.
+  await expect(page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft ${slug}`)}]`)).toHaveCount(1, {
+    timeout: 30_000,
+  });
   // The layout holds it as a frame at the draft's own page (the harness), never an app route; the canvas draws it.
   type Layout = { screens: Array<{ id: string; route: string; label?: string }> };
   const readLayout = (): Layout => {
