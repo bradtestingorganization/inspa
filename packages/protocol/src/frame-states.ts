@@ -81,6 +81,10 @@ export const UNREACHABLE_REASONS = ["missing-base", ...RESTORE_FAILURES] as cons
 export const UnreachableReasonSchema = z.enum(UNREACHABLE_REASONS);
 export type UnreachableReason = z.infer<typeof UnreachableReasonSchema>;
 
+/** A state thumbnail's size in px: 2× of the state menu's 132 × 90 box (FR-3, #1456). */
+export const FRAME_STATE_THUMB_WIDTH = 264;
+export const FRAME_STATE_THUMB_HEIGHT = 180;
+
 export const FrameStateSchema = z
   .object({
     id: FrameStateIdSchema,
@@ -96,6 +100,17 @@ export const FrameStateSchema = z
       .int()
       .min(0)
       .max(MAX_PIN_STEPS - 1)
+      .optional(),
+    /**
+     * A picture of the frame in this state (FR-3 state menu, #1456): a daemon URL for an `<img>`
+     * (`/api/frames/<frame>/states/<state>/thumb.png?v=<build>`), a PNG of {@link FRAME_STATE_THUMB_WIDTH} ×
+     * {@link FRAME_STATE_THUMB_HEIGHT} (2× of the menu's 132 × 90 box). Absent: not rendered yet, never made up. Its
+     * `v` changes when an edit lands on the frame's page, so a new picture is a new URL.
+     */
+    thumbnail: z
+      .string()
+      .max(512)
+      .regex(/^\/api\/frames\/[^\s]+\/thumb\.png(\?[^\s]*)?$/)
       .optional(),
   })
   .refine((s) => isPinnedStateKind(s.kind) === (s.source.from === "pinned"), {

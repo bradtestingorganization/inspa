@@ -24,6 +24,8 @@ import { createEventBus } from "./event-bus.js";
 import { configSignInRoutes, createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createFrameStatesApi } from "./frame-states-api.js";
+import type { FrameShots } from "./canvas-shot-api.js";
+import { createStateThumbs } from "./frame-state-thumbs.js";
 import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
@@ -495,7 +497,14 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
   // Frame states (FR-3, FR-10, #440): each frame's states, its pins (./frame-states-api.ts).
-  const frameStatesApi = createFrameStatesApi({ root: opts.cwd, events });
+  // State thumbnails (#1456): rendered through the server's canvas shots once it is up, again after a landed edit.
+  let stateShots: FrameShots | undefined;
+  const stateThumbs = createStateThumbs({
+    shots: () => stateShots,
+    events,
+    onReady: (frameId) => void frameStatesApi.thumbsReady(frameId),
+  });
+  const frameStatesApi = createFrameStatesApi({ root: opts.cwd, events, thumbs: stateThumbs });
   // The project's skills for the composer's / list (./skills-api.ts).
   const skillsApi = createSkillsApi(opts.cwd);
   // @agent asks, the Comments panel's "proposed runs" (E13 PP-7, ./agent-asks-api.ts).
@@ -591,6 +600,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   } catch (e) {
     stopStepEvents();
     stopCrashClearing();
+    stateThumbs.close();
     frameStatus.close();
     setup.close();
     await Promise.all([dev?.stop(), localFrame.close(), app.close()]);
@@ -598,6 +608,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     throw new CliError(`Could not start the Inspa server: ${(e as Error).message}`);
   }
   late.inspa = inspa;
+  stateShots = inspa.shots;
   // #1448: from now on the proxied app's pages may be framed by this UI's origin only.
   app.frameUi(inspa.port);
   await lock.update({ port: inspa.port, url: inspa.url }).catch(() => undefined);
@@ -618,6 +629,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), localFrame.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
       stopStepEvents();
       stopCrashClearing();
+      stateThumbs.close();
       frameStatus.close();
       process.off("exit", dropServerInfo);
       dropServerInfo();

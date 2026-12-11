@@ -11,7 +11,7 @@ import { createRoutes } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
 import { createDaemonListener } from "./router.js";
 import { createProjectWrites } from "./command-routes.js";
-import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions } from "./canvas-shot-api.js";
+import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions, type FrameShots } from "./canvas-shot-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
 import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
@@ -86,6 +86,8 @@ export interface InspaServer {
   events: EventBus;
   /** Frame snapshots and the live-frame lease (#439, `/api/frames/…`). */
   frames: FrameSnapshotsApi;
+  /** The canvas shots' frame API: state thumbnails (#1456) render through it, with every other shot. */
+  shots: FrameShots;
   /**
    * The project's run scheduler and scope coordinator (#556, scheduler-routes.ts), with a design session (`edit.session`):
    * their run, queue, question and comment events go out on `events`.
@@ -327,6 +329,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     token,
     events,
     frames: frameSnapshots,
+    shots: canvasShots.frames,
     ...(daemonRuns ? { runs: daemonRuns } : {}),
     shotTakenAt: (route) => canvasShots.takenAt(route),
     close,

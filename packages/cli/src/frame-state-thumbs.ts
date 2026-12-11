@@ -1,0 +1,157 @@
+/**
+ * State thumbnails (FR-3 state menu, #1456; master doc › E04 Frames): a picture of each fixture state and each pinned
+ * state (FR-10) of a screen, so the state menu shows the state, not a loading placeholder. The editor half is #1450.
+ *
+ * - Each picture is rendered once, off-screen, through the canvas shots (`canvas-shot-api.ts` `frames.thumb`: the same
+ *   headless browser, at most 2 renders at a time with every other shot, memory and disk caches): the screen's route
+ *   in that state, laid out at the screen's width and scaled down by the browser to 264 × 180 (2× of 132 × 90).
+ * - It is keyed by route + state + the app's build: the project's source fingerprint when the route's pictures were
+ *   last made, and a count of the edits that landed on that route since (`step.added` on the route, or with none;
+ *   `step.moved` for undo and redo). Hot reloads (`hmr.applied`, `file.changed`) never re-render.
+ * - {@link StateThumbs.url} answers the picture's URL only once its PNG exists (`/api/frames/<frame>/states/<state>/
+ *   thumb.png?v=<key>`), else starts the render and answers undefined: a missing thumbnail means "not ready yet".
+ *   When renders finish, `onReady(frameId)` is called (once per frame per burst), so the daemon can send the frame's
+ *   report again and the editor never polls.
+ *
+ * All work is in the daemon; the editor only loads finished PNGs.
+ */
+import { createHash } from "node:crypto";
+import type { DaemonEvent } from "@inspa/protocol";
+import type { FrameShots, StateThumbSpec } from "./canvas-shot-api.js";
+import type { EventBus } from "./event-bus.js";
+import { routePath } from "./frame-status.js";
+
+/** A screen as the thumbnails need it: its id, route and width (the canvas workspace's `screens[]`). */
+export interface ThumbScreen {
+  id: string;
+  route: string;
+  w?: number;
+}
+
+export interface StateThumbsOptions {
+  /** The canvas shots' frame API; undefined until the server is up (no render then). */
+  shots: () => FrameShots | undefined;
+  /** Landed edits come from here (`step.added`, `step.moved`). */
+  events: Pick<EventBus, "subscribe">;
+  /** Renders for this frame finished: its states' report has new thumbnails. */
+  onReady?: (frameId: string) => void;
+  /** How long to wait for more renders of a frame before `onReady`, in ms (default 150). */
+  readyDebounceMs?: number;
+}
+
+export interface StateThumbs {
+  /** The picture's URL when its PNG is ready, else undefined (and its render starts). */
+  url(screen: ThumbScreen, state: string): Promise<string | undefined>;
+  /** The picture's PNG, rendered now if it isn't yet. Null while there is no app to shoot. */
+  png(screen: ThumbScreen, state: string): Promise<Buffer | null>;
+  /** Stop listening for landed edits. */
+  close(): void;
+}
+
+/** The width a screen is laid out at when it has none. */
+const DEFAULT_WIDTH = 1280;
+
+export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
+  /** Per route: the source fingerprint its pictures are of. */
+  const source = new Map<string, string>();
+  /** Per route: how many edits landed on it. */
+  const landed = new Map<string, number>();
+  /** Renders running, by key; renders that failed, by key (not retried until the build changes). */
+  const rendering = new Map<string, Promise<Buffer | null>>();
+  const failed = new Set<string>();
+  const readyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const debounce = opts.readyDebounceMs ?? 150;
+
+  const bump = (route: string) => {
+    landed.set(route, (landed.get(route) ?? 0) + 1);
+    source.delete(route);
+  };
+  const off = opts.events.subscribe((f) => {
+    const e = f.event as DaemonEvent;
+    if (e.type === "step.added") {
+      const route = e.step.route;
+      if (route) bump(routePath(route));
+      else for (const r of new Set([...source.keys(), ...landed.keys()])) bump(r);
+    } else if (e.type === "step.moved") {
+      for (const r of new Set([...source.keys(), ...landed.keys()])) bump(r);
+    }
+  });
+
+  const build = async (shots: FrameShots, route: string): Promise<string> => {
+    let fp = source.get(route);
+    if (fp === undefined) {
+      fp = await shots.fingerprint(true);
+      source.set(route, fp);
+    }
+    return `${fp}:${landed.get(route) ?? 0}`;
+  };
+
+  const specOf = (screen: ThumbScreen, state: string): StateThumbSpec => ({
+    route: screen.route,
+    width: screen.w && screen.w > 0 ? screen.w : DEFAULT_WIDTH,
+    state,
+  });
+  const keyOf = (spec: StateThumbSpec, b: string) =>
+    createHash("sha1")
+      .update(JSON.stringify([routePath(spec.route), spec.state, spec.width, b]))
+      .digest("hex")
+      .slice(0, 16);
+
+  const ready = (frameId: string) => {
+    if (!opts.onReady || readyTimers.has(frameId)) return;
+    const t = setTimeout(() => {
+      readyTimers.delete(frameId);
+      opts.onReady?.(frameId);
+    }, debounce);
+    t.unref?.();
+    readyTimers.set(frameId, t);
+  };
+
+  const render = (shots: FrameShots, screen: ThumbScreen, spec: StateThumbSpec, b: string, key: string): Promise<Buffer | null> => {
+    const running = rendering.get(key);
+    if (running) return running;
+    const p = shots
+      .thumb(spec, b)
+      .then(
+        (png) => {
+          ready(screen.id);
+          return png;
+        },
+        () => {
+          failed.add(key);
+          return null;
+        },
+      )
+      .finally(() => rendering.delete(key));
+    rendering.set(key, p);
+    return p;
+  };
+
+  const urlFor = (screen: ThumbScreen, state: string, key: string) =>
+    `/api/frames/${encodeURIComponent(screen.id)}/states/${encodeURIComponent(state)}/thumb.png?v=${key}`;
+
+  return {
+    async url(screen, state) {
+      const shots = opts.shots();
+      if (!shots) return undefined;
+      const spec = specOf(screen, state);
+      const b = await build(shots, routePath(screen.route));
+      const key = keyOf(spec, b);
+      if (await shots.peekThumb(spec, b)) return urlFor(screen, state, key);
+      if (!failed.has(key)) void render(shots, screen, spec, b, key);
+      return undefined;
+    },
+    async png(screen, state) {
+      const shots = opts.shots();
+      if (!shots) return null;
+      const spec = specOf(screen, state);
+      const b = await build(shots, routePath(screen.route));
+      return (await shots.peekThumb(spec, b)) ?? (await shots.thumb(spec, b));
+    },
+    close() {
+      off();
+      for (const t of readyTimers.values()) clearTimeout(t);
+      readyTimers.clear();
+    },
+  };
+}

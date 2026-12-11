@@ -45,7 +45,15 @@ import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { loadWorkspace, ScreenshotsUnavailableError, sharedScreenshotBrowser } from "@inspa/core";
-import { FRAME_STATE_PARAM, FrameStateIdSchema, RESTORE_FAILURES, type RestoreFailure, type StateRecipe } from "@inspa/protocol";
+import {
+  FRAME_STATE_PARAM,
+  FRAME_STATE_THUMB_HEIGHT,
+  FRAME_STATE_THUMB_WIDTH,
+  FrameStateIdSchema,
+  RESTORE_FAILURES,
+  type RestoreFailure,
+  type StateRecipe,
+} from "@inspa/protocol";
 import { shotUrl } from "./edit-api.js";
 import { routePath } from "./frame-status.js";
 
@@ -61,6 +69,11 @@ export interface CanvasShotRequest {
   scheme?: "light" | "dark" | null;
   /** A pinned state's recipe (#440): replayed in the page after it loads, before the shot. */
   recipe?: StateRecipe;
+  /**
+   * A state thumbnail (#1456): the shot of `width` × `height` scaled down to this size (same aspect) in the browser,
+   * so the page is laid out at the frame's own width, never at a phone's.
+   */
+  scaleTo?: { width: number; height: number };
 }
 
 /** How a pinned state's replay went in a shot (the frame-states API reports a failed one as unreachable). */
@@ -140,6 +153,27 @@ export interface FrameShots {
   peek(spec: FrameShotSpec, source: string): Promise<{ png: Buffer; takenAt: number } | null>;
   /** Take the shot of `spec` at source `source` (or reuse the one already taken). */
   take(spec: FrameShotSpec, source: string): Promise<Buffer>;
+  /** A state's thumbnail (#1456) at build `build`, from memory or disk only; null when not rendered. */
+  peekThumb(spec: StateThumbSpec, build: string): Promise<Buffer | null>;
+  /** Render a state's thumbnail at build `build` (or reuse the one already rendered); the same limit as every shot. */
+  thumb(spec: StateThumbSpec, build: string): Promise<Buffer>;
+}
+
+/** One frame state to picture (#1456): the screen's route and width, and the state (a fixture state or a pin). */
+export interface StateThumbSpec {
+  route: string;
+  /** The screen's viewport width: the page is laid out at it, then scaled down. */
+  width: number;
+  state: string;
+}
+
+/**
+ * The viewport a thumbnail is shot at: the screen's width (rounded to a multiple of 22) and the thumbnail's 22:15
+ * aspect, so scaling it to {@link FRAME_STATE_THUMB_WIDTH} × {@link FRAME_STATE_THUMB_HEIGHT} is exact.
+ */
+export function thumbViewport(width: number): { width: number; height: number } {
+  const u = Math.min(Math.floor(MAX_SHOT_SIDE / 22), Math.max(Math.ceil(MIN_SHOT_SIDE / 15), Math.round(width / 22)));
+  return { width: u * 22, height: u * 15 };
 }
 
 export const MIN_SHOT_SIDE = 100;
@@ -447,8 +481,44 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     theme: spec.theme,
     scheme: spec.scheme,
   });
+  /** A state thumbnail's request and key (#1456): a pin on its recipe's route over its base state, else the state on the URL. */
+  const thumbRequest = async (spec: StateThumbSpec, build: string) => {
+    const recipe = await pinnedState(spec.state);
+    // `live` is the app's own data: no state parameter.
+    const stateParam = recipe ? recipe.state : spec.state === "live" ? null : spec.state;
+    const url = withState(shotUrl(opts.appUrl, recipe ? recipe.route : spec.route), stateParam);
+    const view = thumbViewport(spec.width);
+    const req: CanvasShotRequest = {
+      url,
+      ...view,
+      theme: null,
+      scheme: null,
+      scaleTo: { width: FRAME_STATE_THUMB_WIDTH, height: FRAME_STATE_THUMB_HEIGHT },
+      ...(recipe ? { recipe } : {}),
+    };
+    return { req, recipe, ...keyOf(url, view.width, view.height, null, null, `thumb:${spec.state}`, build, recipe) };
+  };
   const frames: FrameShots = {
     fingerprint: (fresh) => fingerprint(fresh),
+    async peekThumb(spec, build) {
+      const { key, etag } = await thumbRequest(spec, build);
+      return cached(key, etag);
+    },
+    async thumb(spec, build) {
+      if (closed) throw new Error("the canvas shots are closed");
+      const { req, recipe, key, etag } = await thumbRequest(spec, build);
+      return get(key, etag, req).then(
+        (p) => {
+          if (recipe) opts.onReplay?.(spec.state, { ok: true });
+          return p;
+        },
+        (e: unknown) => {
+          if (e instanceof StateReplayError && recipe)
+            opts.onReplay?.(spec.state, { ok: false, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
+          throw e;
+        },
+      );
+    },
     async peek(spec, source) {
       const req = frameRequest(spec);
       const { key, etag } = keyOf(req.url, req.width, req.height, req.theme, req.scheme ?? null, "", source);
@@ -595,6 +665,29 @@ function withState(url: string, state: string | null): string {
   return u.href;
 }
 
+/**
+ * The viewport scaled down to `to` by the browser itself (#1456): CDP's `Page.captureScreenshot` with a clip scale, so
+ * a thumbnail is the frame's own layout in small, not a narrow page. `to` has the viewport's aspect.
+ */
+async function scaledShot(
+  page: { context(): { newCDPSession(p: unknown): Promise<{ send(m: string, p?: object): Promise<unknown>; detach(): Promise<void> }> } },
+  width: number,
+  height: number,
+  to: { width: number; height: number },
+): Promise<Buffer> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const scale = to.width / width;
+    const out = (await cdp.send("Page.captureScreenshot", {
+      format: "png",
+      clip: { x: 0, y: 0, width, height, scale },
+    })) as { data: string };
+    return Buffer.from(out.data, "base64");
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
+}
+
 /** How long the headless page waits for the overlay's `inspa:state-restored` (its own waits are 4 s per step). */
 const REPLAY_TIMEOUT_MS = 40_000;
 
@@ -634,7 +727,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
     if (b) await (await b.catch(() => undefined))?.close().catch(() => undefined);
   };
 
-  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme, recipe }) => {
+  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme, recipe, scaleTo }) => {
     if (timer) clearTimeout(timer);
     busy++;
     let page: Page | undefined;
@@ -686,7 +779,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         }
         await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
       }
-      const png = await page.screenshot({ type: "png" });
+      const png = scaleTo ? await scaledShot(page, width, height, scaleTo) : await page.screenshot({ type: "png" });
       if (free.length < pages) free.push(page);
       else await page.close().catch(() => undefined);
       return png;
