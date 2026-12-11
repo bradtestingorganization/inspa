@@ -5,32 +5,20 @@
  * compared with the same routes with nothing in front.
  */
 import { mkdtempSync, rmSync } from "node:fs";
-import {
-  createServer,
-  request,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse,
-} from "node:http";
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  CHECKED_WRITES,
-  EMPTY_AS_OBJECT,
-  ROUTE_REFUSALS,
-} from "./command-check.js";
+import { CHECKED_WRITES, EMPTY_AS_OBJECT, ROUTE_REFUSALS } from "./command-check.js";
 import { createDataApi } from "./data-api.js";
 import { createEventBus } from "./event-bus.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { createFrameStatesApi } from "./frame-states-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
-const fakeUi = fileURLToPath(
-  new URL("../test/fixtures/fake-ui/", import.meta.url),
-);
+const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
 
 type Api = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 
@@ -39,10 +27,7 @@ function routes(root: string): Api {
   const states = createFrameStatesApi({ root, events: createEventBus() });
   const fixtures = createFixturesApi({ root, control: () => null });
   const data = createDataApi({ root, agent: () => null });
-  return async (req, res) =>
-    (await states(req, res)) ||
-    (await data(req, res)) ||
-    (await fixtures(req, res));
+  return async (req, res) => (await states(req, res)) || (await data(req, res)) || (await fixtures(req, res));
 }
 
 let dir: string;
@@ -92,20 +77,17 @@ function send(port: number, path: string, body: string): Promise<Reply> {
       "content-type": "application/json",
       "x-inspa-token": server.token,
     };
-    const req = request(
-      { host: "127.0.0.1", port, method: "POST", path, headers },
-      (res) => {
-        let text = "";
-        res.setEncoding("utf8");
-        res.on("data", (c) => (text += c));
-        res.on("end", () =>
-          ok({
-            status: res.statusCode ?? 0,
-            json: JSON.parse(text) as unknown,
-          }),
-        );
-      },
-    );
+    const req = request({ host: "127.0.0.1", port, method: "POST", path, headers }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (text += c));
+      res.on("end", () =>
+        ok({
+          status: res.statusCode ?? 0,
+          json: JSON.parse(text) as unknown,
+        }),
+      );
+    });
     req.on("error", fail);
     req.end(body);
   });
@@ -115,8 +97,7 @@ const routed = (path: string, body: string) => send(server.port, path, body);
 const own = (path: string, body: string) => send(barePort, path, body);
 
 const withoutRunId = (reply: Reply): Reply => {
-  if (!reply.json || typeof reply.json !== "object" || !("runId" in reply.json))
-    return reply;
+  if (!reply.json || typeof reply.json !== "object" || !("runId" in reply.json)) return reply;
   const { runId, ...rest } = reply.json as { runId: unknown };
   expect(String(runId)).toMatch(/^data-/);
   return { ...reply, json: rest };
@@ -152,10 +133,7 @@ describe("a frame's states, the proxy's fixtures and sample data are checked by 
       expect(ROUTE_REFUSALS.has(name)).toBe(true);
     }
     // data-api.ts reads an empty body as `{}`; the other two refuse it with their own JSON error.
-    expect(NAMES.filter((name) => EMPTY_AS_OBJECT.has(name))).toEqual([
-      "fixtures.data.generate",
-      "fixtures.data.regenerate",
-    ]);
+    expect(NAMES.filter((name) => EMPTY_AS_OBJECT.has(name))).toEqual(["fixtures.data.generate", "fixtures.data.regenerate"]);
   });
 
   it.each([
@@ -178,32 +156,23 @@ describe("a frame's states, the proxy's fixtures and sample data are checked by 
     ["fixtures.data.generate", GENERATE, null],
     ["fixtures.data.regenerate", REGENERATE, {}],
     ["fixtures.data.regenerate", REGENERATE, { keys: [5] }],
-  ])(
-    "%s: a body its schema refuses gets the route's own reply, from the check: %j",
-    async (name, path, body) => {
-      const text = JSON.stringify(body);
-      const before = reached;
-      const checked = await routed(path, text);
-      expect(reached).toBe(before);
-      expect(checked).toEqual(await own(path, text));
-      expect(checked.status).toBe(400);
-      expect(checked.json).toMatchObject({
-        ok: false,
-        reason: "invalid-request",
-      });
-      expect(String((checked.json as { error: unknown }).error)).toMatch(
-        new RegExp(`^${name.replace(/\./g, "\\.")}: `),
-      );
-      expect(JSON.stringify(checked.json)).not.toContain(marker);
-    },
-  );
+  ])("%s: a body its schema refuses gets the route's own reply, from the check: %j", async (name, path, body) => {
+    const text = JSON.stringify(body);
+    const before = reached;
+    const checked = await routed(path, text);
+    expect(reached).toBe(before);
+    expect(checked).toEqual(await own(path, text));
+    expect(checked.status).toBe(400);
+    expect(checked.json).toMatchObject({
+      ok: false,
+      reason: "invalid-request",
+    });
+    expect(String((checked.json as { error: unknown }).error)).toMatch(new RegExp(`^${name.replace(/\./g, "\\.")}: `));
+    expect(JSON.stringify(checked.json)).not.toContain(marker);
+  });
 
   it.each([
-    [
-      "an unknown frame to show",
-      SHOW,
-      JSON.stringify({ frameId: "f1", stateId: "live" }),
-    ],
+    ["an unknown frame to show", SHOW, JSON.stringify({ frameId: "f1", stateId: "live" })],
     [
       "an unknown frame to pin",
       PIN,
@@ -217,38 +186,21 @@ describe("a frame's states, the proxy's fixtures and sample data are checked by 
         },
       }),
     ],
-    [
-      "an unknown frame to unpin",
-      UNPIN,
-      JSON.stringify({ frameId: "f1", stateId: "live" }),
-    ],
+    ["an unknown frame to unpin", UNPIN, JSON.stringify({ frameId: "f1", stateId: "live" })],
     ["a mode with no proxy", MODE, JSON.stringify({ mode: "replay" })],
     ["a recording with no proxy", START, JSON.stringify({})],
-    [
-      "a JSON null to start recording (the route reads it as {})",
-      START,
-      "null",
-    ],
-    [
-      "an array to start recording (the route gives it this run's name)",
-      START,
-      "[]",
-    ],
+    ["a JSON null to start recording (the route reads it as {})", START, "null"],
+    ["an array to start recording (the route gives it this run's name)", START, "[]"],
     ["a JSON null to stop recording", STOP, "null"],
     ["sample data with no agent", GENERATE, JSON.stringify({})],
     ["sample data from an empty body", GENERATE, ""],
-  ])(
-    "%s passes the check and gets the route's reply",
-    async (_label, path, body) => {
-      const before = reached;
-      const checked = await routed(path, body);
-      expect(reached).toBe(before + 1);
-      // A sample-data run is numbered by its own daemon: compare the rest.
-      expect(withoutRunId(checked)).toEqual(
-        withoutRunId(await own(path, body)),
-      );
-    },
-  );
+  ])("%s passes the check and gets the route's reply", async (_label, path, body) => {
+    const before = reached;
+    const checked = await routed(path, body);
+    expect(reached).toBe(before + 1);
+    // A sample-data run is numbered by its own daemon: compare the rest.
+    expect(withoutRunId(checked)).toEqual(withoutRunId(await own(path, body)));
+  });
 
   it("an empty or not-JSON body to the states and fixtures routes is still theirs to answer", async () => {
     for (const path of [SHOW, PIN, MODE, START]) {
