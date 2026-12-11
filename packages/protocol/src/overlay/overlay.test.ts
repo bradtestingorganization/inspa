@@ -343,6 +343,19 @@ const toOverlay: Family[] = [
     invalid: { type: "inspa:move-selection", version, dir: 2 },
   },
   {
+    name: "styles: reorder room (OV-8)",
+    schema: StylesToOverlayMessageSchema,
+    valid: {
+      type: "inspa:reorder-room",
+      version,
+      src: "src/Row.tsx:3:5",
+      usage: "src/List.tsx:8:9",
+      nth: 1,
+      target: { src: "src/Row.tsx:3:5", nth: 2, where: "after" },
+    },
+    invalid: { type: "inspa:reorder-room", version, src: "src/Row.tsx:3:5", nth: -1 },
+  },
+  {
     name: "states",
     schema: StatesToOverlayMessageSchema,
     valid: { type: "inspa:force-state", version, state: "expanded" },

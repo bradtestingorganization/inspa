@@ -55,6 +55,7 @@ import {
   type StepShotsView,
 } from "./turns.js";
 import { bornAtTop, flipFrom } from "./born.js";
+import { FIRST_TURNS, nextTurnLimit, turnsToMount } from "./mount.js";
 import "./history.css";
 
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
@@ -143,6 +144,15 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   // Keep `selId` valid as entries change.
   const sel = shown.find((e) => e.id === selId) ?? shown[0] ?? null;
+  // #1178 (T-MO-08): a long History mounts a chunk of turns a frame, not all of them in the open's task.
+  const [mountLimit, setMountLimit] = useState(FIRST_TURNS);
+  const mounted = turnsToMount(shown.length, mountLimit, sel ? shown.indexOf(sel) : -1);
+  const drawn = mounted < shown.length ? shown.slice(0, mounted) : shown;
+  useEffect(() => {
+    if (mounted >= shown.length) return;
+    const raf = requestAnimationFrame(() => setMountLimit((l) => nextTurnLimit(Math.max(l, mounted))));
+    return () => cancelAnimationFrame(raf);
+  }, [mounted, shown.length]);
   const openStep = sel && opened !== null ? (sel.steps.find((s) => s.n === opened) ?? null) : null;
 
   // Hover outlines frames; cleanup clears hover and compare slider.
@@ -250,7 +260,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       const from = flipFrom(card.getBoundingClientRect(), oldTop, newTop);
       if (from) flipTo(card, from, { spring: springs.glide });
     }
-  }, [allIds, shown, opened, reduced]);
+  }, [allIds, shown, drawn.length, opened, reduced]);
 
   // Calculate turns ago index for any completed turn.
   const activeTurns = useMemo(() => completed.filter((e) => !e.undone), [completed]);
@@ -550,7 +560,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
               </p>
             </div>
           ) : (
-            shown.map((e, idx) => {
+            drawn.map((e, idx) => {
               const selected = sel?.id === e.id;
               const isNow = idx === 0 && !e.pending && !e.undone;
               const isViewingThis = !!(viewing && e.steps.some((s) => s.n === viewing.n));
@@ -807,7 +817,8 @@ export function whyRows(d: Decision): Array<{ key: string; label: string; text: 
   for (const l of d.losers)
     rows.push({
       key: `lost-${l.letter}`,
-      label: `${l.letter} lost`,
+      // DX-6: an option the designer threw away since keeps its reasons here; it says so.
+      label: l.lives.kind === "thrown-away" ? `${l.letter} lost · thrown away` : `${l.letter} lost`,
       text: l.reasons.length ? l.reasons.join("; ") : "No reason given",
       score: onSystemText(l.metrics),
     });

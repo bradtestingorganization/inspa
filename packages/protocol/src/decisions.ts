@@ -10,10 +10,14 @@ import { ExploreDraftIdSchema, OptionMetricsSchema } from "./explore.js";
 
 const LetterSchema = z.string().regex(/^[A-Z]$/);
 
-/** Where a losing take lives: a take of a committed draft (`inspa/drafts/<draft>/`), or an explore draft. */
+/**
+ * Where a losing take lives: a take of a committed draft (`inspa/drafts/<draft>/`), an explore draft, or nowhere: an
+ * explore draft the designer threw away (DX-6), whose reasons and metrics the pick still keeps.
+ */
 export const DecisionPlaceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("draft"), draft: ExploreDraftIdSchema, letter: LetterSchema }),
   z.object({ kind: z.literal("explore-draft"), id: ExploreDraftIdSchema, session: z.string().min(1) }),
+  z.object({ kind: z.literal("thrown-away"), id: ExploreDraftIdSchema, session: z.string().min(1) }),
 ]);
 export type DecisionPlace = z.infer<typeof DecisionPlaceSchema>;
 

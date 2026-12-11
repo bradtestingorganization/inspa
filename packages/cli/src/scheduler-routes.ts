@@ -1,0 +1,125 @@
+/**
+ * The daemon's run scheduler and scope coordinator (#556: many agents on one project; master doc › AG-Runtime "Lease
+ * rules", "MCP tools agents get for working together"; AG-Features "Many agents"). The daemon owns one
+ * {@link RunScheduler} for the project (every run with leases goes through it) and one {@link ScopeCoordinator} on it
+ * (MCP clients' `claim_scope`, `ask_designer`, `post_comment`). What they do reaches the editor on the event socket:
+ *
+ * - every change of a run's record → core `schedulerRunEvents` → `run.created` / `run.state` / `run.question` /
+ *   `run.cost` (RN-3: a queued run's `waitingOn` names what it waits for);
+ * - every change of the queue → `runs.queue { queued }`, the queued ids in the order they will start;
+ * - the coordinator's `question.asked`, `question.answered` and `comment.created`.
+ *
+ * The commands it serves (protocol `daemonRunQueueCommands` and `questionCommands`, all in `COMMANDS`):
+ *
+ *   POST /api/runs/cancel { id }      → { ok, id }; 404 `not-found`; 409 `not-cancellable` (ended, or landing)
+ *   POST /api/runs/stop-all           → { ok, stopped: [ids] } (runs landing finish landing)
+ *   POST /api/runs/reorder { ids }    → { ok, queued: [ids] }; 409 `not-queued` when one is not queued (nothing moves)
+ *   POST /api/questions/answer { questionId, answer } → { ok, questionId }; 404 `not-found`
+ *
+ * A bad body is 400 `invalid-request` with the first rule it broke, never the value sent. Not yet here (#556): the
+ * route for `runs.enqueue` (a target's scope and an agent's work per target), the HTTP bridge that gives the stdio
+ * `inspa mcp` this coordinator, and lanes (the Settings toggle and the lane dev server).
+ */
+import { RunScheduler, schedulerRunEvents, type RunLaneOptions, type Session } from "@inspa/core";
+import { answerQuestionCommand, cancelRunCommand, reorderRunsCommand, stopAllRunsCommand, type DaemonEvent } from "@inspa/protocol";
+import { commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
+import type { EventBus } from "./event-bus.js";
+import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
+
+/** The routes' paths, as the commands name them (spelled here so the CLI's route table lists them). */
+export const SCHEDULER_ROUTE_PATHS = {
+  cancel: "/api/runs/cancel",
+  stopAll: "/api/runs/stop-all",
+  reorder: "/api/runs/reorder",
+  answer: "/api/questions/answer",
+} as const;
+
+export interface DaemonRunsOptions {
+  /** The project root. */
+  root: string;
+  /** The design session runs start on and land on. */
+  session: () => Promise<Session>;
+  /** The event socket's bus: run, queue, question and comment events are published here. */
+  events: EventBus;
+  /** Lanes allowed (the user's setting). Absent: an overlapping run queues. */
+  lanes?: RunLaneOptions;
+  /** Lease lifetime without a heartbeat (tests). Default the scheduler's 30 s. */
+  leaseTtlMs?: number;
+  /** An event the bus refused (a daemon bug). Default: logged; the scheduler goes on either way. */
+  onPublishError?: (e: unknown) => void;
+}
+
+export interface DaemonRuns {
+  scheduler: RunScheduler;
+  coordinator: ScopeCoordinator;
+  /** The commands above, for the router. */
+  routes: CommandRoute[];
+  /** Stop every run and the lease sweep; nothing is published after. */
+  close(): void;
+}
+
+const BODY = { body: { maxBytes: 100_000, empty: {} } } as const;
+
+/** A 400 for a body the command's schema refuses: the first rule it broke. */
+function invalid(error: { issues: ReadonlyArray<{ message: string }> }): CommandReply {
+  return [400, { error: error.issues[0]?.message ?? "invalid request", reason: "invalid-request" }];
+}
+
+export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
+  let closed = false;
+  const onError = opts.onPublishError ?? ((e: unknown) => console.error(`[inspa] run event not sent: ${e instanceof Error ? e.message : String(e)}`));
+  const publish = (event: DaemonEvent) => {
+    if (closed) return;
+    try {
+      opts.events.publish(event);
+    } catch (e) {
+      onError(e);
+    }
+  };
+  const runEvents = schedulerRunEvents();
+  const scheduler = new RunScheduler({
+    root: opts.root,
+    session: opts.session,
+    ...(opts.lanes ? { lanes: opts.lanes } : {}),
+    ...(opts.leaseTtlMs !== undefined ? { leaseTtlMs: opts.leaseTtlMs } : {}),
+    onChange: (run) => {
+      for (const event of runEvents(run)) publish(event);
+    },
+  });
+  const unsubscribeQueue = scheduler.subscribeQueue((queued) => publish({ type: "runs.queue", queued }));
+  const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
+
+  const routes: CommandRoute[] = [
+    commandRoute(cancelRunCommand, BODY, (body) => {
+      const parsed = cancelRunCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      const { id } = parsed.data;
+      if (!scheduler.get(id)) return [404, { error: `No run ${id}.`, reason: "not-found" }];
+      if (!scheduler.cancel(id)) return [409, { error: "That run has ended or is landing.", reason: "not-cancellable" }];
+      return [200, { ok: true, id }];
+    }),
+    commandRoute(stopAllRunsCommand, BODY, () => [200, { ok: true, stopped: scheduler.stopAll() }]),
+    commandRoute(reorderRunsCommand, BODY, (body) => {
+      const parsed = reorderRunsCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      if (!scheduler.reorder(parsed.data.ids)) return [409, { error: "Only queued runs can be moved in the queue.", reason: "not-queued" }];
+      return [200, { ok: true, queued: scheduler.queued() }];
+    }),
+    commandRoute(answerQuestionCommand, BODY, (body) => {
+      const { status, body: reply } = answerQuestionCommandHandler(coordinator, body);
+      return [status, reply];
+    }),
+  ];
+
+  return {
+    scheduler,
+    coordinator,
+    routes,
+    close() {
+      if (closed) return;
+      scheduler.close();
+      closed = true;
+      unsubscribeQueue();
+    },
+  };
+}
