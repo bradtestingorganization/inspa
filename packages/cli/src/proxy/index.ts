@@ -108,6 +108,7 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { CLIENT_PATH, createHtmlInjector, SCRIPT_TAG, VITE_CLIENT_URL } from "./inject.js";
 import { EARLY_PATH, EARLY_TAG, loadEarlySource } from "./react19/early.js";
+import { hotUpdateTapSource } from "./hot-update-tap.js";
 import { hashSource } from "@inspa/core";
 import { createUsesPool, type UsesPool } from "./react19/runtime-uses-pool.js";
 import { viteRuntimeRequest, wrapperModule } from "./react19/vite-runtime.js";
@@ -800,7 +801,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
 
   return loadEarlySource(overlayDir).then((source) => {
     // #1632: the same early script points a hot-reload socket that names the dev server's own port at the proxy (./socket.ts).
-    early = source === null ? null : source + socketRewriteSource(targetUrl);
+    // #950: and fires `inspa:hot-update` on the dev server's rebuilds, so the overlay posts a crash again (./hot-update-tap.ts).
+    early = source === null ? null : source + socketRewriteSource(targetUrl) + hotUpdateTapSource();
     return new Promise<ProxyHandle>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port ?? 0, HOST, () => {

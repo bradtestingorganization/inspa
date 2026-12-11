@@ -13,7 +13,9 @@
  * - `relay-lost`: a hot-reload socket was closed by the dev server while the page still had it open.
  * - `hmr`: one JSON text message the dev server sent on a hot-reload socket (Vite's `vite-hmr`, Next's
  *   `/_next/webpack-hmr`, webpack-dev-server's `/ws` once it greeted as one). Read off the dev server's side of the
- *   pipe; the bytes reach the page unchanged.
+ *   pipe; the bytes reach the page unchanged. `socket` numbers the hot-reload socket it came on (one per upgrade, from
+ *   1), so a reader can tell a rebuild (`building` then `built` on one socket) from what a socket hears on connect;
+ *   `relay-lost` carries the same number.
  */
 import type { IncomingMessage } from "node:http";
 
@@ -25,8 +27,8 @@ export type AppSignal =
   | { kind: "page"; route: string; status: number }
   | { kind: "reachable" }
   | { kind: "unreachable"; code: string }
-  | { kind: "relay-lost"; via: HmrKind }
-  | { kind: "hmr"; via: HmrKind; message: unknown };
+  | { kind: "relay-lost"; via: HmrKind; socket?: number }
+  | { kind: "hmr"; via: HmrKind; message: unknown; socket?: number };
 
 export type AppSignalListener = (signal: AppSignal) => void;
 
