@@ -101,3 +101,23 @@ describe("frame menu: Make it real (FR-19)", () => {
     expect(rows.every((r) => r.title === "Coming in the new editor")).toBe(true);
   });
 });
+
+describe("throwing explore drafts away (DX-6, #1257)", () => {
+  const remove = () => undefined;
+  it("reads Throw away on an explore draft, and offers the set when it has more than one", () => {
+    const rows = frameMenuItems({ remove, throwAwaySet: remove }, { simple: true, explore: true, exploreDraft: true, live: false, exploreSet: { name: "plans", size: 3 } });
+    expect(rows.filter((r) => r.id === "remove" || r.id === "throwAwaySet").map((r) => [r.id, r.label, r.disabled, r.danger])).toEqual([
+      ["remove", "Throw away", false, true],
+      ["throwAwaySet", "Throw away the set (3)", false, true],
+    ]);
+    for (const r of rows) expect(r.label).not.toMatch(/\b(delete|ref|branch|commit)\b/i);
+  });
+
+  it("has no set row for a draft alone, a screen or a proposal; a screen still reads Remove from canvas", () => {
+    const alone = frameMenuItems({ remove }, { simple: false, explore: true, exploreDraft: true, live: false });
+    expect(alone.some((r) => r.id === "throwAwaySet")).toBe(false);
+    const screen = frameMenuItems({ remove }, { simple: false, explore: false, live: true, exploreSet: { name: "plans", size: 3 } });
+    expect(screen.find((r) => r.id === "remove")?.label).toBe("Remove from canvas");
+    expect(screen.some((r) => r.id === "throwAwaySet")).toBe(false);
+  });
+});

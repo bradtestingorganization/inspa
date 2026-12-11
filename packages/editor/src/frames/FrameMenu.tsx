@@ -211,6 +211,7 @@ function FrameMenu({
     locked,
     slow,
     interact: !!overlay,
+    ...(facts?.exploreSet ? { exploreSet: facts.exploreSet } : {}),
   });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
@@ -287,6 +288,7 @@ function FrameMenu({
       slowData: () => commands.setDataSlow?.(id, !slow),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
+      throwAwaySet: () => commands.throwAwaySet?.(id),
     };
     // Focus and Interact hand the keyboard to the canvas (F's flight; V back to Select), so focus doesn't go back to ⋯.
     onClose(item.id !== "focus" && item.id !== "interact");

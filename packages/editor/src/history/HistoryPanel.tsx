@@ -769,7 +769,8 @@ export function whyRows(d: Decision): Array<{ key: string; label: string; text: 
   for (const l of d.losers)
     rows.push({
       key: `lost-${l.letter}`,
-      label: `${l.letter} lost`,
+      // DX-6: an option the designer threw away since keeps its reasons here; it says so.
+      label: l.lives.kind === "thrown-away" ? `${l.letter} lost · thrown away` : `${l.letter} lost`,
       text: l.reasons.length ? l.reasons.join("; ") : "No reason given",
       score: onSystemText(l.metrics),
     });
