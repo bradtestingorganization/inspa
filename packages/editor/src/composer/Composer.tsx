@@ -62,7 +62,6 @@ import { tip } from "../surfaces/tips.js";
 import { focusCanvas, pulseSelection } from "../regions.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
-
 /** The editor's root (`.ed`), which the composer is placed in: its parent is the default chrome's `display: contents` wrapper (#1192), which has no box. */
 const editorRoot = (el: HTMLElement | null | undefined): HTMLElement | null => el?.closest<HTMLElement>(".ed") ?? el?.parentElement ?? null;
 export { registerCommand, type ComposerCommand } from "./commands.js";

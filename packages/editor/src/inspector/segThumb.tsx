@@ -57,7 +57,9 @@ export function useSegThumb(track: RefObject<HTMLElement | null>, current: strin
     const thumb = t?.querySelector<HTMLElement>(`:scope > [data-glide="${glide}"]`);
     // Not laid out (a hidden segment): nothing to measure until it shows again.
     if (!t || !thumb || !t.offsetParent) return;
-    const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"]:not([role="switch"]), :scope > [aria-selected="true"], :scope > [aria-pressed="true"]');
+    const on = t.querySelector<HTMLElement>(
+      ':scope > [aria-checked="true"]:not([role="switch"]), :scope > [aria-selected="true"], :scope > [aria-pressed="true"]',
+    );
     thumb.hidden = !on;
     if (!on) {
       last.current = null;
@@ -80,7 +82,9 @@ export function useSegThumb(track: RefObject<HTMLElement | null>, current: strin
       if (t.offsetWidth === w) return;
       w = t.offsetWidth;
       const thumb = t.querySelector<HTMLElement>(`:scope > [data-glide="${glide}"]`);
-      const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"]:not([role="switch"]), :scope > [aria-selected="true"], :scope > [aria-pressed="true"]');
+      const on = t.querySelector<HTMLElement>(
+        ':scope > [aria-checked="true"]:not([role="switch"]), :scope > [aria-selected="true"], :scope > [aria-pressed="true"]',
+      );
       if (thumb && on) placeThumb(thumb, on, false, reduced);
     });
     ro.observe(t);
