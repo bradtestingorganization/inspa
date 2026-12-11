@@ -598,44 +598,103 @@ async function dropFolder(top: string, env: NodeJS.ProcessEnv, tip: string | und
   return true;
 }
 
+/**
+ * Where a thrown-away loser's record is kept (DX-6): `_picks/<pick>/thrown/<id>.json`, beside its pick's intent record,
+ * so the pick's decision (criteria, reasons, metrics) stays whole in Decisions after its options are thrown away.
+ */
+export const EXPLORE_THROWN_DIR = "thrown";
+
+/** Where loser `id` of pick `pick` is kept once thrown away. */
+export function thrownRecordPath(pick: string, id: string): string {
+  return `${EXPLORE_PICKS_DIR}/${pick}/${EXPLORE_THROWN_DIR}/${id}.json`;
+}
+
+/**
+ * The explore drafts that make up set `set` (DX-6): the takes of one prompt or one Make this ×3 (`<set>-a`, `<set>-b`
+ * ...; one take alone is `<set>`), and the options that lost pick `set`. Oldest first, as listed.
+ */
+export function exploreSetIds(records: readonly ExploreDraftRecord[], set: string): string[] {
+  if (!isDraftName(set)) return [];
+  return records.filter((r) => r.id === set || (r.id.length === set.length + 2 && r.id.startsWith(`${set}-`) && /-[a-z]$/.test(r.id)) || r.rejected?.pick === set).map((r) => r.id);
+}
+
+/**
+ * Throw explore drafts away, in ONE change to the explore ref (DX-6: one draft or a whole set). An option that lost a
+ * pick leaves a copy of its record at {@link thrownRecordPath}, so the pick's reasons and metrics stay findable. The
+ * working tree, the index and every branch are untouched. Returns the ids it threw away (none: nothing changed).
+ */
+export async function deleteExploreDrafts(root: string, sessionId: string, which: readonly string[]): Promise<string[]> {
+  const ref = exploreRef(sessionId);
+  const wanted = [...new Set(which.filter(isDraftName))];
+  if (!wanted.length) return [];
+  const top = await topOf(root);
+  let dropped: string[] = [];
+  await commitChange(top, ref, `inspa explore: throw away ${wanted.join(", ")}`, async (env, tip) => {
+    dropped = [];
+    for (const id of wanted) {
+      if (!tip) break;
+      const rec = await gitOk(top, ["cat-file", "blob", `${tip}:${id}/${EXPLORE_RECORD_FILE}`]);
+      const record = rec ? parseRecord(rec) : undefined;
+      if (!(await dropFolder(top, env, tip, id))) continue;
+      if (record?.rejected && isDraftName(record.rejected.pick)) await addBlob(top, env, thrownRecordPath(record.rejected.pick, id), `${JSON.stringify(record, null, 2)}\n`);
+      dropped.push(id);
+    }
+    return dropped.length > 0;
+  });
+  await Promise.all(dropped.map((id) => removeExploreCopy(root, sessionId, id)));
+  return dropped;
+}
+
 /** Throw an explore draft away (one step; {@link restoreExploreDraft} undoes it). False when there was none by that id. */
 export async function deleteExploreDraft(root: string, sessionId: string, id: string): Promise<boolean> {
-  const ref = exploreRef(sessionId);
-  if (!isDraftName(id)) return false;
-  const top = await topOf(root);
-  let dropped = false;
-  await commitChange(top, ref, `inspa explore: delete ${id}`, async (env, tip) => (dropped = await dropFolder(top, env, tip, id)));
-  if (dropped) await removeExploreCopy(root, sessionId, id);
-  return dropped;
+  return (await deleteExploreDrafts(root, sessionId, [id])).length > 0;
 }
 
 /** How far back {@link restoreExploreDraft} looks for a thrown-away draft, in changes to the explore ref. */
 export const EXPLORE_UNDO_DEPTH = 1000;
 
 /**
+ * Undo throwing explore drafts away, in ONE change: each comes back exactly as the newest change that still had it
+ * left it (same id, same files, same record), and its kept loser copy is cleared. Returns the records it brought back,
+ * in the order asked; one the session has now, or never had, is skipped.
+ */
+export async function restoreExploreDrafts(root: string, sessionId: string, which: readonly string[]): Promise<ExploreDraftRecord[]> {
+  const ref = exploreRef(sessionId);
+  const wanted = [...new Set(which.filter(isDraftName))];
+  if (!wanted.length) return [];
+  const top = await topOf(root);
+  let restored: ExploreDraftRecord[] = [];
+  await commitChange(top, ref, `inspa explore: bring back ${wanted.join(", ")}`, async (env, tip) => {
+    restored = [];
+    if (!tip) return false;
+    const have = await ids(top, tip);
+    const history = (await git(top, ["rev-list", `--max-count=${EXPLORE_UNDO_DEPTH}`, tip])).split("\n").filter(Boolean);
+    for (const id of wanted) {
+      if (have.has(id)) continue;
+      for (const commit of history) {
+        const tree = await gitOk(top, ["rev-parse", "--verify", "--quiet", `${commit}:${id}`]);
+        if (!tree) continue;
+        const rec = await gitOk(top, ["cat-file", "blob", `${commit}:${id}/${EXPLORE_RECORD_FILE}`]);
+        const record = rec ? parseRecord(rec) : undefined;
+        if (!record) break;
+        await git(top, ["read-tree", "--prefix", `${id}/`, tree.trim()], { env });
+        if (record.rejected && isDraftName(record.rejected.pick))
+          await git(top, ["update-index", "--force-remove", "--", thrownRecordPath(record.rejected.pick, id)], { env });
+        restored.push(record);
+        break;
+      }
+    }
+    return restored.length > 0;
+  });
+  return restored;
+}
+
+/**
  * Undo throwing an explore draft away: bring back its folder as the newest change that still had it left it.
  * Returns its record, or undefined when the session never had it (or has it now: there is nothing to undo).
  */
 export async function restoreExploreDraft(root: string, sessionId: string, id: string): Promise<ExploreDraftRecord | undefined> {
-  const ref = exploreRef(sessionId);
-  if (!isDraftName(id)) return undefined;
-  const top = await topOf(root);
-  let restored: ExploreDraftRecord | undefined;
-  await commitChange(top, ref, `inspa explore: restore ${id}`, async (env, tip) => {
-    if (!tip || (await ids(top, tip)).has(id)) return false;
-    const history = (await git(top, ["rev-list", `--max-count=${EXPLORE_UNDO_DEPTH}`, tip])).split("\n").filter(Boolean);
-    for (const commit of history) {
-      const tree = await gitOk(top, ["rev-parse", "--verify", "--quiet", `${commit}:${id}`]);
-      if (!tree) continue;
-      const rec = await gitOk(top, ["cat-file", "blob", `${commit}:${id}/${EXPLORE_RECORD_FILE}`]);
-      restored = rec ? parseRecord(rec) : undefined;
-      if (!restored) return false;
-      await git(top, ["read-tree", "--prefix", `${id}/`, tree], { env });
-      return true;
-    }
-    return false;
-  });
-  return restored;
+  return (await restoreExploreDrafts(root, sessionId, [id]))[0];
 }
 
 // ---- Make it real -------------------------------------------------------

@@ -9,7 +9,11 @@ import { setDraftsLocation } from "./draft-location.js";
 import {
   createExploreDraft,
   deleteExploreDraft,
+  deleteExploreDrafts,
   EXPLORE_RECORD_FILE,
+  exploreSetIds,
+  restoreExploreDrafts,
+  thrownRecordPath,
   ExploreDraftError,
   checkExploreDraft,
   exploreCopyDir,
@@ -28,6 +32,7 @@ import {
   writeExploreDraftFiles,
 } from "./explore-drafts.js";
 import { keepRejectedOptions } from "./draft-options.js";
+import { listDecisions, searchDecisions } from "./decisions.js";
 import { defaultRunner, type CommandRunner } from "./handoff.js";
 import { handoffSession } from "./session/handoff.js";
 import { checkpoint, createSession, stepDiff, type Session } from "./session/session.js";
@@ -587,5 +592,107 @@ describe("an explore pick leaves a trail (#1196, PF-Explore › It remembers, DX
     expect(picked.trail.step).toBeUndefined();
     expect((await readPickIntent(root, s.id, "welcome"))!.criteria).toBeUndefined();
     expect(await readExplorePickTrail(root, s.id, "nope")).toBeUndefined();
+  });
+});
+
+describe("explore drafts are free to throw away: one or a whole set, one undo, decisions kept (DX-6, #1257)", () => {
+  const clean = () => sh(root, "status", "--porcelain", "--untracked-files=all");
+  const tree = () => sh(root, "ls-tree", "-r", "--name-only", exploreRef(s.id)).split("\n");
+  /** Make this \u00d73 over Welcome: three takes of one ask, `plans-a`, `plans-b`, `plans-c`, and one loose draft. */
+  async function threeTakes() {
+    const parent = { route: "/welcome", file: "src/pages/Welcome.tsx" };
+    const takes = [];
+    for (const l of ["a", "b", "c"])
+      takes.push(
+        await createExploreDraft(root, s.id, {
+          name: `plans-${l}`,
+          parent,
+          intent: { asked: `Plans (take ${l.toUpperCase()})` },
+          files: { "A.tsx": welcome(`Plans ${l}`) },
+        }),
+      );
+    await createExploreDraft(root, s.id, { name: "loose", intent: { asked: "loose" }, files: { "A.tsx": welcome("Loose") } });
+    return takes;
+  }
+
+  it("a set is the takes of one ask, or the options that lost its pick", async () => {
+    await threeTakes();
+    const all = await listExploreDrafts(root, s.id);
+    expect(exploreSetIds(all, "plans")).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect(exploreSetIds(all, "loose")).toEqual(["loose"]);
+    expect(exploreSetIds(all, "plan")).toEqual([]);
+    expect(exploreSetIds(all, "Not a name")).toEqual([]);
+  });
+
+  it("throws option C away in one change and Undo brings back the same draft, nothing else touched (AC1, AC2)", async () => {
+    await threeTakes();
+    const before = { status: clean(), head: sh(root, "rev-parse", "HEAD"), branches: sh(root, "for-each-ref", "refs/heads"), session: sh(root, "rev-parse", s.ref) };
+    const c = await readExploreDraft(root, s.id, "plans-c");
+    const tip = sh(root, "rev-parse", exploreRef(s.id));
+
+    expect(await deleteExploreDrafts(root, s.id, ["plans-c"])).toEqual(["plans-c"]);
+    expect(sh(root, "rev-list", "--count", `${tip}..${exploreRef(s.id)}`)).toBe("1");
+    expect(tree().some((f) => f.startsWith("plans-c/"))).toBe(false);
+    expect((await listExploreDrafts(root, s.id)).map((r) => r.id)).toEqual(["plans-a", "plans-b", "loose"]);
+    expect({ status: clean(), head: sh(root, "rev-parse", "HEAD"), branches: sh(root, "for-each-ref", "refs/heads"), session: sh(root, "rev-parse", s.ref) }).toEqual(before);
+
+    const back = await restoreExploreDrafts(root, s.id, ["plans-c"]);
+    expect(back.map((r) => r.id)).toEqual(["plans-c"]);
+    expect(await readExploreDraft(root, s.id, "plans-c")).toEqual(c);
+    // The ref holds exactly what it held before the throw-away.
+    expect(sh(root, "rev-parse", `${exploreRef(s.id)}^{tree}`)).toBe(sh(root, "rev-parse", `${tip}^{tree}`));
+    expect(clean()).toBe(before.status);
+  });
+
+  it("throws a whole set away in one change, and one Undo brings all of it back", async () => {
+    await threeTakes();
+    const tip = sh(root, "rev-parse", exploreRef(s.id));
+    const ids = exploreSetIds(await listExploreDrafts(root, s.id), "plans");
+    expect(await deleteExploreDrafts(root, s.id, [...ids, "never-was"])).toEqual(ids);
+    expect(sh(root, "rev-list", "--count", `${tip}..${exploreRef(s.id)}`)).toBe("1");
+    expect(tree()).toEqual(["loose/A.tsx", `loose/${EXPLORE_RECORD_FILE}`]);
+    expect(await deleteExploreDrafts(root, s.id, ids)).toEqual([]);
+
+    expect((await restoreExploreDrafts(root, s.id, ids)).map((r) => r.id)).toEqual(ids);
+    expect(sh(root, "rev-parse", `${exploreRef(s.id)}^{tree}`)).toBe(sh(root, "rev-parse", `${tip}^{tree}`));
+    // Nothing left to undo.
+    expect(await restoreExploreDrafts(root, s.id, ids)).toEqual([]);
+    expect(clean()).toBe("");
+  });
+
+  it("throwing away a pick's losers keeps the decision: Decisions still finds the pick, its reasons and metrics (AC3)", async () => {
+    const [a, b, c] = await threeTakes();
+    await pickExploreDraft(root, s.id, {
+      name: "plans",
+      winner: b!.id,
+      losers: [a!.id, c!.id],
+      why: "clearest prices",
+      criteria: ["calm"],
+      reasons: { [a!.id]: ["too dense"], [c!.id]: ["breaks on phone"] },
+    });
+    const ids = exploreSetIds(await listExploreDrafts(root, s.id), "plans");
+    expect(ids).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect(await deleteExploreDrafts(root, s.id, ids)).toEqual(ids);
+    expect(clean()).toBe("");
+    // The losers' records are kept beside the pick; their files are gone.
+    expect(tree()).toEqual(expect.arrayContaining([thrownRecordPath("plans", "plans-a"), thrownRecordPath("plans", "plans-c")]));
+    expect(tree().some((f) => /^plans-[abc]\//.test(f))).toBe(false);
+
+    const found = searchDecisions(await listDecisions(root, { session: s.id }), { q: "phone" });
+    expect(found).toHaveLength(1);
+    const d = found[0]!;
+    expect(d.criteria).toEqual(["calm"]);
+    expect(d.chosen.why).toBe("clearest prices");
+    expect(d.losers.map((l) => [l.letter, l.reasons, l.lives.kind])).toEqual([
+      ["A", ["too dense"], "thrown-away"],
+      ["C", ["breaks on phone"], "thrown-away"],
+    ]);
+    for (const l of d.losers) expect(l.metrics?.score).toBeDefined();
+
+    // Undo brings the losers back as explore drafts, and the kept copies go.
+    await restoreExploreDrafts(root, s.id, ids);
+    expect(tree().some((f) => f.includes("/thrown/"))).toBe(false);
+    const again = searchDecisions(await listDecisions(root, { session: s.id }), { q: "phone" });
+    expect(again[0]!.losers.map((l) => l.lives.kind)).toEqual(["explore-draft", "explore-draft"]);
   });
 });
