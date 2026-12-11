@@ -98,6 +98,7 @@ import type {
 import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
+import { handoffIdProblem } from "./handoff-body.js";
 import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
@@ -855,7 +856,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   }
 
   async function postHandoff(body: Record<string, unknown>) {
-    const id = str(body, "id", true)!;
+    // The same rule the router's command check refuses with (handoff-body.ts, #12).
+    const idProblem = handoffIdProblem(body);
+    if (idProblem) throw new HttpError(400, idProblem);
+    const id = body.id as string;
     const picked = variants.find((v) => v.id === id);
     if (!picked) throw new HttpError(404, `No live variant "${id}". Create variants first.`);
     const handoff = opts.handoff ?? core.handoff;
