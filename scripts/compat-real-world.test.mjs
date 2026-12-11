@@ -210,7 +210,7 @@ describe("matrix.mjs --real-world", () => {
     expect(lines.join("\n")).toContain("1/2 app(s) checked out");
   });
 
-  it("installs, starts and opens every route of each app under the lock, and writes the table", async () => {
+  it("installs, starts and opens every route of each app under the lock, retries only infrastructure failures once, and writes the table and the bugs", async () => {
     const root = fresh();
     mkdirSync(join(root, "scripts", "compat"), { recursive: true });
     const file = join(root, "scripts", "compat", "real-world.json");
@@ -222,11 +222,13 @@ describe("matrix.mjs --real-world", () => {
           app({ name: "noinstall" }),
           app({ name: "nostart" }),
           app({ name: "badroute", routes: ["/", "/gone"] }),
+          app({ name: "flaky" }),
         ]),
       ),
     );
     const out = fresh();
     const events = [];
+    const installs = {};
     const deps = {
       log: () => {},
       root,
@@ -235,7 +237,7 @@ describe("matrix.mjs --real-world", () => {
       handleSignals: false,
       checkout: (a) => ({ repoDir: `/cache/${a.name}`, appDir: `/cache/${a.name}`, cached: true, durationMs: 0 }),
       install: (a) =>
-        a.name === "noinstall"
+        (installs[a.name] = (installs[a.name] ?? 0) + 1) && (a.name === "noinstall" || (a.name === "flaky" && installs.flaky === 1))
           ? { ok: false, cached: false, ms: 10, steps: [], error: "install `npm ci` exited 1" }
           : { ok: true, cached: false, ms: 1500, steps: [], error: null },
       port: async () => 4321,
@@ -256,7 +258,9 @@ describe("matrix.mjs --real-world", () => {
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const code = await realWorldMain(parseArgs(["--real-world", "all", "--out", out]), deps).finally(() => stdout.mockRestore());
     expect(code).toBe(1);
-    expect(events).toEqual(["lock", "stop fine", "stop nostart", "stop badroute", "release"]);
+    // nostart's dev server and noinstall's install are infrastructure: tried twice. badroute is not retried.
+    expect(events).toEqual(["lock", "stop fine", "stop nostart", "stop nostart", "stop badroute", "stop flaky", "release"]);
+    expect(installs).toEqual({ fine: 1, noinstall: 2, nostart: 2, badroute: 1, flaky: 2 });
     const read = (name) => JSON.parse(readFileSync(join(out, "real-world", name, "result.json"), "utf8"));
     expect(read("fine")).toMatchObject({
       ok: true,
@@ -266,15 +270,34 @@ describe("matrix.mjs --real-world", () => {
         { route: "/about", ok: true },
       ],
     });
-    expect(read("noinstall")).toMatchObject({ ok: false, error: "install `npm ci` exited 1", dev: null });
+    expect(read("noinstall")).toMatchObject({ ok: false, error: "install `npm ci` exited 1", dev: null, retried: { stage: "install" } });
+    expect(read("flaky")).toMatchObject({ ok: true, retried: { stage: "install", error: "install `npm ci` exited 1" } });
+    expect(read("badroute").retried).toBeUndefined();
     expect(read("nostart")).toMatchObject({ ok: false, error: "dev: `npm run dev` exited (code 1) before its server answered", dev: { ok: false } });
     expect(read("badroute")).toMatchObject({ ok: false, error: "route /gone: HTTP 404" });
     expect(readFileSync(join(out, "real-world", "fine", "dev.log"), "utf8")).toBe("fine log");
     const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
-    expect(report).toContain("Real-world apps: 1/4 passed");
+    expect(report).toContain("Real-world apps: 2/5 passed");
     expect(report).toContain("| fine | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /about ok | - | pass |");
-    expect(report).toContain("| noinstall | vite-react | `aaaaaaaaaaaa` | failed | - | - | - | **fail**: install `npm ci` exited 1 |");
-    expect(report).toContain("| badroute | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /gone 404 | - | **fail**: route /gone: HTTP 404 |");
+    expect(report).toContain(
+      "| noinstall | vite-react | `aaaaaaaaaaaa` | failed | - | - | - | **fail** (infra, install): install `npm ci` exited 1; retried once (first attempt: install: install `npm ci` exited 1) |",
+    );
+    expect(report).toContain(
+      "| badroute | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /gone 404 | - | **fail** (product, routes): route /gone: HTTP 404 |",
+    );
+    expect(report).toContain(
+      "| flaky | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok | - | pass after a retry (first attempt: install: install `npm ci` exited 1) |",
+    );
+    expect(report).toContain(
+      "Retried once for an infrastructure failure (checkout, install, setup or the dev server's start): noinstall (install), nostart (dev), flaky (install).",
+    );
+    const bugs = JSON.parse(readFileSync(join(out, "real-world", "bugs.json"), "utf8"));
+    expect(bugs.map((b) => [b.app, b.lane, b.kind, b.stage, b.title])).toEqual([
+      ["noinstall", "platform", "infra", "install", "compat real-world: noinstall failing on main"],
+      ["nostart", "platform", "infra", "dev", "compat real-world: nostart failing on main"],
+      ["badroute", "platform", "product", "routes", "compat real-world: badroute failing on main"],
+    ]);
+    expect(bugs[2].row).toContain("| badroute | vite-react |");
     expect(report).toContain("No app yet for: next-app, next-pages");
   });
 

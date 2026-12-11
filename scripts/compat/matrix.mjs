@@ -56,7 +56,7 @@
 // Exit code: 0 when the matrix ran to its end, whatever the cells did (report.mjs gives the verdict),
 // 1 when a --real-world app did not pass, 2 for a usage or configuration error, 129 / 130 / 143 when SIGHUP / SIGINT / SIGTERM stopped it.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -65,7 +65,7 @@ import { BROWSERS, cellDir, DEFAULT_BROWSER, findFixtures, loadBudgets, planMatr
 import { acquireLock, cacheRoot, killRegisteredGroups } from "./lib/prepare.mjs";
 import { checkoutApp, coverage, loadRealWorld, renderRealWorldPlan, selectApps } from "./lib/real-world.mjs";
 import { runCanvas } from "./lib/real-world-canvas.mjs";
-import { freePort, installApp, probeRoutes, renderRealWorldReport, startDev, stopDev } from "./lib/real-world-run.mjs";
+import { failureKind, freePort, installApp, probeRoutes, realWorldBugs, renderRealWorldReport, startDev, stopDev } from "./lib/real-world-run.mjs";
 import { RESULT_SCHEMA_VERSION } from "./lib/result.mjs";
 
 export class UsageError extends Error {}
@@ -186,6 +186,74 @@ export async function realWorldMain(opts, deps = {}) {
   };
   if (opts.start && deps.handleSignals !== false) for (const sig of Object.keys(SIGNAL_NUMBERS)) process.once(sig, onSignal);
   const results = [];
+  /** One attempt at an app: checkout, install and setup, dev server, routes, canvas. Fills `record` in. */
+  const attemptApp = async (app, record, dir) => {
+    let co;
+    try {
+      co = checkout(app, { root: cache, log });
+      record.checkout = { ok: true, appDir: co.appDir, cached: co.cached, ms: co.durationMs };
+      log(`${app.name}: ${app.sha.slice(0, 12)} ${co.cached ? "already checked out" : `fetched in ${(co.durationMs / 1000).toFixed(0)}s`} at ${co.appDir}`);
+    } catch (err) {
+      record.checkout = { ok: false, appDir: null, cached: false, ms: null };
+      record.error = `checkout: ${err.message ?? err}`;
+      log(`${app.name}: FAILED: ${record.error}`);
+      return;
+    }
+    if (!opts.start) {
+      record.ok = true;
+      return;
+    }
+    record.install = install(app, { repoDir: co.repoDir, appDir: co.appDir, log, env });
+    if (!record.install.ok) {
+      record.error = record.install.error;
+      log(`${app.name}: FAILED: ${record.error}`);
+      return;
+    }
+    log(`${app.name}: ${record.install.cached ? "install: cached" : `installed in ${(record.install.ms / 1000).toFixed(0)}s`}`);
+    const devPort = await port();
+    let server = null;
+    try {
+      server = await start(app, co.appDir, { port: devPort, env, timeoutMs: opts.cellTimeoutMs, onSpawn: (child) => (running = child) });
+      record.dev = { ok: true, port: devPort, url: server.url, readyMs: server.readyMs };
+      log(`${app.name}: dev server up after ${(server.readyMs / 1000).toFixed(1)}s at ${server.url}`);
+      record.routes = await probe(server.url, app.routes);
+      const bad = record.routes.filter((r) => !r.ok);
+      record.ok = bad.length === 0;
+      if (bad.length) record.error = `route ${bad.map((r) => `${r.route}: ${r.error}`).join("; ")}`;
+      for (const r of record.routes) log(`${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`);
+      // The canvas (part 3): only for an app with a `canvas` entry, and only once its routes rendered.
+      if (record.ok && app.canvas && opts.canvas) {
+        const { log: inspaLog, ...seen } = await canvas(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
+        record.canvas = seen;
+        if (inspaLog) writeFileSync(join(dir, "inspa.log"), inspaLog);
+        record.ok = seen.ok;
+        if (!seen.ok) record.error = `canvas: ${seen.error}`;
+        log(
+          `${app.name}: canvas ${seen.ok ? `passed (selectable after ${(seen.firstSelectableMs / 1000).toFixed(1)}s, edit landed in ${app.canvas.edit.file})` : `FAILED (${seen.error})`}`,
+        );
+      }
+    } catch (err) {
+      const why = String(err.message ?? err);
+      log(`${app.name}: FAILED: ${why}`);
+      if (server) {
+        // The server was up: a throw from the routes or the canvas is the product's, never retried.
+        record.ok = false;
+        const routesOk = record.routes.length > 0 && record.routes.every((r) => r.ok);
+        if (routesOk && app.canvas && opts.canvas) {
+          record.canvas = { ...(record.canvas ?? {}), ok: false, error: why.split("\n")[0] };
+          record.error = `canvas: ${why.split("\n")[0]}`;
+        } else record.error = `route: ${why.split("\n")[0]}`;
+      } else {
+        record.dev = { ok: false, port: devPort, url: null, readyMs: null };
+        record.error = `dev: ${why.split("\n")[0]}`;
+        server = { child: err.child ?? running, log: () => why };
+      }
+    } finally {
+      if (server?.child ?? running) await stop(server?.child ?? running, { env });
+      running = null;
+      if (server?.log) writeFileSync(join(dir, "dev.log"), server.log());
+    }
+  };
   try {
     for (const app of apps) {
       const dir = join(outDir, "real-world", app.name);
@@ -199,74 +267,20 @@ export async function realWorldMain(opts, deps = {}) {
         sha: app.sha,
         licence: app.licence,
         startedAt: new Date(startedAt).toISOString(),
-        ok: false,
-        error: null,
-        checkout: null,
-        install: null,
-        dev: null,
-        routes: [],
-        canvas: null,
       };
-      const save = () => writeFileSync(join(dir, "result.json"), `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`);
       results.push(record);
-      let co;
-      try {
-        co = checkout(app, { root: cache, log });
-        record.checkout = { ok: true, appDir: co.appDir, cached: co.cached, ms: co.durationMs };
-        log(`${app.name}: ${app.sha.slice(0, 12)} ${co.cached ? "already checked out" : `fetched in ${(co.durationMs / 1000).toFixed(0)}s`} at ${co.appDir}`);
-      } catch (err) {
-        record.checkout = { ok: false, appDir: null, cached: false, ms: null };
-        record.error = `checkout: ${err.message ?? err}`;
-        log(`${app.name}: FAILED: ${record.error}`);
-        save();
-        continue;
+      // One retry, only for an infrastructure failure (checkout, install, setup, the dev server's
+      // start): a route, canvas or edit failure is the product's and is never retried.
+      for (let attempt = 1; ; attempt++) {
+        Object.assign(record, { ok: false, error: null, checkout: null, install: null, dev: null, routes: [], canvas: null });
+        await attemptApp(app, record, dir);
+        const failure = failureKind(record);
+        if (attempt > 1 || failure?.kind !== "infra") break;
+        record.retried = { stage: failure.stage, error: record.error };
+        for (const f of ["dev.log", "inspa.log"]) if (existsSync(join(dir, f))) renameSync(join(dir, f), join(dir, `attempt1-${f}`));
+        log(`${app.name}: infrastructure failure (${failure.stage}), retrying once`);
       }
-      if (!opts.start) {
-        record.ok = true;
-        save();
-        continue;
-      }
-      record.install = install(app, { repoDir: co.repoDir, appDir: co.appDir, log, env });
-      if (!record.install.ok) {
-        record.error = record.install.error;
-        log(`${app.name}: FAILED: ${record.error}`);
-        save();
-        continue;
-      }
-      log(`${app.name}: ${record.install.cached ? "install: cached" : `installed in ${(record.install.ms / 1000).toFixed(0)}s`}`);
-      const devPort = await port();
-      let server = null;
-      try {
-        server = await start(app, co.appDir, { port: devPort, env, timeoutMs: opts.cellTimeoutMs, onSpawn: (child) => (running = child) });
-        record.dev = { ok: true, port: devPort, url: server.url, readyMs: server.readyMs };
-        log(`${app.name}: dev server up after ${(server.readyMs / 1000).toFixed(1)}s at ${server.url}`);
-        record.routes = await probe(server.url, app.routes);
-        const bad = record.routes.filter((r) => !r.ok);
-        record.ok = bad.length === 0;
-        if (bad.length) record.error = `route ${bad.map((r) => `${r.route}: ${r.error}`).join("; ")}`;
-        for (const r of record.routes) log(`${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`);
-        // The canvas (part 3): only for an app with a `canvas` entry, and only once its routes rendered.
-        if (record.ok && app.canvas && opts.canvas) {
-          const { log: inspaLog, ...seen } = await canvas(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
-          record.canvas = seen;
-          if (inspaLog) writeFileSync(join(dir, "inspa.log"), inspaLog);
-          record.ok = seen.ok;
-          if (!seen.ok) record.error = `canvas: ${seen.error}`;
-          log(
-            `${app.name}: canvas ${seen.ok ? `passed (selectable after ${(seen.firstSelectableMs / 1000).toFixed(1)}s, edit landed in ${app.canvas.edit.file})` : `FAILED (${seen.error})`}`,
-          );
-        }
-      } catch (err) {
-        record.dev = { ok: false, port: devPort, url: null, readyMs: null };
-        record.error = `dev: ${String(err.message ?? err).split("\n")[0]}`;
-        log(`${app.name}: FAILED: ${String(err.message ?? err)}`);
-        server = { child: err.child ?? running, log: () => String(err.message ?? err) };
-      } finally {
-        if (server?.child ?? running) await stop(server?.child ?? running, { env });
-        running = null;
-        if (server?.log) writeFileSync(join(dir, "dev.log"), server.log());
-      }
-      save();
+      writeFileSync(join(dir, "result.json"), `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`);
     }
   } finally {
     for (const sig of Object.keys(SIGNAL_NUMBERS)) process.off(sig, onSignal);
@@ -277,6 +291,8 @@ export async function realWorldMain(opts, deps = {}) {
     const report = renderRealWorldReport(results, { missing });
     mkdirSync(join(outDir, "real-world"), { recursive: true });
     writeFileSync(join(outDir, "real-world", "report.md"), `${report}\n`);
+    // One bug per failing app, for the workflow's notify job (it files each in the owning lane).
+    writeFileSync(join(outDir, "real-world", "bugs.json"), `${JSON.stringify(realWorldBugs(results), null, 2)}\n`);
     process.stdout.write(`\n${report}\n\n`);
     log(`${passed}/${apps.length} app(s) passed; results in ${join(outDir, "real-world")}`);
   } else log(`${passed}/${apps.length} app(s) checked out; results in ${join(outDir, "real-world")}`);

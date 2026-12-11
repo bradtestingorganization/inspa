@@ -222,7 +222,7 @@ describe("renderRealWorldReport", () => {
     );
     expect(text).toContain("Real-world apps: 1/2 passed");
     expect(text).toContain("| ok-app | astro-react | `bbbbbbbbbbbb` | cached | 2.4s | / ok | - | pass |");
-    expect(text).toContain("| bad-app | next-app | `cccccccccccc` | 65s | failed | - | - | **fail**: dev: a \\| b |");
+    expect(text).toContain("| bad-app | next-app | `cccccccccccc` | 65s | failed | - | - | **fail** (infra, dev): dev: a \\| b |");
     expect(text).toContain("No app yet for: next-pages");
   });
 });

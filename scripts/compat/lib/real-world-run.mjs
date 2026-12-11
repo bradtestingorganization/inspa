@@ -244,33 +244,88 @@ export async function probeRoutes(url, routes, { fetchImpl = fetch, timeoutMs = 
 
 const secs = (ms) => (ms == null ? "-" : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`);
 
+/**
+ * Where an app's run failed, from its result: `infra` for a stage before its dev server answered
+ * (checkout, install and setup, the dev server's start), which the harness retries once; `product`
+ * for anything after (a route, the canvas, the direct edit), which it never retries. Null when it passed.
+ */
+export function failureKind(r) {
+  if (r.ok) return null;
+  if (r.checkout && !r.checkout.ok) return { kind: "infra", stage: "checkout" };
+  if (r.install && !r.install.ok) return { kind: "infra", stage: r.install.steps?.length > 1 ? "setup" : "install" };
+  if (r.dev && !r.dev.ok) return { kind: "infra", stage: "dev" };
+  if (r.canvas && !r.canvas.ok) return { kind: "product", stage: "canvas" };
+  return { kind: "product", stage: "routes" };
+}
+
+/** The lane that owns a failure: the canvas and its direct edit are the engine's, the rest the harness's. */
+export const owningLane = (failure) => (failure?.stage === "canvas" ? "engine" : "platform");
+
+const cell = (s) =>
+  String(s ?? "")
+    .split("\n")[0]
+    .replaceAll("|", "\\|")
+    .slice(0, 160);
+
+const TABLE_HEAD = ["| App | Framework | Pinned | Install | Dev ready | Routes | Canvas | Outcome |", "| --- | --- | --- | --- | --- | --- | --- | --- |"];
+
+/** One app's row of the table. */
+export function reportRow(r) {
+  const install = r.install ? (r.install.ok ? (r.install.cached ? "cached" : secs(r.install.ms)) : "failed") : "-";
+  const dev = r.dev ? (r.dev.ok ? secs(r.dev.readyMs) : "failed") : "-";
+  const exact = r.canvas?.sources ? ` (${r.canvas.sources.exact ?? 0}/${r.canvas.sources.total ?? 0} exact)` : "";
+  const canvas = !r.canvas ? "-" : `${r.canvas.ok ? "pass" : "failed"}${exact}`;
+  const routes = r.routes?.length ? r.routes.map((p) => `${p.route} ${p.ok ? "ok" : (p.status ?? "x")}`).join(", ") : "-";
+  const first = r.retried ? `${r.retried.stage}: ${cell(r.retried.error)}` : "";
+  const failure = failureKind(r);
+  const outcome = r.ok
+    ? `pass${first ? ` after a retry (first attempt: ${first})` : ""}`
+    : `**fail** (${failure.kind}, ${failure.stage}): ${cell(r.error)}${first ? `; retried once (first attempt: ${first})` : ""}`;
+  return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${canvas} | ${outcome} |`;
+}
+
 /** One table for the run: what `--real-world` prints and writes to real-world/report.md. */
 export function renderRealWorldReport(results, { missing = [] } = {}) {
-  const rows = results.map((r) => {
-    const install = r.install ? (r.install.ok ? (r.install.cached ? "cached" : secs(r.install.ms)) : "failed") : "-";
-    const dev = r.dev ? (r.dev.ok ? secs(r.dev.readyMs) : "failed") : "-";
-    const canvas = !r.canvas ? "-" : r.canvas.ok ? `pass (${r.canvas.sources?.exact ?? 0}/${r.canvas.sources?.total ?? 0} exact)` : "failed";
-    const routes = r.routes?.length ? r.routes.map((p) => `${p.route} ${p.ok ? "ok" : (p.status ?? "x")}`).join(", ") : "-";
-    return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${canvas} | ${
-      r.ok
-        ? "pass"
-        : `**fail**: ${String(r.error ?? "")
-            .split("\n")[0]
-            .replaceAll("|", "\\|")
-            .slice(0, 160)}`
-    } |`;
-  });
   const passed = results.filter((r) => r.ok).length;
   const noCanvas = results.filter((r) => !r.canvas).map((r) => r.name);
+  const withSources = results.filter((r) => r.canvas?.sources);
+  const exact = withSources.reduce((n, r) => n + (r.canvas.sources.exact ?? 0), 0);
+  const total = withSources.reduce((n, r) => n + (r.canvas.sources.total ?? 0), 0);
+  const retried = results.filter((r) => r.retried).map((r) => `${r.name} (${r.retried.stage})`);
   return [
     `Real-world apps: ${passed}/${results.length} passed (started, rendered every route, and the canvas where the app has a canvas entry)`,
     "",
-    "| App | Framework | Pinned | Install | Dev ready | Routes | Canvas | Outcome |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...rows,
+    ...(withSources.length
+      ? [`Exact selection: ${exact}/${total} elements across ${withSources.length} app(s) selected with their exact source (the engine owns misses).`, ""]
+      : []),
+    ...TABLE_HEAD,
+    ...results.map(reportRow),
+    ...(retried.length ? ["", `Retried once for an infrastructure failure (checkout, install, setup or the dev server's start): ${retried.join(", ")}.`] : []),
     ...(missing.length ? ["", `No app yet for: ${missing.join(", ")}`] : []),
     ...(noCanvas.length ? ["", `Canvas not run (no canvas entry yet, or the run stopped before it): ${noCanvas.join(", ")}.`] : []),
     "",
+    "A failure is `infra` (checkout, install, setup, the dev server's start: retried once) or `product` (a route, the canvas, the direct edit: never retried).",
     "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and Send to dev are not checked on the canvas yet (#229).",
   ].join("\n");
+}
+
+/**
+ * One bug per failing app for the workflow's notify job (real-world/bugs.json): the owning lane, a
+ * title that stays the same from night to night (so a still-red app gets a comment, not a new issue),
+ * and its table row under the header.
+ */
+export function realWorldBugs(results) {
+  return results
+    .filter((r) => !r.ok)
+    .map((r) => {
+      const failure = failureKind(r);
+      return {
+        app: r.name,
+        lane: owningLane(failure),
+        kind: failure.kind,
+        stage: failure.stage,
+        title: `compat real-world: ${r.name} failing on main`,
+        row: [...TABLE_HEAD, reportRow(r)].join("\n"),
+      };
+    });
 }
