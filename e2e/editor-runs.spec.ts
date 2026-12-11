@@ -1618,6 +1618,7 @@ test("RN-3 Landing: once its step is written the run's line says Landing, then L
   const line = lineOf(page, "Landing pill tighter");
   // While it lands the card offers no Stop: the step is written and a stop could no longer take it back.
   await expect(line).toHaveAttribute("aria-label", /^Landing, Landing pill tighter/, { timeout: 60_000 });
+  await expect(line.getByTestId("run-stop")).toHaveCount(0);
   await line.getByTestId("run-line-title").click();
   await expect(line.getByTestId("run-stop")).toHaveCount(0);
   await expect(line).toHaveAttribute("aria-label", /^Landing, /);
