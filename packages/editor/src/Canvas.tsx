@@ -341,6 +341,8 @@ function useSafeAreaCamera(
     let size = { w: el.clientWidth, h: el.clientHeight };
     // The camera before and after an opening moved it (its close goes back, if nobody moved the camera since).
     let moved: { before: CamState; from: Insets; after: CamState } | null = null;
+    // Where the canvas's last glide over a selection is going (a covered selection's chrome shift stops only that one).
+    let selGlide: CamState | null = null;
     const near = (a: CamState, b: CamState) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 1e-4;
     const check = () => {
       const s = safe();
@@ -391,13 +393,17 @@ function useSafeAreaCamera(
       // The selection is covered: the chrome shifts the camera for it (MO-LS-4, MO-INS-1), so the canvas's own glide,
       // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift.
       if (keep.length && !clearOnX(cam, keep, s, w)) {
-        if (motion.target()) motion.stop();
+        // Only a glide the canvas started over a selection: a panel's own MO-CV-3 glide (nothing selected) runs on.
+        const t = motion.target();
+        if (t && selGlide && near(t, selGlide)) motion.stop();
+        selGlide = null;
         return;
       }
       const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
       if (!to) return;
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
+      selGlide = keep.length ? to : null;
       if (keep.length) moved = moved ? { ...moved, after: to } : null;
       else moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
       motion.glideTo(to, "glide");
