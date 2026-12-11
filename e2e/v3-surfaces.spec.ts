@@ -44,17 +44,18 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-async function open(page: Page) {
+async function open(page: Page, o: { shipCode?: boolean } = {}) {
   await page.route("**/api/drafts/file", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: true }) }),
   );
-  await page.addInitScript(() => {
+  await page.addInitScript((ship) => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
+      if (ship) localStorage.setItem("inspa.editor.shipCode", "1");
     } catch {
       // Storage blocked: the defaults hold.
     }
-  });
+  }, !!o.shipCode);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
@@ -355,4 +356,37 @@ test("T-SF-13: screenshots and Axe across light and dark for menu, popover, toas
     expect(a2.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
     await page.keyboard.press("Escape");
   }
+});
+
+test("T-SF-10 (reset): Reset to main asks in the confirm dialog, which replaces the popover; Esc gives focus back to the chip", async ({ page }) => {
+  await open(page, { shipCode: true });
+  const chip = page.getByTestId("editor-session");
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+  await chip.click();
+  await expect(page.getByTestId("editor-session-pop")).toBeVisible();
+  await page.getByTestId("editor-session-reset").click();
+  const dlg = page.getByTestId("editor-confirm");
+  await expect(dlg).toBeVisible();
+  // One surface at a time: the popover closed as the dialog opened.
+  await expect(page.getByTestId("editor-session-pop")).toHaveCount(0);
+  await expect(dlg).toHaveAttribute("role", "alertdialog");
+  await expect(dlg).toContainText("Reset this session to main?");
+  await expect(page.getByTestId("editor-confirm-ok")).toHaveText("Reset");
+  await expect(page.getByTestId("editor-confirm-cancel")).toBeFocused();
+  // Esc closes only the dialog, and focus goes back to the chip that opened the popover.
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  await expect(chip).toBeFocused();
+
+  // Keyboard only from here: Enter on the chip, then on the Reset row, then on the dialog's Reset.
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-session-pop")).toBeVisible();
+  await page.getByTestId("editor-session-reset").focus();
+  await page.keyboard.press("Enter");
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("editor-confirm-ok")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dlg).toHaveCount(0);
+  await expect(page.getByTestId("editor-toast").first()).toHaveText(/^(Reset: |Nothing to reset)/);
 });
