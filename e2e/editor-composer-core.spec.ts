@@ -243,7 +243,10 @@ async function withRouter(page: Page) {
   const line = lines.findIndex((l) => l.includes("<main")) + 1;
   expect(line).toBeGreaterThan(0);
   const pageFile = "src/billing/InvoicesPage.tsx";
-  const pageLine = readFileSync(join(app, pageFile), "utf8").split(/\r?\n/).findIndex((l) => l.startsWith("export function InvoicesPage")) + 1;
+  const pageLine =
+    readFileSync(join(app, pageFile), "utf8")
+      .split(/\r?\n/)
+      .findIndex((l) => l.startsWith("export function InvoicesPage")) + 1;
   expect(pageLine).toBeGreaterThan(0);
   const route = (path: string, label: string, page?: { file: string; line: number }) => ({
     path,
@@ -314,9 +317,7 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
 // files (what it draws that the other screen doesn't) give it: the prompt goes to DashboardPage, not the sidebar link.
 test("a screen the project only links to is sent to the page it draws (the runtime fallback)", async ({ page }) => {
   await open(page);
-  await expect
-    .poll(() => page.evaluate(() => document.querySelectorAll('[data-testid="editor-frame"] iframe').length), { timeout: 30_000 })
-    .toBe(2);
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-testid="editor-frame"] iframe').length), { timeout: 30_000 }).toBe(2);
   // Hold the edit: this test is about where the prompt goes, not the run.
   let sent: { selection: { src: string }; screen?: { route: string; page?: string; own?: string[] } } | null = null;
   await page.route("**/api/edit", (r) => {
@@ -343,7 +344,10 @@ test("a screen the project only links to is sent to the page it draws (the runti
 test("a screen focused with F is the composer's target; its chip names the route", async ({ page }, info) => {
   const src = await withRouter(page);
   await open(page);
-  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 } });
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 30, y: 8 } });
   await page.keyboard.press("f");
   await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame", "s2");
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices · /invoices");
@@ -375,7 +379,10 @@ test("a screen focused with F is the composer's target; its chip names the route
 test("a frame that followed a link: the prompt carries the landed route, and Keep rewrites the screen's route", async ({ page }, info) => {
   test.setTimeout(120_000);
   await open(page);
-  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 } });
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 30, y: 8 } });
   await page.keyboard.press("f");
   await expect(page.locator('[data-frame="s2"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const inv = page.frameLocator('[data-frame="s2"] iframe');

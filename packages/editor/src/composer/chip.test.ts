@@ -59,7 +59,11 @@ describe("focused screen chip", () => {
     expect(chipsFor([{ frameId: "s2", name: "Invoices" }], frames, null)[0]!.label).toBe("Invoices");
     expect(focusLabel({ frameId: "d1", name: "Idea" }, frames, "d1")).toBeNull();
     // An element inside the focused screen keeps its own chip.
-    const el = { frameId: "s2", name: "StatusPill", element: { src: "a.tsx:1:1", name: "StatusPill", isComponent: true, box: { x: 40, y: 40, width: 20, height: 10 } } };
+    const el = {
+      frameId: "s2",
+      name: "StatusPill",
+      element: { src: "a.tsx:1:1", name: "StatusPill", isComponent: true, box: { x: 40, y: 40, width: 20, height: 10 } },
+    };
     expect(chipsFor([el], frames, "s2")[0]!.label).toBe("StatusPill");
   });
 });

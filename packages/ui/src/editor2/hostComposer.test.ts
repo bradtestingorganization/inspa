@@ -98,7 +98,10 @@ describe("screen targets send the page", () => {
 
   it("a route with a page sends the page file and the screen, not the route's declaration", async () => {
     const sent: PromptDetail[] = [];
-    await host([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }], sent)({
+    await host(
+      [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }],
+      sent,
+    )({
       text: "Overdue rows louder",
       target: { frameId: "s2", name: "Invoices" },
       mentions: [],
@@ -111,7 +114,10 @@ describe("screen targets send the page", () => {
 
   it("with the frame's page srcs, the page's first drawn element is the anchor (a JSX location, not the declaration)", async () => {
     const sent: PromptDetail[] = [];
-    await host([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }], sent)({
+    await host(
+      [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }],
+      sent,
+    )({
       text: "Overdue rows louder",
       target: { frameId: "s2", name: "Invoices" },
       mentions: [],
@@ -131,7 +137,10 @@ describe("screen targets send the page", () => {
       own: ["src/billing/InvoicesPage.tsx", "src/billing/InvoiceTable.tsx"],
     });
     // A component only this screen uses can come first in the document; the file named for the screen is its page.
-    const button = { s1: srcs.s1, s2: ["src/App.tsx:41:5", "src/components/Button.tsx:10:10", "src/billing/InvoiceTable.tsx:8:5", "src/billing/InvoicesPage.tsx:57:9"] };
+    const button = {
+      s1: srcs.s1,
+      s2: ["src/App.tsx:41:5", "src/components/Button.tsx:10:10", "src/billing/InvoiceTable.tsx:8:5", "src/billing/InvoicesPage.tsx:57:9"],
+    };
     expect(ownPage(button, "s2", ["s1", "s2"], [], { name: "Invoices", route: "/invoices" })?.src).toBe("src/billing/InvoicesPage.tsx:57:9");
     expect(ownPage(button, "s2", ["s1", "s2"], [], { name: "Billing", route: "/billing" })?.src).toBe("src/billing/InvoicesPage.tsx:57:9");
     // One screen alone: the files that declare routes are the shell.
@@ -146,7 +155,10 @@ describe("screen targets send the page", () => {
 
   it("the fallback is sent with its own files as the screen's hint", async () => {
     const sent: PromptDetail[] = [];
-    await host([{ ...declared, source: "link", file: "src/layout/Sidebar.tsx" }], sent)({
+    await host(
+      [{ ...declared, source: "link", file: "src/layout/Sidebar.tsx" }],
+      sent,
+    )({
       text: "Calmer header",
       target: { frameId: "s2", name: "Invoices" },
       mentions: [],
@@ -159,7 +171,11 @@ describe("screen targets send the page", () => {
   it("a screen with no page of its own fails as a card that says so, and sends nothing", async () => {
     const sent: PromptDetail[] = [];
     const added: Array<{ error?: string }> = [];
-    await host([declared], sent, added)({
+    await host(
+      [declared],
+      sent,
+      added,
+    )({
       text: "Calmer header",
       target: { frameId: "s2", name: "Invoices" },
       mentions: [],
@@ -173,7 +189,10 @@ describe("screen targets send the page", () => {
   it("a frame that landed on another page (Interact) sends that page's route", async () => {
     const sent: PromptDetail[] = [];
     const customers = { path: "/customers", label: "Customers", dynamic: false, source: "router" as const, file: "src/App.tsx", line: 44 };
-    await host([declared, { ...customers, page: { file: "src/pages/Customers.tsx", line: 3 } }], sent)({
+    await host(
+      [declared, { ...customers, page: { file: "src/pages/Customers.tsx", line: 3 } }],
+      sent,
+    )({
       text: "Calmer",
       target: { frameId: "s2", name: "Invoices" },
       mentions: [],
@@ -187,9 +206,16 @@ describe("screen targets send the page", () => {
 
   it("an element inside a screen keeps its own src and sends no screen scope", async () => {
     const sent: PromptDetail[] = [];
-    await host([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }], sent)({
+    await host(
+      [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }],
+      sent,
+    )({
       text: "bigger",
-      target: { frameId: "s2", name: "Button", element: { src: "src/ui/Button.tsx:3:1", name: "Button", isComponent: true, box: { x: 4, y: 4, width: 20, height: 20 } } },
+      target: {
+        frameId: "s2",
+        name: "Button",
+        element: { src: "src/ui/Button.tsx:3:1", name: "Button", isComponent: true, box: { x: 4, y: 4, width: 20, height: 20 } },
+      },
       mentions: [],
     } as never);
     expect(sent[0]!.selection.src).toBe("src/ui/Button.tsx:3:1");
