@@ -117,8 +117,11 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   // The camera came back to the Invoices frame with the pick (MO-CM-14), so the chip is on screen.
   await expect(pile(page)).toBeInViewport();
   await page.screenshot({ path: info.outputPath("pile-folded-light.png") });
+  // At rest (pointer off the frame, nothing selected) it stays: the losers are findable 10 s on.
+  await page.mouse.move(720, 880);
   await page.waitForTimeout(10_000);
   await expect(pile(page)).toHaveText("2 explore drafts");
+  await expect(pile(page)).toBeVisible();
 
   // 2. Click it: A and C beside the frame, Rejected with the pick's reason; Screens › Drafts on. Esc folds them.
   await pile(page).click();
