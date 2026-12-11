@@ -145,6 +145,14 @@ test("a click on a table row still selects the row's element", async ({ page }, 
   await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "InvoiceTable");
   await expect(page.getByTestId("editor-selbar-tag")).not.toContainText("on every screen");
   await page.screenshot({ path: info.outputPath("2-row-selects-element.png") });
+  // After a screen selection on the same page, a row click still targets the row.
+  await settle(page);
+  await clickAt(page, await blankOf(page, "main.app__main"));
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+  await settle(page);
+  await clickAt(page, await inApp(page, "tbody tr td"));
+  await expect(page.getByTestId("composer-target")).toHaveText("InvoiceTable");
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "InvoiceTable");
 });
 
 test("the Sidebar: a plain click selects the screen; ⌘-click selects it, 'on every screen'", async ({ page }, info) => {
