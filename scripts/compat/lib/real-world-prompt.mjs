@@ -1,0 +1,470 @@
+// Real-world apps, the prompt stage (#1610): after the canvas stage proved a direct edit, prove the agent path on the
+// same running canvas, with the deterministic fake agent (`INSPA_AGENT=fake`, which `startInspa` always sets):
+//
+// 1. **Selected**: select the canvas entry's edit element on the first screen, send a prompt from the composer. The
+//    fake's selected-run edit (packages/core/src/agent/fake.ts) writes `data-inspa-edit="a"` and a background colour on
+//    that element, so it must land in the element's own source file (and only there) and the attribute must show on
+//    the element in the app frame. Then ⌘Z must put the file back byte for byte.
+// 2. **Nothing selected** (OP-1..4, SR-3): focus the first screen (its header, then F), clear the selection and send
+//    "make the main heading say Hello". With a screen focused and nothing selected the prompt goes to that screen, so
+//    it must land in the screen's page file, and the shell (layouts, root) must be untouched. Without the focus the
+//    fake's open run plans whichever visible screen comes first (packages/agents/src/fake-open.ts), which is not
+//    something a nightly check can pin.
+//
+// Which files count: the selected prompt expects the edit element's `source` file; the open prompt expects
+// `canvas.prompt.page` when the entry names one (the screen's page when the edit element lives in a component, as
+// astro's island does), else `canvas.edit.file`.
+//
+// Like the canvas stage, every file the prompts changed is put back byte for byte when the stage ends, pass or fail:
+// the checkout is cached and reused by the next run.
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join, relative } from "node:path";
+import { INSPA_OWN } from "./real-world-canvas.mjs";
+import { COPY_SKIP } from "./prepare.mjs";
+import {
+  loadPlaywright,
+  openScreen,
+  startInspa,
+  stopInspa,
+} from "./measure.mjs";
+
+/** The two prompts, as a designer types them. The fake agent's edits do not depend on the words. */
+export const SELECTED_PROMPT = "Make this stand out";
+export const OPEN_PROMPT = "make the main heading say Hello";
+/** The line the fake agent appends to each file of an open run's plan (FAKE_OPEN_LINE in @inspa/agents). */
+export const FAKE_OPEN_LINE = "// FakeAgent open run: ";
+/** The attribute the fake agent's selected-run edit writes on the target element. */
+export const FAKE_EDIT_ATTR = "data-inspa-edit";
+
+const SOURCE_FILE =
+  /\.(?:[cm]?[jt]sx?|astro|vue|svelte|html|css|mdx?|json|pug)$/;
+
+/** The files the two prompts must land in, from the app's `canvas` entry. */
+export function promptTargets(app) {
+  const c = app.canvas;
+  const el = c.elements.find((e) => e.id === c.edit.element);
+  return {
+    route: c.route ?? "/",
+    selector: el.selector,
+    selectedFile: el.source.split(":")[0],
+    openFile: c.prompt?.page ?? c.edit.file,
+  };
+}
+
+/** Source files of a working copy with their bytes, to see what a prompt changed and to put it back. */
+export function snapshotSources(dir) {
+  const out = new Map();
+  const walk = (d) => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      if (COPY_SKIP.has(entry.name)) continue;
+      const full = join(d, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (SOURCE_FILE.test(entry.name) && statSync(full).size < 1_000_000)
+        out.set(relative(dir, full).split("\\").join("/"), readFileSync(full));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** App files whose bytes differ between two snapshots (changed, new or gone), Inspa's own files aside. */
+export function changedSources(before, after) {
+  const all = new Set([...before.keys(), ...after.keys()]);
+  return [...all]
+    .filter((f) => !INSPA_OWN(f) && !sameBytes(before.get(f), after.get(f)))
+    .sort();
+}
+
+const sameBytes = (a, b) =>
+  a === undefined || b === undefined ? a === b : Buffer.compare(a, b) === 0;
+
+/** Put every file that differs from `before` back as it was (a new file is removed). */
+export function restoreSources(dir, before) {
+  const now = snapshotSources(dir);
+  for (const file of changedSources(before, now)) {
+    const full = join(dir, file);
+    if (before.has(file)) writeFileSync(full, before.get(file));
+    else rmSync(full, { force: true });
+  }
+}
+
+/**
+ * The verdict on one app's two prompts. `seen` is what the driver saw:
+ *   selected: { error?, changedFiles, shownInFrame, undoneFiles }   (undoneFiles: app files still changed after ⌘Z)
+ *   open:     { error?, changedFiles, focused, line }               (line: the fake's open-run line, when it wrote one)
+ * Pass: each prompt changed exactly its expected file (so the nothing-selected one changed the screen's page and not
+ * the shell), the selected one showed in the frame, and ⌘Z left nothing changed.
+ */
+export function judgePrompts(seen, targets) {
+  const one = (s, file, extra) => {
+    if (!s) return "did not run";
+    if (s.error) return s.error;
+    const changed = s.changedFiles ?? [];
+    if (!changed.includes(file))
+      return changed.length
+        ? `landed in ${changed.join(", ")}, not ${file}`
+        : "changed no file";
+    const stray = changed.filter((f) => f !== file);
+    if (stray.length)
+      return `also changed ${stray.join(", ")} (expected only ${file})`;
+    return extra(s);
+  };
+  const selected = one(seen.selected, targets.selectedFile, (s) => {
+    if (!s.shownInFrame)
+      return `the frame does not show the edit (no ${FAKE_EDIT_ATTR} on the element)`;
+    if (s.undoneFiles?.length)
+      return `⌘Z left ${s.undoneFiles.join(", ")} changed`;
+    return null;
+  });
+  const open = one(seen.open, targets.openFile, () => null);
+  return {
+    ok: selected === null && open === null,
+    selected: { ok: selected === null, error: selected },
+    open: { ok: open === null, error: open },
+  };
+}
+
+/** The report cell for one app: "pass" or what failed, per prompt. */
+export function promptCell(verdict) {
+  if (!verdict) return "–";
+  const part = (name, v) =>
+    v.ok ? `${name} pass` : `${name} **fail**: ${v.error}`;
+  return `${part("selected", verdict.selected)}; ${part("nothing selected", verdict.open)}`;
+}
+
+/**
+ * A lane bug for a red prompt row, in the shape the real-world run's filer reads (CP-1 #1523: app, lane, kind,
+ * stage, title, row). A prompt that landed in the wrong file is the agent path's fault: engine lane, product kind,
+ * never retried. The title is the same as the app's other bugs, so a red app comments on its open bug, never a new one.
+ */
+export function promptBug(app, verdict) {
+  if (!verdict || verdict.ok) return null;
+  return {
+    app: app.name,
+    lane: "engine",
+    kind: "product",
+    stage: "prompt",
+    title: `compat real-world: ${app.name} failing on main`,
+    row: `| ${app.name} | prompt | ${promptCell(verdict)} |`,
+  };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The runs stack's landed and failed counts (`data-landed`, `data-failed` on runs-stack). */
+async function runCounts(page) {
+  const stack = page.locator('[data-testid="runs-stack"]').first();
+  const read = async (attr) =>
+    Number(
+      (await stack.getAttribute(attr, { timeout: 1000 }).catch(() => null)) ??
+        0,
+    ) || 0;
+  return {
+    landed: await read("data-landed"),
+    failed: await read("data-failed"),
+  };
+}
+
+/** Wait until one more run than `base` landed, or one more failed; returns the failure text or null. */
+async function waitLanded(page, base, until) {
+  for (; Date.now() < until; await sleep(500)) {
+    const now = await runCounts(page);
+    if (now.failed > base.failed) {
+      const why = await page
+        .locator('[data-testid="run-failure"]')
+        .last()
+        .textContent({ timeout: 1000 })
+        .catch(() => null);
+      return `the run failed${why ? `: ${why.trim().split("\n")[0]}` : ""}`;
+    }
+    if (now.landed > base.landed) return null;
+  }
+  return "no run landed within the timeout";
+}
+
+/**
+ * Select `selector` in the live app frame the way a person does in editor 2 (lib/measure.mjs `pressOn`, #1007): the
+ * frames are shielded, so a ⌘/Ctrl-press at the element's place on the page, then the editor's selection ring.
+ */
+async function selectInFrame(page, frameSel, selector) {
+  const f = await page
+    .locator(frameSel)
+    .first()
+    .evaluate(
+      (e) => {
+        const r = e.getBoundingClientRect();
+        return {
+          x: r.left,
+          y: r.top,
+          k: r.width / (e.offsetWidth || r.width || 1),
+        };
+      },
+      null,
+      { timeout: 2000 },
+    );
+  const hit = await page
+    .frameLocator(frameSel)
+    .first()
+    .locator(selector)
+    .first()
+    .evaluate(
+      (e) => {
+        e.scrollIntoView({ block: "center" });
+        const b = e.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      },
+      null,
+      { timeout: 2000 },
+    );
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  await page.mouse.move(f.x + hit.x * f.k, f.y + hit.y * f.k);
+  await sleep(120); // the editor asks the frame's boxes when the pointer comes in
+  await page.keyboard.down(mod);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up(mod);
+  return page
+    .locator('[data-testid="editor-sel"]')
+    .first()
+    .isVisible({ timeout: 1000 })
+    .catch(() => false);
+}
+
+/** Poll `fn` until it is true or `until`; returns its last value. */
+async function until(fn, deadline, every = 250) {
+  let v = await fn();
+  while (!v && Date.now() < deadline) {
+    await sleep(every);
+    v = await fn();
+  }
+  return v;
+}
+
+/**
+ * Drive both prompts in the editor at `url` (already open on the app). Never throws for what the app or Inspa did:
+ * returns `{ selected, open }` as `judgePrompts` reads them.
+ */
+export async function drivePrompts({
+  url,
+  appDir,
+  targets,
+  timeoutMs = 240_000,
+  log = () => {},
+  browserName = "chromium",
+  headless = true,
+  diagDir = null,
+}) {
+  const seen = { selected: null, open: null };
+  const deadline = Date.now() + timeoutMs;
+  const browser = await loadPlaywright()[browserName].launch({ headless });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    // Past the first run: its welcome toast would sit over the composer.
+    await page.addInitScript(() =>
+      localStorage.setItem("inspa.editor.welcomed", "1"),
+    );
+    await page.goto(new URL("/?view=editor", url).toString(), {
+      waitUntil: "domcontentloaded",
+    });
+    const screen = await openScreen(page, targets.route, { deadline });
+    const app = page.frameLocator(screen.selector).first();
+    const shot = async (name) =>
+      diagDir &&
+      (await page
+        .screenshot({ path: join(diagDir, `prompt-${name}.png`) })
+        .catch(() => {}));
+
+    // 1. Selected: click the element until the selection chip shows, prompt from the composer, wait for it to land.
+    const s = (seen.selected = {
+      error: null,
+      changedFiles: [],
+      shownInFrame: false,
+      undoneFiles: [],
+    });
+    try {
+      const before = snapshotSources(appDir);
+      const selected = await until(
+        () =>
+          selectInFrame(page, screen.selector, targets.selector).catch(
+            () => false,
+          ),
+        Math.min(deadline, Date.now() + 60_000),
+        700,
+      );
+      if (!selected)
+        throw new Error(
+          `the element (${targets.selector}) could not be selected`,
+        );
+      const base = await runCounts(page);
+      await page.locator('[data-testid="composer-input"]').first().click();
+      await page.keyboard.type(SELECTED_PROMPT);
+      await page.keyboard.press("Enter");
+      const failed = await waitLanded(page, base, deadline);
+      await shot("selected-landed");
+      if (failed) throw new Error(failed);
+      await until(
+        async () => changedSources(before, snapshotSources(appDir)).length > 0,
+        Math.min(deadline, Date.now() + 15_000),
+        500,
+      );
+      s.changedFiles = changedSources(before, snapshotSources(appDir));
+      s.shownInFrame = await until(
+        async () =>
+          (await app
+            .locator(`[${FAKE_EDIT_ATTR}]`)
+            .count()
+            .catch(() => 0)) > 0,
+        Math.min(deadline, Date.now() + 30_000),
+        500,
+      );
+      log(
+        `selected prompt changed ${s.changedFiles.join(", ") || "nothing"}${s.shownInFrame ? ", shown in the frame" : ""}`,
+      );
+      // ⌘Z, from the editor (not the app frame, which has the keyboard after the click).
+      await page.keyboard.press("Escape");
+      await page
+        .locator("body")
+        .click({ position: { x: 4, y: 4 } })
+        .catch(() => {});
+      await page.keyboard.press("ControlOrMeta+z");
+      await until(
+        async () =>
+          changedSources(before, snapshotSources(appDir)).length === 0,
+        Math.min(deadline, Date.now() + 15_000),
+        500,
+      );
+      s.undoneFiles = changedSources(before, snapshotSources(appDir));
+      // Whatever ⌘Z did, the open prompt starts from the checkout as it was.
+      restoreSources(appDir, before);
+    } catch (err) {
+      s.error = String(err.message ?? err).split("\n")[0];
+      await shot("selected-failed");
+    }
+
+    // 2. Nothing selected: clear the selection, prompt from the composer (⌘K), wait for the open run to land.
+    const o = (seen.open = {
+      error: null,
+      changedFiles: [],
+      focused: false,
+      line: null,
+    });
+    try {
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+      // Focus the first screen (its header selects it, F focuses it: SR-3), so the open run is about that screen.
+      const frame = page
+        .locator(screen.selector.replace(/ iframe\.ed-app$/, ""))
+        .first();
+      const focused = () =>
+        frame
+          .evaluate((el) => el.hasAttribute("data-focused"))
+          .catch(() => false);
+      for (let i = 0; i < 3 && !(await focused()); i++) {
+        await frame
+          .locator('[data-testid="editor-frame-header"]')
+          .first()
+          .click({ position: { x: 30, y: 8 }, timeout: 5000 })
+          .catch(() => {});
+        await page.keyboard.press("f");
+        await until(focused, Math.min(deadline, Date.now() + 3000), 200);
+      }
+      o.focused = await focused();
+      if (!o.focused)
+        throw new Error(
+          "the first screen could not be focused (its header, then F)",
+        );
+      const before = snapshotSources(appDir);
+      const base = await runCounts(page);
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.keyboard.type(OPEN_PROMPT);
+      await page.keyboard.press("Enter");
+      const failed = await waitLanded(page, base, deadline);
+      await shot("open-landed");
+      if (failed) throw new Error(failed);
+      await until(
+        async () => changedSources(before, snapshotSources(appDir)).length > 0,
+        Math.min(deadline, Date.now() + 15_000),
+        500,
+      );
+      o.changedFiles = changedSources(before, snapshotSources(appDir));
+      const file = join(appDir, targets.openFile);
+      // When the run was an open one, the fake's line (for the log; the verdict is on the files).
+      o.line = existsSync(file)
+        ? (readFileSync(file, "utf8")
+            .split("\n")
+            .find((l) => l.startsWith(FAKE_OPEN_LINE)) ?? null)
+        : null;
+      log(`open prompt changed ${o.changedFiles.join(", ") || "nothing"}`);
+    } catch (err) {
+      o.error = String(err.message ?? err).split("\n")[0];
+      await shot("open-failed");
+    }
+  } catch (err) {
+    const why = `inspa: ${String(err.message ?? err).split("\n")[0]}`;
+    seen.selected ??= { error: why };
+    seen.open ??= { error: why };
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  return seen;
+}
+
+/**
+ * The prompt stage for one app whose dev server answers at `devUrl`: start Inspa on it (proxy, fake agent), drive
+ * both prompts, judge, and put the checkout back. Never throws for what the app or Inspa did. `deps` swap the
+ * process and the browser for tests.
+ */
+export async function runPrompts(
+  app,
+  appDir,
+  devUrl,
+  {
+    log = () => {},
+    timeoutMs = 240_000,
+    start = startInspa,
+    stop = stopInspa,
+    drive = drivePrompts,
+    env = {},
+    diagDir = null,
+  } = {},
+) {
+  const targets = promptTargets(app);
+  const before = snapshotSources(appDir);
+  let inspa = null;
+  let seen;
+  try {
+    inspa = await start(appDir, {
+      args: ["--url", devUrl, "--proxy"],
+      env,
+      timeoutMs,
+    });
+    seen = await drive({
+      url: inspa.url,
+      appDir,
+      targets,
+      timeoutMs,
+      diagDir,
+      log: (m) => log(`${app.name}: ${m}`),
+    });
+  } catch (err) {
+    const why = `inspa: ${String(err.message ?? err).split("\n")[0]}`;
+    seen = { selected: { error: why }, open: { error: why } };
+    inspa = inspa ?? (err.child ? { child: err.child } : null);
+  } finally {
+    if (inspa?.child) await stop(inspa.child);
+    restoreSources(appDir, before);
+  }
+  const verdict = judgePrompts(seen, targets);
+  log(
+    `${app.name}: prompts ${verdict.ok ? "passed" : `FAILED (${promptCell(verdict)})`}`,
+  );
+  return { ...verdict, seen, bug: promptBug(app, verdict) };
+}
