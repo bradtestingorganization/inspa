@@ -1069,9 +1069,12 @@ export function SelectionBar(props: SelectionBarProps) {
           </span>
         )}
       </div>
-      <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
-        {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
-      </div>
+      {/* A drawn layer's name tab. A live element's is the overlay's (SelectionChip.tsx): one tab per selection (#1191). */}
+      {scn && (
+        <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
+          {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
+        </div>
+      )}
     </>
   );
 }

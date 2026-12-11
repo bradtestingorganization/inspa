@@ -360,7 +360,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       raf = 0;
       const s = store.getState();
       const hover = el.querySelector<HTMLElement>("[data-testid=editor-hover]")!;
-      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
+      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selbar-tag]");
       const chipH = chip ? chip.offsetHeight || 18 : 18;
       const hr = s.hover && !s.interact ? toScreen(s.hover.frameId, s.hover.box) : null;
       hover.hidden = !hr;
@@ -482,6 +482,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows && !camMoved, reduced);
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
+      }
+      // OV-13 (V3-03 › Lock chip): a locked selection's "Locked" chip sits inside the ring's top-right; the tab keeps the name.
+      const selLock = el.querySelector<HTMLElement>("[data-testid=editor-lockchip]");
+      if (selLock && primaryRect) {
+        const r = primaryRect;
+        // Its right edge 4 px in from the ring's: the -100% is the chip's own width, so nothing is measured.
+        selLock.style.transform = `translate(${Math.round(r.x + r.width - 4)}px, ${Math.round(r.y + 4)}px) translateX(-100%)`;
       }
       // OV-10: the clip at the entered instance's frame, its purple edge at the instance's box inside it.
       const clip = el.querySelector<HTMLElement>("[data-testid=editor-boundary-clip]");
@@ -958,18 +965,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         {activeSel.length > 0 &&
           (typing ? (
             <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} state={ringState} />
-          ) : chipLocked && !chipInside ? (
-            <SelectionChip
-              key="lock"
-              className="k-selchip k-selchip--lock ed-ov-at"
-              text={lockChip()}
-              instant={reducedMotion}
-              onShow={canShow ? showInLayers : null}
-              locked
-              state={ringState}
-            >
-              <LockGlyph />
-            </SelectionChip>
           ) : (
             <SelectionChip
               key={chipInside ? "inside" : "chip"}
@@ -980,6 +975,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
               state={ringState}
             />
           ))}
+        {activeSel.length > 0 && !typing && chipLocked && !chipInside && (
+          <span className="k-selchip k-selchip--lock ed-ov-at ed-sel-lock" data-testid="editor-lockchip" data-locked="" data-state={ringState === "closing" ? "closing" : undefined}>
+            <LockGlyph />
+            <span className="k-label">{lockChip()}</span>
+          </span>
+        )}
       </div>
       <SelectionBar
         store={store}

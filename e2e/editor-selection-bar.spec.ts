@@ -176,7 +176,7 @@ test("Select parent goes up a layer, by the button and by ⇧↑, and is not the
   await expect(up).toBeVisible();
   const before = await up.textContent();
   expect(before).toMatch(/^↑ \S+/);
-  const chip = page.getByTestId("editor-selchip");
+  const chip = page.getByTestId("editor-selbar-tag");
   const was = await chip.textContent();
   await up.click();
   await expect(chip).not.toHaveText(was!);

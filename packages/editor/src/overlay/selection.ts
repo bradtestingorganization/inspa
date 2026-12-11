@@ -131,12 +131,13 @@ export function sharedName(name: string): string {
   return `${name} · ${ON_EVERY_SCREEN}`;
 }
 
-/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 · StatusPill" for multi. */
+/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 layers" for multi. */
 export function chipText(sel: readonly ElementRef[], simple = false, likeCount = 0): string {
   const first = sel[0];
   if (!first) return "";
   const name = first.isComponent && !simple ? `◇ ${first.name}` : first.name;
-  if (sel.length > 1) return `${sel.length} · ${first.name}`;
+  // V3-03 (#1191 AC2): a multi-selection's tab counts its layers, "2 layers".
+  if (sel.length > 1) return `${sel.length} layers`;
   if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
   return first.shared ? sharedName(name) : name;
 }

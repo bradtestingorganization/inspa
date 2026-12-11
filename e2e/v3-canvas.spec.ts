@@ -233,7 +233,7 @@ test.describe("reduced motion", () => {
     await cameraStill(page);
     const check = async (when: string) => {
       const chrome = await chromeBoxes(page);
-      for (const sel of ['[data-testid="editor-selbar"]', '[data-testid="editor-selchip"]']) {
+      for (const sel of ['[data-testid="editor-selbar"]', '[data-testid="editor-selbar-tag"]']) {
         for (const l of await page.locator(sel).all()) if (await l.isVisible()) chrome.push({ name: sel, box: await boxOf(l) });
       }
       for (const id of ["s1", "s2", "s3", "s4"]) {

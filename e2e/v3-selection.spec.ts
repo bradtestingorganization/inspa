@@ -136,11 +136,11 @@ test.describe("reduced motion", () => {
     }
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "App");
     const ring = await rectOf(page, "editor-sel");
-    const tab = await rectOf(page, "editor-selchip");
+    const tab = await rectOf(page, "editor-selbar-tag");
     const header = await rectOf(page, "editor-frame-header");
     expect(tab.y, "tab inside the ring").toBeGreaterThanOrEqual(ring.y - 0.5);
     expect(meets(tab, header)).toBe(false);
-    await expect(page.getByTestId("editor-selchip")).toHaveAttribute("data-inside", "");
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveAttribute("data-inside", "");
     const bar = await rectOf(page, "editor-selbar");
     expect(meets(bar, header)).toBe(false);
     await expect(page.getByTestId("editor-selbar")).toHaveAttribute("data-side", "below");
@@ -168,7 +168,7 @@ test.describe("reduced motion", () => {
     await likeBtn.click();
     await expect(page.getByTestId("editor-sel")).toHaveCount(1);
     await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(visible);
-    await expect(page.getByTestId("editor-selchip")).toContainText(`· ${n}`);
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText(`· ${n}`);
     await page.getByTestId("editor-selbar-just-one").click();
     await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
     await expect(page.getByTestId("editor-sel")).toHaveCount(1);
@@ -178,6 +178,28 @@ test.describe("reduced motion", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("editor-sel")).toHaveCount(0);
     await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
+  });
+
+  // #1191 AC3: one like-this count. The bar, the ⌘⇧A ring's count and the inspector's Applies to say the same number:
+  // every pill on the screen with this one's source and call site, the selection included, the ones below the frame's
+  // fold too (audit #1156 saw 11 in the bar and 12 in the inspector). Rings can only be drawn for the visible ones.
+  test("one like-this count: the bar, ⌘⇧A and the inspector's Applies to agree, and count the pills below the fold", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    const like = page.getByTestId("editor-applies-like");
+    await expect(like.locator(".c")).toHaveText(/^\d+$/, { timeout: 15_000 });
+    const inspector = Number(await like.locator(".c").textContent());
+    const likeBtn = page.getByTestId("editor-selbar-like");
+    await expect(likeBtn).toHaveText(`Like this · ${inspector}`);
+    // Every pill the table renders is one call site here, so the count is the table's pills, not the visible ones.
+    const all = await page.frameLocator("iframe.ed-app").locator(".invoice-table .pill").count();
+    expect(inspector).toBe(all);
+    await page.keyboard.press("ControlOrMeta+Shift+a");
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-count", String(inspector));
+    await expect(page.getByTestId("editor-selbar-like-count")).toHaveText(`${inspector} StatusPill`);
+    // "Like this · n" lives in the bar; the name tab is the one tab (V3-03 DOM contract), no floating selchip.
+    await expect(page.getByTestId("editor-selchip")).toHaveCount(0);
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveCount(1);
   });
 
   test("T-SEL-10: double-click heading: contenteditable with soft halo, bar morphs to Done, typing + Enter writes source, Esc ladder", async ({ page }) => {
@@ -365,9 +387,19 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", /^(entering|open)$/);
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", "open", { timeout: 2000 });
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
+    await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
+    // OV-13: the Locked chip sits inside the ring's top-right; the tab keeps the name.
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveText("◇ StatusPill");
+    // Polled: the chip enters on scale(.9) → 1 (MO-SEL-12).
+    await expect
+      .poll(async () => {
+        const ring = (await page.getByTestId("editor-sel").boundingBox())!;
+        const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
+        return Math.max(Math.abs(ring.x + ring.width - (lock.x + lock.width) - 4), Math.abs(lock.y - ring.y - 4));
+      })
+      .toBeLessThan(2);
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).not.toHaveText("Locked");
+    await expect(page.getByTestId("editor-lockchip")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+Shift+a");
     await expect(page.getByTestId("editor-overlay").locator("[data-like]").first()).toBeVisible();
     const delays = await page
@@ -412,7 +444,7 @@ test.describe("motion on", () => {
       await page.getByTestId("editor-selbar-just-one").click();
       // 4. locked
       await page.keyboard.press("l");
-      await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
+      await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
       await page.screenshot({ path: info.outputPath(`sel-${theme}-4-locked.png`) });
       await page.keyboard.press("l");
       // 5. measure (hold Alt over second pill)
@@ -429,7 +461,7 @@ test.describe("motion on", () => {
         if ((await page.getByTestId("editor-sel").getAttribute("data-name")) === "App") break;
         await page.keyboard.press("Shift+Enter");
       }
-      await expect(page.getByTestId("editor-selchip")).toHaveAttribute("data-inside", "");
+      await expect(page.getByTestId("editor-selbar-tag")).toHaveAttribute("data-inside", "");
       await page.screenshot({ path: info.outputPath(`sel-${theme}-6-root.png`) });
       // 7. marquee
       await page.keyboard.press("Escape");

@@ -120,7 +120,7 @@ describe("overlay layer (OV-1)", () => {
     await answerBoxes(win);
     act(() => pointer("pointerdown", 310, 48));
     await nextFrame();
-    expect(screen.getByTestId("editor-selchip").textContent).toBe("◇ StatusPill");
+    expect(screen.getByTestId("editor-selbar-tag").textContent).toBe("◇ StatusPill");
     expect(view.getState().selected).toBe("inv");
   });
 
