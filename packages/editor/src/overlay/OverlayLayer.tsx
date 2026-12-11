@@ -42,6 +42,7 @@ import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { LikeRings, type MarqueePreview } from "./LikeRings.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
@@ -492,14 +493,21 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (selLock && primaryRect) {
         const r = primaryRect;
         // Its right edge 4 px in from the ring's: the -100% is the chip's own width. A ring narrower than the chip (a
-        // Paid pill) can't hold it, and inside it would overhang the cell to its left; the board is silent there
-        // (#1191), so it sits just outside the ring's right edge, top-aligned, clear of the tab above the ring's left.
-        const fits = r.width >= (selLock.offsetWidth || 0) + 8;
-        if (fits) delete selLock.dataset.outside;
-        else selLock.dataset.outside = "";
-        selLock.style.transform = fits
-          ? `translate(${Math.round(r.x + r.width - 4)}px, ${Math.round(r.y + 4)}px) translateX(-100%)`
-          : `translate(${Math.round(r.x + r.width + 4)}px, ${Math.round(r.y)}px)`;
+        // Paid pill) can't hold it, and inside it would cover the element itself; the board is silent there (#1191), so it
+        // sits just outside the ring's right edge, top-aligned, clear of the tab above the ring's left; or outside its
+        // left edge when the right would run past the safe area (under the inspector).
+        const w = selLock.offsetWidth || 0;
+        if (r.width >= w + 8) {
+          delete selLock.dataset.outside;
+          selLock.style.transform = `translate(${Math.round(r.x + r.width - 4)}px, ${Math.round(r.y + 4)}px) translateX(-100%)`;
+        } else {
+          const rootEl = el.parentElement;
+          const canvas = rootEl?.closest<HTMLElement>(".ed-canvas") ?? rootEl?.querySelector<HTMLElement>(".ed-canvas") ?? rootEl;
+          const limit = rootEl && canvas ? rootEl.clientWidth - canvasSafeArea(canvas).right : Number.POSITIVE_INFINITY;
+          const right = r.x + r.width + 4 + w <= limit;
+          selLock.dataset.outside = right ? "right" : "left";
+          selLock.style.transform = `translate(${Math.round(right ? r.x + r.width + 4 : r.x - 4 - w)}px, ${Math.round(r.y)}px)`;
+        }
       }
       // OV-10: the clip at the entered instance's frame, its purple edge at the instance's box inside it.
       const clip = el.querySelector<HTMLElement>("[data-testid=editor-boundary-clip]");

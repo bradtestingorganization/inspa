@@ -290,7 +290,7 @@ test.describe("reduced motion", () => {
     await expect(page.getByTestId("editor-selbar-tag")).toContainText("StatusPill");
   });
 
-  test("OV-13: on a pill narrower than the Locked chip, the chip sits outside the ring's right edge, clear of the tab", async ({ page }) => {
+  test("OV-13: on a pill narrower than the Locked chip, the chip sits outside the ring, clear of the tab", async ({ page }) => {
     await open(page);
     // The narrowest of the first rows' pills (a Paid pill at 75%).
     const widths: number[] = [];
@@ -299,7 +299,29 @@ test.describe("reduced motion", () => {
     await select(page, ".pill", "StatusPill", n);
     await page.keyboard.press("l");
     await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
-    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", "");
+    const tabClear = async () => {
+      const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
+      const tab = (await page.getByTestId("editor-selbar-tag").boundingBox())!;
+      return !(lock.x < tab.x + tab.width && tab.x < lock.x + lock.width && lock.y < tab.y + tab.height && tab.y < lock.y + lock.height);
+    };
+    // The inspector is open over the pill's right: the chip's right side would run under it, so it sits outside the
+    // ring's left edge instead.
+    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", "left");
+    await expect
+      .poll(async () => {
+        const ring = (await page.getByTestId("editor-sel").boundingBox())!;
+        const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
+        expect(ring.width, "the pill really is narrower than the chip").toBeLessThan(lock.width + 8);
+        return Math.max(Math.abs(ring.x - (lock.x + lock.width) - 4), Math.abs(lock.y - ring.y));
+      })
+      .toBeLessThan(2);
+    expect(await tabClear(), "the chip and the tab don't overlap").toBe(true);
+    await page.screenshot({ path: test.info().outputPath("lock-narrow-left.png") });
+    // Panned clear of the inspector there is room: just outside the ring's right edge, nothing over the pill or its left.
+    await page.mouse.move(700, 120);
+    await page.mouse.wheel(400, 0);
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", "right");
     await expect
       .poll(async () => {
         const ring = (await page.getByTestId("editor-sel").boundingBox())!;
@@ -307,18 +329,15 @@ test.describe("reduced motion", () => {
         return Math.max(Math.abs(lock.x - (ring.x + ring.width) - 4), Math.abs(lock.y - ring.y));
       })
       .toBeLessThan(2);
-    const ring = (await page.getByTestId("editor-sel").boundingBox())!;
-    const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
-    const tab = (await page.getByTestId("editor-selbar-tag").boundingBox())!;
-    expect(ring.width, "the pill really is narrower than the chip").toBeLessThan(lock.width + 8);
-    expect(lock.x, "nothing overhangs to the ring's left").toBeGreaterThanOrEqual(ring.x + ring.width);
-    const overlap = lock.x < tab.x + tab.width && tab.x < lock.x + lock.width && lock.y < tab.y + tab.height && tab.y < lock.y + lock.height;
-    expect(overlap, "the chip and the tab don't overlap").toBe(false);
+    expect(await tabClear(), "the chip and the tab don't overlap").toBe(true);
     await page.screenshot({ path: test.info().outputPath("lock-narrow.png") });
     await page.keyboard.press("l");
     await expect(page.getByTestId("editor-lockchip")).toHaveCount(0);
     // A ring wide enough holds the chip inside its top-right, 4 px in (board OV-13).
     await page.keyboard.press("Escape");
+    await page.mouse.move(700, 120);
+    await page.mouse.wheel(-400, 0);
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
     await select(page, ".sidebar__brand", "Sidebar");
     await page.keyboard.press("l");
     await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
@@ -455,13 +474,14 @@ test.describe("motion on", () => {
     // OV-13: the tab keeps the name. The first pill at 75% is narrower than the chip, so the chip sits just outside the
     // ring's right edge (#1191; the inside placement is the OV-13 narrow-pill test's second half).
     await expect(page.getByTestId("editor-selbar-tag")).toHaveText("◇ StatusPill");
-    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", "");
-    // Polled: the chip enters on scale(.9) → 1 (MO-SEL-12).
+    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", /^(right|left)$/);
+    // Polled: the chip enters on scale(.9) → 1 (MO-SEL-12). Outside the ring, 4 px off its right or left edge.
     await expect
       .poll(async () => {
         const ring = (await page.getByTestId("editor-sel").boundingBox())!;
         const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
-        return Math.max(Math.abs(lock.x - (ring.x + ring.width) - 4), Math.abs(lock.y - ring.y));
+        const gap = Math.min(Math.abs(lock.x - (ring.x + ring.width) - 4), Math.abs(ring.x - (lock.x + lock.width) - 4));
+        return Math.max(gap, Math.abs(lock.y - ring.y));
       })
       .toBeLessThan(2);
     await page.keyboard.press("l");
