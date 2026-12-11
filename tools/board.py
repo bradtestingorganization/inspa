@@ -52,9 +52,9 @@ LANES = ["platform", "engine", "editor", "kit", "drafts"]
 ROLES = ["product", "audit", "tech-lead", "security", "research", "ops"]
 HOLDS = {"blocked", "needs-human", "parked", "epic"}
 PRIO = {"P1": 1, "P2": 2, "P3": 3}
-# Open PRs per lane before `claim --lane` stops. Lanes run up to four slots of four engineers, so the default is 16;
+# Open PRs per lane before `claim --lane` stops. Lanes run up to four slots of five engineers, so the default is 20;
 # INSPA_WIP_LIMIT overrides it. `claim <N>` (focus slots) never checks it.
-WIP_LIMIT = int(os.environ.get("INSPA_WIP_LIMIT") or 16)
+WIP_LIMIT = int(os.environ.get("INSPA_WIP_LIMIT") or 20)
 # The CI verdict (#265) covers every check run on the head, not only these: any run that concluded red makes it RED,
 # any still queued or running makes it PENDING. These must also be there and succeed, so a head whose ci workflow has
 # not started yet, or whose e2e shards are not created yet, is PENDING rather than GREEN. They are the ci jobs that
