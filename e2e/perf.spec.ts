@@ -854,7 +854,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   // to the frame that paints the run's card in the runs stack (packages/editor/src/runs, `run-card`), each run left to
   // land before the next; the median of a few prompts, as each one is a whole agent run. Both reported only until
   // main's perf runs give them a baseline, as #180 did.
-  await test.step("direct edit written and first agent sign", async () => {
+  await test.step("direct edit written, direct edit visible and first agent sign", async () => {
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
       await tab.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
@@ -955,6 +955,76 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       if (current !== "secondary") await writeOnce();
       if (lostFlips) console.log(`written: ${lostFlips} flips of the Inspector's menu sent no write and were made again`);
       expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
+
+      // `editVisible` (#1414; ARCH-Target "direct edit visible (optimistic) ≤ 100 ms"; `clickV2` is click to selection,
+      // not an edit landing in the frame): the Design tab's spacing X field on a selected StatusPill, stepped with ↑ and
+      // ↓ in turn (V3-07: a step previews at once, `inspa:style-preview` to the frame; nothing is written until ↵). From
+      // the key's keydown in the editor (epoch time) to the animation frame after the live frame's pill has the new
+      // computed padding (the frame that paints it, as `armVisibleClick` ends), also in epoch time. Esc after the last
+      // step drops the preview, so the file is never touched.
+      await tab.keyboard.press("Escape");
+      const pill = live.locator(".invoice-table .pill--overdue").first();
+      await pickInApp(pill, "StatusPill");
+      await expect(tab.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open", { timeout: 15_000 });
+      const spacingHead = tab.getByTestId("editor-design-spacing-head");
+      await expect(spacingHead).toBeVisible({ timeout: 15_000 });
+      if ((await spacingHead.getAttribute("aria-expanded")) !== "true") await spacingHead.click();
+      await expect(spacingHead).toHaveAttribute("aria-expanded", "true");
+      const padX = tab.getByTestId("editor-field-pad-x").locator("input");
+      await padX.focus();
+      const appFrame = (await (await iframe.elementHandle())!.contentFrame())!;
+      const pillSel = ".invoice-table .pill--overdue";
+      const pillSource = () => ["src/components/StatusPill.tsx", "src/components/StatusPill.css"].map((f) => readFileSync(join(app, f), "utf8")).join("\n");
+      const sourceBefore = pillSource();
+      let up = true;
+      const visibleOnce = async () => {
+        await expect(padX).toBeFocused();
+        const before = await appFrame.evaluate((sel) => {
+          const w = window as unknown as { __edit?: { shown?: number }; __editObs?: MutationObserver };
+          w.__editObs?.disconnect();
+          const el = document.querySelector(sel)!;
+          const from = getComputedStyle(el).paddingLeft;
+          const c: { shown?: number } = {};
+          w.__edit = c;
+          const obs = new MutationObserver(() => {
+            if (c.shown !== undefined || getComputedStyle(el).paddingLeft === from) return;
+            obs.disconnect();
+            c.shown = 0;
+            requestAnimationFrame(() => (c.shown = performance.timeOrigin + performance.now()));
+          });
+          w.__editObs = obs;
+          obs.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+          return from;
+        }, pillSel);
+        await tab.evaluate(() => {
+          const w = window as unknown as { __editDown?: number };
+          delete w.__editDown;
+          window.addEventListener("keydown", (e) => (w.__editDown = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
+        });
+        await tab.keyboard.press(up ? "ArrowUp" : "ArrowDown");
+        up = !up;
+        let shown = 0;
+        await expect
+          .poll(async () => (shown = await appFrame.evaluate(() => (window as unknown as { __edit?: { shown?: number } }).__edit?.shown ?? 0)), {
+            timeout: 10_000,
+            intervals: [5],
+            message: `the step from padding ${before} showed in the live frame`,
+          })
+          .toBeGreaterThan(0);
+        const down = await tab.evaluate(() => (window as unknown as { __editDown?: number }).__editDown);
+        expect(down, "the step's keydown was seen").toBeDefined();
+        // Let the Inspector take the frame's fresh computed style before the next step.
+        await tab.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 30))));
+        return shown - down!;
+      };
+      await metric("editVisible", async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) out.push(await visibleOnce());
+        return out.slice(-SAMPLES);
+      });
+      // Esc mid-edit reverts the field and drops the preview: the pill is back as it was and its file never changed.
+      await tab.keyboard.press("Escape");
+      await expect.poll(pillSource).toBe(sourceBefore);
 
       await tab.keyboard.press("Escape");
       await pickInApp(live.locator(".pill").first(), "StatusPill");
