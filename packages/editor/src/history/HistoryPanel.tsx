@@ -694,6 +694,13 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   );
 }
 
+/**
+ * A turn is a listbox option (V3-10 Screen readers), and an option's content is presentational: a button inside it
+ * stays clickable but out of the Tab order (axe nested-interactive). The keyboard reaches the same actions from the
+ * option: ↑ ↓ previews a turn (the Viewing banner's Restore to here, Back to now), ↵ opens its change.
+ */
+const IN_OPTION = -1;
+
 function TurnCard({
   entry: e,
   index,
@@ -768,7 +775,11 @@ function TurnCard({
       onClick={onSelect}
       onPointerEnter={onHover}
     >
-      <div className="ed-turn-who" id={whoId}>
+      {/* The option's description: who and when ("You · 2 min ago"), and whether it is now or being viewed. */}
+      <span className="ed-sr" id={whoId}>
+        {[e.who, when, isNow ? "now" : isViewing ? "viewing" : ""].filter(Boolean).join(" · ")}
+      </span>
+      <div className="ed-turn-who" aria-hidden="true">
         {e.pending ? (
           <span className="ed-turn-dot" aria-hidden="true" />
         ) : (
@@ -830,6 +841,7 @@ function TurnCard({
               </div>
               <button
                 type="button"
+                tabIndex={IN_OPTION}
                 className="ip-kit-btn ip-kit-btn--sm"
                 data-testid="history-open-change"
                 onClick={(ev) => {
@@ -852,6 +864,7 @@ function TurnCard({
         <div className="ed-turn-acts">
           <button
             type="button"
+            tabIndex={IN_OPTION}
             className="ip-kit-btn ip-kit-btn--sm"
             disabled={restoring}
             data-testid="history-revert-turn"
@@ -893,7 +906,7 @@ function SkippedRow({ entry: e, run: k, repo, onRan }: { entry: HistoryEntry; ru
     <div className="ed-turn-skipped" data-testid="history-skipped">
       <span className="e-flag">Behaviour change · skipped</span>
       <span>{said(k.rerun.prompt || k.title, repo)}</span>
-      <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!runNow || busy} onClick={runNow} data-testid="history-run-now">
+      <button type="button" tabIndex={IN_OPTION} className="ip-kit-btn ip-kit-btn--sm" disabled={!runNow || busy} onClick={runNow} data-testid="history-run-now">
         {busy ? "Running…" : "Run it now"}
       </button>
     </div>
@@ -942,6 +955,7 @@ function PickLine({ decision: d }: { decision: Decision }) {
       Picked <b>{name}</b>
       <button
         type="button"
+        tabIndex={IN_OPTION}
         className="ed-turn-why-toggle"
         aria-expanded={open}
         data-testid="history-why-toggle"

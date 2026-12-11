@@ -38,7 +38,7 @@
   gap: 6px;
 }
 /* AU-11: "9 changes not sent to dev" is words for a designer, in the sans UI face, not the kit header's mono path line. */
-.ed-hist-subtools .src {
+.v-ih .ed-hist-subtools .src {
   font-family: var(--sans);
 }
 .ed-hist-search {

@@ -894,3 +894,92 @@ test("MO-HI-5 reduced motion: the words still crossfade on the fade, the width c
   expect(seen.longest).toBeLessThanOrEqual(120);
   expect(seen.scales.filter((s) => Math.abs(s - 1) > 0.001)).toEqual([]);
 });
+
+// #1312 (AU-11): History reads like a conversation a designer can follow.
+test("AU-11 empty state: a fresh project's History says nothing has changed yet, with no list and a way in that counts no turns", async ({ page }) => {
+  await open(page);
+  const way = page.getByTestId("editor-steps");
+  await expect(way).toHaveAttribute("aria-label", "History, no turns");
+  await expect(way).toHaveAttribute("data-tip", "History");
+  await expect(way).toHaveAttribute("data-tip-key", "⇧H");
+  await page.keyboard.press("Shift+H");
+  const history = page.getByTestId("history");
+  await expect(history).toBeVisible({ timeout: 5000 });
+  const empty = history.getByTestId("history-empty");
+  await expect(empty).toBeVisible();
+  await expect(empty.locator("b")).toHaveText("Nothing has changed yet");
+  await expect(empty.locator("p")).toHaveText("Every prompt, direct edit and pick lands here as a turn. You can go back to any of them.");
+  await expect(history.getByRole("listbox")).toHaveCount(0);
+  await expect(history.getByTestId("history-turns-count")).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include('[data-testid="editor-inspector"]').analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+});
+
+test("AU-11 turn card: avatar on a tinted disc, relative time with the absolute on hover, the agent's name, the prompt once, a listbox of options", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "First table change\n- color: var(--color-danger)");
+  await send(page, "Second table change\n- font-weight: 700");
+
+  const way = page.getByTestId("editor-steps");
+  await expect(way).toHaveAttribute("aria-label", /^History, 2 turns/);
+  await expect(way).toHaveAttribute("data-tip", "History, 2 turns");
+  await expect(way).toHaveAttribute("data-tip-key", "⇧H");
+
+  await page.keyboard.press("Shift+H");
+  const history = page.getByTestId("history");
+  const list = history.getByRole("listbox", { name: "Turns" });
+  await expect(list).toBeVisible({ timeout: 10_000 });
+  const options = list.getByRole("option");
+  await expect(options).toHaveCount(2, { timeout: 10_000 });
+  await expect(list.getByTestId("history-entry")).toHaveCount(2);
+  // Each option's name is its prompt; who and when describe it.
+  const first = options.first();
+  await expect(first).toHaveAccessibleName(/Second table change/);
+  await expect(first).toHaveAccessibleDescription(/You · (just now|\d+ sec ago)/);
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "false");
+
+  // A visible avatar: initials on a tinted disc, not a transparent box.
+  const av = first.getByTestId("history-avatar");
+  await expect(av).toBeVisible();
+  const look = await av.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { bg: cs.backgroundColor, fg: cs.color, text: el.textContent };
+  });
+  expect(look.bg).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+  expect(look.bg).not.toBe(look.fg);
+  expect(look.text).toMatch(/^[A-Z]{1,2}$/);
+
+  // Relative time, absolute on hover.
+  const when = first.getByTestId("history-when");
+  await expect(when).toHaveText(/just now|\d+ sec ago/);
+  await expect(when).toHaveAttribute("title", /\d{4}, \d\d:\d\d$/);
+  await expect(when).toHaveAttribute("datetime", /^\d{4}-\d\d-\d\dT/);
+
+  // The agent's product name (the fake adapter's display name here), never the model id "default".
+  const meta = first.locator(".ed-turn-meta");
+  await expect(meta).toContainText("Fake agent · 1 change");
+  await expect(meta).not.toContainText("default");
+
+  // The prompt shows once per card.
+  const text = (await first.innerText()).split("Second table change").length - 1;
+  expect(text).toBe(1);
+
+  // "N changes not sent to dev" is in the sans UI face, not mono.
+  const notSent = history.locator(".ed-hist-subtools .src");
+  await expect(notSent).toHaveText(/changes? not sent to dev/);
+  const font = await notSent.evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(font.toLowerCase()).not.toMatch(/mono/);
+
+  // Viewing the past: the banner is a status.
+  await first.focus();
+  await page.keyboard.press("ArrowDown");
+  const banner = page.getByTestId("editor-banner");
+  await expect(banner).toHaveAttribute("data-kind", "viewing", { timeout: 5000 });
+  await expect(banner).toHaveAttribute("role", "status");
+  await expect(page.getByRole("status").filter({ hasText: "Viewing 1 turn ago" })).toBeVisible();
+
+  const axe = await new AxeBuilder({ page }).include('[data-testid="editor-inspector"]').analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+});

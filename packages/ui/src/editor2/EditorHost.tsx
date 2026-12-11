@@ -250,7 +250,7 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
     ...(Number.isFinite(at) ? { at } : {}),
     // AU-11: the turn names the agent that made it (its adapter, "claude" → "Claude Code" in History), not the model:
     // "default" is a model id. Steps saved before #141 name only a model; one other than "default" still says something.
-    ...(s.author?.agent ? { agent: s.author.agent } : s.model && s.model !== "default" ? { agent: s.model } : {}),
+    ...(s.agent ? { agent: s.agent } : s.model && s.model !== "default" ? { agent: s.model } : {}),
     ...(typeof cost === "number" ? { cost } : {}),
     ...(s.direct ? { direct: true } : {}),
     ...(s.runId ? { runId: s.runId } : {}),

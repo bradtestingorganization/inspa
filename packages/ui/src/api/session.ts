@@ -277,6 +277,8 @@ export interface SessionStep {
   star?: string;
   /** #524: the model the agent ran on, and how long it took (ms). */
   model?: string;
+  /** #141: which adapter made the step ("claude", "fake"); History names it ("Claude Code", AU-11). */
+  agent?: string;
   elapsedMs?: number;
   /** Direct write (#1373): a typed request Inspa wrote itself, with no agent. */
   direct?: boolean;
@@ -324,6 +326,13 @@ function parseAlso(v: unknown): Array<{ src: string; component?: string }> {
 }
 
 /** Validate a session from the server (drops malformed steps). */
+/** The adapter in a step's `author` (#141), when it names one. */
+function agentOf(author: unknown): string | undefined {
+  if (!author || typeof author !== "object") return undefined;
+  const a = (author as Record<string, unknown>).agent;
+  return typeof a === "string" && a ? a : undefined;
+}
+
 export function parseSession(v: unknown): SessionInfo | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
@@ -349,6 +358,7 @@ export function parseSession(v: unknown): SessionInfo | null {
       ...(typeof r.route === "string" && r.route.startsWith("/") ? { route: r.route } : {}),
       ...(typeof r.star === "string" && r.star ? { star: r.star } : {}),
       ...(typeof r.model === "string" && r.model ? { model: r.model } : {}),
+      ...(agentOf(r.author) ? { agent: agentOf(r.author)! } : {}),
       ...(typeof r.elapsedMs === "number" && r.elapsedMs >= 0 ? { elapsedMs: r.elapsedMs } : {}),
       ...(r.direct === true ? { direct: true } : {}),
       ...(timing ? { timing } : {}),
