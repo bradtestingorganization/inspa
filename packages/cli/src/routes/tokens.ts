@@ -9,6 +9,8 @@ import {
   StaleSourceError,
   tailwindTokens,
   tokenModeSources,
+  tokenUsage,
+  tokenUsageCounts,
   type CssElementRule,
   type ResolvedSource,
 } from "@inspa/core";
@@ -48,7 +50,8 @@ export function readTokens(projectRoot: string): {
 export const TAILWIND_TOKEN_FILE = "tailwind";
 
 /**
- * `GET /api/tokens`, `GET /api/tokens/usage?name=` (Tokens "Where used", #356) and
+ * `GET /api/tokens`, `GET /api/tokens/usage?name=` (Tokens "Where used", #356), `GET /api/tokens/usage?token=` and
+ * `GET /api/tokens/usage` (where each token is used, with components and routes, and counts per token: TK-3, #1608) and
  * `GET /api/tokens/modes?name=`: where each mode (`base`, `dark`, …) of a token is declared,
  * `{ name, modes: [{ mode, value, file, line }] }` (what `POST /api/tokens/value { mode }` changes).
  */
@@ -66,8 +69,16 @@ export const createTokensRoutes: RouteFactory = (ctx) => (req, res, path) => {
     );
     return true;
   }
-  // Where used: the source lines that reference one token.
-  const name = query(req).get("name") ?? "";
+  // TK-3 (#1608): `?token=` → every use with its component and routes; no parameter → counts per token.
+  const q = query(req);
+  const token = q.get("token");
+  if (token !== null) {
+    if (!/^--[A-Za-z0-9_-]{1,128}$/.test(token)) return reply(res, { error: `"token" is a custom property (--name)` }, 400);
+    return replyWith(res, () => tokenUsage(root, token));
+  }
+  if (!q.has("name")) return replyWith(res, () => tokenUsageCounts(root));
+  // Where used (#356): the source lines that reference one token.
+  const name = q.get("name") ?? "";
   if (!name) return reply(res, { error: `"name" is required` }, 400);
   return replyWith(res, () => ({ name, ...findTokenRefs(root, name) }));
 };

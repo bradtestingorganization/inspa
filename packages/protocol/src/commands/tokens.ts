@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { TokenUsageCountsSchema, TokenUsageSchema } from "../token-usage.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 
 /**
@@ -46,9 +47,14 @@ export const tokenUsageCommand = defineCommand({
   group: "tokens",
   method: "GET",
   path: "/api/tokens/usage",
-  summary: "Where used: the source lines that reference one token.",
-  request: z.object({ name: z.string().min(1) }),
-  response: z.object({ name: z.string(), refs: z.array(TokenRefSchema), truncated: z.boolean() }),
+  summary:
+    "Where each token is used (TK-3, #1608): `token` gives its uses with component and routes, no query gives counts per token (unused ones 0); `name` gives the source lines that reference it (#356).",
+  request: z.object({ name: z.string().min(1).optional(), token: z.string().regex(/^--[A-Za-z0-9_-]{1,128}$/).optional() }),
+  response: z.union([
+    TokenUsageSchema,
+    TokenUsageCountsSchema,
+    z.object({ name: z.string(), refs: z.array(TokenRefSchema), truncated: z.boolean() }),
+  ]),
 });
 
 /** Where one mode (`base` or a theme id) of a token is declared (core `TokenModeSource`). */
