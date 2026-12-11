@@ -1,12 +1,14 @@
 /**
- * What an open run is told about the project (#1133): its screens with their page files, the files every screen
- * shares, and, for an app with no router, its entry and what that imports. Built from route discovery (routes.ts)
- * plus a bounded walk of the entry's local imports (depth ≤ 3, ≤ 40 files, project files only).
+ * What an open run is told about the project (#1133, #1387): its screens with their page files, the files the screens
+ * share, and, for an app with no router, its entry and what that imports. Built from route discovery (routes.ts) plus
+ * a bounded walk of the entry's local imports (depth ≤ 3, ≤ 40 files, project files only).
  *
- * A screen's page file: a file route is its own page. Otherwise (react-router, links, a hand-rolled router) it is the
- * walked file whose name starts with the route's first segment, singular or plural (`/invoices` →
- * `src/billing/InvoicesPage.tsx`), a `…Page` file first. A route with no such file has no page file yet.
- * The shell: the component the entry renders (its first imported `.tsx`/`.jsx`), shared by every screen.
+ * A screen's page file and shell come from discovery through `discoveredScreens` (screen-scope.ts, the same helper a
+ * screen run uses): the page SR-1 resolved for the route (`source: "page"`), and its layouts (else the file declaring
+ * a router route). Only when discovery has no page for a route (links, a hand-rolled router) is the page guessed by
+ * name (`source: "guess"`): the walked file whose name starts with the route's first segment, singular or plural
+ * (`/invoices` → `src/billing/InvoicesPage.tsx`), a `…Page` file first. The shell (`shell`) is the shell files every
+ * screen has; with none from discovery, the component the entry renders (its first imported `.tsx`/`.jsx`).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
@@ -21,8 +23,10 @@ import {
   type OpenPlan,
   type OpenRunContext,
   type OpenScreen,
+  type OpenShellFile,
 } from "@inspa/agents";
 import { discoverRoutes } from "./routes.js";
+import { discoveredScreens } from "./screen-scope.js";
 
 /** Where an app's entry usually is, in order. */
 const ENTRY_CANDIDATES = ["src/main.tsx", "src/main.jsx", "src/index.tsx", "src/index.jsx", "src/main.ts", "src/main.js", "src/index.ts", "src/index.js"];
@@ -104,17 +108,29 @@ export function openRunContext(root: string, view: { visible?: string[]; focus?:
   const discovery = discoverRoutes(root);
   const walked = entryFiles(root);
   const screens: OpenScreen[] = [];
-  for (const r of discovery.routes) {
-    if (screens.some((s) => s.route === r.path)) continue;
-    const file = r.source === "file" ? r.file : pageFileFor(r.path, walked);
-    screens.push({ route: r.path, name: r.label, ...(file ? { file } : {}) });
+  const shells: OpenShellFile[] = [];
+  let shelled = 0;
+  for (const { route: r, shell } of discoveredScreens(discovery)) {
+    const page = r.page?.file;
+    const file = page ?? pageFileFor(r.path, walked);
+    screens.push({ route: r.path, name: r.label, ...(file ? { file, source: page ? ("page" as const) : ("guess" as const) } : {}) });
+    if (shell.length) shelled++;
+    for (const f of shell) {
+      const known = shells.find((s) => s.file === f);
+      if (known) known.screens.push(r.path);
+      else shells.push({ file: f, screens: [r.path] });
+    }
   }
-  const shellFile = walked.slice(1).find((f) => COMPONENT.test(f));
+  // The shell every screen has; a links-only or hand-rolled app has none from discovery, so the entry's component.
+  const common = shells.filter((s) => s.screens.length === shelled).map((s) => s.file);
+  const guessedShell = walked.slice(1).find((f) => COMPONENT.test(f));
+  const shellFiles = common.length ? common : guessedShell ? [guessedShell] : [];
   const openRun: OpenRunContext = {
     screens,
     ...(view.visible?.length ? { visible: view.visible } : {}),
     ...(view.focus ? { focus: view.focus } : {}),
-    ...(screens.length && shellFile ? { shell: [shellFile] } : {}),
+    ...(screens.length && shellFiles.length ? { shell: shellFiles } : {}),
+    ...(screens.length && shells.length ? { shells } : {}),
     ...(!screens.length && walked.length ? { entry: walked } : {}),
   };
   const anchorFile = walked[0] ?? discovery.routes[0]?.file;
