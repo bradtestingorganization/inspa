@@ -559,15 +559,11 @@ function useSafeAreaCamera(
         if (pressing && !gesture() && clearOnX(cam, keep, s, w)) held ??= prev;
         return;
       }
-      let to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
+      // A panel that leaves frames wider than the new safe area fits them in it, zooming out (V3-02 MO-CV-3, #1157).
+      // CS-1 States say a panel never zooms: the two disagree, so the shipped #1157 behaviour stays until product
+      // settles it (#1526 comment).
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
       if (!to) return;
-      // CS-1 States: a panel or chrome change pans, never zooms. Frames wider than the new safe area at this zoom
-      // (keepInSafe's fit) get the safe area's centre shift instead; the person zooms if they want them whole.
-      if (Math.abs(to.zoom - cam.zoom) > 1e-6) {
-        const dx = (s.left - prev.left - (s.right - prev.right)) / 2;
-        if (Math.abs(dx) < 0.5) return;
-        to = { ...cam, x: cam.x + dx };
-      }
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
       selGlide = keep.length ? to : null;
