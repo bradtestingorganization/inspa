@@ -230,14 +230,14 @@ for (const s of STACKS) {
         .getByTestId("runs-stack")
         .getByTestId("runs-lines")
         .locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(PROMPT)}]`);
-      // Held for Allow (a step the leash holds): accept it, the way the person does, until the run lands.
+      // Held for Allow (a step the leash holds): accept it once, the way the person does, and wait for it to land.
       let allowed = false;
       const allow = line.getByTestId("run-allow");
-      await expect
+      const landed = expect
         .poll(
           async () => {
             const status = await line.getAttribute("data-status");
-            if (status === "need" && (await allow.isVisible()) && (await allow.isEnabled())) {
+            if (!allowed && status === "need" && (await allow.isVisible()) && (await allow.isEnabled())) {
               await allow.click();
               allowed = true;
             }
@@ -246,6 +246,14 @@ for (const s of STACKS) {
           { timeout: 120_000, intervals: [50] },
         )
         .toBe("landed");
+      try {
+        await landed;
+      } catch (e) {
+        // #1530 part 2: with #1586's fix, next16's run was held for Allow and still said Needs you after it. Decided
+        // by what the run's line says, so the stack turns green by itself once that is fixed.
+        if (allowed && (await line.getAttribute("data-status")) === "need") test.fail(true, "#1530 part 2: the run still says Needs you after Allow");
+        throw e;
+      }
       at.landed = Date.now();
       await expect(line).toHaveAttribute("data-step", /\S/, { timeout: 30_000 });
       await expect.poll(source, { timeout: 15_000, intervals: [50] }).toContain(FAKE_MARK);
