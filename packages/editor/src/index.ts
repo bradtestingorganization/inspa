@@ -9,6 +9,7 @@ export type {
   ClientChoice,
   ClientsInfo,
   ConnectionsInfo,
+  AddedContext,
   ContextInput,
   DecisionLink,
   DecisionQuery,

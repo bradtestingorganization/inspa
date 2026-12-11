@@ -304,8 +304,15 @@ export function describe(sel) {
 
 /** The e2e shards ci.yml runs on a pull request (`e2e (1)` .. `e2e (4)`, all required checks in tools/board.py). */
 export const CI_SHARDS = 4;
-/** Selected projects per shard before the plan adds a shard: a shard's own setup is about a minute. */
-export const CI_PER_SHARD = 12;
+/**
+ * Selected projects per shard before the plan adds a shard (#1135). Each working shard costs about 1.5 min of setup
+ * and a runner from the shared pool, and queue wait grows once the pool is busy. 20 keeps a selective shard under the
+ * ~25 projects a full-suite shard already carries (101 specs on 4), so it stays inside the full run's slowest green
+ * shard (8 min) and its 15 min timeout; the half-the-suite rule caps a selective plan at 3 shards. Editor PRs
+ * (33-34 projects) take 2 shards, not 3: green 3-shard editor runs spent 15-18 runner-min, max shard 5.5-7 min,
+ * while their perf job took 6.4-8.4 min, so the second shard ends near perf (1-10 Dec, 12 runs).
+ */
+export const CI_PER_SHARD = 20;
 /** Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec). */
 export const CI_SKIP = ["perf"];
 
