@@ -100,3 +100,12 @@ export function landedRevertLine(entries: readonly Pick<HistoryEntry, "id" | "ki
   const e = entries.find((x) => x.id === n);
   return e && e.kind === "revert" && e.line ? e.line : null;
 }
+
+/**
+ * The button on that toast, by how many turns the revert took back. A restore that undid several toasts
+ * `Restored to "…" · Undid 2 turns` and offers Undo restore (V3-10 Kinds, state 5); one undone turn toasts `Undid "…"`
+ * and offers plain Undo, as ⌘Z does (V3-10 Rules: Undo and Restore each add a turn and show a toast with Undo).
+ */
+export function revertToastAction(undoneTurns: number): "Undo" | "Undo restore" {
+  return undoneTurns > 1 ? "Undo restore" : "Undo";
+}

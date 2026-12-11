@@ -170,3 +170,13 @@ describe("useHostFrames writes", () => {
     expect(result.current.commands).toEqual({});
   });
 });
+
+// SR-3 (#1140): Keep /customers rewrites the screen's route in the layout.
+describe("withFrame route", () => {
+  it("changes a screen's route and nothing else", () => {
+    const next = withFrame(WS, "s1", { route: "/customers" })!;
+    const s1 = next.screens.find((s) => s.id === "s1")!;
+    expect(s1.route).toBe("/customers");
+    expect(s1.label).toBe(WS.screens.find((s) => s.id === "s1")!.label);
+  });
+});
