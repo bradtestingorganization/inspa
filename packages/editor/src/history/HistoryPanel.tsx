@@ -729,11 +729,65 @@ export function optionName(o: { letter: string; summary: string }): string {
   return t && t.length <= 28 ? t : `Option ${o.letter}`;
 }
 
+/** `92% on-system`, or null when the option changed no values (nothing to score is not 100%). */
+export function onSystemText(metrics: { onSystem?: number | undefined } | undefined): string | null {
+  return typeof metrics?.onSystem === "number" ? `${Math.round(metrics.onSystem * 100)}% on-system` : null;
+}
+
+/**
+ * The rows of a pick's Why view (#1196, PF-Explore › "It remembers"): what it was judged on, why the winner won,
+ * each loser with its reasons, and every option's on-system score at pick time.
+ */
+export function whyRows(d: Decision): Array<{ key: string; label: string; text: string; score: string | null }> {
+  const rows: Array<{ key: string; label: string; text: string; score: string | null }> = [];
+  if (d.criteria.length) rows.push({ key: "criteria", label: "Judged on", text: d.criteria.join(", "), score: null });
+  rows.push({
+    key: `won-${d.chosen.letter}`,
+    label: `${d.chosen.letter === "mix" ? "Mix" : d.chosen.letter} won`,
+    text: d.chosen.why ?? "No reason given",
+    score: onSystemText(d.chosen.metrics),
+  });
+  for (const l of d.losers)
+    rows.push({
+      key: `lost-${l.letter}`,
+      label: `${l.letter} lost`,
+      text: l.reasons.length ? l.reasons.join("; ") : "No reason given",
+      score: onSystemText(l.metrics),
+    });
+  return rows;
+}
+
 function PickLine({ decision: d }: { decision: Decision }) {
   const name = d.chosen.letter === "mix" ? "a mix" : optionName({ letter: d.chosen.letter, summary: d.chosen.summary });
+  const [open, setOpen] = useState(false);
   return (
     <div className="ed-turn-pick" data-testid="history-pick">
       Picked <b>{name}</b>
+      <button
+        type="button"
+        className="ed-turn-why-toggle"
+        aria-expanded={open}
+        data-testid="history-why-toggle"
+        onClick={(ev) => {
+          ev.stopPropagation();
+          setOpen((o) => !o);
+        }}
+      >
+        Why
+      </button>
+      {open && (
+        <dl className="ed-turn-why" data-testid="history-why">
+          {whyRows(d).map((r) => (
+            <div key={r.key} className="ed-turn-why-row" data-testid={`history-why-${r.key}`}>
+              <dt>{r.label}</dt>
+              <dd>
+                {r.text}
+                {r.score && <span className="ed-turn-why-score">{r.score}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   );
 }
