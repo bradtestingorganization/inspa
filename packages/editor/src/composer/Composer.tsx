@@ -224,6 +224,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const drawn = useView((v) => v.drawSelection);
+  // SR-3: the focused screen is the prompt's scope; its chip names the route.
+  const focused = useView((v) => v.focusedFrame);
   const hidden = useView((v) => v.chromeHidden);
   // SF-10: viewing a History step is read-only. The text stays and can be typed; sending waits for Back to now.
   const viewingAt = useView((v) => v.historyViewing?.at ?? null);
@@ -1028,7 +1030,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 targets.length > 0 &&
                 // V3-08 CM-3: one chip per kind of target ("StatusPill · 3"), never "App" or a tag (chip.ts); each comes
                 // off alone; a count chip past four. The glyph is the chip's kind (data-kind, drawn by CSS).
-                chipsFor(targets, frames)
+                chipsFor(targets, frames, focused)
                   .map((c) => ({ chip: c.label, label: c.label, i: c.indexes.length === 1 ? c.indexes[0]! : -1, kind: c.kind, indexes: c.indexes }))
                   .map(({ chip, label, i, kind, indexes }) => (
                     <span

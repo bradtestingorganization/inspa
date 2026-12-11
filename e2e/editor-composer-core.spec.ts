@@ -337,6 +337,39 @@ test("a screen the project only links to is sent to the page it draws (the runti
   expect(body.screen?.own).not.toContain("src/layout/Sidebar.tsx");
 });
 
+// SR-3 (#1140), Focus = scope: a screen focused with F, nothing else selected, is the composer's target; its chip reads
+// "Invoices · /invoices" and the prompt goes to its page. Esc leaves focus (V3-04's ladder: one rung), and the chip
+// drops the route: the focus scope is gone.
+test("a screen focused with F is the composer's target; its chip names the route", async ({ page }, info) => {
+  const src = await withRouter(page);
+  await open(page);
+  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 } });
+  await page.keyboard.press("f");
+  await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame", "s2");
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices · /invoices");
+  await expect(page.locator('[data-frame="s2"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  let sent: { selection: { src: string }; screen?: { route: string; page?: string } } | null = null;
+  await page.route("**/api/edit", (r) => {
+    sent = r.request().postDataJSON() as typeof sent;
+    return r.fulfill({ status: 400, json: { ok: false, error: "held by the test", reason: "test" } });
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Overdue rows louder");
+  await page.screenshot({ path: info.outputPath("focus-chip.png") });
+  if (process.env.INSPA_SHOTS) await page.screenshot({ path: `${process.env.INSPA_SHOTS}/focus-chip.png` });
+  // Sending keeps the focus: the composer opening from the focused screen doesn't clear it.
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent, { timeout: 10_000 }).not.toBeNull();
+  expect(sent!.selection.src.startsWith(`${src.pageFile}:`)).toBe(true);
+  expect(sent!.screen).toEqual({ route: "/invoices", page: src.pageFile });
+  await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveAttribute("data-frame", "s2");
+  // Esc out of the composer, then out of focus: the route leaves the chip with the focus.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-testid="editor-frame"][data-focused]')).toHaveCount(0);
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+});
+
 test("two selected screens and one prompt start two runs", async ({ page }) => {
   test.setTimeout(180_000);
   await withRouter(page);
