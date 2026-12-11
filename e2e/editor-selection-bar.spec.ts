@@ -317,7 +317,7 @@ test("#1158: by keyboard too, Esc closes the menu (from an item or from ⋯) and
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(ctl(page, "more")).toBeFocused();
-  // Space presses ⋯ and leaves focus on it (↵ on a component is OV-10's "enter the instance"); Esc from there.
+  // Space presses ⋯ and leaves focus on it; Esc from there.
   await page.keyboard.press(" ");
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
@@ -326,6 +326,57 @@ test("#1158: by keyboard too, Esc closes the menu (from an item or from ⋯) and
   await expect(bar(page)).toBeVisible();
   await expect(page.getByTestId("editor-sel")).toBeVisible();
   await expect(page.getByTestId("editor-inspector")).toBeVisible();
+});
+
+test("#1333: ↵ on a bar button presses it with a component selected, and doesn't enter the instance", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  // V3-04 › Keys: on chrome, ↵ belongs to the focused control.
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await expect(ctl(page, "more")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  // From the canvas, ↵ on the component still enters it (OV-10).
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+});
+
+test("#1333: inside an instance, Esc from the bar takes one rung a press: the menu, then the bar, then the boundary", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  // Rung 1: the menu closes; still inside, focus back on ⋯.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  // Then Esc leaves the bar for the canvas, still inside.
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  // Then the canvas's Esc leaves the boundary; the selection stays.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
 });
 
 test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write the layer, one undo step each, and the keys work", async ({ page }) => {
