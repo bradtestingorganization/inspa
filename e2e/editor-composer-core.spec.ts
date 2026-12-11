@@ -329,7 +329,7 @@ test("with nothing selected, a prompt on an app with no router config runs on th
   await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
   // The server takes the anchor and starts the run with the project-level context. The fake agent then stops at the
   // agent step: it edits only a JSX tag on the anchor's line, and the nav's line is a `navItems` entry. Sending these
-  // prompts down the server's open run (#1133), which the fake plans, is the follow-up (see #1224).
+  // prompts down the server's open run (#1133), which the fake plans, is #1270.
   const stream = await (await (await edit).response())!.text();
   expect(stream).toContain('"type":"started"');
   expect(stream).toContain(`"src":"${nav.file}:${nav.line}"`);
