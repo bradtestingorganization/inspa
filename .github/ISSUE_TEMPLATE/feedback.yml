@@ -1,0 +1,60 @@
+# Opened from inspa's Send feedback (inspa menu): #1531 (FB-3), master doc › PM-Specs-FB. Same field ids as
+# bug-from-app.yml so one link builder serves both (scripts/issue-form-url.mjs).
+name: Feedback
+description: Tell us what you think, what you missed or where you got stuck. Opened from inspa's Send feedback.
+title: "Feedback: "
+labels: [from-app, feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for writing. inspa filled in the details on your machine and took out paths under your home folder, keys, tokens and env values. Read it over before you submit.
+  - type: textarea
+    id: body
+    attributes:
+      label: Your feedback
+      description: What you were trying to do and how it went.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of inspa it's about, if you know.
+      options:
+        - Not sure
+        - Canvas and editor
+        - Agent and runs
+        - Starting inspa or connecting to my app
+        - Drafts
+        - Design system and components
+        - Install, update and the desktop app
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: inspa version
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+    validations:
+      required: false
+  - type: input
+    id: framework
+    attributes:
+      label: Framework
+      description: The framework inspa found in your app.
+    validations:
+      required: false
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Diagnostics (inspa doctor)
+      description: Optional. If inspa said the report was too long for a link, it put the diagnostics on your clipboard. Paste it here.
+      render: text
+    validations:
+      required: false

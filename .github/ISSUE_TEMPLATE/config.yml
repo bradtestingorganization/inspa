@@ -1,0 +1,2 @@
+# Blank issues stay on: agents file tickets through the REST API (tools/board.py), and people may write freely.
+blank_issues_enabled: true
