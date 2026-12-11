@@ -5,7 +5,7 @@ import path from "node:path";
 import { DecisionSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { foldText, listDecisions, searchDecisions } from "./decisions.js";
-import { parseIntent, formatIntent, readIntent } from "./draft-intent.js";
+import { parseIntent, formatIntent, readIntent, writeIntent } from "./draft-intent.js";
 import { recordDraftAsked, recordDraftPick, recordDraftStage } from "./draft-record.js";
 import { createExploreDraft, writePickIntent } from "./explore-drafts.js";
 
@@ -320,6 +320,59 @@ describe("listDecisions (#657)", () => {
     recordDraftAsked(root, "unpicked", { prompt: "Not picked yet", takes: [{ letter: "A", summary: "one" }] });
     recordDraftStage(root, "unpicked", "proposal");
     expect((await listDecisions(root)).map((d) => d.id)).toEqual(["draft:welcome"]);
+  });
+
+  it("a promoted pick keeps its losers, their reasons, the criteria and the votes (#857)", async () => {
+    draftPick("welcome", {
+      asked: "Calm first screen",
+      letter: "B",
+      why: "one clear action",
+      rejected: { A: "too busy; weak on phone", C: "split feels cramped" },
+      criteria: ["calm", "one action"],
+      votes: [{ letter: "B", who: "Ana", reason: "clearer" }],
+      at: ago(1),
+    });
+    const picked = await listDecisions(root);
+    recordDraftStage(root, "welcome", "proposal");
+    expect(readIntent(root, "welcome")!.status).toBe("proposal");
+    const promoted = await listDecisions(root);
+    // Nothing about the pick changes when the draft moves on: the same decision, losers and reasons included.
+    expect(promoted).toEqual(picked);
+    const [d] = promoted;
+    expect(d!.losers.map((l) => [l.letter, l.reasons])).toEqual([
+      ["A", ["too busy", "weak on phone"]],
+      ["C", ["split feels cramped"]],
+    ]);
+    expect(d!.criteria).toEqual(["calm", "one action"]);
+    expect(d!.votes).toEqual([{ letter: "B", who: "Ana", reason: "clearer" }]);
+    expect(searchDecisions(promoted, { q: "cramped" }).map((x) => x.id)).toEqual(["draft:welcome"]);
+    recordDraftStage(root, "welcome", "handed-off");
+    expect(await listDecisions(root)).toEqual(picked);
+  });
+
+  it("a promoted mix keeps every take it used, and the rest as losers (#857)", async () => {
+    writeIntent(root, "billing", {
+      draft: "billing",
+      status: "picked mix",
+      asked: "Billing, calmer",
+      references: [],
+      takes: [
+        { letter: "A", summary: "header strip", note: "picked: header from A, table from C, calmer" },
+        { letter: "B", summary: "cards per plan", note: "rejected: too loud" },
+        { letter: "C", summary: "plain table", note: "picked: header from A, table from C, calmer" },
+      ],
+      offSystem: [],
+    });
+    const picked = await listDecisions(root);
+    expect(picked[0]!.chosen.letter).toBe("mix");
+    recordDraftStage(root, "billing", "proposal");
+    const [d] = await listDecisions(root);
+    expect(d!.chosen).toEqual(picked[0]!.chosen);
+    expect(d!.mixed).toEqual([
+      { letter: "A", summary: "header strip" },
+      { letter: "C", summary: "plain table" },
+    ]);
+    expect(d!.losers.map((l) => [l.letter, l.reasons])).toEqual([["B", ["too loud"]]]);
   });
 
   it("names the component a proposal's pick was about", async () => {
