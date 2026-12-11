@@ -1,0 +1,161 @@
+// Playwright project `explore-bring-back` (derived from this file, see e2e/projects.mjs): change your mind about an
+// explore pick (DX-9, #1537; master doc › Decisions › Losing options, PF-Explore Decide), on examples/ledgerly with
+// INSPA_AGENT=fake:
+//   1. An explore set of three beside Invoices; Pick A: B and C fold into the pile chip.
+//   2. Unfold it; Bring back B: B is a candidate again ("Brought back B" in History), the pile holds C only.
+//   3. Pick it instead on B: B wins as one step ("Picked B instead of A"), A becomes a Rejected take.
+//   4. ⌘Z twice: A is the pick again, B and C rejected. A reload keeps it.
+//   5. The working tree, HEAD and every branch are as they were before the pick.
+// Screenshots of each state go to the test's output folder for the polish pass.
+import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [{ id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
+  sections: [],
+  flows: [],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-explore-bring-back-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+const repoState = () => ({
+  status: git(app, "status", "--porcelain", "--untracked-files=all"),
+  head: git(app, "rev-parse", "HEAD"),
+  branches: git(app, "for-each-ref", "refs/heads"),
+});
+const frame = (page: Page, id: string) => page.locator(`[data-frame="explore:${id}"]`);
+const pile = (page: Page) => page.locator('[data-frame="s1"]').getByTestId("explore-pile");
+
+/** Pans explore draft `id` to mid-screen and hovers it: header chips show on hover (V3-02 › Header chips). */
+async function hoverFrame(page: Page, id: string) {
+  const f = frame(page, id);
+  await expect(f).toHaveCount(1, { timeout: 30_000 });
+  for (let i = 0; i < 10; i++) {
+    const b = (await f.boundingBox())!;
+    const [dx, dy] = [b.x + b.width / 2 - 720, b.y - 250];
+    if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
+    await page.waitForTimeout(200);
+  }
+  const bb = (await f.boundingBox())!;
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + Math.min(bb.height / 2, 200));
+}
+
+/** Each explore draft's state as the daemon has it: "candidate", or "rejected (A won)". */
+async function drafts(request: APIRequestContext): Promise<Record<string, string>> {
+  const res = await request.get(new URL("/api/explore-drafts", baseUrl).toString());
+  const { drafts: list } = (await res.json()) as { drafts: { id: string; rejected?: { won?: string } }[] };
+  return Object.fromEntries(list.map((d) => [d.id, d.rejected ? `rejected (${d.rejected.won} won)` : "candidate"]));
+}
+
+test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no working tree change", async ({ page, request }, info) => {
+  test.setTimeout(300_000);
+  const headers = { origin: new URL(baseUrl).origin };
+  for (const [name, take, look] of [
+    ["plans-a", "A", "Stat first"],
+    ["plans-b", "B", "Big preview"],
+    ["plans-c", "C", "Split layout"],
+  ] as const) {
+    const res = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
+      headers,
+      data: {
+        name,
+        parent: { route: "/invoices" },
+        intent: { asked: `Invoices: ${look}` },
+        files: { [`${take}.tsx`]: `export default function P() { return <main>${look}</main>; }\n` },
+      },
+    });
+    expect(res.status(), await res.text()).toBe(200);
+  }
+  const before = repoState();
+
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("inspa.editor.welcomed", "1");
+    } catch {
+      /* private window */
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
+
+  // 1. Pick A: B and C fold into the pile.
+  const pickA = frame(page, "plans-a").getByTestId("editor-frame-pick-explore");
+  await hoverFrame(page, "plans-a");
+  await expect(pickA).toHaveText("Pick", { timeout: 30_000 });
+  await pickA.click();
+  await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
+  expect(await drafts(request)).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
+
+  // 2. Unfold the pile; Bring back B.
+  await pile(page).click();
+  await expect(frame(page, "plans-b")).toHaveCount(1, { timeout: 15_000 });
+  await hoverFrame(page, "plans-b");
+  await expect(frame(page, "plans-b").getByTestId("editor-frame-rejected")).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: info.outputPath("bring-back-offered.png") });
+  await frame(page, "plans-b").getByTestId("editor-frame-bring-back").click();
+  await expect(page.getByText("Brought back B")).toBeVisible({ timeout: 15_000 });
+  await expect(pile(page)).toHaveText("1 explore draft", { timeout: 15_000 });
+  const instead = frame(page, "plans-b").getByTestId("editor-frame-pick-explore");
+  await hoverFrame(page, "plans-b");
+  await expect(instead).toHaveText("Pick it instead", { timeout: 15_000 });
+  await expect(frame(page, "plans-b").getByTestId("editor-frame-rejected")).toHaveCount(0);
+  expect(await drafts(request)).toEqual({ "plans-a": "candidate", "plans-b": "candidate", "plans-c": "rejected (A won)" });
+  await page.screenshot({ path: info.outputPath("brought-back.png") });
+
+  // 3. Pick it instead: B wins, A is a Rejected take.
+  await instead.click();
+  await expect(page.getByText("Picked B instead of A")).toBeVisible({ timeout: 15_000 });
+  await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
+  await hoverFrame(page, "plans-a");
+  await expect(frame(page, "plans-a").getByTestId("editor-frame-rejected")).toBeVisible({ timeout: 15_000 });
+  expect(await drafts(request)).toEqual({ "plans-a": "rejected (B won)", "plans-b": "candidate", "plans-c": "rejected (B won)" });
+  await page.screenshot({ path: info.outputPath("picked-instead.png") });
+
+  // History has both steps.
+  const session = (await (await request.get(new URL("/api/session", baseUrl).toString())).json()) as unknown;
+  const prompts = JSON.stringify(session);
+  expect(prompts).toContain("Brought back B · plans");
+  expect(prompts).toContain("Picked B instead of A · plans");
+
+  // 4. ⌘Z twice: A is the pick again.
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => drafts(request), { timeout: 15_000 }).toEqual({ "plans-a": "candidate", "plans-b": "candidate", "plans-c": "rejected (A won)" });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => drafts(request), { timeout: 15_000 }).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
+  await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
+  await expect(frame(page, "plans-a").getByTestId("editor-frame-rejected")).toHaveCount(0, { timeout: 15_000 });
+  await page.screenshot({ path: info.outputPath("undone-twice.png") });
+
+  // A reload keeps it.
+  await page.reload();
+  await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
+  await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 30_000 });
+  expect(await drafts(request)).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
+
+  // 5. Nothing reached the working tree, HEAD or a branch.
+  expect(repoState()).toEqual(before);
+});
