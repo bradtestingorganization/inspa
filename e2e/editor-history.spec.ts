@@ -61,6 +61,15 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+/**
+ * Waits for the page to settle before a screenshot: one frame, so whatever the last change started has started, then
+ * until every finite animation has finished. Looping ones (the aura, spinners) never finish, so they are left out.
+ */
+async function settle(page: Page) {
+  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(ok)));
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+}
+
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
@@ -102,7 +111,7 @@ test("a run lands: its landed line, its run card and the History dot each open t
   await expect(selected).toHaveAttribute("data-kind", "prompt");
   await expect(selected).toContainText("make the empty title red");
   await expect(history).not.toHaveAttribute("data-new", "");
-  await page.waitForTimeout(300);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("history-sheet.png") });
 
   // Esc closes it, and focus goes back to the History button.
@@ -202,7 +211,7 @@ test("selecting an earlier turn shows Viewing banner and cover read-only with Ba
   const cover = page.getByTestId("history-viewing-cover");
   await expect(cover).toHaveCount(1);
   await expect(cover).toHaveAttribute("data-view", /live|shot|none|missing/);
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("viewing-banner.png") });
 
   await banner.getByTestId("history-back-to-now").click();
@@ -216,7 +225,8 @@ test("selecting an earlier turn shows Viewing banner and cover read-only with Ba
   await expect(page.getByTestId("history-back-to-now")).toHaveAttribute("aria-keyshortcuts", "Escape");
   await expect(page.getByTestId("history-back-to-now")).toHaveAttribute("data-tip-key", "Esc");
   await page.getByTestId("history-back-to-now").hover();
-  await page.waitForTimeout(700);
+  await expect(page.getByTestId("editor-tooltip")).toBeVisible();
+  await settle(page);
   await page.screenshot({ path: info.outputPath("viewing-back-to-now-tip.png") });
   await page.mouse.move(5, 400);
   await page.keyboard.press("Escape");
@@ -287,7 +297,7 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   await entries.nth(1).click();
   await expect(page.getByTestId("editor-banner")).toHaveAttribute("data-kind", "viewing");
   const before = srcSnapshot();
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("viewing-read-only.png") });
 
   // The canvas's direct-edit keys on the selection write nothing (Delete, ⌘D).
@@ -302,11 +312,20 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   await input.fill("make the pill rounder");
   await expect(page.getByTestId("composer-send")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("composer-hint")).toHaveText("Back to now to send");
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("viewing-composer.png") });
+  const edits: string[] = [];
+  const onRequest = (r: { method(): string; url(): string }) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit") edits.push(r.url());
+  };
+  page.on("request", onRequest);
   await page.keyboard.press("Enter");
   await expect(input).toHaveValue("make the pill rounder");
-  await page.waitForTimeout(1500);
+  // A sent prompt adds its run line and posts /api/edit in the same task as the key (Composer's send, hostRuns' run).
+  // A request from the page after the key, round-tripped, is behind anything that send would have started.
+  await page.evaluate(() => fetch("/api/session").then((r) => r.text()));
+  page.off("request", onRequest);
+  expect(edits).toEqual([]);
   await expect(page.getByTestId("runs-stack").locator('[data-status="running"], [data-status="queued"]')).toHaveCount(0);
   expect(srcSnapshot()).toBe(before);
 
@@ -337,7 +356,7 @@ test("a turn's changes: open one for before and after, Revert this change adds o
   await expect(opened.getByTestId("history-before-after")).toBeVisible();
   await expect(opened.getByText("Before", { exact: true })).toBeVisible();
   await expect(opened.getByText("After", { exact: true })).toBeVisible();
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("change-opened.png") });
 
   const changed = readFileSync(join(app, REL), "utf8");
@@ -369,7 +388,7 @@ test("a follow-up from Ask about this change primes the composer and lands as th
   await expect(input).toBeFocused();
   await expect(page.getByRole("region", { name: "Composer" })).toContainText("StateMessage");
   await input.fill("make the empty title bolder too\n- font-weight: 700");
-  await page.waitForTimeout(150);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("follow-up.png") });
   await input.press("Enter");
 
@@ -402,7 +421,7 @@ test("a run is one turn with its changes count; hand off opens from the top rail
 
   await page.getByTestId("editor-handoff").click();
   await expect(page.getByTestId("sheet-send")).toBeVisible();
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("send-to-dev-footer.png") });
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("sheet-send")).toHaveCount(0);
@@ -420,7 +439,7 @@ test("one change opened: Side by side, Code view, and interactive canvas compare
   await turn.hover();
   await expect(outlined).toHaveCount(1);
   await expect(outlined).toHaveAttribute("data-frame-name", "Invoices");
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("entry-hover-outline.png") });
   await sheet.getByTestId("history-close").hover();
   await expect(outlined).toHaveCount(0);
@@ -432,7 +451,7 @@ test("one change opened: Side by side, Code view, and interactive canvas compare
   await expect(opened.getByTestId("history-view-side")).toHaveAttribute("aria-selected", "true");
   await expect(opened.getByTestId("history-before-after")).toBeVisible();
   await expect(page.getByTestId("compare-slider")).toBeVisible({ timeout: 10_000 });
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("change-slider.png") });
 
   // Code: what this one step changed (`/api/session/diff?step=n`), editor 1's diff viewer (#880): the file named with
@@ -452,7 +471,7 @@ test("one change opened: Side by side, Code view, and interactive canvas compare
   await expect(added.locator("td").nth(1)).toHaveText(/^\d+$/);
   await expect(added.locator(".ed-cd-sign")).toHaveText("+");
   await expect(code.getByTestId("history-code-inline")).toHaveAttribute("aria-pressed", "true");
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("change-code.png") });
   // Split, from the keyboard: four cells a row, old on the left, new on the right; a changed row's right side is added.
   await code.getByTestId("history-code-split").focus();
@@ -463,7 +482,7 @@ test("one change opened: Side by side, Code view, and interactive canvas compare
   await expect(pair.locator("td")).toHaveCount(4);
   await expect(pair.locator("td.ed-cd-add")).toHaveCount(1);
   await expect(pair.locator("td").nth(3)).toHaveClass(/ed-cd-add/);
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("change-code-split.png") });
   await code.getByTestId("history-code-inline").click();
   await expect(code).toHaveAttribute("data-layout", "inline");
@@ -519,7 +538,7 @@ test("before and after: a skeleton while the after picture is taken, then the el
   await expect(ba.locator("img").first()).toHaveAttribute("src", /before-element\.svg$/);
   await expect(ba.locator("img").nth(1)).toHaveAttribute("src", /after-element\.svg$/);
   await expect(opened.getByTestId("history-shot-in")).toHaveText("Shot at 1280 × 800 · dark theme · Invoices");
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("change-element-shots.png") });
   // Canvas compare slider compares the same pair on the changed frame.
   await expect(page.getByTestId("compare-slider")).toBeVisible();
@@ -584,7 +603,7 @@ test("a draft file: no file paths, no Code view and no git words anywhere in the
     expect(await sheet.innerText()).not.toMatch(FILE_PATH);
     expect(await sheet.innerText()).not.toMatch(GIT_WORDS);
     if (i === 0) {
-      await page.waitForTimeout(250);
+      await settle(page);
       await page.screenshot({ path: info.outputPath("draft-change-opened.png") });
     }
     await opened.getByTestId("history-back").click();
@@ -753,7 +772,7 @@ test("a skipped behaviour change: its turn shows 1 skipped, the change reads not
   await expect(turn.getByTestId("history-change")).toHaveCount(0);
   // Nothing landed, so Restore to here is absent on this turn.
   await expect(turn.getByTestId("history-revert-turn")).toHaveCount(0);
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.screenshot({ path: info.outputPath("skipped-change.png") });
 
   // Run it now: a new run with the same prompt and element, held for approval again.
