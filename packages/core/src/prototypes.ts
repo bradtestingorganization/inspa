@@ -32,6 +32,7 @@ import { discoverRoutes } from "./routes.js";
 import { addRouteDeclaration, checkRoutePath, RouteWireError, type RouteWireReason } from "./route-wire.js";
 import { screenScope } from "./screen-scope.js";
 import { clipText, safeText } from "./pr-body.js";
+import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
 export const PROTO_ROUTE = "/__inspa/proto";
@@ -893,4 +894,90 @@ export function makeHtmlPage(root: string, input: HtmlPageInput): DraftPage {
     router: "file-routes",
     files: [target.file, ...menu],
   };
+}
+
+// ---- HTML takes (DX-14, C07, #1601) ---------------------------------------
+
+/** A take of an HTML page or shared section in an explore draft: `A.html`, `B.html` ... beside its record. */
+export const HTML_TAKE_FILE = /^([A-Z])\.html$/;
+
+/** What an HTML take replaces on Make it real: a whole page, or a shared section's partial and the pages that include it. */
+export interface HtmlTakeTarget {
+  kind: "page" | "section";
+  /** The root-relative file a picked take is written over: `index.html`, `components/site-header.html`. */
+  file: string;
+  /** The page's file or the section's tag name (`site-header`). */
+  name: string;
+  /** The pages the take shows on: the page itself, or every page that includes the section. */
+  pages: string[];
+}
+
+const safeHtmlFile = (file: unknown): file is string =>
+  typeof file === "string" &&
+  /\.html?$/i.test(file) &&
+  !file.includes("\\") &&
+  !file.includes("\0") &&
+  !file.startsWith("/") &&
+  path.posix.normalize(file) === file &&
+  file.split("/").every((s) => s && s !== "." && s !== ".." && !s.startsWith("."));
+
+/** The `<html-include src>` files a page pulls in, resolved from the page's folder, root-relative. */
+function htmlIncludes(root: string, page: string): string[] {
+  let html: string;
+  try {
+    html = readFileSync(path.join(root, page), "utf8");
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const re = /<html-include\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const src = m[1]!.replace(/^\.\//, "");
+    if (/^[a-z]+:|^\/\//i.test(src)) continue;
+    out.push(src.startsWith("/") ? src.slice(1) : path.posix.join(path.posix.dirname(page), src));
+  }
+  return out;
+}
+
+/**
+ * Where an HTML take lands (DX-14): `file` is a page (`index.html`) or a shared section's partial
+ * (`components/site-header.html`, wherever the project keeps them; C07 draws `sections/`). A section's `pages` are the
+ * pages that include it, so its take previews on all of them ("3 pages"). Undefined for a file that isn't a project
+ * HTML file.
+ */
+export function htmlTakeTarget(root: string, file: string): HtmlTakeTarget | undefined {
+  if (!safeHtmlFile(file) || !existsSync(path.join(root, file))) return undefined;
+  const pages = htmlPages(root);
+  if (pages.includes(file)) return { kind: "page", file, name: file, pages: [file] };
+  const using = pages.filter((p) => htmlIncludes(root, p).includes(file));
+  return { kind: "section", file, name: path.posix.basename(file).replace(/\.html?$/i, ""), pages: using };
+}
+
+/**
+ * The CSS an HTML take writes, as one stylesheet the token check reads: its `<style>` blocks, then each inline
+ * `style="…"` as a rule of its own line. Line numbers are the stylesheet's, not the take's.
+ */
+export function htmlTakeCss(html: string): string {
+  const parts: string[] = [];
+  const blocks = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  for (let m = blocks.exec(html); m; m = blocks.exec(html)) parts.push(m[1]!.trim());
+  const attrs = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  for (let m = attrs.exec(html); m; m = attrs.exec(html)) {
+    const decl = (m[1] ?? m[2] ?? "").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+    if (decl) parts.push(`.inline { ${decl.endsWith(";") ? decl : `${decl};`} }`);
+  }
+  return parts.join("\n");
+}
+
+/**
+ * The off-token values an HTML take adds (DX-14, as for TSX takes): its CSS ({@link htmlTakeCss}) checked against the
+ * project's tokens (every `:root` variable in its stylesheets), only what the file it replaces didn't already have.
+ */
+export function htmlTakeOffToken(root: string, take: string, before?: string): Finding[] {
+  const tokens = discoverTokens(root, loadConfig(root)).tokens;
+  return checkDiff({
+    before: before === undefined ? {} : { "take.css": htmlTakeCss(before) },
+    after: { "take.css": htmlTakeCss(take) },
+    tokens,
+  });
 }

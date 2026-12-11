@@ -41,7 +41,7 @@ import type { OnSystemScore } from "@inspa/protocol";
 import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
-import { fileRoutedPage, promotePrototypeSource, promotionTarget, PrototypePromotionError, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import { fileRoutedPage, HTML_TAKE_FILE, htmlTakeCss, htmlTakeTarget, promotePrototypeSource, promotionTarget, PrototypePromotionError, validPromotionFile, validPromotionRoute } from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
@@ -574,9 +574,12 @@ export async function checkExploreDraft(root: string, sessionId: string, id: str
   for (const [file, data] of found.files) {
     const text = data.toString("utf8");
     // The kit is the draft's design system, not its take: its tokens count, its own source isn't checked.
-    if (!file.startsWith(`${KIT_DIR}/`)) after[file] = text;
-    else if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
+    if (file.startsWith(`${KIT_DIR}/`)) {
+      if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
+    } else if (HTML_TAKE_FILE.test(file)) after[`${file}.css`] = htmlTakeCss(text);
+    else after[file] = text;
   }
+  // An HTML take (DX-14) is checked as the CSS it writes: its <style> blocks and inline styles.
   const proposals = checkDiff({ before: {}, after, tokens });
   return { proposals, offToken: proposals.length, score: onSystemScore({ before: {}, after, findings: proposals, tokens }) };
 }
@@ -781,7 +784,25 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
   let made: Pick<MadeReal, "to" | "name" | "page">;
   let summary: string;
 
-  if (target.to === "route") {
+  const htmlTake = target.to === "route" ? `${target.take ?? "A"}.html` : "";
+  if (target.to === "route" && HTML_TAKE_FILE.test(htmlTake) && files.has(htmlTake)) {
+    // DX-14 (#1601): an HTML take goes over the page or shared section it was made from, as written: no imports to
+    // re-point, no route to wire. Only while that file is still what the take started from.
+    const seed = parentSeedOf(record.intent.references);
+    const dest = htmlTakeTarget(root, target.file ?? seed?.file ?? "");
+    if (!dest) throw new ExploreDraftError("bad-input", `Explore draft "${id}" has no page or section to go onto`);
+    if (seed?.file === dest.file) {
+      const now = readFileSync(path.join(root, dest.file));
+      if (createHash("sha256").update(now).digest("hex") !== seed.version)
+        throw new ExploreDraftError("taken", `${dest.kind === "section" ? `<${dest.name}>` : dest.file} has changed since this explore draft started from it`);
+    }
+    writes.push({ file: dest.file, data: files.get(htmlTake)! });
+    made = { to: "route", page: { file: dest.file, route: record.parent?.route ?? `/${dest.pages[0] ?? dest.file}` } };
+    summary =
+      dest.kind === "section"
+        ? `Make it real: <${dest.name}> on ${dest.pages.length} page${dest.pages.length === 1 ? "" : "s"}`
+        : `Make it real: ${id} at ${dest.file}`;
+  } else if (target.to === "route") {
     const take = target.take ?? "A";
     const takeFile = `${take}.tsx`;
     if (!TAKE_FILE.test(takeFile) || !files.has(takeFile)) throw new ExploreDraftError("not-found", `Explore draft "${id}" has no take ${take}`);
