@@ -710,10 +710,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     let kept: { ref: string; takes: core.KeptTake[] } | undefined;
     let keptError: string | undefined;
     try {
-      // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
+      // Ask first (#142, #848) and Visual only (#239): an option the ask-first rules stop (too many files, a new
+      // dependency, a locked element, a change to behaviour) is held for approval, not applied (approve lands it).
       // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
       const controls = core.readAgentControls(opts.root);
-      if (hold && (core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange) || core.holdsForFiles(controls.approval, picked.changedFiles))) {
+      const asked = hold ? await core.optionAskFirst(opts.root, picked, controls) : undefined;
+      if (asked?.verdict.needsApproval) {
         const needsApproval = await core.holdOption({
           session,
           variant: picked,
@@ -722,6 +724,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
           ...(lastSource?.component ? { component: lastSource.component } : {}),
           rules: controls.approval,
+          ...asked,
         });
         variants = [];
         lastPlan = undefined;
@@ -1155,11 +1158,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       throw new HttpError(500, `Couldn't start a design session: ${e instanceof Error ? e.message : String(e)}`);
     }
     try {
-      // Visual only (#239): a preview whose edit changes behaviour is held for approval, not kept (approve lands it).
-      // Only when the client says it can show the held answer: otherwise it is kept flagged, as before.
+      // Ask first (#142, #848) and Visual only (#239): a preview the ask-first rules stop is held for approval, not
+      // kept (approve lands it). Only when the client says it can show the held answer: otherwise it is kept flagged.
       const controls = core.readAgentControls(opts.root);
-      if (hold && (core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange) || core.holdsForFiles(controls.approval, p.variant.changedFiles))) {
-        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval });
+      const asked = hold ? await core.optionAskFirst(opts.root, p.variant, controls) : undefined;
+      if (asked?.verdict.needsApproval) {
+        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval, ...asked });
         preview = undefined;
         return { ok: true, needsApproval, session: publicSession(session) };
       }
