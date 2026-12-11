@@ -1,0 +1,52 @@
+# inspa eval
+
+`inspa eval` scores an agent's edits through inspa on a fixed task set (#1504, QH-2): the 50 gate 11 prompts
+(`scripts/gate11/prompts.json`) on the Ledgerly demo (`examples/ledgerly`). Each task is one edit through
+`runEdit`, check pass on, on a fresh git copy of the app, aimed at one element.
+
+Each task records: whether a step landed, whether it changed the element it was aimed at, the check pass's verdict
+(clean, retried, marked), the on-system score, contrast findings, files touched besides the element's own, time
+and tokens (and cost when the provider reports it). A task **passes** when its step landed on the element, is not
+marked, and touched no other file. The score is passed / tasks.
+
+## Run it
+
+From the repo root, after `npm run build`:
+
+```
+node packages/cli/bin/inspa.js eval --agent fake              # the whole set, the fake agent
+node packages/cli/bin/inspa.js eval --agent fake --fake-mode bad   # a deliberately bad fake agent
+node packages/cli/bin/inspa.js eval --only colour-title-danger,radius-help
+```
+
+It writes `report.json` and `report.md` to `--out` (default `.inspa/eval`), prints the table, and compares with
+`packages/cli/eval/baseline.json`: every task that got better or worse, and the headline numbers that moved. The
+exit code is 1 when a task that passed in the baseline fails now.
+
+`--fake-mode` makes the fake agent bad on purpose, to prove the eval notices: `wrong-element` edits another place in
+the file, `off-token` ignores the check's findings so off-token values land marked, `bad` does both.
+
+The baseline is the fake agent's run (timings zeroed). After a change that is meant to move it, rerun with
+`--update-baseline` and commit `baseline.json`, so the change shows as a diff in the pull request.
+
+## With a real agent (the founder's run for #613)
+
+A real agent costs a key and money, so it is never run by CI or tests: `inspa eval` refuses any agent but `fake`
+when `CI` is set, and nothing in the workflows calls it. To post the real rate on #613:
+
+1. `npm ci && npm run build` on a clean checkout of `main`.
+2. Sign the agent in as you normally would: `claude` (Claude Code) logged in or `ANTHROPIC_API_KEY` in your shell;
+   `codex` signed in for `openai`; `cursor-agent` signed in for `cursor`.
+3. Run `node packages/cli/bin/inspa.js eval --agent claude --model <model> --out eval-claude`. Each task runs one
+   real agent edit; expect a few minutes and the per-task token counts in the table.
+4. Post `eval-claude/report.md` on #613 as a comment (the score, the on-system rate and the failing tasks are at the
+   top). Keep `report.json` if you want to compare a later run with `--baseline eval-claude/report.json`.
+
+Don't commit a real agent's report as `baseline.json`: the committed baseline is the fake agent's, so PRs compare
+like with like.
+
+## The task set
+
+`tasks.json` lists sets: a gate 11 prompts file and the app its tasks run on, both relative to `tasks.json`. Add a
+set to score another app (`--tasks <file>` runs a different list). A prompt's gate 11 `agent` field
+(`fake:stubborn`) is ignored here: every agent gets the same prompt, and bad behaviour comes only from `--fake-mode`.

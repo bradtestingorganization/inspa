@@ -1,0 +1,158 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { checkAgentAllowed, DEFAULT_BASELINE, DEFAULT_TASKS, EvalUsageError, loadTaskSet, parseEvalArgs, promptFor, runEval, type EvalCore } from "./run.js";
+import type { EvalReport } from "./score.js";
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "inspa-eval-test-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const io = () => {
+  const out: string[] = [];
+  const err: string[] = [];
+  return { out, err, io: { out: (t: string) => out.push(t), err: (t: string) => err.push(t) } };
+};
+
+describe("parseEvalArgs", () => {
+  it("defaults to the fake agent, the committed task set and baseline", () => {
+    const o = parseEvalArgs([], "/w");
+    expect(o).toMatchObject({ agent: "fake", tasks: DEFAULT_TASKS, baseline: DEFAULT_BASELINE, out: "/w/.inspa/eval", updateBaseline: false });
+  });
+  it("reads every option", () => {
+    const o = parseEvalArgs(["--agent", "claude", "--model=opus", "--only", "a, b", "--out", "r", "--no-baseline"], "/w");
+    expect(o).toMatchObject({ agent: "claude", model: "opus", only: ["a", "b"], out: "/w/r", baseline: null });
+  });
+  it("refuses an unknown agent, a bad fake mode, and a fake mode on a real agent", () => {
+    expect(() => parseEvalArgs(["--agent", "gpt"], "/w")).toThrow(EvalUsageError);
+    expect(() => parseEvalArgs(["--fake-mode", "lazy"], "/w")).toThrow(/--fake-mode must be one of/);
+    expect(() => parseEvalArgs(["--agent", "claude", "--fake-mode", "bad"], "/w")).toThrow(/only works with --agent fake/);
+  });
+});
+
+describe("checkAgentAllowed", () => {
+  it("never runs a real agent in CI; the fake agent runs anywhere", () => {
+    expect(() => checkAgentAllowed("claude", { CI: "true" })).toThrow(/never runs a real agent in CI/);
+    expect(() => checkAgentAllowed("fake", { CI: "true" })).not.toThrow();
+    expect(() => checkAgentAllowed("claude", {})).not.toThrow();
+  });
+});
+
+describe("the committed task set", () => {
+  it("is the 50 gate 11 prompts on Ledgerly", () => {
+    const set = loadTaskSet(DEFAULT_TASKS);
+    expect(set.tasks).toHaveLength(50);
+    expect([...set.apps.keys()]).toEqual(["ledgerly"]);
+    expect(new Set(set.tasks.map((t) => t.id)).size).toBe(50);
+  });
+  it("has a baseline for every task", () => {
+    const baseline = JSON.parse(readFileSync(DEFAULT_BASELINE, "utf8")) as EvalReport;
+    expect(baseline.tasks.map((t) => t.id).sort()).toEqual(loadTaskSet(DEFAULT_TASKS).tasks.map((t) => t.id).sort());
+    expect(baseline.summary.agent).toBe("fake");
+  });
+});
+
+describe("promptFor", () => {
+  const t = { id: "x", set: "s", kind: "colour", prompt: "make it red\n- color: #b42319", target: { file: "a.tsx", element: "a.tsx:1:1" } };
+  it("adds the bad modes' hints to the first line only", () => {
+    expect(promptFor(t, undefined)).toBe(t.prompt);
+    expect(promptFor(t, "wrong-element")).toBe("make it red fake:elsewhere\n- color: #b42319");
+    expect(promptFor(t, "bad")).toBe("make it red fake:elsewhere fake:stubborn\n- color: #b42319");
+  });
+});
+
+/** A tiny app, task set and prompts file in `dir`. */
+function writeSet(): string {
+  const app = join(dir, "app");
+  const src = join(app, "src");
+  mkdirSync(src, { recursive: true });
+  writeFileSync(join(src, "A.tsx"), 'export const A = () => (\n  <div className="a">\n    <b>hi</b>\n  </div>\n);\n');
+  writeFileSync(
+    join(dir, "prompts.json"),
+    JSON.stringify({
+      app: "app",
+      prompts: [
+        { id: "one", kind: "colour", prompt: "red\n- color: red", target: { file: "src/A.tsx", element: "src/A.tsx:2:3" } },
+        { id: "two", kind: "colour", prompt: "blue\n- color: blue", target: { file: "src/A.tsx", element: "src/A.tsx:2:3" } },
+      ],
+    }),
+  );
+  writeFileSync(join(dir, "tasks.json"), JSON.stringify({ schemaVersion: 1, sets: [{ name: "tiny", prompts: "prompts.json", app: "app" }] }));
+  return join(dir, "tasks.json");
+}
+
+/** A scripted core: no agent at all, each task's terminal event comes from the script (the conformance-transport idea). */
+function scriptedCore(events: Record<string, (prompt: string) => unknown>): EvalCore & { prompts: string[] } {
+  const prompts: string[] = [];
+  return {
+    prompts,
+    getAgent: (name) => ({ name }),
+    runEdit: (o) => {
+      prompts.push(o.prompt);
+      const key = o.prompt.startsWith("red") ? "one" : "two";
+      return { result: Promise.resolve(events[key]!(o.prompt)) };
+    },
+  };
+}
+
+const onTarget = { type: "done", files: ["src/A.tsx"], diffs: [{ file: "src/A.tsx", diff: '@@ -2,1 +2,1 @@\n-  <div className="a">\n+  <div className="a" style={{ color: "red" }}>' }], check: { retried: false, marked: false, result: { findings: [], score: { tokens: 1, components: 0, raw: 0, share: 1 } } }, durationMs: 5 };
+const elsewhere = { ...onTarget, diffs: [{ file: "src/A.tsx", diff: "@@ -5,1 +5,2 @@\n );\n+// elsewhere" }] };
+
+describe("runEval with a scripted core", () => {
+  it("writes report.json and report.md, compares with a baseline and exits 1 when a task got worse", async () => {
+    const tasks = writeSet();
+    const out = join(dir, "out");
+    const first = io();
+    const core = scriptedCore({ one: () => onTarget, two: () => onTarget });
+    expect(await runEval(["--tasks", tasks, "--out", out, "--update-baseline", "--baseline", join(dir, "base.json")], first.io, dir, { core, env: {} })).toBe(0);
+    const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8")) as EvalReport;
+    expect(report.summary).toMatchObject({ tasks: 2, passed: 2, score: 1 });
+    expect(readFileSync(join(out, "report.md"), "utf8")).toContain("Every task passed.");
+    expect(core.prompts).toEqual(["red\n- color: red", "blue\n- color: blue"]);
+
+    const second = io();
+    const worse = scriptedCore({ one: () => onTarget, two: () => elsewhere });
+    expect(await runEval(["--tasks", tasks, "--out", out, "--baseline", join(dir, "base.json")], second.io, dir, { core: worse, env: {} })).toBe(1);
+    const text = second.out.join("");
+    expect(text).toMatch(/Failing tasks \(1\): `two` \(off target/);
+    expect(text).toContain("- worse: two now fails: off target");
+    expect(text).toContain("- down: score 100% → 50%");
+  });
+
+  it("refuses a real agent in CI before running anything", async () => {
+    const tasks = writeSet();
+    const r = io();
+    const core = scriptedCore({ one: () => onTarget, two: () => onTarget });
+    expect(await runEval(["--tasks", tasks, "--agent", "claude"], r.io, dir, { core, env: { CI: "true" } })).toBe(2);
+    expect(core.prompts).toEqual([]);
+    expect(r.err.join("")).toMatch(/never runs a real agent in CI/);
+  });
+});
+
+describe("runEval with the fake agent", () => {
+  it("scores a run, and a deliberately bad fake mode scores lower and names the failing tasks", async () => {
+    const only = ["--only", "colour-title-danger,token-stateTitle-danger,spacing-sidebar-padding", "--no-baseline"];
+    const good = io();
+    expect(await runEval([...only, "--out", join(dir, "good")], good.io, dir, { env: {} })).toBe(0);
+    const g = JSON.parse(readFileSync(join(dir, "good", "report.json"), "utf8")) as EvalReport;
+    expect(g.summary).toMatchObject({ tasks: 3, passed: 3, score: 1, onTarget: 3, marked: 0 });
+
+    const wrong = io();
+    await runEval([...only, "--fake-mode", "wrong-element", "--out", join(dir, "wrong")], wrong.io, dir, { env: {} });
+    const w = JSON.parse(readFileSync(join(dir, "wrong", "report.json"), "utf8")) as EvalReport;
+    expect(w.summary.score).toBeLessThan(g.summary.score);
+    expect(w.summary.onTarget).toBe(0);
+
+    const off = io();
+    await runEval([...only, "--fake-mode", "off-token", "--out", join(dir, "off")], off.io, dir, { env: {} });
+    const o = JSON.parse(readFileSync(join(dir, "off", "report.json"), "utf8")) as EvalReport;
+    expect(o.summary.score).toBeLessThan(g.summary.score);
+    expect(o.tasks.filter((t) => !t.pass).map((t) => t.id)).toEqual(["colour-title-danger", "spacing-sidebar-padding"]);
+    expect(off.out.join("")).toMatch(/Failing tasks \(2\): `colour-title-danger` \(marked: off-token\)/);
+  }, 60_000);
+});
