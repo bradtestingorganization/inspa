@@ -36,6 +36,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ADD_ASSET_BODY_MAX, ADD_ASSET_REFUSALS } from "./edit-routes/asset-body.js";
 import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
+import { EXPLORE_REFUSALS } from "./explore-drafts-api.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { GUEST_REFUSALS } from "./guest-runs.js";
 import { HANDOFF_REFUSALS } from "./handoff-body.js";
@@ -80,8 +81,8 @@ const SESSION_WRITES = [
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
- * `props`, a new explore draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`. A shared
- * selection's `revs` (`presence.select`) is such a record too; it is checked, and refused in its route's words
+ * `props`, a new explore draft's `files` (also up to 100 MB, over the cap). An explore pick's `reasons` and a shared
+ * selection's `revs` (`presence.select`) are such records too; they are checked, and refused in their route's words
  * through {@link ROUTE_REFUSALS}, which never name a key.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
@@ -235,6 +236,16 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // reads the whole body before it asks whether each excluded step is one of the session's, so a body with both an
   // unknown step and a bad field gets the field's 400, not "No step n" (#12).
   "handoff.session",
+  // Picking one explore draft over the others and bringing several back (explore-drafts-api.ts reads both with
+  // edit-routes/shared.ts `readBody`, which takes the stash). A refusal is the route's own, through ROUTE_REFUSALS
+  // (`EXPLORE_REFUSALS`, the route's own `parsePickRequest` and `parseRestoreRequest`): the same bodies get the same 400
+  // `{ ok: false, error, reason: "invalid-request" }`, in fixed sentences, so a pick's `reasons`, keyed by the drafts
+  // sent, never has a key quoted back (#1572). An empty pick body is still the route's "Body must be a JSON object";
+  // an empty restore body is read as `{}`, which the route refuses in the same words it gave an empty body. One order
+  // changes: a refused pick body sent to a path that names no explore draft now gets the 400 before the route's 404;
+  // the editor picks only a draft it lists (#12).
+  "canvas.pickExploreDraft",
+  "canvas.restoreExploreDrafts",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -301,7 +312,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words)
  * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words)
  * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
- * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`).
+ * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
+ * and an explore pick or restore (explore-drafts-api.ts `EXPLORE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -317,6 +329,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HANDOFF_REFUSALS,
   ...STATIC_HANDOFF_REFUSALS,
   ...SESSION_HANDOFF_REFUSALS,
+  ...EXPLORE_REFUSALS,
 ]);
 
 /**
@@ -355,6 +368,8 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "handoff.sendStatic",
   // api.ts `readJson` reads an empty body as `{}`.
   "handoff.session",
+  // explore-drafts-api.ts reads an empty restore body as nothing, which its reader refuses as it refuses `{}`.
+  "canvas.restoreExploreDrafts",
 ]);
 
 /**
