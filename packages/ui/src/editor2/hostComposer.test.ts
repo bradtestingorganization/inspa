@@ -207,6 +207,49 @@ describe("screen targets send the page", () => {
     expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/billing/InvoicesPage.tsx", own: ["src/billing/InvoicesPage.tsx"] });
   });
 
+  // The frames report what they draw a moment after they draw: a prompt sent (or a queued one going) before then reads
+  // the srcs as they are when it leaves, not its empty snapshot. Without the wait, Dashboard's prompt took the shell
+  // (App.tsx) as its own files, or failed as "no page yet" (e2e editor-composer-core under load).
+  it("a prompt sent before the frames reported waits for their srcs, then subtracts the shell", async () => {
+    const sent: PromptDetail[] = [];
+    const late = { s1: ["src/App.tsx:41:5", "src/dashboard/DashboardPage.tsx:12:5"], s2: ["src/App.tsx:41:5", "src/billing/InvoicesPage.tsx:20:5"] };
+    let now: Record<string, string[]> = {};
+    setTimeout(() => (now = { s2: late.s2 }), 60);
+    setTimeout(() => (now = late), 160);
+    await host(
+      [{ ...declared, source: "link", file: "src/layout/Sidebar.tsx" }],
+      sent,
+    )({
+      text: "Calmer header",
+      target: { frameId: "s2", name: "Invoices" },
+      mentions: [],
+      pageSrcs: {},
+      pageSrcsNow: () => now,
+    } as never);
+    expect(sent[0]!.selection?.src).toBe("src/billing/InvoicesPage.tsx:20:5");
+    expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/billing/InvoicesPage.tsx", own: ["src/billing/InvoicesPage.tsx"] });
+  });
+
+  it("a prompt on a screen whose page discovery found waits only for that frame's srcs, to anchor on its JSX", async () => {
+    const sent: PromptDetail[] = [];
+    let now: Record<string, string[]> = {};
+    setTimeout(() => (now = { s2: ["src/App.tsx:41:5", "src/pages/Invoices.tsx:12:5"] }), 60);
+    const t0 = Date.now();
+    await host(
+      [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }],
+      sent,
+    )({
+      text: "Overdue rows louder",
+      target: { frameId: "s2", name: "Invoices" },
+      mentions: [],
+      pageSrcs: {},
+      pageSrcsNow: () => now,
+    } as never);
+    // s1 never reports: discovery named the page, so the other screens' srcs aren't needed.
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:12:5");
+  });
+
   it("a screen with no page of its own fails as a card that says so, and sends nothing", async () => {
     const sent: PromptDetail[] = [];
     const added: Array<{ error?: string }> = [];
