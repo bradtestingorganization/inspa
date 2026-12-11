@@ -124,8 +124,10 @@ function resolveImport(root: string, fromRel: string, spec: string): string | un
 
 const VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)/g;
 const WORD_RE = /[A-Za-z0-9_:!@*&=.%#/\-[\]()]+/g;
-const IMPORT_RE = /(?:import\s+(?:[\w$*{}\s,]+?\s+from\s+)?|export\s+[\w$*{}\s,]+?\s+from\s+|import\(\s*|require\(\s*|@import\s+(?:url\(\s*)?)["']([^"']+)["']/g;
-const JSON_IMPORT_RE = /import\s+(?:([A-Za-z_$][\w$]*)|\*\s+as\s+([A-Za-z_$][\w$]*))\s+from\s+["']([^"']+\.json)["']|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*["']([^"']+\.json)["']\s*\)/g;
+const IMPORT_RE =
+  /(?:import\s+(?:[\w$*{}\s,]+?\s+from\s+)?|export\s+[\w$*{}\s,]+?\s+from\s+|import\(\s*|require\(\s*|@import\s+(?:url\(\s*)?)["']([^"']+)["']/g;
+const JSON_IMPORT_RE =
+  /import\s+(?:([A-Za-z_$][\w$]*)|\*\s+as\s+([A-Za-z_$][\w$]*))\s+from\s+["']([^"']+\.json)["']|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*["']([^"']+\.json)["']\s*\)/g;
 
 function extract(root: string, rel: string, text: string, kind: RawFile["kind"]): RawFile {
   const starts = lineStarts(text);
@@ -218,13 +220,72 @@ function refresh(root: string): RootIndex {
 
 const SIDES = ["", "-x", "-y", "-t", "-r", "-b", "-l", "-s", "-e"];
 const COLOR_PREFIXES = [
-  "bg", "text", ...SIDES.map((s) => `border${s}`), "ring", "ring-offset", "outline", "fill", "stroke", "decoration", "accent",
-  "caret", "from", "via", "to", "shadow", "inset-shadow", "drop-shadow", "divide", "placeholder",
+  "bg",
+  "text",
+  ...SIDES.map((s) => `border${s}`),
+  "ring",
+  "ring-offset",
+  "outline",
+  "fill",
+  "stroke",
+  "decoration",
+  "accent",
+  "caret",
+  "from",
+  "via",
+  "to",
+  "shadow",
+  "inset-shadow",
+  "drop-shadow",
+  "divide",
+  "placeholder",
 ];
 const SPACING_PREFIXES = [
-  "p", "px", "py", "pt", "pr", "pb", "pl", "ps", "pe", "m", "mx", "my", "mt", "mr", "mb", "ml", "ms", "me", "gap", "gap-x", "gap-y",
-  "space-x", "space-y", "w", "h", "size", "min-w", "min-h", "max-w", "max-h", "inset", "inset-x", "inset-y", "top", "right", "bottom",
-  "left", "start", "end", "translate-x", "translate-y", "scroll-m", "scroll-p", "indent", "basis",
+  "p",
+  "px",
+  "py",
+  "pt",
+  "pr",
+  "pb",
+  "pl",
+  "ps",
+  "pe",
+  "m",
+  "mx",
+  "my",
+  "mt",
+  "mr",
+  "mb",
+  "ml",
+  "ms",
+  "me",
+  "gap",
+  "gap-x",
+  "gap-y",
+  "space-x",
+  "space-y",
+  "w",
+  "h",
+  "size",
+  "min-w",
+  "min-h",
+  "max-w",
+  "max-h",
+  "inset",
+  "inset-x",
+  "inset-y",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "start",
+  "end",
+  "translate-x",
+  "translate-y",
+  "scroll-m",
+  "scroll-p",
+  "indent",
+  "basis",
 ];
 const RADIUS_PREFIXES = ["rounded", ...["t", "r", "b", "l", "tl", "tr", "br", "bl", "s", "e", "ss", "se", "es", "ee"].map((s) => `rounded-${s}`)];
 const NAMESPACE_PREFIXES: Array<[string, string[]]> = [

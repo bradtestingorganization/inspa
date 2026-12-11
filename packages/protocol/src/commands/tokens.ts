@@ -49,12 +49,14 @@ export const tokenUsageCommand = defineCommand({
   path: "/api/tokens/usage",
   summary:
     "Where each token is used (TK-3, #1608): `token` gives its uses with component and routes, no query gives counts per token (unused ones 0); `name` gives the source lines that reference it (#356).",
-  request: z.object({ name: z.string().min(1).optional(), token: z.string().regex(/^--[A-Za-z0-9_-]{1,128}$/).optional() }),
-  response: z.union([
-    TokenUsageSchema,
-    TokenUsageCountsSchema,
-    z.object({ name: z.string(), refs: z.array(TokenRefSchema), truncated: z.boolean() }),
-  ]),
+  request: z.object({
+    name: z.string().min(1).optional(),
+    token: z
+      .string()
+      .regex(/^--[A-Za-z0-9_-]{1,128}$/)
+      .optional(),
+  }),
+  response: z.union([TokenUsageSchema, TokenUsageCountsSchema, z.object({ name: z.string(), refs: z.array(TokenRefSchema), truncated: z.boolean() })]),
 });
 
 /** Where one mode (`base` or a theme id) of a token is declared (core `TokenModeSource`). */
@@ -98,7 +100,10 @@ export const breakpointsCommand = defineCommand({
 export const NewTokenSchema = z.object({
   name: z.string(),
   value: z.string(),
-  kind: z.string().regex(/^[a-z-]{1,32}$/).optional(),
+  kind: z
+    .string()
+    .regex(/^[a-z-]{1,32}$/)
+    .optional(),
 });
 export type NewToken = z.infer<typeof NewTokenSchema>;
 

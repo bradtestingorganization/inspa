@@ -109,13 +109,12 @@ describe("CSS variables with dark mode (TK fixture: tokens-cssvars)", () => {
       `@media (prefers-color-scheme: dark) { :root { --brand-hover: var(--brand); } }`,
     ].join("\n"),
     "src/main.tsx": [`import "./tokens.css";`, `import { Card } from "./Card";`, `export const root = <Card />;`].join("\n"),
-    "src/Card.tsx": [
-      `import "./Card.css";`,
-      `export function Card() {`,
-      `  return <div style={{ color: "var(--brand)" }}>Hi</div>;`,
-      `}`,
+    "src/Card.tsx": [`import "./Card.css";`, `export function Card() {`, `  return <div style={{ color: "var(--brand)" }}>Hi</div>;`, `}`].join("\n"),
+    "src/Card.css": [
+      `/* var(--brand) in a comment is not a use */`,
+      `.card { background: var(--surface); }`,
+      `.card:hover { color: var(--brand-hover, var(--brand)); }`,
     ].join("\n"),
-    "src/Card.css": [`/* var(--brand) in a comment is not a use */`, `.card { background: var(--surface); }`, `.card:hover { color: var(--brand-hover, var(--brand)); }`].join("\n"),
   };
 
   it("counts var() uses (declarations and comments are not uses) and maps a stylesheet to the component importing it", () => {
@@ -177,7 +176,10 @@ describe("on Ledgerly", () => {
     const cold = performance.now() - t0;
     const accent = tokenUsage(ledgerly, "--color-accent");
     // grep: every non-test source line outside node_modules/dist that reads var(--color-accent).
-    const out = execFileSync("grep", ["-rnF", "--exclude-dir=node_modules", "--exclude-dir=dist", "var(--color-accent)", "src"], { cwd: ledgerly, encoding: "utf8" });
+    const out = execFileSync("grep", ["-rnF", "--exclude-dir=node_modules", "--exclude-dir=dist", "var(--color-accent)", "src"], {
+      cwd: ledgerly,
+      encoding: "utf8",
+    });
     const grep = out
       .split("\n")
       .filter(Boolean)

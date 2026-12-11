@@ -28,8 +28,8 @@ export function readTokens(projectRoot: string): {
   tokens: Array<{ name: string; value: string; file: string; themes?: Record<string, string> }>;
 } {
   const set = discoverTokens(projectRoot, loadConfig(projectRoot));
-  const tokens: Array<{ name: string; value: string; file: string; themes?: Record<string, string> }> = set.tokens.map(
-    ({ name, value, file, themes }) => (themes ? { name, value, file, themes } : { name, value, file }),
+  const tokens: Array<{ name: string; value: string; file: string; themes?: Record<string, string> }> = set.tokens.map(({ name, value, file, themes }) =>
+    themes ? { name, value, file, themes } : { name, value, file },
   );
   // Tailwind (#732): the theme scale, so pickers, steppers and nudge offer Tailwind's steps.
   // `file: "tailwind"` marks them. The project's own tokens (including the v4 `@theme` ones
