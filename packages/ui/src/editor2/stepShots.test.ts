@@ -95,7 +95,10 @@ describe("one shots list for the whole of History (#1477)", () => {
   });
 
   it("asks again when the session has a new step, and only then", async () => {
-    const fetchShots = vi.fn(async () => list([step(1)])).mockResolvedValueOnce(list([step(1)])).mockResolvedValueOnce(list([step(1), step(2)]));
+    const fetchShots = vi
+      .fn(async () => list([step(1)]))
+      .mockResolvedValueOnce(list([step(1)]))
+      .mockResolvedValueOnce(list([step(1), step(2)]));
     const load = shotsCache(fetchShots);
     expect(await load("1 step", 2)).toEqual({});
     expect(await load("2 steps", 2)).toEqual({ before: `${U}2-before-page.png` });
@@ -106,9 +109,7 @@ describe("one shots list for the whole of History (#1477)", () => {
   it("asks again for a step still being shot once the list is old enough, shared by every card asking then", async () => {
     let t = 0;
     const after = { page: `${U}2-after-page.png` };
-    const fetchShots = vi
-      .fn(async () => list([step(1), step(2, { after })]))
-      .mockResolvedValueOnce(list([step(1), step(2, { pending: true })]));
+    const fetchShots = vi.fn(async () => list([step(1), step(2, { after })])).mockResolvedValueOnce(list([step(1), step(2, { pending: true })]));
     const load = shotsCache(fetchShots, () => t);
     expect((await load("k", 2)).pending).toBe(true);
     // A poll straight away reads the same list (the after picture can't be there yet).
@@ -152,11 +153,24 @@ describe("one shots list for the whole of History (#1477)", () => {
     const store = createSessionStore();
     const keys = new Set<string>();
     const at = (k: string) => keys.add(k);
-    store.getState().mirror({ steps: [{ n: 1, label: "a", at: 1 }, { n: 2, label: "b", at: 2 }], cur: 2, session: "s" });
+    store.getState().mirror({
+      steps: [
+        { n: 1, label: "a", at: 1 },
+        { n: 2, label: "b", at: 2 },
+      ],
+      cur: 2,
+      session: "s",
+    });
     at(shotsKey(store));
     store.getState().mirror({ cur: 1 });
     at(shotsKey(store));
-    store.getState().mirror({ steps: [{ n: 1, label: "a", at: 1 }, { n: 2, label: "c", at: 3 }], cur: 2 });
+    store.getState().mirror({
+      steps: [
+        { n: 1, label: "a", at: 1 },
+        { n: 2, label: "c", at: 3 },
+      ],
+      cur: 2,
+    });
     at(shotsKey(store));
     expect(keys.size).toBe(3);
     expect(shotsKey(store)).toBe([...keys][2]);
