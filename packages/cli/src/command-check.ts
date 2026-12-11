@@ -46,6 +46,7 @@ import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
 import { SCRATCH_IMAGE_BODY_MAX, SCRATCH_IMAGE_REFUSALS } from "./routes/scratch-images.js";
 import { SELECTION_REFUSALS } from "./selection-api.js";
+import { STATIC_HANDOFF_BODY_MAX, STATIC_HANDOFF_REFUSALS } from "./routes/static-handoff.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
 const SESSION_WRITES = [
@@ -211,6 +212,15 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // unknown option) is still the route's to answer. One order changes: a bad `id` sent while another hand-off or a
   // regenerate runs now gets the 400 before the route's 409; the editor always sends the option's id.
   "handoff.variant",
+  // Send to engineers, an HTML/CSS project's hand-off (routes/static-handoff.ts reads with http.ts `readJsonBody`, up to
+  // STATIC_HANDOFF_BODY_MAX, an empty body as `{}`). Its body is read up to the route's own limit
+  // ({@link CHECKED_BODY_LIMITS}), so a body over it is still the route's 413. A refusal is the route's own, through
+  // ROUTE_REFUSALS (`STATIC_HANDOFF_REFUSALS`, the rule the route itself runs): no title, then a `to` that is no
+  // `owner/name`, get its 400 `{ error }`. What the schema refuses but the route drops (an unknown `mode`, a `notes`, page
+  // note or `noSend` of another type) is still the route's, so a page note's path is never quoted back (#1572). The check
+  // runs before the route looks at the project, so a refused body sent to a project that is not HTML/CSS now gets the
+  // 400 instead of the route's 409; the editor shows Send to engineers only on an HTML/CSS project (#12).
+  "handoff.sendStatic",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -218,7 +228,10 @@ export const HELD_ID_REQUIRED = "id is required";
 /** The route's refusal of an answer or resolve body that is not an object (edit-api.ts `runsRoute`). */
 export const RUN_BODY_NOT_OBJECT = "Body must be a JSON object";
 
-const invalid = (error: string) => ({ status: 400 as const, body: { ok: false, error, reason: "invalid-request" } });
+const invalid = (error: string) => ({
+  status: 400 as const,
+  body: { ok: false, error, reason: "invalid-request" },
+});
 
 /** Approve or reject: no `id` string is the route's "id is required"; a string that is no run id names the rule. */
 function heldRefusal(command: Command): RouteRefusal {
@@ -272,7 +285,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and Replace image (replace-image-body.ts `REPLACE_IMAGE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
  * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words)
  * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words)
- * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words).
+ * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words)
+ * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -286,6 +300,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...ADD_FONT_REFUSALS,
   ...ADD_ASSET_REFUSALS,
   ...HANDOFF_REFUSALS,
+  ...STATIC_HANDOFF_REFUSALS,
 ]);
 
 /**
@@ -320,6 +335,8 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "canvas.addScratchImage",
   // api.ts `readJson` reads an empty body as `{}`.
   "handoff.variant",
+  // routes/static-handoff.ts reads with `readJsonBody(…, { empty: {} })`.
+  "handoff.sendStatic",
 ]);
 
 /**
@@ -336,7 +353,8 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
  * verbs (approve, reject, answer, resolve) with the same limit; a Scratch reference image is up to 8 MB in base64;
  * Replace image's upload is up to 2 MB in base64; Add font's local file is up to 5 MB in base64; Add asset's file (up to
  * 2 MB, in base64) is read up to MAX_EDIT_BODY.
- * A checked write whose route reads more than the cap joins this map in the same change.
+ * A checked write whose route reads more than the cap joins this map in the same change. A route with a smaller limit
+ * may join it too, so a body over its limit is handed on unjudged and gets the route's own 413 (Send to engineers).
  */
 export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["runs.guestCommand", MAX_EDIT_BODY],
@@ -349,6 +367,7 @@ export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["edit.replaceImage", REPLACE_IMAGE_BODY_MAX],
   ["tokens.addFont", ADD_FONT_BODY_MAX],
   ["edit.addAsset", ADD_ASSET_BODY_MAX],
+  ["handoff.sendStatic", STATIC_HANDOFF_BODY_MAX],
 ]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */
@@ -377,7 +396,13 @@ function decodedPath(url: URL): string | undefined {
  * One line naming what the schema refused, `"name": Too small: …`. A strict schema's unknown keys are not named: they
  * are what was sent (#1572).
  */
-export function describeIssues(error: { issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string; code?: string }> }): string {
+export function describeIssues(error: {
+  issues: ReadonlyArray<{
+    path: readonly PropertyKey[];
+    message: string;
+    code?: string;
+  }>;
+}): string {
   return error.issues
     .map((issue) => {
       const message = issue.code === "unrecognized_keys" ? "An unknown key" : issue.message;
