@@ -385,7 +385,13 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             .permission("dialog:allow-open")
             // The app's own command: build.rs declares it, so no origin reaches it without a capability naming it.
             .permission("allow-open-in-chrome")
-            .permission("allow-notify"),
+            .permission("allow-notify")
+            // The notification plugin puts its own `window.Notification` in every page. These three make that one
+            // work too (the web API the editor falls back to without `notify`): it shows a native notification, and a
+            // click brings the window forward. Nothing else of the plugin (listeners, actions) reaches the page.
+            .permission("notification:allow-is-permission-granted")
+            .permission("notification:allow-request-permission")
+            .permission("notification:allow-notify"),
     )?;
 
     let started_at = shell.started_at;
@@ -522,7 +528,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        // Notifications (#961): the page never gets the plugin's own commands, only the app's `notify`.
+        // Notifications (#961): the app's `notify`, and the plugin's web `Notification` (see `open_window`).
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![open_in_chrome, notify])
         .on_menu_event(|app, event| {
