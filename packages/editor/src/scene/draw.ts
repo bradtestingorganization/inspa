@@ -105,7 +105,9 @@ export function dropTarget(scene: Scene, ids: readonly string[], p: Pt): string 
       .slice()
       .reverse()
       .map((id) => scene.layers[id])
-      .find((l) => l?.kind === "frame" && !l.hidden && !inMoving(l.id) && contains({ x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h }, p));
+      .find(
+        (l) => l?.kind === "frame" && !l.hidden && !inMoving(l.id) && contains({ x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h }, p),
+      );
     if (!next) return at;
     at = next.id;
     origin = { x: origin.x + next.box.x, y: origin.y + next.box.y };
@@ -220,7 +222,7 @@ export function rotateOps(scene: Scene, ids: readonly string[], c: Pt, deg: numb
     const my = abs.y + l.box.h / 2 - c.y;
     const nx = c.x + mx * Math.cos(rad) - my * Math.sin(rad);
     const ny = c.y + mx * Math.sin(rad) + my * Math.cos(rad);
-    const r = ((((l.box.rotation ?? 0) + deg + 180) % 360) + 360) % 360 - 180;
+    const r = (((((l.box.rotation ?? 0) + deg + 180) % 360) + 360) % 360) - 180;
     const box = { ...l.box, x: Math.round(nx - l.box.w / 2 - po.x), y: Math.round(ny - l.box.h / 2 - po.y), rotation: Math.round(r * 10) / 10 };
     ops.push({ op: "update", id, patch: { box } });
   }

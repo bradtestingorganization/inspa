@@ -404,8 +404,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         if (handle === "rotate") {
           const c = { x: m.base.x + m.base.w / 2, y: m.base.y + m.base.h / 2 };
           setDragBoth({ kind: "rotate", ids, c, a0: angleAt(c, m.a), deg: 0, base: m.base });
-        } else
-          setDragBoth({ kind: "resize", ids, handle, a: m.a, base: m.base, cur: m.base, others: m.others, ...(m.parent ? { parent: m.parent } : {}) });
+        } else setDragBoth({ kind: "resize", ids, handle, a: m.a, base: m.base, cur: m.base, others: m.others, ...(m.parent ? { parent: m.parent } : {}) });
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
         window.addEventListener("pointercancel", onUp);
@@ -498,8 +497,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         if (step === "gesture") {
           setDragBoth(null);
           showGuides([]);
-        }
-        else if (step === "end-tool") v.leaveDraw();
+        } else if (step === "end-tool") v.leaveDraw();
         else if (step === "up-scope") {
           const up = layers.layers[scopeRef.current!]?.parent ?? null;
           setScope(up);
@@ -530,7 +528,14 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (arrow && !mod && !e.altKey && v.drawSelection.length && !dragRef.current) {
         eat();
         const step = e.shiftKey ? 10 : 1;
-        run(moveOps(readScene(doc), v.drawSelection.map((r) => r.id), { x: arrow[0]! * step, y: arrow[1]! * step }, undefined));
+        run(
+          moveOps(
+            readScene(doc),
+            v.drawSelection.map((r) => r.id),
+            { x: arrow[0]! * step, y: arrow[1]! * step },
+            undefined,
+          ),
+        );
         return;
       }
       if (mod || e.altKey || dragRef.current) return;
@@ -566,7 +571,13 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   // The selection's box and its eight handles (select mode, nothing being drawn or edited): a resize shows the new box.
   const picked = selection.filter((r) => layers.layers[r.id] && !layers.layers[r.id]!.locked).map((r) => r.id);
   const handlesBox: Rect | null =
-    drag?.kind === "resize" ? drag.cur : drag?.kind === "rotate" ? drag.base : tool === null && !editing && !drag && picked.length ? unionOf(layers, picked) : null;
+    drag?.kind === "resize"
+      ? drag.cur
+      : drag?.kind === "rotate"
+        ? drag.base
+        : tool === null && !editing && !drag && picked.length
+          ? unionOf(layers, picked)
+          : null;
   // The frame a move would drop into, when it is not where the layers already are.
   const into = drag?.kind === "move" && drag.into && drag.into !== drag.from && layers.layers[drag.into] ? drag.into : null;
   const intoBox = into ? { ...absOrigin(layers, into), w: layers.layers[into]!.box.w, h: layers.layers[into]!.box.h } : null;
@@ -580,7 +591,12 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         </svg>
       )}
       {intoBox && (
-        <div className="ed-draw-drop" data-testid="editor-draw-drop" data-into={into} style={{ left: intoBox.x, top: intoBox.y, width: intoBox.w, height: intoBox.h }} />
+        <div
+          className="ed-draw-drop"
+          data-testid="editor-draw-drop"
+          data-into={into}
+          style={{ left: intoBox.x, top: intoBox.y, width: intoBox.w, height: intoBox.h }}
+        />
       )}
       {handlesBox && (
         <div

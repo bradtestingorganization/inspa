@@ -143,7 +143,8 @@ function best(moving: Rect, others: readonly Rect[], axis: "x" | "y", threshold:
       const after = hi(o, axis) + opts.gap; // the moving box after the other one
       if (has("lo")) offer({ delta: after - pos("lo"), kind: "gap", at: after, other: o, gaps: [{ from: hi(o, axis), to: after, gap: opts.gap, across: o }] });
       const before = lo(o, axis) - opts.gap; // the moving box before it
-      if (has("hi")) offer({ delta: before - pos("hi"), kind: "gap", at: before, other: o, gaps: [{ from: before, to: lo(o, axis), gap: opts.gap, across: o }] });
+      if (has("hi"))
+        offer({ delta: before - pos("hi"), kind: "gap", at: before, other: o, gaps: [{ from: before, to: lo(o, axis), gap: opts.gap, across: o }] });
     }
   }
   const p = opts.parent;
