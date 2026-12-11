@@ -7,9 +7,16 @@
  * It also keeps the clock the 10 s keep-alive runs on (when each live frame was last wanted) and wakes itself when a
  * kept frame's time runs out. Focus (F) is set from outside with `focus`: the focused screen goes live with up to four
  * of the screens it links to warm.
+ *
+ * A frame goes live only once the camera is still (E03 › Done when: no task over 50 ms during any camera move). Mounting
+ * an app's iframe, its layout and its skeleton timer cost 50 to 90 ms under load (#933), so while the camera moves (a
+ * flight, a wheel, a drag) a frame that the plan wants live keeps its snapshot (or block) until the camera has been
+ * still for STILL_MS, then goes live with the usual crossfade. Frames already live stay live. A new selection counts
+ * as a move: a row's click or F selects first and starts its flight on the next frame, and the selected frame must not
+ * mount in between.
  */
 import type { DocStore, Frame } from "./doc.js";
-import { planDetail, type Detail, type LodFrame } from "./lod.js";
+import { planDetail, zoomTier, type Detail, type LodFrame } from "./lod.js";
 import type { SnapshotSource } from "./snapshots.js";
 import type { ViewStore } from "./view.js";
 
@@ -31,6 +38,9 @@ export interface DetailStore {
    */
   connect(): () => void;
 }
+
+/** How long the camera must be still before a frame goes live, in ms (a few frames: a flight writes the camera on every one). */
+export const STILL_MS = 100;
 
 export interface DetailClock {
   now: () => number;
@@ -73,15 +83,19 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
   let raf = 0;
   let wake: unknown = null;
   let connected = false;
+  // When the camera last moved (or the selection last changed): promotions to live wait until STILL_MS after it.
+  let movedAt = -Infinity;
 
   const plan = () => {
     raf = 0;
     const now = clock.now();
     const { frames, arrows } = doc.getState();
+    const lods = frames.map((f) => lodFrame(f, snapshots));
+    const camera = view.getState().camera;
     const next = planDetail({
-      frames: frames.map((f) => lodFrame(f, snapshots)),
+      frames: lods,
       arrows,
-      camera: view.getState().camera,
+      camera,
       vw: size.vw,
       vh: size.vh,
       // The selected screen is live at any zoom (the panels ask its page for layers, checks and tokens), as F's is.
@@ -91,9 +105,22 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
     });
     for (const id of next.wanted) seen.set(id, now);
     for (const id of [...seen.keys()]) if (!next.detail.has(id)) seen.delete(id);
-    if (wake !== null) clock.cancelLater(wake);
-    wake = next.wakeAt === null || !connected ? null : clock.later(woken, Math.max(0, next.wakeAt - now));
     const before = current;
+    // The camera is moving: a frame that is not live yet stays as it would be without the promotion.
+    const stillAt = movedAt + STILL_MS;
+    let held = false;
+    if (now < stillAt) {
+      const snapshot = new Set(lods.filter((f) => f.snapshot).map((f) => f.id));
+      const far = zoomTier(camera.zoom) === "block";
+      for (const [id, d] of next.detail) {
+        if (d !== "live" || before.get(id) === "live") continue;
+        next.detail.set(id, !far && snapshot.has(id) ? "snapshot" : "block");
+        held = true;
+      }
+    }
+    const wakeAt = held ? Math.min(stillAt, next.wakeAt ?? Infinity) : next.wakeAt;
+    if (wake !== null) clock.cancelLater(wake);
+    wake = wakeAt === null || !connected ? null : clock.later(woken, Math.max(0, wakeAt - now));
     current = next.detail;
     for (const [id, d] of current) if (before.get(id) !== d) tell(id);
     for (const id of before.keys()) if (!current.has(id)) tell(id);
@@ -145,10 +172,12 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       const offView = view.subscribe((s) => {
         if (s.selected !== lastSelected) {
           lastSelected = s.selected;
+          movedAt = clock.now();
           schedule();
         }
         if (s.camera === lastCamera) return;
         lastCamera = s.camera;
+        movedAt = clock.now();
         schedule();
       });
       let lastFrames = doc.getState().frames;
