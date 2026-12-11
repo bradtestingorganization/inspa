@@ -9,11 +9,17 @@
 //   2. Draft file with nowhere to publish: the reason is a plain sentence that points to Live only.
 //   3. Polish: light and dark, 1x and 2x, reduced motion, a video, no long task over 50 ms, rows at least 24 px.
 //   4. Repo file: unchanged, "GitHub Pages · free", the Private link and Session rules.
+//   5. An explore set of three (DX-3, #1197; master doc › PF-Explore 03 Crit): Share › Snapshot sends the three as
+//      drafts at their harness pages; each is shot through the real daemon's shot endpoint and the snapshot's viewer
+//      (core's, as published) opens with three lo-fi options side by side. No git or host words on the way.
 // A draft file's popover has no Session rules row either (test 1): guest approval is the Cloud extension's.
 // Screenshots go to test-results/editor-draft-share-shots and the video to editor-draft-share-video.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { assembleSnapshot } from "@inspa/core";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -35,13 +41,30 @@ let baseUrl = "";
 
 test.describe.configure({ mode: "serial" });
 
-test.beforeAll(async () => {
+const SET = ["a", "b", "c"] as const;
+
+test.beforeAll(async ({ request }) => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-editor-draft-share-");
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
+  // An explore set of three beside Invoices (what Make this ×3 lands), each with a button the crit talks about.
+  for (const t of SET) {
+    const res = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
+      headers: { origin: new URL(baseUrl).origin },
+      data: {
+        name: `crit-${t}`,
+        parent: { route: "/invoices" },
+        intent: { asked: `Option ${t.toUpperCase()}` },
+        files: {
+          "A.tsx": `export default function Crit${t.toUpperCase()}() { return <main data-draft="crit-${t}"><h1>Invoices ${t.toUpperCase()}</h1><button data-inspa-id="pay">Pay now</button></main>; }\n`,
+        },
+      },
+    });
+    expect(res.status(), await res.text()).toBe(200);
+  }
 });
 
 test.afterAll(async () => {
@@ -221,4 +244,75 @@ test("4. a repo file is unchanged: GitHub Pages · free and the Private link", a
   await expect(page.getByTestId("editor-share-rules")).toHaveText(/Session rules/);
   await page.getByTestId("editor-share-snapshot").click();
   await expect(page.getByTestId("editor-share-notice")).toContainText("GitHub Pages");
+});
+
+test("5. an explore set of three: Share › Snapshot sends three drafts and the link opens with three lo-fi options", async ({ page, browser }, info) => {
+  test.setTimeout(150_000);
+  const posts = await snapshotRoute(page, { ok: true, siteUrl: "https://example.test/" });
+  await open(page, true);
+  const frames = SET.map((t) => page.locator(`[data-frame="explore:crit-${t}"]`));
+  for (const f of frames) await expect(f).toHaveCount(1, { timeout: 30_000 });
+  // Each explore frame shows its harness page before it can be shared.
+  for (const f of frames) await expect(f.locator("iframe.ed-app")).toHaveCount(1, { timeout: 30_000 });
+  // Fit all (⇧1), then move the canvas down so the set sits above the composer, and pick the three.
+  await page.keyboard.press("Shift+Digit1");
+  await page.waitForTimeout(400);
+  const box = (await frames[0]!.boundingBox())!;
+  const composer = (await page.getByTestId("composer-wrap").boundingBox())!;
+  if (box.y + box.height > composer.y - 20) {
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(0, box.y + box.height - composer.y + 80);
+    await page.waitForTimeout(300);
+  }
+  await frames[0]!.getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 } });
+  for (const f of frames.slice(1)) await f.getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 }, modifiers: ["Shift"] });
+  await page.getByTestId("editor-share").click();
+  await expect(page.getByTestId("editor-share-snapshot")).toHaveAttribute("title", /3 drafts/);
+  let words = await allWords(page);
+  expect(words).not.toMatch(HOSTING);
+  expect(words).not.toMatch(GIT_WORDS);
+  await page.screenshot({ path: info.outputPath("explore-set-share-popover.png") });
+  await page.getByTestId("editor-share-snapshot").click();
+  await page.getByTestId("editor-share-notice-ok").click();
+  await expect(page.getByTestId("editor-share-link")).toBeVisible();
+  words = await allWords(page);
+  expect(words).not.toMatch(HOSTING);
+  expect(words).not.toMatch(GIT_WORDS);
+  const post = posts.at(-1)! as { frames: unknown[]; drafts: Array<{ id: string; name: string; route: string; width: number; height: number }> };
+  expect(post.frames).toEqual([]);
+  expect(post.drafts.map((d) => d.id)).toEqual(SET.map((t) => `explore-crit-${t}`));
+  for (const d of post.drafts) expect(d.route).toMatch(/^\/__inspa\/component\?/);
+
+  // What the host does with them (cli share-snapshot-api): a picture of each harness page from the shot endpoint, then
+  // core's snapshot files. The pictures come from the real daemon here; only the push to the Pages site is left out.
+  const shots = [];
+  for (const d of post.drafts) {
+    const q = new URLSearchParams({ route: d.route, w: String(d.width), h: String(d.height) });
+    const res = await page.request.get(new URL(`/api/canvas/shot?${q}`, baseUrl).toString(), { timeout: 90_000 });
+    expect(res.status(), `shot of ${d.id}`).toBe(200);
+    shots.push({ id: d.id, name: d.name, png: Buffer.from(await res.body()), width: d.width, height: d.height });
+  }
+  const files = assembleSnapshot({
+    record: { id: "crit0000", title: "Crit", createdAt: new Date().toISOString(), frames: [] },
+    app: [{ path: "index.html", data: "<!doctype html><html><head></head><body></body></html>" }],
+    drafts: shots,
+  });
+  const site = mkdtempSync(join(tmpdir(), "inspa-crit-site-"));
+  for (const f of files) {
+    mkdirSync(join(site, f.path, ".."), { recursive: true });
+    writeFileSync(join(site, f.path), f.data);
+  }
+  const guest = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await guest.goto(pathToFileURL(join(site, "index.html")).toString());
+  const options = guest.locator("figure.lofi");
+  await expect(options).toHaveCount(3);
+  await expect(options.locator("figcaption")).toHaveText(SET.map((t) => new RegExp(`Option ${t.toUpperCase()}`)));
+  for (let i = 0; i < 3; i++) await expect(options.nth(i).locator("img")).toHaveJSProperty("complete", true);
+  expect(await options.nth(0).locator("img").evaluate((img) => getComputedStyle(img).filter)).toContain("grayscale");
+  // Side by side: the three share one row at this width.
+  const tops = await options.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  expect(await guest.locator("body").innerText()).not.toMatch(HOSTING);
+  await guest.screenshot({ path: info.outputPath("explore-set-snapshot.png"), fullPage: true });
+  await guest.close();
 });
