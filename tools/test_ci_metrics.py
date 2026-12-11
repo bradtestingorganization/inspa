@@ -74,13 +74,15 @@ class Jobs(unittest.TestCase):
                                                             "2026-12-10T10:01:20Z")],
             5: [job("check", "success", T(0), T(5)), job("perf", "success", T(0), T(7)),
                 job("e2e (1)", "success", T(1), T(8)), job("desktop", "success", T(0), T(5))],
-            3: [job("e2e (3)", "failure", T(2), T(12)), job("perf", "failure", T(1), T(9))],
+            3: [job("e2e (3)", "timed_out", T(2), T(12)), job("perf", "failure", T(1), T(9))],
         }
         self.m = cm.summarize(RUNS, jobs)
 
     def test_a_skipped_required_job_did_no_work(self):
-        # run 1: check, e2e (1) worked (perf red, e2e (2) 20 s); run 5: check, perf, e2e (1); run 3: none green.
-        self.assertEqual(self.m["required_jobs_that_worked_avg"], (2 + 3 + 0) / 3)
+        # run 1: check, perf (red, 6 min), e2e (1) worked, e2e (2) ran 20 s; run 5: check, perf, e2e (1) (desktop is
+        # not required); run 3: e2e (3) and perf, both red.
+        self.assertEqual(self.m["required_jobs_that_worked_avg"], (3 + 3 + 2) / 3)
+        self.assertNotIn("e2e (3)", self.m["green_job_p75"])  # red only: no green time
         self.assertNotIn("e2e (2)", self.m["green_job_p75"])
         self.assertNotIn("desktop", self.m["green_job_p75"])
         self.assertEqual(self.m["green_job_p75"]["check"], 6.0)

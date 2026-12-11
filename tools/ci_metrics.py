@@ -11,10 +11,12 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   window are counted, not timed.
 - first-pass green rate: the runs that ended green on attempt 1, of the runs that ended green or red.
 - required jobs: board.REQUIRED_CHECKS, and (with --jobs) how many of them did work on an average run (ran longer
-  than SKIP_SECONDS; an affected-only skip succeeds in seconds) plus each job's p75 when it did work.
+  than SKIP_SECONDS, green or red; an affected-only skip succeeds in seconds) plus each job's p75 when it did work
+  and ended green.
 - job queue wait (with --jobs): per run, the last required job's started_at minus the run's run_started_at. Each job
   queues for a runner on its own, so a run's own created_at -> run_started_at is about 0 and hides this wait.
-- red jobs (with --jobs): how many red runs each required job failed in (the jobs to look at for flakes).
+- red jobs (with --jobs): how many red runs each required job ended red in (failure, timed out or cancelled; the
+  jobs to look at for flakes).
 
   python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--json]
 
@@ -34,6 +36,7 @@ import board  # noqa: E402
 
 WORKFLOW = "ci.yml"
 SKIP_SECONDS = 60  # a required job that skips its steps (affected-only plan) finishes in well under a minute
+RAN_OK = {None, "success", "skipped", "neutral"}  # any other conclusion (failure, timed_out, cancelled) is a red job
 TARGET_MINUTES = 12  # docs/company.md: push to green under 12 min at p75
 
 
@@ -96,16 +99,17 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
                 waits.append(minutes(run.get("run_started_at") or run.get("created_at"), max(starts)))
             if run.get("conclusion") == "failure":
                 for name in {j.get("name") for j in js
-                             if j.get("name") in board.REQUIRED_CHECKS and j.get("conclusion") == "failure"}:
+                             if j.get("name") in board.REQUIRED_CHECKS and j.get("conclusion") not in RAN_OK}:
                     red[name] = red.get(name, 0) + 1
             n = 0
             for j in js:
-                if j.get("name") not in board.REQUIRED_CHECKS or j.get("conclusion") != "success":
+                if j.get("name") not in board.REQUIRED_CHECKS:
                     continue
                 m = minutes(j.get("started_at"), j.get("completed_at"))
-                if m is not None and m * 60 > SKIP_SECONDS:
+                if m is not None and m * 60 > SKIP_SECONDS:  # green or red: a job that ran its steps held a runner
                     n += 1
-                    per_job.setdefault(j["name"], []).append(m)
+                    if j.get("conclusion") == "success":
+                        per_job.setdefault(j["name"], []).append(m)
             if any(j.get("name") in board.REQUIRED_CHECKS for j in js):
                 worked.append(n)
         out["required_jobs_that_worked_avg"] = sum(worked) / len(worked) if worked else None
