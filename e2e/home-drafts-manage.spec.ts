@@ -221,7 +221,10 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
   }) => {
     const out = test.info().outputPath("polish");
     for (const theme of ["light", "dark"] as const) {
-      const page = await browser.newPage({ colorScheme: theme });
+      const page = await browser.newPage({
+        colorScheme: theme,
+        recordVideo: { dir: out, size: { width: 1440, height: 900 } },
+      });
       await openDrafts(page);
       await menuFor(page, "moodboard-copy");
       await page.waitForTimeout(250);
