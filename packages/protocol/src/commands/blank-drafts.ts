@@ -10,6 +10,11 @@
  * - `GET /api/drafts/:name/arrangement` answers the stored placements.
  * - `GET /api/drafts/file` answers the canvas's file depth: `{ repoLinked }`, whether the canvas is linked to a repo
  *   (cli `projectRepoLinked`, #722). The editor's depth follows it; nobody picks it.
+ * - `POST /api/drafts/make-page` is Make it real on a new screen (SR-6, #1142; core `makeDraftPage`): its page at
+ *   `promotionTarget` and its route through SR-5's codemod (`project.addRoute`), both or neither, as one session step.
+ *   Its own refusals are SR-5's: 400 `invalid` or `unnamed-param`; 409 `duplicate` or `taken` (the page file is
+ *   already there); 422 `no-router` (a hand-rolled router: nothing is written), `unsupported`, `no-export` or
+ *   `name-taken`.
  *
  * Each write is one session step (`step` is its number when a session made it). Refusals are
  * {@link ErrorReplySchema} with `ok: false` and a `reason`: 400 `invalid-request`, `invalid-name`,
@@ -182,5 +187,46 @@ export const draftFileDepthCommand = defineCommand({
   response: z.object({ repoLinked: z.boolean() }),
 });
 
+export const makeDraftPageCommand = defineCommand({
+  name: "edit.makeDraftPage",
+  group: "edit",
+  method: "POST",
+  path: "/api/drafts/make-page",
+  summary:
+    "Make it real on a new screen (SR-6): write its page at the promotion target and add its route (SR-5's codemod), both or neither, as one session step. Refuses a hand-rolled router (`no-router`) and writes nothing.",
+  /** A name, a route, or both; the route is the name's (`Pricing` → `/pricing`) when left out. */
+  request: z
+    .object({
+      /** The screen's name as the designer typed it: the page's title and component name (cut to 80 characters). */
+      name: z.string().optional(),
+      /** Its route, `/pricing`; static segments only. */
+      route: z.string().optional(),
+      /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder without one. */
+      draft: ExploreDraftIdSchema.or(z.literal("")).optional(),
+    })
+    .refine((o) => Boolean(o.name?.trim() || o.route?.trim()), { message: "name the screen, or give its route" }),
+  response: z.object({
+    ok: z.literal(true),
+    route: z.string().min(1),
+    /** The page file, root-relative (core `promotionTarget`, `src/pages/Pricing.tsx`). */
+    file: z.string().min(1),
+    /** The page's default export, which the router renders. */
+    component: z.string().min(1),
+    router: z.enum(["react-router", "file-routes", "links", "none"]),
+    /** The router file the route was added to; unset for a file router, where the page file is the route. */
+    routerFile: z.string().optional(),
+    /** Root-relative files written: the page, and the router file when one changed. */
+    files: z.array(z.string()),
+    message: z.string(),
+    step: z.number().int().min(0).optional(),
+  }),
+});
+
 /** The blank-canvas draft commands, for `COMMANDS`. */
-export const blankDraftsCommands = [newBlankDraftCommand, blankArrangementCommand, arrangeBlankDraftCommand, draftFileDepthCommand];
+export const blankDraftsCommands = [
+  newBlankDraftCommand,
+  blankArrangementCommand,
+  arrangeBlankDraftCommand,
+  draftFileDepthCommand,
+  makeDraftPageCommand,
+];
