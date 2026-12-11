@@ -132,6 +132,27 @@ describe("runEdit with the check pass", () => {
     expect(done.diffs?.[0]?.diff).toContain('+      <h1 data-inspa-edit="a" style={{ color: "var(--color-accent)" }}>Invoices</h1>');
   });
 
+  it("keeps the designer's answer for the retry: a question answered in the first attempt is not asked again (#1201)", async () => {
+    const asked: string[] = [];
+    const ask = async (q: { text: string }) => {
+      asked.push(q.text);
+      return "Yes";
+    };
+    const { agent, events, done, app } = await edit(`make the title red ask: Bold or caps?\n- color: ${hex("4f46e6")}`, { ask });
+    // The check sent it back once, and the designer was asked once, not twice.
+    expect(agent.tasks).toHaveLength(2);
+    expect(agent.tasks[1]!.check).toMatchObject({ attempt: 2 });
+    expect(asked).toEqual(["Bold or caps?"]);
+    expect(agent.tasks[0]!.answers).toBeUndefined();
+    expect(agent.tasks[1]!.answers).toEqual([{ question: "Bold or caps?", answer: "Yes" }]);
+    const status = events.filter((e) => e.type === "agent-output" && e.event.type === "status").map((e) => (e.type === "agent-output" ? e.event.message : ""));
+    expect(status.filter((m) => m.startsWith("FakeAgent: the designer answered"))).toEqual(['FakeAgent: the designer answered "Yes"']);
+    expect(status).toContain('FakeAgent: already answered "Yes", not asking again');
+    // And the step still lands on-system, as one step.
+    expect(app).toContain('color: "var(--color-accent)"');
+    expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: false });
+  });
+
   it("sends back a Tailwind arbitrary value (p-[8px]) once with the token to use, and lands it on-system", async () => {
     const { agent, done, app } = await edit("pad the title", {}, new ArbitraryAgent());
     expect(agent.tasks).toHaveLength(2);

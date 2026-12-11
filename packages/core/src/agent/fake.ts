@@ -773,7 +773,11 @@ export class FakeAgent implements AgentAdapter {
     emit({ type: "status", message: `FakeAgent: editing ${target.file}:${target.line}` });
     // RN-6: a prompt with `ask: <question>` makes the agent call ask_designer and wait before it edits anything.
     const asked = /\bask:\s*([^\n]+)/i.exec(task.prompt)?.[1]?.trim();
-    if (asked && opts.ask) {
+    // #1201: a question the designer already answered in this run (a check-pass retry, a one fix) is not asked again.
+    const known = asked ? task.answers?.find((a) => a.question === asked) : undefined;
+    if (known) {
+      emit({ type: "status", message: `FakeAgent: already answered "${known.answer}", not asking again` });
+    } else if (asked && opts.ask) {
       const answer = await opts.ask({ text: asked, quickAnswers: ["Yes", "No"], target: `${target.file}:${target.line}` });
       emit({ type: "status", message: `FakeAgent: the designer answered "${answer}"` });
       throwIfAborted(opts.signal);
