@@ -91,7 +91,10 @@ describe("withFileRoute (SR-10)", () => {
 
   it("names an anonymous default, reuses a tanstack import, and handles `export { X as default }`", () => {
     expect(withFileRoute(`export default function () {\n  return null;\n}\n`, "/a")).toContain(`function RoutePage() {`);
-    const out = withFileRoute(`import { Link } from "@tanstack/react-router";\nfunction P() { return <Link to="/" />; }\nexport { P as default }; // inspa: seed\n`, "/b");
+    const out = withFileRoute(
+      `import { Link } from "@tanstack/react-router";\nfunction P() { return <Link to="/" />; }\nexport { P as default }; // inspa: seed\n`,
+      "/b",
+    );
     expect(out).toContain(`import { createFileRoute, Link } from "@tanstack/react-router";`);
     expect(out).not.toContain("as default");
     expect(out).toContain(`export const Route = createFileRoute("/b")({ component: P });`);
@@ -131,10 +134,7 @@ describe("fileRoutedPage / routeTreeWithFile (SR-10)", () => {
     expect(r.also).toEqual([
       {
         file: "src/routeTree.gen.ts",
-        data: TREE.replace(
-          `from "./routes/invoices.js";`,
-          `from "./routes/invoices.js";\nimport { Route as PricingRouteImport } from "./routes/pricing.js";`,
-        )
+        data: TREE.replace(`from "./routes/invoices.js";`, `from "./routes/invoices.js";\nimport { Route as PricingRouteImport } from "./routes/pricing.js";`)
           .replace(
             `"/invoices", getParentRoute: () => rootRouteImport } as never);`,
             `"/invoices", getParentRoute: () => rootRouteImport } as never);\nconst PricingRoute = PricingRouteImport.update({ id: "/pricing", path: "/pricing", getParentRoute: () => rootRouteImport } as never);`,

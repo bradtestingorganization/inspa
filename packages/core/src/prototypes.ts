@@ -152,7 +152,8 @@ export function withFileRoute(code: string, route: string): string {
     component = fn[1] ?? "RoutePage";
     out = out.slice(0, fn.index) + `function ${component}(` + out.slice(fn.index + fn[0].length);
   } else {
-    const named = /^export\s+default\s+([A-Za-z_$][\w$]*)\s*;?[ \t]*\n?/m.exec(out) ?? /^export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}\s*;?[^\n]*\n?/m.exec(out);
+    const named =
+      /^export\s+default\s+([A-Za-z_$][\w$]*)\s*;?[ \t]*\n?/m.exec(out) ?? /^export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}\s*;?[^\n]*\n?/m.exec(out);
     if (named) {
       component = named[1]!;
       out = out.slice(0, named.index) + out.slice(named.index + named[0].length);
@@ -161,8 +162,7 @@ export function withFileRoute(code: string, route: string): string {
   if (!component) throw new PrototypePromotionError(`This screen has no default export to serve at ${route}, so it can't be a TanStack route`);
   const tanstackImport = /^import\s*\{([^}]*)\}\s*from\s*["']@tanstack\/react-router["'];?/m.exec(out);
   if (tanstackImport) {
-    if (!/\bcreateFileRoute\b/.test(tanstackImport[1]!))
-      out = out.replace(tanstackImport[0], tanstackImport[0].replace("{", "{ createFileRoute,"));
+    if (!/\bcreateFileRoute\b/.test(tanstackImport[1]!)) out = out.replace(tanstackImport[0], tanstackImport[0].replace("{", "{ createFileRoute,"));
   } else out = `import { createFileRoute } from "@tanstack/react-router";\n${out}`;
   return `${out.replace(/\n*$/, "\n")}\nexport const Route = createFileRoute(${JSON.stringify(route)})({ component: ${component} });\n`;
 }
@@ -210,7 +210,10 @@ export function routeTreeWithFile(root: string, routesDir: string, file: string,
   let out = tree.replace(lastImport[0], `${lastImport[0]}\n${importLine}`);
   const lastUpdate = updates.at(-1)![0];
   out = out.replace(lastUpdate, `${lastUpdate}\n${updateLine}`);
-  out = out.replace(/(_addFileChildren\(\{)([^}]*)(\}\))/, (_m, a: string, list: string, b: string) => `${a}${list.replace(/\s*$/, "")}, ${name}Route${/\s$/.test(list) ? " " : ""}${b}`);
+  out = out.replace(
+    /(_addFileChildren\(\{)([^}]*)(\}\))/,
+    (_m, a: string, list: string, b: string) => `${a}${list.replace(/\s*$/, "")}, ${name}Route${/\s$/.test(list) ? " " : ""}${b}`,
+  );
   return { file: treeRel, data: out };
 }
 

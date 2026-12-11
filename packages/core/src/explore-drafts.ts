@@ -41,14 +41,7 @@ import type { OnSystemScore } from "@inspa/protocol";
 import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
-import {
-  fileRoutedPage,
-  promotePrototypeSource,
-  promotionTarget,
-  PrototypePromotionError,
-  validPromotionFile,
-  validPromotionRoute,
-} from "./prototypes.js";
+import { fileRoutedPage, promotePrototypeSource, promotionTarget, PrototypePromotionError, validPromotionFile, validPromotionRoute } from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
@@ -901,7 +894,12 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
     if (newDir && !dirExisted) rmSync(newDir, { recursive: true, force: true });
-    else for (const f of written) before.has(f) ? writeFileSync(path.join(root, f), before.get(f)!) : rmSync(path.join(root, f), { force: true });
+    else
+      for (const f of written) {
+        const was = before.get(f);
+        if (was) writeFileSync(path.join(root, f), was);
+        else rmSync(path.join(root, f), { force: true });
+      }
     throw e;
   }
 }
