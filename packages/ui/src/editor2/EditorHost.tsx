@@ -473,8 +473,10 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
       // Start something new is a new project (its own folder and session): the launcher's New project screen.
       startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
+      // A draft (#1182) is its own folder (HomeDraft.project is its path): the launcher opens that folder.
       openItem: (item) => {
-        if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
+        if (item.kind === "draft") void toLauncher({ open: item.project });
+        else if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
       },
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
       pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
