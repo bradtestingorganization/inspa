@@ -432,7 +432,12 @@ export async function readExploreOptionSet(root: string, sessionId: string, name
  * Mark explore draft `id` as an option that lost a pick (#1309): its record gets `rejected`, its files stay. One
  * change to the ref. Undefined when the session has no draft by that id.
  */
-export async function markExploreDraftRejected(root: string, sessionId: string, id: string, rejected: ExploreRejected): Promise<ExploreDraftRecord | undefined> {
+export async function markExploreDraftRejected(
+  root: string,
+  sessionId: string,
+  id: string,
+  rejected: ExploreRejected,
+): Promise<ExploreDraftRecord | undefined> {
   const ref = exploreRef(sessionId);
   if (!isDraftName(id)) return undefined;
   const r = ExploreRejectedSchema.safeParse(rejected);

@@ -131,22 +131,42 @@ describe("keepOpenOptions", () => {
 
   it("refuses two options with one letter and a bad name", async () => {
     const o = options();
-    await expect(keepOpenOptions(root, { session: SESSION, name: "x", prompt: "p", options: [o[0]!, { ...o[1]!, letter: "A" }] })).rejects.toThrow(/share a letter/);
+    await expect(keepOpenOptions(root, { session: SESSION, name: "x", prompt: "p", options: [o[0]!, { ...o[1]!, letter: "A" }] })).rejects.toThrow(
+      /share a letter/,
+    );
     await expect(keepOpenOptions(root, { session: SESSION, name: "Bad Name", prompt: "p", options: o })).rejects.toThrow(/draft name/);
   });
 });
 
 describe("pickOpenOption", () => {
   it("removes the pick's draft, marks the others Rejected with the criteria and reasons, and records the trail", async () => {
-    await keepOpenOptions(root, { session: SESSION, name: "overdue", prompt: "Make overdue louder everywhere", options: options(), criteria: ["reads at a glance"] });
-    const set = await pickOpenOption(root, SESSION, "overdue", { picked: "b", why: "loud but calm", rejected: { A: "only one screen", c: "too red" }, step: 3 });
+    await keepOpenOptions(root, {
+      session: SESSION,
+      name: "overdue",
+      prompt: "Make overdue louder everywhere",
+      options: options(),
+      criteria: ["reads at a glance"],
+    });
+    const set = await pickOpenOption(root, SESSION, "overdue", {
+      picked: "b",
+      why: "loud but calm",
+      rejected: { A: "only one screen", c: "too red" },
+      step: 3,
+    });
     expect(set.decided).toMatchObject({ picked: "B", why: "loud but calm", step: 3 });
     expect(set.options.map((o) => o.verdict)).toEqual(["rejected", "picked", "rejected"]);
     expect(set.options[1]!.draft).toBeUndefined();
 
     const drafts = await listExploreDrafts(root, SESSION);
     expect(drafts.map((d) => d.id)).toEqual(["overdue-a", "overdue-c"]);
-    expect(drafts[0]!.rejected).toMatchObject({ pick: "overdue", option: "A", won: "B", reasons: ["only one screen"], criteria: ["reads at a glance"], metrics: { onSystem: 1 } });
+    expect(drafts[0]!.rejected).toMatchObject({
+      pick: "overdue",
+      option: "A",
+      won: "B",
+      reasons: ["only one screen"],
+      criteria: ["reads at a glance"],
+      metrics: { onSystem: 1 },
+    });
     expect(drafts[1]!.rejected).toMatchObject({ option: "C", reasons: ["too red"] });
 
     const intent = await readPickIntent(root, SESSION, "overdue");

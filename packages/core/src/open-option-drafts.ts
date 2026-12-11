@@ -288,7 +288,8 @@ export async function keepAllOpenOptions(root: string, session: string, name: st
   };
   let record: IntentRecord = (await readPickIntent(root, session, name)) ?? { draft: name, references: [], takes: [], offSystem: [] };
   record = { ...record, asked: set.prompt };
-  for (const o of next.options) record = withTake(record, { letter: o.label, summary: o.summary || `option ${o.label}`, note: `kept${o.draft ? ` · explore/${o.draft}` : ""}` });
+  for (const o of next.options)
+    record = withTake(record, { letter: o.label, summary: o.summary || `option ${o.label}`, note: `kept${o.draft ? ` · explore/${o.draft}` : ""}` });
   await writePickIntent(root, session, name, record);
   await writeExploreOptionSet(root, session, name, `${JSON.stringify(next, null, 2)}\n`);
   return next;

@@ -77,7 +77,11 @@ describe("×3 with nothing selected keeps each option as an explore draft set (#
   it("AC1 + AC3: three options, each listing its screens; B's draft holds B's version of every screen; git status clean", async () => {
     const { repo, state, base } = await ledgerly();
     const res = await post(base, "/api/variants", ASK);
-    const out = (await res.json()) as { variants: Array<{ letter: string; branch: string; changedFiles: string[] }>; optionSet?: OptionSetBody; error?: string };
+    const out = (await res.json()) as {
+      variants: Array<{ letter: string; branch: string; changedFiles: string[] }>;
+      optionSet?: OptionSetBody;
+      error?: string;
+    };
     expect(res.status, out.error).toBe(200);
     const set = out.optionSet!;
     expect(set, JSON.stringify(out).slice(0, 400)).toBeDefined();
@@ -120,13 +124,26 @@ describe("×3 with nothing selected keeps each option as an explore draft set (#
 
   it("AC2: pick B lands B's files in one step, ⌘Z takes all of them back; A and C stay as explore drafts with the reason", async () => {
     const { repo, state, base } = await ledgerly();
-    const made = (await (await post(base, "/api/variants", ASK)).json()) as { variants: Array<{ id: string; letter: string; changedFiles: string[] }>; optionSet: OptionSetBody };
+    const made = (await (await post(base, "/api/variants", ASK)).json()) as {
+      variants: Array<{ id: string; letter: string; changedFiles: string[] }>;
+      optionSet: OptionSetBody;
+    };
     const b = made.variants.find((v) => v.letter === "b")!;
     const before = new Map<string, string>();
     for (const f of b.changedFiles) before.set(f, await readFile(path.join(repo, f), "utf8"));
 
-    const res = await post(base, "/api/variants/continue", { id: b.id, why: "loud but calm", rejected: { A: "too red", C: "too busy" }, criteria: ["reads at a glance"] });
-    const out = (await res.json()) as { step: { n: number }; kept?: { takes: Array<{ letter: string; verdict: string; explore?: string }> }; keptError?: string; error?: string };
+    const res = await post(base, "/api/variants/continue", {
+      id: b.id,
+      why: "loud but calm",
+      rejected: { A: "too red", C: "too busy" },
+      criteria: ["reads at a glance"],
+    });
+    const out = (await res.json()) as {
+      step: { n: number };
+      kept?: { takes: Array<{ letter: string; verdict: string; explore?: string }> };
+      keptError?: string;
+      error?: string;
+    };
     expect(res.status, out.error).toBe(200);
     expect(out.keptError).toBeUndefined();
     expect(out.kept!.takes.map((t) => [t.letter, t.verdict])).toEqual([
