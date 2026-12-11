@@ -8,8 +8,10 @@
  *   the first snapshot of a project shows the notice and asks once; the host remembers the answer per project.
  * - **Private link** (Cloud): the same snapshot kept by inspa Cloud behind sign-in (`commands.privateLink`).
  *
- * Nothing is asked of the host until a link is chosen. Drafts have no route yet, so a snapshot leaves them out. No
- * git words (Decisions › No git words): a reason from the host that has one is replaced by a plain sentence unless
+ * Nothing is asked of the host until a link is chosen. A draft frame (a screen draft or an explore draft) has no
+ * route in the built app, so it goes in as a draft the host takes a picture of at its harness page, and the link shows
+ * the drafts side by side at a lo-fi look: an explore set of three is a crit link of three options (DX-3, #1197;
+ * master doc › PF-Explore 03 Crit). No git words (Decisions › No git words): a reason from the host that has one is replaced by a plain sentence unless
  * "I ship code" is on.
  *
  * A draft file (SY-3 › Trust and explore, draft column: "Share a link (live or snapshot, no Pages or branch words)")
@@ -19,7 +21,7 @@
  */
 import { useState } from "react";
 import type { Frame } from "../doc.js";
-import { useCommands, useDoc, useSession, useView, type SnapshotFrame, type SnapshotRequest } from "../stores.js";
+import { useCommands, useDoc, useSession, useView, type SnapshotDraft, type SnapshotFrame, type SnapshotRequest } from "../stores.js";
 
 const CLOUD = "Needs inspa Cloud";
 const NO_RELAY = "Live links come with the relay; not in this editor yet";
@@ -28,6 +30,10 @@ const GIT_WORDS = /\b(PRs?|MRs?|pull requests?|branch(es)?|commits?|push(ed|es)?
 const HOST_WORDS = /\b(GitHub|GitLab|Pages|repos?|repositor(y|ies)|remotes?)\b/i;
 /** The snapshot route takes at most 40 screens (protocol `share.snapshot.publish`). */
 const MAX_FRAMES = 40;
+/** And at most 12 drafts. */
+const MAX_DRAFTS = 12;
+/** A draft's harness page on the app: the only pages the host shoots for a draft (protocol `SnapshotDraftSchema`). */
+const HARNESS = /^\/__inspa\/(proto\/|component\?)/;
 
 /**
  * A reason to show as it is, or a plain one when it has git words and "I ship code" is off. In a draft file (`draft`)
@@ -70,7 +76,7 @@ export function shareWords(draft: boolean): ShareWords {
     return {
       snapshotNote: "free",
       snapshotTitle: (what) => `A copy of ${what} that anyone with the link can open`,
-      noTargets: "Draft frames can't be snapshotted yet; share a Live link",
+      noTargets: "Nothing on this canvas can be snapshotted yet; share a Live link",
       unsupported: "Snapshot links can't be published for this file yet.",
       stillWorks: "Live links still work.",
       notLiveYet: "The link works once sharing is turned on for this project.",
@@ -81,7 +87,7 @@ export function shareWords(draft: boolean): ShareWords {
   return {
     snapshotNote: "GitHub Pages · free",
     snapshotTitle: (what) => `A static copy of ${what} on your GitHub Pages`,
-    noTargets: "Drafts have no route yet; select a screen of the app",
+    noTargets: "Nothing picked can be snapshotted yet; select a screen or a draft",
     unsupported: "Snapshot links can't be published for this project.",
     stillWorks: "Live and Private links still work.",
     notLiveYet: PAGES_OFF,
@@ -115,6 +121,35 @@ export function snapshotFrames(frames: readonly Frame[], selection: readonly str
     });
 }
 
+/**
+ * The draft frames a snapshot carries: the selected ones, else every one, that show a harness page on the app (a draft
+ * the app isn't serving yet has nothing to take a picture of), at most 12. Its id is the frame's, in file-name letters.
+ */
+export function snapshotDrafts(frames: readonly Frame[], selection: readonly string[]): SnapshotDraft[] {
+  const picked = selection.length ? frames.filter((f) => selection.includes(f.id)) : frames;
+  const used = new Set<string>();
+  const out: SnapshotDraft[] = [];
+  for (const f of picked) {
+    // A screen draft's take and an explore draft carry their file where a screen has its route; a blank draft has
+    // no page yet. What makes it a draft here is the harness page it shows.
+    if (!f.src || out.length >= MAX_DRAFTS || (!f.draft && f.route.startsWith("/"))) continue;
+    let route: string;
+    try {
+      const u = new URL(f.src);
+      route = `${u.pathname}${u.search}`;
+    } catch {
+      continue;
+    }
+    if (!HARNESS.test(route) || route.length > 2000) continue;
+    let id = f.id.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120) || "draft";
+    for (let n = 2; used.has(id); n++) id = `${id.replace(/-\d+$/, "")}-${n}`;
+    used.add(id);
+    const size = (n: number) => Math.min(10_000, Math.max(1, Math.round(n)));
+    out.push({ id, name: f.name.trim().slice(0, 200) || "Draft", route, width: size(f.w), height: size(f.h) });
+  }
+  return out;
+}
+
 type Snap =
   | { at: "idle" }
   | { at: "checking" }
@@ -136,15 +171,22 @@ export function ShareLinks() {
   const [liveError, setLiveError] = useState<string | null>(null);
 
   const targets = snapshotFrames(frames, selection);
-  const first = targets[0];
-  const title = targets.length === 1 && first ? first.name : (project ?? "Snapshot");
-  const canSnapshot = !!c.publishSnapshot && targets.length > 0;
+  const drafts = snapshotDrafts(frames, selection);
+  const count = targets.length + drafts.length;
+  const only = targets[0] ?? drafts[0];
+  const title = count === 1 && only ? only.name : (project ?? "Snapshot");
+  const canSnapshot = !!c.publishSnapshot && count > 0;
   const busy = snap.at === "checking" || snap.at === "publishing";
 
   const publish = async (acceptNotice: boolean) => {
     if (!c.publishSnapshot) return;
     setSnap({ at: "publishing" });
-    const req: SnapshotRequest = { title, frames: targets, ...(acceptNotice ? { acceptNotice: true } : {}) };
+    const req: SnapshotRequest = {
+      title,
+      frames: targets,
+      ...(drafts.length ? { drafts } : {}),
+      ...(acceptNotice ? { acceptNotice: true } : {}),
+    };
     try {
       const r = await c.publishSnapshot(req);
       if (r.ok) setSnap({ at: "done", url: r.url, ...(r.note ? { note: plainReason(r.note, shipCode, words.notLiveYet, draft) } : {}) });
@@ -180,9 +222,9 @@ export function ShareLinks() {
 
   const snapshotTitle = !c.publishSnapshot
     ? "Not wired in this editor yet (#312)"
-    : targets.length === 0
+    : count === 0
       ? words.noTargets
-      : words.snapshotTitle(targets.length === 1 ? title : `${targets.length} screens`);
+      : words.snapshotTitle(count === 1 ? title : drafts.length && !targets.length ? `${count} drafts` : `${count} screens`);
 
   return (
     <div role="group" data-testid="editor-share-links" aria-label="Share a link" style={LIST}>

@@ -401,9 +401,25 @@ export interface SnapshotFrame {
   height?: number;
 }
 
+/**
+ * One draft frame of a snapshot (DX-3, #1197): a screen draft or an explore draft has no route in the built app, so
+ * the host takes a picture of its harness page (`route`, on the app) and the link shows it at a lo-fi look.
+ */
+export interface SnapshotDraft {
+  /** Letters, digits, `-` and `_`: the picture's file name. */
+  id: string;
+  name: string;
+  /** The harness page, root-absolute: `/__inspa/component?name=...` or `/__inspa/proto/<slug>`. */
+  route: string;
+  width?: number;
+  height?: number;
+}
+
 export interface SnapshotRequest {
   title: string;
   frames: SnapshotFrame[];
+  /** Draft frames, shown side by side as lo-fi pictures. */
+  drafts?: SnapshotDraft[];
   /** The designer accepted the public notice just now. */
   acceptNotice?: boolean;
 }

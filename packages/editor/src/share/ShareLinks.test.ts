@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DRAFT_PUBLIC_NOTICE, plainReason, shareNotice, shareWords } from "./ShareLinks.js";
+import type { Frame } from "../doc.js";
+import { DRAFT_PUBLIC_NOTICE, plainReason, shareNotice, shareWords, snapshotDrafts, snapshotFrames } from "./ShareLinks.js";
 
 // E14 SY-3 › Trust and explore, draft column: "Share a link (live or snapshot, no Pages or branch words)".
 const HOSTING = /\b(GitHub|GitLab|Pages|repos?|repositor(y|ies)|remotes?)\b/i;
@@ -73,5 +74,55 @@ describe("Share in a repo file is unchanged", () => {
     expect(plainReason("GitHub Pages isn't turned on.", false, "plain")).toBe("GitHub Pages isn't turned on.");
     expect(plainReason("The branch couldn't be pushed.", false, "plain")).toBe("plain");
     expect(plainReason("The branch couldn't be pushed.", true, "plain")).toBe("The branch couldn't be pushed.");
+  });
+});
+
+describe("draft frames in a snapshot (DX-3, #1197)", () => {
+  const app = "http://127.0.0.1:5199";
+  const screen: Frame = { id: "s1", name: "Invoices", route: "/invoices", x: 0, y: 0, w: 1280, h: 800, src: `${app}/invoices` };
+  const explore = (t: string): Frame => ({
+    id: `explore:dense-${t}`,
+    name: `Option ${t.toUpperCase()}`,
+    route: `inspa/drafts/dense-${t}/A.tsx`,
+    x: 0,
+    y: 900,
+    w: 640,
+    h: 480.4,
+    src: `${app}/__inspa/component?name=Dense${t.toUpperCase()}&file=x&single=1`,
+  });
+  const set = ["a", "b", "c"].map(explore);
+  const take: Frame = { id: "take:plans:A", name: "Plans · A", route: "inspa/drafts/plans/A.tsx", x: 0, y: 0, w: 390, h: 844, src: `${app}/__inspa/proto/plans?take=A` };
+  const blank: Frame = { id: "bd:1", name: "New", route: "", x: 0, y: 0, w: 400, h: 300, src: null, draft: true };
+
+  it("an explore set of three goes in as three drafts at their harness pages; screens stay frames", () => {
+    expect(snapshotDrafts([screen, ...set], [])).toEqual(
+      ["a", "b", "c"].map((t) => ({
+        id: `explore-dense-${t}`,
+        name: `Option ${t.toUpperCase()}`,
+        route: `/__inspa/component?name=Dense${t.toUpperCase()}&file=x&single=1`,
+        width: 640,
+        height: 480,
+      })),
+    );
+    expect(snapshotFrames([screen, ...set], []).map((f) => f.route)).toEqual(["/invoices"]);
+  });
+
+  it("follows the selection, takes a screen draft's take, and skips a draft with no page or a page off the harness", () => {
+    expect(snapshotDrafts([screen, ...set], ["explore:dense-b"]).map((d) => d.id)).toEqual(["explore-dense-b"]);
+    expect(snapshotDrafts([take, blank], [])).toEqual([{ id: "take-plans-A", name: "Plans · A", route: "/__inspa/proto/plans?take=A", width: 390, height: 844 }]);
+    expect(snapshotDrafts([{ ...explore("d"), src: `${app}/admin` }], [])).toEqual([]);
+    expect(snapshotDrafts([screen], [])).toEqual([]);
+  });
+
+  it("ids are file-name safe and unique; at most 12 drafts", () => {
+    const twins = [explore("a"), { ...explore("a"), id: "explore/dense-a" }];
+    expect(snapshotDrafts(twins, []).map((d) => d.id)).toEqual(["explore-dense-a", "explore-dense-a-2"]);
+    const many = Array.from({ length: 15 }, (_, i) => ({ ...explore("a"), id: `explore:x${i}` }));
+    expect(snapshotDrafts(many, [])).toHaveLength(12);
+  });
+
+  it("a draft file's words for nothing to snapshot name no host, git word, app or route", () => {
+    expect(shareWords(true).noTargets).not.toMatch(HOSTING);
+    expect(shareWords(true).noTargets).not.toMatch(GIT_WORDS);
   });
 });
