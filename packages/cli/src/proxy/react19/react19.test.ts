@@ -130,6 +130,8 @@ describe("the early script", () => {
     expect(script.body.startsWith((await loadEarlySource(overlayDir))!)).toBe(true);
     expect(script.body).toContain("win.__INSPA_R19__ =");
     expect(script.body).toContain("rewriteSockets");
+    // And the rebuilds' `inspa:hot-update` for the overlay (#950, ../hot-update-tap.ts).
+    expect(script.body).toContain("tapHotUpdates");
     expect((await call(withCapture.url, EARLY_PATH, "HEAD")).headers["content-length"]).toBe(String(Buffer.byteLength(script.body)));
     expect((await call(withCapture.url, EARLY_PATH, "POST")).status).toBe(405);
     expect(asked).toEqual([]);

@@ -30,6 +30,7 @@ class FakeApp {
   signedIn = false;
   sockets = new Set<Duplex>();
   hmr = new Set<Duplex>();
+  streams = new Set<http.ServerResponse>();
 
   get origin(): string {
     return `http://127.0.0.1:${this.port}`;
@@ -46,6 +47,15 @@ class FakeApp {
       if (req.url === "/settings?abs=1" && !this.signedIn) {
         res.writeHead(302, { Location: `${this.origin}/login?next=%2Fsettings` });
         res.end();
+        return;
+      }
+      // webpack-hot-middleware's event stream: its heartbeat, then whatever `event` is given.
+      if (req.url === "/__webpack_hmr") {
+        res.writeHead(200, { "Content-Type": "text/event-stream;charset=utf-8", "Cache-Control": "no-cache" });
+        res.write("\n");
+        res.write("data: \uD83D\uDC93\n\n");
+        this.streams.add(res);
+        res.on("close", () => this.streams.delete(res));
         return;
       }
       if (req.url === "/elsewhere") {
@@ -96,6 +106,15 @@ class FakeApp {
 
   broadcast(message: unknown): void {
     for (const s of this.hmr) s.write(textFrame(JSON.stringify(message)));
+  }
+
+  /** One event on every `/__webpack_hmr` stream, split across two writes as a stream may arrive. */
+  event(message: unknown): void {
+    const text = `data: ${JSON.stringify(message)}\n\n`;
+    for (const r of this.streams) {
+      r.write(text.slice(0, 7));
+      r.write(text.slice(7));
+    }
   }
 
   /** Stop like a killed dev server: the port is freed and every connection is dropped. */
@@ -375,7 +394,7 @@ describe("crashed (FR-8, #442)", () => {
     hmr([{ type: "js-update", path: "/src/InvoiceTable.tsx", acceptedPath: "/src/InvoiceTable.tsx", timestamp: 2 }]);
     expect(tracker.status("invoices")).toBeUndefined();
     expect(tracker.status("settings")).toMatchObject({ kind: "crashed" });
-    // Next's and webpack-dev-server's messages never clear a crash (their `sync` and `ok` also come on connecting).
+    // Next's and webpack-dev-server's results with no build start on their socket clear nothing (they come on connecting).
     tracker.signal({ kind: "hmr", via: "next", message: { action: "built", errors: [] } });
     tracker.signal({ kind: "hmr", via: "webpack", message: { type: "ok" } });
     expect(tracker.status("settings")).toMatchObject({ kind: "crashed" });
@@ -423,6 +442,124 @@ describe("crashed (FR-8, #442)", () => {
     expect(t.status("settings")).toMatchObject({ kind: "crashed", message: "Error: no file" });
     for (const e of seen) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
     t.close();
+  });
+});
+
+describe("webpack rebuilds (FR-8, #950)", () => {
+  const crash = { kind: "crashed", message: "TypeError: items is undefined", source: { file: "src/InvoiceTable.tsx", line: 42, column: 13 }, stack: "" } as const;
+  const moduleError = { message: "Module not found: Can't resolve './Missing'", moduleName: "./src/InvoiceTable.tsx", loc: "3:1-28" };
+
+  /** A hot-reload socket at `path` through the proxy; resolves once it is open. */
+  async function socketAt(path: string): Promise<WebSocket> {
+    const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}${path}`);
+    await new Promise<void>((resolve, reject) => {
+      ws.addEventListener("open", () => resolve(), { once: true });
+      ws.addEventListener("error", () => reject(new Error("socket failed")), { once: true });
+    });
+    return ws;
+  }
+
+  /** Lets the messages sent so far reach the tracker (the proxy reads them off the socket). */
+  const settle = async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    await tracker.idle();
+  };
+
+  it("Next: a connect-time sync clears nothing; an error then a rebuild clears the build and the crash", async () => {
+    await tracker.report({ frameId: "invoices", status: crash });
+    const ws = await socketAt("/_next/webpack-hmr");
+    await until(() => app.hmr.size === 1, "the socket");
+    app.broadcast({ action: "sync", hash: "a1", errors: [], warnings: [], versionInfo: {} });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
+    // A rebuild that fails ran nothing: the build breaks, the crash stays.
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "built", hash: "b2", errors: [moduleError], warnings: [] });
+    await until(() => !tracker.build().ok, "the broken build");
+    expect(tracker.build()).toMatchObject({ ok: false, source: { file: "src/InvoiceTable.tsx", line: 3, column: 1 } });
+    expect(tracker.status("invoices")).toEqual(crash);
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "built", hash: "c3", errors: [], warnings: [] });
+    await until(() => tracker.status("invoices") === undefined, "the crash cleared");
+    expect(tracker.build()).toEqual({ ok: true });
+    expect(frameEvents().at(-1)).toEqual({ type: "frames.status.changed", frameId: "invoices", status: { kind: "live" } });
+    expect(buildEvents().map((e) => (e as { ok: boolean }).ok)).toEqual([false, true]);
+    ws.close();
+  });
+
+  it("webpack-dev-server: a connect-time ok clears nothing; invalid then errors breaks the build, invalid then ok clears both", async () => {
+    await tracker.report({ frameId: "invoices", status: crash });
+    await tracker.report({ frameId: "settings", status: crash });
+    const ws = await socketAt("/ws");
+    await until(() => app.hmr.size === 1, "the socket");
+    for (const m of [{ type: "hot" }, { type: "liveReload" }, { type: "hash", data: "a1" }, { type: "ok" }]) app.broadcast(m);
+    await settle();
+    expect(tracker.all()).toHaveLength(2);
+    app.broadcast({ type: "invalid" });
+    app.broadcast({ type: "hash", data: "b2" });
+    app.broadcast({ type: "errors", data: [moduleError] });
+    await until(() => !tracker.build().ok, "the broken build");
+    expect(tracker.all()).toHaveLength(2);
+    app.broadcast({ type: "invalid" });
+    app.broadcast({ type: "hash", data: "c3" });
+    app.broadcast({ type: "ok" });
+    await until(() => tracker.all().length === 0, "the crashes cleared");
+    expect(tracker.build()).toEqual({ ok: true });
+    // A second ok with no build before it (another socket connecting, a reconnect) is not a rebuild either.
+    await tracker.report({ frameId: "invoices", status: crash });
+    app.broadcast({ type: "ok" });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
+    ws.close();
+  });
+
+  it("webpack-hot-middleware's /__webpack_hmr stream: a connect-time sync clears nothing, an error then a rebuild clears both", async () => {
+    await tracker.report({ frameId: "invoices", status: crash });
+    const ctrl = new AbortController();
+    const res = await fetch(`${proxy.url}/__webpack_hmr`, { signal: ctrl.signal, headers: { accept: "text/event-stream" } });
+    expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
+    const body = res.body!.getReader();
+    const received: string[] = [];
+    void (async () => {
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { done, value } = await body.read().catch(() => ({ done: true, value: undefined }));
+        if (done) return;
+        received.push(decoder.decode(value, { stream: true }));
+      }
+    })();
+    await until(() => app.streams.size === 1, "the stream");
+    app.event({ action: "sync", hash: "a1", errors: [], warnings: [] });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
+    app.event({ action: "building" });
+    app.event({ action: "built", hash: "b2", errors: [moduleError], warnings: [] });
+    await until(() => !tracker.build().ok, "the broken build");
+    expect(tracker.status("invoices")).toEqual(crash);
+    app.event({ action: "building" });
+    app.event({ action: "built", hash: "c3", errors: [], warnings: [] });
+    await until(() => tracker.status("invoices") === undefined, "the crash cleared");
+    expect(tracker.build()).toEqual({ ok: true });
+    // The page got the stream unchanged, heartbeat included.
+    await until(() => received.join("").includes('"c3"'), "the relayed events");
+    expect(received.join("")).toContain("data: \uD83D\uDC93\n\n");
+    ctrl.abort();
+  });
+
+  it("reads a rebuild per socket: a build started on one socket and ended on another is no rebuild, and a lost socket forgets its start", () => {
+    tracker.signal({ kind: "hmr", via: "next", socket: 1, message: { action: "building" } });
+    void tracker.report({ frameId: "invoices", status: crash });
+    return tracker.idle().then(() => {
+      tracker.signal({ kind: "hmr", via: "next", socket: 2, message: { action: "built", errors: [] } });
+      expect(tracker.status("invoices")).toEqual(crash);
+      tracker.signal({ kind: "relay-lost", via: "next", socket: 1 });
+      tracker.signal({ kind: "hmr", via: "next", socket: 1, message: { action: "built", errors: [] } });
+      expect(tracker.status("invoices")).toEqual(crash);
+      // webpack-dev-server: `invalid` then `warnings` on one socket is a rebuild that ran.
+      tracker.signal({ kind: "hmr", via: "webpack", socket: 3, message: { type: "invalid" } });
+      tracker.signal({ kind: "hmr", via: "webpack", socket: 3, message: { type: "warnings", data: [] } });
+      expect(tracker.status("invoices")).toBeUndefined();
+    });
   });
 });
 
