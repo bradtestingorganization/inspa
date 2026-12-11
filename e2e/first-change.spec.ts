@@ -209,7 +209,8 @@ for (const s of STACKS) {
       // The launcher's open answer carries the support matrix's note for the stack (#1532, ON-2); kept to check below.
       const openAnswers: Promise<unknown>[] = [];
       page.on("response", (r) => {
-        if (r.request().method() === "POST" && /^\/api\/launcher\/(open|devserver\/session)$/.test(new URL(r.url()).pathname) && r.ok()) openAnswers.push(r.json().catch(() => null));
+        if (r.request().method() === "POST" && /^\/api\/launcher\/(open|devserver\/session)$/.test(new URL(r.url()).pathname) && r.ok())
+          openAnswers.push(r.json().catch(() => null));
       });
       await field.press("Enter");
       const refused = page.getByText(/doesn.t look like an app/i);

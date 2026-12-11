@@ -95,7 +95,10 @@ export const SUPPORT: readonly SupportRow[] = [
     variant: "pages-turbopack",
     react: "19",
     plugin: TURBOPACK_PLUGIN,
-    zeroConfig: { status: "untested", note: "no fixture opens a Pages Router app on Turbopack yet; the Pages Router on webpack is supported (next dev --webpack)" },
+    zeroConfig: {
+      status: "untested",
+      note: "no fixture opens a Pages Router app on Turbopack yet; the Pages Router on webpack is supported (next dev --webpack)",
+    },
     fixture: null,
   },
   { framework: "cra", react: "18", plugin: noPlugin, zeroConfig: ok, fixture: "cra5-react18" },
@@ -166,7 +169,8 @@ export function supportLabel(framework: SupportRow["framework"], variant: string
 export function supportTableMarkdown(): string {
   const cell = (m: ModeSupport) => describeSupport(m).replace(/\|/g, "\\|");
   const rows = SUPPORT.map(
-    (r) => `| ${supportLabel(r.framework, r.variant)} | ${r.react} | ${cell(r.plugin)} | ${cell(r.zeroConfig)} | ${r.fixture ? `\`${r.fixtureIn === "e2e" ? `e2e/fixtures/${r.fixture}` : r.fixture}\`` : "documented limit"} |`,
+    (r) =>
+      `| ${supportLabel(r.framework, r.variant)} | ${r.react} | ${cell(r.plugin)} | ${cell(r.zeroConfig)} | ${r.fixture ? `\`${r.fixtureIn === "e2e" ? `e2e/fixtures/${r.fixture}` : r.fixture}\`` : "documented limit"} |`,
   );
   return ["| Framework and build | React | Plugin mode | Zero-config mode | Proven by |", "| --- | --- | --- | --- | --- |", ...rows].join("\n");
 }

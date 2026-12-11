@@ -339,7 +339,6 @@ export function openBrowser(url: string): void {
   }
 }
 
-
 /** Attach to (or start) the dev server and start the Inspa server. */
 export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // An HTML/CSS project (the HTML/CSS workflow docs page): Inspa serves the folder itself, and the proxy adds the overlay.

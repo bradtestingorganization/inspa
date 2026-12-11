@@ -93,7 +93,12 @@ export function nodeInstalledBy(root: string): { managers: PackageManager[]; new
   return { managers: [...new Set(found.map((f) => f.pm))], newestMs: found.length ? Math.max(...found.map((f) => f.t)) : null };
 }
 
-export function nodeProjectDoctorDeps(runner: BoundedRunner, env: Record<string, string | undefined>, cliVersion: string, deadline: number = Date.now() + PORT_PROBE_MS): ProjectDoctorDeps {
+export function nodeProjectDoctorDeps(
+  runner: BoundedRunner,
+  env: Record<string, string | undefined>,
+  cliVersion: string,
+  deadline: number = Date.now() + PORT_PROBE_MS,
+): ProjectDoctorDeps {
   return {
     fs: nodeWorkspaceFs,
     env,
@@ -151,8 +156,10 @@ export interface ProjectChecks {
 }
 
 const ok = (id: string, message: string): DoctorLine => ({ id, ok: true, message }) as DoctorLine;
-const warn = (id: string, message: string, fix?: string): DoctorLine => ({ id, ok: false, severity: "warning", message, ...(fix ? { fix } : {}) }) as DoctorLine;
-const problem = (id: string, message: string, fix?: string): DoctorLine => ({ id, ok: false, severity: "error", message, ...(fix ? { fix } : {}) }) as DoctorLine;
+const warn = (id: string, message: string, fix?: string): DoctorLine =>
+  ({ id, ok: false, severity: "warning", message, ...(fix ? { fix } : {}) }) as DoctorLine;
+const problem = (id: string, message: string, fix?: string): DoctorLine =>
+  ({ id, ok: false, severity: "error", message, ...(fix ? { fix } : {}) }) as DoctorLine;
 
 const safe = <T>(read: () => T, fallback: T): T => {
   try {
@@ -185,13 +192,18 @@ const addCmd = (pm: PackageManager, spec: string) => (pm === "npm" ? `npm instal
 
 // --- monorepo ---------------------------------------------------------------------------------------
 
-function checkMonorepo(cwd: string, app: string | undefined, deps: ProjectDoctorDeps): { line: DoctorLine | null; dir: string | null; app: WorkspaceApp | null } {
+function checkMonorepo(
+  cwd: string,
+  app: string | undefined,
+  deps: ProjectDoctorDeps,
+): { line: DoctorLine | null; dir: string | null; app: WorkspaceApp | null } {
   const { fs } = deps;
   let r: ReturnType<typeof resolveApp>;
   try {
     r = resolveApp({ cwd, app, fs, file: deps.rememberedFile ?? rememberedAppsPath(deps.env) });
   } catch (e) {
-    if (e instanceof PickError) return { line: problem("monorepo", e.message.split("\n")[0]!, e.message.split("\n").slice(1).join(" ").trim() || undefined), dir: null, app: null };
+    if (e instanceof PickError)
+      return { line: problem("monorepo", e.message.split("\n")[0]!, e.message.split("\n").slice(1).join(" ").trim() || undefined), dir: null, app: null };
     throw e;
   }
   if (r.workspace.single) return { line: null, dir: r.kind === "dir" ? r.dir : cwd, app: r.kind === "dir" ? r.app : null };
@@ -221,13 +233,26 @@ function checkMonorepo(cwd: string, app: string | undefined, deps: ProjectDoctor
 
 function checkFramework(project: DetectedProject, react: string | null): DoctorLine {
   if (project.framework === "unknown" && project.reason === "package.json is not a valid JSON object") {
-    return problem("framework", `package.json in ${project.dir} is not valid JSON, so nothing can read it (npm, your dev server, Inspa).`, "Fix the JSON in package.json: a missing comma or quote is the usual cause.");
+    return problem(
+      "framework",
+      `package.json in ${project.dir} is not valid JSON, so nothing can read it (npm, your dev server, Inspa).`,
+      "Fix the JSON in package.json: a missing comma or quote is the usual cause.",
+    );
   }
   if (project.framework === "unknown") {
-    return warn("framework", `Inspa can't tell what kind of app is in ${project.dir}: ${project.reason ?? "no known framework"}.`, `Run \`inspa doctor\` in your app's folder, or ${PASS_URL_HINT}.`);
+    return warn(
+      "framework",
+      `Inspa can't tell what kind of app is in ${project.dir}: ${project.reason ?? "no known framework"}.`,
+      `Run \`inspa doctor\` in your app's folder, or ${PASS_URL_HINT}.`,
+    );
   }
   const label = supportLabel(project.framework, supportVariant(project));
-  if (!react) return warn("framework", `Framework: ${label}, but no React was found in package.json or node_modules.`, "Inspa edits React apps: add react to the app's dependencies.");
+  if (!react)
+    return warn(
+      "framework",
+      `Framework: ${label}, but no React was found in package.json or node_modules.`,
+      "Inspa edits React apps: add react to the app's dependencies.",
+    );
   return ok("framework", `Framework: ${label}, React ${react}.`);
 }
 
@@ -264,15 +289,23 @@ function checkSource(
   if (project.framework === "unknown") return result(warn("source", `Source: not checked, the framework is unknown. ${modes}`));
   if (imported && installedVersion(deps.fs, project.dir, imported) === null) {
     // The config imports it and it is not there: the dev server fails on that import.
-    return result(problem("source", `Source: ${viaPlugin.message}, but ${imported} is not installed, so the dev server can't load the config.`, `Run \`${addCmd(pm, imported)}\`.`));
+    return result(
+      problem(
+        "source",
+        `Source: ${viaPlugin.message}, but ${imported} is not installed, so the dev server can't load the config.`,
+        `Run \`${addCmd(pm, imported)}\`.`,
+      ),
+    );
   }
   if (configured) {
     const message = `Source: ${viaPlugin.message}. ${modes}${proof}`;
     const bad = plugin.status === "known-failing" || plugin.status === "unsupported";
     return result(bad ? warn("source", message, plugin.ticket ? `Follow #${plugin.ticket}.` : undefined) : ok("source", message));
   }
-  const initFix = plugin.status === "no-plugin" ? undefined : "Run `inspa init` to add the build plugin, which reads every element's source while your app compiles.";
-  if (zeroConfig.status === "supported") return result(ok("source", `Source: no Inspa plugin, none needed: Inspa reads element sources at runtime. ${modes}${proof}`));
+  const initFix =
+    plugin.status === "no-plugin" ? undefined : "Run `inspa init` to add the build plugin, which reads every element's source while your app compiles.";
+  if (zeroConfig.status === "supported")
+    return result(ok("source", `Source: no Inspa plugin, none needed: Inspa reads element sources at runtime. ${modes}${proof}`));
   const why =
     zeroConfig.status === "untested"
       ? "Inspa has not been tested without its plugin on this setup"
@@ -301,7 +334,9 @@ function checkInspaPackages(dir: string, root: string, pm: PackageManager, impor
   if (missing.length) {
     const inConfig = missing.filter((n) => n === imported);
     const text = `Inspa packages: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} ${inConfig.length ? "used by the build config" : "in package.json"} but not installed.`;
-    return inConfig.length ? problem("inspa-packages", text, `Run \`${addCmd(pm, missing.join(" "))}\`.`) : warn("inspa-packages", text, `Run \`${installCmd(pm)}\`.`);
+    return inConfig.length
+      ? problem("inspa-packages", text, `Run \`${addCmd(pm, missing.join(" "))}\`.`)
+      : warn("inspa-packages", text, `Run \`${installCmd(pm)}\`.`);
   }
   const versions = [...declared].map((n) => [n, installedVersion(fs, dir, n)!] as const);
   const running = deps.cliVersion !== "0.0.0" ? deps.cliVersion : null;
@@ -323,20 +358,42 @@ function checkPackageManager(dir: string, deps: ProjectDoctorDeps): { line: Doct
   const pm = detectPackageManager(dir, deps.fs);
   const name = MANAGER_NAMES[pm.name];
   const result = (line: DoctorLine) => ({ line, pm: pm.name, root: pm.root });
-  const from = { packageManager: "package.json's packageManager field", lockfile: `its lockfile, ${pm.lockfile ? relative(pm.root, pm.lockfile) || pm.lockfile : ""}`, default: "no lockfile, so npm" }[pm.source];
+  const from = {
+    packageManager: "package.json's packageManager field",
+    lockfile: `its lockfile, ${pm.lockfile ? relative(pm.root, pm.lockfile) || pm.lockfile : ""}`,
+    default: "no lockfile, so npm",
+  }[pm.source];
   const at = deps.onPath(pm.name);
   if (!at) {
-    const fix = pm.name === "npm" ? "Install Node.js from https://nodejs.org, which comes with npm." : pm.name === "bun" ? "Install Bun from https://bun.sh." : `Run \`corepack enable\` (Corepack comes with Node.js), or \`npm install -g ${pm.name}\`.`;
+    const fix =
+      pm.name === "npm"
+        ? "Install Node.js from https://nodejs.org, which comes with npm."
+        : pm.name === "bun"
+          ? "Install Bun from https://bun.sh."
+          : `Run \`corepack enable\` (Corepack comes with Node.js), or \`npm install -g ${pm.name}\`.`;
     return result(problem("package-manager", `Package manager: ${name} (from ${from}), but ${pm.name} is not installed.`, fix));
   }
   const version = pm.version ? ` ${pm.version}` : "";
   if (pm.ambiguous) {
     const files = pm.ambiguous.lockfiles.map((f) => relative(pm.root, f) || f).join(", ");
-    return result(warn("package-manager", `Package manager: ${name}${version}, but lockfiles of ${pm.ambiguous.managers.join(" and ")} are side by side (${files}).`, `Delete the lockfile of the manager you don't use, so everyone installs the same way.`));
+    return result(
+      warn(
+        "package-manager",
+        `Package manager: ${name}${version}, but lockfiles of ${pm.ambiguous.managers.join(" and ")} are side by side (${files}).`,
+        `Delete the lockfile of the manager you don't use, so everyone installs the same way.`,
+      ),
+    );
   }
   if (pm.source === "packageManager" && !pm.lockfile) {
     const other = LOCKFILES.find(([file]) => safe(() => deps.fs.exists(join(pm.root, file)), false));
-    if (other) return result(warn("package-manager", `Package manager: package.json names ${name}${version}, but the lockfile is ${other[0]} (${other[1]}).`, `Use one: run \`${installCmd(pm.name)}\` to write ${name}'s lockfile and delete ${other[0]}, or fix the packageManager field.`));
+    if (other)
+      return result(
+        warn(
+          "package-manager",
+          `Package manager: package.json names ${name}${version}, but the lockfile is ${other[0]} (${other[1]}).`,
+          `Use one: run \`${installCmd(pm.name)}\` to write ${name}'s lockfile and delete ${other[0]}, or fix the packageManager field.`,
+        ),
+      );
   }
   return result(ok("package-manager", `Package manager: ${name}${version} (from ${from}), installed at ${at}.`));
 }
@@ -367,7 +424,12 @@ function checkDependencies(dir: string, pm: PackageManager, deps: ProjectDoctorD
 
 // --- dev server -------------------------------------------------------------------------------------
 
-const PORT_SOURCES = { script: "set in the dev script", env: "from PORT in a .env file", config: "set in the config", default: "the framework's default" } as const;
+const PORT_SOURCES = {
+  script: "set in the dev script",
+  env: "from PORT in a .env file",
+  config: "set in the config",
+  default: "the framework's default",
+} as const;
 
 function devCommandLine(project: DetectedProject, app: WorkspaceApp | null): string | null {
   if (app && (!project.devScript || app.dir !== project.dir)) return app.devCommand;
@@ -385,7 +447,9 @@ function checkDevScript(project: DetectedProject, command: string | null): Docto
     );
   }
   const runs = project.devScript ? ` (runs \`${project.devScript.command}\`)` : "";
-  const port = project.port ? `, expected at http://localhost:${project.port} (${PORT_SOURCES[project.portSource ?? "default"]})` : ", on a port Inspa can't tell";
+  const port = project.port
+    ? `, expected at http://localhost:${project.port} (${PORT_SOURCES[project.portSource ?? "default"]})`
+    : ", on a port Inspa can't tell";
   return ok("dev-script", `Dev script: \`${command}\`${runs}${port}.`);
 }
 
@@ -393,7 +457,8 @@ async function checkDevPort(project: DetectedProject, command: string | null, de
   if (!project.port) return null;
   const port = project.port;
   const found = await deps.findServer(project);
-  if (found === null) return warn("dev-port", `Port ${port}: could not tell in time who is answering there.`, `Run \`inspa\` and it checks again, or ${PASS_URL_HINT}.`);
+  if (found === null)
+    return warn("dev-port", `Port ${port}: could not tell in time who is answering there.`, `Run \`inspa\` and it checks again, or ${PASS_URL_HINT}.`);
   if (found.server) {
     return ok("dev-port", `Port ${port}: this app's dev server is running at ${found.server.url}, so \`inspa\` attaches to it (and leaves it running).`);
   }
@@ -407,7 +472,10 @@ async function checkDevPort(project: DetectedProject, command: string | null, de
       `\`inspa\` won't use it and starts ${command ? `\`${command}\`` : "your dev server"}, which then needs another port (Vite and Next.js take the next free one; Create React App asks). Stop the other server to keep ${port}.`,
     );
   }
-  return ok("dev-port", `Port ${port}: nothing is answering yet, so \`inspa\` starts ${command ? `\`${command}\`` : "your dev server"} and stops it when you quit.`);
+  return ok(
+    "dev-port",
+    `Port ${port}: nothing is answering yet, so \`inspa\` starts ${command ? `\`${command}\`` : "your dev server"} and stops it when you quit.`,
+  );
 }
 
 // --- framing ----------------------------------------------------------------------------------------
@@ -425,7 +493,11 @@ function checkFraming(project: DetectedProject, configured: boolean, deps: Proje
   const fixes: string[] = [];
 
   const headerFiles: string[] = [];
-  const sources: [string, string | null][] = [[configName, config], ["index.html", read("index.html")], ...MIDDLEWARE.map((f) => [f, read(f)] as [string, string | null])];
+  const sources: [string, string | null][] = [
+    [configName, config],
+    ["index.html", read("index.html")],
+    ...MIDDLEWARE.map((f) => [f, read(f)] as [string, string | null]),
+  ];
   for (const [name, text] of sources) if (name && text && /X-Frame-Options|Content-Security-Policy|frame-ancestors/i.test(text)) headerFiles.push(name);
   if (headerFiles.length) {
     found.push(`framing headers (X-Frame-Options or Content-Security-Policy) in ${headerFiles.join(", ")}`);
@@ -436,7 +508,8 @@ function checkFraming(project: DetectedProject, configured: boolean, deps: Proje
     );
   }
   if (config) {
-    const base = project.framework === "next" ? /\b(basePath|assetPrefix)\s*:\s*["'`]([^"'`]+)["'`]/.exec(config) : /\bbase\s*:\s*["'`]([^"'`]*)["'`]/.exec(config);
+    const base =
+      project.framework === "next" ? /\b(basePath|assetPrefix)\s*:\s*["'`]([^"'`]+)["'`]/.exec(config) : /\bbase\s*:\s*["'`]([^"'`]*)["'`]/.exec(config);
     const path = base ? (base.length === 3 ? base[2] : base[1]) : null;
     const key = base ? (base.length === 3 ? base[1] : "base") : null;
     if (path && path !== "/" && path !== "./" && !/^https?:/.test(path)) {
@@ -474,7 +547,12 @@ export function remoteHost(url: string): string {
 }
 
 async function checkGitRepo(dir: string, deps: ProjectDoctorDeps): Promise<DoctorLine> {
-  const late = () => warn("git", `git did not answer in ${deps.commandSeconds} s, so doctor could not check the repository.`, "Run `git status` in this folder to see what it waits for.");
+  const late = () =>
+    warn(
+      "git",
+      `git did not answer in ${deps.commandSeconds} s, so doctor could not check the repository.`,
+      "Run `git status` in this folder to see what it waits for.",
+    );
   const pre = await deps.gitPreflight(dir);
   // Every git call is read only: `--no-optional-locks` (./doctor-exec.ts), so `git status` does not refresh .git/index.
   const [top, status, remotesV] = pre.ok
@@ -495,10 +573,17 @@ async function checkGitRepo(dir: string, deps: ProjectDoctorDeps): Promise<Docto
   const changes = status && status.code === 0 ? status.stdout.split("\n").filter((l) => l.trim()).length : null;
   const state = changes === null ? "" : changes === 0 ? ", no uncommitted changes" : `, ${changes} uncommitted change${changes === 1 ? "" : "s"}`;
   // `origin\thttps://host/x.git (push)`: the first remote, origin first.
-  const remotes = (remotesV?.code === 0 ? remotesV.stdout : "").split("\n").map((l) => l.trim().split(/\s+/)).filter((p) => p.length >= 2) as [string, string][];
+  const remotes = (remotesV?.code === 0 ? remotesV.stdout : "")
+    .split("\n")
+    .map((l) => l.trim().split(/\s+/))
+    .filter((p) => p.length >= 2) as [string, string][];
   const chosen = remotes.find(([name]) => name === "origin") ?? remotes[0];
   if (!chosen) {
-    return warn("git", `git: repository at ${root}${state}; no remote, so hand-off can make the branch but not push it.`, "Add one: `git remote add origin <url>` (create the repository on GitHub first).");
+    return warn(
+      "git",
+      `git: repository at ${root}${state}; no remote, so hand-off can make the branch but not push it.`,
+      "Add one: `git remote add origin <url>` (create the repository on GitHub first).",
+    );
   }
   const message = `git: repository at ${root}${state}; hand-off pushes to ${chosen[0]} (${remoteHost(chosen[1])}).`;
   if (pre.identity.state === "missing") {

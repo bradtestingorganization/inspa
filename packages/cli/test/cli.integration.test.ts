@@ -59,7 +59,17 @@ describe("inspa start: attach with --url", () => {
     const { log, sink } = io();
     const opened: string[] = [];
     const session = await start(
-      { cwd: fakeApp, uiDir: fakeUi, url: "http://localhost:5999/", port: 0, open: true, help: false, version: false, proxy: false, openBrowser: (u) => opened.push(u) },
+      {
+        cwd: fakeApp,
+        uiDir: fakeUi,
+        url: "http://localhost:5999/",
+        port: 0,
+        open: true,
+        help: false,
+        version: false,
+        proxy: false,
+        openBrowser: (u) => opened.push(u),
+      },
       sink,
     );
     cleanups.push(session.stop);
@@ -82,7 +92,17 @@ describe("inspa start: attach with --url", () => {
   it("does not open the browser with --no-open", async () => {
     const opened: string[] = [];
     const session = await start(
-      { cwd: fakeApp, uiDir: fakeUi, url: "http://localhost:5999/", port: 0, open: false, help: false, version: false, proxy: false, openBrowser: (u) => opened.push(u) },
+      {
+        cwd: fakeApp,
+        uiDir: fakeUi,
+        url: "http://localhost:5999/",
+        port: 0,
+        open: false,
+        help: false,
+        version: false,
+        proxy: false,
+        openBrowser: (u) => opened.push(u),
+      },
       io().sink,
     );
     cleanups.push(session.stop);
@@ -190,7 +210,9 @@ describe("inspa start: spawn npm run dev", () => {
 
   it("reports a dev server that exits before printing a URL", async () => {
     const { spawnDevServer } = await import("../src/devserver.js");
-    await expect(spawnDevServer({ cwd: fakeApp, script: "dev-crash", timeoutMs: 20_000 })).rejects.toThrow(/exited \(code \d+\) before printing a "Local:" URL/);
+    await expect(spawnDevServer({ cwd: fakeApp, script: "dev-crash", timeoutMs: 20_000 })).rejects.toThrow(
+      /exited \(code \d+\) before printing a "Local:" URL/,
+    );
   }, 30_000);
 });
 
@@ -214,7 +236,17 @@ describe("inspa start: attach to a dev server that is already running", () => {
         proxy: false,
         devServer: {
           find: async () => ({
-            server: { kind: "attached", owned: false, url, host: "127.0.0.1", port: Number(new URL(url).port), pid: process.pid, verifiedBy: "cwd", reason: "test", stop: async () => undefined },
+            server: {
+              kind: "attached",
+              owned: false,
+              url,
+              host: "127.0.0.1",
+              port: Number(new URL(url).port),
+              pid: process.pid,
+              verifiedBy: "cwd",
+              reason: "test",
+              stop: async () => undefined,
+            },
             reason: "test",
             checked: [],
           }),
@@ -274,7 +306,10 @@ describe("inspa run: friendly errors", () => {
     const dir = mkdtempSync(join(tmpdir(), "inspa-next-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     writeFileSync(join(dir, "next.config.mjs"), "export default {};\n");
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { dev: "next dev" }, dependencies: { next: "16.0.0", react: "19.2.0", "react-dom": "19.2.0" } }));
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ scripts: { dev: "next dev" }, dependencies: { next: "16.0.0", react: "19.2.0", "react-dom": "19.2.0" } }),
+    );
     mkdirSync(join(dir, "app"));
     const noUi = mkdtempSync(join(tmpdir(), "inspa-noui-"));
     cleanups.push(() => rmSync(noUi, { recursive: true, force: true }));
@@ -359,7 +394,17 @@ describe("inspa run: SIGHUP", () => {
     const done = run(["--no-open", "--no-proxy", "--port", "0"], sink, fakeApp, {
       devServer: {
         find: async () => ({
-          server: { kind: "attached", owned: false, url, host: "127.0.0.1", port: Number(new URL(url).port), pid: process.pid, verifiedBy: "cwd", reason: "test", stop: async () => undefined },
+          server: {
+            kind: "attached",
+            owned: false,
+            url,
+            host: "127.0.0.1",
+            port: Number(new URL(url).port),
+            pid: process.pid,
+            verifiedBy: "cwd",
+            reason: "test",
+            stop: async () => undefined,
+          },
           reason: "test",
           checked: [],
         }),
