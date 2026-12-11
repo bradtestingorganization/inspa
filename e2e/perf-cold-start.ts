@@ -15,7 +15,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, startInspa } from "./inspa-process";
+import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
 
 /** The most a cold open is waited for. A canvas with no content by then is recorded at this cap (and logged so). */
 export const COLD_CAP_MS = 20_000;
@@ -125,7 +125,9 @@ export async function coldOpen(browser: Browser): Promise<ColdOpen> {
     if (existsSync(join(dir, "node_modules", ".vite"))) throw new Error(`${dir} has a Vite cache: not a cold start`);
     if (existsSync(join(dir, ".inspa"))) throw new Error(`${dir} has inspa state: not a first open`);
     const t0 = Date.now();
-    const started = await startInspa(dir);
+    // As a new user's `inspa` starts: its screenshot browser on (the e2e default turns it off, #977), since the snapshot
+    // tiles a first open shows are that browser's shots.
+    const started = await startInspa(dir, {}, { screenshots: true });
     child = started.child;
     const startMs = Date.now() - t0;
     await tab.addInitScript(coldProbe);

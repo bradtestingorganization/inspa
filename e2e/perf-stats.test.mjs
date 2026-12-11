@@ -168,7 +168,8 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     frame40x8: 886,
     longTask40x8: 886,
     // SY-6 "first frame after opening Ledgerly: 1.5 s" and SH-6's skeleton, on a cold start (#1454): 6+ s of white
-    // boxes on main until the editor's fix (#1419) lands; enforced once ten main perf runs after it fit.
+    // boxes on main until the editor's fix (#1419) lands; enforced once ten main perf runs after it fit (firstFrameCold may
+    // also need the shots sooner, perf-budgets.json says why).
     firstFrameCold: 1419,
     whiteBoxCold: 1419,
     // ARCH-Target "direct edit written to the file ≤ 300 ms", "direct edit visible (optimistic) ≤ 100 ms" and "first
