@@ -617,6 +617,21 @@ test("with nothing selected, ×3 asks for three open options and the run doesn't
 
 test("with nothing selected, an image dropped on the composer rides the open run's request to the agent (#1270, OP-3)", async ({ page }, info) => {
   test.setTimeout(120_000);
+  // #1521: keep a copy of each /api/edit stream as the editor reads it. Asking the browser for a streamed body
+  // afterwards (`res.text()`) fails under load with "No data found for resource" once it has dropped the buffer.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __editStreams?: Promise<string>[] };
+    w.__editStreams = [];
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await real(input, init);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.endsWith("/api/edit") || !res.body) return res;
+      const [mine, copy] = res.body.tee();
+      w.__editStreams!.push(new Response(copy).text());
+      return new Response(mine, { status: res.status, statusText: res.statusText, headers: res.headers });
+    };
+  });
   await open(page);
   await expect(page.getByTestId("composer-target")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+k");
@@ -644,7 +659,8 @@ test("with nothing selected, an image dropped on the composer rides the open run
   expect(body.images?.[0]?.mediaType).toBe("image/png");
   expect(body.images?.[0]?.data).toBe(png);
   // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
-  expect(await res.text()).toContain("received 1 image");
+  const stream = await page.evaluate(() => Promise.all((window as unknown as { __editStreams: Promise<string>[] }).__editStreams));
+  expect(stream.join("\n")).toContain("received 1 image");
   // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
   const line = page
     .getByTestId("runs-stack")

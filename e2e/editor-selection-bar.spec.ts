@@ -82,22 +82,27 @@ async function centre(page: Page, css: string, n = 0) {
 }
 
 async function click(page: Page, css: string, opts: { deep?: boolean; shift?: boolean; n?: number } = {}) {
-  // The camera fits the frame when it opens: wait for the element to stop moving, then press where it settled.
-  let c = await centre(page, css, opts.n ?? 0);
-  await expect
-    .poll(async () => {
-      await page.waitForTimeout(120);
-      const d = await centre(page, css, opts.n ?? 0);
-      const moved = Math.hypot(d.x - c.x, d.y - c.y);
-      c = d;
-      return moved;
-    })
-    .toBeLessThan(0.5);
   const mods = [...(opts.deep ? (["Control"] as const) : []), ...(opts.shift ? (["Shift"] as const) : [])];
   for (const m of mods) await page.keyboard.down(m);
-  // The hover is the overlay's proof that it has the frame's boxes under the pointer.
-  await page.mouse.move(c.x, c.y);
-  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  // #1521: under CI load the camera can still move after one quiet 120 ms window (the frame's fit lands late), so the
+  // pointer ended up off the element and no further move came to hover it. Measure, settle and move again until it hovers.
+  await expect(async () => {
+    // The camera fits the frame when it opens: wait for the element to stop moving, then press where it settled.
+    let c = await centre(page, css, opts.n ?? 0);
+    await expect
+      .poll(async () => {
+        await page.waitForTimeout(120);
+        const d = await centre(page, css, opts.n ?? 0);
+        const moved = Math.hypot(d.x - c.x, d.y - c.y);
+        c = d;
+        return moved;
+      })
+      .toBeLessThan(0.5);
+    // The hover is the overlay's proof that it has the frame's boxes under the pointer.
+    await page.mouse.move(c.x + 1, c.y);
+    await page.mouse.move(c.x, c.y);
+    await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
   for (const m of mods) await page.keyboard.up(m);
