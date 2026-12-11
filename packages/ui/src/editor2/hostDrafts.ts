@@ -32,6 +32,7 @@ import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
+import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "../modes/screenPages.js";
 
 /** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
 const PROTO_ROUTE = "/__inspa/proto";
@@ -508,6 +509,13 @@ export function draftCommands(
         void api?.promoteProposal?.({ name: id.slice("proposal:".length) }).then(refresh, refresh);
         return;
       }
+      const mine = facts.getState().frames[id];
+      if (mine?.kind === "draft" && !mine.take) {
+        // SR-6: a new screen becomes a page with its own route, one step, and a live screen where the draft was.
+        const at = place?.doc.getState().frames.find((f) => f.id === id);
+        if (at) void makeDraftReal(api, facts, place!, refresh, at, mine);
+        return;
+      }
       if (!id.startsWith("explore:")) return;
       // FR-19 (E15): into inspa/drafts/ (with its intent) or onto a page. Both are one step History can undo.
       // The explore frame's place is read now: the refresh after the daemon answers takes the explore frame away.
@@ -535,10 +543,69 @@ export function withLayoutFrame(frames: readonly Frame[], gone: string, next: Fr
   return at < 0 ? [...rest, next] : [...rest.slice(0, at), next, ...rest.slice(at)];
 }
 
+/** `inspa/drafts/<slug>/A.tsx` → `slug`; undefined for any other file. */
+export function draftSlugOfFile(file: string | undefined): string | undefined {
+  return /^inspa\/drafts\/([a-z0-9][a-z0-9-]*)\/[A-Z]\.tsx$/.exec(file ?? "")?.[1];
+}
+
+/** The page name a new screen's frame gives: `pricing` (a blank draft's folder name) → `Pricing`; a name as it is. */
+export function newScreenName(frameName: string): string {
+  const n = frameName.trim();
+  return /^[a-z0-9-]+$/.test(n) ? routeLabel(`/${n}`) : n;
+}
+
+/**
+ * The layout without the new screen's own place: its blank-draft entry (`bd:<id>`), or the layout screen that showed
+ * its draft (a one-take screen draft). The made-real screen takes that place.
+ */
+export function withoutDraftScreen(ws: WorkspaceDoc, frameId: string): WorkspaceDoc {
+  if (frameId.startsWith("bd:")) return withBlankDrafts(ws, removeDraft(blankDraftsOf(ws), frameId.slice("bd:".length)));
+  return ws.screens.some((s) => s.id === frameId) ? { ...ws, screens: ws.screens.filter((s) => s.id !== frameId) } : ws;
+}
+
+/**
+ * SR-6 (#1386): Make it real on a new screen. The daemon writes its page and its route as one step
+ * (`POST /api/drafts/make-page`); the frame then becomes a live screen for the route at the same place. A refusal
+ * toasts the daemon's own sentence; an app whose pages are switched by hand (`no-router`) says so and leaves the draft.
+ */
+export async function makeDraftReal(
+  api: InspaApi | undefined,
+  facts: FramesStore,
+  place: MadeRealPlace,
+  refresh: () => void,
+  at: Frame,
+  mine: FrameFacts,
+  make: typeof makeScreenPage = makeScreenPage,
+): Promise<MadePage> {
+  const name = newScreenName(at.name);
+  const route = mine.route || proposedScreenRoute(name);
+  const draft = draftSlugOfFile(mine.file);
+  const made = await make({ name, ...(route ? { route } : {}), ...(draft ? { draft } : {}) });
+  if (!made.ok) {
+    toast(
+      made.reason === "no-router"
+        ? `${made.error}. Ask the agent to add the ${route || name} page and its route.`
+        : made.error,
+    );
+    return made;
+  }
+  if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, at, (ws) => withoutDraftScreen(ws, at.id));
+  toast(made.message);
+  refresh();
+  return made;
+}
+
 /** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */
-async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealPlace, route: string, at: Frame): Promise<void> {
+async function placeMadeReal(
+  api: InspaApi,
+  facts: FramesStore,
+  place: MadeRealPlace,
+  route: string,
+  at: Frame,
+  before: (ws: WorkspaceDoc) => WorkspaceDoc = (ws) => ws,
+): Promise<void> {
   const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
-  const made = withMadeReal(workspace, route, at);
+  const made = withMadeReal(before(workspace), route, at);
   if (!made.screen) return;
   const saved = await api.saveWorkspace!(made.ws);
   // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
