@@ -4,7 +4,7 @@
  * "Background → inspa-fake-a", "Padding space-1 → space-2".
  *
  * Until engine #879 sends structured token changes, this is derived on the client from the step diff:
- * - CSS declarations (`padding: var(--space-2);`) in CSS files, and the entries of a one-line JSX style object
+ * - CSS declarations (`padding: var(--space-2);`, or each one of a one-line rule) in CSS files, and the entries of a one-line JSX style object
  *   (`style={{ backgroundColor: "var(--brand, #fff)" }}`) in code files. Tailwind classes and the draft scene's JSON
  *   are not read: they give no rows rather than wrong ones.
  * - Within one hunk, a property removed and added again with another value is one change (before → after); added
@@ -66,7 +66,10 @@ const norm = (v: string) => v.trim().toLowerCase().replace(/\s+/g, " ");
 
 /** A value by token name: `var(--space-2, 8px)` → `space-2`; a raw value matching a token → its name; else itself. */
 export function valueWords(raw: string, tokens: readonly NamedToken[] = []): string {
-  const v = raw.trim().replace(/^(["'`])(.*)\1$/, "$2").trim();
+  const v = raw
+    .trim()
+    .replace(/^(["'`])(.*)\1$/, "$2")
+    .trim();
   const ref = /^var\(\s*--([\w-]+)\s*(?:,.*)?\)$/.exec(v);
   if (ref) return ref[1]!;
   const n = norm(v);
@@ -107,8 +110,15 @@ const JSX_ENTRY = /^\s*([A-Za-z][\w]*|"[\w-]+"|'[\w-]+')\s*:\s*(.+?)\s*$/;
 /** The style declarations a line of `file` sets. */
 export function lineDecls(text: string, css: boolean): Decl[] {
   if (css) {
-    const m = CSS_DECL.exec(text);
-    return m ? [[m[1]!, m[2]!]] : [];
+    // A one-line rule (`.title { letter-spacing: 0.01em; }`) sets each of its declarations.
+    const rule = /\{([^{}]*)\}/.exec(text);
+    const parts = rule ? rule[1]!.split(";") : [text];
+    const out: Decl[] = [];
+    for (const part of parts) {
+      const m = CSS_DECL.exec(part);
+      if (m) out.push([m[1]!, m[2]!]);
+    }
+    return out;
   }
   const m = JSX_STYLE.exec(text);
   if (!m) return [];

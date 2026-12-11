@@ -33,6 +33,10 @@ describe("styleWords (#880, V3-10 One change: tokens by name)", () => {
     ]);
     expect(lineDecls(`  padding: var(--space-1);`, true)).toEqual([["padding", "var(--space-1)"]]);
     expect(lineDecls(`.row {`, true)).toEqual([]);
+    expect(lineDecls(`.t { letter-spacing: 0.01em; color: var(--ink) }`, true)).toEqual([
+      ["letter-spacing", "0.01em"],
+      ["color", "var(--ink)"],
+    ]);
     expect(lineDecls(`const a = { padding: 4 };`, false)).toEqual([]);
   });
 
@@ -76,17 +80,7 @@ describe("styleWords (#880, V3-10 One change: tokens by name)", () => {
   });
 
   it("says each change once when several elements change the same way", () => {
-    const diff = [
-      "# a.css",
-      "@@ -1,6 +1,6 @@",
-      " .a {",
-      "-  gap: 4px;",
-      "+  gap: 8px;",
-      " }",
-      " .b {",
-      "-  gap: 4px;",
-      "+  gap: 8px;",
-    ].join("\n");
+    const diff = ["# a.css", "@@ -1,6 +1,6 @@", " .a {", "-  gap: 4px;", "+  gap: 8px;", " }", " .b {", "-  gap: 4px;", "+  gap: 8px;"].join("\n");
     expect(styleChanges(fileChanges(diff), TOKENS)).toEqual([{ prop: "Gap", before: "space-1", after: "space-2" }]);
   });
 });
