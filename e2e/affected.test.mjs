@@ -245,7 +245,7 @@ group("e2e/affected.mjs", () => {
     expect(plan.all).toBe(false);
     expect(plan.shards).toBe(1);
     expect(plan.projects).toEqual(["loop", "settings"]);
-    expect(CI_SKIP).toEqual(["perf"]);
+    expect(CI_SKIP).toEqual(["perf", "draw-perf"]);
     expect(plan.summary).toMatch(/^e2e: 2 of \d+ projects \(affected by packages\/ui\/src\/Settings.tsx\) on 1 of 4 shards$/);
     expect(ciPlanOutput(plan).split("\n")).toEqual([
       "all=false",
@@ -376,9 +376,14 @@ group("e2e/affected.mjs", () => {
     expect(figma.all).toBe(false);
     expect(figma.shards).toBe(1);
     expect(figma.projects.sort()).toEqual([...new Set([...smoke, "flow-options"])].sort());
-    const mcp = select(["packages/cli/src/mcp/coordination.ts", "packages/cli/src/routes/mcp-status.ts"]);
+    const mcp = select(["packages/cli/src/mcp/server.ts", "packages/cli/src/mcp/tools/check.ts", "packages/cli/src/routes/mcp-status.ts"]);
     expect(mcp.all).toBe(false);
     expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "data-gaps", "editor-composer-core", "editor-sheets"])].sort());
+    // mcp/coordination.ts runs in every daemon (scheduler-routes.ts, #1273; seen in check-pass's V8 coverage), so it
+    // is not carved out, and neither is an mcp file nobody has checked yet.
+    for (const daemon of ["packages/cli/src/mcp/coordination.ts", "packages/cli/src/mcp/new-file.ts"]) {
+      expect(select([daemon]).all, daemon).toBe(true);
+    }
     // Every carve-out names a real project, and its plain paths are real files.
     const names = Object.keys(loadMap().projects);
     for (const [p, globs] of Object.entries(SHARED_CARVE_OUTS)) {

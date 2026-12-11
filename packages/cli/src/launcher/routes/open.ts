@@ -6,7 +6,8 @@
  * answers `{editorUrl}`. `url` attaches to a dev server that is already running instead of starting
  * one. `ca` (#851) is the full path of a company CA's certificate, for an https `url` (a staging server signed by
  * that CA): the session trusts it (`inspa --ca`), and it is checked before anything starts. 400 for a malformed request, 422 with a plain-words reason for a folder that can't be opened
- * (missing, a file, no vite/next config), 500 with the project's own message when it fails to start.
+ * (missing, a file, an app Inspa can't place: then the body also has `askUrl: true`, and the same request with the `url`
+ * the app runs on opens it, #1388), 500 with the project's own message when it fails to start.
  *
  * Monorepos (#1440, ../../workspace/pick.ts): a folder that is not an app itself opens the app it is
  * inside, or the workspace's only app. When the workspace has several, nothing is opened: the answer is
@@ -86,7 +87,14 @@ export const route: LauncherRoute = {
       if (e instanceof OpenError && choose) return { status: e.status, body: { error: e.message, chooseApp: choose } };
       throw e;
     }
-    const session = await launcher.sessions.open(target, url as string | undefined, ca);
+    let session: Awaited<ReturnType<typeof launcher.sessions.open>>;
+    try {
+      session = await launcher.sessions.open(target, url as string | undefined, ca);
+    } catch (e) {
+      // #1388: a folder Inspa can't place opens on the address its app runs on; the answer says so for the launcher.
+      if (e instanceof OpenError && (e as { askUrl?: boolean }).askUrl) return { status: e.status, body: { error: e.message, askUrl: true } };
+      throw e;
+    }
     return { body: { editorUrl: session.editorUrl, ...(target === folder ? {} : { root: target }) } };
   },
 };

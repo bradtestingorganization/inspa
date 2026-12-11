@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collapseContext, langFor, parseHunks, splitPairs, tokenize } from "./diff.js";
+import { collapseContext, fileChanges, langFor, parseHunks, splitPairs, tokenize } from "./diff.js";
 
 // Ported from editor 1's DiffViewer.test.tsx (#213): the pure helpers behind the diff viewer.
 const ctx = (from: number, n: number) => Array.from({ length: n }, (_, i) => ` line ${from + i}`);
@@ -84,5 +84,34 @@ describe("diff helpers (#213, #880)", () => {
     expect(langFor("x.scss")).toBe("css");
     expect(langFor("p.json")).toBe("json");
     expect(langFor("README")).toBeNull();
+  });
+});
+
+describe("fileChanges (#880)", () => {
+  it("splits the host's step change into files with their counts", () => {
+    const text = [
+      "# src/Card.tsx",
+      "diff --git a/src/Card.tsx b/src/Card.tsx",
+      "@@ -1,2 +1,2 @@",
+      " a",
+      "-b",
+      "+c",
+      "# src/card.css",
+      "@@ -3,1 +3,2 @@",
+      " .x {",
+      "+  gap: 4px;",
+    ].join("\n");
+    const files = fileChanges(text);
+    expect(files.map((f) => [f.file, f.added, f.removed, f.hunks.length])).toEqual([
+      ["src/Card.tsx", 1, 1, 1],
+      ["src/card.css", 1, 0, 1],
+    ]);
+    expect(files[1]!.hunks[0]!.lines.at(-1)).toEqual({ kind: "add", text: "  gap: 4px;", newNo: 4 });
+  });
+
+  it("is empty when nothing changed, and keeps a diff with no file line", () => {
+    expect(fileChanges("")).toEqual([]);
+    expect(fileChanges("# src/a.ts\n")).toEqual([]);
+    expect(fileChanges("@@ -1 +1 @@\n-a\n+b").map((f) => f.file)).toEqual([""]);
   });
 });

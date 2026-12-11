@@ -35,6 +35,7 @@ import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ADD_ASSET_BODY_MAX, ADD_ASSET_REFUSALS } from "./edit-routes/asset-body.js";
 import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js";
+import { INSERT_REFUSALS } from "./edit-routes/insert-body.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { GUEST_REFUSALS } from "./guest-runs.js";
@@ -79,10 +80,10 @@ const SESSION_WRITES = [
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
- * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
- * `props`, a new explore draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`. A shared
- * selection's `revs` (`presence.select`) is such a record too; it is checked, and refused in its route's words
- * through {@link ROUTE_REFUSALS}, which never name a key.
+ * keyed by what was sent, where a refusal would name a sent key (#1572): a blank draft's `props`, a new explore
+ * draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`. A shared selection's `revs`
+ * (`presence.select`) and an insert's `props` (`edit.insert`) are such records too; they are checked, and refused in
+ * their route's words through {@link ROUTE_REFUSALS}, which never name a key.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -235,6 +236,14 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // reads the whole body before it asks whether each excluded step is one of the session's, so a body with both an
   // unknown step and a bad field gets the field's 400, not "No step n" (#12).
   "handoff.session",
+  // Insert from the Library (edit-routes/insert-move.ts reads with edit-routes/shared.ts `readBody`, which takes the
+  // stash, up to MAX_BODY, the check's own cap; an empty body is its "Body must be JSON: …" 400, so it is not on
+  // EMPTY_AS_OBJECT). A refusal is the route's own, through ROUTE_REFUSALS (`INSERT_REFUSALS`,
+  // edit-routes/insert-body.ts, the reader the route itself runs): a body without a `target`, a `where`, a
+  // `component: { name, file }`, or with `props` or `children` of another type gets the route's 400 sentence, which
+  // never names a sent prop (#1572). A `route` that is no same-origin path, which the schema refuses and the route
+  // drops, is still the route's. The route judged the body before its 409 busy, so no order changes (#12).
+  "edit.insert",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -301,7 +310,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words)
  * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words)
  * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
- * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`).
+ * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
+ * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -317,6 +327,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HANDOFF_REFUSALS,
   ...STATIC_HANDOFF_REFUSALS,
   ...SESSION_HANDOFF_REFUSALS,
+  ...INSERT_REFUSALS,
 ]);
 
 /**
