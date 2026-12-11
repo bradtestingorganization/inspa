@@ -615,6 +615,46 @@ test("with nothing selected, ×3 asks for three open options and the run doesn't
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
 });
 
+test("with nothing selected, an image dropped on the composer rides the open run's request to the agent (#1270, OP-3)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  // A real 1×1 PNG, dropped on the composer as a file from the desktop would be.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const dropped = await page.evaluateHandle((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "reference.png", { type: "image/png" }));
+    return dt;
+  }, png);
+  await page.getByTestId("composer-input").dispatchEvent("drop", { dataTransfer: dropped });
+  // The image is read before the prompt goes, or the request would leave without it.
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("composer-attachment")).toHaveAttribute("data-status", "attached");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Match the overdue rows to this reference");
+  const edit = page.waitForResponse((r) => r.url().endsWith("/api/edit") && r.request().method() === "POST", { timeout: 60_000 });
+  await page.keyboard.press("Enter");
+  const res = await edit;
+  const body = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; images?: Array<{ mediaType: string; data: string }> };
+  expect(body.selection).toBeUndefined();
+  expect(body.target?.kind).toBe("open");
+  expect(body.images).toHaveLength(1);
+  expect(body.images?.[0]?.mediaType).toBe("image/png");
+  expect(body.images?.[0]?.data).toBe(png);
+  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
+  expect(await res.text()).toContain("received 1 image");
+  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
+  const line = page
+    .getByTestId("runs-stack")
+    .getByTestId("runs-lines")
+    .locator('[data-testid="run-card"][aria-label*="Match the overdue rows to this reference"]');
+  await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(page.getByTestId("run-failure")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-image-landed.png") });
+});
+
 test("two selected screens and one prompt start two runs", async ({ page }) => {
   test.setTimeout(180_000);
   await withRouter(page);
