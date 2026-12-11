@@ -55,6 +55,11 @@ export interface VariantInfo {
   /** #524: the model the agent ran on (`default` = the provider's default) and how long it took (ms). */
   model?: string;
   elapsedMs?: number;
+  /**
+   * OP-3 (#1308): an option of an open run (nothing selected): the screens it changed (`*`: every screen) and its files.
+   * Protocol `OptionSchema.openPlan`.
+   */
+  openPlan?: { screens: string[]; files: string[] };
 }
 
 /** Combine (#472): what to keep from one option (hunk keys from `optionHunks`). */

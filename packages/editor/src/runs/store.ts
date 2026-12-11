@@ -142,6 +142,11 @@ export interface RunOption {
   id: string;
   letter: string;
   frameId: string;
+  /**
+   * OP-3: an open run's option shows on every screen it changed, one frame each; `frameId` is the first of them. Absent
+   * for an option of one screen.
+   */
+  frameIds?: string[];
   headline?: string;
   /** Off-system values it added (RN-13), when the server checked. */
   findings?: number;

@@ -4,7 +4,7 @@
 import { createSessionStore, type RunsStore } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
-import { createRunsController, openTarget } from "./hostRuns.js";
+import { createRunsController, OPEN_OPTION_SCREENS, openOptionFrames, openTarget } from "./hostRuns.js";
 
 const PLAN: EditStreamEvent = {
   type: "plan",
@@ -126,6 +126,56 @@ describe("open runs from the editor (#1134)", () => {
     await until(c.store, () => c.store.getState().runs.some((r) => r.state === "landed"));
     expect(reqs[0]!.images).toEqual([image]);
     expect(reqs[0]!.target).toEqual({ kind: "open" });
+  });
+
+  it("×3 with nothing selected draws each option on every screen it changed, in its own row under the screens (#1270 AC3)", async () => {
+    const screens = [
+      { id: "f-inv", route: "/invoices", x: 0, y: 0, w: 400, h: 300 },
+      { id: "f-cus", route: "/customers", x: 480, y: 0, w: 400, h: 500 },
+      { id: "f-set", route: "/settings", x: 960, y: 0, w: 400, h: 300 },
+    ];
+    let frames: Array<Record<string, unknown>> = [...screens];
+    const doc = { getState: () => ({ frames, mirror: (s: { frames: typeof frames }) => (frames = s.frames) }) };
+    const opt = (id: string, letter: string, s: string[]) => ({ id, letter, branch: `b-${id}`, url: `http://127.0.0.1:9/${id}/`, openPlan: { screens: s, files: [] } });
+    const variants = {
+      create: async () => [opt("a", "a", ["/invoices"]), opt("b", "b", ["/invoices", "/customers"]), opt("c", "c", ["*"])],
+    };
+    const c = createRunsController({} as InspaApi, createSessionStore(), undefined, held, doc as never, variants as never);
+    const id = c.send({ prompt: "Make the overdue rows louder", target: { kind: "open" }, x3: true });
+    const run = () => c.store.getState().runs.find((r) => r.id === id);
+    await until(c.store, () => !!run()?.options);
+    const items = run()!.options!.items;
+    expect(items.map((i) => i.frameIds ?? [i.frameId])).toEqual([
+      ["option-a"],
+      ["option-b", "option-b~1"],
+      ["option-c", "option-c~1", "option-c~2"],
+    ]);
+    const drawn = frames.filter((f) => String(f.id).startsWith("option-")) as unknown as typeof screens & Array<{ src: string; name: string }>;
+    expect(drawn).toHaveLength(6);
+    // B lights /invoices and /customers, in their columns, in B's row; nothing covers a screen.
+    const b = drawn.filter((f) => f.name === "Option B");
+    expect(b.map((f) => [f.route, f.x])).toEqual([["/invoices", 0], ["/customers", 480]]);
+    expect(b[0]!.src).toBe("http://127.0.0.1:9/invoices");
+    const rows = [...new Set(drawn.map((f) => f.y))];
+    expect(rows).toHaveLength(3);
+    for (const f of drawn) for (const s of screens) expect(f.y >= s.y + s.h || f.x >= s.x + s.w || f.x + f.w <= s.x).toBe(true);
+    for (const r of rows) expect(r).toBeGreaterThanOrEqual(500);
+  });
+
+  it("openOptionFrames: no plan screens shows the first screen; a failed option takes no row; screens are capped", () => {
+    const screens = Array.from({ length: 6 }, (_, i) => ({ id: `f${i}`, route: `/s${i}`, x: i * 500, y: 0, w: 400, h: 300 }));
+    const set = [
+      { id: "a", branch: "a", url: "http://h/a" },
+      { id: "b", branch: "b", url: "http://h/b", state: "failed" as const, openPlan: { screens: ["/s1"], files: [] } },
+      { id: "c", branch: "c", url: "http://h/c", openPlan: { screens: ["*"], files: [] } },
+    ];
+    const items = set.map((v, i) => ({ id: v.id, letter: "ABC"[i]!, frameId: `option-${v.id}`, ...(v.state ? { failed: "x" } : {}) }));
+    const out = openOptionFrames([...screens, { id: "option-old", route: "/s0", x: 0, y: 900, w: 1, h: 1 }], set, items);
+    expect(out.filter((f) => f.name === "Option A").map((f) => f.route)).toEqual(["/s0"]);
+    expect(out.some((f) => f.name === "Option B")).toBe(false);
+    const cs = out.filter((f) => f.name === "Option C");
+    expect(cs).toHaveLength(OPEN_OPTION_SCREENS);
+    expect(cs[0]!.y).toBe(out.find((f) => f.name === "Option A")!.y + 300 + 120);
   });
 
   it("openTarget keeps app routes only", () => {

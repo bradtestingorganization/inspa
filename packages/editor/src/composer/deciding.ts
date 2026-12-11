@@ -10,7 +10,8 @@ import type { DecideOption } from "./decide.js";
 export interface DecideOffer {
   runId: string;
   prompt: string;
-  options: Array<DecideOption & { frameId: string }>;
+  /** `frameIds` (OP-3): every frame an open run's option shows on; `frameId` is the first. */
+  options: Array<DecideOption & { frameId: string; frameIds?: string[] }>;
   /** A pick is on its way (the host is busy with it). */
   busy?: boolean;
 }

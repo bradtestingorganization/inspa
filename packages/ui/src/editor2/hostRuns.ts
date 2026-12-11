@@ -631,7 +631,7 @@ export function createRunsController(
   /** The sets of options by run, for Combine. */
   const sets = new Map<string, VariantInfo[]>();
   /** Draws a run's options as frames right of the original (replacing the ones drawn before) and returns the card's items. */
-  const showOptions = (runId: string, set: VariantInfo[], route: string | undefined): RunOption[] => {
+  const showOptions = (runId: string, set: VariantInfo[], route: string | undefined, open = false): RunOption[] => {
     sets.set(runId, set);
     const items: RunOption[] = set.map((v, i) => ({
       id: v.id,
@@ -645,7 +645,14 @@ export function createRunsController(
       ...metricsOf((v as { metrics?: unknown }).metrics),
     }));
     const orig = doc?.getState().frames.find((f) => f.route && f.route === route);
-    if (orig && doc) {
+    if (open && !route && doc) {
+      // OP-3: an open run's option shows on every screen it changed, in a row under the canvas's screens.
+      const placed = openOptionFrames(doc.getState().frames, set, items);
+      const mine = new Set(items.flatMap((it) => it.frameIds ?? [it.frameId]));
+      const had = new Set(doc.getState().frames.map((f) => f.id));
+      doc.getState().mirror({ frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...placed] });
+      arriveOptions(placed.filter((f) => !had.has(f.id)).map((f) => f.id));
+    } else if (orig && doc) {
       const mine = new Set(items.map((it) => it.frameId));
       const frames = items
         .map((it, i) => ({ it, v: set[i]! }))
@@ -693,7 +700,7 @@ ${p.context}`
     });
     // ⌘. while the options were made: none are drawn and the card is Stopped (Resume asks again).
     if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
-    const items = showOptions(run.id, set, p.route);
+    const items = showOptions(run.id, set, p.route, p.target?.kind === "open");
     patch(run.id, {
       options: { items, ...(criteria.length ? { criteria } : {}) },
       activity: undefined,
@@ -875,7 +882,7 @@ ${p.context}`
       }));
       variants.combine!(picks).then(
         (res) => {
-          const items = showOptions(id, res.variants, pending.get(id)?.route);
+          const items = showOptions(id, res.variants, pending.get(id)?.route, pending.get(id)?.target?.kind === "open");
           patch(id, {
             options: {
               items,
@@ -962,7 +969,7 @@ ${p.context}`
             // The option frames go: the winner is in the files now, the losers are explore drafts (the drafts reload).
             const fs = doc?.getState();
             fs?.mirror({
-              frames: fs.frames.filter((f) => !o.items.some((i) => i.frameId === f.id)),
+              frames: fs.frames.filter((f) => !o.items.some((i) => (i.frameIds ?? [i.frameId]).includes(f.id))),
             });
             window.dispatchEvent(new Event("inspa:drafts-changed"));
             if (held) {
@@ -1202,6 +1209,54 @@ export function withPromptView(v: unknown): { view?: NonNullable<PromptDetail["v
 export function pickView(v: PromptDetail["view"] | undefined): { view?: { width: number; height: number; theme?: string } } {
   if (!v || typeof v.width !== "number" || typeof v.height !== "number") return {};
   return { view: { width: v.width, height: v.height, ...(typeof v.theme === "string" ? { theme: v.theme } : {}) } };
+}
+
+/** OP-3: at most this many screens per option are drawn (each is a live frame); the rest are on the option's card. */
+export const OPEN_OPTION_SCREENS = 4;
+
+type CanvasFrame = { id: string; route?: string; draft?: unknown; x: number; y: number; w: number; h: number };
+
+/**
+ * OP-3 (#1270): the frames of an open run's options. Each option shows on every screen its plan changed
+ * (`openPlan.screens`, `*`: every screen; none: the first screen), one row per option under the canvas's screens, each
+ * frame in its screen's column, so nothing covers a screen. Sets `frameIds` on each item (the first is its `frameId`).
+ */
+export function openOptionFrames(
+  frames: readonly CanvasFrame[],
+  set: readonly VariantInfo[],
+  items: RunOption[],
+): Array<{ id: string; name: string; route: string; x: number; y: number; w: number; h: number; src: string }> {
+  const screens = frames.filter((f): f is CanvasFrame & { route: string } => !!f.route && !f.draft && !f.id.startsWith("option-"));
+  if (!screens.length) return [];
+  const bottom = Math.max(...screens.map((f) => f.y + f.h));
+  const rowH = Math.max(...screens.map((f) => f.h));
+  const out: ReturnType<typeof openOptionFrames> = [];
+  let row = 0;
+  items.forEach((it, i) => {
+    const v = set[i]!;
+    const planned = v.openPlan?.screens ?? [];
+    const on = planned.includes("*") ? screens : screens.filter((f) => planned.includes(f.route));
+    const shown = (on.length ? on : screens.slice(0, 1)).slice(0, OPEN_OPTION_SCREENS);
+    const ids = shown.map((f, k) => (k === 0 ? it.frameId : `${it.frameId}~${k}`));
+    it.frameId = ids[0]!;
+    if (ids.length > 1) it.frameIds = ids;
+    if (it.failed) return;
+    row += 1;
+    const base = v.url.endsWith("/") ? v.url : `${v.url}/`;
+    shown.forEach((f, k) =>
+      out.push({
+        id: ids[k]!,
+        name: `Option ${it.letter}`,
+        route: f.route,
+        x: f.x,
+        y: bottom + 120 + (rowH + 120) * (row - 1),
+        w: f.w,
+        h: f.h,
+        src: new URL(f.route, base).toString(),
+      }),
+    );
+  });
+  return out;
 }
 
 /** An open target from a window event, kept to what the protocol takes (app routes; `EditTargetSchema`). */
