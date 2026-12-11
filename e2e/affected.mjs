@@ -86,6 +86,7 @@ const DEFAULTS = {
     "package.json",
     "package-lock.json",
   ],
+  perfIgnore: ["**/*.test.*", "**/__snapshots__/**", "**/*.md", "scripts/compat/**"],
 };
 
 /** "BoxModel" -> "box-model", "a11yModel" -> "a11y-model", "swap-api" -> "swap-api". */
@@ -172,6 +173,7 @@ export function loadHandWritten() {
     unitAll: raw.unitAll ?? DEFAULTS.unitAll,
     manual: raw.manual ?? DEFAULTS.manual,
     perfPaths: raw.perfPaths ?? DEFAULTS.perfPaths,
+    perfIgnore: raw.perfIgnore ?? DEFAULTS.perfIgnore,
   };
 }
 
@@ -357,7 +359,8 @@ export function ciPlanOutput(plan) {
  * Whether ci.yml's `perf` job runs on a pull request (#674), from the same changed paths and map as `ciPlan`.
  * Returns { run, summary }. perf runs when a .github/ file changed, a shared file changed, a changed source maps to no
  * e2e project (`unmapped`), or a changed product file is one perf measures (`perfPaths` in affected.json, plus the
- * `perf` project's own globs). It skips only when no product file changed or none of them is one of those.
+ * `perf` project's own globs) and not one it ignores (`perfIgnore`: unit tests, snapshots, Markdown, scripts/compat).
+ * It skips only when no product file changed or none of them is one of those.
  */
 export function perfPlan(files, map = loadMap()) {
   const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
@@ -370,7 +373,10 @@ export function perfPlan(files, map = loadMap()) {
   if (sel.all) return run(`shared file changed: ${list(sel.because)}`);
   if (sel.unmapped.length) return run(`no project maps ${list(sel.unmapped)}`);
   const globs = [...(map.perfPaths ?? DEFAULTS.perfPaths), ...(map.manual?.perf ?? [])];
-  const measured = sel.productFiles.filter((f) => matches(globs, f));
+  // perfIgnore (#1135): files inside those paths that neither the perf build nor the perf spec runs: unit tests, their
+  // snapshots, Markdown and scripts/compat (the compat matrix's runner, read only by unit tests).
+  const ignore = map.perfIgnore ?? DEFAULTS.perfIgnore;
+  const measured = sel.productFiles.filter((f) => matches(globs, f) && !matches(ignore, f));
   if (measured.length) return run(`it measures ${list(measured)}`);
   return { run: false, summary: "perf skipped: no path it measures changed" };
 }

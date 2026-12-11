@@ -83,7 +83,7 @@ group("e2e/affected.mjs", () => {
       Object.keys(raw)
         .filter((k) => k !== "_readme")
         .sort(),
-    ).toEqual(["always", "manual", "perfPaths", "shared", "smoke", "trainOnly", "unitAll"]);
+    ).toEqual(["always", "manual", "perfIgnore", "perfPaths", "shared", "smoke", "trainOnly", "unitAll"]);
     // The PR tier (the CI runner's `pr_tier`): both lists must name real projects, and the smoke set includes the always-run project.
     const names = configProjects().map((p) => p.name);
     for (const p of [...raw.smoke, ...raw.trainOnly]) expect(names).toContain(p);
@@ -503,6 +503,22 @@ group("perf and unit plans (#674)", () => {
   it("perf skips when no path it measures changed, and says so", () => {
     for (const files of [["e2e/canvas.spec.ts"], ["docs/architecture.md"], ["apps/desktop/src-tauri/src/main.rs", "e2e/canvas.spec.ts"]])
       expect(perfPlan(files), files.join()).toEqual({ run: false, summary: "perf skipped: no path it measures changed" });
+  });
+
+  it("perf skips a change to only unit tests, snapshots, Markdown or scripts/compat inside the paths it measures (#1135)", () => {
+    for (const files of [
+      ["scripts/compat/lib/measure.mjs", "scripts/compat/run.mjs"],
+      ["scripts/compat-matrix.test.mjs", "scripts/compat-real-world-workflow.test.mjs"],
+      ["packages/editor/src/history/turns.test.ts"],
+      ["packages/ui/src/editor2/__snapshots__/x.test.tsx.snap"],
+      ["packages/editor/README.md"],
+    ])
+      expect(perfPlan(files), files.join()).toEqual({ run: false, summary: "perf skipped: no path it measures changed" });
+    // One measured file among them still runs it.
+    expect(perfPlan(["scripts/compat/run.mjs", "scripts/tsc-cached.mjs"]).run).toBe(true);
+    expect(perfPlan(["packages/editor/src/history/turns.test.ts", "packages/editor/src/history/turns.ts"]).run).toBe(true);
+    // A unit test under a shared path still forces everything, as before.
+    expect(perfPlan(["packages/core/src/decisions.test.ts"]).run).toBe(true);
   });
 
   it("vitest.config.ts, the lockfile, scripts/, a test-setup file or a path in no workspace run the whole unit suite", () => {
