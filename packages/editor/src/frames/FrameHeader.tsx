@@ -16,6 +16,7 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
 import { settleMs, springLinear, springs } from "@inspa/kit/motion";
 import type { Frame } from "../doc.js";
+import { driftOf, OverlayContext } from "../overlay/selection.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { useFrameEditing } from "../runs/editingFrames.js";
 import "../runs/editing.css";
@@ -86,6 +87,8 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   // A draft frame: a drawn one, or one that renders an inspa/drafts/ file (a take, a made-real explore draft). Its header
   // shows the file; there is no Draft chip any more (E16: a drawn frame is just a frame).
   const draft = !!f.draft || facts?.kind === "draft";
+  // SR-3: the page the frame landed on, when it isn't the screen's route (Interact followed a link, or a redirect).
+  const drift = useLanded(f.id, draft ? undefined : f.route);
   // A pinned state's header names the screen it was pinned from (FR-10).
   const parent = useDoc((s) => (f.recipe !== undefined && f.stateOf ? s.frames.find((x) => x.id === f.stateOf)?.name : undefined));
   const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
@@ -218,6 +221,24 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
       {agentEditing && <span className="ed-rainbow-dot" aria-hidden="true" data-testid="editing-frame-dot" />}
+      {drift && (
+        <>
+          <span className="m" data-testid="editor-frame-landed" title={`Showing ${drift}, not ${f.route}`}>
+            → {drift}
+          </span>
+          {commands.keepRoute && (
+            <button
+              type="button"
+              className="v-chip"
+              data-testid="editor-frame-keep"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => commands.keepRoute?.(f.id, drift)}
+            >
+              Keep {drift}
+            </button>
+          )}
+        </>
+      )}
       {viewedLabel && (
         <span className="v-chip" data-testid="editor-frame-viewing">
           {viewedLabel}
@@ -276,4 +297,16 @@ function RenameField({ name, onDone }: { name: string; onDone: (name: string | n
       onBlur={() => finish(value)}
     />
   );
+}
+
+const NO_LANDED = { subscribe: () => () => undefined, getState: () => ({ landed: {} as Readonly<Record<string, string>> }) };
+
+/** SR-3: the frame's landed path when it drifted from `route`, else null. */
+function useLanded(id: string, route: string | undefined): string | null {
+  const store = useContext(OverlayContext) ?? NO_LANDED;
+  const landed = useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => store.getState().landed[id],
+  );
+  return driftOf(route, landed);
 }

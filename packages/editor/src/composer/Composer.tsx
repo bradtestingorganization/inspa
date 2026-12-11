@@ -30,7 +30,7 @@ import "./composer.css";
 import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
-import { OverlayContext, type ElementRef } from "../overlay/selection.js";
+import { driftOf, OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { runView, type RunView } from "../runs/checkView.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
@@ -92,6 +92,13 @@ export interface ComposerPrompt {
   images?: Array<{ mediaType: string; data: string; name?: string }>;
   /** RN-11: the target's frame for the check pass (size, its states, the screens Used on names), as sent. */
   view?: RunView;
+  /**
+   * SR-3: every live frame's page srcs (`inspa:page-srcs`, by frame id) when the prompt left, so the host can tell a
+   * screen's own files from the shell every screen shares (the runtime fallback for routes with no page found).
+   */
+  pageSrcs?: Readonly<Record<string, readonly string[]>>;
+  /** SR-3: the page the target's frame landed on when it isn't the screen's route; the prompt is about that page. */
+  landed?: string;
 }
 
 /** The host's composer commands, beside the editor's own (the host passes them in the same `commands`). */
@@ -186,12 +193,16 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
 /** A prompt's `view` field, left out when there is none. */
 const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
 
+/** Nothing selected (#1134): the prompt still sends, and the agent finds what to change. */
+export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
+
 /** State 1 and 2: the placeholder names what will change. */
 export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
   if (reviewer) return REVIEWER_PLACEHOLDER;
   if (!canPrompt) return "Go to a screen, or type / for commands";
   // V3-08 CM-4: the chip names the target, so the placeholder never repeats it (it said "App").
-  if (!targets.length) return "Describe a change, or / for commands";
+  // #1134: nothing selected is a prompt too; the agent picks what to change and says so on the run's card.
+  if (!targets.length) return NO_TARGET_PLACEHOLDER;
   return "Describe a change";
 }
 
@@ -219,6 +230,9 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const drawn = useView((v) => v.drawSelection);
+  // SR-3: the focused screen is the prompt's scope; its chip names the route.
+  const focused = useView((v) => v.focusedFrame);
+  const focusedLanded = useLandedOf(focused, frames);
   const hidden = useView((v) => v.chromeHidden);
   // SF-10: viewing a History step is read-only. The text stays and can be typed; sending waits for Back to now.
   const viewingAt = useView((v) => v.historyViewing?.at ?? null);
@@ -504,6 +518,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
+        ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs } : {}),
+        ...landedOf(target.frameId, frames, overlay?.getState().landed),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
@@ -1022,7 +1038,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 targets.length > 0 &&
                 // V3-08 CM-3: one chip per kind of target ("StatusPill · 3"), never "App" or a tag (chip.ts); each comes
                 // off alone; a count chip past four. The glyph is the chip's kind (data-kind, drawn by CSS).
-                chipsFor(targets, frames)
+                chipsFor(targets, frames, focused, focusedLanded)
                   .map((c) => ({ chip: c.label, label: c.label, i: c.indexes.length === 1 ? c.indexes[0]! : -1, kind: c.kind, indexes: c.indexes }))
                   .map(({ chip, label, i, kind, indexes }) => (
                     <span
@@ -1497,4 +1513,23 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean,
     };
     // A panel opening moves the capsule without resizing it, so its placement re-runs this too.
   }, [ref, hidden, left, right]);
+}
+
+/** SR-3: `{ landed }` when the target's frame shows a page other than its screen's route. */
+function landedOf(frameId: string | null, frames: readonly Frame[], landed: Readonly<Record<string, string>> | undefined): { landed?: string } {
+  const f = frameId ? frames.find((x) => x.id === frameId) : undefined;
+  const drift = f && !f.draft ? driftOf(f.route, landed?.[f.id]) : null;
+  return drift ? { landed: drift } : {};
+}
+
+const NO_OVERLAY = { subscribe: () => () => undefined, getState: () => ({ landed: {} as Readonly<Record<string, string>> }) };
+
+/** SR-3: the page frame `id` landed on when it drifted from its route (for the focused screen's chip). */
+function useLandedOf(id: string | null, frames: readonly Frame[]): string | undefined {
+  const store = useContext(OverlayContext) ?? NO_OVERLAY;
+  const at = useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => (id ? store.getState().landed[id] : undefined),
+  );
+  return landedOf(id, frames, id && at ? { [id]: at } : undefined).landed;
 }

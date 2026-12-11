@@ -35,6 +35,8 @@ export interface AppRoute {
   source: "router" | "file" | "link";
   file: string;
   line: number;
+  /** The component that draws the route (SR-1): its file and line, when discovery could resolve it statically. */
+  page?: { file: string; line: number; component?: string };
   /** Layout files that wrap the page, shared with sibling routes (SR-1): the shell until frames report theirs (SR-4). */
   layouts?: string[];
 }
@@ -45,6 +47,20 @@ export interface RouteList {
 }
 
 /** Keep only well-formed routes from untrusted JSON. */
+/** SR-1's `page`, kept when it names a file and a line. */
+function pageOf(v: unknown): { page: NonNullable<AppRoute["page"]> } | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const p = v as { file?: unknown; line?: unknown; component?: unknown };
+  if (typeof p.file !== "string" || !p.file) return undefined;
+  return {
+    page: {
+      file: p.file,
+      line: typeof p.line === "number" && p.line > 0 ? p.line : 1,
+      ...(typeof p.component === "string" && p.component ? { component: p.component } : {}),
+    },
+  };
+}
+
 export function parseRoutes(v: unknown): RouteList {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   const kinds = ["react-router", "file-routes", "links", "none"] as const;
@@ -61,6 +77,7 @@ export function parseRoutes(v: unknown): RouteList {
       source: r.source === "router" || r.source === "file" ? r.source : "link",
       file: typeof r.file === "string" ? r.file : "",
       line: typeof r.line === "number" ? r.line : 0,
+      ...(pageOf(r.page) ?? {}),
       ...(Array.isArray(r.layouts) ? { layouts: r.layouts.filter((l): l is string => typeof l === "string" && l.length > 0) } : {}),
     });
   }
