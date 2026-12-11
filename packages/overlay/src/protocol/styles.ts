@@ -27,4 +27,3 @@ export type {
 } from "@inspa/protocol";
 
 export { INSPECTED_PROPERTIES };
-

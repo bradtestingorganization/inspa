@@ -41,7 +41,8 @@ beforeEach(() => {
   for (const [id, [x, y, w, h]] of Object.entries(RECTS)) {
     $(id).getBoundingClientRect = () => ({ x, y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, toJSON() {} }) as DOMRect;
   }
-  for (const id of ["list"]) $(id).getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: 200, height: 160, right: 200, bottom: 160, toJSON() {} }) as DOMRect;
+  for (const id of ["list"])
+    $(id).getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: 200, height: 160, right: 200, bottom: 160, toJSON() {} }) as DOMRect;
   vi.spyOn(window, "matchMedia").mockImplementation((q: string) => ({ matches: q.includes("reduce") && reduced, media: q }) as MediaQueryList);
   (HTMLElement.prototype as unknown as { animate: unknown }).animate = function (this: Element, frames: Keyframe[], options: KeyframeAnimationOptions) {
     const rec = { el: this, frames, options, cancelled: false };

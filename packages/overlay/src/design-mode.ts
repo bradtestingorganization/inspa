@@ -5,7 +5,21 @@
  * `inspa:reorder-preview` when they end. Geometry: ./design.ts.
  */
 import { ACCENT, COMPONENT_ATTRIBUTE, MARGIN_ACCENT, OVERLAY_ATTRIBUTE, SRC_ATTRIBUTE, USAGE_ATTRIBUTE } from "./constants.js";
-import { type DragStart, type FlowAxis, type Handle, type Sides, type SpacingToken, changesFor, cursorFor, dragValue, flowAxis, handleLayout, hitTest, insertionIndex, reorderMove } from "./design.js";
+import {
+  type DragStart,
+  type FlowAxis,
+  type Handle,
+  type Sides,
+  type SpacingToken,
+  changesFor,
+  cursorFor,
+  dragValue,
+  flowAxis,
+  handleLayout,
+  hitTest,
+  insertionIndex,
+  reorderMove,
+} from "./design.js";
 import { findStamped, labelPosition, locationProof, toRect } from "./element.js";
 import type { MessageHandlers } from "./features.js";
 import { pointedTarget } from "./pointed.js";
@@ -246,11 +260,7 @@ export function createDesignMode(host: DesignModeHost) {
     }
     const name = neighbour.getAttribute(COMPONENT_ATTRIBUTE) || neighbour.tagName.toLowerCase();
     showDragLabel(
-      ok
-        ? `move ${before ? "before" : "after"} <${name}>`
-        : list
-          ? "from a list: reorder the data instead?"
-          : "can't move here: not in your code",
+      ok ? `move ${before ? "before" : "after"} <${name}>` : list ? "from a list: reorder the data instead?" : "can't move here: not in your code",
       me.clientX,
       me.clientY,
     );
@@ -328,8 +338,7 @@ export function createDesignMode(host: DesignModeHost) {
     const el = selected as HTMLElement;
     const ctx = reorderContext(el);
     const siblings =
-      ctx?.siblings ??
-      ((el.parentElement ? Array.from(el.parentElement.children) : []).filter((c) => !c.hasAttribute(OVERLAY_ATTRIBUTE)) as HTMLElement[]);
+      ctx?.siblings ?? ((el.parentElement ? Array.from(el.parentElement.children) : []).filter((c) => !c.hasAttribute(OVERLAY_ATTRIBUTE)) as HTMLElement[]);
     const self = siblings.indexOf(el);
     const neighbour = siblings[self + dir];
     if (self < 0 || !neighbour || !callSite(neighbour) || !callSite(el)) return;

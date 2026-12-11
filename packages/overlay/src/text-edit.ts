@@ -64,10 +64,7 @@ export function createTextEdit(host: TextEditHost) {
     for (const o of doc.querySelectorAll(`[${SRC_ATTRIBUTE}]`)) {
       if (sameStamp(o, src, usage) && collapse(o.textContent) === text) count++;
     }
-    post(
-      { type: "inspa:text-request", version: PROTOCOL_VERSION, src, ...(usage ? { usage } : {}), text, count: Math.max(1, count) },
-      parentOrigin,
-    );
+    post({ type: "inspa:text-request", version: PROTOCOL_VERSION, src, ...(usage ? { usage } : {}), text, count: Math.max(1, count) }, parentOrigin);
   }
 
   function beginText(src: string) {
