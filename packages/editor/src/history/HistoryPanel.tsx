@@ -27,7 +27,8 @@ import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
 import { CodeDiff } from "./CodeDiff.js";
-import { fileChanges } from "./diff.js";
+import { fileChanges, type FileChange } from "./diff.js";
+import { styleChanges, type NamedToken, type StyleChange } from "./styleWords.js";
 import { pulseChanged, shouldPulse } from "./pulse.js";
 import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
@@ -1052,6 +1053,7 @@ function ChangeOpened({
       </div>
 
       <div className="ed-hist-kv">
+        <StyleRow n={s.n} />
         {s.component && (
           <>
             <span className="k">Element</span>
@@ -1164,24 +1166,86 @@ function Shots({ n, small, route, repo }: { n: number; small?: boolean; route?: 
   );
 }
 
-function StepCode({ n }: { n: number }) {
+type StepDiffLoad = { kind: "loading" } | { kind: "ok"; files: FileChange[] } | { kind: "error" };
+
+/**
+ * A step's diff split into files (`stepDiff`), shared by Code and Style so a view switch reads it once (cached per
+ * host function, so another session's step n never answers). Left out by the host: no files.
+ */
+const diffCache = new WeakMap<(n: number) => Promise<string>, Map<number, Promise<FileChange[]>>>();
+function useStepDiff(n: number): StepDiffLoad {
   const { stepDiff } = useCommands();
-  const [load, setLoad] = useState<{ kind: "loading" } | { kind: "ok"; diff: string } | { kind: "error" }>({ kind: "loading" });
+  const [load, setLoad] = useState<StepDiffLoad>({ kind: "loading" });
   useEffect(() => {
-    if (!stepDiff) return setLoad({ kind: "ok", diff: "" });
+    if (!stepDiff) return setLoad({ kind: "ok", files: [] });
     let live = true;
     setLoad({ kind: "loading" });
-    stepDiff(n).then(
-      (diff) => live && setLoad({ kind: "ok", diff }),
+    let byN = diffCache.get(stepDiff);
+    if (!byN) diffCache.set(stepDiff, (byN = new Map()));
+    let p = byN.get(n);
+    if (!p) {
+      const cache = byN;
+      p = stepDiff(n).then(fileChanges);
+      cache.set(n, p);
+      p.catch(() => cache.delete(n));
+    }
+    p.then(
+      (files) => live && setLoad({ kind: "ok", files }),
       () => live && setLoad({ kind: "error" }),
     );
     return () => {
       live = false;
     };
   }, [n, stepDiff]);
-  const files = useMemo(() => (load.kind === "ok" ? fileChanges(load.diff) : []), [load]);
+  return load;
+}
+
+const NO_TOKENS: readonly NamedToken[] = [];
+
+/**
+ * One change opened › Style (#880, V3-10 "what changed in words: tokens by name, never raw CSS"): the step's style
+ * changes read from its diff (./styleWords.ts). No rows when the step changed no style it can read; no file names.
+ */
+function StyleRow({ n }: { n: number }) {
+  const { getTokens } = useCommands();
+  const load = useStepDiff(n);
+  const [tokens, setTokens] = useState<readonly NamedToken[]>(NO_TOKENS);
+  useEffect(() => {
+    let live = true;
+    getTokens?.().then(
+      (t) => live && setTokens(t),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [getTokens]);
+  const rows: StyleChange[] = useMemo(() => (load.kind === "ok" ? styleChanges(load.files, tokens) : []), [load, tokens]);
+  if (!rows.length) return null;
+  return (
+    <>
+      <span className="k">Style</span>
+      <ul className="ed-hist-style" data-testid="history-style">
+        {rows.map((r, i) => (
+          <li key={i}>
+            <span className="p">{r.prop}</span>
+            {r.before !== null && <span className="i-chip ed-hist-tok">{r.before}</span>}
+            <span className="ar" aria-hidden="true">
+              →
+            </span>
+            {r.after !== null ? <span className="i-chip ed-hist-tok">{r.after}</span> : <span className="none">none</span>}
+            <span className="ed-hist-vh">{`${r.prop}${r.before !== null ? ` from ${r.before}` : ""} to ${r.after ?? "none"}`}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function StepCode({ n }: { n: number }) {
+  const load = useStepDiff(n);
   if (load.kind === "loading") return <p className="ed-hist-note">Reading the change…</p>;
   if (load.kind === "error") return <p className="ed-hist-note">Couldn't read this change.</p>;
-  if (!files.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
-  return <CodeDiff files={files} />;
+  if (!load.files.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
+  return <CodeDiff files={load.files} />;
 }
