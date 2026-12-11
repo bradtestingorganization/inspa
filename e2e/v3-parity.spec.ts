@@ -58,6 +58,8 @@ async function open(page: Page, scheme: "light" | "dark") {
   await page.addInitScript((s) => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
+      // The first-edit hint (#1393) would sit over the canvas top: these pictures are of a project already used.
+      localStorage.setItem("inspa.hint.first-edit.ledgerly", "1");
       localStorage.setItem("inspa:chrome-theme", s);
     } catch {
       /* private window */

@@ -62,6 +62,8 @@ async function open(page: Page, query = "") {
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
+      // The first-edit hint (#1393) would sit over the canvas top: these pictures are of a project already used.
+      localStorage.setItem("inspa.hint.first-edit.ledgerly", "1");
     } catch {
       // Storage blocked: the toast just shows.
     }
