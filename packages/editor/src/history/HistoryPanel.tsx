@@ -240,6 +240,9 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   const cardTops = useRef<Map<number, number>>(new Map());
   // Set by the person's own Restore, Undo, ⌘Z or the toast's Undo: the turn it adds scrolls into view at the top.
   const followNext = useRef(false);
+  // The turn the list scrolled up to: it takes the selection and keyboard focus once the Restore settles (AC6), so focus
+  // never stays on a card the scroll has taken out of view.
+  const [followFocus, setFollowFocus] = useState<number | null>(null);
   useLayoutEffect(() => {
     const born = bornAtTop(prevAllIds.current, allIds);
     prevAllIds.current = allIds;
@@ -253,7 +256,14 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     const asked = followNext.current && all.some((e) => born.includes(e.id) && e.steps.some((st) => st.kind === "revert"));
     if (asked) followNext.current = false;
     const to = followBorn(born, asked, list?.scrollTop ?? 0);
-    if (to !== null) list?.scrollTo({ top: to, behavior: calm ? "auto" : "smooth" });
+    if (to !== null) {
+      list?.scrollTo({ top: to, behavior: calm ? "auto" : "smooth" });
+      const top = Number(cards[0]?.dataset.entry);
+      if (born.includes(top)) {
+        setSelId(top);
+        setFollowFocus(top);
+      }
+    }
     for (const card of cards) {
       const id = Number(card.dataset.entry);
       if (born.includes(id)) {
@@ -371,6 +381,19 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     const card = panelRef.current?.querySelector<HTMLElement>(`[data-testid="history-entry"][data-entry="${e.id}"]`);
     (card ?? panelRef.current)?.focus({ preventScroll: true });
   }, [restoreAsk, completed, handleRestore, view]);
+
+  // AC6: after the list scrolls up to the person's new Restore or Undo turn, focus goes to that turn (not the page, and
+  // not the Restore button now out of view). It waits for the restore to settle, since the button it left is disabled
+  // and re-enabled on the way, and never takes focus from a text field.
+  useLayoutEffect(() => {
+    if (followFocus === null || restoring || opened !== null) return;
+    const card = listRef.current?.querySelector<HTMLElement>(`[data-testid="history-entry"][data-entry="${followFocus}"]`);
+    if (!card) return;
+    setFollowFocus(null);
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || (a instanceof HTMLElement && a.isContentEditable)) return;
+    card.focus({ preventScroll: true });
+  }, [followFocus, restoring, opened, drawn]);
 
   // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
   // the session's rewind: that would move "now" under the timeline, and while viewing it would write in the past.

@@ -629,7 +629,9 @@ for (const motion of ["reduce", "no-preference"] as const) {
     await oldest.click();
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 
-    await oldest.getByTestId("history-revert-turn").click();
+    // Keyboard only (AC6): the Restore is pressed with Enter from its focused button.
+    await oldest.getByTestId("history-revert-turn").focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("history-entry")).toHaveCount(4);
     const first = page.getByTestId("history-entry").first();
     await expect(first).toHaveAttribute("data-born", "");
@@ -644,6 +646,23 @@ for (const motion of ["reduce", "no-preference"] as const) {
         }),
       )
       .toBe(true);
+    // Focus follows the list to the new card (never left on the Restore button now below the fold), and it is the
+    // selected turn, so the arrows, Enter and Esc carry on from there.
+    await expect(first).toBeFocused();
+    await expect(first).toHaveAttribute("data-selected", "true");
+    await expect(oldest.getByTestId("history-revert-turn")).not.toBeFocused();
+    if (process.env.INSPA_POLISH_DIR) await page.screenshot({ path: join(process.env.INSPA_POLISH_DIR, `880-restore-focus-${motion}.png`) });
+    await page.keyboard.press("ArrowDown");
+    const second = page.getByTestId("history-entry").nth(1);
+    await expect(second).toHaveAttribute("data-selected", "true");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("history-change-opened")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("history-change-opened")).toHaveCount(0);
+    await expect(first).toBeFocused();
   });
 }
 
