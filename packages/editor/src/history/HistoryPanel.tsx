@@ -26,7 +26,7 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
-import { restorePlan, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
+import { landedRevertLine, restorePlan, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
   FILTERS,
   changeViews,
@@ -256,7 +256,8 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     if (!newest || newest.kind !== "revert") return;
     pendingRestoreToast.current = null;
     const word = info.undoneCount === 1 ? "1 turn undone" : `${info.undoneCount} turns undone`;
-    toast(info.text ?? `Restored. ${word}`, {
+    // The toast reads the new card's line, so both say the same words (V3-10 Kinds, state 5).
+    toast(landedRevertLine(completed, newest.n) ?? info.text ?? `Restored. ${word}`, {
       action: revertSteps
         ? {
             label: info.text ? "Undo" : "Undo restore",
@@ -267,7 +268,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
           }
         : undefined,
     });
-  }, [steps, revertSteps]);
+  }, [steps, completed, revertSteps]);
 
   const handleRestore = useCallback(
     (entry: HistoryEntry) => {
