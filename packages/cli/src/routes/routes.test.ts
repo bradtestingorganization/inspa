@@ -46,6 +46,23 @@ describe("route registry (#962)", () => {
     expect(JSON.parse(res.body).tokens).toContainEqual(expect.objectContaining({ name: "--brand", value: "#123456" }));
   });
 
+  it("answers the token model, with usages on request (#1505)", async () => {
+    writeFileSync(join(dir, "a.css"), ".a { color: var(--brand); }\n");
+    const res = await send("GET", "/api/tokens/model?usages=1", { host: `127.0.0.1:${server.port}` });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).tokens).toEqual([
+      expect.objectContaining({
+        name: "--brand",
+        format: "css",
+        file: "tokens.css",
+        values: { base: "#123456" },
+        aliases: { base: [] },
+        definitions: [expect.objectContaining({ file: "tokens.css", line: 1, mode: "base" })],
+        usages: [expect.objectContaining({ file: "a.css", line: 1 })],
+      }),
+    ]);
+  });
+
   it("keeps a registered route unreachable when the guard refuses the request", async () => {
     // Foreign Host (DNS rebinding) on a read route.
     expect((await send("GET", "/api/tokens", { host: `evil.example:${server.port}` })).status).toBe(403);
