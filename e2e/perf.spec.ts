@@ -2,7 +2,8 @@
 // e2e/perf-budgets.json, on the editor (@inspa/editor, the only editor since #885: `inspa` opens it at `/`). The
 // hover outline (ms and frames), any click to a visible change, the longest main-thread task during hover and drag,
 // and composer suggestions after a key, on the demo's one-screen canvas; the overhead Inspa adds around the agent on an
-// edit (#1372), from each fake-agent edit's recorded timing; the first frame after opening Ledgerly (SY-6, SH-6); pan
+// edit (#1372), from each fake-agent edit's recorded timing; the first frame after opening Ledgerly (SY-6, SH-6), warm
+// and, in main-e2e's perf job, on a cold start (#1454); pan
 // and zoom and long tasks on a canvas of 40 frames with 8 live (SY-6, SH-3 level of detail); the daemon's start and the
 // time from starting `inspa` next to a dev server that is already running to the canvas showing the app (#126, #416);
 // and (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
@@ -29,6 +30,7 @@ import { canvasWorkspace } from "./canvas-screens.mjs";
 import { isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { startFakePresenceRoom } from "./fake-presence-room";
 import { attributed, attributionLine, type LongTaskEntry, owned } from "./long-task-attribution.mjs";
+import { coldLine, coldOpen } from "./perf-cold-start";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -52,6 +54,8 @@ const MANY_SCREENS = 40;
 /** `devToCanvas` (#126): each sample is a whole start of `inspa`, so there are few of them and their median is judged. */
 const DEV_WARMUP = 1;
 const DEV_STARTS = 5;
+/** `firstFrameCold` and `whiteBoxCold` (#1454): each open is a whole cold start, so few of them, and their median. */
+const COLD_OPENS = 3;
 
 // No retry (#1601): a pass must be a pass of the median of the rounds, not the better of two tries.
 // One test at a time (#1131): the config is fullyParallel, so with the CI runner's 2 workers T-MO-08's long-task
@@ -1167,6 +1171,43 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       median,
     );
   });
+
+  // The first frame on a COLD start (#1454; SY-6, SH-6), next to the warm row above: each open is a new user's first
+  // one, on a fresh copy of the demo with no Vite cache, no saved canvas and a fresh `inspa` (e2e/perf-cold-start.ts
+  // says what is read and why). The warm row's opens never hit that path, so audit #1417 saw 6+ s of white boxes
+  // (#1419) while it passed. `firstFrameCold` is navigation start to the frame that paints the first loaded tile or
+  // app of the canvas the open settles on; `whiteBoxCold` is the longest stretch with frames on the canvas and none
+  // showing content or a skeleton (SH-6: a skeleton by 300 ms). Both are the median of COLD_OPENS opens (each a whole
+  // start, so no warm-up), read from the same opens, and reported only until #1419 lands and ten main runs fit
+  // (perf-budgets.json). A cold open costs a whole start, so they run only where INSPA_PERF_COLD is set: main-e2e's
+  // perf job, not a pull request's.
+  if (process.env.INSPA_PERF_COLD) {
+    await test.step("first frame after opening Ledgerly on a cold start (new editor)", async () => {
+      const coldRound = async () => {
+        const shown: number[] = [];
+        const white: number[] = [];
+        for (let i = 0; i < COLD_OPENS; i++) {
+          const o = await coldOpen(browser);
+          console.log(coldLine(i + 1, o));
+          shown.push(o.shown);
+          white.push(o.whiteBox);
+        }
+        return { shown, white };
+      };
+      // `whiteBoxCold` takes the white boxes of `firstFrameCold`'s rounds, in order; a round more than those opens again.
+      const whiteRounds: number[][] = [];
+      await metric(
+        "firstFrameCold",
+        async () => {
+          const r = await coldRound();
+          whiteRounds.push(r.white);
+          return r.shown;
+        },
+        median,
+      );
+      await metric("whiteBoxCold", async () => whiteRounds.shift() ?? (await coldRound()).white, median);
+    });
+  }
 
   // Pan and zoom with 40 frames, 8 live, at 60 fps, and no task over 50 ms during a camera move (#416, master doc ›
   // E14-System › SY-6; E03-Canvas › Done when, both bullets of its first column): the new editor, whose
