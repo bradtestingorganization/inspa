@@ -94,10 +94,11 @@ jobs:
   # The Playwright suite in 4 shards: each starts its own dev and production servers on free ports. INSPA_AGENT=fake
   # makes deterministic edits with no AI, so no agent login is needed.
   # Affected-only (#322): each shard plans for itself. `node e2e/affected.mjs --ci-plan` maps the PR's changed paths
-  # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a .github/
-  # change, or a source no project maps runs the whole suite on all 4 shards; a small change runs its projects plus
-  # the always-run loop on 1 shard (one more per 20 projects, CI_PER_SHARD); a PR with no product file (only tools/, .claude/, a
-  # root *.md) runs none. Any failure while planning runs everything. main runs every spec every 2 hours
+  # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a change to this
+  # file or what it calls (CI_PR_PATHS: .github/scripts/, .github/actions/), or a source no project maps runs the whole
+  # suite on all 4 shards; a small change runs its projects plus the always-run loop on 1 shard (one more per 20
+  # projects, CI_PER_SHARD); a PR with no product file (only tools/, .claude/, another workflow, a root *.md) runs none.
+  # Any failure while planning runs everything. main runs every spec every 2 hours
   # (main-e2e.yml). A shard the plan doesn't need skips its steps and succeeds in seconds, so the required checks
   # `e2e (1)` .. `e2e (4)` (tools/board.py REQUIRED_CHECKS) exist and pass on every PR.
   # No job runs before the shards, on purpose: while the ~20 parallel jobs are saturated, a job's queue wait (often
@@ -228,7 +229,8 @@ jobs:
   # Affected-only (#674): `node e2e/affected.mjs --perf-plan` (perfPlan, from the same changed paths and map as the e2e
   # shards' plan) runs perf when a path it measures changed (affected.json's `perfPaths`: every package the editor,
   # the daemon and the demo are built from, the perf spec and its helpers, the configs, the lockfile, scripts/), or a
-  # shared file, a .github/ file or a source no project maps changed. Otherwise it skips its steps and succeeds in
+  # shared file, a CI_PR_PATHS file (this workflow, .github/scripts/) or a source no project maps changed. Otherwise
+  # it skips its steps and succeeds in
   # seconds, like an unneeded shard, so the required check exists and passes; the job summary says why. A merge
   # group and any planning error run it. main runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
   # timeout-minutes (#1135): the slowest green perf job in 60 PR and 33 merge-group runs (1-10 Dec) took 7 min.

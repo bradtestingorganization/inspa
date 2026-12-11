@@ -118,10 +118,15 @@ export interface ComposerCommands {
   agentName?: string;
   /** CM-8: the connected agents' ids; left out, every agent is offered. */
   connectedAgents?: readonly string[];
-  /** The exact fix when the agent is signed out ("claude login"), said in the no-agent row. */
+  /** The agent's own sign-in hint when it is signed out (`signInHint`), said verbatim in the no-agent row (ON-4). */
   signInFix?: string;
   /** Read the agent's sign-in again ("Check again" after signing in). */
   recheckAgent?: () => void;
+  /**
+   * Sign in (#1442): the daemon runs the agent's own login (or gives it `apiKey` to store); resolves once it ended and
+   * the sign-in was read again, so the composer connects with no reload. Left out when the host can't sign in.
+   */
+  signIn?: (apiKey?: string) => Promise<void>;
   /** CM-3b: this project's skills, then the team's, listed after the built-in commands when / is typed. */
   skills?: ReadonlyArray<{
     name: string;
@@ -622,6 +627,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     if (commands.connections) commands.connections();
     else view.getState().openSheet("settings", "connections");
   }, [commands, view]);
+  // ON-4: "Sign in to Claude" opens Settings › Agents with its Sign in row focused (C10).
+  const openSignIn = useCallback(() => view.getState().openSheet("settings", "agents", "signin"), [view]);
 
   // CM-6: images from +, ⌘U, paste or drop are read here; a host `attach` (other kinds of file) can still take over.
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1217,15 +1224,15 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 {plusButton}
                 {agentButton}
                 <span className="v-chint" data-testid="composer-signin-fix">
-                  {commands.signInFix ? `Not signed in. Run ${commands.signInFix}, then try again.` : "Commands and search work. To prompt, connect an agent."}
+                  {commands.signInFix ?? "Commands and search work. To prompt, connect an agent."}
                 </span>
                 <span className="v-csp" />
                 {commands.recheckAgent && (
-                  <button type="button" className="v-mod" data-testid="composer-recheck" onClick={commands.recheckAgent}>
-                    Check again
+                  <button type="button" className="v-mod v-mod--agent" data-testid="composer-recheck" onClick={commands.recheckAgent}>
+                    <b>Check again</b>
                   </button>
                 )}
-                <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openConnections}>
+                <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openSignIn}>
                   <b>Sign in to Claude</b>
                 </button>
               </div>
