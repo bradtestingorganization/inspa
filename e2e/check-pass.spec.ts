@@ -418,6 +418,10 @@ test("a step that breaks the types is sent back once with the compiler's message
     };
     const typeFindings = (r?: { findings?: unknown[] }) => ((r?.findings ?? []) as Finding[]).filter((f) => f.by === "typescript");
 
+    // Warm-up: a clean step on the same file pays the compiler's cold first look (about 3 s, near the 4 s budget under a
+    // loaded CI worker, which would make the look below a non-blocking "couldn't check types"). Asserted looks run warm.
+    await edit("make the title darker\n- color: var(--color-ink)");
+
     // On a token, so the type error is the only thing found: sent back once, and the retry takes it out.
     const fixed = await edit("make the title quieter fake:type-error\n- color: var(--color-ink-muted)");
     expect(fixed.check).toMatchObject({ retried: true, marked: false, first: { attempt: 1, passed: false }, result: { attempt: 2, passed: true } });
@@ -445,7 +449,7 @@ test("a step that breaks the types is sent back once with the compiler's message
 
     // The landed step in history (what the run card reads) keeps the first look's finding it was sent back with.
     const { session } = (await (await request.get(url("/api/session"))).json()) as { session: { steps: Array<{ kind: string; check?: Reply["check"] }> } };
-    const first = session.steps.filter((s) => s.kind === "prompt")[0];
+    const first = session.steps.filter((s) => s.kind === "prompt")[1]; // [0] is the warm-up
     expect(first?.check).toMatchObject({ retried: true, marked: false });
     expect(typeFindings(first?.check?.first)).toEqual([expect.objectContaining({ blocking: true, file: REL })]);
   } finally {
