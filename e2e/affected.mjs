@@ -356,8 +356,11 @@ export const CI_SHARDS = 4;
  * while their perf job took 6.4-8.4 min, so the second shard ends near perf (1-10 Dec, 12 runs).
  */
 export const CI_PER_SHARD = 20;
-/** Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec). */
-export const CI_SKIP = ["perf"];
+/**
+ * Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec), and
+ * `draw-perf` its own workflow, draw-perf.yml (#1348; without INSPA_DRAW_PERF=1 its spec skips itself).
+ */
+export const CI_SKIP = ["perf", "draw-perf"];
 
 /**
  * The pull request's e2e plan for .github/workflows/ci.yml (#322): which projects its e2e shards run, and on how
