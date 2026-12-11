@@ -174,7 +174,8 @@ export function scanJsonTokens(text: string): JsonTokenScan {
   const nameOf = (p: readonly string[]) => `--${p.join("-").replace(/^-+/, "")}`;
   // Token nodes first: `$value` wins over `value`, as in parseJsonTokens.
   for (const obj of objects.values()) {
-    const own = (k: string) => leaves.find((l) => l.path.length === obj.path.length + 1 && l.path[l.path.length - 1] === k && key(l.path.slice(0, -1)) === key(obj.path));
+    const own = (k: string) =>
+      leaves.find((l) => l.path.length === obj.path.length + 1 && l.path[l.path.length - 1] === k && key(l.path.slice(0, -1)) === key(obj.path));
     const v = own("$value") ?? own("value");
     if (!v || obj.path.some((k) => k.startsWith("$")) || obj.path.length === 0) continue;
     // A token node inside another token node is not read (parseJsonTokens stops at the outer one).

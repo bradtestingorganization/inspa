@@ -67,8 +67,7 @@ async function frameEval<T>(page: Page, id: string, fn: () => T): Promise<T> {
   return frame!.evaluate(fn);
 }
 
-const surface = (page: Page, id: string) =>
-  frameEval(page, id, () => getComputedStyle(document.documentElement).getPropertyValue("--color-surface").trim());
+const surface = (page: Page, id: string) => frameEval(page, id, () => getComputedStyle(document.documentElement).getPropertyValue("--color-surface").trim());
 
 test("one dark-mode colour: a one-line diff in tokens.css, and every frame updates live", async ({ page, request }) => {
   test.setTimeout(180_000);
@@ -82,7 +81,9 @@ test("one dark-mode colour: a one-line diff in tokens.css, and every frame updat
   expect(await res.json()).toMatchObject({ ok: true, tokensFile: "src/tokens.css", previous: "#17191e", mode: "dark" });
 
   expect(git("diff", "--numstat").trim()).toBe("1\t1\tsrc/tokens.css");
-  const lines = git("diff", "-U0", "--", "src/tokens.css").split("\n").filter((l) => /^[+-]\s/.test(l));
+  const lines = git("diff", "-U0", "--", "src/tokens.css")
+    .split("\n")
+    .filter((l) => /^[+-]\s/.test(l));
   expect(lines).toEqual(["-  --color-surface: #17191e;", `+  --color-surface: ${DARK};`]);
 
   for (const id of FRAMES) {
@@ -95,7 +96,10 @@ test("one dark-mode colour: a one-line diff in tokens.css, and every frame updat
   const t = ((await model.json()) as { tokens: Array<Record<string, unknown>> }).tokens.find((x) => x.name === "--color-surface")!;
   expect(t).toMatchObject({ format: "css", file: "src/tokens.css", values: { base: "#ffffff", dark: DARK } });
   expect(t.definitions).toEqual(
-    expect.arrayContaining([expect.objectContaining({ file: "src/tokens.css", mode: "base" }), expect.objectContaining({ file: "src/tokens.css", mode: "dark", value: DARK })]),
+    expect.arrayContaining([
+      expect.objectContaining({ file: "src/tokens.css", mode: "base" }),
+      expect.objectContaining({ file: "src/tokens.css", mode: "dark", value: DARK }),
+    ]),
   );
   expect((t.usages as unknown[]).length).toBeGreaterThan(0);
 });

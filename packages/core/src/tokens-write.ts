@@ -187,7 +187,7 @@ export function tokensWriteFile(root: string): string {
   const css = files.find((f) => f.endsWith(".css")) ?? files.find((f) => f.endsWith(".json"));
   if (!css) {
     throw new TokenWriteError(
-      "Making a token needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json \"tokens\"). Nothing was written.",
+      'Making a token needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json "tokens"). Nothing was written.',
       "no-tokens-file",
     );
   }

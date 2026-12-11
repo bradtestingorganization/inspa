@@ -159,7 +159,11 @@ describe("token JSON writes", () => {
   it("adds a mode a token doesn't have yet, next to its value", () => {
     const next = setJsonTokenValue(JSON_TEXT, "--space-4", "20px", "dark");
     expect(next).toContain(`"4": { "$value": "16px", "$type": "dimension", "$extensions": { "mode": { "dark": "20px" } } }`);
-    expect(scanJsonTokens(next).declarations.filter((d) => d.name === "--space-4").map((d) => [d.mode, d.value])).toEqual([
+    expect(
+      scanJsonTokens(next)
+        .declarations.filter((d) => d.name === "--space-4")
+        .map((d) => [d.mode, d.value]),
+    ).toEqual([
       ["base", "16px"],
       ["dark", "20px"],
     ]);

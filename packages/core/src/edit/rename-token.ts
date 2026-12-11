@@ -189,9 +189,15 @@ export function planTokenRename(root: string, rename: TokenRename, max = MAX_TOK
 export async function renameToken(root: string, rename: TokenRename, max = MAX_TOKEN_REFS): Promise<TokenRenameResult> {
   const p = plan(root, rename, max);
   if (p.truncated) {
-    throw new TokenRenameError(`Renaming ${p.from} would change more than ${max} lines (${p.count}), so Inspa won't do it partly. Ask your agent to rename it.`, "too-many");
+    throw new TokenRenameError(
+      `Renaming ${p.from} would change more than ${max} lines (${p.count}), so Inspa won't do it partly. Ask your agent to rename it.`,
+      "too-many",
+    );
   }
-  assertInDesignerScope(root, p.writes.map((w) => w.abs));
+  assertInDesignerScope(
+    root,
+    p.writes.map((w) => w.abs),
+  );
   const done: Planned["writes"] = [];
   try {
     for (const w of p.writes) {

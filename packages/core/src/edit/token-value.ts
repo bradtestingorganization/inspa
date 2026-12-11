@@ -433,7 +433,8 @@ async function setJsonFileTokenValue(root: string, file: string, edit: TokenValu
   try {
     for (const m of modes) next = setJsonTokenValue(next, edit.name, edit.value, m);
   } catch (e) {
-    if (e instanceof JsonTokenError) throw new TokenValueError(e.message, e.reason === "no-mode" ? "no-mode" : e.reason === "not-found" ? "not-found" : "invalid");
+    if (e instanceof JsonTokenError)
+      throw new TokenValueError(e.message, e.reason === "no-mode" ? "no-mode" : e.reason === "not-found" ? "not-found" : "invalid");
     throw e;
   }
   if (next !== text) {
