@@ -187,7 +187,7 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
 const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
 
 /** Nothing selected (#1134): the prompt still sends, and the agent finds what to change. */
-export const NO_TARGET_PLACEHOLDER = "Describe a change and the agent picks where, or / for commands";
+export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
 
 /** State 1 and 2: the placeholder names what will change. */
 export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
