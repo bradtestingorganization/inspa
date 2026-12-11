@@ -174,8 +174,12 @@ test.describe("the Cloud bundle served by the daemon (#1062)", () => {
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
     expect(await page.evaluate(() => fetch("/api/cloud?fresh=1").then((r) => r.json()))).toMatchObject({ signedIn: true, plan: "free" });
+    // The editor re-reads the sign-in on focus; wait for that answer, not for a fixed time.
+    const rechecked = page.waitForResponse((r) => r.url().endsWith("/api/cloud?fresh=1") && r.request().method() === "GET");
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await page.waitForTimeout(1_000);
+    expect(await (await rechecked).json()).toMatchObject({ signedIn: true, plan: "free" });
+    // A free account never asks Cloud for the bundle, so nothing can mount.
+    expect(cloudState.bundleCalls).toBe(0);
     await expect(page.getByTestId("slot-canvas-layer")).toHaveCount(0);
     await expect(page.getByTestId("slot-avatar")).toHaveCount(0);
     // Asked directly, Cloud's refusal is passed on.
