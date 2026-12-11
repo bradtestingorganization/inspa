@@ -1,25 +1,46 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DecisionSchema } from "@inspa/protocol";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { foldText, listDecisions, searchDecisions } from "./decisions.js";
 import { parseIntent, formatIntent, readIntent } from "./draft-intent.js";
 import { recordDraftAsked, recordDraftPick, recordDraftStage } from "./draft-record.js";
 import { createExploreDraft, writePickIntent } from "./explore-drafts.js";
 
-// Every git process decisions.ts spawns, by its subcommand (#1304): the flow-level test proves "nothing moved, nothing
+// Every git process listDecisions spawns, by its subcommand (#1304): the flow-level test proves "nothing moved, nothing
 // re-read" by what ran (no `ls-tree`, no `cat-file`), not by comparing two millisecond timings on a shared runner.
-const spawned = vi.hoisted(() => [] as string[]);
-vi.mock("node:child_process", async (importOriginal) => {
-  const real = await importOriginal<typeof import("node:child_process")>();
-  const spawn = ((cmd: string, args: readonly string[], ...rest: unknown[]) => {
-    if (cmd === "git") spawned.push(args[0] ?? "");
-    return (real.spawn as (...a: unknown[]) => unknown)(cmd, args, ...rest);
-  }) as typeof real.spawn;
-  return { ...real, spawn };
-});
+// A `git` first on PATH that logs its subcommand, then runs the real one. Not vi.mock("node:child_process"): the
+// `packages` project shares one module registry per worker (`isolate: false`), so when an earlier file in the same
+// worker has loaded decisions.ts with the real spawn, the mock never reaches it (CI counted 0 ls-tree on #1316).
+function gitSpy() {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const dir = mkdtempSync(path.join(tmpdir(), "inspa-decisions-git-"));
+  const log = path.join(dir, "log");
+  writeFileSync(log, "");
+  writeFileSync(path.join(dir, "git"), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  return {
+    /** Runs `work` with the logging git first on PATH (listDecisions spawns git with this process's env). */
+    async run<T>(work: () => Promise<T>): Promise<T> {
+      const before = process.env.PATH;
+      process.env.PATH = `${dir}${path.delimiter}${before ?? ""}`;
+      try {
+        return await work();
+      } finally {
+        if (before === undefined) delete process.env.PATH;
+        else process.env.PATH = before;
+      }
+    },
+    /** The subcommands run since the last take, in order. */
+    take(): string[] {
+      const ran = readFileSync(log, "utf8").split("\n").filter(Boolean);
+      writeFileSync(log, "");
+      return ran;
+    },
+    dispose: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
 
 type Timed = { result: Awaited<ReturnType<typeof listDecisions>>; cpu: number; wall: number };
 /** Runs `work` and returns what it gave, the CPU time (user + system) and the wall time it took, in ms. */
@@ -381,6 +402,7 @@ describe("listDecisions (#657)", () => {
     for (const [p, text] of files) stream += `M 100644 inline ${p}\ndata ${Buffer.byteLength(text)}\n${text}\n`;
     // Three copies of the ref, one root each: the cache is per root, so each is a cold build.
     const roots: string[] = [];
+    const spy = gitSpy();
     try {
       for (let r = 0; r < 3; r++) {
         const fresh = mkdtempSync(path.join(tmpdir(), "inspa-decisions-flow-200-"));
@@ -397,22 +419,21 @@ describe("listDecisions (#657)", () => {
       // default `forks` pool, as in runtime-source.test.ts); the few ms git itself spends in its own processes
       // are not counted.
       const cold: Timed[] = [];
-      spawned.length = 0;
       for (const fresh of roots) {
-        const run = await timed(() => listDecisions(fresh));
+        const run = await timed(() => spy.run(() => listDecisions(fresh)));
         cold.push(run);
         expect(run.result).toHaveLength(200);
       }
       // A cold build reads the ref: one ls-tree and one cat-file --batch per root (and the spy is wired).
-      expect(spawned.filter((c) => c === "ls-tree")).toHaveLength(3);
-      expect(spawned.filter((c) => c === "cat-file")).toHaveLength(3);
+      const coldGit = spy.take();
+      expect(coldGit.filter((c) => c === "ls-tree")).toHaveLength(3);
+      expect(coldGit.filter((c) => c === "cat-file")).toHaveLength(3);
       const index = cold[0]!.result;
       expect(index.every((d) => d.kind === "flow" && d.losers.length === 2 && d.losers.every((l) => l.lives.kind === "explore-draft"))).toBe(true);
       expect(index.find((d) => d.name === "flow-17")?.links).toEqual({ step: 18, session: "s1" });
       const warm: Timed[] = [];
-      spawned.length = 0;
-      for (let r = 0; r < 3; r++) warm.push(await timed(() => listDecisions(roots[0]!)));
-      const warmGit = [...spawned];
+      for (let r = 0; r < 3; r++) warm.push(await timed(() => spy.run(() => listDecisions(roots[0]!))));
+      const warmGit = spy.take();
       console.log(
         `decisions, 200 flow picks: cold cpu ${best(cold, "cpu")} ms (wall ${best(cold, "wall")}), warm cpu ${best(warm, "cpu")} ms (wall ${best(warm, "wall")})`,
       );
@@ -429,6 +450,7 @@ describe("listDecisions (#657)", () => {
       for (const fresh of roots) expect(sh(fresh, "status", "--porcelain")).toBe("");
     } finally {
       for (const fresh of roots) rmSync(fresh, { recursive: true, force: true });
+      spy.dispose();
     }
   });
 });
