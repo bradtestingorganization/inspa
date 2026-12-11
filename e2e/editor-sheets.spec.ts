@@ -256,7 +256,13 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await open(page);
     // Invoices' frame menu › Share link… (FR-17) selects Invoices and opens the Share popover (SH-16).
     const invoices = page.locator('[data-frame="s2"]');
-    await invoices.getByTestId("editor-frame-header").hover();
+    // The canvas settles once the app's routes arrive: "Add 2 more" (Customers, Settings) appears and the frames refit
+    // 26 px lower, out from under a cursor that hovered before it, so the chip hid again (CI on #1249). Hover after it.
+    await expect(page.getByTestId("editor-add-pages")).toBeVisible();
+    await expect(async () => {
+      await invoices.getByTestId("editor-frame-header").hover();
+      await expect(invoices.getByTestId("editor-frame-menu-chip")).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     await invoices.getByTestId("editor-frame-menu-chip").click();
     await page.getByTestId("editor-frame-menu").getByRole("menuitem", { name: "Share link…" }).click();
     await expect(invoices).toHaveAttribute("data-selected", "");
