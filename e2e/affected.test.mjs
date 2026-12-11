@@ -378,7 +378,7 @@ group("e2e/affected.mjs", () => {
     expect(figma.projects.sort()).toEqual([...new Set([...smoke, "flow-options"])].sort());
     const mcp = select(["packages/cli/src/mcp/coordination.ts", "packages/cli/src/routes/mcp-status.ts"]);
     expect(mcp.all).toBe(false);
-    expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "editor-sheets"])].sort());
+    expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "data-gaps", "editor-composer-core", "editor-sheets"])].sort());
     // Every carve-out names a real project, and its plain paths are real files.
     const names = Object.keys(loadMap().projects);
     for (const [p, globs] of Object.entries(SHARED_CARVE_OUTS)) {

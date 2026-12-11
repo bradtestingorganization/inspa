@@ -95,19 +95,24 @@ const DEFAULTS = {
  * time (#1135): project -> globs. A changed file here runs those projects plus `smoke` (check-pass, dev and prod boot a
  * real inspa, so a module that throws when the daemon loads it still fails the PR), not the whole suite. Any other
  * cli/core file in the same change still runs everything. Add a module only when grep shows every importer of it:
- *   cli/src/mcp       the daemon imports only mcp/presence.ts (routes/mcp-status.ts, `/api/mcp/status`, which
- *                     editor-sheets checks); mcp/server.ts loads only for `inspa mcp` (a dynamic import in index.ts),
- *                     which no spec starts: e2e runs the fake agent, which uses no MCP server.
+ *   cli/src/mcp       the daemon imports only mcp/presence.ts (routes/mcp-status.ts, `/api/mcp/status`, which only
+ *                     the Connections sheet calls: editor-sheets, editor-composer-core and data-gaps open it);
+ *                     mcp/server.ts loads only for `inspa mcp` (a dynamic import in index.ts), which no spec starts:
+ *                     e2e runs the fake agent, which uses no MCP server.
  *   core figma-*      figma-import.ts and figma-tokens.ts are called only by cli/src/figma-api.ts (`/api/figma/*`),
- *                     which only flow-options exercises (it also imports core's dist directly).
+ *                     which only the Import sheet calls (ImportSheet.tsx), and only flow-options opens it.
  * The agent, edit, session, router (command-check), launcher and handoff modules stay shared: most specs reach them.
  * `SHARED_UNIT_TESTS` are cli/core's unit tests and snapshots: vitest runs them (core and cli still run the whole unit
  * suite), no spec loads them, so on their own they select only the always-run projects.
  * perf is unchanged: a carved-out file still runs it, as every cli/core file did before (`perfPlan`).
  */
+const MCP_DAEMON = ["packages/cli/src/mcp/**", "packages/cli/src/routes/mcp-status.ts"];
+const FIGMA_IMPORT = ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"];
 export const SHARED_CARVE_OUTS = {
-  "editor-sheets": ["packages/cli/src/mcp/**", "packages/cli/src/routes/mcp-status.ts"],
-  "flow-options": ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"],
+  "editor-sheets": MCP_DAEMON,
+  "editor-composer-core": MCP_DAEMON,
+  "data-gaps": MCP_DAEMON,
+  "flow-options": FIGMA_IMPORT,
 };
 export const SHARED_UNIT_TESTS = [
   "packages/cli/**/*.test.*",
@@ -403,7 +408,7 @@ export function perfPlan(files, map = loadMap()) {
   if (ci.length) return run(`CI changed: ${list(ci)}`);
   const sel = select(changed, map);
   // A carved-out cli/core file (SHARED_CARVE_OUTS, unit tests) runs perf as every cli/core file did before #1135.
-  if (sel.carved.length) return run(`shared file changed: ${list(sel.carved)}`);
+  if (sel.carved.length) return run(`shared file changed: ${list(sel.all ? sel.because : sel.carved)}`);
   if (!sel.productFiles.length) return { run: false, summary: "perf skipped: no product file changed" };
   if (sel.all) return run(`shared file changed: ${list(sel.because)}`);
   if (sel.unmapped.length) return run(`no project maps ${list(sel.unmapped)}`);
