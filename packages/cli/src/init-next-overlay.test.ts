@@ -1,6 +1,7 @@
 // `inspa init` in a Next.js app, end to end in a temp folder (#1618): the config AND the file that
 // loads the overlay, with the same diff, question, --dry-run and --yes; and an install command that
 // works for the app's bundler. The codemod's own cases are in core (init/nextOverlay.test.ts).
+import { inspaHere } from "./inspa-command.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -100,7 +101,7 @@ describe("inspa init in a Next.js app adds the overlay too", () => {
     expect(yes.out).toContain("npm install -D @inspa/next");
     // Honest about why a Next.js app installs anything when a Vite app need not.
     expect(yes.out).toContain(NEXT_NEEDS_INTEGRATION);
-    expect(yes.out).toContain("npx inspa");
+    expect(yes.out).toContain(`Then run \`${inspaHere()}\``);
 
     const again = await init();
     expect(again.code).toBe(0);

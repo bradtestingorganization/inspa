@@ -7,9 +7,12 @@ import { HELP, run } from "./index.js";
 import {
   A11Y_REVIEW_SKILL,
   CODEX_HOOKS_TOML,
-  CODEX_TOML,
+  codexToml,
+  hookCommand,
+  isInspaHookCommand,
+  isInspaMcpEntry,
   HARNESS_SKILLS,
-  MCP_SERVER,
+  mcpServerEntry,
   UI_EDIT_SKILL,
   claudeHooksChange,
   codexHooksChange,
@@ -50,7 +53,7 @@ describe("inspa init --agent claude", () => {
   it("writes .mcp.json and the skill on a fresh folder, and says what to do next", async () => {
     const r = await initAgent({ agent: "claude" });
     expect(r.code).toBe(0);
-    expect(JSON.parse(read(".mcp.json"))).toEqual({ mcpServers: { inspa: { command: "npx", args: ["inspa", "mcp"] } } });
+    expect(JSON.parse(read(".mcp.json"))).toEqual({ mcpServers: { inspa: mcpServerEntry() } });
     const skill = read(".claude/skills/inspa/SKILL.md");
     expect(skill).toMatch(/^---\nname: inspa\n/);
     for (const tool of ["resolve_element", "check", "screenshot", "handoff"]) expect(skill).toContain(tool);
@@ -81,7 +84,7 @@ describe("inspa init --agent claude", () => {
     const r = await initAgent({ agent: "claude" });
     expect(r.code).toBe(0);
     expect(r.out).toContain("Updated .mcp.json");
-    expect(JSON.parse(read(".mcp.json"))).toEqual({ ...existing, mcpServers: { ...existing.mcpServers, inspa: MCP_SERVER } });
+    expect(JSON.parse(read(".mcp.json"))).toEqual({ ...existing, mcpServers: { ...existing.mcpServers, inspa: mcpServerEntry() } });
     const after = read(".mcp.json");
     await initAgent({ agent: "claude" });
     expect(read(".mcp.json")).toBe(after);
@@ -115,7 +118,7 @@ describe("inspa init --agent cursor", () => {
   it("writes .cursor/mcp.json and .cursor/rules/inspa.mdc, idempotently", async () => {
     const r = await initAgent({ agent: "cursor" });
     expect(r.code).toBe(0);
-    expect(JSON.parse(read(".cursor/mcp.json"))).toEqual({ mcpServers: { inspa: MCP_SERVER } });
+    expect(JSON.parse(read(".cursor/mcp.json"))).toEqual({ mcpServers: { inspa: mcpServerEntry() } });
     const rule = read(".cursor/rules/inspa.mdc");
     expect(rule).toMatch(/^---\ndescription: /);
     expect(rule).toContain("Always run `check` before `handoff`");
@@ -130,8 +133,9 @@ describe("inspa init --agent codex", () => {
   it("prints the config.toml snippets and leaves AGENTS.md alone by default", async () => {
     const r = await initAgent({ agent: "codex" });
     expect(r.code).toBe(0);
-    expect(r.out).toContain(CODEX_TOML);
-    expect(CODEX_TOML).toBe('[mcp_servers.inspa]\ncommand = "npx"\nargs = ["inspa", "mcp"]\n');
+    expect(r.out).toContain(codexToml());
+    const { command, args } = mcpServerEntry();
+    expect(codexToml()).toBe(`[mcp_servers.inspa]\ncommand = ${JSON.stringify(command)}\nargs = [${args.map((a) => JSON.stringify(a)).join(", ")}]\n`);
     expect(r.out).toContain(CODEX_HOOKS_TOML);
     expect(r.out).toContain("~/.codex/config.toml");
     expect(r.out).toContain("--write-agents-md");
@@ -161,10 +165,10 @@ describe("hook config, one writer per agent (#1380)", () => {
         {
           hooks: {
             PreToolUse: [
-              { matcher: "Edit|MultiEdit|Write|NotebookEdit", hooks: [{ type: "command", command: "npx inspa hook pre-edit --agent claude" }] },
-              { matcher: "Bash", hooks: [{ type: "command", command: "npx inspa hook pre-shell --agent claude" }] },
+              { matcher: "Edit|MultiEdit|Write|NotebookEdit", hooks: [{ type: "command", command: hookCommand("pre-edit", "claude") }] },
+              { matcher: "Bash", hooks: [{ type: "command", command: hookCommand("pre-shell", "claude") }] },
             ],
-            PostToolUse: [{ matcher: "Edit|MultiEdit|Write", hooks: [{ type: "command", command: "npx inspa hook post-edit --agent claude", timeout: 60 }] }],
+            PostToolUse: [{ matcher: "Edit|MultiEdit|Write", hooks: [{ type: "command", command: hookCommand("post-edit", "claude"), timeout: 60 }] }],
           },
         },
         null,
@@ -180,10 +184,10 @@ describe("hook config, one writer per agent (#1380)", () => {
         {
           hooks: {
             PreToolUse: [
-              { matcher: "apply_patch|Edit|Write", hooks: [{ type: "command", command: "npx inspa hook pre-edit --agent codex" }] },
-              { matcher: "Bash", hooks: [{ type: "command", command: "npx inspa hook pre-shell --agent codex" }] },
+              { matcher: "apply_patch|Edit|Write", hooks: [{ type: "command", command: hookCommand("pre-edit", "codex") }] },
+              { matcher: "Bash", hooks: [{ type: "command", command: hookCommand("pre-shell", "codex") }] },
             ],
-            PostToolUse: [{ matcher: "apply_patch|Edit|Write", hooks: [{ type: "command", command: "npx inspa hook post-edit --agent codex", timeout: 60 }] }],
+            PostToolUse: [{ matcher: "apply_patch|Edit|Write", hooks: [{ type: "command", command: hookCommand("post-edit", "codex"), timeout: 60 }] }],
           },
         },
         null,
@@ -199,10 +203,10 @@ describe("hook config, one writer per agent (#1380)", () => {
         {
           version: 1,
           hooks: {
-            preToolUse: [{ command: "npx inspa hook pre-edit --agent cursor", matcher: "Write|Edit|Delete" }],
-            beforeShellExecution: [{ command: "npx inspa hook pre-shell --agent cursor" }],
-            afterFileEdit: [{ command: "npx inspa hook format --agent cursor" }],
-            postToolUse: [{ command: "npx inspa hook check --agent cursor", matcher: "Write|Edit" }],
+            preToolUse: [{ command: hookCommand("pre-edit", "cursor"), matcher: "Write|Edit|Delete" }],
+            beforeShellExecution: [{ command: hookCommand("pre-shell", "cursor") }],
+            afterFileEdit: [{ command: hookCommand("format", "cursor") }],
+            postToolUse: [{ command: hookCommand("check", "cursor"), matcher: "Write|Edit" }],
           },
         },
         null,
@@ -370,11 +374,10 @@ describe("the diff is shown and confirmed first (#1380)", () => {
         '            "command": "gh-mcp"',
         "    +     },",
         '    +     "inspa": {',
-        '    +       "command": "npx",',
-        '    +       "args": [',
-        '    +         "inspa",',
-        '    +         "mcp"',
-        "    +       ]",
+        ...JSON.stringify(mcpServerEntry(), null, 2)
+          .split("\n")
+          .slice(1, -1)
+          .map((l) => `    +     ${l}`),
         "          }",
         "        }",
         "",
@@ -414,6 +417,43 @@ describe("--agent with no name sets up every detected agent (#1380)", () => {
     expect(r.err).toContain("no coding agent found");
     expect(r.err).toContain("--agent claude|cursor|codex");
     expect(tree()).toEqual([]);
+  });
+});
+
+describe("the inspa command that runs here (#1609, ON-7)", () => {
+  const npxForm = { command: "npx", args: ["inspa", "mcp"] };
+  const npxHook = (event: string, agent: string) => `npx inspa hook ${event} --agent ${agent}`;
+
+  it("knows every form Inspa wrote, and nothing else", () => {
+    expect(isInspaMcpEntry(npxForm)).toBe(true);
+    expect(isInspaMcpEntry({ command: "inspa", args: ["mcp"] })).toBe(true);
+    expect(isInspaMcpEntry({ command: "/opt/node/bin/node", args: ["/x/node_modules/inspa/bin/inspa.js", "mcp"] })).toBe(true);
+    expect(isInspaMcpEntry(mcpServerEntry())).toBe(true);
+    expect(isInspaMcpEntry({ command: "npx", args: ["inspa", "mcp"], env: { A: "1" } })).toBe(false);
+    expect(isInspaMcpEntry({ command: "gh-mcp", args: [] })).toBe(false);
+    for (const c of [npxHook("pre-edit", "claude"), hookCommand("pre-edit", "claude"), "inspa hook check --agent cursor", '"/Program Files/node.exe" "/a b/bin/inspa.js" hook format --agent cursor'])
+      expect(isInspaHookCommand(c), c).toBe(true);
+    for (const c of ["say done", "npx inspa check", "inspa-other hook x"]) expect(isInspaHookCommand(c), c).toBe(false);
+  });
+
+  it("brings an earlier npx .mcp.json entry and npx hooks up to date, without duplicates", async () => {
+    writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { inspa: npxForm } }));
+    mkdirSync(join(dir, ".claude"));
+    writeFileSync(
+      join(dir, ".claude/settings.json"),
+      JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: npxHook("pre-shell", "claude") }] }] } }),
+    );
+    expect((await initAgent({ agent: "claude" })).code).toBe(0);
+    expect(json(".mcp.json")).toEqual({ mcpServers: { inspa: mcpServerEntry() } });
+    const commands = JSON.stringify(json(".claude/settings.json"));
+    expect(commands).not.toContain("npx inspa");
+    expect(commands.split(JSON.stringify(hookCommand("pre-shell", "claude")).slice(1, -1)).length - 1).toBe(1);
+  });
+
+  it("--remove takes out an earlier npx entry too", async () => {
+    writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { inspa: npxForm, github: { command: "gh-mcp" } } }));
+    expect((await initAgent({ agent: "claude", remove: true })).code).toBe(0);
+    expect(json(".mcp.json")).toEqual({ mcpServers: { github: { command: "gh-mcp" } } });
   });
 });
 
@@ -513,7 +553,7 @@ describe("--agent through the CLI", () => {
     const a = io();
     expect(await run(["init", "--agent", "claude", "--yes"], a.io, dir)).toBe(0);
     expect(a.o.out).toContain("skipping the Vite plugin step");
-    expect(JSON.parse(read(".mcp.json")).mcpServers.inspa).toEqual(MCP_SERVER);
+    expect(JSON.parse(read(".mcp.json")).mcpServers.inspa).toEqual(mcpServerEntry());
 
     const config = 'import inspa from "@inspa/vite-plugin";\nexport default { plugins: [inspa()] };\n';
     writeFileSync(join(dir, "vite.config.js"), config);
@@ -540,7 +580,7 @@ describe("--agent through the CLI", () => {
     expect(o.out).toContain("Updated next.config.mjs");
     expect(o.out).not.toContain("skipping the Vite plugin step");
     expect(read("next.config.mjs")).toContain("withInspa(");
-    expect(JSON.parse(read(".mcp.json")).mcpServers.inspa).toEqual(MCP_SERVER);
+    expect(JSON.parse(read(".mcp.json")).mcpServers.inspa).toEqual(mcpServerEntry());
   });
 
   it("asks through the CLI and honours the answer; --remove leaves vite.config alone (#1380)", async () => {

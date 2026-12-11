@@ -694,7 +694,7 @@ describe("what the page says (#1688)", () => {
         expect(text.startsWith(browserName(ua))).toBe(true);
         expect(text).toMatch(/does not give Inspa a stack it can read/);
         expect(text).not.toMatch(/update react|version of react/i);
-        expect(text).toMatch(/npx inspa init/);
+        expect(text).toMatch(/\(inspa init\)/);
       }
     }
   });
@@ -708,7 +708,7 @@ describe("what the page says (#1688)", () => {
     for (const ua of [CHROME, HEADLESS, EDGE, FIREFOX]) {
       for (const text of [whyNotSelectable({ reason: "unread-stack", defined: { from: "unknown" } }, ua), whyNoSource(19, ROOT, counts("unread-stack"), ua)]) {
         expect([ua, text]).toEqual([ua, expect.not.stringMatching(/Chrome or Firefox/)]);
-        expect([ua, text]).toEqual([ua, expect.stringMatching(/build plugin \(npx inspa init\), which finds where elements are written without reading stacks/)]);
+        expect([ua, text]).toEqual([ua, expect.stringMatching(/build plugin \(inspa init\), which finds where elements are written without reading stacks/)]);
       }
     }
   });

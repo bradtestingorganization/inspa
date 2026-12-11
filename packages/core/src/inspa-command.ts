@@ -11,12 +11,19 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { INSPA_PUBLISHED_COMMAND, inspaCommand, inspaCommandParts, type InspaLauncher } from "@inspa/protocol";
 
-/** Whether an executable called `name` is on `envPath` (Windows: with one of PATHEXT's extensions). */
+/** A `node_modules/.bin` folder: npm and npx put one on PATH for their scripts only, so it doesn't count. */
+const isScriptBin = (dir: string) => /(^|[/\\])node_modules[/\\]\.bin[/\\]?$/.test(dir);
+
+/**
+ * Whether an executable called `name` is on `envPath` (Windows: with one of PATHEXT's extensions).
+ * `node_modules/.bin` folders are skipped: a command found only there works inside `npm run`, not
+ * in the person's terminal or for an agent that starts it.
+ */
 export function isOnPath(name: string, envPath: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {
   const exts = platform === "win32" ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean) : [""];
   const sep = platform === "win32" ? ";" : ":";
   for (const dir of envPath.split(sep)) {
-    if (!dir) continue;
+    if (!dir || isScriptBin(dir)) continue;
     for (const ext of exts) {
       try {
         const st = statSync(path.join(dir, name + ext));

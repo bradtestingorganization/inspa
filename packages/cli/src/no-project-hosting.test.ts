@@ -26,7 +26,7 @@ describe("removed whole-project hosting commands", () => {
       const code = await run(argv, { out: (t) => (out += t), err: (t) => (err += t) }, root);
       expect(code).toBe(1);
       expect(out).toBe("");
-      expect(err).toContain("Inspa doesn't host whole projects: push to GitHub and run `npx inspa open <pull request url>`");
+      expect(err).toContain("Inspa doesn't host whole projects: push to GitHub and run `inspa open <pull request url>`");
       expect(f).not.toHaveBeenCalled();
     });
   }

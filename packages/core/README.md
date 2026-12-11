@@ -291,7 +291,7 @@ A run with an approved `task.plan` appends ` (following a N-step plan[ with K an
 
 Uses the [Claude Agent SDK for TypeScript](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) on your existing Claude Code login.
 No API key is stored in this repo.
-The SDK is a regular **dependency** of `@inspa/core` (#184), so `npm ci` / `npx inspa` always installs it;
+The SDK is a regular **dependency** of `@inspa/core` (#184), so `npm ci` always installs it;
 it is still `import()`ed lazily on first use, so tests and the FakeAgent never load it.
 It is published by Anthropic under its own terms (not an open-source licence; see the package's `LICENSE.md`):
 Inspa only declares it as an npm dependency, it does not vendor or redistribute it.
@@ -332,7 +332,7 @@ Model: `new OpenAIAgent({ model })`, else `INSPA_MODEL` via `getAgent`; `default
 `OPENAI_MODELS` is the static list for the Settings picker (#524), from the catalog bundled with Codex 0.167.0.
 Tests inject a `codex` stub (`new OpenAIAgent({ codex })`) and never call the real API.
 
-By hand (needs your Codex login): `cd examples/ledgerly && INSPA_AGENT=openai npx inspa`, then prompt an element.
+By hand (needs your Codex login): `cd examples/ledgerly && INSPA_AGENT=openai node ../../packages/cli/bin/inspa.js`, then prompt an element.
 
 ## Snapshot + undo (`src/snapshot.ts`)
 

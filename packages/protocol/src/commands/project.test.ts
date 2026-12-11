@@ -76,10 +76,10 @@ describe("project commands", () => {
       clients: ["claude-code"],
       processes: [{ pid: 4242, client: "claude-code", startedAt: "2026-11-30T12:00:00.000Z" }],
       configured: [".mcp.json"],
-      command: "npx inspa mcp",
+      command: "inspa mcp",
     };
     expect(status.response.safeParse(running).success).toBe(true);
-    expect(status.response.safeParse({ state: "stopped", clients: [], processes: [], configured: [], command: "npx inspa mcp" }).success).toBe(true);
+    expect(status.response.safeParse({ state: "stopped", clients: [], processes: [], configured: [], command: "inspa mcp" }).success).toBe(true);
     expect(status.response.safeParse({ ...running, state: "connected" }).success).toBe(false);
     expect(status.response.safeParse({ ...running, processes: [{ pid: 0, startedAt: "x" }] }).success).toBe(false);
   });

@@ -157,7 +157,7 @@ describe("a React 19 page with the early script, and no build plugin", () => {
     await said(1);
     const detail = whyNoSource(19, ROOT);
     expect(detail).toMatch(/was not in the page before React started/);
-    expect(detail).toMatch(/npx inspa init/);
+    expect(detail).toMatch(/\(inspa init\)/);
     expect(sources()).toEqual([{ type: "inspa:source", version: 1, source: "none", react: 19, detail }]);
     expect(asked).toEqual([]);
   });
