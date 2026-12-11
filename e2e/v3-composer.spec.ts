@@ -124,13 +124,13 @@ test("T-CM-06: one island, centred in the free canvas, 12 px off the bottom, 52 
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
 });
 
-test("T-CM-07: V and I move the one tool pill; aria-checked follows; the keys type while the input has focus", async ({ page }) => {
+test("T-CM-07: V and I move the one tool pill; aria-pressed follows; the keys type while the input has focus", async ({ page }) => {
   await open(page);
   const pill = page.locator('[data-glide="tool-pill"]');
   await expect(pill).toHaveCount(1);
   const select = page.getByTestId("composer-tool-select");
   const interact = page.getByTestId("composer-tool-interact");
-  await expect(select).toHaveAttribute("aria-checked", "true");
+  await expect(select).toHaveAttribute("aria-pressed", "true");
   const under = async (b: Locator) =>
     expect(async () => {
       const [p, t] = await Promise.all([box(pill), box(b)]);
@@ -141,15 +141,15 @@ test("T-CM-07: V and I move the one tool pill; aria-checked follows; the keys ty
   // Keys belong to the canvas: I picks Interact, V picks Select.
   await page.mouse.click(700, 60);
   await page.keyboard.press("i");
-  await expect(interact).toHaveAttribute("aria-checked", "true");
-  await expect(select).toHaveAttribute("aria-checked", "false");
+  await expect(interact).toHaveAttribute("aria-pressed", "true");
+  await expect(select).toHaveAttribute("aria-pressed", "false");
   await under(interact);
   await page.keyboard.press("v");
-  await expect(select).toHaveAttribute("aria-checked", "true");
+  await expect(select).toHaveAttribute("aria-pressed", "true");
   await under(select);
   // A click moves it too.
   await interact.click();
-  await expect(interact).toHaveAttribute("aria-checked", "true");
+  await expect(interact).toHaveAttribute("aria-pressed", "true");
   await under(interact);
   await select.click();
   await under(select);
@@ -157,7 +157,7 @@ test("T-CM-07: V and I move the one tool pill; aria-checked follows; the keys ty
   await page.getByTestId("composer-input").click();
   await page.keyboard.type("i");
   await expect(page.getByTestId("composer-input")).toHaveValue("i");
-  await expect(select).toHaveAttribute("aria-checked", "true");
+  await expect(select).toHaveAttribute("aria-pressed", "true");
 });
 
 test.describe("motion on", () => {

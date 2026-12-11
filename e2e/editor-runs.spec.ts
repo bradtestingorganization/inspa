@@ -1690,7 +1690,7 @@ test("RN-4: locking the held element mid-run takes the aura and chip off it whil
 
     // L locks the selected header from agents (OV-11): agents can never hold a locked element, so the hold lets go.
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).toHaveText(/· locked$/);
+    await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
     await expect.poll(() => locksNow(page)).toHaveLength(1);
     await expect(aura).toHaveAttribute("data-state", "closed", { timeout: 2000 });
     await expect(tag).toBeHidden();

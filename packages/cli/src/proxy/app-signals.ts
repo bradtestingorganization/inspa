@@ -12,8 +12,12 @@
  * - `unreachable`: the dev server refused the connection (`ECONNREFUSED`, `ECONNRESET` before it answered).
  * - `relay-lost`: a hot-reload socket was closed by the dev server while the page still had it open.
  * - `hmr`: one JSON text message the dev server sent on a hot-reload socket (Vite's `vite-hmr`, Next's
- *   `/_next/webpack-hmr`, webpack-dev-server's `/ws` once it greeted as one). Read off the dev server's side of the
- *   pipe; the bytes reach the page unchanged.
+ *   `/_next/webpack-hmr`, webpack-dev-server's `/ws` once it greeted as one), or one JSON `data:` event of
+ *   webpack-hot-middleware's Server-Sent Events (`/__webpack_hmr`, read as `via: "next"`: the same `building`, `built`
+ *   and `sync` actions, which Next's took from it; {@link createSseTap}). Read off the dev server's side of the
+ *   pipe; the bytes reach the page unchanged. `socket` numbers the hot-reload socket it came on (one per upgrade, from
+ *   1), so a reader can tell a rebuild (`building` then `built` on one socket) from what a socket hears on connect;
+ *   `relay-lost` carries the same number.
  */
 import type { IncomingMessage } from "node:http";
 
@@ -25,8 +29,8 @@ export type AppSignal =
   | { kind: "page"; route: string; status: number }
   | { kind: "reachable" }
   | { kind: "unreachable"; code: string }
-  | { kind: "relay-lost"; via: HmrKind }
-  | { kind: "hmr"; via: HmrKind; message: unknown };
+  | { kind: "relay-lost"; via: HmrKind; socket?: number }
+  | { kind: "hmr"; via: HmrKind; message: unknown; socket?: number };
 
 export type AppSignalListener = (signal: AppSignal) => void;
 
@@ -206,5 +210,46 @@ export function createWsTextTap(
         }
       }
     }
+  };
+}
+
+/** Whether a request is webpack-hot-middleware's event stream (`/__webpack_hmr`, its default path). */
+export function isWebpackHotMiddleware(url: string | undefined): boolean {
+  return ((url ?? "/").split(/[?#]/)[0] ?? "/").startsWith("/__webpack_hmr");
+}
+
+/**
+ * A reader of a `text/event-stream` body (feed it every chunk as it comes): calls `onData` with each event's `data`
+ * (its `data:` lines joined with `\n`). Comments, other fields and webpack-hot-middleware's heartbeat (`data: 💓`, not
+ * JSON) reach `onData` or not as they are; the caller parses. Gives up on a line over `max` bytes.
+ */
+export function createSseTap(onData: (data: string) => void, max = MAX_HMR_MESSAGE): (chunk: Buffer) => void {
+  let rest = "";
+  let data: string[] = [];
+  let done = false;
+  const decoder = new TextDecoder();
+  return (chunk) => {
+    if (done) return;
+    rest += decoder.decode(chunk, { stream: true });
+    for (;;) {
+      const nl = rest.search(/\r\n|\r|\n/);
+      if (nl < 0) break;
+      const lineText = rest.slice(0, nl);
+      rest = rest.slice(rest[nl] === "\r" && rest[nl + 1] === "\n" ? nl + 2 : nl + 1);
+      if (lineText === "") {
+        if (data.length) {
+          const text = data.join("\n");
+          data = [];
+          try {
+            onData(text);
+          } catch {
+            /* a reader must not break the relay */
+          }
+        }
+        continue;
+      }
+      if (lineText.startsWith("data:")) data.push(lineText.slice(lineText[5] === " " ? 6 : 5));
+    }
+    if (rest.length > max) done = true;
   };
 }

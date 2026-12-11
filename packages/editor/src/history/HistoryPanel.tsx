@@ -55,7 +55,7 @@ import {
   type SkippedRun,
   type StepShotsView,
 } from "./turns.js";
-import { bornAtTop, flipFrom } from "./born.js";
+import { bornAtTop, flipFrom, followBorn } from "./born.js";
 import { FIRST_TURNS, nextTurnLimit, turnsToMount } from "./mount.js";
 import "./history.css";
 
@@ -239,14 +239,32 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   const allIds = useMemo(() => all.map((e) => e.id), [all]);
   const prevAllIds = useRef<readonly number[] | null>(null);
   const cardTops = useRef<Map<number, number>>(new Map());
+  // Set by the person's own Restore, Undo, ⌘Z or the toast's Undo: the turn it adds scrolls into view at the top.
+  const followNext = useRef(false);
+  // The turn the list scrolled up to: it takes the selection and keyboard focus once the Restore settles (AC6), so focus
+  // never stays on a card the scroll has taken out of view.
+  const [followFocus, setFollowFocus] = useState<number | null>(null);
   useLayoutEffect(() => {
     const born = bornAtTop(prevAllIds.current, allIds);
     prevAllIds.current = allIds;
     const before = cardTops.current;
-    const cards = listRef.current ? [...listRef.current.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
+    const list = listRef.current;
+    const cards = list ? [...list.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
     cardTops.current = new Map(cards.map((c) => [Number(c.dataset.entry), c.offsetTop]));
     if (!born.length || !cards.length) return;
     const calm = reduced || prefersReducedMotion();
+    // Only a Restore or Undo turn answers the person's ask; a run landing first leaves the ask armed for it.
+    const asked = followNext.current && all.some((e) => born.includes(e.id) && e.steps.some((st) => st.kind === "revert"));
+    if (asked) followNext.current = false;
+    const to = followBorn(born, asked, list?.scrollTop ?? 0);
+    if (to !== null) {
+      list?.scrollTo({ top: to, behavior: calm ? "auto" : "smooth" });
+      const top = Number(cards[0]?.dataset.entry);
+      if (born.includes(top)) {
+        setSelId(top);
+        setFollowFocus(top);
+      }
+    }
     for (const card of cards) {
       const id = Number(card.dataset.entry);
       if (born.includes(id)) {
@@ -261,7 +279,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       const from = flipFrom(card.getBoundingClientRect(), oldTop, newTop);
       if (from) flipTo(card, from, { spring: springs.glide });
     }
-  }, [allIds, shown, drawn.length, opened, reduced]);
+  }, [all, allIds, shown, drawn.length, opened, reduced]);
 
   // Calculate turns ago index for any completed turn.
   const activeTurns = useMemo(() => completed.filter((e) => !e.undone), [completed]);
@@ -313,7 +331,12 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
             label: revertToastAction(info.undoneCount),
             run: () => {
               const undoNums = undoRestorePlan({ steps: [newest] }, newest.n);
-              if (undoNums) void revertSteps(undoNums);
+              if (!undoNums) return;
+              followNext.current = true;
+              revertSteps(undoNums).catch((err: unknown) => {
+                followNext.current = false;
+                toast(err instanceof Error && err.message ? err.message : "Couldn't undo that");
+              });
             },
           }
         : undefined,
@@ -328,12 +351,14 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       setRestoring(true);
       view.getState().viewStep(null);
       pendingRestoreToast.current = { undoneCount: plan.undoneCount, prevStepCount: steps.length };
+      followNext.current = true;
       revertSteps(plan.stepsToRevert, { quiet: true }).then(
         () => {
           setRestoring(false);
           setOpened(null);
         },
         (err: unknown) => {
+          followNext.current = false;
           pendingRestoreToast.current = null;
           setRestoring(false);
           toast(err instanceof Error && err.message ? err.message : "Couldn't restore to that turn");
@@ -358,6 +383,19 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     (card ?? panelRef.current)?.focus({ preventScroll: true });
   }, [restoreAsk, completed, handleRestore, view]);
 
+  // AC6: after the list scrolls up to the person's new Restore or Undo turn, focus goes to that turn (not the page, and
+  // not the Restore button now out of view). It waits for the restore to settle, since the button it left is disabled
+  // and re-enabled on the way, and never takes focus from a text field.
+  useLayoutEffect(() => {
+    if (followFocus === null || restoring || opened !== null) return;
+    const card = listRef.current?.querySelector<HTMLElement>(`[data-testid="history-entry"][data-entry="${followFocus}"]`);
+    if (!card) return;
+    setFollowFocus(null);
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || (a instanceof HTMLElement && a.isContentEditable)) return;
+    card.focus({ preventScroll: true });
+  }, [followFocus, restoring, opened, drawn]);
+
   // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
   // the session's rewind: that would move "now" under the timeline, and while viewing it would write in the past.
   const undoLastTurn = useCallback(() => {
@@ -370,9 +408,11 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     setOpened(null);
     closeCompare();
     pendingRestoreToast.current = { undoneCount: 1, prevStepCount: steps.length, text: undoTurnLabel(plan) };
+    followNext.current = true;
     revertSteps(plan.steps, { quiet: true }).then(
       () => setRestoring(false),
       (err: unknown) => {
+        followNext.current = false;
         pendingRestoreToast.current = null;
         setRestoring(false);
         toast(err instanceof Error && err.message ? err.message : "Couldn't undo that turn");
