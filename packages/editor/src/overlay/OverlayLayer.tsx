@@ -118,6 +118,17 @@ interface FrameBoxes {
   asked: number;
 }
 
+/** A plain press that selected `ref` on a frame whose boxes were being asked again: where, in the frame's px. */
+interface PendingPress {
+  frameId: string;
+  x: number;
+  y: number;
+  deep: boolean;
+  ref: ElementRef;
+}
+
+const sameElement = (a: ElementRef, b: ElementRef) => a.frameId === b.frameId && a.src === b.src && a.nth === b.nth;
+
 /** The same element in a new tree (after a hot update or a reload): the `nth` element written at its source. */
 function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
   let nth = 0;
@@ -549,11 +560,22 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const entry = trees.current.get(id) ?? { tree: EMPTY_TREE, asked: 0 };
       entry.asked = performance.now();
       trees.current.set(id, entry);
+      asking.current.set(id, (asking.current.get(id) ?? 0) + 1);
       void b.bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes").then((m) => {
+        asking.current.set(id, Math.max(0, (asking.current.get(id) ?? 1) - 1));
+        const press = pressed.current?.frameId === id ? pressed.current : null;
+        if (press) pressed.current = null;
         if (!m) return;
         const tree = buildTree(m.boxes as MarkBox[]);
         trees.current.set(id, { tree, asked: entry.asked });
         el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
+        // A press that landed while these boxes were being asked (the pointer had just come into the frame, whose page
+        // changed with no message: its data arrived) was hit-tested on the old tree. If it still holds, it is pressed
+        // again on the fresh one: the row the person sees, not the loading text that was there before.
+        if (press) {
+          const now = store.getState().selection;
+          if (now.length === 1 && sameElement(now[0]!, press.ref)) store.getState().select(pressAgain.current(press, tree));
+        }
         // OV-2: the selection survives a hot reload by source location; if the element is gone, it clears.
         const s = store.getState();
         const want = restore.current;
@@ -649,6 +671,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     return () => root.removeEventListener("load", onLoad, true);
   }, [frames, store, boundary]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
+  /** Box requests in flight per frame: a press while one is out is pressed again on its answer. */
+  const asking = useRef(new Map<string, number>());
+  const pressed = useRef<PendingPress | null>(null);
+  const pressAgain = useRef<(press: PendingPress, tree: BoxTree) => ElementRef | null>(() => null);
   const paintListeners = useRef(new Set<(frameId: string) => void>());
 
   // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
@@ -726,19 +752,24 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           inFrame = f.id;
         }
         const tree = trees.current.get(f.id)?.tree;
-        const hit = tree && hitTest(tree, wx - f.x, wy - f.y, deep);
-        if (!hit) return null;
-        const inside = boundary.getState().inside;
-        // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
-        const shared = !inside && shellCache.has(tree, hit.i);
-        if (shared && !deep) return null;
-        const ref = refOf(f.id, tree, hit.i);
-        // OV-10: inside a component, hover and selection stay within the instance.
-        return confine(inside, shared ? { ...ref, shared: true } : ref);
+        return tree ? hitIn(f.id, tree, wx - f.x, wy - f.y, deep) : null;
       }
       if (track) inFrame = null;
       return null;
     };
+    /** The element at a point of a frame's tree (in the frame's px), as a press or hover there sees it. */
+    const hitIn = (frameId: string, tree: BoxTree, fx: number, fy: number, deep: boolean): ElementRef | null => {
+      const hit = hitTest(tree, fx, fy, deep);
+      if (!hit) return null;
+      const inside = boundary.getState().inside;
+      // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
+      const shared = !inside && shellCache.has(tree, hit.i);
+      if (shared && !deep) return null;
+      const ref = refOf(frameId, tree, hit.i);
+      // OV-10: inside a component, hover and selection stay within the instance.
+      return confine(inside, shared ? { ...ref, shared: true } : ref);
+    };
+    pressAgain.current = (press, tree) => hitIn(press.frameId, tree, press.x, press.y, press.deep);
     let last: { frameId: string; i: number } | null = null;
     let lastMove: PointerEvent | null = null;
     /** Whether ⌘ (Ctrl) is down: from the last pointer move, and from the key itself when it changes with the pointer still. */
@@ -805,6 +836,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       }
       markHandled(e);
       store.getState().select(hit, e.shiftKey);
+      // The frame's boxes are being asked again (the pointer just came into it): press again on the answer.
+      pressed.current = null;
+      if (!e.shiftKey && (asking.current.get(hit.frameId) ?? 0) > 0) {
+        const f = framesRef.current.find((x) => x.id === hit.frameId);
+        const r = root.getBoundingClientRect();
+        const { x, y, zoom } = view.getState().camera;
+        if (f) pressed.current = { frameId: f.id, x: (e.clientX - r.left - x) / zoom - f.x, y: (e.clientY - r.top - y) / zoom - f.y, deep: e.metaKey || e.ctrlKey, ref: hit };
+      }
     };
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);

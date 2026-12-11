@@ -3,7 +3,8 @@
 // the app's root, <main>, the Sidebar) is known from the frames' own sources:
 //   1. The first e2e for a press on a frame's body: a click on the blank area of Invoices (its <main>, outside the
 //      page) selects the Invoices screen: no element ring, the composer's target is "Invoices".
-//   2. A click on a table row still selects an element of the page, not the screen.
+//   2. A click on a table row still selects an element of the page (InvoiceTable), not the screen, even when it lands
+//      as the pointer comes into the frame, before the frame's boxes from its loading state are fresh (#1476).
 //   3. A plain click on the Sidebar selects the screen too; ⌘-click selects the Sidebar, and its tab reads
 //      "Sidebar · on every screen".
 // Screenshots of each chip state go to the test's output folder (the polish pass).
@@ -138,7 +139,10 @@ test("a click on a table row still selects the row's element", async ({ page }, 
   await open(page);
   await clickAt(page, await inApp(page, "tbody tr td"));
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  await expect(page.getByTestId("composer-target")).not.toHaveText("Invoices");
+  // The row's element as the page shows it now: the press lands right as the pointer comes into the frame, while its
+  // boxes (still from the page's loading state) are being asked again, and is pressed again on the answer (#1476).
+  await expect(page.getByTestId("composer-target")).toHaveText("InvoiceTable");
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "InvoiceTable");
   await expect(page.getByTestId("editor-selbar-tag")).not.toContainText("on every screen");
   await page.screenshot({ path: info.outputPath("2-row-selects-element.png") });
 });
