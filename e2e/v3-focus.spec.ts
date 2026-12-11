@@ -452,6 +452,8 @@ test("#1192 AC2: select an element, P keeps the selection; one Esc is back to Se
     await expect(sel).toHaveAttribute("data-name", "StatusPill");
     // In the draw strip the tool in hand is the one pressed: the Draw key at its head is "leave Draw", not a second tool.
     expect(await pressedTools(page)).toEqual(["composer-draw-pencil"]);
+    // …and it is the one filled: ink, not the transparent slot the tools row gives its pill.
+    expect(await page.getByTestId("composer-draw-pencil").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
     await page.getByTestId("composer-draw-strip").screenshot({ path: info.outputPath(`tools-sketch-${theme}.png`) });
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-pressed", "true");
