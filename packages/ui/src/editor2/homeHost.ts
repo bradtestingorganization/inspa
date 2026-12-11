@@ -8,7 +8,9 @@
  * Drafts come from `/api/home/drafts` (#1182): every no-repo folder under the projects folder, keyed by its folder
  * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
-import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, SessionStore } from "@inspa/editor";
+import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, HomeProject, SessionStore } from "@inspa/editor";
+
+type ContextEntries = NonNullable<HomeProject["contextEntries"]>;
 
 type Fetch = typeof fetch;
 
@@ -28,14 +30,17 @@ function listing(r: HomeFolderListing): HomeFolderListing {
 
 export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...a)): EditorCommands {
   const folders = () => call<HomeFolderListing>(f, "/api/home/folders").then(listing, () => EMPTY);
+  // The open project's context: its count and its entries (with excerpts, #1242) for search.
   const context = () =>
-    call<{ count: number }>(f, "/api/context").then(
-      (r) => r.count ?? 0,
-      () => 0,
+    call<{ count: number; entries?: ContextEntries }>(f, "/api/context").then(
+      (r) => ({ count: r.count ?? 0, entries: r.entries ?? [] }),
+      () => ({ count: 0, entries: [] as ContextEntries }),
     );
   // A missing route (an older daemon) reads as no drafts.
   const drafts = () =>
-    call<{ drafts?: Array<{ id: string; name: string; path: string; lastOpened: string; frames: number; context: number }> }>(f, "/api/home/drafts").then(
+    call<{
+      drafts?: Array<{ id: string; name: string; path: string; lastOpened: string; frames: number; context: number; contextEntries?: ContextEntries }>;
+    }>(f, "/api/home/drafts").then(
       (r): HomeDraft[] =>
         (r.drafts ?? []).map((d) => ({
           project: d.path,
@@ -44,20 +49,23 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
           detail: `${d.frames} ${d.frames === 1 ? "frame" : "frames"} · Context · ${d.context}`,
           lastOpened: d.lastOpened,
           context: d.context,
+          contextEntries: d.contextEntries ?? [],
         })),
       () => [],
     );
   return {
     loadHome: async (): Promise<HomeInfo> => {
       const s = store.getState();
-      const [list, count, draftList] = await Promise.all([folders(), context(), drafts()]);
+      const [list, ctx, draftList] = await Promise.all([folders(), context(), drafts()]);
       const open = s.project
         ? [
             {
               id: s.project,
               name: s.project,
               detail: [s.app.url?.replace(/^https?:\/\//, ""), s.facts.framework].filter(Boolean).join(" · ") || undefined,
-              context: count,
+              context: ctx.count,
+              contextEntries: ctx.entries,
+              canAddContext: true,
               // The design open now: the session, or the project's own canvas before one starts.
               designs: [{ id: s.session ?? "canvas", name: s.session ?? `${s.project} canvas`, lastOpened: new Date().toISOString() }],
             },
@@ -73,7 +81,8 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
     renameFolder: async (id, name) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ id, name }) })),
     deleteFolder: async (id) => listing(await call(f, `/api/home/folders?id=${encodeURIComponent(id)}`, { method: "DELETE" })),
     fileItem: async (item: HomeItem, folder) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ item, folder }) })),
-    // The route takes the open project's context; another project's needs a project field on it (#314).
+    // The route takes the open project's context, or a draft's own with `input.draft` (#1182). Home only offers those
+    // (`canAddContext`); another project's needs a project field on the route (#314).
     addContext: async (_project, input: ContextInput) => {
       const r = await call<{ count: number }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
       window.dispatchEvent(new Event("inspa:context-changed"));

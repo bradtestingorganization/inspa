@@ -25,6 +25,7 @@ import {
   useSession,
   useViewApi,
   type ContextInput,
+  type HomeContextEntry,
   type HomeFolderListing,
   type HomeInfo,
   type HomeItem,
@@ -40,6 +41,8 @@ interface Entry {
   source: string;
   lastOpened?: string;
   folder: string | null;
+  /** The context of the project or draft that holds it (#1242), for search. */
+  context: HomeContextEntry[];
 }
 
 /** What the nav has picked: everything, a folder, Unfiled, a project or the drafts. */
@@ -97,6 +100,7 @@ export function homeEntries(info: HomeInfo): Entry[] {
         source: d.detail ? `${p.name} · ${d.detail}` : p.name,
         lastOpened: d.lastOpened,
         folder: filed.get(key) ?? null,
+        context: p.contextEntries ?? [],
       });
     }
   }
@@ -111,9 +115,54 @@ export function homeEntries(info: HomeInfo): Entry[] {
       source: d.detail ?? "Not linked to a project",
       lastOpened: d.lastOpened,
       folder: filed.get(key) ?? null,
+      context: d.contextEntries ?? [],
     });
   }
   return out.sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? ""));
+}
+
+/** A context entry's name as Home says it: a slugged name (`kickoff-call`) reads "Kickoff call". */
+export function contextLabel(e: { title: string }): string {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(e.title)) return e.title;
+  const words = e.title.replace(/-/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Home's search (C02 "Search designs, projects, context"; #1242): a design or draft matches on its name and where it
+ * lives, or on its project's or draft's context (a context name or a transcript's or doc's excerpt). Answers false for
+ * no match, true for a plain match, or the context entry that matched, for the card's "Context: <name>" line.
+ */
+export function searchHit(e: { name: string; source: string; context: HomeContextEntry[] }, query: string): boolean | HomeContextEntry {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if (`${e.name} ${e.source}`.toLowerCase().includes(q)) return true;
+  return e.context.find((c) => `${c.title} ${contextLabel(c)} ${c.name} ${c.excerpt ?? ""}`.toLowerCase().includes(q)) ?? false;
+}
+
+/** Where Add context saves: the open project, or a draft (its own inspa/context/). Never a folder (Decisions › Context). */
+export type ContextTarget = { kind: "project"; id: string; name: string } | { kind: "draft"; id: string; name: string };
+
+const targetKey = (t: ContextTarget) => `${t.kind}:${t.id}`;
+
+/** Every place Add context can save to: projects it can reach (the open one) and every draft. */
+export function contextTargets(info: HomeInfo): ContextTarget[] {
+  return [
+    ...info.projects.filter((p) => p.canAddContext).map((p): ContextTarget => ({ kind: "project", id: p.id, name: p.name })),
+    ...info.drafts.map((d): ContextTarget => ({ kind: "draft", id: d.id, name: d.name })),
+  ];
+}
+
+/**
+ * The target Add context saves to (#1242): in a project's view, that project (none when it can't take context yet).
+ * Anywhere else (Recent, a folder, Unfiled, Drafts), the one the person chose; when only one place exists, that one.
+ * Never silently the first project.
+ */
+export function contextTarget(pick: { kind: string; id?: string }, targets: ContextTarget[], chosen: string | null): ContextTarget | null {
+  if (pick.kind === "project") return targets.find((t) => t.kind === "project" && t.id === pick.id) ?? null;
+  const picked = chosen ? targets.find((t) => targetKey(t) === chosen) : undefined;
+  if (picked) return picked;
+  return targets.length === 1 ? (targets[0] ?? null) : null;
 }
 
 /** "2 hours ago", "yesterday", "3 days ago", from an ISO time. */
@@ -138,6 +187,8 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const [failed, setFailed] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick>({ kind: "all" });
   const [query, setQuery] = useState("");
+  // Add context's "Save to" choice outside a project's view (#1242), as `project:<id>` or `draft:<id>`.
+  const [chosenTarget, setChosenTarget] = useState<string | null>(null);
   const [layout, setLayout] = useState<"cards" | "list">("cards");
   const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -247,19 +298,23 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
 
   const entries = useMemo(() => (info ? homeEntries(info) : []), [info]);
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return entries.filter((e) => {
-      if (q && !`${e.name} ${e.source}`.toLowerCase().includes(q)) return false;
-      if (pick.kind === "folder") return e.folder === pick.id;
-      if (pick.kind === "unfiled") return e.folder === null;
-      if (pick.kind === "project") return e.item.kind === "design" && e.item.project === pick.id;
-      if (pick.kind === "drafts") return e.item.kind === "draft";
-      return true;
-    });
+    const out: Array<Entry & { hit?: HomeContextEntry }> = [];
+    for (const e of entries) {
+      const hit = searchHit(e, query);
+      if (hit === false) continue;
+      if (pick.kind === "folder" && e.folder !== pick.id) continue;
+      if (pick.kind === "unfiled" && e.folder !== null) continue;
+      if (pick.kind === "project" && !(e.item.kind === "design" && e.item.project === pick.id)) continue;
+      if (pick.kind === "drafts" && e.item.kind !== "draft") continue;
+      out.push(hit === true ? e : { ...e, hit });
+    }
+    return out;
   }, [entries, pick, query]);
 
   const unfiled = entries.filter((e) => e.folder === null).length;
-  const project = pick.kind === "project" ? info?.projects.find((p) => p.id === pick.id) : info?.projects[0];
+  const project = pick.kind === "project" ? info?.projects.find((p) => p.id === pick.id) : undefined;
+  const targets = useMemo(() => (info ? contextTargets(info) : []), [info]);
+  const target = contextTarget(pick, targets, chosenTarget);
   const folderName = (id: string | null) => (id ? (info?.folders.find((f) => f.id === id)?.name ?? "") : "Unfiled");
 
   /** A folder call: its listing, or its refusal shown as it is (a plain sentence from the route). */
@@ -538,6 +593,11 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                     )}
                   </span>
                   <span className="ed-home-card-d">{e.source}</span>
+                  {e.hit ? (
+                    <span className="ed-home-card-d" data-testid="editor-home-context-hit">
+                      Context: {contextLabel(e.hit)}
+                    </span>
+                  ) : null}
                   {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
                   <span className="ed-home-card-d">{ago(e.lastOpened)}</span>
                 </button>
@@ -639,15 +699,20 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
             ) : null}
           </section>
 
-          {project ? (
+          {targets.length > 0 && (pick.kind !== "project" || target) ? (
             <AddContext
-              key={project.id}
-              projectName={project.name}
+              target={target}
+              // Outside a project's view the person says where it goes (#1242): a project or a draft, never a folder.
+              choices={pick.kind === "project" ? undefined : targets}
+              onChoose={setChosenTarget}
               onAdd={
-                c.addContext
+                c.addContext && target
                   ? async (input) => {
-                      const { count } = await c.addContext!(project.id, input);
-                      setInfo((s) => (s ? { ...s, projects: s.projects.map((p) => (p.id === project.id ? { ...p, context: count } : p)) } : s));
+                      const { addContext, loadHome } = c;
+                      if (target.kind === "draft") await addContext!(target.id, { ...input, draft: target.id });
+                      else await addContext!(target.id, input);
+                      // The listing again: counts, a draft's "Context · N" and what search can find.
+                      if (loadHome) setInfo(await loadHome());
                     }
                   : undefined
               }
@@ -706,7 +771,17 @@ export function linkName(url: string): string {
   }
 }
 
-function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (input: ContextInput) => Promise<void> }) {
+function AddContext({
+  target,
+  choices,
+  onChoose,
+  onAdd,
+}: {
+  target: ContextTarget | null;
+  choices?: ContextTarget[];
+  onChoose: (key: string | null) => void;
+  onAdd?: (input: ContextInput) => Promise<void>;
+}) {
   const [mode, setMode] = useState<ContextMode | null>(null);
   const [text, setText] = useState("");
   const [name, setName] = useState("");
@@ -776,7 +851,26 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
   return (
     <section className="ed-home-sec ed-home-drop" aria-label="Add context" data-testid="editor-home-add-context" data-over={over ? "" : undefined}>
       <h3>Add context or drop files here</h3>
-      <span className="ed-home-hd">Saved to {projectName}. Every agent run on it can read it.</span>
+      <span className="ed-home-hd" data-testid="editor-home-context-target">
+        {target ? `Saved to ${target.name}. Every agent run on it can read it.` : "Choose the project or draft it belongs to."}
+      </span>
+      {choices && choices.length > 1 ? (
+        <div className="ed-home-form">
+          <select
+            aria-label="Save to"
+            value={target ? targetKey(target) : ""}
+            onChange={(e) => onChoose(e.target.value || null)}
+            data-testid="editor-home-context-choose"
+          >
+            <option value="">Save to…</option>
+            {choices.map((t) => (
+              <option key={targetKey(t)} value={targetKey(t)}>
+                {t.kind === "draft" ? `${t.name} (draft)` : t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       <div className="ed-home-modes">
         {MODES.map((m) => (
           <button
@@ -785,7 +879,7 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
             className="ed-home-chip ed-press"
             aria-pressed={mode === m.id}
             aria-disabled={!onAdd || undefined}
-            title={onAdd ? undefined : NOT_YET}
+            title={onAdd ? undefined : target ? NOT_YET : "Choose where it goes first"}
             onClick={() => onAdd && setMode(mode === m.id ? null : m.id)}
             data-testid={`editor-home-context-${m.id}`}
           >

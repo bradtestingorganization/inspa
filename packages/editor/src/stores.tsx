@@ -304,6 +304,15 @@ export interface HomeFolderListing {
   items: Record<string, HomeItem[]>;
 }
 
+/** One piece of a project's or draft's context, as Home's search reads it (#1242). */
+export interface HomeContextEntry {
+  name: string;
+  kind: "file" | "link" | "transcript" | "doc";
+  title: string;
+  /** A transcript's or doc's first 2 KB; none for a file or link. */
+  excerpt?: string;
+}
+
 /** One project on Home: one per repo, with its designs. */
 export interface HomeProject {
   /** The folder that holds it, the key HomeItem.project uses. */
@@ -313,6 +322,10 @@ export interface HomeProject {
   detail?: string;
   /** Context · N: what is in its inspa/context/. */
   context: number;
+  /** Its context, for search (#1242). */
+  contextEntries?: HomeContextEntry[];
+  /** Add context can save to it (the open project; another one's context arrives with #314). */
+  canAddContext?: boolean;
   designs: Array<{ id: string; name: string; detail?: string; lastOpened?: string }>;
 }
 
@@ -324,6 +337,8 @@ export interface HomeDraft {
   detail?: string;
   lastOpened?: string;
   context?: number;
+  /** Its own context, for search (#1242). */
+  contextEntries?: HomeContextEntry[];
 }
 
 export interface HomeInfo extends HomeFolderListing {
