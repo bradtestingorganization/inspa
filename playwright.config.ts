@@ -44,6 +44,11 @@ export default defineConfig({
   // The speed budgets get their own CI job (#4, `perf` in .github/workflows/ci.yml), alone on a runner: the e2e
   // shards set INSPA_E2E_SKIP_PERF so perf.spec.ts never measures next to other specs.
   testIgnore: process.env.INSPA_E2E_SKIP_PERF ? ["**/perf.spec.ts"] : [],
+  // Screenshot baselines (#1279): Playwright's default path ends `{arg}{-projectName}{-snapshotSuffix}{ext}`, and
+  // the project name depends on how the run was started (`e2e` when no `--project` is named, the spec's own name
+  // under affected-only PR CI; e2e/projects.mjs), so each baseline only existed for one of the two. Same path as
+  // the default minus the project name: one baseline per shot, whatever the run.
+  snapshotPathTemplate: "{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}{-snapshotSuffix}{ext}",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { launcherIntent, launcherLink } from "./launcherLink.js";
+import { isFolderPath, launcherIntent, launcherLink, nativeFolderPicker } from "./launcherLink.js";
 
 describe("launcherLink / launcherIntent", () => {
   it("round-trips a folder to open, even with odd characters", () => {
@@ -17,5 +17,35 @@ describe("launcherLink / launcherIntent", () => {
     expect(launcherLink("http://127.0.0.1:4100/", null)).toBe("http://127.0.0.1:4100/");
     expect(launcherIntent("?focus=bogus")).toBeNull();
     expect(launcherIntent("?open=%20")).toBeNull();
+  });
+});
+
+describe("isFolderPath (#1087)", () => {
+  it("is a full folder path on macOS, Linux and Windows", () => {
+    for (const p of ["/Users/me/ledgerly", "C:\\work\\app", "d:/work/app", "\\\\server\\share\\app"]) expect(isFolderPath(p)).toBe(true);
+  });
+  it("is not a project name or a relative path", () => {
+    for (const p of ["ledgerly", "work/app", "", "C:app"]) expect(isFolderPath(p)).toBe(false);
+  });
+});
+
+describe("nativeFolderPicker (#1087): the desktop shell's folder dialog", () => {
+  it("is null in a browser", () => {
+    expect(nativeFolderPicker({})).toBeNull();
+  });
+  it("asks Tauri's dialog plugin for one folder and answers its path; a cancelled dialog is null", async () => {
+    const asked: object[] = [];
+    let answer: unknown = "/Users/me/ledgerly";
+    const pick = nativeFolderPicker({ __TAURI__: { dialog: { open: async (o: object) => (asked.push(o), answer) } } })!;
+    expect(await pick()).toBe("/Users/me/ledgerly");
+    expect(asked[0]).toEqual({ directory: true, multiple: false, title: "Open a folder" });
+    answer = null;
+    expect(await pick()).toBeNull();
+  });
+  it("falls back to the plugin's invoke command when the dialog global isn't there", async () => {
+    const calls: Array<[string, object]> = [];
+    const pick = nativeFolderPicker({ __TAURI__: { core: { invoke: async (cmd: string, args: object) => (calls.push([cmd, args]), "C:\\work\\app") } } })!;
+    expect(await pick()).toBe("C:\\work\\app");
+    expect(calls[0]?.[0]).toBe("plugin:dialog|open");
   });
 });
