@@ -140,3 +140,29 @@ test("keyboard: Tab reaches the × from its row, and Enter dismisses", async ({ 
   await page.getByTestId("checks-dismissed-row").first().getByRole("button", { name: "Restore" }).click();
   await expect(rows).toHaveCount(n);
 });
+
+// #1343: Checks opened on a screen whose page is still loading (its first ask goes to a page about to be replaced)
+// asks again once the page is up, and doesn't say "No answer from the page" while it loads.
+test("a screen still loading when Checks opens lists its findings once it loads, without giving up on it", async ({ page }) => {
+  let held = false;
+  await page.route("**/*", async (route) => {
+    const r = route.request();
+    if (!held && r.isNavigationRequest() && r.frame() !== page.mainFrame()) {
+      held = true;
+      await new Promise((ok) => setTimeout(ok, 9_000));
+    }
+    await route.continue().catch(() => {});
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
+  if ((await page.getByTestId("rail-screens").getAttribute("aria-expanded")) !== "true") await page.getByTestId("rail-screens").click();
+  await page.getByRole("listbox", { name: "Screens" }).getByRole("option").filter({ hasText: "Dashboard" }).click();
+  await page.getByTestId("rail-checks").click();
+  expect(held, "the screen's page load was held").toBe(true);
+  const gaveUp = page.getByText("No answer from the page");
+  const list = page.getByTestId("checks-list");
+  await expect(gaveUp.or(list)).toBeVisible({ timeout: 30_000 });
+  await expect(gaveUp).toHaveCount(0);
+  await expect(page.getByTestId("checks-row").first()).toBeVisible();
+});

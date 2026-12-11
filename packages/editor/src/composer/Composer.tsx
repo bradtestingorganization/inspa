@@ -128,6 +128,11 @@ export interface ComposerCommands {
   agentSpend?: { today: number; cap?: number };
   /** CM-3c: what the host can mention (tokens, components, files, MCP resources); screens and agents are the editor's. */
   mentionables?: () => readonly Mention[];
+  /**
+   * CM-3c: called back when `mentionables` has new entries (the host fetches them once, after the editor opens), so an
+   * @ list already open shows them without another key. Returns the unsubscribe.
+   */
+  onMentionables?: (changed: () => void) => () => void;
   /** CM-3a / CM-6: attach a file or image (⌘U), or the files dropped on the composer. */
   attach?: (files?: readonly File[]) => void;
   /** CM-3a: paste the clipboard as a reference (⌘⇧V). */
@@ -309,9 +314,23 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
   const mq = atWord && atWord.start !== dismissed ? atWord : null;
   const hostMentions = commands.mentionables;
+  // The host's mentionables can land after the @ list opened (a quick @ on a slow first load): while the list is open,
+  // their arrival re-reads it, so the tokens and components show up without another key.
+  const [hostRev, setHostRev] = useState(0);
+  const hostRead = useRef<readonly Mention[] | undefined>(undefined);
+  const onHostMentions = commands.onMentionables;
+  const listing = !!mq;
+  useEffect(() => {
+    if (!listing || !onHostMentions) return;
+    const off = onHostMentions(() => setHostRev((n) => n + 1));
+    // They may have landed between the render that read them and this subscription.
+    if (hostMentions && hostMentions() !== hostRead.current) setHostRev((n) => n + 1);
+    return off;
+  }, [listing, onHostMentions, hostMentions]);
   const mention = useMemo(
-    () => (mq ? mentionRows(mentionables(frames, hostMentions?.() ?? []), mq.query, s.mentions) : null),
-    [mq?.query, mq?.start, frames, hostMentions, s.mentions],
+    () => (mq ? mentionRows(mentionables(frames, (hostRead.current = hostMentions?.() ?? [])), mq.query, s.mentions) : null),
+    // hostRev: hostMentions() has returned more since the last read.
+    [mq?.query, mq?.start, frames, hostMentions, s.mentions, hostRev],
   );
   const menu = mention ? "mention" : s.menu === "mention" ? null : s.menu;
   const rows = useMemo(
