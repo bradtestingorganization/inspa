@@ -22,3 +22,6 @@
 .ed-draw [data-layer] { pointer-events: auto; }
 .ed-draw :is([data-kind="pencil"], [data-kind="line"], [data-kind="arrow"], [data-kind="path"])::after { content: ""; position: absolute; inset: calc(-8 * var(--ed-px, 1px)); }
 .ed-draw a { pointer-events: none; cursor: inherit; }
+
+/* WF-2: the drawn frame a move would drop into is outlined while the drag is over it. */
+.ed-draw-drop { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(2 * var(--ed-px, 1px)) solid var(--sel); background: var(--sel-soft); }

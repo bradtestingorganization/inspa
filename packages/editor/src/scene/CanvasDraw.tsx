@@ -24,7 +24,9 @@ import { useRole } from "../people/useRole.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
-import { TOOL_KEYS, absOrigin, createFor, frameAt, hitTest, newLayerId, pencilOp, pickInScope, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
+import { TOOL_KEYS, absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, newLayerId, pencilOp, pickInScope, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
+import { onScreen, snapBox, viewRect } from "../frames/guides-geometry.js";
+import { showGuides } from "../frames/Guides.js";
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
@@ -33,7 +35,55 @@ import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
 import "./draw-layer.css";
 
-type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | { kind: "move"; ids: string[]; a: Pt; d: Pt };
+/**
+ * A move carries what it snaps against, read once at the press (WF-2): the picked layers' union box, their siblings on
+ * screen and their parent frame, all in canvas px; `into` is the frame the drop goes into (null: the canvas).
+ */
+type MoveDrag = { kind: "move"; ids: string[]; a: Pt; d: Pt; base: Rect; others: Rect[]; parent?: Rect; into: string | null; from: string | null };
+type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | MoveDrag;
+
+/** The union box of `ids` on the canvas. */
+function unionBox(scene: Scene, ids: readonly string[]): Rect {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const id of ids) {
+    const l = scene.layers[id];
+    if (!l) continue;
+    const o = absOrigin(scene, id);
+    x0 = Math.min(x0, o.x);
+    y0 = Math.min(y0, o.y);
+    x1 = Math.max(x1, o.x + l.box.w);
+    y1 = Math.max(y1, o.y + l.box.h);
+  }
+  return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+
+/** A move of `ids` starting at `a`: the snap targets are the first layer's siblings on screen and its parent frame. */
+function startMove(scene: Scene, ids: string[], a: Pt, view: Rect): MoveDrag {
+  const parentId = scene.layers[ids[0]!]?.parent ?? null;
+  const picked = new Set(ids);
+  const sibs = (scene.children[parentId ?? ""] ?? []).flatMap((id) => {
+    const l = scene.layers[id];
+    if (!l || l.hidden || picked.has(id)) return [];
+    const o = absOrigin(scene, id);
+    return [{ x: o.x, y: o.y, w: l.box.w, h: l.box.h }];
+  });
+  const p = parentId ? scene.layers[parentId] : undefined;
+  const po = parentId ? absOrigin(scene, parentId) : null;
+  return {
+    kind: "move",
+    ids,
+    a,
+    d: { x: 0, y: 0 },
+    base: unionBox(scene, ids),
+    others: onScreen(sibs, view),
+    ...(p && po ? { parent: { x: po.x, y: po.y, w: p.box.w, h: p.box.h } } : {}),
+    into: parentId,
+    from: parentId,
+  };
+}
 
 /** The ops of drawing a layer: the layer, and for a frame drawn on the canvas the top-level layers it covers move into it. */
 export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, path?: readonly Pt[]): SceneOp[] {
@@ -226,6 +276,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       return toCanvas(view.getState().camera, e.clientX - r.left, e.clientY - r.top);
     };
     const stop = () => {
+      showGuides([]);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -234,7 +285,16 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       const d = dragRef.current;
       if (!d) return;
       const p = at(e);
-      setDragBoth(d.kind === "draw" ? { ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) } : { ...d, d: { x: p.x - d.a.x, y: p.y - d.a.y } });
+      if (d.kind === "draw") return setDragBoth({ ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) });
+      // Snap the union box (⌘ or Ctrl held: no snap), and find the frame the drop would go into.
+      const raw = { x: p.x - d.a.x, y: p.y - d.a.y };
+      const s = snapBox({ ...d.base, x: d.base.x + raw.x, y: d.base.y + raw.y }, d.others, {
+        zoom: view.getState().camera.zoom,
+        off: e.metaKey || e.ctrlKey,
+        ...(d.parent ? { parent: d.parent } : {}),
+      });
+      showGuides(s.guides);
+      setDragBoth({ ...d, d: { x: s.box.x - d.base.x, y: s.box.y - d.base.y }, into: dropTarget(readScene(doc), d.ids, p) });
     };
     const onUp = (e: PointerEvent) => {
       stop();
@@ -259,16 +319,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         view.getState().endGesture(e.shiftKey);
         return;
       }
-      if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2) return;
-      const scene = readScene(doc);
-      run(
-        d.ids.flatMap((id) => {
-          const l = scene.layers[id];
-          return l && !l.locked
-            ? [{ op: "update" as const, id, patch: { box: { ...l.box, x: Math.round(l.box.x + d.d.x), y: Math.round(l.box.y + d.d.y) } } }]
-            : [];
-        }),
-      );
+      if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2 && d.into === d.from) return;
+      // Moved, and into or out of a frame if the drop changed it: one transaction, one undo step.
+      run(moveOps(readScene(doc), d.ids, d.d, d.into));
     };
     // By geometry, not by what is under the pointer: a drawn layer wins over a live app frame under it.
     const layerAt = (e: { clientX: number; clientY: number }): string | undefined =>
@@ -298,7 +351,10 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const cur = selRef.current.map((r) => r.id);
         const next = e.shiftKey ? (cur.includes(id) ? cur.filter((i) => i !== id) : [...cur, id]) : cur.includes(id) ? cur : [id];
         select(next);
-        if (!scene.layers[id]?.locked) setDragBoth({ kind: "move", ids: next, a: at(e), d: { x: 0, y: 0 } });
+        if (!scene.layers[id]?.locked) {
+          const c = view.getState().camera;
+          setDragBoth(startMove(scene, next, at(e), viewRect(c, el.clientWidth, el.clientHeight)));
+        }
       } else {
         // The empty canvas: the person's click clears the drawn selection (and the canvas's own press goes on).
         if (!e.shiftKey && !target.closest("[data-frame], .ed-note, [data-connector]") && selRef.current.length) select([]);
@@ -360,7 +416,10 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const step = escStep(v, { gesture: !!dragRef.current, scope: scopeRef.current, selection: v.drawSelection.length });
         if (step === "none") return;
         eat();
-        if (step === "gesture") setDragBoth(null);
+        if (step === "gesture") {
+          setDragBoth(null);
+          showGuides([]);
+        }
         else if (step === "end-tool") v.leaveDraw();
         else if (step === "up-scope") {
           const up = layers.layers[scopeRef.current!]?.parent ?? null;
@@ -417,6 +476,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         ? { x: absOrigin(layers, first.id).x + drag.d.x, y: absOrigin(layers, first.id).y + drag.d.y, w: first.box.w, h: first.box.h }
         : null;
   const editLayer = editing ? layers.layers[editing] : undefined;
+  // The frame a move would drop into, when it is not where the layers already are.
+  const into = drag?.kind === "move" && drag.into && drag.into !== drag.from && layers.layers[drag.into] ? drag.into : null;
+  const intoBox = into ? { ...absOrigin(layers, into), w: layers.layers[into]!.box.w, h: layers.layers[into]!.box.h } : null;
   if (!worldEl) return null;
   return createPortal(
     <div className="ed-draw" data-testid="editor-draw-layer">
@@ -425,6 +487,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         <svg className="ed-draw-stroke" aria-hidden="true">
           <polyline points={drag.path.map((q) => `${q.x},${q.y}`).join(" ")} />
         </svg>
+      )}
+      {intoBox && (
+        <div className="ed-draw-drop" data-testid="editor-draw-drop" data-into={into} style={{ left: intoBox.x, top: intoBox.y, width: intoBox.w, height: intoBox.h }} />
       )}
       {ghost && <div className="ed-draw-ghost" data-kind={drag?.kind} style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
       {editLayer && (editLayer.kind === "text" || editLayer.kind === "note") && (
