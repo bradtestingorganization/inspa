@@ -361,7 +361,12 @@ describe("explore-draft routes (FR-19)", () => {
 
   it("picks one with a reason: the others stay on the ref, Rejected with theirs, and the pick's record lists every take", async () => {
     await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
-    const before = { status: status(), head: git(dir, "rev-parse", "HEAD"), branch: git(dir, "branch", "--show-current"), refs: git(dir, "for-each-ref", "refs/heads") };
+    const before = {
+      status: status(),
+      head: git(dir, "rev-parse", "HEAD"),
+      branch: git(dir, "branch", "--show-current"),
+      refs: git(dir, "for-each-ref", "refs/heads"),
+    };
     const r = await call("POST", "/api/explore-drafts/plans-b/pick", {
       losers: ["plans-a", "plans-c"],
       why: "clearest plan cards",
@@ -370,15 +375,29 @@ describe("explore-draft routes (FR-19)", () => {
     });
     expect(r.status).toBe(200);
     // #1196 AC3: the pick moves no branch and touches no file: git status, HEAD and every branch are as they were.
-    expect({ status: status(), head: git(dir, "rev-parse", "HEAD"), branch: git(dir, "branch", "--show-current"), refs: git(dir, "for-each-ref", "refs/heads") }).toEqual(before);
+    expect({
+      status: status(),
+      head: git(dir, "rev-parse", "HEAD"),
+      branch: git(dir, "branch", "--show-current"),
+      refs: git(dir, "for-each-ref", "refs/heads"),
+    }).toEqual(before);
     // #1196 AC1/AC2: a History step "Picked B · plans" whose Why holds the criteria, the reasons and each option's score.
     const sess = session.current()!;
     const stepAt = r.body.step as number;
     expect(stepAt).toBe(sess.cur);
     const pickStep = sess.checkpoints[stepAt]!;
     expect(pickStep.prompt).toBe("Picked B · plans");
-    expect(pickStep.summary).toMatch(/^Criteria: scannable, works on phone · B: clearest plan cards · A: too busy · C: button too far down · Scores: A \d+% on-system · \d+ off-tokens?; B /);
-    const trail = r.body.trail as { criteria: string[]; why: string; option: string; step: number; losers: Array<{ id: string; option: string; reasons: string[] }>; metrics: Array<{ id: string; option: string; offToken: number; onSystem?: number }> };
+    expect(pickStep.summary).toMatch(
+      /^Criteria: scannable, works on phone · B: clearest plan cards · A: too busy · C: button too far down · Scores: A \d+% on-system · \d+ off-tokens?; B /,
+    );
+    const trail = r.body.trail as {
+      criteria: string[];
+      why: string;
+      option: string;
+      step: number;
+      losers: Array<{ id: string; option: string; reasons: string[] }>;
+      metrics: Array<{ id: string; option: string; offToken: number; onSystem?: number }>;
+    };
     expect(trail).toMatchObject({ option: "B", why: "clearest plan cards", criteria: ["scannable", "works on phone"], step: stepAt });
     expect(trail.losers).toEqual([
       { id: "plans-a", option: "A", reasons: ["too busy"] },
@@ -397,12 +416,17 @@ describe("explore-draft routes (FR-19)", () => {
     const rejected = r.body.rejected as Array<{ id: string; rejected: { pick: string; option: string; won: string; reasons: string[] } }>;
     expect(rejected.map((d) => [d.id, d.rejected])).toEqual([
       ["plans-a", expect.objectContaining({ pick: "plans", option: "A", won: "B", reasons: ["too busy"], criteria: ["scannable", "works on phone"] })],
-      ["plans-c", expect.objectContaining({ pick: "plans", option: "C", won: "B", reasons: ["button too far down"], criteria: ["scannable", "works on phone"] })],
+      [
+        "plans-c",
+        expect.objectContaining({ pick: "plans", option: "C", won: "B", reasons: ["button too far down"], criteria: ["scannable", "works on phone"] }),
+      ],
     ]);
     // DX-2: each loser keeps its check pass metrics from pick time, as a variant pick's losers do.
     for (const d of rejected) expect((d.rejected as { metrics?: { score?: unknown } }).metrics?.score).toBeDefined();
     // #1196: the pick is in the Decisions search, linked to its History step, with the criteria and every score.
-    const decisions = (await call("GET", "/api/decisions?q=scannable")).body as { decisions?: Array<{ name: string; criteria: string[]; links: { step?: number }; losers: Array<{ letter: string; reasons: string[] }> }> };
+    const decisions = (await call("GET", "/api/decisions?q=scannable")).body as {
+      decisions?: Array<{ name: string; criteria: string[]; links: { step?: number }; losers: Array<{ letter: string; reasons: string[] }> }>;
+    };
     const found = (decisions.decisions ?? []).find((d) => d.name === "plans");
     expect(found).toMatchObject({ criteria: ["scannable", "works on phone"], links: { step: r.body.step } });
     expect(found!.losers.map((l) => [l.letter, l.reasons])).toEqual([

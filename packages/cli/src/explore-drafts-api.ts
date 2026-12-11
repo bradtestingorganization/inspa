@@ -235,9 +235,7 @@ export function pickStepSummary(t: ExplorePickTrail): string {
   if (t.criteria.length) parts.push(`Criteria: ${t.criteria.join(", ")}`);
   parts.push(`${t.option}: ${t.why ?? "picked"}`);
   for (const l of t.losers) parts.push(`${l.option}: ${l.reasons.length ? l.reasons.join("; ") : "set aside"}`);
-  const scores = [...t.metrics]
-    .sort((a, b) => a.option.localeCompare(b.option))
-    .map((m) => `${m.option} ${pickMetricNote(m)}`);
+  const scores = [...t.metrics].sort((a, b) => a.option.localeCompare(b.option)).map((m) => `${m.option} ${pickMetricNote(m)}`);
   if (scores.length) parts.push(`Scores: ${scores.join("; ")}`);
   return parts.join(" · ");
 }

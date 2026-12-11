@@ -695,9 +695,19 @@ export function onSystemText(metrics: { onSystem?: number | undefined } | undefi
 export function whyRows(d: Decision): Array<{ key: string; label: string; text: string; score: string | null }> {
   const rows: Array<{ key: string; label: string; text: string; score: string | null }> = [];
   if (d.criteria.length) rows.push({ key: "criteria", label: "Judged on", text: d.criteria.join(", "), score: null });
-  rows.push({ key: `won-${d.chosen.letter}`, label: `${d.chosen.letter === "mix" ? "Mix" : d.chosen.letter} won`, text: d.chosen.why ?? "No reason given", score: onSystemText(d.chosen.metrics) });
+  rows.push({
+    key: `won-${d.chosen.letter}`,
+    label: `${d.chosen.letter === "mix" ? "Mix" : d.chosen.letter} won`,
+    text: d.chosen.why ?? "No reason given",
+    score: onSystemText(d.chosen.metrics),
+  });
   for (const l of d.losers)
-    rows.push({ key: `lost-${l.letter}`, label: `${l.letter} lost`, text: l.reasons.length ? l.reasons.join("; ") : "No reason given", score: onSystemText(l.metrics) });
+    rows.push({
+      key: `lost-${l.letter}`,
+      label: `${l.letter} lost`,
+      text: l.reasons.length ? l.reasons.join("; ") : "No reason given",
+      score: onSystemText(l.metrics),
+    });
   return rows;
 }
 
