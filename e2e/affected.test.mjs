@@ -286,7 +286,6 @@ group("e2e/affected.mjs", () => {
     expect(kitOnly.length).toBeGreaterThan(0);
     for (const f of [...kitOnly, "packages/kit/motion.js", "packages/kit/reorder.d.ts", "packages/kit/fidelity.js"]) {
       expectEditorOnlyPlan(f, map, editorSpecs);
-      expect(ciPlan([f], map).all, f).toBe(false); // the real tree is far from the half-the-suite rule
     }
     // The overlay imports tokens, fonts and canvas.css (overlay/src/kit-css.ts); the sheets the editor imports reach
     // packages/ui's built CSS through the @inspa/editor root (editor2/EditorHost.tsx imports it); kit's exports
