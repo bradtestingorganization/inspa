@@ -23,17 +23,7 @@
  * chain-editing history are shared with the other edit routes (see shared.ts).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  checkpoint,
-  handEditedFiles,
-  editJsxText,
-  inspectText,
-  TextEditError,
-  historyStep,
-  isEditRunning,
-  recordEdit,
-  snapshot,
-} from "@inspa/core";
+import { checkpoint, handEditedFiles, editJsxText, inspectText, TextEditError, historyStep, isEditRunning, recordEdit, snapshot } from "@inspa/core";
 import type { EditApiOptions } from "../edit-api.js";
 import { parseRoute } from "./request.js";
 import { sendJson, readBody, BadRequest, editState } from "./shared.js";
@@ -135,7 +125,6 @@ export function createTextEditApi(opts: EditApiOptions) {
       st.busy = false;
     }
   }
-
 
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (path === "/api/text") {

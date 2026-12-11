@@ -317,9 +317,9 @@ export function App() {
     it("refuses when the value no longer matches what the designer saw, changing nothing", async () => {
       const root = await project(base);
       await expect(editJsxText(root, { src: "src/App.tsx:5:7", text: "Bills", expect: "Receipts" })).rejects.toMatchObject({ reason: "untraced" });
-      await expect(
-        editJsxText(root, { src: "src/App.tsx:5:7", text: "Bills", expect: "Invoices", at: "src/locales/de.json:2:12" }),
-      ).rejects.toMatchObject({ reason: "stale" });
+      await expect(editJsxText(root, { src: "src/App.tsx:5:7", text: "Bills", expect: "Invoices", at: "src/locales/de.json:2:12" })).rejects.toMatchObject({
+        reason: "stale",
+      });
       expect(await readFile(join(root, "src/locales/en.json"), "utf8")).toBe(EN);
     });
   });

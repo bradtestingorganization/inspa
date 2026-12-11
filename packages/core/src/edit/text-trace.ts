@@ -609,7 +609,17 @@ export function resolveModule(project: TextProject, from: string, spec: string):
   if (!spec.startsWith(".")) return undefined;
   const base = posix.normalize(posix.join(posix.dirname(from), spec));
   const stem = base.replace(/\.(m|c)?jsx?$/i, "");
-  const tries = [base, `${stem}.ts`, `${stem}.tsx`, `${stem}.js`, `${stem}.jsx`, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`, `${base}/index.jsx`];
+  const tries = [
+    base,
+    `${stem}.ts`,
+    `${stem}.tsx`,
+    `${stem}.js`,
+    `${stem}.jsx`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+    `${base}/index.js`,
+    `${base}/index.jsx`,
+  ];
   const files = new Set(project.files());
   return tries.find((t) => files.has(t));
 }
