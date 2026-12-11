@@ -35,7 +35,7 @@
       "name": "tanstack-start-basic",
       "$comment": "examples/react/start-basic of the TanStack Router monorepo. The example has no lockfile of its own (the monorepo's is pnpm workspaces), so its install is not reproducible.",
       "repo": "https://github.com/TanStack/router",
-      "sha": "75f1d84f17c92f275cc7c16e9a4c004e1229edc6",
+      "sha": "aef9cb14e2864aa50e057df8ee7550d2f88d0ac6",
       "licence": "MIT",
       "framework": "tanstack-start",
       "dir": "examples/react/start-basic",
@@ -49,13 +49,13 @@
         "elements": [{ "id": "welcome", "selector": "h3:text-is(\"Welcome Home!!!\")", "source": "src/routes/index.tsx:10:7" }],
         "edit": { "element": "welcome", "text": "Welcome to inspa", "file": "src/routes/index.tsx" }
       },
-      "verified": true
+      "verified": false
     },
     {
       "name": "astro-framework-react",
       "$comment": "examples/framework-react of the Astro monorepo: React islands in Astro pages. No lockfile of its own.",
       "repo": "https://github.com/withastro/astro",
-      "sha": "d5af08b89ffd1dd0bafe6eb08be8cb7d821a021b",
+      "sha": "9a70050340f4190e355a1cc86fe86f4c1e34d963",
       "licence": "MIT",
       "framework": "astro-react",
       "dir": "examples/framework-react",
@@ -74,7 +74,7 @@
         ],
         "edit": { "element": "add", "text": "Add one", "file": "src/components/Counter.tsx" }
       },
-      "verified": true
+      "verified": false
     },
     {
       "name": "tailwind-nextjs-blog",
@@ -100,7 +100,7 @@
       "name": "react-hook-form-docs",
       "$comment": "Next.js 16 pages router (src/pages), React 19: the react-hook-form.com docs site. Setup builds its MDX with contentlayer2 and its markdown copies, as the repo's own `dev` script does first; dev then runs `next dev` alone, without contentlayer's watcher. No secrets; `/` fetches its download count from api.npmjs.org at render (a failure falls back to 0, but a hang would stall the route). After setup and dev the checkout's git tree is clean.",
       "repo": "https://github.com/react-hook-form/documentation",
-      "sha": "bc31d6f9623768b28c84e84ff3188cf5f9365d11",
+      "sha": "522f55526539d61f006548a592fdb3ebbaef1ee3",
       "licence": "MIT",
       "framework": "next-pages",
       "packageManager": "pnpm",
@@ -117,7 +117,7 @@
         ],
         "edit": { "element": "headline-tail", "text": "with no friction at all.", "file": "src/components/Hero.tsx" }
       },
-      "verified": true
+      "verified": false
     },
     {
       "name": "startbootstrap-agency",
