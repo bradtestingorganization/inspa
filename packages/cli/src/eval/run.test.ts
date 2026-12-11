@@ -52,7 +52,11 @@ describe("the committed task set", () => {
   });
   it("has a baseline for every task", () => {
     const baseline = JSON.parse(readFileSync(DEFAULT_BASELINE, "utf8")) as EvalReport;
-    expect(baseline.tasks.map((t) => t.id).sort()).toEqual(loadTaskSet(DEFAULT_TASKS).tasks.map((t) => t.id).sort());
+    expect(baseline.tasks.map((t) => t.id).sort()).toEqual(
+      loadTaskSet(DEFAULT_TASKS)
+        .tasks.map((t) => t.id)
+        .sort(),
+    );
     expect(baseline.summary.agent).toBe("fake");
   });
 });
@@ -100,7 +104,13 @@ function scriptedCore(events: Record<string, (prompt: string) => unknown>): Eval
   };
 }
 
-const onTarget = { type: "done", files: ["src/A.tsx"], diffs: [{ file: "src/A.tsx", diff: '@@ -2,1 +2,1 @@\n-  <div className="a">\n+  <div className="a" style={{ color: "red" }}>' }], check: { retried: false, marked: false, result: { findings: [], score: { tokens: 1, components: 0, raw: 0, share: 1 } } }, durationMs: 5 };
+const onTarget = {
+  type: "done",
+  files: ["src/A.tsx"],
+  diffs: [{ file: "src/A.tsx", diff: '@@ -2,1 +2,1 @@\n-  <div className="a">\n+  <div className="a" style={{ color: "red" }}>' }],
+  check: { retried: false, marked: false, result: { findings: [], score: { tokens: 1, components: 0, raw: 0, share: 1 } } },
+  durationMs: 5,
+};
 const elsewhere = { ...onTarget, diffs: [{ file: "src/A.tsx", diff: "@@ -5,1 +5,2 @@\n );\n+// elsewhere" }] };
 
 describe("runEval with a scripted core", () => {
@@ -109,7 +119,9 @@ describe("runEval with a scripted core", () => {
     const out = join(dir, "out");
     const first = io();
     const core = scriptedCore({ one: () => onTarget, two: () => onTarget });
-    expect(await runEval(["--tasks", tasks, "--out", out, "--update-baseline", "--baseline", join(dir, "base.json")], first.io, dir, { core, env: {} })).toBe(0);
+    expect(await runEval(["--tasks", tasks, "--out", out, "--update-baseline", "--baseline", join(dir, "base.json")], first.io, dir, { core, env: {} })).toBe(
+      0,
+    );
     const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8")) as EvalReport;
     expect(report.summary).toMatchObject({ tasks: 2, passed: 2, score: 1 });
     expect(readFileSync(join(out, "report.md"), "utf8")).toContain("Every task passed.");

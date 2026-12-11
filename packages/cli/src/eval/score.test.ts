@@ -4,10 +4,10 @@ import { compare, diffTouches, openingTagLines, renderTable, summarize, taskReco
 const SOURCE = [
   "export function Header() {", // 1
   "  return (", // 2
-  "    <header className=\"head\">", // 3
+  '    <header className="head">', // 3
   "      <h1", // 4
-  "        className=\"title\"", // 5
-  "        onClick={() => go(\"a > b\")}", // 6
+  '        className="title"', // 5
+  '        onClick={() => go("a > b")}', // 6
   "      >", // 7
   "        Invoices", // 8
   "      </h1>", // 9
@@ -16,7 +16,13 @@ const SOURCE = [
   "}", // 12
 ].join("\n");
 
-const task: EvalTask = { id: "t1", set: "ledgerly", kind: "colour", prompt: "make it red\n- color: #b42319", target: { file: "src/Header.tsx", element: "src/Header.tsx:4:7" } };
+const task: EvalTask = {
+  id: "t1",
+  set: "ledgerly",
+  kind: "colour",
+  prompt: "make it red\n- color: #b42319",
+  target: { file: "src/Header.tsx", element: "src/Header.tsx:4:7" },
+};
 
 const hunk = (old: number, body: string[]) => `@@ -${old},${body.length} +${old},${body.length} @@\n${body.join("\n")}`;
 
@@ -24,7 +30,12 @@ function done(extra: Partial<EvalEvent> = {}): EvalEvent {
   return {
     type: "done",
     files: ["src/Header.tsx"],
-    diffs: [{ file: "src/Header.tsx", diff: hunk(4, ["       <h1", '-        className="title"', '+        className="title" style={{ color: "var(--color-danger)" }}']) }],
+    diffs: [
+      {
+        file: "src/Header.tsx",
+        diff: hunk(4, ["       <h1", '-        className="title"', '+        className="title" style={{ color: "var(--color-danger)" }}']),
+      },
+    ],
     usage: { inputTokens: 100, outputTokens: 20, costUsd: 0.001 },
     check: { retried: false, marked: false, result: { findings: [], score: { tokens: 1, components: 0, raw: 0, share: 1 } } },
     durationMs: 50,
@@ -43,7 +54,7 @@ describe("openingTagLines", () => {
 
 describe("diffTouches", () => {
   it("is true for a removed line inside the span", () => {
-    expect(diffTouches(hunk(4, ["       <h1", "-        className=\"title\"", "+        className=\"x\""]), { start: 4, end: 7 })).toBe(true);
+    expect(diffTouches(hunk(4, ["       <h1", '-        className="title"', '+        className="x"']), { start: 4, end: 7 })).toBe(true);
   });
   it("is false for a line added at the end of the file", () => {
     expect(diffTouches(hunk(12, [" }", "+// elsewhere"]), { start: 4, end: 7 })).toBe(false);
@@ -59,7 +70,16 @@ describe("diffTouches", () => {
 describe("taskRecord", () => {
   it("passes a clean step on the element", () => {
     const r = taskRecord(task, done(), SOURCE);
-    expect(r).toMatchObject({ pass: true, landed: true, onTarget: true, check: "clean", contrast: 0, outsideScope: [], tokens: { input: 100, output: 20 }, why: null });
+    expect(r).toMatchObject({
+      pass: true,
+      landed: true,
+      onTarget: true,
+      check: "clean",
+      contrast: 0,
+      outsideScope: [],
+      tokens: { input: 100, output: 20 },
+      why: null,
+    });
   });
   it("fails a step that changed another element", () => {
     const r = taskRecord(task, done({ diffs: [{ file: "src/Header.tsx", diff: hunk(12, [" }", "+// elsewhere"]) }] }), SOURCE);
@@ -98,7 +118,15 @@ describe("summarize, renderTable and compare", () => {
   it("scores passed over tasks and sums the on-system counts", () => {
     const { summary, label } = summarize([good, bad], "fake");
     expect(label).toMatch(/fake agent/);
-    expect(summary).toMatchObject({ tasks: 2, passed: 1, score: 0.5, landed: 2, onTarget: 1, onSystem: { tokens: 2, raw: 0, share: 1 }, tokens: { input: 200, output: 40 } });
+    expect(summary).toMatchObject({
+      tasks: 2,
+      passed: 1,
+      score: 0.5,
+      landed: 2,
+      onTarget: 1,
+      onSystem: { tokens: 2, raw: 0, share: 1 },
+      tokens: { input: 200, output: 40 },
+    });
   });
 
   it("names the failing tasks in the table", () => {

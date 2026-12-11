@@ -67,7 +67,14 @@ export interface EvalOptions {
 }
 
 export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions {
-  const opts: EvalOptions = { agent: "fake", tasks: DEFAULT_TASKS, out: resolve(cwd, ".inspa", "eval"), baseline: DEFAULT_BASELINE, updateBaseline: false, help: false };
+  const opts: EvalOptions = {
+    agent: "fake",
+    tasks: DEFAULT_TASKS,
+    out: resolve(cwd, ".inspa", "eval"),
+    baseline: DEFAULT_BASELINE,
+    updateBaseline: false,
+    help: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const raw = argv[i]!;
     const eq = raw.startsWith("--") ? raw.indexOf("=") : -1;
@@ -162,12 +169,14 @@ export function loadTaskSet(file: string): TaskSet {
   } catch (e) {
     throw new EvalUsageError(`can't read the task set ${file}: ${(e as Error).message}`);
   }
-  if (cfg.schemaVersion !== 1 || !Array.isArray(cfg.sets) || !cfg.sets.length) throw new EvalUsageError(`${file}: needs schemaVersion 1 and a non-empty "sets" list`);
+  if (cfg.schemaVersion !== 1 || !Array.isArray(cfg.sets) || !cfg.sets.length)
+    throw new EvalUsageError(`${file}: needs schemaVersion 1 and a non-empty "sets" list`);
   const apps = new Map<string, string>();
   const tasks: EvalTask[] = [];
   const seen = new Set<string>();
   for (const s of cfg.sets) {
-    if (typeof s.name !== "string" || typeof s.prompts !== "string" || typeof s.app !== "string") throw new EvalUsageError(`${file}: each set needs "name", "prompts" and "app"`);
+    if (typeof s.name !== "string" || typeof s.prompts !== "string" || typeof s.app !== "string")
+      throw new EvalUsageError(`${file}: each set needs "name", "prompts" and "app"`);
     const app = resolve(dirname(file), s.app);
     if (!existsSync(app)) throw new EvalUsageError(`${file}: set ${s.name}: no app at ${app}`);
     apps.set(s.name, app);
@@ -222,14 +231,9 @@ export function freshCopy(appDir: string): string {
 
 /** What the runner needs from `@inspa/core` (injected in tests). */
 export interface EvalCore {
-  runEdit(opts: {
-    root: string;
-    selection: { src: string };
-    prompt: string;
-    agent: unknown;
-    checkPass: boolean;
-    timeoutMs: number;
-  }): { result: Promise<unknown> };
+  runEdit(opts: { root: string; selection: { src: string }; prompt: string; agent: unknown; checkPass: boolean; timeoutMs: number }): {
+    result: Promise<unknown>;
+  };
   getAgent(name: string, opts?: { model?: string }): unknown;
 }
 
@@ -237,7 +241,7 @@ export interface EvalCore {
 export async function runTask(core: EvalCore, appDir: string, task: EvalTask, opts: Pick<EvalOptions, "agent" | "model" | "fakeMode">): Promise<TaskRecord> {
   const dir = freshCopy(appDir);
   const t0 = Date.now();
-  let source: string | null = null;
+  let source: string | null;
   try {
     source = readFileSync(join(dir, task.target.file), "utf8");
   } catch {
@@ -312,7 +316,9 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
     else {
       const baseline = JSON.parse(readFileSync(opts.baseline, "utf8")) as EvalReport;
       const cmp = compare(baseline, report);
-      io.out(`### Against the baseline (${baseline.summary.agent}, ${baseline.summary.passed}/${baseline.summary.tasks})\n\n${cmp.lines.map((l) => `- ${l}`).join("\n")}\n`);
+      io.out(
+        `### Against the baseline (${baseline.summary.agent}, ${baseline.summary.passed}/${baseline.summary.tasks})\n\n${cmp.lines.map((l) => `- ${l}`).join("\n")}\n`,
+      );
       if (cmp.worse.length) code = 1;
     }
   }

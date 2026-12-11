@@ -148,7 +148,22 @@ export function taskRecord(task: EvalTask, event: EvalEvent | null, source: stri
         : event.needsApproval
           ? "held for approval"
           : "no file changed";
-    return { ...base, pass: false, landed: false, onTarget: false, check: "none", blocking: [], onSystem: null, contrast: 0, outsideScope: [], durationMs, tokens, costUsd, error, why: `did not land: ${error}` };
+    return {
+      ...base,
+      pass: false,
+      landed: false,
+      onTarget: false,
+      check: "none",
+      blocking: [],
+      onSystem: null,
+      contrast: 0,
+      outsideScope: [],
+      durationMs,
+      tokens,
+      costUsd,
+      error,
+      why: `did not land: ${error}`,
+    };
   }
   const { file, line, column } = parseElement(task.target.element);
   const files = event.files ?? [];
