@@ -27,6 +27,7 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { RunLeashSchema } from "@inspa/protocol";
 import { writeFileAtomicSync } from "./atomic-write.js";
 import { guestLocationKey } from "./guests.js";
 
@@ -230,27 +231,14 @@ export function leashFor(mode: RunMode): { visualOnly: boolean; approval: { maxF
  */
 export function parseRunLeash(raw: unknown): RunLeash | undefined {
   if (raw === undefined || raw === null) return undefined;
-  if (raw === "ask" || raw === "visual" || raw === "auto") return leashFor(raw);
-  const shape = 'mode must be "ask", "visual" or "auto", or { visualOnly?, approval?: { maxFiles? } }';
-  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(shape);
-  const o = raw as Record<string, unknown>;
-  if (Object.keys(o).some((k) => k !== "visualOnly" && k !== "approval")) throw new Error(shape);
-  const out: RunLeash = {};
-  if ("visualOnly" in o) {
-    if (typeof o.visualOnly !== "boolean") throw new Error("mode.visualOnly must be true or false");
-    out.visualOnly = o.visualOnly;
-  }
-  if ("approval" in o) {
-    const a = o.approval;
-    if (!a || typeof a !== "object" || Array.isArray(a) || Object.keys(a).some((k) => k !== "maxFiles"))
-      throw new Error("mode.approval must be an object: { maxFiles? }");
-    const max = (a as { maxFiles?: unknown }).maxFiles;
-    if (max !== undefined) {
-      if (!isMaxFiles(max)) throw new Error(`mode.approval.maxFiles must be a whole number from 0 to ${MAX_ASK_FIRST_FILES}`);
-      out.approval = { maxFiles: max };
-    }
-  }
-  return out;
+  const parsed = RunLeashSchema.safeParse(raw);
+  if (!parsed.success) throw new Error('mode must be "ask", "visual" or "auto", or { visualOnly?, approval?: { maxFiles } } (maxFiles 0 to 1000)');
+  const v = parsed.data;
+  if (typeof v === "string") return leashFor(v);
+  return {
+    ...(v.visualOnly === undefined ? {} : { visualOnly: v.visualOnly }),
+    ...(v.approval === undefined ? {} : { approval: { maxFiles: v.approval.maxFiles } }),
+  };
 }
 
 /** The controls one run is held by: the project's, with the run's leash over them (pure; nothing is read or written). */

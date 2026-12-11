@@ -217,13 +217,13 @@ describe("a run's leash (#1009, E10 › CM-3e)", () => {
     expect(parseRunLeash("auto")).toEqual(leashFor("auto"));
     expect(parseRunLeash({ visualOnly: false })).toEqual({ visualOnly: false });
     expect(parseRunLeash({ approval: { maxFiles: 2 } })).toEqual({ approval: { maxFiles: 2 } });
-    expect(parseRunLeash({ approval: {} })).toEqual({});
+    expect(() => parseRunLeash({ approval: {} })).toThrow(/mode must be/);
     expect(() => parseRunLeash("yolo")).toThrow(/mode must be/);
     expect(() => parseRunLeash(["auto"])).toThrow(/mode must be/);
     expect(() => parseRunLeash({ scope: "screen" })).toThrow(/mode must be/);
-    expect(() => parseRunLeash({ visualOnly: "no" })).toThrow(/visualOnly/);
-    expect(() => parseRunLeash({ approval: { maxFiles: 1001 } })).toThrow(/maxFiles/);
-    expect(() => parseRunLeash({ approval: { newDependencies: false } })).toThrow(/approval/);
+    expect(() => parseRunLeash({ visualOnly: "no" })).toThrow(/mode must be/);
+    expect(() => parseRunLeash({ approval: { maxFiles: 1001 } })).toThrow(/mode must be/);
+    expect(() => parseRunLeash({ approval: { newDependencies: false } })).toThrow(/mode must be/);
   });
 
   it("applyLeash: only the fields it names change; locks, scope and the other ask-first rules stay the project's", () => {
