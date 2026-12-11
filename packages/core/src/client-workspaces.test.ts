@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  CLIENT_WORKSPACE_AGENTS,
   ClientWorkspaceError,
   clientWorkspacesBody,
   clientWorkspacesPath,
@@ -13,7 +14,7 @@ import {
 } from "./client-workspaces.js";
 import { getAgentFor, getGuestAgent } from "./agent/index.js";
 import { readHouseRules, readProjectHouseRules } from "./rules.js";
-import { resolveAgentSettings, writeSettings } from "./settings.js";
+import { PROVIDERS, resolveAgentSettings, writeSettings } from "./settings.js";
 import type { ClaudeAgent } from "./agent/claude.js";
 
 let dir: string;
@@ -34,6 +35,7 @@ const store = () => ({
       agentProvider: { kind: "bedrock", region: "eu-west-1", profile: "acme" },
     },
     { id: "globex", name: "Globex", provider: "openai", rules: "# Globex house rules\n\nUse <Button> always." },
+    { id: "initech", name: "Initech", provider: "cursor", model: "not a model!" },
     { id: "bad id!", name: "Skipped" },
     { id: "nameless" },
   ],
@@ -65,7 +67,21 @@ describe("client workspaces store (#1014)", () => {
   });
 
   it("reads usable workspaces and skips bad entries", () => {
-    expect(readClientWorkspaces({ env }).workspaces.map((w) => w.id)).toEqual(["acme", "globex"]);
+    expect(readClientWorkspaces({ env }).workspaces.map((w) => w.id)).toEqual(["acme", "globex", "initech"]);
+  });
+
+  it("drops an agent or model runs can't use, so the list never shows an agent that isn't the one running", () => {
+    expect(CLIENT_WORKSPACE_AGENTS).toEqual(PROVIDERS);
+    expect(readClientWorkspaces({ env }).workspaces.find((w) => w.id === "initech")).toEqual({ id: "initech", name: "Initech" });
+  });
+
+  it("a run in one of the project's worktrees is under the project's workspace", async () => {
+    await setCurrentClientWorkspace(acme, "acme", { env });
+    const lane = join(acme, ".inspa", "worktrees", "lane-1");
+    await mkdir(lane, { recursive: true });
+    expect(currentClientWorkspace(lane, { env })?.id).toBe("acme");
+    expect(readHouseRules(lane, env)?.allow).toEqual(["2px"]);
+    expect(currentClientWorkspace(join(globex, ".inspa", "worktrees", "x"), { env })).toBeUndefined();
   });
 
   it("is empty, not an error, with no file or an unreadable one", async () => {
@@ -81,6 +97,7 @@ describe("client workspaces store (#1014)", () => {
       workspaces: [
         { id: "acme", name: "Acme", provider: "claude", model: "opus", rulesSummary: "Visual only; no new colours" },
         { id: "globex", name: "Globex", provider: "openai", rulesSummary: "Globex house rules" },
+        { id: "initech", name: "Initech" },
       ],
     });
     expect(JSON.stringify(body)).not.toMatch(/bedrock|region|profile|agentProvider/);
@@ -94,7 +111,7 @@ describe("client workspaces store (#1014)", () => {
     expect(clientWorkspacesBody(globex, { env }).current).toBe("globex");
     const saved = JSON.parse(await readFile(join(cfg, "workspaces.json"), "utf8"));
     expect(saved.extra).toEqual({ kept: true });
-    expect(saved.workspaces).toHaveLength(4);
+    expect(saved.workspaces).toHaveLength(5);
     if (process.platform !== "win32") expect((await stat(join(cfg, "workspaces.json"))).mode & 0o777).toBe(0o600);
     // Nothing was written into either repo.
     await expect(stat(join(acme, ".inspa"))).rejects.toThrow();
@@ -106,7 +123,7 @@ describe("client workspaces store (#1014)", () => {
   });
 
   it("refuses an unknown id or a bad one with a one-line error", async () => {
-    await expect(setCurrentClientWorkspace(acme, "initech", { env })).rejects.toThrow(ClientWorkspaceError);
+    await expect(setCurrentClientWorkspace(acme, "umbrella", { env })).rejects.toThrow(ClientWorkspaceError);
     await expect(setCurrentClientWorkspace(acme, 42, { env })).rejects.toThrow(ClientWorkspaceError);
     expect(currentClientWorkspace(acme, { env })).toBeUndefined();
   });

@@ -75,6 +75,10 @@ export interface ClientWorkspacesBody {
 export class ClientWorkspaceError extends Error {}
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+/** The agents a workspace may name: `settings.ts` `PROVIDERS` (not imported: settings.ts imports this file). */
+export const CLIENT_WORKSPACE_AGENTS = ["claude", "openai", "fake"] as const;
+/** The model ids `settings.ts` accepts. */
+const MODEL_ID = /^[A-Za-z0-9][\w.:@/-]{0,99}$/;
 
 export function clientWorkspacesPath(opts: ClientWorkspaceStoreOptions = {}): string {
   const platform = opts.platform ?? process.platform;
@@ -106,10 +110,11 @@ function parseWorkspace(v: unknown): ClientWorkspace | undefined {
   const name = line(o.name);
   if (!ID.test(id) || !name) return undefined;
   const out: ClientWorkspace = { id, name };
+  // An agent or model runs can't use is dropped, so the editor never shows a client agent that isn't the one running.
   const provider = line(o.provider)?.toLowerCase();
-  if (provider) out.provider = provider;
+  if (provider && (CLIENT_WORKSPACE_AGENTS as readonly string[]).includes(provider)) out.provider = provider;
   const model = line(o.model);
-  if (model) out.model = model;
+  if (model && MODEL_ID.test(model)) out.model = model;
   if (typeof o.rules === "string" && o.rules.trim()) out.rules = o.rules;
   if (o.agentProvider !== undefined && o.agentProvider !== null) {
     try {
@@ -145,10 +150,22 @@ export function readClientWorkspaces(opts: ClientWorkspaceStoreOptions = {}): Cl
   return { workspaces, projects };
 }
 
+/**
+ * The id of the workspace `root` is under. A run in an option or lane worktree (`<project>/.inspa/worktrees/<id>`,
+ * scheduler.ts, variants) is under its project's workspace.
+ */
+function workspaceIdFor(store: ClientWorkspaceStore, root: string): string | undefined {
+  const key = projectKey(root);
+  const own = store.projects[key];
+  if (own) return own;
+  const m = /^(.*?)[\\/]\.inspa[\\/]worktrees[\\/][^\\/]+$/.exec(key);
+  return m ? store.projects[m[1]!] : undefined;
+}
+
 /** The workspace the project at `root` runs under, or undefined (the project's own settings and rules apply). */
 export function currentClientWorkspace(root: string, opts: ClientWorkspaceStoreOptions = {}): ClientWorkspace | undefined {
   const store = readClientWorkspaces(opts);
-  const id = store.projects[projectKey(root)];
+  const id = workspaceIdFor(store, root);
   return id ? store.workspaces.find((w) => w.id === id) : undefined;
 }
 
@@ -164,7 +181,7 @@ export function rulesSummary(rules: string | undefined): string | undefined {
 /** `GET /api/workspaces` for the project at `root`: 200 with an empty list when there are no workspaces. */
 export function clientWorkspacesBody(root: string, opts: ClientWorkspaceStoreOptions = {}): ClientWorkspacesBody {
   const store = readClientWorkspaces(opts);
-  const id = store.projects[projectKey(root)];
+  const id = workspaceIdFor(store, root);
   return {
     current: id ?? null,
     workspaces: store.workspaces.map((w) => {
