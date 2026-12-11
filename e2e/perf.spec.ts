@@ -855,9 +855,9 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   // ≤ 1 s"; E14-System › SY-6 "agent shows its plan or first step: 1 s"), rebuilt on the editor after #885 removed the
   // classic editor's rows. In a fresh tab on this file's `inspa`.
   // `written`: the Inspector's Props menu for the Export button's `variant` (IN-5, a direct edit through
-  // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its epoch time,
-  // timeOrigin + timeStamp) to the first read of InvoicesPage.tsx, polled from Node every 2 ms, that holds the new
-  // call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
+  // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its time on the wall
+  // clock Node reads, not timeOrigin + timeStamp, #1599) to the first read of InvoicesPage.tsx, polled from Node every
+  // 2 ms, that holds the new call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
   // to the frame that paints the run's card in the runs stack (packages/editor/src/runs, `run-card`), each run left to
   // land before the next; the median of a few prompts, as each one is a whole agent run. `editVisible` is described
   // where it is measured, below. All three are enforced since #1414's part 3 (perf-budgets.json gives the baseline).
@@ -897,6 +897,8 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       await expect(menu).toHaveValue("secondary", { timeout: 15_000 });
       let current = "secondary";
       let lostFlips = 0;
+      /** Page clock (timeOrigin + now) minus wall clock, ms, per flip: what timing `written` on the page's clock would add. */
+      const skews: number[] = [];
       let propsReadAt = Date.now();
       const onProps = (r: { url(): string }) => {
         if (r.url().includes("/api/props?")) propsReadAt = Date.now();
@@ -911,9 +913,21 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         let wrote: ReturnType<typeof tab.waitForResponse> | undefined;
         for (let attempt = 0; !wrote; attempt++) {
           await tab.evaluate(() => {
-            const w = window as unknown as { __written?: number };
+            const w = window as unknown as { __written?: number; __skew?: number };
             delete w.__written;
-            window.addEventListener("change", (e) => (w.__written = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
+            // On Node's clock (#1599): the end is Node's Date.now(), and the page's timeOrigin + timeStamp can sit a fixed
+            // few hundred ms off the wall clock (Chromium anchors it to the monotonic clock once; the VM's wall clock moves
+            // after). So the event time is the wall clock now minus how long ago the event was; the skew is reported.
+            window.addEventListener(
+              "change",
+              (e) => {
+                const now = performance.now();
+                const wall = Date.now();
+                w.__written = wall - (now - e.timeStamp);
+                w.__skew = performance.timeOrigin + now - wall;
+              },
+              { capture: true, once: true },
+            );
           });
           const sent = tab.waitForRequest((r) => r.url().includes("/api/prop-edit"), { timeout: 2_000 });
           const res = tab.waitForResponse((r) => r.url().includes("/api/prop-edit"), { timeout: 15_000 });
@@ -939,8 +953,12 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             throw new Error(`the direct edit to ${next} was not written to InvoicesPage.tsx (prop-edit: ${res?.status()} ${await res?.text()})`);
           } else await new Promise((r) => setTimeout(r, 2));
         }
-        const start = await tab.evaluate(() => (window as unknown as { __written?: number }).__written);
+        const { start, skew } = await tab.evaluate(() => {
+          const w = window as unknown as { __written?: number; __skew?: number };
+          return { start: w.__written, skew: w.__skew };
+        });
         expect(start, "the select's change event was seen").toBeDefined();
+        if (skew !== undefined) skews.push(skew);
         const res = await wrote;
         expect(res.ok(), `prop-edit to ${next}: ${await res.text()}`).toBe(true);
         current = next;
@@ -960,6 +978,10 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         return out.slice(-SAMPLES);
       });
       if (current !== "secondary") await writeOnce();
+      if (skews.length)
+        console.log(
+          `written: the page's clock (timeOrigin + now) read ${Math.round(Math.min(...skews))} to ${Math.round(Math.max(...skews))} ms off the wall clock (taken out)`,
+        );
       if (lostFlips) console.log(`written: ${lostFlips} flips of the Inspector's menu sent no write and were made again`);
       expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
 
