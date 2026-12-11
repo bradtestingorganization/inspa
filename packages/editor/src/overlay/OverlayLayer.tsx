@@ -842,7 +842,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const f = framesRef.current.find((x) => x.id === hit.frameId);
         const r = root.getBoundingClientRect();
         const { x, y, zoom } = view.getState().camera;
-        if (f) pressed.current = { frameId: f.id, x: (e.clientX - r.left - x) / zoom - f.x, y: (e.clientY - r.top - y) / zoom - f.y, deep: e.metaKey || e.ctrlKey, ref: hit };
+        if (f)
+          pressed.current = {
+            frameId: f.id,
+            x: (e.clientX - r.left - x) / zoom - f.x,
+            y: (e.clientY - r.top - y) / zoom - f.y,
+            deep: e.metaKey || e.ctrlKey,
+            ref: hit,
+          };
       }
     };
     root.addEventListener("pointermove", onMove, { passive: true });
