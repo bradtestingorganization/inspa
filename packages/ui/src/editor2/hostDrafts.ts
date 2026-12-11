@@ -15,8 +15,10 @@ import {
   type FrameCommands,
   type FrameFacts,
   type FramesStore,
+  setExplorePiles,
   sketchDraftName,
   type SketchDraftMark,
+  type SketchPage,
   toast,
 } from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -31,7 +33,10 @@ import { docOf } from "./EditorHost.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
+import { ownPage, srcFile } from "./hostComposer.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
+import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "../modes/screenPages.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
 const PROTO_ROUTE = "/__inspa/proto";
@@ -49,6 +54,8 @@ const takeOf = (id: string) => /^(.*)~take-([A-Z])$/.exec(id);
 export interface DraftsDoc {
   frames: Frame[];
   facts: Record<string, FrameFacts>;
+  /** Each screen frame's explore pile (DX-8): the frame ids of the options that lost a pick made on it. */
+  piles: Record<string, string[]>;
 }
 
 const abs = (appUrl: string | null, route: string): string | null => {
@@ -97,7 +104,8 @@ export function withDrafts(
       frames.push(f);
       // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
       // its header shows the draft's file. An explore draft made real into Drafts lands as one (FR-19).
-      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file };
+      if (proto)
+        facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file, route: proposedRouteOf(f.id, f.name) };
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
@@ -121,15 +129,30 @@ export function withDrafts(
     facts[id] = {
       ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
       viewport: d.w,
+      route: proposedRouteOf(id, d.draft),
     };
   }
+  // DX-8 (#1313): each screen's explore pile, the options that lost a pick made on it (read from the explore ref, so a
+  // reload keeps it). Its chip sits on the screen's frame; unfolded, the pile lies beside the frame where there's room.
+  const piles = explorePiles(frames, explore);
+  const beside = showRejected ? pilePlaces(frames, piles) : new Map<string, { x: number; y: number }>();
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
   const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
   let x = left;
   for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
+    const place = beside.get(id);
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
-    frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src && abs(appUrl, r.src) });
+    frames.push({
+      id,
+      name: r.name,
+      route: r.facts.file,
+      x: place?.x ?? x,
+      y: place?.y ?? bottom + TAKE_GAP + 32,
+      w: EXPLORE_W,
+      h: EXPLORE_H,
+      src: r.src && abs(appUrl, r.src),
+    });
     const rec = explore.find((e) => `explore:${e.id}` === id);
     const peers = rec && !rec.rejected ? explorePeers(rec, explore).map((e) => `explore:${e.id}`) : [];
     const set = rec ? exploreSetOf(explore, rec) : undefined;
@@ -152,7 +175,7 @@ export function withDrafts(
           ? { pick: { rejected: false, peers } }
           : {}),
     };
-    x += EXPLORE_W + TAKE_GAP;
+    if (!place) x += EXPLORE_W + TAKE_GAP;
   }
   // Agent proposals (Make component): each one's sheet of variants, in a row under the explore drafts.
   const under = frames.reduce((m, f) => Math.max(m, f.y + f.h), bottom) + TAKE_GAP + 32;
@@ -170,7 +193,44 @@ export function withDrafts(
     });
     facts[id] = { ...blank("draft", p.proposalFile), viewport: EXPLORE_W, proposal: { name: p.name } };
   });
-  return { frames, facts };
+  return { frames, facts, piles: Object.fromEntries([...piles].map(([id, pile]) => [id, pile.map((e) => `explore:${e.id}`)])) };
+}
+
+/**
+ * Each screen frame's explore pile (DX-8, V3-08 "Explore pile"): the options that lost a pick made on that screen
+ * (their `parent` route), oldest first, by frame id. Option frames, takes and drafts have none.
+ */
+export function explorePiles(frames: readonly Frame[], explore: readonly ExploreDraftRecord[]): Map<string, ExploreDraftRecord[]> {
+  const piles = new Map<string, ExploreDraftRecord[]>();
+  for (const e of explore) {
+    const route = e.rejected ? e.parent?.route : undefined;
+    if (!route) continue;
+    const frame = frames.find((f) => f.route === route && !f.draft && !f.id.startsWith("option-") && !f.id.includes("~take-"));
+    if (!frame) continue;
+    piles.set(frame.id, [...(piles.get(frame.id) ?? []), e]);
+  }
+  return piles;
+}
+
+const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Where an unfolded pile lies (DX-8: "beside the frame"): in a row right of its frame, top-aligned, when that row
+ * covers no other frame; otherwise nowhere here, and the pile joins the explore row under everything.
+ */
+export function pilePlaces(frames: readonly Frame[], piles: ReadonlyMap<string, readonly ExploreDraftRecord[]>): Map<string, { x: number; y: number }> {
+  const out = new Map<string, { x: number; y: number }>();
+  const taken = frames.map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h }));
+  for (const [frameId, pile] of piles) {
+    const f = frames.find((g) => g.id === frameId);
+    if (!f) continue;
+    const rects = pile.map((_, i) => ({ x: f.x + f.w + TAKE_GAP + i * (EXPLORE_W + TAKE_GAP), y: f.y, w: EXPLORE_W, h: EXPLORE_H }));
+    if (rects.some((r) => taken.some((t) => overlaps(r, t)))) continue;
+    taken.push(...rects);
+    pile.forEach((e, i) => out.set(`explore:${e.id}`, { x: rects[i]!.x, y: rects[i]!.y }));
+  }
+  return out;
 }
 
 /** A ×3 take's set: `<stem>-<letter>` asked as `… (take <LETTER>)` (core `exploreFromPrompt`, the sketch-drafts route). */
@@ -453,10 +513,26 @@ export async function makeSketchDraft(
   return true;
 }
 
-/** The page file route discovery found for `route` (SR-1's `page`), or undefined: the takes then start from a blank page. */
-async function pageFileOf(api: InspaApi | undefined, route: string): Promise<string | undefined> {
+/**
+ * The screen's page file for ×3 (#1314 AC4, #1366): the one route discovery found for `route` (SR-1's `page`), else SR-3's
+ * runtime fallback the composer uses for prompts (`ownPage`): of the files the frame draws (`page.srcs`, its
+ * `inspa:page-srcs`), past the shell every live screen shares and the files that declare the routes, the one named for the
+ * screen (`/invoices` → InvoicesPage.tsx). That is how a links-only router (discovery answers `router: "links"` with no
+ * `page`) gets its page. Undefined when neither finds one: nothing is made up, and the takes start from a blank page.
+ */
+export async function pageFileOf(
+  api: InspaApi | undefined,
+  screen: { id: string; name: string; route: string },
+  liveIds: readonly string[],
+  page?: SketchPage,
+): Promise<string | undefined> {
   const list = await api?.getRoutes?.().catch(() => undefined);
-  return list?.routes.find((r) => r.path === route && r.page?.file)?.page?.file;
+  const routes = list?.routes ?? [];
+  const found = routes.find((r) => r.path === screen.route && r.page?.file)?.page?.file;
+  if (found) return found;
+  if (!page) return undefined;
+  const own = ownPage(page.srcs, screen.id, liveIds, routes, { name: screen.name, route: screen.route });
+  return own ? srcFile(own.src) : undefined;
 }
 
 /**
@@ -470,16 +546,19 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
-    makeSketch: async (marks, over, takes = 1) => {
+    makeSketch: async (marks, over, takes = 1, page) => {
       const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
       // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
-      const route = over && facts.getState().frames[over]?.kind === "route" ? f?.route : undefined;
-      // ×3 seeds its takes from the screen's page when discovery knows it (#1314 AC4); one take stays as it was (#1149).
-      const file = route && takes === 3 ? await pageFileOf(api, route) : undefined;
+      const isRoute = (id: string) => facts.getState().frames[id]?.kind === "route";
+      const route = over && isRoute(over) ? f?.route : undefined;
+      // ×3 seeds its takes from the screen's page (#1314 AC4): discovery's, else the one the screen draws (#1366). The
+      // other live screens tell its own files from the shell. One take stays as it was (#1149).
+      const live = () => (place?.doc.getState().frames ?? []).filter((x) => !x.draft && x.route && isRoute(x.id)).map((x) => x.id);
+      const file = over && f && route && takes === 3 ? await pageFileOf(api, { id: over, name: f.name, route }, live(), page) : undefined;
       return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}) }, refresh, takes);
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
@@ -508,6 +587,13 @@ export function draftCommands(
         void api?.promoteProposal?.({ name: id.slice("proposal:".length) }).then(refresh, refresh);
         return;
       }
+      const mine = facts.getState().frames[id];
+      if (mine?.kind === "draft" && !mine.take) {
+        // SR-6: a new screen becomes a page with its own route, one step, and a live screen where the draft was.
+        const at = place?.doc.getState().frames.find((f) => f.id === id);
+        if (at) void makeDraftReal(api, facts, place!, refresh, at, mine);
+        return;
+      }
       if (!id.startsWith("explore:")) return;
       // FR-19 (E15): into inspa/drafts/ (with its intent) or onto a page. Both are one step History can undo.
       // The explore frame's place is read now: the refresh after the daemon answers takes the explore frame away.
@@ -518,6 +604,12 @@ export function draftCommands(
         if (route && at && place && api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, route, at);
       };
       void makeExploreDraftReal(id.slice("explore:".length), refresh, to, land);
+    },
+    proposeRoute: (id, route) => {
+      const was = facts.getState().frames[id];
+      if (was?.kind !== "draft" || was.take) return;
+      typedRoutes.set(id, route);
+      facts.getState().mirror({ frames: { ...facts.getState().frames, [id]: { ...was, route } } });
     },
   };
 }
@@ -535,10 +627,96 @@ export function withLayoutFrame(frames: readonly Frame[], gone: string, next: Fr
   return at < 0 ? [...rest, next] : [...rest.slice(0, at), next, ...rest.slice(at)];
 }
 
+/**
+ * SR-6: the routes designers typed in new screens' headers, by frame id. Held for this editor session only (the
+ * workspace format has no field for it yet, #1386): a reload proposes the route from the name again.
+ */
+const typedRoutes = new Map<string, string>();
+
+/** A new screen's route: the one typed in its header, else the one its name proposes (`pricing` → `/pricing`). */
+export function proposedRouteOf(frameId: string, name: string): string {
+  return typedRoutes.get(frameId) ?? proposedScreenRoute(newScreenName(name));
+}
+
+/** `inspa/drafts/<slug>/A.tsx` → `slug`; undefined for any other file. */
+export function draftSlugOfFile(file: string | undefined): string | undefined {
+  return /^inspa\/drafts\/([a-z0-9][a-z0-9-]*)\/[A-Z]\.tsx$/.exec(file ?? "")?.[1];
+}
+
+/** The page name a new screen's frame gives: `pricing` (a blank draft's folder name) → `Pricing`; a name as it is. */
+export function newScreenName(frameName: string): string {
+  const n = frameName.trim();
+  return /^[a-z0-9-]+$/.test(n) ? routeLabel(`/${n}`) : n;
+}
+
+/**
+ * The layout without the new screen's own place: its blank-draft entry (`bd:<id>`), or the layout screen that showed
+ * its draft (a one-take screen draft). The made-real screen takes that place.
+ */
+export function withoutDraftScreen(ws: WorkspaceDoc, frameId: string): WorkspaceDoc {
+  if (frameId.startsWith("bd:")) {
+    // A blank draft with parts placed on it keeps them: they live only in the layout (no file the page is made from),
+    // so it stays beside its new screen rather than being lost.
+    const drafts = blankDraftsOf(ws);
+    const mine = drafts.find((d) => d.id === frameId.slice("bd:".length));
+    return mine && !mine.items.length ? withBlankDrafts(ws, removeDraft(drafts, mine.id)) : ws;
+  }
+  return ws.screens.some((s) => s.id === frameId) ? { ...ws, screens: ws.screens.filter((s) => s.id !== frameId) } : ws;
+}
+
+/**
+ * SR-6 (#1386): Make it real on a new screen. The daemon writes its page and its route as one step
+ * (`POST /api/drafts/make-page`); the frame then becomes a live screen for the route at the same place. A refusal
+ * toasts the daemon's own sentence; an app whose pages are switched by hand (`no-router`) says so and leaves the draft.
+ */
+export async function makeDraftReal(
+  api: InspaApi | undefined,
+  facts: FramesStore,
+  place: MadeRealPlace,
+  refresh: () => void,
+  at: Frame,
+  mine: FrameFacts,
+  make: typeof makeScreenPage = makeScreenPage,
+): Promise<MadePage> {
+  const name = newScreenName(at.name);
+  const route = mine.route || proposedScreenRoute(name);
+  const draft = draftSlugOfFile(mine.file);
+  const made = await make({ name, ...(route ? { route } : {}), ...(draft ? { draft } : {}) });
+  if (!made.ok) {
+    // An app whose pages are switched by hand: inspa can't add the route itself, so the agent is offered the router and
+    // the page as one run (open: it finds where the app switches pages; SR-6's added-pages diff then adds its screen).
+    if (made.reason === "no-router") toast(made.error, { action: { label: "Ask the agent", run: () => askAgentForPage(name, route) } });
+    else toast(made.error);
+    return made;
+  }
+  if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));
+  typedRoutes.delete(at.id);
+  toast(made.message);
+  refresh();
+  return made;
+}
+
+/** SR-6, a hand-rolled router: the run the no-router toast offers, about the app's router and the new page only. */
+export function askAgentForPage(name: string, route: string, target: EventTarget | undefined = globalThis.window): void {
+  const detail: PromptDetail = {
+    prompt: `Add a ${name} page at ${route || `/${name.toLowerCase()}`}, and show it at that route where this app switches its pages`,
+    target: { kind: "open" },
+    context: "Change only the file that switches between the app's pages and the new page's own file.",
+  };
+  target?.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
+}
+
 /** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */
-async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealPlace, route: string, at: Frame): Promise<void> {
+async function placeMadeReal(
+  api: InspaApi,
+  facts: FramesStore,
+  place: MadeRealPlace,
+  route: string,
+  at: Frame,
+  before: (ws: WorkspaceDoc) => WorkspaceDoc = (ws) => ws,
+): Promise<void> {
   const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
-  const made = withMadeReal(workspace, route, at);
+  const made = withMadeReal(before(workspace), route, at);
   if (!made.screen) return;
   const saved = await api.saveWorkspace!(made.ws);
   // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
@@ -669,6 +847,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         facts.getState().frames,
       );
       mine.current = d.facts;
+      setExplorePiles(d.piles);
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
     };

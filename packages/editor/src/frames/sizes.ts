@@ -72,6 +72,20 @@ export function sizeLabel(width: number, v: AppViewports, simple: boolean): stri
 }
 
 /**
+ * The size chip's words (V3-02 › Header chips, AU-4 #1193): the device name and the width, "Desktop · 1280", never
+ * "1280 × 800" or a breakpoint code; the menu still lists the app's breakpoints by name. Simple: the device name only.
+ */
+export function sizeChipText(width: number, simple: boolean): { name: string; width: string | null } {
+  return { name: deviceName(width), width: simple ? null : String(width) };
+}
+
+/** The size chip as one line: "Desktop · 1280" (Simple: "Desktop"). */
+export function sizeChipLine(width: number, simple: boolean): string {
+  const t = sizeChipText(width, simple);
+  return t.width ? `${t.name} · ${t.width}` : t.name;
+}
+
+/**
  * The widths Spread sizes fans a frame out to (FR-7: "sizes (every breakpoint)"): each breakpoint the menu lists,
  * narrowest first; with none (an app without breakpoints, or Simple), the device presets. Each width once.
  */
