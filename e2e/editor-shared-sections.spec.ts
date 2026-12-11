@@ -3,9 +3,11 @@
 // Decisions › "HTML/CSS projects": shared sections as web components, P2-5). Real inspa, INSPA_AGENT=fake.
 //   1. A project made from templates/html-css: Screens lists its 2 pages, then Shared sections with
 //      site-header · 2 pages, site-footer · 2 pages and feature-card · N uses (the counts GET /api/sections serves).
-//   2. A section row's click selects the first page frame that has it and flies the camera there.
-//   3. A repo project (examples/ledgerly) has no Shared sections group.
-//   4. Polish: the group in light and dark (screenshots in test-results/editor-shared-sections-shots).
+//   2. A section row's click (or Enter) selects the first page frame that has it and flies the camera there.
+//   3. A press inside the header on pricing.html selects the section: chip `<site-header>`, inspector `<site-header>`,
+//      "all pages", components/site-header.html, Used on 2 pages; composer chip site-header, "Describe a change to every page".
+//   4. A repo project (examples/ledgerly) has no Shared sections group.
+//   5. Polish: the group and the selected section in light and dark (screenshots in test-results/editor-shared-sections-shots).
 import type { ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
