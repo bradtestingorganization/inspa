@@ -54,6 +54,21 @@ export interface Arrow {
   source?: { file: string; line: number };
 }
 
+/**
+ * A shared section of an HTML/CSS project (#1413, master doc › C07-HtmlCss): a partial every page that includes it
+ * shows (`components/site-header.html`), from the host's `GET /api/sections`. `pages` are page files (`index.html`).
+ */
+export interface SharedSection {
+  /** `site-header`: the chip reads `<site-header>`. */
+  name: string;
+  /** The partial's file, relative to the project (`components/site-header.html`). */
+  file: string;
+  /** The page files that include it, in the project's page order. */
+  pages: readonly string[];
+  /** C07's count: "2 pages", or "5 uses" when a page uses it more than once. */
+  label: string;
+}
+
 export interface DocData {
   /** Every frame, in flow order (the order the Screens panel lists them). */
   frames: readonly Frame[];
@@ -62,6 +77,8 @@ export interface DocData {
   notes: readonly CanvasNote[];
   /** Flows (E05 FR-14): named paths through screens, from `inspa/canvas.json`; the Screens panel lists them first. */
   flows: readonly Flow[];
+  /** An HTML/CSS project's shared sections (Screens › Shared sections, C07); none (or unset) for any other project. */
+  sections?: readonly SharedSection[];
   /** False until the host has read the document once: the canvas fits the frames when they first arrive. */
   loaded: boolean;
   /** "Pin this state" (FR-10): asking the app what is open in a frame, then for a name. Null when no dialog is open. */

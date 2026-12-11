@@ -103,7 +103,9 @@ export {
   type DocState,
   type DocStore,
   type Frame,
+  type SharedSection,
 } from "./doc.js";
+export { pageRoute, sectionRows, type SectionRow } from "./panels/sections.js";
 export {
   addNote,
   anchoredNote,

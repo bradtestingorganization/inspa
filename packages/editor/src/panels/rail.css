@@ -189,3 +189,15 @@ span.ed-dec-chip { color: var(--muted); }
   100% { opacity: 1; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) { .ed-fr[data-pulse]::after { animation: none; opacity: 0; } }
+
+/* Screens › Shared sections (#1413, C07): a shared section's diamond, in the thumb's slot, ink, as blue only means selected. */
+.ed-sec-dia {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 5px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--ink-2);
+  border-radius: 1.5px;
+}
+.ed-sec-row[aria-disabled="true"] { opacity: 0.6; cursor: default; }

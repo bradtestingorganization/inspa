@@ -163,6 +163,20 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     };
   }, [api, doc]);
 
+  // Screens › Shared sections (#1413, C07): an HTML/CSS project's partials, fetched with the pages. Any other project
+  // gets none, so the group doesn't show.
+  useEffect(() => {
+    if (!api.getSections) return;
+    let live = true;
+    api
+      .getSections()
+      .then((list) => live && doc.getState().mirror({ sections: list.map(({ name, file, pages, label }) => ({ name, file, pages, label })) }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, doc]);
+
   useEffect(() => {
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     let live = true;

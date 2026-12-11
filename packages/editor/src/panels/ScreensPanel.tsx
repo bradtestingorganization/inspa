@@ -28,6 +28,7 @@ import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { registerMenu } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
 import { screenRowItems } from "./screens.js";
+import { SHARED_SECTIONS_TITLE, sectionRows, type SectionRow } from "./sections.js";
 import {
   CHANGED_FILTER,
   filterCounts,
@@ -79,6 +80,7 @@ export function ScreensPanel({
   const loaded = useDoc((s) => s.loaded);
   const selected = useView((s) => s.selected);
   const flows = useDoc((s) => s.flows);
+  const sections = useDoc((s) => s.sections);
   const pickedId = useView((s) => s.flow);
   const picked = flows.find((f) => f.id === pickedId) ?? null;
   const [query, setQuery] = useState("");
@@ -109,6 +111,13 @@ export function ScreensPanel({
   const nums = useMemo(() => stepNumbers(picked), [picked]);
   const flowRows = useMemo(() => (picked ? picked.steps.flatMap((id) => rows.filter((r) => r.frame.id === id)) : rows), [picked, rows]);
   const shown = useMemo(() => visibleRows(flowRows, filter, query), [flowRows, filter, query]);
+  // Screens › Shared sections (C07): an HTML/CSS project's partials, under the pages; hidden while a flow or a filter
+  // other than All narrows the list. Search narrows them by name too.
+  const sectionList = useMemo(() => {
+    if (picked || filter !== "all") return [];
+    const q = query.trim().toLowerCase();
+    return sectionRows(sections, frames).filter((r) => !q || r.section.name.toLowerCase().includes(q));
+  }, [sections, frames, picked, filter, query]);
   // The listbox's one tab stop: the row last focused, else the selected one, else the first.
   const stop = shown.find((r) => r.frame.id === active)?.frame.id ?? shown.find((r) => r.frame.id === selected)?.frame.id ?? shown[0]?.frame.id;
 
@@ -311,9 +320,44 @@ export function ScreensPanel({
                 </div>
               ),
           )}
+          {sectionList.length > 0 && (
+            <div className="ed-pan-group" role="group" aria-labelledby={`${uid}-sections`} data-testid="screens-sections">
+              <span className="v-gh" id={`${uid}-sections`}>
+                {SHARED_SECTIONS_TITLE}
+              </span>
+              {sectionList.map((r) => (
+                <SectionOption key={r.section.file} row={r} query={query} onClick={() => r.frame && go(r.frame, false)} />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </>
+  );
+}
+
+/** A shared section's row (C07): its diamond, its name and "2 pages" / "6 uses"; the click goes to its first page. */
+function SectionOption({ row, query, onClick }: { row: SectionRow; query: string; onClick: () => void }) {
+  const s = row.section;
+  return (
+    <div
+      role="option"
+      className="v-li ed-sec-row"
+      aria-selected={false}
+      aria-disabled={row.frame ? undefined : "true"}
+      tabIndex={-1}
+      title={`<${s.name}> · ${s.file}`}
+      data-testid="screens-section"
+      data-section={s.name}
+      data-frame-id={row.frame?.id}
+      onClick={onClick}
+    >
+      <span className="ed-sec-dia" aria-hidden="true" />
+      <span className="ed-pan-name">
+        <Marked text={s.name} query={query} />
+      </span>
+      <span className="r">{s.label}</span>
+    </div>
   );
 }
 
