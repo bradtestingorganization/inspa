@@ -35,7 +35,8 @@ export const STALE_ATTRIBUTE = "data-inspa-stale";
 /**
  * On an element the runtime lookup can never give a location for, and why (#1530): `server`, an
  * element a React Server Component made, which no client-side lookup sees (#1433). It cannot be
- * selected; pointing at it says why.
+ * selected; pointing at it says why. Not on Next's App Router in development, where the server's
+ * stack is mapped through the dev server's module map (#1372, ./runtime-source/react19/reader.ts).
  */
 export const NO_SOURCE_ATTRIBUTE = "data-inspa-nosource";
 /** Quiet period after DOM changes before re-sending the layers tree (#235). */

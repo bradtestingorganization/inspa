@@ -12,7 +12,19 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
-import type { OpenRunContext, OpenScreen, OpenShellFile } from "@inspa/agents";
+import {
+  buildOpenPlanPrompt,
+  describeOpenPlan,
+  EditPlanError,
+  OpenPlanMissing,
+  parseOpenPlan,
+  type AgentAdapter,
+  type EditTask,
+  type OpenPlan,
+  type OpenRunContext,
+  type OpenScreen,
+  type OpenShellFile,
+} from "@inspa/agents";
 import { discoverRoutes } from "./routes.js";
 import { discoveredScreens } from "./screen-scope.js";
 
@@ -123,4 +135,46 @@ export function openRunContext(root: string, view: { visible?: string[]; focus?:
   };
   const anchorFile = walked[0] ?? discovery.routes[0]?.file;
   return { openRun, ...(anchorFile ? { anchor: `${anchorFile}:1` } : {}) };
+}
+
+/** Plan first on an open run (#1308, OP-3): the plan as `POST /api/edit-plan` answers it, plus the open plan's lines. */
+export interface OpenEditPlan {
+  steps: string[];
+  files: string[];
+  components: string[];
+  tokens: string[];
+  questions: string[];
+  open: OpenPlan;
+}
+
+/**
+ * Plan first with nothing selected (#1308, OP-3): the open run's plan step alone (one read-only agent turn, no file
+ * changed), as the plan the designer approves. Approving sends it back with `files`; the run then edits only those.
+ * Throws `EditPlanError` when the agent can't plan an open run or names no file.
+ */
+export async function planOpenEdit(opts: {
+  agent: AgentAdapter;
+  prompt: string;
+  openRun: OpenRunContext;
+  /** The run's anchor (`openRunContext().anchor`): only where the task's context points before the plan. */
+  anchor: string;
+  cwd: string;
+  signal?: AbortSignal;
+}): Promise<OpenEditPlan> {
+  const planOpen = opts.agent.planOpen?.bind(opts.agent);
+  if (!planOpen) throw new EditPlanError(`The ${opts.agent.name} agent can't plan a prompt with nothing selected yet. Select what to change first.`);
+  const file = opts.anchor.replace(/:\d+(?::\d+)?$/, "");
+  // Only `prompt` and `openRun` are read by the plan step (buildOpenPlanPrompt, the adapters' planOpen).
+  const task = { prompt: opts.prompt, openRun: opts.openRun, context: { target: { file, line: 1 } } } as unknown as EditTask;
+  const reply = await planOpen(task, buildOpenPlanPrompt(task), { cwd: opts.cwd, ...(opts.signal ? { signal: opts.signal } : {}) });
+  const open = parseOpenPlan(reply);
+  if (!open) throw new EditPlanError(new OpenPlanMissing(reply).message);
+  return {
+    steps: describeOpenPlan(open),
+    files: [...new Set(open.items.map((i) => i.file))],
+    components: [],
+    tokens: [],
+    questions: [],
+    open,
+  };
 }

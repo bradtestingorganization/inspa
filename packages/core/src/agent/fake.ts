@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { toAgentError } from "@inspa/agents";
-import { checkToolUse } from "./claude-tools.js";
+import { checkToolUse } from "@inspa/agents";
 import { assertKnownSandbox } from "@inspa/agents";
 import { resolveInside } from "@inspa/agents";
 import { variantLetter } from "@inspa/agents";
@@ -20,7 +20,7 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { applyMediaRule, parseMediaStyles } from "../breakpoints.js";
 import { applyStateRule } from "../state-rules.js";
 import { parseFixturesBrief, writeFakeFixtures } from "./fake-fixtures.js";
-import { fakeOpenEdit, fakeOpenPlan } from "./fake-open.js";
+import { fakeOpenEdit, fakeOpenPlan } from "@inspa/agents";
 import { formatOpenPlan } from "@inspa/agents";
 import { addUnionMember, copyVariantRules, parseAddVariant } from "../add-variant.js";
 

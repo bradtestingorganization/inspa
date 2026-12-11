@@ -73,7 +73,12 @@ export async function fakeOpenEdit(task: EditTask, opts: RunOptions, usage: Edit
   }
   const screens = planScreens(plan);
   const where = screens.length ? ` for ${screens.map((s) => (s === "*" ? "every screen" : s)).join(", ")}` : "";
-  const summary = `FakeAgent open run changed ${changed.join(", ")}${where} (plan: ${describeOpenPlan(plan).join("; ")})`;
+  // OP-3 (#1308): it ignores reference images and marks, but says how many it received.
+  const images = task.images?.length ?? 0;
+  const marks = task.context.marks?.length ?? 0;
+  const got = [images ? `${images} reference image${images === 1 ? "" : "s"}` : "", marks ? `${marks} mark${marks === 1 ? "" : "s"}` : ""].filter(Boolean);
+  if (images) emit({ type: "status", message: `FakeAgent: received ${images} image${images === 1 ? "" : "s"}` });
+  const summary = `FakeAgent open run changed ${changed.join(", ")}${where} (plan: ${describeOpenPlan(plan).join("; ")})${got.length ? ` (with ${got.join(" and ")})` : ""}`;
   emit({ type: "status", message: summary });
   return { changedFiles: [...changed].sort(), summary, headline: "Made the change you asked for", ...(usage ? { usage } : {}) };
 }

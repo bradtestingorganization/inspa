@@ -28,13 +28,7 @@ interface Fixture {
 }
 
 export const FIXTURES: Fixture[] = [
-  {
-    name: "next-app-routes",
-    uiBug: "#1372: App Router server components carry no element sources, the overlay reports no boxes",
-    router: "file-routes",
-    page: "app/invoices/page.tsx",
-    shell: ["app/layout.tsx", "components/Sidebar.tsx"],
-  },
+  { name: "next-app-routes", router: "file-routes", page: "app/invoices/page.tsx", shell: ["app/layout.tsx", "components/Sidebar.tsx"] },
   { name: "next-pages-routes", router: "file-routes", page: "pages/invoices.tsx", shell: ["pages/_app.tsx", "components/Sidebar.tsx"] },
   {
     name: "tanstack-router-routes",
