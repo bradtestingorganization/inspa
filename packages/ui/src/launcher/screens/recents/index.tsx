@@ -17,6 +17,7 @@ export interface Recent {
   name: string;
   repo?: string;
   lastOpened: string;
+  /** vite, next, react-router, remix, astro, cra, webpack or html (#1388). Not shown: the list names the folder and its repo. */
   framework: string;
   missing: boolean;
 }
