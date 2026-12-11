@@ -15,12 +15,7 @@ import { useFrameCommands } from "../frames/facts.js";
 import { OverlayContext, type OverlayStore } from "../overlay/selection.js";
 import { drawnOver, hasBox, toSketchDraftMarks } from "./sketchDraft.js";
 
-type Make = (
-  marks: ReturnType<typeof toSketchDraftMarks>,
-  over: string | null,
-  takes?: 1 | 3,
-  page?: SketchPage,
-) => Promise<boolean>;
+type Make = (marks: ReturnType<typeof toSketchDraftMarks>, over: string | null, takes?: 1 | 3, page?: SketchPage) => Promise<boolean>;
 
 /**
  * Make the picked drawing (`ids`) into a lo-fi draft (or a set of three with `takes` 3); resolves false when nothing was
@@ -46,15 +41,7 @@ export function makeThis(
 /** The overlay's page srcs now (none outside an overlay, as in a bare test render). */
 const srcsOf = (overlay: OverlayStore | null) => overlay?.getState().srcs;
 
-export function MakeThisButton({
-  scene,
-  layers,
-  frames,
-}: {
-  scene: Scene;
-  layers: readonly Layer[];
-  frames: readonly Frame[];
-}) {
+export function MakeThisButton({ scene, layers, frames }: { scene: Scene; layers: readonly Layer[]; frames: readonly Frame[] }) {
   const { makeSketch } = useFrameCommands();
   const overlay = useContext(OverlayContext);
   const [busy, setBusy] = useState<0 | 1 | 3>(0);
@@ -62,14 +49,7 @@ export function MakeThisButton({
   if (!makeSketch || !hasBox(toSketchDraftMarks(scene, ids))) return null;
   const go = (takes: 1 | 3) => {
     setBusy(takes);
-    void makeThis(
-      scene,
-      ids,
-      frames,
-      makeSketch,
-      takes,
-      srcsOf(overlay),
-    ).finally(() => setBusy(0));
+    void makeThis(scene, ids, frames, makeSketch, takes, srcsOf(overlay)).finally(() => setBusy(0));
   };
   return (
     <span className="ed-sbar-slot" data-control="makeThis">
@@ -106,40 +86,20 @@ export function MakeThisButton({
  * `/make-this` and `/make-this-x3` in the composer (⌘K), registered while the drawn selection has a box and the host can
  * make one (never a row that does nothing). They make what the bar's buttons do.
  */
-export function useMakeThisCommand(
-  scene: Scene,
-  ids: readonly string[],
-  frames: readonly Frame[],
-): void {
+export function useMakeThisCommand(scene: Scene, ids: readonly string[], frames: readonly Frame[]): void {
   const { makeSketch } = useFrameCommands();
   const overlay = useContext(OverlayContext);
-  const ok =
-    !!makeSketch && ids.length > 0 && hasBox(toSketchDraftMarks(scene, ids));
+  const ok = !!makeSketch && ids.length > 0 && hasBox(toSketchDraftMarks(scene, ids));
   const latest = useRef({ scene, ids, frames, makeSketch, overlay });
   latest.current = { scene, ids, frames, makeSketch, overlay };
   useEffect(() => {
     if (!ok) return;
     const run = (takes: 1 | 3) => () => {
       const l = latest.current;
-      void makeThis(
-        l.scene,
-        l.ids,
-        l.frames,
-        l.makeSketch,
-        takes,
-        srcsOf(l.overlay),
-      );
+      void makeThis(l.scene, l.ids, l.frames, l.makeSketch, takes, srcsOf(l.overlay));
     };
-    const one = registerCommand({
-      name: "make-this",
-      description: "a lo-fi draft from the selected drawing",
-      run: run(1),
-    });
-    const three = registerCommand({
-      name: "make-this-x3",
-      description: "three lo-fi drafts from the selected drawing, to pick from",
-      run: run(3),
-    });
+    const one = registerCommand({ name: "make-this", description: "a lo-fi draft from the selected drawing", run: run(1) });
+    const three = registerCommand({ name: "make-this-x3", description: "three lo-fi drafts from the selected drawing, to pick from", run: run(3) });
     return () => {
       one();
       three();

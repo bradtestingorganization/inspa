@@ -25,13 +25,7 @@ import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
-import {
-  addBlankDraft,
-  blankDraftsOf,
-  removeDraft,
-  withBlankDrafts,
-  type BlankDraft,
-} from "../blankDraftModel.js";
+import { addBlankDraft, blankDraftsOf, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
 import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
@@ -51,8 +45,7 @@ const EXPLORE_H = 480;
 
 export const proposalFrameId = (name: string) => `proposal:${name}`;
 export const blankFrameId = (id: string) => `bd:${id}`;
-export const takeId = (frameId: string, letter: string) =>
-  `${frameId}~take-${letter}`;
+export const takeId = (frameId: string, letter: string) => `${frameId}~take-${letter}`;
 const takeOf = (id: string) => /^(.*)~take-([A-Z])$/.exec(id);
 
 export interface DraftsDoc {
@@ -106,18 +99,10 @@ export function withDrafts(
       frames.push(f);
       // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
       // its header shows the draft's file. An explore draft made real into Drafts lands as one (FR-19).
-      if (proto)
-        facts[f.id] = {
-          ...blank("draft", proto.file),
-          viewport: f.w,
-          ...known[f.id],
-          kind: "draft",
-          file: proto.file,
-        };
+      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file };
       continue;
     }
-    const picked =
-      proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
+    const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
     letters.forEach((letter, i) => {
       const id = takeId(f.id, letter);
       frames.push({
@@ -128,32 +113,13 @@ export function withDrafts(
         x: f.x + i * (f.w + TAKE_GAP),
         src: abs(appUrl, takeRoute(proto.slug, letter)),
       });
-      facts[id] = {
-        ...blank("draft", proto.file),
-        viewport: f.w,
-        take: {
-          slug: proto.slug,
-          letter,
-          picked: picked === letter,
-          decided: !!picked,
-        },
-      };
+      facts[id] = { ...blank("draft", proto.file), viewport: f.w, take: { slug: proto.slug, letter, picked: picked === letter, decided: !!picked } };
     });
   }
   // Blank-canvas drafts (#236): `bd:<id>` frames.
   for (const d of blanks) {
     const id = blankFrameId(d.id);
-    frames.push({
-      id,
-      name: d.draft,
-      route: "",
-      x: d.x,
-      y: d.y,
-      w: d.w,
-      h: d.h,
-      src: null,
-      draft: true,
-    });
+    frames.push({ id, name: d.draft, route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
     facts[id] = {
       ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
       viewport: d.w,
@@ -162,31 +128,12 @@ export function withDrafts(
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
   const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
   let x = left;
-  for (const r of shownDraftFrames(
-    explore.map((e) =>
-      exploreDraftFrame(e, {
-        showDrafts: showRejected,
-        src: exploreSrc[e.id] ?? null,
-      }),
-    ),
-  )) {
+  for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
-    frames.push({
-      id,
-      name: r.name,
-      route: r.facts.file,
-      x,
-      y: bottom + TAKE_GAP + 32,
-      w: EXPLORE_W,
-      h: EXPLORE_H,
-      src: r.src && abs(appUrl, r.src),
-    });
+    frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src && abs(appUrl, r.src) });
     const rec = explore.find((e) => `explore:${e.id}` === id);
-    const peers =
-      rec && !rec.rejected
-        ? explorePeers(rec, explore).map((e) => `explore:${e.id}`)
-        : [];
+    const peers = rec && !rec.rejected ? explorePeers(rec, explore).map((e) => `explore:${e.id}`) : [];
     const set = rec ? exploreSetOf(explore, rec) : undefined;
     const origin = rec && !rec.rejected ? exploreOrigin(rec, base) : undefined;
     facts[id] = {
@@ -198,12 +145,8 @@ export function withDrafts(
         ? {
             pick: {
               rejected: true,
-              ...(r.rejected.reasons.length
-                ? { why: r.rejected.reasons.join("; ") }
-                : {}),
-              ...(r.rejected.metrics.length
-                ? { metrics: r.rejected.metrics }
-                : {}),
+              ...(r.rejected.reasons.length ? { why: r.rejected.reasons.join("; ") } : {}),
+              ...(r.rejected.metrics.length ? { metrics: r.rejected.metrics } : {}),
               peers: [],
             },
           }
@@ -214,8 +157,7 @@ export function withDrafts(
     x += EXPLORE_W + TAKE_GAP;
   }
   // Agent proposals (Make component): each one's sheet of variants, in a row under the explore drafts.
-  const under =
-    frames.reduce((m, f) => Math.max(m, f.y + f.h), bottom) + TAKE_GAP + 32;
+  const under = frames.reduce((m, f) => Math.max(m, f.y + f.h), bottom) + TAKE_GAP + 32;
   proposals.forEach((p, i) => {
     const id = proposalFrameId(p.name);
     frames.push({
@@ -228,11 +170,7 @@ export function withDrafts(
       h: EXPLORE_H,
       src: abs(appUrl, p.route),
     });
-    facts[id] = {
-      ...blank("draft", p.proposalFile),
-      viewport: EXPLORE_W,
-      proposal: { name: p.name },
-    };
+    facts[id] = { ...blank("draft", p.proposalFile), viewport: EXPLORE_W, proposal: { name: p.name } };
   });
   return { frames, facts };
 }
@@ -249,14 +187,8 @@ function setOf(e: ExploreDraftRecord): string | null {
  * stem and parent), so picking B of a sketch's set rejects A and C and never an older draft drawn on the same canvas.
  * A draft from no set keeps the drafts with its parent as its peers.
  */
-export function explorePeers(
-  rec: ExploreDraftRecord,
-  explore: readonly ExploreDraftRecord[],
-): ExploreDraftRecord[] {
-  const same = (e: ExploreDraftRecord) =>
-    e !== rec &&
-    !e.rejected &&
-    JSON.stringify(e.parent) === JSON.stringify(rec.parent);
+export function explorePeers(rec: ExploreDraftRecord, explore: readonly ExploreDraftRecord[]): ExploreDraftRecord[] {
+  const same = (e: ExploreDraftRecord) => e !== rec && !e.rejected && JSON.stringify(e.parent) === JSON.stringify(rec.parent);
   const set = setOf(rec);
   if (set) return explore.filter((e) => same(e) && setOf(e) === set);
   return explore.filter((e) => same(e) && setOf(e) === null);
@@ -290,20 +222,11 @@ export async function readDrafts(
       exploreSrc[e.id] = await api.exploreDraftPage(e.id).catch(() => null);
     }),
   );
-  return {
-    prototypes,
-    listed,
-    explore,
-    exploreSrc,
-    proposals: (await listProposals?.().catch(() => [])) ?? [],
-  };
+  return { prototypes, listed, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
 }
 
 /** The frames showing a screen draft (`/__inspa/proto/<slug>`) that is no longer in inspa/drafts/. */
-export function goneDrafts(
-  frames: readonly Frame[],
-  prototypes: readonly PrototypeInfo[],
-): Frame[] {
+export function goneDrafts(frames: readonly Frame[], prototypes: readonly PrototypeInfo[]): Frame[] {
   return frames.filter((f) => {
     const slug = prototypeSlugOf(f.route);
     return !!slug && !prototypes.some((p) => p.slug === slug);
@@ -317,31 +240,19 @@ export function goneDrafts(
  * the menu says so in one sentence. The name is the screen's frame name on the canvas, else one made from its route.
  */
 export function exploreOrigin(
-  rec: {
-    parent: ExploreDraftRecord["parent"];
-    intent: { references?: readonly string[] };
-  },
+  rec: { parent: ExploreDraftRecord["parent"]; intent: { references?: readonly string[] } },
   screens: readonly Pick<Frame, "route" | "name">[],
 ): ExploreOrigin | undefined {
   const route = rec.parent?.route;
   if (!route || route.startsWith(PROTO_ROUTE)) return undefined;
-  const name =
-    screens.find((f) => f.route === route)?.name || screenNameOf(route);
+  const name = screens.find((f) => f.route === route)?.name || screenNameOf(route);
   const seeded = rec.intent.references?.some((r) => {
-    const m =
-      /^started from screen (\/\S*) \((.+), version [0-9a-f]{7,64}\)$/.exec(r);
-    return (
-      !!m && m[1] === route && (!rec.parent?.file || m[2] === rec.parent.file)
-    );
+    const m = /^started from screen (\/\S*) \((.+), version [0-9a-f]{7,64}\)$/.exec(r);
+    return !!m && m[1] === route && (!rec.parent?.file || m[2] === rec.parent.file);
   });
   return seeded
     ? { route, name, page: true }
-    : {
-        route,
-        name,
-        page: false,
-        why: `${name} has no page of its own to replace, so this can only be a new screen`,
-      };
+    : { route, name, page: false, why: `${name} has no page of its own to replace, so this can only be a new screen` };
 }
 
 /** `/billing-overview` → `Billing overview`; `/` → `Home`. */
@@ -356,30 +267,16 @@ function screenNameOf(route: string): string {
 }
 
 async function post(path: string, body: unknown): Promise<unknown> {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json().catch(() => null);
 }
 
 /** Where a made-real explore draft now lives (`POST …/make-real`'s `made`): its proto route in Drafts, or its page's route. */
 export function madeRealRoute(reply: unknown): string | null {
-  const made = (
-    reply as {
-      made?: { to?: string; name?: string; page?: { route?: string } };
-    } | null
-  )?.made;
-  if (made?.to === "draft" && typeof made.name === "string" && made.name)
-    return `${PROTO_ROUTE}/${made.name}`;
-  if (
-    made?.to === "route" &&
-    typeof made.page?.route === "string" &&
-    made.page.route.startsWith("/")
-  )
-    return made.page.route;
+  const made = (reply as { made?: { to?: string; name?: string; page?: { route?: string } } } | null)?.made;
+  if (made?.to === "draft" && typeof made.name === "string" && made.name) return `${PROTO_ROUTE}/${made.name}`;
+  if (made?.to === "route" && typeof made.page?.route === "string" && made.page.route.startsWith("/")) return made.page.route;
   return null;
 }
 
@@ -387,23 +284,9 @@ export function madeRealRoute(reply: unknown): string | null {
  * The layout with a screen for a made-real explore draft at the explore frame's place, so it stays where it was on the
  * canvas (FR-19). The same layout when a screen already shows that route.
  */
-export function withMadeReal(
-  ws: WorkspaceDoc,
-  route: string,
-  at: Pick<Frame, "x" | "y" | "w" | "h" | "name">,
-): { ws: WorkspaceDoc; screen: Screen | null } {
-  if (ws.screens.some((s) => s.route === route && !s.branch))
-    return { ws, screen: null };
-  const screen: Screen = {
-    id: newId(ws.screens),
-    route,
-    viewport: "custom",
-    x: at.x,
-    y: at.y,
-    w: at.w,
-    h: at.h,
-    ...(at.name ? { label: at.name } : {}),
-  };
+export function withMadeReal(ws: WorkspaceDoc, route: string, at: Pick<Frame, "x" | "y" | "w" | "h" | "name">): { ws: WorkspaceDoc; screen: Screen | null } {
+  if (ws.screens.some((s) => s.route === route && !s.branch)) return { ws, screen: null };
+  const screen: Screen = { id: newId(ws.screens), route, viewport: "custom", x: at.x, y: at.y, w: at.w, h: at.h, ...(at.name ? { label: at.name } : {}) };
   return { ws: { ...ws, screens: [...ws.screens, screen] }, screen };
 }
 
@@ -424,43 +307,26 @@ class Refused extends Error {
 }
 
 /** Calls the explore-drafts route and reads its answer; a refusal throws its own sentence. */
-async function call(
-  method: "POST" | "DELETE",
-  path: string,
-  body?: unknown,
-): Promise<Record<string, unknown>> {
+async function call(method: "POST" | "DELETE", path: string, body?: unknown): Promise<Record<string, unknown>> {
   let res: Response;
   try {
     // Every write says it is JSON, a DELETE too: the daemon answers 415 to one that doesn't.
-    res = await fetch(path, {
-      method,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
+    res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
   } catch {
     throw new Refused("inspa isn't answering", undefined);
   }
-  const answer = (await res.json().catch(() => ({}))) as Record<
-    string,
-    unknown
-  >;
+  const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || answer.ok === false)
     throw new Refused(
-      typeof answer.error === "string" && answer.error
-        ? answer.error
-        : "That didn't work",
+      typeof answer.error === "string" && answer.error ? answer.error : "That didn't work",
       typeof answer.reason === "string" ? answer.reason : undefined,
     );
   return answer;
 }
 
 const EXPLORE_PATH = "/api/explore-drafts";
-const explorePath = (id: string, action?: string) =>
-  `${EXPLORE_PATH}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
-const sentence = (e: unknown) =>
-  e instanceof Error && e.message
-    ? e.message.replace(/\.$/, "")
-    : "That didn't work";
+const explorePath = (id: string, action?: string) => `${EXPLORE_PATH}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
+const sentence = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "That didn't work");
 
 /** How long a throw-away's Undo stays (DX-6: "a toast offers Undo for 10 s"). */
 export const THROW_AWAY_UNDO_MS = 10_000;
@@ -469,41 +335,23 @@ export const THROW_AWAY_UNDO_MS = 10_000;
  * The explore set `rec` is in (DX-6), as the server's `?set=` reads it: the options of the pick it lost, else the
  * takes of its ask (`plans-a`, `plans-b` ... are set `plans`). Undefined when it is alone.
  */
-export function exploreSetOf(
-  all: readonly ExploreDraftRecord[],
-  rec: ExploreDraftRecord,
-): { name: string; size: number } | undefined {
-  const name =
-    rec.rejected?.pick ??
-    (/-[a-z]$/.test(rec.id) ? rec.id.slice(0, -2) : rec.id);
+export function exploreSetOf(all: readonly ExploreDraftRecord[], rec: ExploreDraftRecord): { name: string; size: number } | undefined {
+  const name = rec.rejected?.pick ?? (/-[a-z]$/.test(rec.id) ? rec.id.slice(0, -2) : rec.id);
   const size = all.filter(
-    (r) =>
-      r.id === name ||
-      (r.id.length === name.length + 2 &&
-        r.id.startsWith(`${name}-`) &&
-        /-[a-z]$/.test(r.id)) ||
-      r.rejected?.pick === name,
+    (r) => r.id === name || (r.id.length === name.length + 2 && r.id.startsWith(`${name}-`) && /-[a-z]$/.test(r.id)) || r.rejected?.pick === name,
   ).length;
   return size > 1 ? { name, size } : undefined;
 }
 
 /** The toast after a throw-away: Undo for 10 s brings back exactly what went, in one change (`POST …/_restore`). */
-function thrownToast(
-  text: string,
-  ids: readonly string[],
-  refresh: () => void,
-): void {
+function thrownToast(text: string, ids: readonly string[], refresh: () => void): void {
   toast(text, {
     ms: THROW_AWAY_UNDO_MS,
     undo: () =>
       void call("POST", `${EXPLORE_PATH}/_restore`, { ids }).then(
         () => {
           refresh();
-          toast(
-            ids.length === 1
-              ? `Brought back ${ids[0]}`
-              : `Brought back ${ids.length} drafts`,
-          );
+          toast(ids.length === 1 ? `Brought back ${ids[0]}` : `Brought back ${ids.length} drafts`);
         },
         (e: unknown) => toast(`Couldn't bring them back: ${sentence(e)}`),
       ),
@@ -514,10 +362,7 @@ function thrownToast(
  * Throws an explore draft away (FR-19, DX-6: one change, undoable): DELETE takes it off the canvas, and the toast's
  * Undo (10 s) puts it back from the ref. Each says what happened in a toast; a refusal says why in its own words.
  */
-export async function removeExploreDraft(
-  id: string,
-  refresh: () => void,
-): Promise<void> {
+export async function removeExploreDraft(id: string, refresh: () => void): Promise<void> {
   try {
     await call("DELETE", explorePath(id));
   } catch (e) {
@@ -532,16 +377,10 @@ export async function removeExploreDraft(
  * Throws a whole explore set away (DX-6: the takes of one ask, or one pick's options), in one change: `DELETE
  * /api/explore-drafts?set=`. A pick's reasons stay in Decisions; the toast's Undo (10 s) brings every one back.
  */
-export async function throwAwayExploreSet(
-  set: string,
-  refresh: () => void,
-): Promise<void> {
+export async function throwAwayExploreSet(set: string, refresh: () => void): Promise<void> {
   let ids: string[];
   try {
-    const reply = await call(
-      "DELETE",
-      `${EXPLORE_PATH}?${new URLSearchParams({ set })}`,
-    );
+    const reply = await call("DELETE", `${EXPLORE_PATH}?${new URLSearchParams({ set })}`);
     ids = Array.isArray(reply.ids) ? (reply.ids as string[]) : [];
   } catch (e) {
     toast(`Couldn't throw away ${set}: ${sentence(e)}`);
@@ -568,43 +407,21 @@ export async function makeExploreDraftReal(
   let reply: Record<string, unknown>;
   try {
     // SR-8: a new screen names its own route, so a draft made beside a screen doesn't go back onto it.
-    reply = await call(
-      "POST",
-      explorePath(id, "make-real"),
-      to === "new" ? { to: "route", route: `/${id}` } : { to },
-    );
+    reply = await call("POST", explorePath(id, "make-real"), to === "new" ? { to: "route", route: `/${id}` } : { to });
   } catch (e) {
-    const offer =
-      to !== "draft" &&
-      e instanceof Refused &&
-      (e.reason === "invalid-request" || e.reason === "taken");
+    const offer = to !== "draft" && e instanceof Refused && (e.reason === "invalid-request" || e.reason === "taken");
     // The action says it, so the sentence doesn't need to: "...; make it real as a draft instead".
-    const why = offer
-      ? sentence(e).replace(/[;.]\s*make it real as a draft instead$/i, "")
-      : sentence(e);
+    const why = offer ? sentence(e).replace(/[;.]\s*make it real as a draft instead$/i, "") : sentence(e);
     toast(
       `Couldn't make ${id} real: ${why}`,
-      offer
-        ? {
-            action: {
-              label: "Keep as a draft",
-              run: () => void makeExploreDraftReal(id, refresh, "draft", land),
-            },
-          }
-        : undefined,
+      offer ? { action: { label: "Keep as a draft", run: () => void makeExploreDraftReal(id, refresh, "draft", land) } } : undefined,
     );
     return;
   }
   await land?.(reply).catch(() => undefined);
   refresh();
-  const { made } = reply as {
-    made?: { name?: string; page?: { route?: string } };
-  };
-  toast(
-    made?.page?.route
-      ? `Made ${id} real at ${made.page.route}`
-      : `Made ${id} real as the draft ${made?.name ?? id}`,
-  );
+  const { made } = reply as { made?: { name?: string; page?: { route?: string } } };
+  toast(made?.page?.route ? `Made ${id} real at ${made.page.route}` : `Made ${id} real as the draft ${made?.name ?? id}`);
 }
 
 /**
@@ -624,33 +441,17 @@ export async function makeSketchDraft(
   takes: 1 | 3 = 1,
 ): Promise<boolean> {
   const name = sketchDraftName(over.name);
-  const parent = over.route
-    ? {
-        parent: {
-          route: over.route,
-          ...(over.file ? { file: over.file } : {}),
-        },
-      }
-    : {};
+  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}) } } : {};
   let reply: Record<string, unknown>;
   try {
-    reply = await call("POST", "/api/sketch-drafts", {
-      marks,
-      name,
-      takes,
-      ...parent,
-    });
+    reply = await call("POST", "/api/sketch-drafts", { marks, name, takes, ...parent });
   } catch (e) {
     toast(sentence(e));
     return false;
   }
   refresh();
   const made = typeof reply.name === "string" ? reply.name : name;
-  toast(
-    takes === 3
-      ? `Made 3 lo-fi drafts to pick from, ${made}`
-      : `Made a lo-fi draft, ${made}`,
-  );
+  toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}` : `Made a lo-fi draft, ${made}`);
   return true;
 }
 
@@ -669,14 +470,10 @@ export async function pageFileOf(
 ): Promise<string | undefined> {
   const list = await api?.getRoutes?.().catch(() => undefined);
   const routes = list?.routes ?? [];
-  const found = routes.find((r) => r.path === screen.route && r.page?.file)
-    ?.page?.file;
+  const found = routes.find((r) => r.path === screen.route && r.page?.file)?.page?.file;
   if (found) return found;
   if (!page) return undefined;
-  const own = ownPage(page.srcs, screen.id, liveIds, routes, {
-    name: screen.name,
-    route: screen.route,
-  });
+  const own = ownPage(page.srcs, screen.id, liveIds, routes, { name: screen.name, route: screen.route });
   return own ? srcFile(own.src) : undefined;
 }
 
@@ -691,94 +488,45 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<
-  FrameCommands,
-  | "pickTake"
-  | "pickExplore"
-  | "makeReal"
-  | "blank"
-  | "remove"
-  | "makeSketch"
-  | "throwAwaySet"
-> {
-  const blank =
-    api?.getWorkspace && api.saveWorkspace
-      ? blankCommands(api, refresh)
-      : undefined;
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
+  const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
     makeSketch: async (marks, over, takes = 1, page) => {
-      const f = over
-        ? place?.doc.getState().frames.find((x) => x.id === over)
-        : undefined;
+      const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
       // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
-      const isRoute = (id: string) =>
-        facts.getState().frames[id]?.kind === "route";
+      const isRoute = (id: string) => facts.getState().frames[id]?.kind === "route";
       const route = over && isRoute(over) ? f?.route : undefined;
       // ×3 seeds its takes from the screen's page (#1314 AC4): discovery's, else the one the screen draws (#1366). The
       // other live screens tell its own files from the shell. One take stays as it was (#1149).
-      const live = () =>
-        (place?.doc.getState().frames ?? [])
-          .filter((x) => !x.draft && x.route && isRoute(x.id))
-          .map((x) => x.id);
-      const file =
-        over && f && route && takes === 3
-          ? await pageFileOf(
-              api,
-              { id: over, name: f.name, route },
-              live(),
-              page,
-            )
-          : undefined;
-      return makeSketchDraft(
-        marks,
-        {
-          name: f?.name ?? "sketch",
-          ...(route ? { route } : {}),
-          ...(file ? { file } : {}),
-        },
-        refresh,
-        takes,
-      );
+      const live = () => (place?.doc.getState().frames ?? []).filter((x) => !x.draft && x.route && isRoute(x.id)).map((x) => x.id);
+      const file = over && f && route && takes === 3 ? await pageFileOf(api, { id: over, name: f.name, route }, live(), page) : undefined;
+      return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}) }, refresh, takes);
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     remove: (id: string) => {
       if (id.startsWith("bd:") && blank) blank.removeDraft(id);
-      else if (id.startsWith("proposal:") && api?.discardProposal)
-        void api
-          .discardProposal(id.slice("proposal:".length))
-          .then(refresh, refresh);
-      else if (id.startsWith("explore:"))
-        void removeExploreDraft(id.slice("explore:".length), refresh);
+      else if (id.startsWith("proposal:") && api?.discardProposal) void api.discardProposal(id.slice("proposal:".length)).then(refresh, refresh);
+      else if (id.startsWith("explore:")) void removeExploreDraft(id.slice("explore:".length), refresh);
       else prev?.remove?.(id);
     },
     throwAwaySet: (id: string) => {
       const set = facts.getState().frames[id]?.exploreSet;
-      if (id.startsWith("explore:") && set)
-        void throwAwayExploreSet(set.name, refresh);
+      if (id.startsWith("explore:") && set) void throwAwayExploreSet(set.name, refresh);
     },
     pickTake: (id) => {
       const take = facts.getState().frames[id]?.take;
-      if (take)
-        void post("/api/prototypes/pick", {
-          slug: take.slug,
-          take: take.letter,
-        }).then(refresh, refresh);
+      if (take) void post("/api/prototypes/pick", { slug: take.slug, take: take.letter }).then(refresh, refresh);
     },
     pickExplore: (id) => {
       const peers = facts.getState().frames[id]?.pick?.peers ?? [];
       const strip = (x: string) => x.slice("explore:".length);
-      if (peers.length)
-        void post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, {
-          losers: peers.map(strip),
-        }).then(refresh, refresh);
+      if (peers.length) void post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
     },
     makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {
         // A proposal is promoted into the repo as it is (the "other spots" confirm of classic is left out).
-        void api
-          ?.promoteProposal?.({ name: id.slice("proposal:".length) })
-          .then(refresh, refresh);
+        void api?.promoteProposal?.({ name: id.slice("proposal:".length) }).then(refresh, refresh);
         return;
       }
       if (!id.startsWith("explore:")) return;
@@ -788,8 +536,7 @@ export function draftCommands(
       const land = async (reply: unknown) => {
         const route = madeRealRoute(reply);
         // It lands where the explore frame was: a Draft frame (inspa/drafts/<name>) or the page's frame.
-        if (route && at && place && api?.getWorkspace && api.saveWorkspace)
-          await placeMadeReal(api, facts, place, route, at);
+        if (route && at && place && api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, route, at);
       };
       void makeExploreDraftReal(id.slice("explore:".length), refresh, to, land);
     },
@@ -797,60 +544,30 @@ export function draftCommands(
 }
 
 /** A frame the drafts add (not one of the layout's screens or their takes). */
-const isDraftsFrame = (id: string) =>
-  id.startsWith("explore:") ||
-  id.startsWith("bd:") ||
-  id.startsWith("proposal:");
+const isDraftsFrame = (id: string) => id.startsWith("explore:") || id.startsWith("bd:") || id.startsWith("proposal:");
 
 /**
  * `frames` without frame `gone`, with layout frame `next` after the layout's own frames and before the drafts' (the
  * order `withDrafts` keeps), so no other frame moves in the page.
  */
-export function withLayoutFrame(
-  frames: readonly Frame[],
-  gone: string,
-  next: Frame,
-): Frame[] {
+export function withLayoutFrame(frames: readonly Frame[], gone: string, next: Frame): Frame[] {
   const rest = frames.filter((f) => f.id !== gone && f.id !== next.id);
   const at = rest.findIndex((f) => isDraftsFrame(f.id));
-  return at < 0
-    ? [...rest, next]
-    : [...rest.slice(0, at), next, ...rest.slice(at)];
+  return at < 0 ? [...rest, next] : [...rest.slice(0, at), next, ...rest.slice(at)];
 }
 
 /** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */
-async function placeMadeReal(
-  api: InspaApi,
-  facts: FramesStore,
-  place: MadeRealPlace,
-  route: string,
-  at: Frame,
-): Promise<void> {
-  const [{ workspace }, appUrl] = await Promise.all([
-    api.getWorkspace!(),
-    place.appUrl(),
-  ]);
+async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealPlace, route: string, at: Frame): Promise<void> {
+  const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
   const made = withMadeReal(workspace, route, at);
   if (!made.screen) return;
   const saved = await api.saveWorkspace!(made.ws);
   // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
   // It goes after the layout's frames, where the refresh's `withDrafts` puts it: an iframe moved in the page reloads.
-  const next = docOf(saved, appUrl).frames.find(
-    (f) => f.id === made.screen!.id,
-  );
-  if (next)
-    place.doc
-      .getState()
-      .mirror({
-        frames: withLayoutFrame(place.doc.getState().frames, at.id, next),
-      });
+  const next = docOf(saved, appUrl).frames.find((f) => f.id === made.screen!.id);
+  if (next) place.doc.getState().mirror({ frames: withLayoutFrame(place.doc.getState().frames, at.id, next) });
   const mine = factsOf(saved)[made.screen.id];
-  if (mine)
-    facts
-      .getState()
-      .mirror({
-        frames: { ...facts.getState().frames, [made.screen.id]: mine },
-      });
+  if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [made.screen.id]: mine } });
 }
 
 /**
@@ -858,17 +575,9 @@ async function placeMadeReal(
  * saves, one after another (the same queue as the frame writes). The facts are mirrored at once so a move or a delete
  * is not waited for; a new draft reloads the canvas through `refresh` once the daemon answers.
  */
-function blankCommands(
-  api: InspaApi,
-  refresh: () => void,
-): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
+function blankCommands(api: InspaApi, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
   let queue: Promise<unknown> = Promise.resolve();
-  const edit = <T>(
-    f: (
-      drafts: BlankDraft[],
-      ws: WorkspaceDoc,
-    ) => { drafts: BlankDraft[]; out: T },
-  ): Promise<T> => {
+  const edit = <T>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
     const run = queue.then(async () => {
       const { workspace } = await api.getWorkspace!();
       const r = f(blankDraftsOf(workspace), workspace);
@@ -884,21 +593,9 @@ function blankCommands(
       try {
         const res = await fetch("/api/explore");
         if (!res.ok) return null;
-        const b = (await res.json()) as {
-          designSystem?: {
-            source?: string;
-            components?: unknown[];
-            tokens?: unknown[];
-          };
-        };
+        const b = (await res.json()) as { designSystem?: { source?: string; components?: unknown[]; tokens?: unknown[] } };
         const d = b.designSystem;
-        return d
-          ? {
-              source: d.source === "starter" ? "starter" : "repo",
-              components: d.components?.length ?? 0,
-              tokens: d.tokens?.length ?? 0,
-            }
-          : null;
+        return d ? { source: d.source === "starter" ? "starter" : "repo", components: d.components?.length ?? 0, tokens: d.tokens?.length ?? 0 } : null;
       } catch {
         return null;
       }
@@ -910,15 +607,7 @@ function blankCommands(
           const mine = r.drafts[r.drafts.length - 1]!;
           // Over a frame already: below everything instead, so a new draft never lands on another.
           const others = [...ws.screens, ...(ws.scratch ?? []), ...drafts];
-          if (
-            others.some(
-              (o) =>
-                mine.x < o.x + o.w &&
-                o.x < mine.x + mine.w &&
-                mine.y < o.y + o.h &&
-                o.y < mine.y + mine.h,
-            )
-          ) {
+          if (others.some((o) => mine.x < o.x + o.w && o.x < mine.x + mine.w && mine.y < o.y + o.h && o.y < mine.y + mine.h)) {
             mine.x = Math.min(...others.map((o) => o.x));
             mine.y = Math.max(...others.map((o) => o.y + o.h)) + TAKE_GAP;
           }
@@ -930,11 +619,7 @@ function blankCommands(
         return null;
       }
     },
-    removeDraft: (frameId) =>
-      void edit((drafts) => ({
-        drafts: removeDraft(drafts, key(frameId)),
-        out: null,
-      })).then(refresh, refresh),
+    removeDraft: (frameId) => void edit((drafts) => ({ drafts: removeDraft(drafts, key(frameId)), out: null })).then(refresh, refresh),
   };
 }
 
@@ -943,20 +628,12 @@ function blankCommands(
  * dropped (takes, explore drafts), and the kind and file of a one-take Draft frame it turned back into a route frame,
  * keeping what the layout says of it (theme, data state). Null when nothing was lost.
  */
-export function restoredFacts(
-  now: Readonly<Record<string, FrameFacts>>,
-  mine: Readonly<Record<string, FrameFacts>>,
-): Record<string, FrameFacts> | null {
+export function restoredFacts(now: Readonly<Record<string, FrameFacts>>, mine: Readonly<Record<string, FrameFacts>>): Record<string, FrameFacts> | null {
   const back: Record<string, FrameFacts> = {};
   for (const [id, f] of Object.entries(mine)) {
     const cur = now[id];
     if (!cur) back[id] = f;
-    else if (cur.kind !== f.kind)
-      back[id] = {
-        ...cur,
-        kind: f.kind,
-        ...(f.file !== undefined ? { file: f.file } : {}),
-      };
+    else if (cur.kind !== f.kind) back[id] = { ...cur, kind: f.kind, ...(f.file !== undefined ? { file: f.file } : {}) };
   }
   return Object.keys(back).length ? back : null;
 }
@@ -967,13 +644,7 @@ export function restoredFacts(
  * keeps the originals it swapped out (`swapped`) to rebuild from. The facts it adds are put back whenever the layout's
  * own facts replace the store's frames (a move saves and re-feeds them).
  */
-export function useHostDrafts(
-  api: InspaApi,
-  doc: DocStore,
-  facts: FramesStore,
-  appUrl: () => Promise<string | null>,
-  showRejected = false,
-): () => void {
+export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, appUrl: () => Promise<string | null>, showRejected = false): () => void {
   const [tick, setTick] = useState(0);
   const mine = useRef<Record<string, FrameFacts>>({});
   const swapped = useRef(new Map<string, Frame>());
@@ -984,11 +655,7 @@ export function useHostDrafts(
       if (!doc.getState().loaded) return;
       const [url, read, ws] = await Promise.all([
         appUrl(),
-        readDrafts(
-          api.listPrototypes?.bind(api),
-          undefined,
-          api.listProposals?.bind(api),
-        ),
+        readDrafts(api.listPrototypes?.bind(api), undefined, api.listProposals?.bind(api)),
         api.getWorkspace?.().then(
           (r) => r.workspace,
           () => null,
@@ -999,20 +666,14 @@ export function useHostDrafts(
       const base: Frame[] = [];
       for (const f of doc.getState().frames) {
         const m = takeOf(f.id);
-        if (
-          f.id.startsWith("explore:") ||
-          f.id.startsWith("bd:") ||
-          f.id.startsWith("proposal:")
-        )
-          continue;
+        if (f.id.startsWith("explore:") || f.id.startsWith("bd:") || f.id.startsWith("proposal:")) continue;
         if (!m) base.push(f);
         else if (!base.some((b) => b.id === m[1])) {
           const was = swapped.current.get(m[1]!);
           if (was) base.push({ ...was, x: f.x, y: f.y });
         }
       }
-      for (const f of hidden.current.values())
-        if (!base.some((b) => b.id === f.id)) base.push(f);
+      for (const f of hidden.current.values()) if (!base.some((b) => b.id === f.id)) base.push(f);
       for (const f of base) swapped.current.set(f.id, f);
       // A screen draft whose folder is gone (its Make it real undone) waits off the canvas; a redo brings it back.
       const gone = read.listed ? goneDrafts(base, read.prototypes) : [];
@@ -1030,9 +691,7 @@ export function useHostDrafts(
       );
       mine.current = d.facts;
       doc.getState().mirror({ frames: withBoxes(d.frames) });
-      facts
-        .getState()
-        .mirror({ frames: { ...facts.getState().frames, ...d.facts } });
+      facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
     };
     void run();
     const off = doc.subscribe((s, prev) => {
