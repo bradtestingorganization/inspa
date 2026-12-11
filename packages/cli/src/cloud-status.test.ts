@@ -21,9 +21,25 @@ describe("cloudStatus", () => {
 
   it("names the account and its workspaces, and never returns the token", async () => {
     const token = "not-a-real-token-for-tests";
-    writeCredentials(credentialsPath(env()), { cloud: "https://cloud.example", token, tokenId: "t1", tokenName: "laptop", user: { id: "u1", name: "Sam", email: "sam@example.com" }, createdAt: "2026-11-01T00:00:00Z" });
-    const status = await cloudStatus({ env: env(), fetch: reply(200, { user: { id: "u1", name: "Sam Lee", email: "sam@example.com" }, workspaces: [{ slug: "acme", name: "Acme", role: "editor" }] }) });
-    expect(status).toEqual({ signedIn: true, cloud: "https://cloud.example", plan: "free", user: { name: "Sam Lee", email: "sam@example.com" }, workspaces: [{ slug: "acme", name: "Acme", role: "editor" }] });
+    writeCredentials(credentialsPath(env()), {
+      cloud: "https://cloud.example",
+      token,
+      tokenId: "t1",
+      tokenName: "laptop",
+      user: { id: "u1", name: "Sam", email: "sam@example.com" },
+      createdAt: "2026-11-01T00:00:00Z",
+    });
+    const status = await cloudStatus({
+      env: env(),
+      fetch: reply(200, { user: { id: "u1", name: "Sam Lee", email: "sam@example.com" }, workspaces: [{ slug: "acme", name: "Acme", role: "editor" }] }),
+    });
+    expect(status).toEqual({
+      signedIn: true,
+      cloud: "https://cloud.example",
+      plan: "free",
+      user: { name: "Sam Lee", email: "sam@example.com" },
+      workspaces: [{ slug: "acme", name: "Acme", role: "editor" }],
+    });
     expect(JSON.stringify(status)).not.toContain(token);
     const revoked = await cloudStatus({ env: env(), fetch: reply(401, {}) });
     expect(revoked).toMatchObject({ signedIn: true, error: expect.stringMatching(/inspa login/) });

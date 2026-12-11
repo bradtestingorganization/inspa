@@ -64,7 +64,8 @@ function answerCloud(req: IncomingMessage, res: ServerResponse): void {
   const path = new URL(req.url ?? "/", "http://cloud").pathname;
   cloudState.auth.push(req.headers.authorization ?? "");
   const json = (status: number, body: unknown): void => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-  if (path === "/api/me") return json(200, { user: { id: "u1", name: "Sam", email: null }, workspaces: [{ slug: "acme", name: "Acme", role: "editor", plan: cloudState.plan }] });
+  if (path === "/api/me")
+    return json(200, { user: { id: "u1", name: "Sam", email: null }, workspaces: [{ slug: "acme", name: "Acme", role: "editor", plan: cloudState.plan }] });
   if (path === "/api/ui-bundle") {
     cloudState.bundleCalls++;
     if (cloudState.plan === "free") return json(402, { message: "Cloud bundle needs a paid plan" });
@@ -99,7 +100,14 @@ test.describe("the Cloud bundle served by the daemon (#1062)", () => {
     token = randomBytes(16).toString("hex");
     writeFileSync(
       join(config, "credentials.json"),
-      JSON.stringify({ cloud: `http://127.0.0.1:${(cloud.address() as AddressInfo).port}`, token, tokenId: "e2e", tokenName: "e2e", user: { id: "u1", name: "Sam", email: null }, createdAt: new Date().toISOString() }),
+      JSON.stringify({
+        cloud: `http://127.0.0.1:${(cloud.address() as AddressInfo).port}`,
+        token,
+        tokenId: "e2e",
+        tokenName: "e2e",
+        user: { id: "u1", name: "Sam", email: null },
+        createdAt: new Date().toISOString(),
+      }),
     );
 
     app = makeDemoCopy(".e2e-cloud-bundle-daemon-");
@@ -171,6 +179,9 @@ test.describe("the Cloud bundle served by the daemon (#1062)", () => {
     await expect(page.getByTestId("slot-canvas-layer")).toHaveCount(0);
     await expect(page.getByTestId("slot-avatar")).toHaveCount(0);
     // Asked directly, Cloud's refusal is passed on.
-    expect(await page.evaluate(() => fetch("/api/cloud/bundle").then(async (r) => [r.status, await r.json()]))).toEqual([402, { error: "Cloud bundle needs a paid plan" }]);
+    expect(await page.evaluate(() => fetch("/api/cloud/bundle").then(async (r) => [r.status, await r.json()]))).toEqual([
+      402,
+      { error: "Cloud bundle needs a paid plan" },
+    ]);
   });
 });

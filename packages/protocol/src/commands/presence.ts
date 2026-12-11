@@ -33,7 +33,10 @@ import { defineCommand, NoRequestSchema } from "./command.js";
 
 /** Where a member is: the screen's route on the frame (none on the canvas) and its scroll. */
 const PresenceViewSchema = z.object({
-  url: z.string().max(2000).regex(/^\/(?!\/)/),
+  url: z
+    .string()
+    .max(2000)
+    .regex(/^\/(?!\/)/),
   scrollX: z.number().min(0),
   scrollY: z.number().min(0),
 });

@@ -206,13 +206,7 @@ const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const display = (u: Credentials["user"]) => (u.name && u.email ? `${u.name} <${u.email}>` : (u.name ?? u.email ?? u.id));
 
 /** Shared argument handling: help, usage errors and CloudError → exit codes. */
-async function command(
-  name: CloudCommand,
-  help: string,
-  argv: readonly string[],
-  io: CloudIO,
-  body: (args: CloudArgs) => Promise<number>,
-): Promise<number> {
+async function command(name: CloudCommand, help: string, argv: readonly string[], io: CloudIO, body: (args: CloudArgs) => Promise<number>): Promise<number> {
   let args: CloudArgs;
   try {
     args = parseCloudArgs(name, argv);
@@ -306,7 +300,9 @@ export function runLogout(argv: readonly string[], io: CloudIO, deps: CloudDeps 
     }
     rmSync(file, { force: true });
     if (revoked && (revoked.status === 204 || revoked.status === 401)) {
-      io.out(`Signed out of ${creds.cloud}: token "${creds.tokenName}" ${revoked.status === 204 ? "revoked" : "was already revoked"} and deleted from ${file}.\n`);
+      io.out(
+        `Signed out of ${creds.cloud}: token "${creds.tokenName}" ${revoked.status === 204 ? "revoked" : "was already revoked"} and deleted from ${file}.\n`,
+      );
       return 0;
     }
     io.err(
@@ -338,7 +334,6 @@ export function runWhoami(argv: readonly string[], io: CloudIO, deps: CloudDeps 
     return 0;
   });
 }
-
 
 /** What the editor may know about the Inspa Cloud sign-in (Ink v8: Share and the "you" avatar). Never the token. */
 export interface CloudStatus {
