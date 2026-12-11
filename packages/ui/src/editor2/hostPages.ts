@@ -140,7 +140,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
-    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, appUrl: string | null, routes: RouteRef[], refit = false) => {
+    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, appUrl: string | null, routes: Array<RouteRef & { layouts?: string[] }>, refit = false) => {
       queue = queue.then(async () => {
         const { workspace } = await api.getWorkspace!();
         const next = change(workspace);
@@ -154,6 +154,8 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
             missing: missingPages(saved.screens, routes),
             needExample: routesNeedingExample(saved.screens, routes),
             fit: (doc.getState().pages.fit ?? 0) + (refit ? 1 : 0),
+            // SR-4: the routes' shared layout files, the editor's shell until two frames report their page's sources.
+            layouts: [...new Set(routes.flatMap((r) => r.layouts ?? []))],
           },
         });
       });
