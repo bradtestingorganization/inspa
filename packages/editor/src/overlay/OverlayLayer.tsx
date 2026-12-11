@@ -63,6 +63,8 @@ import { createShellCache, shellFiles } from "./shell.js";
 const ENTER_MS = 100;
 /** And while the pointer is over it, at most this often. */
 const STALE_MS = 1000;
+/** The selection bar's height before it has measured (selection-bar.css › .ed-sbar). */
+const BAR_HEIGHT = 36;
 type ScreenRect = { x: number; y: number; width: number; height: number };
 type BaseRect = { left: number; top: number; width: number; height: number };
 
@@ -334,6 +336,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       node.style.width = `${r.width}px`;
       node.style.height = `${r.height}px`;
     };
+    // OV-9: the selection bar while typing (a sibling of this layer): below the box or not, and its height.
+    const typingBar = () => {
+      const b = el.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
+      const shown = !!b && !b.hidden;
+      return { barBelow: shown && b.dataset.side !== "above", barHeight: (shown && b.offsetHeight) || BAR_HEIGHT };
+    };
     const draw = () => {
       raf = 0;
       const s = store.getState();
@@ -453,7 +461,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const r = primaryRect;
         // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
-        const p = chipPlacement(r, chipH, 0, 4, frameTop);
+        // OV-9: while typing, the chip never covers the text: with no room above it goes below the box and the bar.
+        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
@@ -497,6 +506,22 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useEffect(() => {
     schedule.current();
   }, [locks, typing, inside, selection]);
+  // OV-9: while typing, the chip sits under the selection bar when there is no room above; the bar morphs into text
+  // controls and may flip sides on its own frame, so a change to its side or size places the chip again.
+  useEffect(() => {
+    if (!typing) return;
+    const b = layer.current?.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
+    if (!b) return;
+    const again = () => schedule.current();
+    const mo = new MutationObserver(again);
+    mo.observe(b, { attributes: true, attributeFilter: ["data-side", "hidden"] });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
+    ro?.observe(b);
+    return () => {
+      mo.disconnect();
+      ro?.disconnect();
+    };
+  }, [typing]);
 
   // SY-2: the selection, said in a polite live region.
   useEffect(() => {

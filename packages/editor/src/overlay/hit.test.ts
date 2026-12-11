@@ -119,4 +119,29 @@ describe("the chip", () => {
     expect(chipPlacement({ y: 125, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 129, below: false, inside: true });
     expect(chipPlacement({ y: 126, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 102, below: false });
   });
+  it("OV-9 (#1502): while typing it never sits inside the box; with no room above it goes below the box and the bar", () => {
+    const bar = { barBelow: true, barHeight: 36 };
+    // Near the frame's top (where the name chip tucks inside): below the box, under the bar (8 px gap, 36 px bar).
+    expect(chipPlacement({ y: 120, height: 40 }, 18, 0, 4, 100, bar)).toEqual({ y: 120 + 40 + 8 + 36 + 4, below: true });
+    // The bar above (no room under the box): just below the box.
+    expect(chipPlacement({ y: 120, height: 40 }, 18, 0, 4, 100, { barBelow: false, barHeight: 36 })).toEqual({ y: 164, below: true });
+    // No room above inside the canvas: below the bar too.
+    expect(chipPlacement({ y: 10, height: 20 }, 18, 0, 4, undefined, bar)).toEqual({ y: 78, below: true });
+    // Room above, off the header lane: above the box, as for any selection.
+    expect(chipPlacement({ y: 200, height: 40 }, 18, 0, 4, 100, bar)).toEqual({ y: 178, below: false });
+  });
+  it("OV-9 (#1502): a title near the frame's top keeps its chip off the text at every zoom from 40% to 400%", () => {
+    const chipH = 18;
+    // A 32 px tall title 24 px under the frame's top, the frame's top 60 px down the canvas.
+    for (let zoom = 0.4; zoom <= 4.0001; zoom += 0.05) {
+      const box = { y: 60 + 24 * zoom, height: 32 * zoom };
+      const p = chipPlacement(box, chipH, 0, 4, 60, { barBelow: true, barHeight: 36 });
+      expect(p.inside, `zoom ${zoom}`).toBeUndefined();
+      const clear = p.y + chipH <= box.y || p.y >= box.y + box.height;
+      expect(clear, `zoom ${zoom}: chip ${p.y}..${p.y + chipH} vs box ${box.y}..${box.y + box.height}`).toBe(true);
+      // And never on the bar (8 px under the box, 36 px tall) nor in the header lane above the frame's top + 26.
+      if (p.below) expect(p.y, `zoom ${zoom}`).toBeGreaterThanOrEqual(box.y + box.height + 8 + 36);
+      else expect(box.y - 60, `zoom ${zoom}`).toBeGreaterThanOrEqual(26);
+    }
+  });
 });
