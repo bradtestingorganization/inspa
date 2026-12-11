@@ -8,6 +8,7 @@ import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ViewStore } from "../view.js";
+import { ON_EVERY_SCREEN } from "./shell.js";
 
 /** An element on a frame, in the frame's viewport CSS px. */
 export interface ElementRef {
@@ -22,6 +23,8 @@ export interface ElementRef {
   isComponent: boolean;
   /** Its `data-inspa-usage`, when the page stamps one: where the instance is used (IN-5 Props reads it). */
   usage?: string;
+  /** SR-4: part of the app's shell, drawn on every screen (reached by ⌘-click): the chip says "on every screen". */
+  shared?: boolean;
 }
 
 /** Active "All like this" bloom (V3-03 Stage 3, ⌘⇧A / "Like this · n"): rings all matches while keeping one primary selection. */
@@ -117,6 +120,11 @@ export function useOverlay<U>(selector: (s: OverlayState) => U): U {
   return useStore(store, selector);
 }
 
+/** SR-4: a shell element's chip, "Sidebar · on every screen", so a global edit is a choice. */
+export function sharedName(name: string): string {
+  return `${name} · ${ON_EVERY_SCREEN}`;
+}
+
 /** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 · StatusPill" for multi. */
 export function chipText(sel: readonly ElementRef[], simple = false, likeCount = 0): string {
   const first = sel[0];
@@ -124,7 +132,7 @@ export function chipText(sel: readonly ElementRef[], simple = false, likeCount =
   const name = first.isComponent && !simple ? `◇ ${first.name}` : first.name;
   if (sel.length > 1) return `${sel.length} · ${first.name}`;
   if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
-  return name;
+  return first.shared ? sharedName(name) : name;
 }
 
 export type RingPhase = "entering" | "open" | "closing";
