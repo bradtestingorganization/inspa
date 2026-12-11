@@ -6,6 +6,8 @@
 /* A live preview: the component's harness page, drawn at 3x the card's size and scaled down, never taking input. */
 .ed-lib-pv { position: absolute; top: 0; left: 0; width: 300%; height: 300%; border: 0; background: var(--white); transform: scale(0.3333); transform-origin: 0 0; pointer-events: none; }
 .v-libc .pv { position: relative; overflow: hidden; align-self: stretch; }
+/* #1256: a component whose required props inspa can't make up previews as this line, never as a page that throws. */
+.ed-lib-nodata { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; color: var(--muted); }
 .v-libc:disabled { opacity: 0.45; cursor: default; }
 .v-lib { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 8px 8px; }
 
