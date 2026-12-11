@@ -52,7 +52,16 @@ test("Make it real on Pricing makes a routed page that loads live and takes prom
   const appBefore = readFileSync(join(app, "src/App.tsx"), "utf8");
   const res = await request.post(url("/api/drafts/make-page"), { headers: headers(), data: { name: "Pricing" } });
   expect(res.status(), await res.text()).toBe(200);
-  const made = (await res.json()) as { ok: boolean; route: string; file: string; component: string; routerFile?: string; files: string[]; message: string; step?: number };
+  const made = (await res.json()) as {
+    ok: boolean;
+    route: string;
+    file: string;
+    component: string;
+    routerFile?: string;
+    files: string[];
+    message: string;
+    step?: number;
+  };
   expect(made).toMatchObject({ ok: true, route: "/pricing", file: PAGE, component: "Pricing", routerFile: "src/App.tsx" });
   expect(made.files.sort()).toEqual([PAGE, "src/App.tsx"].sort());
   expect(made.message).not.toMatch(GIT_WORDS);
@@ -90,7 +99,11 @@ test("Make it real on Pricing makes a routed page that loads live and takes prom
   await page.screenshot({ path: info.outputPath("pricing-live.png") });
 
   // A prompt on the Pricing screen targets its page and nothing else (SR-2's server scope).
-  const edit = await request.post(url("/api/edit"), { headers: headers(), data: { prompt: "Make the heading louder", screen: { route: "/pricing" } }, timeout: 90_000 });
+  const edit = await request.post(url("/api/edit"), {
+    headers: headers(),
+    data: { prompt: "Make the heading louder", screen: { route: "/pricing" } },
+    timeout: 90_000,
+  });
   expect(edit.status(), await edit.text()).toBe(200);
   expect(((await edit.json()) as { files: string[] }).files).toEqual([PAGE]);
   const prompted = readFileSync(join(app, PAGE), "utf8");
