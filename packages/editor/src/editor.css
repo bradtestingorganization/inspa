@@ -981,17 +981,22 @@
 /* A draft's card menu, inline rename and Recently thrown away (#1258). The ⋯ sits in the card's corner, shown on hover or focus. */
 .ed-home-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .ed-home-item > .ed-home-card { flex: 1; }
+/* The card being renamed is a div, not a button: size it the way a button is sized, so the row keeps its height. */
+.ed-home-item > div.ed-home-card, .ed-home-item > div.ed-home-line { box-sizing: border-box; }
 .ed-home-more { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-2, 6px); color: var(--ink-2); opacity: 0; transition: opacity var(--dur-1, 120ms) var(--ease-out, ease-out), background var(--dur-1, 120ms) var(--ease-out, ease-out); }
 .ed-home-rows .ed-home-more { top: 6px; }
 .ed-home-item:hover .ed-home-more, .ed-home-more:focus-visible, .ed-home-item[data-menu-open] .ed-home-more { opacity: 1; }
 .ed-home-more:hover, .ed-home-more[aria-expanded="true"] { background: var(--paper); color: var(--ink); }
 .ed-home-menu { position: absolute; top: 36px; right: 8px; z-index: 5; min-width: 160px; display: flex; flex-direction: column; padding: 4px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--sh-2, 0 8px 24px rgba(0,0,0,.16)), 0 0 0 1px var(--line); animation: ed-home-menu-in var(--dur-1, 120ms) var(--ease-out, ease-out); }
-.ed-home-menu > button { height: 28px; padding: 0 10px; border-radius: var(--r-2, 6px); text-align: left; font-size: 13px; color: var(--ink); }
+.ed-home-menu > button { display: flex; align-items: center; justify-content: flex-start; height: 28px; background: transparent; padding: 0 10px; border-radius: var(--r-2, 6px); text-align: left; font-size: 13px; color: var(--ink); }
 .ed-home-menu > button:hover, .ed-home-menu > button:focus-visible { background: var(--fill); outline: none; }
 .ed-home-menu > .ed-home-menu-danger { color: var(--danger); }
 @keyframes ed-home-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ed-home-menu { animation: none; } }
-.ed-home-card .ed-home-name, .ed-home-line .ed-home-name { width: 100%; min-width: 0; }
+/* The rename field takes the name's own line, so the card doesn't grow while it is open. */
+.ed-home-item .ed-home-card-t { align-self: stretch; }
+.ed-home-card .ed-home-name, .ed-home-line .ed-home-name { flex: 1; width: 100%; min-width: 0; height: 18px; margin: -1px -6px; padding: 0 6px; border-radius: var(--r-2, 6px); line-height: 18px; }
+.ed-home-item .ed-home-card-t:has(> .ed-home-name) { align-items: center; }
 .ed-home-gone { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: 12px; align-items: center; min-height: 40px; padding: 0 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
 .ed-home-gone > b { font-weight: var(--fw-semibold); color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }
