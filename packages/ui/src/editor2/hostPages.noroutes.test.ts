@@ -11,7 +11,7 @@ import { usePagesHost } from "./hostPages.js";
 
 const DEFAULT: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
 
-function host(opts: { fresh: boolean; router: string; routes: { path: string }[] }) {
+function host(opts: { fresh: boolean; router: string; routes: { path: string; dynamic?: boolean }[] }) {
   const doc = createDocStore();
   doc.getState().mirror({ ...docOf(DEFAULT, "http://localhost:5175"), loaded: true });
   let saved: WorkspaceDoc | null = null;
@@ -57,6 +57,12 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
           .sort(),
       ).toEqual(["/", "/projects"]),
     );
+    expect(doc.getState().pages.noRoutes).toBeFalsy();
+  });
+
+  it("an app whose routes all take parameters has routes: no card", async () => {
+    const { doc } = host({ fresh: true, router: "react-router", routes: [{ path: "/invoices/:id", dynamic: true }] });
+    await waitFor(() => expect(doc.getState().pages.needExample?.length ?? 0).toBeGreaterThan(0));
     expect(doc.getState().pages.noRoutes).toBeFalsy();
   });
 

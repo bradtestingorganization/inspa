@@ -193,8 +193,9 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       const routes = list.routes;
       const pages = pagesOf(routes);
       const first = fresh === true && pages.length > 0;
-      // #1543: a first run with no pages to lay out keeps the default layout's `/` screen, with the no-routes card over it.
-      const noRoutes = fresh === true && pages.length === 0;
+      // #1543: a first run of an app with no routes keeps the default layout's `/` screen, with the no-routes card over
+      // it. (Routes that all take parameters are routes: those ask for an example URL instead.)
+      const noRoutes = fresh === true && routes.length === 0;
       const cap = pages.slice(0, AUTO_LAYOUT_CAP);
       // The default layout's lone screen gives way to the app's pages.
       await save((ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws), appUrl, routes, first, { noRoutes });
