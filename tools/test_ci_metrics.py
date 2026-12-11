@@ -125,22 +125,35 @@ class Main(unittest.TestCase):
         self.assertIn("since 2026-12-10T23:30:00Z: 2 completed", out.getvalue())
 
 
-# Two log lines in each form Playwright's list reporter prints: the whole-suite project `e2e` and a selected project.
-LOG_SUITE = ("2026-12-11T06:40:01.1Z   1) [e2e] › e2e/v3-canvas.spec.ts:210:5 › reduced motion › T-CV-06: header lane "
-             "────────\n2026-12-11T06:40:01.2Z     Error: expect(received).toBe(expected)\n")
-LOG_PROJECT = ("2026-12-11T07:10:00.0Z   2) [v3-canvas] › e2e/v3-canvas.spec.ts:211:7 › reduced motion › "
-               "T-CV-06: header lane\n"
-               "2026-12-11T07:10:00.0Z   3) [editor-surfaces] › e2e/editor-surfaces.spec.ts:9:1 › SF-8: drop ───\n")
-
+# Playwright's list-reporter tail: numbered headers for every red test (flaky ones too), then the summary blocks.
+# One failed test in the whole-suite project `e2e`, one flaky test that must not count.
+LOG_SUITE = "\n".join(f"2026-12-11T06:40:01.1Z {line}" for line in [
+    "  1) [e2e] › e2e/v3-canvas.spec.ts:210:5 › reduced motion › T-CV-06: header lane ────────",
+    "  2) [e2e] › e2e/editor-overlay.spec.ts:579:1 › OV-9: double-click the title ───",
+    "    Error: expect(received).toBe(expected)",
+    "  1 failed",
+    "    [e2e] › e2e/v3-canvas.spec.ts:210:5 › reduced motion › T-CV-06: header lane ─────────",
+    "  1 flaky",
+    "    [e2e] › e2e/editor-overlay.spec.ts:579:1 › OV-9: double-click the title ───",
+    "  2 skipped",
+    "  40 passed (6.1m)",
+]) + "\n"
+# The same test in its own selected project, plus a second failure.
+LOG_PROJECT = "\n".join(f"2026-12-11T07:10:00.0Z {line}" for line in [
+    "  2 failed",
+    "    [v3-canvas] › e2e/v3-canvas.spec.ts:211:7 › reduced motion › T-CV-06: header lane",
+    "    [editor-surfaces] › e2e/editor-surfaces.spec.ts:9:1 › SF-8: drop ───",
+    "  12 passed (3.0m)",
+]) + "\n"
 
 def red(rid, branch, names, at=T(0)):
     return ({"id": rid, "head_branch": branch, "created_at": at}, {"started_at": at}, names)
 
 
 class Reds(unittest.TestCase):
-    def test_failed_tests_reads_both_project_forms_and_drops_the_line(self):
+    def test_failed_tests_reads_the_failed_block_in_both_project_forms(self):
         cv06 = "e2e/v3-canvas.spec.ts › reduced motion › T-CV-06: header lane"
-        self.assertEqual(cm.failed_tests(LOG_SUITE), {cv06})
+        self.assertEqual(cm.failed_tests(LOG_SUITE), {cv06})  # not OV-9: it passed on its retry (flaky)
         self.assertEqual(cm.failed_tests(LOG_PROJECT), {cv06, "e2e/editor-surfaces.spec.ts › SF-8: drop"})
         self.assertEqual(cm.failed_tests("2026-12-11T07:10:00.0Z   ✓  1 [e2e] › e2e/a.spec.ts:1:1 › ok (2s)\n"), set())
 

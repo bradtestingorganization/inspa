@@ -44,8 +44,11 @@ SKIP_SECONDS = 60  # a required job that skips its steps (affected-only plan) fi
 RAN_OK = {None, "success", "skipped", "neutral"}  # any other conclusion (failure, timed_out, cancelled) is a red job
 TARGET_MINUTES = 12  # docs/company.md: push to green under 12 min at p75
 MAIN_RED_BRANCHES = 3  # a test red on this many distinct PR branches in the window is main's, not one PR's
-# A Playwright list-reporter failure header in a job log: "<timestamp>   1) [project] › e2e/x.spec.ts:12:3 › title ───".
-FAILED_TEST = re.compile(r"^\S+Z\s+\d+\) \[[^\]]+\] › (\S+?):\d+:\d+ › (.*?)[\s─]*$")
+# Playwright's end-of-run summary in a job log: "<timestamp>   2 failed", then one indented line per test,
+# "<timestamp>     [project] › e2e/x.spec.ts:12:3 › title ───", up to the next count ("1 flaky", "40 passed"). Only
+# the `failed` block: the numbered "1) [project] › ..." headers above it also list tests that passed on their retry.
+SUMMARY_COUNT = re.compile(r"^\S+Z\s+\d+ (\w+)\s*$")
+SUMMARY_TEST = re.compile(r"^\S+Z\s+\[[^\]]+\] › (\S+?):\d+:\d+ › (.*?)[\s─]*$")
 
 
 def ts(s: str | None) -> dt.datetime | None:
@@ -130,11 +133,16 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
 
 
 def failed_tests(log: str) -> set[str]:
-    """The failing tests in one Playwright job log, as "file › title" (project and line left out, so the same test
-    in the whole-suite project `e2e` and in its own selected project counts once)."""
-    out = set()
+    """The tests that failed (after their retry) in one Playwright job log, from its summary's `failed` block, as
+    "file › title" (project and line left out, so the same test in the whole-suite project `e2e` and in its own
+    selected project counts once). Flaky tests (red, then green on the retry) are not in it."""
+    out, in_failed = set(), False
     for line in log.splitlines():
-        m = FAILED_TEST.match(line)
+        c = SUMMARY_COUNT.match(line)
+        if c:
+            in_failed = c.group(1) == "failed"
+            continue
+        m = SUMMARY_TEST.match(line) if in_failed else None
         if m:
             out.add(f"{m.group(1)} › {m.group(2)}")
     return out
