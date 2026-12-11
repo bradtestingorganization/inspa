@@ -792,12 +792,12 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
   const whole = (run.error ?? "").trim();
   const again = canResend(commands, run.id);
   return (
-    <div className="v-card v-card--fail ed-failure" data-testid="run-failure" data-run={run.id} role="group" aria-label={failureTitle(run)}>
+    <div className="v-card v-card--fail ed-failure" data-testid="run-failure" data-run={run.id} role="group" aria-label={failureTitle()}>
       <div className="t">
         <span className="v-ic v-ic--danger" aria-hidden="true">
           !
         </span>
-        <span className="ed-approval-title">{failureTitle(run)}</span>
+        <span className="ed-approval-title">{failureTitle()}</span>
       </div>
       <div className="ed-approval-prompt" title={run.prompt}>
         {run.prompt}

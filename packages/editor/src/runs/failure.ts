@@ -13,9 +13,12 @@ import type { Run } from "./store.js";
 /** The longest error line drawn on the card; See error shows the whole message. */
 export const ERROR_LINE_MAX = 160;
 
-/** "Step 2 didn't land", or "This step didn't land" when the engine named no step. */
-export function failureTitle(r: Pick<Run, "step">): string {
-  return r.step ? `Step ${r.step} didn't land` : "This step didn't land";
+/**
+ * The card's title: "This step didn't land". A run's `step` is how far along it is (plan, edit, check, land; V3-09
+ * RN-3), not a History step, so the title never numbers it ("Step 2 didn't land" would read as History step 2).
+ */
+export function failureTitle(): string {
+  return "This step didn't land";
 }
 
 /** The error's first line, cut to {@link ERROR_LINE_MAX}: the card's mono line. */
