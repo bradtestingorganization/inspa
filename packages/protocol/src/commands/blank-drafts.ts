@@ -40,10 +40,7 @@ const MAX_PROPS = 50;
 const MAX_PROP_TEXT = 2000;
 
 const PropsSchema = z
-  .record(
-    z.string().regex(/^[A-Za-z_$][\w$-]{0,63}$/),
-    z.union([z.string().max(MAX_PROP_TEXT), z.number().finite(), z.boolean()]),
-  )
+  .record(z.string().regex(/^[A-Za-z_$][\w$-]{0,63}$/), z.union([z.string().max(MAX_PROP_TEXT), z.number().finite(), z.boolean()]))
   .refine((props) => Object.keys(props).length <= MAX_PROPS, {
     message: `at most ${MAX_PROPS} props`,
   })
@@ -148,8 +145,7 @@ export const newBlankDraftCommand = defineCommand({
   group: "edit",
   method: "POST",
   path: "/api/drafts/blank",
-  summary:
-    "Make an empty blank-canvas draft (named `blank`, `blank-2`, ... when no name is given), as one session step.",
+  summary: "Make an empty blank-canvas draft (named `blank`, `blank-2`, ... when no name is given), as one session step.",
   /** An empty body is `{}`. */
   request: z.object({
     name: ExploreDraftIdSchema.or(z.literal("")).nullable().optional(),
@@ -183,8 +179,7 @@ export const arrangeBlankDraftCommand = defineCommand({
   group: "edit",
   method: "PUT",
   path: "/api/drafts/:name/arrangement",
-  summary:
-    "Store a blank draft's placements and rewrite its code from them (on-system layout), as one session step.",
+  summary: "Store a blank draft's placements and rewrite its code from them (on-system layout), as one session step.",
   request: z.union([
     z.object({
       placements: z.array(BlankPlacementSchema).max(MAX_BLANK_PLACEMENTS),
@@ -214,8 +209,7 @@ export const draftFileDepthCommand = defineCommand({
   group: "edit",
   method: "GET",
   path: "/api/drafts/file",
-  summary:
-    "Whether the canvas is linked to a repo (a repo file) or not (a draft): the fact the editor's depth follows.",
+  summary: "Whether the canvas is linked to a repo (a repo file) or not (a draft): the fact the editor's depth follows.",
   request: NoRequestSchema,
   response: z.object({ repoLinked: z.boolean() }),
 });
@@ -260,10 +254,4 @@ export const makeDraftPageCommand = defineCommand({
 });
 
 /** The blank-canvas draft commands, for `COMMANDS`. */
-export const blankDraftsCommands = [
-  newBlankDraftCommand,
-  blankArrangementCommand,
-  arrangeBlankDraftCommand,
-  draftFileDepthCommand,
-  makeDraftPageCommand,
-];
+export const blankDraftsCommands = [newBlankDraftCommand, blankArrangementCommand, arrangeBlankDraftCommand, draftFileDepthCommand, makeDraftPageCommand];

@@ -12,14 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  product,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const TEMPLATE = join(product, "templates", "html-css");
 const GIT_WORDS = /\b(PR|MR|branch|commit|pull|push|merge|rebase|diff)\b/i;
@@ -75,16 +68,12 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-const git = (...args: string[]) =>
-  execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
 const url = (path: string) => new URL(path, baseUrl).toString();
 const headers = () => ({ origin: new URL(baseUrl).origin });
 const read = (f: string) => readFileSync(join(app, f), "utf8");
 
-test("Make it real on Pricing writes pricing.html with the project's styles, and its frame loads it live", async ({
-  page,
-  request,
-}, info) => {
+test("Make it real on Pricing writes pricing.html with the project's styles, and its frame loads it live", async ({ page, request }, info) => {
   test.setTimeout(180_000);
   const index = read("index.html");
   const res = await request.post(url("/api/drafts/make-page"), {
@@ -114,12 +103,8 @@ test("Make it real on Pricing writes pricing.html with the project's styles, and
   expect(read("index.html")).toBe(index);
 
   // Screens lists it.
-  const routes = (await (
-    await request.get(url("/api/routes"), { headers: headers() })
-  ).json()) as { routes: Array<{ path: string; file?: string }> };
-  expect(routes.routes.find((r) => r.path === "/pricing.html")?.file).toBe(
-    "pricing.html",
-  );
+  const routes = (await (await request.get(url("/api/routes"), { headers: headers() })).json()) as { routes: Array<{ path: string; file?: string }> };
+  expect(routes.routes.find((r) => r.path === "/pricing.html")?.file).toBe("pricing.html");
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
@@ -134,35 +119,22 @@ test("Make it real on Pricing writes pricing.html with the project's styles, and
     timeout: 30_000,
   });
   const frame = page.locator('[data-frame="s2"]');
-  await expect(frame.getByTestId("editor-frame-body")).toHaveAttribute(
-    "data-detail",
-    "live",
-    { timeout: 15_000 },
-  );
+  await expect(frame.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 15_000 });
   await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", {
     timeout: 60_000,
   });
   const doc = frame.locator("iframe").contentFrame();
-  await expect(
-    doc.getByRole("heading", { level: 1, name: "Pricing" }),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(doc.getByRole("heading", { level: 1, name: "Pricing" })).toBeVisible({ timeout: 30_000 });
   // The shared header came in, and the project's stylesheet styles it.
   await expect(doc.locator(".site-header")).toBeVisible({ timeout: 30_000 });
   const styled = await doc
     .locator("body")
-    .evaluate(
-      (b) =>
-        Array.from(document.styleSheets).some((s) =>
-          (s.href ?? "").endsWith("styles/tokens.css"),
-        ) && getComputedStyle(b).margin !== "8px",
-    );
+    .evaluate((b) => Array.from(document.styleSheets).some((s) => (s.href ?? "").endsWith("styles/tokens.css")) && getComputedStyle(b).margin !== "8px");
   expect(styled).toBe(true);
   await page.screenshot({ path: info.outputPath("pricing-live.png") });
 });
 
-test("Add to the menu links the page from the shared menu, and one Undo takes back both", async ({
-  request,
-}) => {
+test("Add to the menu links the page from the shared menu, and one Undo takes back both", async ({ request }) => {
   const header = read(HEADER);
   const res = await request.post(url("/api/drafts/make-page"), {
     headers: headers(),
@@ -174,9 +146,7 @@ test("Add to the menu links the page from the shared menu, and one Undo takes ba
   expect(typeof made.step).toBe("number");
   const nav = read(HEADER);
   expect(nav.match(/href="contact\.html"/g)).toHaveLength(1);
-  expect(nav.replace('\n      <a href="contact.html">Contact</a>', "")).toBe(
-    header,
-  );
+  expect(nav.replace('\n      <a href="contact.html">Contact</a>', "")).toBe(header);
 
   const back = await request.post(url("/api/session/undo"), {
     headers: headers(),
@@ -188,9 +158,7 @@ test("Add to the menu links the page from the shared menu, and one Undo takes ba
   expect(existsSync(join(app, "pricing.html"))).toBe(true);
 });
 
-test("a page that is there already is refused in plain words, and nothing is written", async ({
-  request,
-}) => {
+test("a page that is there already is refused in plain words, and nothing is written", async ({ request }) => {
   const before = read("pricing.html");
   const res = await request.post(url("/api/drafts/make-page"), {
     headers: headers(),

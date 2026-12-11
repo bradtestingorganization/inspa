@@ -74,9 +74,14 @@ export type MadePage =
 /**
  * Make it real on a new screen: its page at the app's pages folder and its route, one step that one Undo takes back.
  * `draft` is a screen draft whose code becomes the page; `route` the one its header shows (its name's when left out).
- * A refusal comes back with the daemon's own sentence (no router inspa can read, the route or file is taken).
+ * `menu` is an HTML/CSS project's "Add to the menu" (C07, #1452): the page is also linked from the menu its pages
+ * share, in the same step. A refusal comes back with the daemon's own sentence (no router inspa can read, the route or
+ * file is taken).
  */
-export async function makeScreenPage(input: { name: string; route?: string; draft?: string }, fetchImpl: typeof fetch = fetch): Promise<MadePage> {
+export async function makeScreenPage(
+  input: { name: string; route?: string; draft?: string; menu?: boolean },
+  fetchImpl: typeof fetch = fetch,
+): Promise<MadePage> {
   try {
     const res = await fetchImpl(MAKE_PAGE_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
