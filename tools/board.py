@@ -24,7 +24,7 @@ Label it `drain` to stop new claims: open PRs still land.
                                                       # green (#402). INSPA_MERGE_OVERLAP=off (env var or repo Actions
                                                       # variable) turns that check off
   python3 tools/board.py pr-reject 40 "why"
-  python3 tools/board.py release 12 "what's done, branch"
+  python3 tools/board.py release 12 "what's done, branch"   # its holder (or the holder's orchestrator) only, else NOT_HOLDER
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
   python3 tools/board.py reap --hours 2 --lane engine   # also in-review tickets with no open PR (--review-hours 1)
   python3 tools/board.py status-get
