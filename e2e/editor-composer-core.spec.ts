@@ -575,6 +575,52 @@ test("with nothing selected, ×3 asks for three open options and the run doesn't
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
 });
 
+test("with nothing selected, ×3 draws each option on its own screens; 2 previews B across them; ↵ picks B as one step (#1270 AC3, OP-3)", async ({ page }, info) => {
+  test.setTimeout(300_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-x3").click();
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Make the overdue rows louder");
+  const made = page.waitForResponse((r) => r.url().endsWith("/api/variants") && r.request().method() === "POST", { timeout: 180_000 });
+  await page.keyboard.press("Enter");
+  const res = await made;
+  const { variants } = (await res.json()) as { variants: Array<{ id: string; openPlan?: { screens: string[] } }> };
+  expect(variants).toHaveLength(3);
+  const strip = page.getByTestId("composer-decide");
+  await expect(strip).toBeVisible({ timeout: 60_000 });
+  const options = strip.getByTestId("composer-decide-option");
+  await expect(options).toHaveCount(3);
+  // Each option is drawn on every screen its plan changed (`*`: both screens), and on none it didn't.
+  const screensOf = (v: (typeof variants)[number]) => {
+    const s = v.openPlan?.screens ?? [];
+    return s.includes("*") ? ["/dashboard", "/invoices"] : ["/dashboard", "/invoices"].filter((r) => s.includes(r));
+  };
+  const counts = variants.map((v) => Math.max(1, screensOf(v).length));
+  const total = counts.reduce((a, b) => a + b, 0);
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(total, { timeout: 60_000 });
+  for (const v of variants) await expect(page.locator(`[data-frame^="option-${v.id}"]`)).toHaveCount(Math.max(1, screensOf(v).length));
+  // 2 previews B: every one of B's frames is lit, A's and C's are dimmed.
+  await page.mouse.click(5, 450);
+  await page.keyboard.press("2");
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
+  const b = variants[1]!.id;
+  await expect(page.locator(`[data-frame^="option-${b}"]:not([data-dim])`)).toHaveCount(counts[1]!);
+  await expect(page.locator('[data-frame^="option-"][data-dim]')).toHaveCount(total - counts[1]!);
+  await expect(page.getByTestId("composer-decide-live")).toHaveText(/^Previewing B/);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: info.outputPath("composer-unselected-decide.png") });
+  // ↵ picks B as one step: the pick goes to the server, the run lands and every option frame goes.
+  const continued = page.waitForResponse((r) => r.url().endsWith("/api/variants/continue") && r.request().method() === "POST", { timeout: 180_000 });
+  await page.keyboard.press("Enter");
+  expect((await continued).ok()).toBe(true);
+  await expect(page.getByTestId("composer-decide")).toHaveCount(0);
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(0, { timeout: 10_000 });
+});
+
 test("with nothing selected, an image dropped on the composer rides the open run's request to the agent (#1270, OP-3)", async ({ page }, info) => {
   test.setTimeout(120_000);
   await open(page);

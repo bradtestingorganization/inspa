@@ -150,7 +150,7 @@ describe("open runs from the editor (#1134)", () => {
       ["option-b", "option-b~1"],
       ["option-c", "option-c~1", "option-c~2"],
     ]);
-    const drawn = frames.filter((f) => String(f.id).startsWith("option-")) as unknown as typeof screens & Array<{ src: string; name: string }>;
+    const drawn = frames.filter((f) => String(f.id).startsWith("option-")) as unknown as Array<(typeof screens)[number] & { src: string; name: string }>;
     expect(drawn).toHaveLength(6);
     // B lights /invoices and /customers, in their columns, in B's row; nothing covers a screen.
     const b = drawn.filter((f) => f.name === "Option B");
