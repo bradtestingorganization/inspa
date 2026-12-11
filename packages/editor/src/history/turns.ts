@@ -203,7 +203,15 @@ export function revertedSteps(s: Step): number[] {
   return m ? m[1]!.split(/,\s*/).map(Number) : [];
 }
 
-const titleOf = (e: HistoryEntry): string => e.prompt ?? e.line;
+/**
+ * A turn as a revert line (and its toast) quotes it: the first line of its prompt, cut at 60 characters, so a
+ * multi-line prompt ("Turn two\n- font-weight: 700") reads by its title. The words stay the person's own.
+ */
+export function quoteTitle(text: string): string {
+  const first = text.split("\n")[0]!.trim();
+  return first.length > 60 ? `${first.slice(0, 59)}…` : first;
+}
+const titleOf = (e: HistoryEntry): string => quoteTitle(e.prompt ?? e.line);
 const changes = (n: number): string => (n === 1 ? "1 change" : `${n} changes`);
 
 /**

@@ -1121,25 +1121,40 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
           await a.keyboard.press("Control+-");
           await expect(a.getByTestId("editor-zoom-pct")).not.toHaveText(before ?? "");
         }
-        const points = await a.evaluate(() => {
-          const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect();
-          const bare: Array<{ x: number; y: number }> = [];
-          for (let y = canvas.top + 160; y < canvas.bottom - 160; y += 40) {
-            for (let x = canvas.left + 320; x < canvas.right - 320; x += 40) {
-              const el = document.elementFromPoint(x, y);
-              if (
-                el?.closest('[data-testid="editor-canvas"]') &&
-                !el.closest(".ed-frame") &&
-                !el.closest('button, input, textarea, [role="toolbar"], [data-testid="composer"]')
-              )
-                bare.push({ x, y });
-            }
-          }
-          const first = bare[0];
-          const second = first && bare.find((p) => Math.hypot(p.x - first.x, p.y - first.y) >= 150);
-          return first && second ? [first, second] : [];
-        });
-        expect(points, "two points on bare canvas in editor A").toHaveLength(2);
+        // The scan is polled (#1021): the zoom label changes before the camera and the frame's box have settled, and an
+        // island or panel can sit over the middle for a moment, so one scan could find nothing (run 46498651199). A pair
+        // counts only once it is still bare two animation frames later, i.e. the layout under it has settled.
+        let points: Array<{ x: number; y: number }> = [];
+        await expect
+          .poll(
+            async () => {
+              points = await a.evaluate(async () => {
+                const isBare = (x: number, y: number) => {
+                  const el = document.elementFromPoint(x, y);
+                  return (
+                    !!el?.closest('[data-testid="editor-canvas"]') &&
+                    !el.closest(".ed-frame") &&
+                    !el.closest('button, input, textarea, [role="toolbar"], [data-testid="composer"]')
+                  );
+                };
+                const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect();
+                const bare: Array<{ x: number; y: number }> = [];
+                for (let y = canvas.top + 160; y < canvas.bottom - 160; y += 40) {
+                  for (let x = canvas.left + 320; x < canvas.right - 320; x += 40) {
+                    if (isBare(x, y)) bare.push({ x, y });
+                  }
+                }
+                const first = bare[0];
+                const second = first && bare.find((p) => Math.hypot(p.x - first.x, p.y - first.y) >= 150);
+                if (!first || !second) return [];
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                return isBare(first.x, first.y) && isBare(second.x, second.y) ? [first, second] : [];
+              });
+              return points.length;
+            },
+            { message: "two points on bare canvas in editor A", timeout: 15_000, intervals: [100, 250, 500] },
+          )
+          .toBe(2);
         // A's cursor shows up in B once A is watched and has moved (re-moved until it does).
         let moves = 0;
         const cursorB = b.getByTestId("editor-peer-cursor");

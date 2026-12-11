@@ -171,7 +171,11 @@ export const RunStateEventSchema = z
     type: z.literal("run.state"),
     ...RunEventBase,
     state: RunStateSchema,
-    /** With `queued`: what it waits for now. */
+    /**
+     * With `queued`: what it waits for now. With `running`: a run in its own lane (#144) whose work is done, waiting
+     * for the holder's lease to land; a `running` event without it means it no longer waits. The run record's states
+     * stay the master doc's (AG-Runtime), so waiting to land is `running` plus this, not a state of its own.
+     */
     waitingOn: RunWaitSchema.optional(),
     /** Held for the designer (ask first): why, and where its step is kept. */
     needsApproval: NeedsApprovalSchema.optional(),

@@ -16,6 +16,7 @@ import {
   type DrawnMark,
   type EditImage,
   MAX_SELECTED,
+  type ScreenRequest,
   type Selection,
 } from "@inspa/core";
 import { RunIdSchema } from "@inspa/protocol";
@@ -58,6 +59,28 @@ export function parseRequestImages(v: unknown): RequestImage[] {
 }
 
 /** The app route a step was made on (#264): a same-origin path, capped. Anything else is dropped. */
+/** At most this many files in a screen request's `own` hint (#1138). */
+const MAX_SCREEN_OWN = 50;
+
+/**
+ * A screen request (#1138, SR-2): `{ route, page?, own? }`, or undefined when absent or malformed. `page` and `own`
+ * are hints the server re-derives (`screenScope`); `own` is only kept as root-relative paths that stay in the project.
+ */
+export function parseScreenRequest(v: unknown): ScreenRequest | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const raw = v as { route?: unknown; own?: unknown };
+  const route = parseRoute(raw.route);
+  if (!route) return undefined;
+  const own = Array.isArray(raw.own)
+    ? raw.own
+        .filter((f): f is string => typeof f === "string" && f.length > 0 && f.length <= 500 && !/[\r\n]/.test(f))
+        .map((f) => f.replace(/\\/g, "/").replace(/^\.\//, ""))
+        .filter((f) => !/^([A-Za-z]:|\/)/.test(f) && !f.split("/").includes(".."))
+        .slice(0, MAX_SCREEN_OWN)
+    : undefined;
+  return { route, ...(own ? { own } : {}) };
+}
+
 export function parseRoute(v: unknown): string | undefined {
   if (typeof v !== "string" || v.length > 500 || !/^\/(?![/\\])/.test(v)) return undefined;
   for (let i = 0; i < v.length; i++) if (v.charCodeAt(i) < 0x20) return undefined;
@@ -228,6 +251,8 @@ export function parseEditRequest(raw: string): {
   fromHeldStep?: string;
   /** Open run (#1133): sent with nothing selected. `selection.src` is then empty until the route anchors the run. */
   target?: OpenTarget;
+  /** Screen run (#1138): the prompt is aimed at this screen. edit-api resolves it (`screenScope`) and sets `selection.src`. */
+  screen?: ScreenRequest;
 } {
   let body: unknown;
   try {
@@ -270,6 +295,7 @@ export function parseEditRequest(raw: string): {
   const viewStates = view ? parseViewStates(rawView) : undefined;
   // Open run (#1133): nothing selected, `target: { kind: "open", visible?, focus? }`. The route anchors it (edit-api).
   const target = parseOpenTarget((body as { target?: unknown }).target);
+  const screen = parseScreenRequest((body as { screen?: unknown }).screen);
   if (target && sel === undefined) {
     if (typeof prompt !== "string" || !prompt.trim()) throw new BadRequest("prompt is required");
     return {
@@ -283,9 +309,13 @@ export function parseEditRequest(raw: string): {
       ...(viewStates ? { viewStates } : {}),
     };
   }
-  if (!sel || typeof sel !== "object") throw new BadRequest("selection is required");
-  const s = sel as Record<string, unknown>;
-  if (typeof s.src !== "string" || !s.src.trim()) throw new BadRequest("selection.src is required");
+  // Screen run (#1138): a screen target may come with no selection; edit-api anchors it on the screen's page.
+  if (screen && sel === undefined) {
+    if (typeof prompt !== "string" || !prompt.trim()) throw new BadRequest("prompt is required");
+  }
+  if ((!sel || typeof sel !== "object") && !screen) throw new BadRequest("selection is required");
+  const s = (sel && typeof sel === "object" ? sel : { src: "" }) as Record<string, unknown>;
+  if (typeof s.src !== "string" || (!s.src.trim() && !screen)) throw new BadRequest("selection.src is required");
   if (typeof prompt !== "string" || !prompt.trim()) throw new BadRequest("prompt is required");
   // Keep only what the edit job uses; the overlay also sends rect, text, label, …
   const selection: Selection = { src: s.src };
@@ -376,7 +406,8 @@ export function parseEditRequest(raw: string): {
     ...(fresh === true ? { fresh: true } : {}),
     ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
     ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
-    ...(route ? { route } : {}),
+    ...(route ? { route } : screen ? { route: screen.route } : {}),
+    ...(screen ? { screen } : {}),
     ...(view ? { view } : {}),
     ...(viewStates ? { viewStates } : {}),
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
