@@ -441,7 +441,15 @@ const readJson = (file) => {
 
 export async function main(
   argv,
-  { log = (line) => console.log(`[matrix] ${line}`), run = runProcess, root = PRODUCT, graceMs = 20_000, handleSignals = true } = {},
+  {
+    log = (line) => console.log(`[matrix] ${line}`),
+    run = runProcess,
+    root = PRODUCT,
+    graceMs = 20_000,
+    handleSignals = true,
+    // The clock the time budget reads, so a test can spend the budget without depending on how fast the runner is.
+    now = Date.now,
+  } = {},
 ) {
   const opts = parseArgs(argv);
   if (opts.realWorld) return realWorldMain(opts, { log, root, handleSignals });
@@ -475,7 +483,7 @@ export async function main(
 
   const outDir = resolve(opts.out ?? join(root, "scripts", "compat", ".results"));
   const env = environment();
-  const startedAt = new Date();
+  const startedAt = new Date(now());
   const matrix = {
     schemaVersion: MATRIX_SCHEMA_VERSION,
     startedAt: startedAt.toISOString(),
@@ -494,7 +502,7 @@ export async function main(
   log(`${plan.cells.length} cell(s) and ${plan.checks.filter((c) => !c.skip).length} check(s), one at a time; results in ${outDir}`);
 
   const labels = new Map(fixtures.map((f) => [f.name, f.manifest.labels ?? {}]));
-  const outOfTime = () => opts.budgetMs != null && Date.now() - startedAt.getTime() > opts.budgetMs;
+  const outOfTime = () => opts.budgetMs != null && now() - startedAt.getTime() > opts.budgetMs;
   const limit = `${Math.round(opts.cellTimeoutMs / 1000)}s`;
   // Where each cell writes down the process groups it starts (lib/prepare.mjs registerGroup).
   const groupsDir = mkdtempSync(join(tmpdir(), "inspa-compat-groups-"));
@@ -637,7 +645,7 @@ export async function main(
   if (matrix.stopped) log(matrix.stopped);
   matrix.finishedAt = new Date().toISOString();
   writeMatrix();
-  log(`done in ${((Date.now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`);
+  log(`done in ${((now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`);
   return stoppedBy ? 128 + SIGNAL_NUMBERS[stoppedBy] : 0;
 }
 
