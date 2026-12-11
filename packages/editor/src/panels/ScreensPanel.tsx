@@ -32,17 +32,7 @@ import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { registerMenu } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
 import { screenRowItems } from "./screens.js";
-import {
-  filterCounts,
-  groupLabel,
-  markSegments,
-  noRowsText,
-  SCREEN_FILTERS,
-  screenRows,
-  visibleRows,
-  type ScreenFilter,
-  type ScreenRow,
-} from "./screens.js";
+import { filterCounts, groupLabel, markSegments, noRowsText, SCREEN_FILTERS, screenRows, visibleRows, type ScreenFilter, type ScreenRow } from "./screens.js";
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
 
@@ -51,7 +41,8 @@ export const ROW_FIT_MARGIN = 64;
 
 /** The safe area over the canvas the panel sits on (camera.ts's, read from the chrome), or none off the editor. */
 function rowSafeArea(from: Element | null): Insets | null {
-  const canvas = from?.closest(".ed")?.querySelector<HTMLElement>('[data-testid="editor-canvas"]') ?? document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+  const canvas =
+    from?.closest(".ed")?.querySelector<HTMLElement>('[data-testid="editor-canvas"]') ?? document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
   return canvas ? canvasSafeArea(canvas) : null;
 }
 

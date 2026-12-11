@@ -51,7 +51,9 @@ test.afterAll(async () => {
 });
 
 async function open(page: Page, o: { shipCode?: boolean } = {}) {
-  await page.route("**/api/drafts/file", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: true }) }));
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: true }) }),
+  );
   await page.addInitScript((ship) => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
@@ -164,7 +166,10 @@ test("3: the rail buttons expose aria-pressed; the Checks icon stays visible bes
   const ox = Math.max(0, Math.min(ib.x + ib.width, cb.x + cb.width) - Math.max(ib.x, cb.x));
   const oy = Math.max(0, Math.min(ib.y + ib.height, cb.y + cb.height) - Math.max(ib.y, cb.y));
   expect((ox * oy) / (ib.width * ib.height)).toBeLessThan(0.25);
-  const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('[data-testid="rail-checks-count"]') != null, [ib.x + ib.width / 2, ib.y + ib.height / 2]);
+  const hit = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x!, y!)?.closest('[data-testid="rail-checks-count"]') != null,
+    [ib.x + ib.width / 2, ib.y + ib.height / 2],
+  );
   expect(hit, "the badge covers the icon's centre").toBe(false);
   await info.attach("rail.png", { body: await page.getByTestId("editor-side").screenshot(), contentType: "image/png" });
 });

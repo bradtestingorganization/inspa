@@ -106,7 +106,7 @@ describe("rows", () => {
     expect(filterCounts(changed).changed).toBe(1);
   });
 
-  it("the groups read \"In flow order · n\" and \"Drafts · n\" (Simple says pages)", () => {
+  it('the groups read "In flow order · n" and "Drafts · n" (Simple says pages)', () => {
     expect(groupLabel("screens", 6)).toBe("In flow order · 6");
     expect(groupLabel("drafts", 1)).toBe("Drafts · 1");
     expect(groupLabel("screens", 3, true)).toBe("All pages · 3");
