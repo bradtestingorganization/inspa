@@ -363,7 +363,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         lockChipEl.style.display = lockChipEl.hidden ? "none" : "";
         if (hr && hoverLocked && !onSel) {
           const label = lockChipEl.querySelector<HTMLElement>(".k-label");
-          if (label) label.textContent = lockChip(s.hover!.name);
+          if (label) label.textContent = lockChip();
           const p = chipPlacement(hr, lockChipEl.offsetHeight || 20);
           lockChipEl.style.transform = `translate(${hr.x}px, ${p.y}px)`;
         }
@@ -938,7 +938,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <SelectionChip
               key="lock"
               className="k-selchip k-selchip--lock ed-ov-at"
-              text={lockChip(multi ? chipText(activeSel, simple) : first!.name)}
+              text={lockChip()}
               instant={reducedMotion}
               onShow={canShow ? showInLayers : null}
               locked

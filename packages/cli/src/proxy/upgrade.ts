@@ -116,6 +116,8 @@ export function forwardUpgrades(
   const secure = target.protocol === "https:";
   const sockets = new Set<Duplex>();
   let closing = false;
+  /** Hot-reload sockets opened so far: each gets the next number, for its signals (FR-8). */
+  let hmrSockets = 0;
   const track = (socket: Duplex): void => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
@@ -174,6 +176,7 @@ export function forwardUpgrades(
     let clientGone = false;
     let pageClosed = false;
     const hmr = onSignal ? hmrKind(req) : null;
+    const socketId = hmr ? ++hmrSockets : 0;
     let confirmed = hmr !== "webpack";
 
     upstream.on("error", (err: NodeJS.ErrnoException) => {
@@ -193,7 +196,7 @@ export function forwardUpgrades(
     // Either side gone: the other must go too, so the app's client notices and reconnects.
     upstream.on("close", () => {
       // The dev server let go of a hot-reload socket the page still had open (FR-8): the frame gets no more updates.
-      if (hmr && opened && confirmed && !clientGone && !pageClosed && !closing) safeSignal(onSignal, { kind: "relay-lost", via: hmr });
+      if (hmr && opened && confirmed && !clientGone && !pageClosed && !closing) safeSignal(onSignal, { kind: "relay-lost", via: hmr, socket: socketId });
       if (connected) client.destroy();
     });
     client.on("close", () => {
@@ -234,7 +237,7 @@ export function forwardUpgrades(
               if (!isWebpackDevServerHello(message)) return;
               confirmed = true;
             }
-            safeSignal(onSignal, { kind: "hmr", via, message });
+            safeSignal(onSignal, { kind: "hmr", via, message, socket: socketId });
           },
           {
             onOpen: (status) => {

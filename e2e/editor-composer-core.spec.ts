@@ -143,25 +143,43 @@ for (const theme of ["light", "dark"] as const) {
 
 test("suggestions show within 50 ms of a key, and the composer never sits under the open panel", async ({ page }) => {
   await open(page);
+  // Timed once the first screen's app has booted (#1368): its boot shares this page's main thread, and a key timed
+  // during it measured a 44 ms garbage collection and a starved CI runner, not the composer (71 ms on main-e2e at
+  // 62ab711; the composer's own render and commit take about 15 ms). Five keys, and the median keeps the 50 ms budget.
+  const first = page.getByTestId("editor-frame").first();
+  await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
+  await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.keyboard.press("ControlOrMeta+k");
-  const ms = await page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')!;
-        const t0 = performance.now();
-        const mo = new MutationObserver(() => {
-          if (document.querySelector('[data-testid="composer-sugg"]')) {
-            mo.disconnect();
-            resolve(performance.now() - t0);
-          }
-        });
-        mo.observe(document.body, { childList: true, subtree: true });
-        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-        set.call(input, "da");
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }),
-  );
-  expect(ms).toBeLessThan(50);
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    times.push(
+      await page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')!;
+            const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+            const type = (text: string) => {
+              set.call(input, text);
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            // An empty input has no suggestions, so each key starts from none.
+            type("");
+            if (document.querySelector('[data-testid="composer-sugg"]')) return reject(new Error("suggestions with an empty input"));
+            const t0 = performance.now();
+            const mo = new MutationObserver(() => {
+              if (document.querySelector('[data-testid="composer-sugg"]')) {
+                mo.disconnect();
+                resolve(performance.now() - t0);
+              }
+            });
+            mo.observe(document.body, { childList: true, subtree: true });
+            type("da");
+          }),
+      ),
+    );
+  }
+  const median = [...times].sort((a, b) => a - b)[2]!;
+  expect(median, `ms from a key to the suggestions, five keys: ${times.map((t) => t.toFixed(1)).join(", ")}`).toBeLessThan(50);
   await page.keyboard.press("Escape");
 
   await page.getByTestId("rail-screens").click();
@@ -450,10 +468,13 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
   expect(sent!.selection.src).toMatch(/^src\/customers\/CustomersPage\.tsx:\d+/);
   // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
   await page.keyboard.press("Escape");
-  const saved = page.waitForRequest((rq) => rq.url().endsWith("/api/workspace") && rq.method() === "PUT");
+  // The response, not the request (#1368): the server writes the layout before it answers, so the reseed in
+  // `finally` comes after that write. Waiting on the request alone let the write land after the reseed, and the next
+  // test in this worker found the Invoices screen on /customers.
+  const saved = page.waitForResponse((rs) => rs.url().endsWith("/api/workspace") && rs.request().method() === "PUT");
   try {
     await header.getByTestId("editor-frame-keep").click();
-    const ws = (await saved).postDataJSON() as { screens: Array<{ id: string; route: string }> };
+    const ws = (await saved).request().postDataJSON() as { screens: Array<{ id: string; route: string }> };
     expect(ws.screens.find((x) => x.id === "s2")!.route).toBe("/customers");
     await expect(header.getByTestId("editor-frame-landed")).toHaveCount(0);
   } finally {
@@ -528,23 +549,28 @@ for (const theme of ["light", "dark"] as const) {
     await expect(iframe).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
     const pillEl = page.frameLocator('[data-testid="editor-frame"] >> nth=1 >> iframe.ed-app').locator(".pill").first();
     await expect(pillEl).toBeVisible({ timeout: 60_000 });
-    const f = await iframe.evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await pillEl.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left, y: b.top, width: b.width, height: b.height };
-    });
-    // ⌘-click (Ctrl) reaches the deepest element: the pill itself, not the table round it.
-    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
-    await page.mouse.move(at.x, at.y);
-    await page.keyboard.down("Control");
-    await page.mouse.move(at.x + 1, at.y);
-    await page.mouse.down();
-    await page.mouse.up();
-    await page.keyboard.up("Control");
-    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
+    // The app can still be swapping its loading card for the table (#1368: locally this selected InvoicesLoadingStatus,
+    // or nothing, 2 runs in 4), so the pill's box is measured again and the click repeated until it selects the pill,
+    // as editor-runs' selectHeader does.
+    await expect(async () => {
+      const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+      });
+      const r = await pillEl.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, width: b.width, height: b.height };
+      });
+      // ⌘-click (Ctrl) reaches the deepest element: the pill itself, not the table round it.
+      const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+      await page.mouse.move(at.x, at.y);
+      await page.keyboard.down("Control");
+      await page.mouse.move(at.x + 1, at.y);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up("Control");
+      await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill", { timeout: 3000 });
+    }).toPass({ timeout: 30_000 });
     await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");

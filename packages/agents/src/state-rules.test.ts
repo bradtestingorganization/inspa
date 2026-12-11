@@ -38,7 +38,10 @@ describe("stateSelector / restSelector (#453)", () => {
 
 describe("applyStateRule (#453)", () => {
   it("creates a missing state rule right after the element's rules, not at the end", () => {
-    const out = applyStateRule(BUTTON, ".btn--secondary:disabled", [["background-color", "var(--color-surface-muted)"], ["opacity", "0.5"]]);
+    const out = applyStateRule(BUTTON, ".btn--secondary:disabled", [
+      ["background-color", "var(--color-surface-muted)"],
+      ["opacity", "0.5"],
+    ]);
     expect(out).toBe(
       BUTTON.replace(
         ".btn--secondary:hover {\n  background: var(--color-surface-muted);\n}\n",
@@ -62,7 +65,10 @@ describe("applyStateRule (#453)", () => {
   });
 
   it("edits :focus-visible on its own rule", () => {
-    const out = applyStateRule(BUTTON, ".btn:focus-visible", [["outline", "2px solid var(--color-success)"], ["outline-offset", "var(--space-1)"]]);
+    const out = applyStateRule(BUTTON, ".btn:focus-visible", [
+      ["outline", "2px solid var(--color-success)"],
+      ["outline-offset", "var(--space-1)"],
+    ]);
     expect(out).toContain(".btn:focus-visible {\n  outline: 2px solid var(--color-success);\n  outline-offset: var(--space-1);\n}");
   });
 
@@ -80,7 +86,12 @@ describe("applyStateRule (#453)", () => {
 
   it("finds the rule in a selector list and in a one-line rule", () => {
     const css = ".a:hover, .b:hover { color: red; }\n";
-    expect(applyStateRule(css, ".b:hover", [["color", "var(--c)"], ["gap", "0"]])).toBe(".a:hover, .b:hover { color: var(--c); gap: 0; }\n");
+    expect(
+      applyStateRule(css, ".b:hover", [
+        ["color", "var(--c)"],
+        ["gap", "0"],
+      ]),
+    ).toBe(".a:hover, .b:hover { color: var(--c); gap: 0; }\n");
   });
 });
 
