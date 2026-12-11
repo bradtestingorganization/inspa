@@ -8,7 +8,7 @@
 // 3. The rail buttons expose aria-pressed; the Checks icon stays visible beside its count.
 // 4. The zoom menu's right edge is the share island's (±1 px).
 // 5. With "I ship code" on in a git repo, the chip reads the branch ("invoices-polish").
-// 6. First open, Library included, logs no TypeError from a Library preview.
+// 6. First open, Library included, logs no TypeError from a Library preview; "Needs data" reads at ≥ 4.5:1 in light and dark.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -215,4 +215,21 @@ test("6: first open, Library included, logs no TypeError from a Library preview"
   await page.waitForTimeout(4000);
   await info.attach("library.png", { body: await page.screenshot(), contentType: "image/png" });
   expect(errors.filter((e) => /TypeError/.test(e))).toEqual([]);
+  // A card that can't preview says "Needs data" at ≥ 4.5:1 in both themes (POL-Feel; the preview box is white in both).
+  const note = card.getByTestId("library-needs-data");
+  await expect(note).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const ratio = await note.evaluate((e) => {
+      const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+      const lum = (c: number[]) => {
+        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!);
+      };
+      const s = getComputedStyle(e);
+      const [a, b] = [lum(rgb(s.color)), lum(rgb(s.backgroundColor))];
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    expect(ratio, `Needs data contrast in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+  }
 });
