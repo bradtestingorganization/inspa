@@ -273,8 +273,8 @@ test("an explore draft: Explore badge, Screens › Drafts lists it, Make it real
   await expect(panel).toHaveAttribute("data-panel", "screens");
   await panel.getByTestId("screens-filter-drafts").click();
   await expect(panel.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
-  const draftRows = await panel.getByTestId("screens-row").count();
   await expect(panel.getByTestId("screens-row").filter({ hasText: "plans" })).toHaveCount(1);
+  const draftRows = await panel.getByTestId("screens-row").count();
   await info.attach("explore-filter.png", { body: await page.screenshot(), contentType: "image/png" });
 
   // The frame menu offers both places, with no git words. (The panel closes first: it covers the explore row.)
