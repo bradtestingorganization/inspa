@@ -91,6 +91,25 @@ describe("frame menu: Make it real (FR-19)", () => {
     }
   });
 
+  it("SR-8: beside a screen it leads with Replace <screen>, then Drafts, then a new screen, in plain words", () => {
+    for (const simple of [false, true]) {
+      const rows = ids({ simple, explore: true, exploreDraft: true, live: false, origin: { route: "/invoices", name: "Invoices", page: true } });
+      expect(rows.map((r) => [r.id, r.label, r.disabled])).toEqual([
+        ["makeRealOnto", "Replace Invoices", false],
+        ["makeReal", "Make it real in Drafts", false],
+        ["makeRealPage", "Make it a new screen", false],
+      ]);
+      for (const r of rows) expect(r.label).not.toMatch(/\b(PR|branch|commit|push|merge)\b/i);
+    }
+  });
+
+  it("SR-8: a screen with no page of its own holds Replace disabled with its one-sentence reason; a new screen still works", () => {
+    const why = "Ledger has no page of its own to replace, so this can only be a new screen";
+    const rows = ids({ simple: true, explore: true, exploreDraft: true, live: false, origin: { route: "/ledger", name: "Ledger", page: false, why } });
+    expect(rows[0]).toMatchObject({ id: "makeRealOnto", label: "Replace Ledger", disabled: true, title: why });
+    expect(rows.find((r) => r.id === "makeRealPage")).toMatchObject({ label: "Make it a new screen", disabled: false });
+  });
+
   it("gives a proposal its one Make it real", () => {
     expect(ids({ simple: false, explore: true, live: false }).map((r) => [r.id, r.label])).toEqual([["makeReal", "Make it real"]]);
   });
@@ -99,5 +118,28 @@ describe("frame menu: Make it real (FR-19)", () => {
     const rows = frameMenuItems({}, { simple: false, explore: true, exploreDraft: true, live: false }).filter((i) => i.id.startsWith("makeReal"));
     expect(rows.map((r) => r.disabled)).toEqual([true, true]);
     expect(rows.every((r) => r.title === "Coming in the new editor")).toBe(true);
+  });
+});
+
+describe("throwing explore drafts away (DX-6, #1257)", () => {
+  const remove = () => undefined;
+  it("reads Throw away on an explore draft, and offers the set when it has more than one", () => {
+    const rows = frameMenuItems(
+      { remove, throwAwaySet: remove },
+      { simple: true, explore: true, exploreDraft: true, live: false, exploreSet: { name: "plans", size: 3 } },
+    );
+    expect(rows.filter((r) => r.id === "remove" || r.id === "throwAwaySet").map((r) => [r.id, r.label, r.disabled, r.danger])).toEqual([
+      ["remove", "Throw away", false, true],
+      ["throwAwaySet", "Throw away the set (3)", false, true],
+    ]);
+    for (const r of rows) expect(r.label).not.toMatch(/\b(delete|ref|branch|commit)\b/i);
+  });
+
+  it("has no set row for a draft alone, a screen or a proposal; a screen still reads Remove from canvas", () => {
+    const alone = frameMenuItems({ remove }, { simple: false, explore: true, exploreDraft: true, live: false });
+    expect(alone.some((r) => r.id === "throwAwaySet")).toBe(false);
+    const screen = frameMenuItems({ remove }, { simple: false, explore: false, live: true, exploreSet: { name: "plans", size: 3 } });
+    expect(screen.find((r) => r.id === "remove")?.label).toBe("Remove from canvas");
+    expect(screen.some((r) => r.id === "throwAwaySet")).toBe(false);
   });
 });

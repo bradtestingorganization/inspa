@@ -14,12 +14,10 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { base64Of } from "../base64.js";
 
 /** At most this many bytes per image (core `SCRATCH_IMAGE_MAX`). */
 export const SCRATCH_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
-
-/** How many bytes a base64 string decodes to. */
-const decodedBytes = (data: string) => Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
 
 /** A stored image's name: 16 hex digits of its hash and its type (core `SCRATCH_IMAGE_NAME`). */
 export const ScratchImageNameSchema = z.string().regex(/^[0-9a-f]{16}\.(png|jpg|webp|gif)$/);
@@ -36,10 +34,7 @@ export const addScratchImageCommand = defineCommand({
     "Store a reference image for Scratch (PNG, JPEG, WebP or GIF, at most 8 MB) and answer 201 with its name. 400 when `data` is missing, isn't one of those images, or is too large.",
   request: z.object({
     /** The image's bytes in base64, no `data:` prefix. */
-    data: z
-      .string()
-      .regex(/^[A-Za-z0-9+/]+={0,2}$/, "base64, no data: prefix")
-      .refine((d) => decodedBytes(d) <= SCRATCH_IMAGE_MAX_BYTES, "at most 8 MB"),
+    data: base64Of(SCRATCH_IMAGE_MAX_BYTES),
   }),
   response: z.object({ name: ScratchImageNameSchema }),
 });
@@ -49,8 +44,7 @@ export const scratchImageCommand = defineCommand({
   group: "canvas",
   method: "GET",
   path: "/api/scratch/images/:name",
-  summary:
-    "One stored reference image's bytes, `name` as storing it answered (URL-encoded). 404 `no such image` for an unknown or malformed name.",
+  summary: "One stored reference image's bytes, `name` as storing it answered (URL-encoded). 404 `no such image` for an unknown or malformed name.",
   request: NoRequestSchema,
   response: ScratchImageBodySchema,
 });

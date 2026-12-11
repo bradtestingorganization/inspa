@@ -212,7 +212,8 @@ export function ResizeHandles() {
         <div
           key={edge}
           className="ed-resize-h ed-ov-at"
-          data-testid="editor-resize-handle"
+          // V3-03 OV-6: the four corners are the handles (drawn by the ring's own knobs); the edges are bare hit strips.
+          data-testid={edge.length === 2 ? "editor-resize-handle" : "editor-resize-edge"}
           data-edge={edge}
           style={{ cursor: cursorOf(edge) }}
           // Marked in the capture phase, before the canvas's own press (a marquee that clears the selection) sees it.

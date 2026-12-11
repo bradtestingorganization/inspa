@@ -4,7 +4,7 @@
 //   1. the strip is Frame, Note, then the shapes, with Pencil, and has no Move;
 //   2. a Pencil stroke is a layer with no box that is left selected, with its chip; the tool stays (Pencil is sticky); V leaves;
 //   3. a one-shot tool (Rectangle) ends with its gesture, back in select mode with the new layer selected; a locked tool stays;
-//   4. entering draw with a frame selected and composer text, then Esc, restores both;
+//   4. entering draw with a frame selected and composer text keeps both, and one Esc goes back to Select with both;
 //   5. a drawn shape is clickable, movable and deletable in select mode, also over an app frame;
 //   6. a note drawn over a frame stays top level;
 //   7. ⌘Z undoes one stroke;
@@ -132,13 +132,12 @@ test("a one-shot tool ends with its gesture, back in select mode, with the layer
   expect(await mode(page)).toBe("ellipse");
   await drag(page, [700, 550], [760, 595]);
   await expect(layers(page)).toHaveCount(3);
-  await page.keyboard.press("Escape"); // drops the lock
-  await expect.poll(() => mode(page)).toBe("ellipse");
-  await page.keyboard.press("Escape"); // ends the tool
+  // V3-04 › Esc rung 3 (#1192): one Esc leaves the tool, locked or not.
+  await page.keyboard.press("Escape");
   await expect.poll(() => mode(page)).toBeNull();
 });
 
-test("drawing with a frame selected and composer text, then Esc, restores both", async ({ page }) => {
+test("a tool picked with a frame selected and composer text keeps both; Esc goes back to Select with both", async ({ page }) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   await page.mouse.click(f!.x + f!.width / 2, f!.y + f!.height / 2);
@@ -148,8 +147,10 @@ test("drawing with a frame selected and composer text, then Esc, restores both",
   await input.fill("tighten the header");
   await page.keyboard.press("Escape");
   await page.keyboard.press("r");
-  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
+  // V3-04 (#1192): picking a tool keeps the selection on screen; it is never dropped and put back later.
+  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(1);
   await page.keyboard.press("Escape");
+  await expect.poll(() => mode(page)).toBeNull();
   await expect(page.locator("[data-frame][data-selected]")).toHaveCount(1);
   await expect(input).toHaveValue("tighten the header");
 });

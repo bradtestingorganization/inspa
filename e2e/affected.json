@@ -1,5 +1,5 @@
 {
-  "_readme": "Hand-written (#526, #680): `always`, `shared`, `unitAll` and `manual`, plus the PR tier's `smoke` and `trainOnly` (read by the CI runner's PR tier): a PR that changes a `shared` file runs the `smoke` projects instead of every project, and `trainOnly` projects (perf budgets, axe scans) run on the merge train's full suite, not on PRs, unless the PR edits that spec. `perfPaths` (#674) are the paths ci.yml's `perf` job measures: a PR that changes none of them (and no shared, unmapped or .github/ file) skips perf (`perfPlan` in e2e/affected.mjs); they are not e2e shard projects, so the shards' plan ignores them. The project -> globs map is computed by e2e/affected.mjs at selection time from the e2e/*.spec.ts files (e2e/projects.mjs) and the source file names, so a new spec needs no edit here. A `manual` key may be a project glob (`editor-*`: every editor spec, #514). `always` is `check-pass`: a real `inspa` on a copy of Ledgerly taking a fake-agent prompt through to a landed edit (full-loop and edit-loop went with the classic editor, #312). Editor 2 is the only editor, hosted by packages/ui (editor2/EditorHost.tsx): any packages/editor, packages/kit or packages/ui/src file runs every `editor-*` spec, and the launcher's files every `launcher-*` spec. @inspa/kit (#514): the kit sheets the overlay imports (tokens, fonts, canvas) and kit's package.json are `shared` here; the kit sheets the editor imports reach every spec's bundle through the @inspa/editor root, so they are added to `shared` at selection time from the editor's imports (editorKitSheets in e2e/affected.mjs), and a new kit import in the editor needs no edit here. See the testing docs (Affected-only CI). Inspa Cloud and the website (cloud/) have their own specs and are not selected here.",
+  "_readme": "Hand-written (#526, #680): `always`, `shared`, `unitAll` and `manual`, plus the PR tier's `smoke` and `trainOnly` (read by the CI runner's PR tier): a PR that changes a `shared` file runs the `smoke` projects instead of every project, and `trainOnly` projects (perf budgets, axe scans) run on the merge train's full suite, not on PRs, unless the PR edits that spec. `perfPaths` (#674) are the paths ci.yml's `perf` job measures: a PR that changes none of them (and no shared, unmapped or .github/ file) skips perf (`perfPlan` in e2e/affected.mjs); they are not e2e shard projects, so the shards' plan ignores them. `perfIgnore` (#1135) are files inside `perfPaths` that neither the perf build nor its spec runs (unit tests, snapshots, Markdown, scripts/compat): they alone never run perf. The project -> globs map is computed by e2e/affected.mjs at selection time from the e2e/*.spec.ts files (e2e/projects.mjs) and the source file names, so a new spec needs no edit here. A `manual` key may be a project glob (`editor-*`: every editor spec, #514). `always` is `check-pass`: a real `inspa` on a copy of Ledgerly taking a fake-agent prompt through to a landed edit (full-loop and edit-loop went with the classic editor, #312). Editor 2 is the only editor, hosted by packages/ui (editor2/EditorHost.tsx): any packages/editor, packages/kit or packages/ui/src file runs every `editor-*` spec, and the launcher's files every `launcher-*` spec. @inspa/kit (#514): the kit sheets the overlay imports (tokens, fonts, canvas) and kit's package.json are `shared` here; the kit sheets the editor imports reach every spec's bundle through the @inspa/editor root, so they are added to `shared` at selection time from the editor's imports (editorKitSheets in e2e/affected.mjs), and a new kit import in the editor needs no edit here. See the testing docs (Affected-only CI). Inspa Cloud and the website (cloud/) have their own specs and are not selected here.",
   "always": ["check-pass"],
   "smoke": ["check-pass", "dev", "prod"],
   "trainOnly": ["perf", "startup-perf"],
@@ -31,6 +31,7 @@
     "package-lock.json",
     "tsconfig.base.json"
   ],
+  "perfIgnore": ["**/*.test.*", "**/__snapshots__/**", "**/*.md", "scripts/compat/**"],
   "shared": [
     "packages/ui/src/app/**",
     "packages/ui/src/main.tsx",
@@ -69,6 +70,7 @@
   "manual": {
     "editor-*": ["packages/editor/**", "packages/kit/**", "packages/ui/src/**"],
     "launcher-*": ["packages/ui/src/launcher/**", "packages/ui/launcher.html"],
-    "perf": ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json", "e2e/perf-stats.mjs", "e2e/canvas-screens.mjs"]
+    "perf": ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json", "e2e/perf-stats.mjs", "e2e/canvas-screens.mjs"],
+    "screen-routers": ["e2e/fixtures/next-app-routes/**", "e2e/fixtures/next-pages-routes/**", "e2e/fixtures/tanstack-router-routes/**"]
   }
 }

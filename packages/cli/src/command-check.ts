@@ -38,6 +38,7 @@ import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { GUEST_REFUSALS } from "./guest-runs.js";
+import { HANDOFF_REFUSALS } from "./handoff-body.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
@@ -45,6 +46,7 @@ import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
 import { SCRATCH_IMAGE_BODY_MAX, SCRATCH_IMAGE_REFUSALS } from "./routes/scratch-images.js";
 import { SELECTION_REFUSALS } from "./selection-api.js";
+import { SESSION_HANDOFF_BODY_MAX, SESSION_HANDOFF_REFUSALS } from "./session-handoff-body.js";
 import { STATIC_HANDOFF_BODY_MAX, STATIC_HANDOFF_REFUSALS } from "./routes/static-handoff.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
@@ -115,6 +117,8 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "edit.tailwindEdit",
   "edit.swapIcon",
   "tokens.create",
+  // Add a route (SR-5, #1141): route-wire-api.ts reads with http.ts `readBody`, which takes the stash.
+  "project.addRoute",
   // The live-frame lease (frame-snapshots.ts): its route reads with http.ts `readJsonBody` (4,000 bytes) and parses
   // with these same schemas, so only the error's wording changes (`<name>: invalid request: …`) (#12).
   "frames.live.acquire",
@@ -204,6 +208,13 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // 400 sentence; one core takes (a `name` that is not a string) is still the route's, as is what only `prepareAsset`
   // judges (an empty file, an unsafe SVG) (#12).
   "edit.addAsset",
+  // The older Pick and hand off (#12): api.ts reads its body with `readJson` (http.ts `readBody`, 1,000,000 bytes, an
+  // empty body is `{}`). A refusal is the route's own, through ROUTE_REFUSALS (`HANDOFF_REFUSALS`, handoff-body.ts,
+  // the rule the route uses): a missing or non-string `id` gets the route's 400 `{ error }`. Anything else the schema
+  // refuses (a `null` note the route reads as none, a non-string `prompt` the route refuses after its 404 for an
+  // unknown option) is still the route's to answer. One order changes: a bad `id` sent while another hand-off or a
+  // regenerate runs now gets the 400 before the route's 409; the editor always sends the option's id.
+  "handoff.variant",
   // Send to engineers, an HTML/CSS project's hand-off (routes/static-handoff.ts reads with http.ts `readJsonBody`, up to
   // STATIC_HANDOFF_BODY_MAX, an empty body as `{}`). Its body is read up to the route's own limit
   // ({@link CHECKED_BODY_LIMITS}), so a body over it is still the route's 413. A refusal is the route's own, through
@@ -213,6 +224,17 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // runs before the route looks at the project, so a refused body sent to a project that is not HTML/CSS now gets the
   // 400 instead of the route's 409; the editor shows Send to engineers only on an HTML/CSS project (#12).
   "handoff.sendStatic",
+  // Hand off the design session (api.ts reads its body with `readJson`, http.ts `readBody`, 1,000,000 bytes, an empty
+  // body as `{}`). A refusal is the route's own, through ROUTE_REFUSALS (`SESSION_HANDOFF_REFUSALS`,
+  // session-handoff-body.ts, the rules the route itself runs): a bad `exclude`, `commitPerStep`, `notes`,
+  // `flowReports`, `prototypes` shape or `excludeNotes` gets its 400 `{ error }`. What the schema refuses but the route
+  // takes (a `null` note, a report `summary` that is no object, a malformed report past the ones the route keeps) is
+  // still the route's, as is a prototype whose path or route the route refuses in words that quote it (#1572). The
+  // check runs before the route looks at the session, so a refused body now gets the 400 before the route's 501 (no
+  // sessions) or 409 (no step yet, an edit running); the editor sends the shapes the schema describes. The route now
+  // reads the whole body before it asks whether each excluded step is one of the session's, so a body with both an
+  // unknown step and a bad field gets the field's 400, not "No step n" (#12).
+  "handoff.session",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -275,9 +297,11 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * `GUEST_REFUSALS`: 400 `{ ok: false, code: "bad-envelope", error: "Not a guest command: …", reason: "invalid-request" }`)
  * and storing a Scratch image (routes/scratch-images.ts `SCRATCH_IMAGE_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and Replace image (replace-image-body.ts `REPLACE_IMAGE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
- * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words).
- * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words).
- * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`).
+ * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words)
+ * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words)
+ * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words)
+ * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
+ * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -290,7 +314,9 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...REPLACE_IMAGE_REFUSALS,
   ...ADD_FONT_REFUSALS,
   ...ADD_ASSET_REFUSALS,
+  ...HANDOFF_REFUSALS,
   ...STATIC_HANDOFF_REFUSALS,
+  ...SESSION_HANDOFF_REFUSALS,
 ]);
 
 /**
@@ -323,8 +349,12 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "runs.guestCommand",
   // routes/scratch-images.ts reads with `readJsonBody(…, { empty: {} })`.
   "canvas.addScratchImage",
+  // api.ts `readJson` reads an empty body as `{}`.
+  "handoff.variant",
   // routes/static-handoff.ts reads with `readJsonBody(…, { empty: {} })`.
   "handoff.sendStatic",
+  // api.ts `readJson` reads an empty body as `{}`.
+  "handoff.session",
 ]);
 
 /**
@@ -342,7 +372,8 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
  * Replace image's upload is up to 2 MB in base64; Add font's local file is up to 5 MB in base64; Add asset's file (up to
  * 2 MB, in base64) is read up to MAX_EDIT_BODY.
  * A checked write whose route reads more than the cap joins this map in the same change. A route with a smaller limit
- * may join it too, so a body over its limit is handed on unjudged and gets the route's own 413 (Send to engineers).
+ * may join it too, so a body over its limit is handed on unjudged and gets the route's own 413 (Send to engineers, the
+ * session hand-off).
  */
 export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["runs.guestCommand", MAX_EDIT_BODY],
@@ -356,6 +387,7 @@ export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["tokens.addFont", ADD_FONT_BODY_MAX],
   ["edit.addAsset", ADD_ASSET_BODY_MAX],
   ["handoff.sendStatic", STATIC_HANDOFF_BODY_MAX],
+  ["handoff.session", SESSION_HANDOFF_BODY_MAX],
 ]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */

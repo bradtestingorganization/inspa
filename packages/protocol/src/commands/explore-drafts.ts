@@ -63,9 +63,31 @@ export const deleteExploreDraftCommand = defineCommand({
   group: "canvas",
   method: "DELETE",
   path: "/api/explore-drafts/:id",
-  summary: "Throw an explore draft away. Restore brings it back.",
+  summary: "Throw an explore draft away, in one change. Restore brings it back. The working tree and every branch stay as they are.",
   request: NoRequestSchema,
-  response: z.object({ ok: z.literal(true), id: ExploreDraftIdSchema }),
+  response: z.object({ ok: z.literal(true), id: ExploreDraftIdSchema, ids: z.array(ExploreDraftIdSchema) }),
+});
+
+export const deleteExploreSetCommand = defineCommand({
+  name: "canvas.deleteExploreSet",
+  group: "canvas",
+  method: "DELETE",
+  path: "/api/explore-drafts",
+  summary:
+    "Throw a whole explore set away in one change (DX-6): the takes of one ask (`<set>-a`, `<set>-b` ...) and the options that lost pick `<set>`. A pick's reasons and metrics stay in Decisions. Restore several brings it back.",
+  /** The query string: `?set=<name>`. */
+  request: z.object({ set: ExploreDraftIdSchema }),
+  response: z.object({ ok: z.literal(true), set: ExploreDraftIdSchema, ids: z.array(ExploreDraftIdSchema).min(1) }),
+});
+
+export const restoreExploreDraftsCommand = defineCommand({
+  name: "canvas.restoreExploreDrafts",
+  group: "canvas",
+  method: "POST",
+  path: "/api/explore-drafts/_restore",
+  summary: "Undo throwing several explore drafts away, in one change: each comes back with the same id and files.",
+  request: z.object({ ids: z.array(ExploreDraftIdSchema).min(1).max(MAX_EXPLORE_FILES) }),
+  response: z.object({ ok: z.literal(true), drafts: z.array(ExploreDraftRecordSchema) }),
 });
 
 export const restoreExploreDraftCommand = defineCommand({
@@ -151,7 +173,9 @@ export const exploreDraftsCommands = [
   createExploreDraftCommand,
   readExploreDraftCommand,
   deleteExploreDraftCommand,
+  deleteExploreSetCommand,
   restoreExploreDraftCommand,
+  restoreExploreDraftsCommand,
   pickExploreDraftCommand,
   makeExploreDraftRealCommand,
 ];

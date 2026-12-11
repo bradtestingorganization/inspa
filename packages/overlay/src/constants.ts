@@ -51,6 +51,12 @@ export const CHIP_LABEL = "chiplabel";
 /** How long the chip's label crossfades when one selection follows another (docs/polish.md: 80 ms, linear). */
 export const CHIP_FADE_MS = 80;
 /**
+ * OV-8 (master doc › E06, POL-Motion's "Drag to reorder"): neighbours make room in 180 ms with --ease-out. The same
+ * numbers as @inspa/kit/reorder's REORDER_MS and the kit's --ease-out (the overlay carries no kit import).
+ */
+export const REORDER_MS = 180;
+export const REORDER_EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+/**
  * Overlay motion (#744, #76), per docs/polish.md. The values are literals that mirror the UI's motion tokens; this
  * sheet lives in the user's app, which has no access to them. Nothing moves under `prefers-reduced-motion: reduce`.
  *

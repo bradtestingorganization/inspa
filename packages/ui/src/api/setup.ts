@@ -5,6 +5,8 @@ export interface InspaConfig {
   appUrl: string;
   /** The project's name, for the breadcrumb (Ink v8). */
   project?: string;
+  /** A draft's own name from Home (#1258): the header shows it in place of `project`. */
+  draftName?: string;
   /** The project's folder on this computer, when the server says (the launcher's recent projects go by it, #1087). */
   root?: string;
   /** The app's framework as the server names it (`Vite + React`), when it says (#146: the Design tab's Project rows). */
@@ -59,6 +61,7 @@ export function setupApi({ call }: Http): SetupApi {
       return {
         appUrl: cfg.appUrl,
         ...(typeof cfg.project === "string" && cfg.project ? { project: cfg.project } : {}),
+        ...(text(cfg.draftName) ? { draftName: cfg.draftName } : {}),
         ...(text(cfg.framework) ? { framework: cfg.framework } : {}),
         ...(text(cfg.styling) ? { styling: cfg.styling } : {}),
       };

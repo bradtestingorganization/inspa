@@ -24,6 +24,7 @@ import { useGlidePill } from "./useGlidePill.js";
 import { useLeaving } from "./useLeaving.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
 import { pickBanner, sessionSignals } from "./banners.js";
+import { bannerMove } from "./bannerMorph.js";
 import { filterItems, menuItems, stepIndex, submenuItems, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
@@ -114,8 +115,12 @@ function BannerSlot() {
   }, [showsViewing, view]);
   // The banner that stops being true leaves on the fade while the next one (if any) enters in the same place.
   const slotRef = useRef<HTMLDivElement>(null);
-  const lastRect = useRef<{ kind: string; rect: DOMRect } | null>(null);
+  const lastRect = useRef<{ kind: string; text: string; rect: DOMRect } | null>(null);
   const kind = banner?.kind ?? null;
+  const text = banner?.text ?? "";
+  // MO-HI-5: the same banner with new words ("2 turns ago" → "3 turns ago") morphs its width on glide while the words
+  // crossfade (BannerText); another kind in its place morphs as before. The rect is measured as drawn, so a morph that
+  // starts mid-morph starts from where it is.
   useLayoutEffect(() => {
     const active = slotRef.current?.querySelector<HTMLElement>('[data-testid="editor-banner"]');
     if (!kind || !active) {
@@ -124,15 +129,20 @@ function BannerSlot() {
     }
     const prev = lastRect.current;
     const next = active.getBoundingClientRect();
-    lastRect.current = { kind, rect: next };
-    if (prev && prev.kind !== kind && prev.rect.width > 0) {
+    lastRect.current = { kind, text, rect: next };
+    const move = bannerMove(
+      prev && { kind: prev.kind, text: prev.text, width: prev.rect.width },
+      { kind, text, width: next.width },
+      active.dataset.state === "opening" && prev?.kind === kind,
+    );
+    if (prev && move !== "none") {
       void liquid.morph(
         active,
         { left: prev.rect.left, top: prev.rect.top, width: prev.rect.width, height: prev.rect.height },
         { spring: "glide", radius: 999 },
       );
     }
-  }, [kind]);
+  }, [kind, text]);
   const shown = useLeaving(banner ? [banner] : [], (b) => b.kind);
   if (!shown.length) return null;
   return (
@@ -147,7 +157,7 @@ function BannerSlot() {
           data-surface="banner"
           data-kind={b.kind}
         >
-          {b.kind === "viewing" && !closing ? <span data-testid="history-viewing">{b.text}</span> : b.text}
+          {b.kind === "viewing" ? <BannerText text={b.text} testId={closing ? undefined : "history-viewing"} /> : b.text}
           {b.kind === "viewing" && (
             <button
               type="button"
@@ -168,6 +178,50 @@ function BannerSlot() {
         </Soft>
       ))}
     </div>
+  );
+}
+
+/**
+ * The Viewing banner's words (V3-10 MO-HI-5): when the distance changes, the new words are keyed in and the old ones
+ * stay over them, out of flow, fading out on the 120 ms fade (V3-01: "crossfades of text that changes in place") until
+ * their animationend, while the new ones fade in. Out of flow, so the banner takes the new width in the same frame and
+ * the slot's width morph carries it. The words are a `[data-counter]`, so they never stretch during the morph. The fade
+ * is opacity only, so it stays under reduced motion (M8); the width morph is instant there (liquid). Words that appear
+ * with the banner do not fade on their own: the banner's enter brings them.
+ */
+function BannerText({ text, testId }: { text: string; testId: string | undefined }) {
+  const [state, setState] = useState<{ key: number; text: string; out: { key: number; text: string } | null }>(() => ({
+    key: 0,
+    text,
+    out: null,
+  }));
+  if (state.text !== text) {
+    // Derived during render: the new words and the old ones' exit land in the same commit (no frame of the old width).
+    setState({ key: state.key + 1, text, out: { key: state.key, text: state.text } });
+  }
+  useEffect(() => {
+    if (!state.out) return;
+    // In case animationend never comes (the banner was hidden, the animation cancelled).
+    const t = setTimeout(() => setState((s) => (s.out ? { ...s, out: null } : s)), 240);
+    return () => clearTimeout(t);
+  }, [state.out]);
+  return (
+    <span className="ed-banner-text" data-counter>
+      {state.out && (
+        <span
+          key={`out-${state.out.key}`}
+          className="ed-banner-text-out"
+          aria-hidden="true"
+          data-testid="history-viewing-out"
+          onAnimationEnd={() => setState((s) => ({ ...s, out: null }))}
+        >
+          {state.out.text}
+        </span>
+      )}
+      <span key={`in-${state.key}`} className={state.key > 0 ? "ed-banner-text-in" : undefined} data-testid={testId}>
+        {state.text}
+      </span>
+    </span>
   );
 }
 
