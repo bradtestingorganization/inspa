@@ -1,11 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseIntent, writeIntent } from "./draft-intent.js";
+import { discoverRoutes } from "./routes.js";
 import {
+  DraftPageError,
+  draftPageSource,
   handoffIntentSection,
+  makeDraftPage,
+  proposedRoute,
   pascalCase,
   promotePrototypeSource,
   promotePrototypesInTree,
@@ -207,5 +213,69 @@ describe("the hand-off carries each promoted draft's intent record (#564)", () =
     expect(readFileSync(path.join(root, "inspa/drafts/welcome/intent.md"), "utf8")).toContain("B  big preview, one button");
     // The section still reads it, with the pick from the take notes.
     expect(handoffIntentSection(root, ["welcome"]).join("\n")).toContain("- **Picked:** B, big preview, one button");
+  });
+});
+
+// SR-6 (#1142): Make it real on a new screen writes its page and wires its route, both or neither.
+const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../e2e/fixtures/react-router-app");
+const read = (f: string) => readFileSync(path.join(root, f), "utf8");
+
+describe("proposedRoute", () => {
+  it("is the screen's name as a route", () => {
+    expect(proposedRoute("Pricing")).toBe("/pricing");
+    expect(proposedRoute("New screen")).toBe("/new-screen");
+    expect(proposedRoute("  Café & Bar! ")).toBe("/cafe-bar");
+    expect(proposedRoute("!!")).toBe("");
+  });
+});
+
+describe("makeDraftPage on a react-router app", () => {
+  beforeEach(() => cpSync(fixture, root, { recursive: true }));
+
+  it("writes the page at the promotion target and adds its route, which discovery reads back", () => {
+    const before = read("src/App.tsx");
+    const made = makeDraftPage(root, { name: "Pricing" });
+    expect(made).toMatchObject({ route: "/pricing", file: "src/pages/Pricing.tsx", component: "Pricing", routerFile: "src/App.tsx" });
+    expect(made.files).toEqual(["src/pages/Pricing.tsx", "src/App.tsx"]);
+    expect(read("src/pages/Pricing.tsx")).toBe(draftPageSource("Pricing", "Pricing"));
+    expect(read("src/App.tsx")).not.toBe(before);
+    const route = discoverRoutes(root).routes.find((r) => r.path === "/pricing");
+    expect(route?.page?.file).toBe("src/pages/Pricing.tsx");
+  });
+
+  it("takes an edited route and a screen draft's code", () => {
+    mkdirSync(path.join(root, "inspa/drafts/pricing"), { recursive: true });
+    writeFileSync(
+      path.join(root, "inspa/drafts/pricing/A.tsx"),
+      'import { Sidebar } from "../../../src/layout/Sidebar.js";\nexport default function Draft() {\n  return <Sidebar />;\n}\n',
+    );
+    const made = makeDraftPage(root, { name: "Pricing", route: "/plans", draft: "pricing" });
+    expect(made).toMatchObject({ route: "/plans", file: "src/pages/Plans.tsx", component: "Plans" });
+    expect(read("src/pages/Plans.tsx")).toContain('from "../layout/Sidebar.js"');
+  });
+
+  it("puts nothing on disk when the route is refused", () => {
+    const before = read("src/App.tsx");
+    expect(() => makeDraftPage(root, { name: "Projects again", route: "/projects" })).toThrow(DraftPageError);
+    expect(existsSync(path.join(root, "src/pages"))).toBe(false);
+    expect(read("src/App.tsx")).toBe(before);
+  });
+
+  it("refuses a page file that is already there, and a nameless screen", () => {
+    mkdirSync(path.join(root, "src/pages"), { recursive: true });
+    writeFileSync(path.join(root, "src/pages/Pricing.tsx"), "export default function Pricing() { return null; }\n");
+    expect(() => makeDraftPage(root, { name: "Pricing" })).toThrow(expect.objectContaining({ reason: "taken" }));
+    expect(() => makeDraftPage(root, { name: "?!" })).toThrow(expect.objectContaining({ reason: "invalid" }));
+    expect(() => makeDraftPage(root, { name: "Invoice", route: "/invoices/:id" })).toThrow(expect.objectContaining({ reason: "invalid" }));
+  });
+});
+
+describe("makeDraftPage on an app with no router config", () => {
+  it("refuses with no-router and leaves no page behind", () => {
+    mkdirSync(path.join(root, "src"), { recursive: true });
+    writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "x", dependencies: { react: "19.0.0" } }));
+    writeFileSync(path.join(root, "src/App.tsx"), 'export function App() {\n  return <a href="/invoices">Invoices</a>;\n}\n');
+    expect(() => makeDraftPage(root, { name: "Pricing" })).toThrow(expect.objectContaining({ reason: "no-router" }));
+    expect(existsSync(path.join(root, "src/pages"))).toBe(false);
   });
 });

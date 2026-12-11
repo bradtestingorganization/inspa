@@ -19,7 +19,7 @@
  *   It uses a temporary index only: no checkout, no working-tree writes.
  */
 import { execFile } from "node:child_process";
-import { readdirSync, statSync, type Dirent } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Dirent } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,6 +28,8 @@ import { DRAFT_FIRST_TAKE, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, screenDr
 import { PICKED_MIX, pickedTake, readIntent, type IntentRecord, type IntentTake } from "./draft-intent.js";
 import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
+import { discoverRoutes } from "./routes.js";
+import { addRouteDeclaration, checkRoutePath, RouteWireError, type RouteWireReason } from "./route-wire.js";
 import { clipText, safeText } from "./pr-body.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
@@ -384,4 +386,139 @@ export function exploreDesignSystem(root: string, config: InspaConfig = loadConf
   const tokens = discoverTokens(root, config).tokens.map((t) => ({ name: t.name, value: t.value, file: t.file }));
   if (components.length > 0) return { source: "repo", components, tokens };
   return { source: "starter", starterKit: EXPLORE_STARTER_KIT, components, tokens };
+}
+
+/**
+ * Screens are routes, SR-6 (#1142; master doc › PM-Specs-SR, Terms › Make it real): the route a new screen proposes
+ * from its name, `Pricing` → `/pricing`, `New screen` → `/new-screen`. Empty when the name has no letters or digits.
+ */
+export function proposedRoute(name: string): string {
+  const slug = String(name ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/, "");
+  return slug ? `/${slug}` : "";
+}
+
+/** Why Make it real couldn't make a page: a route-wire refusal (SR-5), or `taken` (the page file is there already). */
+export type DraftPageReason = RouteWireReason | "taken";
+
+export class DraftPageError extends Error {
+  constructor(
+    message: string,
+    readonly reason: DraftPageReason,
+  ) {
+    super(message);
+    this.name = "DraftPageError";
+  }
+}
+
+export interface DraftPageInput {
+  /** The screen's name as the designer typed it ("Pricing"): the page's title and component name. */
+  name: string;
+  /** Its route; {@link proposedRoute} of the name when left out. */
+  route?: string;
+  /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder page without one. */
+  draft?: string;
+}
+
+export interface DraftPage {
+  route: string;
+  /** The page file, root-relative, at {@link promotionTarget}. */
+  file: string;
+  /** The component the router renders (the page's default export). */
+  component: string;
+  /** What kind of router the app has (SR-1's `discoverRoutes`). */
+  router: string;
+  /** The router file the route was added to; unset for a file router, where the page file is the route. */
+  routerFile?: string;
+  /** Root-relative files written: the page, and the router file when one changed. */
+  files: string[];
+}
+
+/** The placeholder page for a screen with nothing drawn in code yet: its title in a `<main>`, a default export. */
+export function draftPageSource(component: string, title: string): string {
+  const text = title.replace(/[{}<>]/g, "").trim() || component;
+  return [
+    `// Page made with Inspa (Make it real on the ${text} screen).`,
+    `export default function ${component}() {`,
+    "  return (",
+    "    <main>",
+    `      <h1>${text}</h1>`,
+    "    </main>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Make it real on a new screen (SR-6): writes its page at {@link promotionTarget} (the draft's code re-pointed for
+ * its new place, or a placeholder titled with the name) and wires its route with SR-5's `addRouteDeclaration`. Both
+ * or neither: when the route can't be added (no router config inspa can read, a duplicate, several router files),
+ * the page file and any folder made for it are removed again and the refusal is thrown as a {@link DraftPageError}
+ * with the route-wire reason. The caller records the writes as one session step, so one Undo takes back both.
+ */
+export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
+  const name = String(input.name ?? "").trim();
+  const route = input.route?.trim() || proposedRoute(name);
+  if (!route) throw new DraftPageError("Name the screen first: its route comes from its name", "invalid");
+  try {
+    checkRoutePath(route);
+  } catch (e) {
+    if (e instanceof RouteWireError) throw new DraftPageError(e.message, e.reason);
+    throw e;
+  }
+  if (!validPromotionRoute(route) || /[:*]/.test(route)) throw new DraftPageError(`Not a route for a new page: ${JSON.stringify(route)}`, "invalid");
+  const last = route.split("/").filter(Boolean).pop() ?? "";
+  const slug = proposedRoute(last).slice(1) || proposedRoute(name).slice(1) || "home";
+  const target = promotionTarget(root, slug);
+  const file = target.file;
+  const named = pascalCase(slug);
+  const component = /^[A-Z]/.test(named) ? named : `Page${named}`;
+  const abs = path.join(root, file);
+  if (existsSync(abs)) throw new DraftPageError(`${file} already exists, so the page wasn't made`, "taken");
+  // Asked before the page is written: a new pages folder can make a hand-rolled app look like a file router.
+  const router = discoverRoutes(root).router;
+  if (router === "links" || router === "none")
+    throw new DraftPageError("This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made", "no-router");
+
+  let code = draftPageSource(component, name || titleOfSlug(slug));
+  if (input.draft !== undefined) {
+    if (!isDraftName(input.draft)) throw new DraftPageError(`Not a draft name: ${JSON.stringify(input.draft)}`, "invalid");
+    const from = screenDraftFile(input.draft);
+    const src = path.join(root, from);
+    if (existsSync(src)) code = promotePrototypeSource(readFileSync(src, "utf8"), from, file, new Map()).code;
+  }
+
+  // The first folder this write makes, so a refusal takes it away again.
+  let made: string | undefined;
+  for (let dir = path.dirname(abs); dir.startsWith(root) && dir !== root && !existsSync(dir); dir = path.dirname(dir)) made = dir;
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, code);
+  try {
+    const wired = addRouteDeclaration(root, route, file, component);
+    return {
+      route,
+      file,
+      component,
+      router: wired.router,
+      ...(wired.file ? { routerFile: wired.file } : {}),
+      files: wired.changed && wired.file ? [file, wired.file] : [file],
+    };
+  } catch (e) {
+    rmSync(abs, { force: true });
+    if (made) rmSync(made, { recursive: true, force: true });
+    if (e instanceof RouteWireError) throw new DraftPageError(e.message, e.reason);
+    throw e;
+  }
+}
+
+/** `new-screen` → `New screen`. */
+function titleOfSlug(slug: string): string {
+  const words = slug.replace(/-+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Page";
 }
