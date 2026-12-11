@@ -28,6 +28,7 @@ import {
   chipText,
   createOverlayStore,
   elementKey,
+  forgetLanded,
   landedPath,
   markHandled,
   OverlayContext,
@@ -572,6 +573,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         rehover.current();
       });
     };
+    const dropLanded = (id: string) => {
+      if (id in store.getState().landed) store.setState((s) => ({ landed: forgetLanded(s.landed, id) }));
+    };
     const keep = new Set<string>();
     for (const f of frames) {
       if (f.draft || !f.src) continue;
@@ -579,6 +583,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const had = bridges.current.get(f.id);
       if (had?.src === f.src) continue;
       had?.bridge.close();
+      // SR-3: a new page; where the old one landed no longer says anything about this frame.
+      dropLanded(f.id);
       const origin = frameOrigin(f.src, location.href);
       if (!origin) continue;
       const bridge = createBridge(window, () => iframeOf(f.id)?.contentWindow, origin);
@@ -621,6 +627,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       b.bridge.close();
       bridges.current.delete(id);
       trees.current.delete(id);
+      dropLanded(id);
       if (!frames.some((f) => f.id === id)) store.setState((s) => ({ srcs: Object.fromEntries(Object.entries(s.srcs).filter(([k]) => k !== id)) }));
     }
     // A frame's load (capture: load does not bubble) means a new page: ask for its boxes.
