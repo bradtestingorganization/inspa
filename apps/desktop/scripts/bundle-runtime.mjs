@@ -10,7 +10,8 @@
 // 2. Builds and packs the workspace packages the app installs (npm pack) and installs them with
 //    --omit=dev --omit=optional --no-bin-links --ignore-scripts into resources/app/. --omit=optional leaves out the
 //    Claude Code and Codex executables (713 MB), which their SDKs pull in as optional per-platform packages: the
-//    app finds or fetches an agent when it is first used (ADR, Agents). The script fails if one got in anyway,
+//    app finds or fetches an agent when it is first used (ADR, Agents; that find/fetch code is #1390, engine lane,
+//    not landed yet: point this at its module once it does). The script fails if one got in anyway,
 //    and removes source maps and type declarations, which nothing runs.
 // 3. Lists every Mach-O file in resources/macho.txt (the inventory the signed build, #1486, signs), prints the size
 //    of each top-level folder and fails over the budget (280 MiB for runtime/ and app/ together).
