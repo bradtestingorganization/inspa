@@ -118,4 +118,19 @@ describe("checkTypes (#1143, QH-1)", () => {
     expect(retryNote(r)).toContain("src/total.ts line 4: Type error TS2322");
     expect(retryNote(r)).toContain("(from typescript)");
   });
+
+  it("type-checks the same step once when it is looked at twice", async () => {
+    await writeFile(join(root, "tsconfig.json"), TSCONFIG);
+    await writeFile(join(root, "src/total.ts"), GOOD);
+    let calls = 0;
+    // The first check reads the clock three times; from the fourth read on it jumps 10 s a read, so a re-check is over budget.
+    const critic = typeCheck({ now: () => (++calls > 3 ? calls * 10_000 : 0) });
+    const input = { ...step("src/total.ts", GOOD, `${GOOD}${BAD_LINE}\n`), attempt: 1 };
+    const once = await critic.review(input);
+    expect(once).toEqual([expect.objectContaining({ blocking: true })]);
+    expect(await critic.review({ ...input, attempt: 1 })).toBe(once);
+    // A different step is checked again.
+    const other = await critic.review({ ...step("src/total.ts", GOOD, `${GOOD}export const z: number = 0;\n`), attempt: 1 });
+    expect(other).toEqual([expect.objectContaining({ blocking: false, message: "Couldn't check types: it took over 4 s." })]);
+  });
 });

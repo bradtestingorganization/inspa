@@ -16,6 +16,7 @@
  * It is a {@link CheckCritic}: its findings are `kind: "critic"` with `by: "typescript"` (the protocol has no kind of
  * its own for it yet; the run card shows them as a critic's finding with the compiler's message).
  */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { CheckFinding } from "@inspa/protocol";
@@ -255,12 +256,24 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
   }));
 }
 
-/** The check-pass hook that type-checks a step (`runEdit` adds it with the critics). */
+/**
+ * The check-pass hook that type-checks a step (`runEdit` adds it with the critics). The same step looked at twice (the
+ * look before it lands, then the one it lands with) is type-checked once: the last result is kept, keyed by the step's
+ * TypeScript files and their contents.
+ */
 export function typeCheck(options: TypeCheckOptions = {}): CheckCritic {
+  let last: { key: string; findings: CheckFinding[] } | undefined;
   return {
     name: TYPE_CHECK_NAME,
     async review(input) {
-      return checkTypes(input, options);
+      const files = input.files.filter((f) => TS_FILE.test(f)).sort();
+      const key = createHash("sha1")
+        .update(JSON.stringify([resolve(input.root), files, files.map((f) => input.before[f] ?? null), files.map((f) => input.after[f] ?? null)]))
+        .digest("hex");
+      if (last?.key === key) return last.findings;
+      const findings = checkTypes(input, options);
+      last = { key, findings };
+      return findings;
     },
   };
 }
