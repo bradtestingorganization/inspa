@@ -137,6 +137,8 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
     expect(b.x, "beside the frame, to its right").toBeGreaterThan(s1.x + s1.width);
     expect(Math.abs(b.y - s1.y), "top-aligned with the frame").toBeLessThanOrEqual(8);
   }
+  // The camera eased out to take in the frame and its pile: both losers are on screen.
+  for (const l of await losers(page).all()) await expect(l).toBeInViewport({ ratio: 0.5 });
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("ControlOrMeta+1");
@@ -163,12 +165,12 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
   await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 30_000 });
   // Throw both away: the chip goes.
-  const headers = { origin: new URL(baseUrl).origin };
+  const headers = { origin: new URL(baseUrl).origin, "content-type": "application/json" };
   const drafts = (await (await request.get(new URL("/api/explore-drafts", baseUrl).toString())).json()) as { drafts: { id: string; rejected?: unknown }[] };
   const rejected = drafts.drafts.filter((d) => d.rejected);
   expect(rejected).toHaveLength(2);
   for (const d of rejected) {
-    const res = await request.delete(new URL(`/api/explore-drafts/${d.id}`, baseUrl).toString(), { headers });
+    const res = await request.delete(new URL(`/api/explore-drafts/${d.id}`, baseUrl).toString(), { headers, data: {} });
     expect(res.status(), await res.text()).toBe(200);
   }
   await page.evaluate(() => window.dispatchEvent(new Event("inspa:drafts-changed")));
