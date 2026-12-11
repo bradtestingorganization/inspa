@@ -6,8 +6,10 @@
 #
 #   install   macOS and Windows: apps/desktop/scripts/bundle-runtime.mjs builds the desktop bundle's runtime (its own
 #             Node and the packed CLI, unsigned; signing stays #41) and installs it INTO the fresh profile; the specs
-#             run it there (INSPA_E2E_DESKTOP_RESOURCES), as the Tauri shell does. Linux: there is no desktop bundle
-#             (bundle-runtime targets macOS and Windows), so the repo's built CLI, what a debug shell runs.
+#             run it there (INSPA_E2E_DESKTOP_RESOURCES), as the Tauri shell does. Only ON-8's spec reads that
+#             variable: ON-6's direct edit always runs the repo CLI, and the summary's "runs on" column says which.
+#             Linux: there is no desktop bundle (bundle-runtime targets macOS and Windows), so the repo's built CLI,
+#             what a debug shell runs.
 #   profile   every OS: a home whose path has spaces and a non-ASCII user name (`Users/Zoë Ångström-Øster`): the temp
 #             folder (where the launcher keeps its INSPA_CONFIG_DIR and the bundle is installed) and, on Windows,
 #             USERPROFILE / APPDATA / LOCALAPPDATA point into it for the test step.
@@ -101,7 +103,10 @@ jobs:
       - name: phase times
         if: always()
         run: |
-          if [ -n "${INSPA_E2E_DESKTOP_RESOURCES:-}" ]; then runs_on="desktop bundle runtime, installed in the profile"; else runs_on="repo CLI (no desktop bundle on Linux)"; fi
+          # Only ON-8's spec runs a bundle (INSPA_E2E_DESKTOP_RESOURCES); ON-6's always starts the repo CLI.
+          if [ -z "${INSPA_E2E_DESKTOP_RESOURCES:-}" ]; then runs_on="repo CLI (no desktop bundle on Linux)"
+          elif [ -f e2e/first-accepted.spec.ts ]; then runs_on="first-accepted: desktop bundle installed in the profile; first-change: repo CLI"
+          else runs_on="repo CLI (bundle installed, not exercised: ON-8's spec, #1592, is not on this ref)"; fi
           mkdir -p "$RUNNER_TEMP/onboarding-os"
           node scripts/onboarding-os.mjs collect --report "$RUNNER_TEMP/onboarding-os/playwright.json" \
             --os "${{ matrix.name }}" --runs-on "$runs_on" --out "$RUNNER_TEMP/onboarding-os/${{ matrix.name }}.json" >> "$GITHUB_STEP_SUMMARY"
