@@ -322,7 +322,7 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words)
  * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
- * and an explore pick or restore (explore-drafts-api.ts `EXPLORE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
+ * and an explore pick or restore (explore-drafts-api.ts `EXPLORE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
  * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
