@@ -143,25 +143,43 @@ for (const theme of ["light", "dark"] as const) {
 
 test("suggestions show within 50 ms of a key, and the composer never sits under the open panel", async ({ page }) => {
   await open(page);
+  // Timed once the first screen's app has booted (#1368): its boot shares this page's main thread, and a key timed
+  // during it measured a 44 ms garbage collection and a starved CI runner, not the composer (71 ms on main-e2e at
+  // 62ab711; the composer's own render and commit take about 15 ms). Five keys, and the median keeps the 50 ms budget.
+  const first = page.getByTestId("editor-frame").first();
+  await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
+  await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.keyboard.press("ControlOrMeta+k");
-  const ms = await page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')!;
-        const t0 = performance.now();
-        const mo = new MutationObserver(() => {
-          if (document.querySelector('[data-testid="composer-sugg"]')) {
-            mo.disconnect();
-            resolve(performance.now() - t0);
-          }
-        });
-        mo.observe(document.body, { childList: true, subtree: true });
-        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-        set.call(input, "da");
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }),
-  );
-  expect(ms).toBeLessThan(50);
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    times.push(
+      await page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')!;
+            const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+            const type = (text: string) => {
+              set.call(input, text);
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            // An empty input has no suggestions, so each key starts from none.
+            type("");
+            if (document.querySelector('[data-testid="composer-sugg"]')) return reject(new Error("suggestions with an empty input"));
+            const t0 = performance.now();
+            const mo = new MutationObserver(() => {
+              if (document.querySelector('[data-testid="composer-sugg"]')) {
+                mo.disconnect();
+                resolve(performance.now() - t0);
+              }
+            });
+            mo.observe(document.body, { childList: true, subtree: true });
+            type("da");
+          }),
+      ),
+    );
+  }
+  const median = [...times].sort((a, b) => a - b)[2]!;
+  expect(median, `ms from a key to the suggestions, five keys: ${times.map((t) => t.toFixed(1)).join(", ")}`).toBeLessThan(50);
   await page.keyboard.press("Escape");
 
   await page.getByTestId("rail-screens").click();
