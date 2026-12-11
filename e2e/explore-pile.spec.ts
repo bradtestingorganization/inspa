@@ -2,7 +2,8 @@
 // findable (DX-8, #1313; master doc › V3-08 "Explore pile", MO-CM-14, PF-Explore Decide), on examples/ledgerly with
 // INSPA_AGENT=fake:
 //   1. ×3 → pick B: within 1 s of the pick landing the Invoices frame carries `explore-pile` "2 explore drafts"; 10 s
-//      later it is still there. The losers travelled into it (data-folding while they did).
+//      later (page time, on Playwright's fake clock: no 10 s of wall time) it is still there. The losers travelled
+//      into it (data-folding while they did).
 //   2. Click it: A and C come in beside the frame with their Rejected chips and the pick's reason; Screens › Drafts is
 //      on. Esc folds them back.
 //   3. Reload: the chip is still there (it reads the explore ref). Throw both away: the chip goes.
@@ -44,7 +45,21 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+/** One MessageChannel round trip (not a timer, so the fake clock doesn't hold it): React renders what a timer did. */
+const settle = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => resolve();
+        channel.port2.postMessage(0);
+      }),
+  );
+
 async function open(page: Page) {
+  // The fake clock goes in before the page loads, so every timer the editor makes runs on it (time still flows
+  // normally until the spec fast-forwards it).
+  await page.clock.install();
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
@@ -120,10 +135,13 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   // The camera came back to the Invoices frame with the pick (MO-CM-14), so the chip is on screen.
   await expect(pile(page)).toBeInViewport();
   await page.screenshot({ path: info.outputPath("pile-folded-light.png") });
-  // At rest (pointer off the frame, nothing selected) it stays: the losers are findable 10 s on.
+  // At rest (pointer off the frame, nothing selected) it stays: the losers are findable 10 s on. fastForward fires
+  // every timer due in those 10 s of page time without waiting them out (runFor would replay each of the editor's
+  // frames and intervals one by one, which costs most of the 10 s it saves).
   await page.mouse.move(720, 880);
-  await page.waitForTimeout(10_000);
-  await expect(pile(page)).toHaveText("2 explore drafts");
+  await page.clock.fastForward(10_000);
+  await settle(page);
+  await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 1000 });
   await expect(pile(page)).toBeVisible();
 
   // 2. Click it: A and C beside the frame, Rejected with the pick's reason; Screens › Drafts on. Esc folds them.
@@ -152,8 +170,14 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   await expect(page.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("ControlOrMeta+1");
   await page.screenshot({ path: info.outputPath("pile-unfolded-light.png") });
+  const chipColours = () => pile(page).evaluate((el) => `${getComputedStyle(el).color} ${getComputedStyle(el).backgroundColor}`);
+  const lightColours = await chipColours();
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.waitForTimeout(400);
+  // Shoot once the chip wears the dark tokens and the OS-theme crossfade (MO-TH-1) has played out.
+  await expect.poll(chipColours).not.toBe(lightColours);
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
+  );
   await page.screenshot({ path: info.outputPath("pile-unfolded-dark.png") });
   await page.mouse.click(5, 450);
   await page.keyboard.press("Escape");

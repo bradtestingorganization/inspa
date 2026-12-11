@@ -3,7 +3,8 @@
 // the real daemon's explore-draft routes on a demo copy, INSPA_AGENT=fake:
 //   1. Make this ×3 (plans-a, plans-b, plans-c) → the frame menu's Throw away on C: the frame leaves the canvas, the
 //      explore ref's tree no longer holds C, and `git status`, HEAD and every branch are as they were.
-//   2. The toast's Undo (it stays 10 s) brings C back with the same id and content.
+//   2. The toast's Undo (it stays 10 s) brings C back with the same id and content. The 10 s are page time on
+//      Playwright's fake clock: Undo still works 8.5 s on, and the set's toast in 3 is gone 10 s on, without the wait.
 //   3. Pick B with reasons, then Throw away the set from B's frame menu: every take goes in one change, and Decisions
 //      still finds the pick with its reasons, the losers marked thrown away.
 import type { ChildProcess } from "node:child_process";
@@ -57,7 +58,43 @@ const exploreRef = () => git(app, "for-each-ref", "--format=%(refname)", "refs/i
 const exploreTree = () => git(app, "ls-tree", "--name-only", exploreRef()).split("\n");
 const untouched = () => ({ status: git(app, "status", "--porcelain"), head: git(app, "rev-parse", "HEAD"), branches: git(app, "for-each-ref", "refs/heads") });
 
+/** One MessageChannel round trip (not a timer, so the fake clock doesn't hold it): React renders what a timer did. */
+const settle = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => resolve();
+        channel.port2.postMessage(0);
+      }),
+  );
+
+/** The page's clock (fake once installed): what the toast timer counts in. */
+const pageNow = (page: Page) => page.evaluate(() => Date.now());
+
+/**
+ * Moves the pointer off the toasts (hovering them pauses their timer), jumps the page clock to `ms` after `since` (a
+ * `pageNow`), firing every timer due on the way without waiting it out, and holds it there until `page.clock.resume()`.
+ * Counting from `since` keeps the real time the spec spent meanwhile (a screenshot, git calls) inside the budget, and
+ * holding keeps the real time Playwright spends acting next (finding and clicking Undo) out of it.
+ */
+async function jumpTo(page: Page, since: number, ms: number) {
+  await page.mouse.move(5, 450);
+  await page.clock.pauseAt(since + ms);
+  await settle(page);
+}
+
 async function open(page: Page, id: string) {
+  // The fake clock goes in before the page loads, so the toast's timer runs on it (time flows normally until jumpTo).
+  await page.clock.install();
+  // No welcome toast: on the fast-forwarded clock it would be leaving just as the spec reaches for Undo.
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("inspa.editor.welcomed", "1");
+    } catch {
+      /* private window */
+    }
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
@@ -96,15 +133,17 @@ test("Throw away takes option C off the canvas and out of the explore drafts; Un
   await expect(frame(page, "plans-c")).toHaveCount(0, { timeout: 15_000 });
   const t = toast(page).filter({ hasText: "Threw away plans-c" });
   await expect(t).toBeVisible();
+  const shown = await pageNow(page);
   await page.screenshot({ path: info.outputPath("throw-away-toast.png") });
   // AC1: the explore ref no longer reaches C; nothing in the project moved.
   expect(exploreTree()).not.toContain("plans-c");
   expect(untouched()).toEqual(before);
 
   // AC2: Undo within 10 s brings the same C back. Past the default 8 s the toast is still there.
-  await page.waitForTimeout(8_500);
-  await expect(t).toBeVisible();
+  await jumpTo(page, shown, 8_500);
+  await expect(t).toBeVisible({ timeout: 1000 });
   await t.getByRole("button", { name: "Undo" }).click();
+  await page.clock.resume();
   await expect(frame(page, "plans-c")).toHaveCount(1, { timeout: 15_000 });
   await expect(toast(page).filter({ hasText: "Brought back plans-c" })).toBeVisible();
   expect(await (await api(request, "get", "/api/explore-drafts/plans-c")).json()).toEqual(c);
@@ -127,8 +166,15 @@ test("Throw away the set after a pick: every take goes in one change, and Decisi
   await openMenu(page, "plans-b");
   await menu(page).locator('[data-item="throwAwaySet"]').click();
   await expect(frame(page, "plans-b")).toHaveCount(0, { timeout: 15_000 });
-  await expect(toast(page).filter({ hasText: "Threw away plans: 3 drafts" })).toBeVisible();
+  const t = toast(page).filter({ hasText: "Threw away plans: 3 drafts" });
+  await expect(t).toBeVisible();
+  const shown = await pageNow(page);
   await page.screenshot({ path: info.outputPath("throw-away-set-toast.png") });
+  // Its Undo stays 10 s (THROW_AWAY_UNDO_MS, the same toast as C's above, which was still there 8.5 s on), then goes.
+  await jumpTo(page, shown, 10_000);
+  await expect(t).toHaveCount(0, { timeout: 1000 });
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await page.clock.resume();
 
   // One change to the explore ref, holding none of the takes; the project is as it was.
   expect(git(app, "rev-list", "--count", `${tip}..${exploreRef()}`)).toBe("1");
