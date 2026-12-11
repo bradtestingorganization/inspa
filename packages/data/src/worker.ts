@@ -9,6 +9,9 @@
  *   it is reported to the page and answered with an empty 200; anything that isn't an API call goes to the network.
  * - The fixtures come from `GET /__inspa/data/fixtures` (the matcher's `FixtureSet` as JSON, ETag'd), re-checked at most
  *   every `REFRESH_MS` while requests flow, so a hand edit shows on the next request with no reload and no push channel.
+ *   A page load (a navigation in the worker's scope) always re-checks on its first request: a state saved a moment ago
+ *   (Save as state, then pick it) is in the set the new page reads, not a fallback to `data/` from a set up to
+ *   `REFRESH_MS` old (#1147, data-writes e2e).
  * - The worker belongs to one daemon session: its URL carries the session token, which the fixtures call sends back.
  *   When the daemon is gone or is another session (network error, 401, 403, 404) the worker unregisters itself and
  *   every request passes through.
@@ -188,6 +191,8 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   g.addEventListener("activate", (e) => e.waitUntil(g.clients.claim()));
   g.addEventListener("fetch", (e) => {
     const req = e.request;
+    // A new page: its first fixture request re-checks (a 304 when nothing changed), so it never reads a stale set.
+    if (req.mode === "navigate") checkedAt = Number.NEGATIVE_INFINITY;
     if (dead || req.destination !== "" || !/^https?:/.test(req.url) || new URL(req.url).pathname.startsWith("/__inspa/")) return;
     e.respondWith(answer(e));
   });
