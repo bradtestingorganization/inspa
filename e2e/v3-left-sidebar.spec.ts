@@ -439,10 +439,28 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   const shares = await screensRendering(page, ".page-header", "column-gap", "13px");
   expect(shares, "Dashboard renders PageHeader, so at least its own screen shares the finding").toBeGreaterThan(0);
   test.info().annotations.push({ type: "T-LS-10", description: `before ${before}, shared by ${shares} screens` });
+  // MO-LS-12 holds the check for only 420 ms (300 ms, then a 120 ms exit): on a busy runner the first poll after the
+  // click can land after the row has left (#1147: no row at the 2 s check, the panel already saying "Used --space-3").
+  // Record the row's states in the page from before the click: listed, fixed (its check), leaving, gone.
+  await list.evaluate((el, t) => {
+    const states: string[] = [];
+    (window as unknown as { __fixStates: string[] }).__fixStates = states;
+    const read = () => {
+      const r = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="checks-row"]')).find((x) => x.querySelector(".t")?.textContent === t);
+      const s = !r ? "gone" : r.hasAttribute("data-leaving") ? "leaving" : r.hasAttribute("data-fixed") ? "fixed" : "listed";
+      if (states[states.length - 1] !== s) states.push(s);
+    };
+    read();
+    new MutationObserver(read).observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-fixed", "data-leaving"] });
+  }, what);
   await row.getByTestId("checks-fix").click();
   // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
-  await expect(list.getByTestId("checks-row").filter({ hasText: what }).first()).toHaveAttribute("data-fixed", "", { timeout: 2000 });
+  const fixStates = () => page.evaluate(() => (window as unknown as { __fixStates: string[] }).__fixStates);
+  await expect.poll(fixStates, { timeout: 2000 }).toContain("fixed");
   await expect(list.getByTestId("checks-row").filter({ hasText: what })).toHaveCount(0, { timeout: 30_000 });
+  const seen = await fixStates();
+  expect(seen[0], "the row was listed before the click").toBe("listed");
+  expect(seen.indexOf("fixed"), `its check shows before it leaves (${seen.join(" → ")})`).toBeLessThan(seen.lastIndexOf("gone"));
   // Dashboard's own count drops at once (the panel keeps reading it); the other screens' drop when the rail's background
   // sweep reads them again (every 20 s, up to 3 s a screen), so the poll gives it more than one sweep.
   await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - shares);
