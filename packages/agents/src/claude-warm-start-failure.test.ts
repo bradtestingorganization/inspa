@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ClaudeAgent, type QueryFn, type SdkMessage } from "./claude.js";
 import { WarmPool, type StartupFn } from "./claude-warm.js";
-import type { AgentEvent, EditTask } from "./types.js";
+import type { AgentEvent, EditTask } from "./adapter.js";
 
 let dir: string;
 beforeEach(async () => {
