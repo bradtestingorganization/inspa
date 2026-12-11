@@ -15,10 +15,10 @@ export const ROUTE_MIN_PX = 200;
 export const CHIPS_MIN_PX = 260;
 /**
  * Under this many on-screen px of frame width the chips collapse to the state chip and the frame menu's ⋯ (AU-4 #1193):
- * the name, the state, size and theme islands and ⋯ need about this much, so below it they would run past the frame's
+ * the name, the state, size and theme islands and ⋯ need about this much once the route has given way, so below it they would run past the frame's
  * right edge into the next frame's header (a 1280 frame at 24% is 307 px). Size and theme stay in the inspector.
  */
-export const CHIPS_ALL_MIN_PX = 480;
+export const CHIPS_ALL_MIN_PX = 440;
 /** Under this zoom only the name shows. */
 export const NAME_ONLY_ZOOM = 0.15;
 

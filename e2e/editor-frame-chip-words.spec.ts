@@ -55,7 +55,7 @@ async function open(page: Page, scheme: "light" | "dark" = "light") {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
-  // Fit both frames (about 45%: each 1280 frame is wider on screen than the 480 px every chip needs).
+  // Fit both frames (about 45%: each 1280 frame is wider on screen than the 440 px every chip needs).
   await page.keyboard.press("Shift+!");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   // The app has declared its fixture states (inspa:ready).

@@ -10,7 +10,7 @@
  * asks the host to `move` it. Double-click the name to rename the canvas label (`rename`); the route never changes.
  *
  * Chips: the other frame tickets add theirs with `registerFrameChip` (state FR-3, size FR-5, theme FR-6, menu FR-11)
- * and never edit this file. Under 480 px of frame on screen only the `state` chip and the ⋯ frame menu show, so the
+ * and never edit this file. Under 440 px of frame on screen only the `state` chip and the ⋯ frame menu show, so the
  * chips never run into the next frame's header at low zoom (AU-4 #1193); under 260 px only the `state` chip; under 15%
  * zoom none does. A chip's
  * `Host` part is mounted in every header at every size, so what it holds (the frame menu a right-click opens) still

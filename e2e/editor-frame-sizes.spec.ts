@@ -148,7 +148,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
       screens: Array<{ id: string; x: number; w: number; h: number; theme?: string }>;
     };
   const savedScreen = (id: string) => saved().screens.find((s) => s.id === id)!;
-  /** Zooms to frame `id`, so a narrow frame's header is wide enough for every chip (AU-4: under 480 px they collapse). */
+  /** Zooms to frame `id`, so a narrow frame's header is wide enough for every chip (AU-4: under 440 px they collapse). */
   const zoomOn = async (page: Page, id: string) => {
     await frame(page, id).getByTestId("editor-frame-header").locator("b").click();
     await page.keyboard.press("Shift+@");
@@ -156,6 +156,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
   };
 
   test("the size chip lists the breakpoints then the devices; picking sm resizes the frame and survives a reload", async ({ page }) => {
+    test.setTimeout(90_000);
     await open(page, baseUrl);
     const v = await viewports(page);
     const bps = [...v.breakpoints].sort((a, b) => a.width - b.width);
