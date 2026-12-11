@@ -52,3 +52,46 @@ export function stepShotsView(r: Pick<SessionShots, "steps" | "fix">, n: number)
     ...(why ? { why } : {}),
   };
 }
+
+/**
+ * How old a shots list may be before a step it shows as still being shot is asked about again. History asks again
+ * every 1.5 s while the after picture is being taken, so each of its polls reads a new list, and every card polling
+ * in the same moment shares it.
+ */
+export const PENDING_STALE_MS = 1000;
+
+/**
+ * One shots list for the whole of History (#1477): before, each mounted change fetched and parsed all of
+ * `GET /api/session/shots?wait=0` for its own step, so opening a 170-turn History made 170 requests and parsed the
+ * whole list each time (quadratic, and long main-thread tasks, E14 SY-6, T-MO-08). Now the list is fetched once and
+ * every card reads its step from it. It is fetched again only when there can be new shots:
+ *   - `key` changed: the session has a new step (or moved), so the host passes something that changes with the steps;
+ *   - the asked step is still being shot (`pending`) and the list is older than {@link PENDING_STALE_MS}.
+ * Calls in the same moment share one request. A failed request is not kept, so the next call asks again.
+ */
+export function shotsCache(
+  fetchShots: () => Promise<Pick<SessionShots, "steps" | "fix">>,
+  now: () => number = Date.now,
+): (key: string, n: number) => Promise<StepShotsView> {
+  type Held = { key: string; at: number; list: Promise<Pick<SessionShots, "steps" | "fix">> };
+  let held: Held | null = null;
+  const ask = (key: string): Held => {
+    const entry: Held = { key, at: now(), list: fetchShots() };
+    held = entry;
+    entry.list.catch(() => {
+      if (held === entry) held = null;
+    });
+    return entry;
+  };
+  return async (key, n) => {
+    const entry = held?.key === key ? held : ask(key);
+    let list = await entry.list;
+    if (list.steps.find((s) => s.n === n)?.pending) {
+      // Another card may already have asked again while this one waited: read that list instead of a third.
+      const newer = held && held !== entry && held.key === key ? held : null;
+      if (newer) list = await newer.list;
+      else if (now() - entry.at >= PENDING_STALE_MS) list = await ask(key).list;
+    }
+    return stepShotsView(list, n);
+  };
+}

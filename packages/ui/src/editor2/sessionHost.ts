@@ -6,7 +6,7 @@
 import { toast, type EditorCommands, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
-import { stepShotsView } from "./stepShots.js";
+import { shotsCache } from "./stepShots.js";
 
 export function sessionCommands(
   api: InspaApi,
@@ -77,6 +77,28 @@ export function sessionCommands(
   };
 }
 
+/** One shots cache per API, so the commands being built again (EditorHost's memo) keeps the list History already read. */
+const shotsCaches = new WeakMap<InspaApi, ReturnType<typeof shotsCache>>();
+function shotsOf(api: InspaApi): ReturnType<typeof shotsCache> {
+  let cache = shotsCaches.get(api);
+  if (!cache) {
+    cache = shotsCache(() => api.sessionShots!({ wait: false }));
+    shotsCaches.set(api, cache);
+  }
+  return cache;
+}
+
+/**
+ * What changes when the session can have new shots: a new step (its count, the last one's number and time) or a move
+ * (Undo, Redo, a goto: `cur`). Undo then a new edit can leave the count and the last number as they were, so its time
+ * is part of it too.
+ */
+export function shotsKey(store: SessionStore): string {
+  const { steps, cur, session } = store.getState();
+  const last = steps[steps.length - 1];
+  return `${session ?? ""}|${steps.length}|${last?.n ?? 0}|${last?.at ?? ""}|${cur}`;
+}
+
 /** Switch session, History › compare, one change's Code view and skipped changes over `/api/session/list`, `/switch`, `/shots`, `/diff?step` and `/history`. */
 export function sessionViewCommands(
   api: InspaApi,
@@ -99,7 +121,8 @@ export function sessionViewCommands(
     ...(api.sessionShots
       ? {
           // History › before and after (C11): the screen, the element close-up pair, and why there is none (#1369).
-          loadStepShots: async (n: number) => stepShotsView(await api.sessionShots!({ wait: false }), n),
+          // One list for every card (#1477), asked for again when the steps change or a step is still being shot.
+          loadStepShots: (n: number) => shotsOf(api)(shotsKey(store), n),
         }
       : {}),
     ...(api.sessionDiff
