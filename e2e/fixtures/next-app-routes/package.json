@@ -1,0 +1,9 @@
+{
+  "name": "next-app-routes-fixture",
+  "version": "0.0.0",
+  "description": "e2e fixture (SR-9, #1347): a Next.js App Router app, one shared layout (Sidebar) and three pages, for the screen-routing e2e. Run in a copy under examples/ (e2e/screen-routers.spec.ts), so the repo's node_modules resolve.",
+  "private": true,
+  "scripts": {
+    "dev": "next dev"
+  }
+}
