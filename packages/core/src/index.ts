@@ -128,6 +128,7 @@ export * from "./routes.js";
 export * from "./rules.js";
 export * from "./scratch-images.js";
 export * from "./scratch.js";
+export * from "./screen-scope.js";
 export * from "./screenshot-browser.js";
 export * from "./session/asks.js";
 export * from "./session/handoff-decisions.js";
