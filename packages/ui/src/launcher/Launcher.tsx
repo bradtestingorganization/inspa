@@ -13,6 +13,7 @@ import { FAILURE_ID, LauncherContext, type LauncherContextValue, type LauncherFa
 import { COUNT_ID, OpenProgress } from "./OpenProgress.js";
 import { openProject, stepCount, type OpenProgress as Progress, type StepReport } from "./open-project.js";
 import { launcherIntent, nativeFolderPicker } from "../shell/launcherLink.js";
+import { withFirstDrafts } from "../modes/promptDrafts.js";
 import { screens as foundScreens, type LauncherScreen } from "./screens/index.js";
 import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
 
@@ -135,7 +136,7 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
   }, [settled]);
 
   const open = useCallback(
-    (path: string, opts?: { url?: string; app?: string; build?: string }) => {
+    (path: string, opts?: { url?: string; app?: string; build?: string; drafts?: string }) => {
       const id = ++run.current;
       const live = () => run.current === id;
       const stepLeft = onScreen.current;
@@ -166,7 +167,9 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
           open: () => (opts?.app ? api.open(path, opts.url, opts.app) : api.open(path, opts?.url)),
         });
         if (result.kind === "opened")
-          (navigate ?? ((url: string) => window.location.assign(url)))(opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl);
+          (navigate ?? ((url: string) => window.location.assign(url)))(
+            opts?.drafts ? withFirstDrafts(result.editorUrl, opts.drafts) : opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl,
+          );
         if (result.kind !== "failed") return;
         setFailure({ path, message: result.message });
         setOpening(null);
