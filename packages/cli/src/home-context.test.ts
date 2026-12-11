@@ -288,7 +288,10 @@ describe("Home folder and context routes (handlers on a real server, free port)"
   it("drafts and context listings carry each entry's excerpt for Home's search (#1242)", async () => {
     await call("POST", "/api/context", { kind: "transcript", name: "Kickoff call", content: "overdue reminders" });
     await call("POST", "/api/context", { kind: "doc", name: "Brief", content: "late payers", draft: "welcome" });
-    expect((await call("GET", "/api/context")).json).toMatchObject({ count: 1, entries: [{ name: "kickoff-call.transcript.md", excerpt: "overdue reminders" }] });
+    expect((await call("GET", "/api/context")).json).toMatchObject({
+      count: 1,
+      entries: [{ name: "kickoff-call.transcript.md", excerpt: "overdue reminders" }],
+    });
     const drafts = (await call("GET", "/api/home/drafts")).json.drafts as Array<Record<string, unknown>>;
     expect(drafts).toMatchObject([{ id: "welcome", context: 1, contextEntries: [{ name: "brief.md", kind: "doc", excerpt: "late payers" }] }]);
   });

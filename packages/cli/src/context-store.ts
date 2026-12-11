@@ -239,22 +239,26 @@ export function listContextIn(dir: string): ContextEntry[] {
     });
 }
 
+/** Reads the start of `file` into `buf`; answers how many bytes (0 for a file that can't be read). */
+function readHead(file: string, buf: Buffer): number {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, "r");
+    return readSync(fd, buf, 0, buf.length, 0);
+  } catch {
+    return 0;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /**
  * The first {@link CONTEXT_EXCERPT_BYTES} of a text file as plain text: whitespace folded, a cut character at the end
  * dropped. Reads only that much of the file.
  */
 export function contextExcerpt(file: string): string {
   const buf = Buffer.alloc(CONTEXT_EXCERPT_BYTES);
-  let n = 0;
-  let fd: number | undefined;
-  try {
-    fd = openSync(file, "r");
-    n = readSync(fd, buf, 0, CONTEXT_EXCERPT_BYTES, 0);
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
+  const n = readHead(file, buf);
   let text = buf.subarray(0, n).toString("utf8");
   // A multi-byte character cut by the bound decodes as U+FFFD at the very end: drop it.
   if (n === CONTEXT_EXCERPT_BYTES) text = text.replace(/\uFFFD+$/, "");
