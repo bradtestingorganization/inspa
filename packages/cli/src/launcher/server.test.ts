@@ -85,7 +85,7 @@ describe("route discovery", () => {
     const dir = routesDir("extra", {
       "a-one.js": 'export const route = { method: "GET", path: "/api/launcher/one", handle: ({ launcher }) => ({ body: { version: launcher.version } }) };\n',
       "b-many.js":
-        'export const routes = [\n' +
+        "export const routes = [\n" +
         '  { method: "POST", path: "/api/launcher/echo", handle: async ({ json }) => ({ status: 201, body: await json() }) },\n' +
         '  { method: "GET", path: "/api/launcher/files/*", handle: ({ res, path }) => { res.writeHead(200, { "content-type": "text/plain" }); res.end(path); } },\n' +
         '  { method: "GET", path: "/api/launcher/boom", handle: () => { throw new Error("it broke"); } },\n' +
@@ -96,7 +96,13 @@ describe("route discovery", () => {
     });
     expect(routeModuleFiles(dir)).toEqual(["a-one.js", "b-many.js", "helper.js"]);
     const s = await start({ routesDir: dir });
-    expect(s.routes.map((r) => r.path)).toEqual(["/api/launcher/one", "/api/launcher/echo", "/api/launcher/files/*", "/api/launcher/boom", "/api/launcher/hook"]);
+    expect(s.routes.map((r) => r.path)).toEqual([
+      "/api/launcher/one",
+      "/api/launcher/echo",
+      "/api/launcher/files/*",
+      "/api/launcher/boom",
+      "/api/launcher/hook",
+    ]);
     expect(await (await fetch(new URL("/api/launcher/one", s.url))).json()).toEqual({ version: "1.2.3" });
     const echo = await post(s, "/api/launcher/echo", { hi: "é" });
     expect([echo.status, await echo.json()]).toEqual([201, { hi: "é" }]);
@@ -229,7 +235,11 @@ describe("inspa desktop", () => {
     const opened: string[] = [];
     let launcher!: LauncherServer;
     const started = new Promise<void>((ok) => {
-      void runDesktop(["--port", "0", "--no-open", "--json"], { out: (t) => void (out += t), err: () => undefined }, { openBrowser: (u) => opened.push(u), onStart: (l) => ((launcher = l), ok()) }).then((code) => (exit = code));
+      void runDesktop(
+        ["--port", "0", "--no-open", "--json"],
+        { out: (t) => void (out += t), err: () => undefined },
+        { openBrowser: (u) => opened.push(u), onStart: (l) => ((launcher = l), ok()) },
+      ).then((code) => (exit = code));
     });
     let exit: number | undefined;
     await started;

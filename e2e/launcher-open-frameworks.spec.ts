@@ -69,7 +69,12 @@ for (const [name, app] of Object.entries(APPS)) {
     expect(opened.body.error, launcher.output().slice(-2000)).toBeUndefined();
     expect(opened.status).toBe(200);
     await page.goto(opened.body.editorUrl!);
-    await expectInApp(page, () => expect(page.frameLocator(SCREEN).first().getByRole("heading", { name: app.title })).toBeVisible({ timeout: 10_000 }), 120_000, SCREEN);
+    await expectInApp(
+      page,
+      () => expect(page.frameLocator(SCREEN).first().getByRole("heading", { name: app.title })).toBeVisible({ timeout: 10_000 }),
+      120_000,
+      SCREEN,
+    );
   });
 }
 
@@ -82,8 +87,12 @@ test("a folder Inspa can't place says what, why and the fix, and opens on the ad
   const refused = await open({ path: dir });
   expect(refused.status).toBe(422);
   expect(refused.body.askUrl).toBe(true);
-  expect(refused.body.error).toContain(`${dir} doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it (package.json names no known framework`);
-  expect(refused.body.error).toContain("It looked for a package.json that depends on Vite, Next.js, React Router, Remix, Astro, Create React App (react-scripts) or webpack");
+  expect(refused.body.error).toContain(
+    `${dir} doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it (package.json names no known framework`,
+  );
+  expect(refused.body.error).toContain(
+    "It looked for a package.json that depends on Vite, Next.js, React Router, Remix, Astro, Create React App (react-scripts) or webpack",
+  );
   expect(refused.body.error).toContain("start your dev server yourself and enter the address it runs on.");
 
   running = createServer((_req, res) => {
@@ -96,5 +105,10 @@ test("a folder Inspa can't place says what, why and the fix, and opens on the ad
   expect(opened.body.error, launcher.output().slice(-2000)).toBeUndefined();
   expect(opened.status).toBe(200);
   await page.goto(opened.body.editorUrl!);
-  await expectInApp(page, () => expect(page.frameLocator(SCREEN).first().getByRole("heading", { name: "Running notes app" })).toBeVisible({ timeout: 10_000 }), 120_000, SCREEN);
+  await expectInApp(
+    page,
+    () => expect(page.frameLocator(SCREEN).first().getByRole("heading", { name: "Running notes app" })).toBeVisible({ timeout: 10_000 }),
+    120_000,
+    SCREEN,
+  );
 });

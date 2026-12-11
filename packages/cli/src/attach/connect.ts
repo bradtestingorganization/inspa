@@ -84,7 +84,13 @@ export interface ConnectDeps {
    * installed, its arguments and the folder to run it in. Never a command that could download a package
    * (`npx`, `dlx`, `bunx`): see `devStartFor` in ../workspace/pick.ts.
    */
-  run?: { command: string; args: readonly string[]; cwd: string; /** What to print for it, e.g. `nx run shop:serve`. */ label: string };
+  run?: {
+    command: string;
+    args: readonly string[];
+    cwd: string;
+    /** What to print for it, e.g. `nx run shop:serve`. */
+    label: string;
+  };
   /** Why a project with no dev script cannot be started, ready to show. Used in place of the "no dev script" message; nothing is started. */
   cannotStart?: string;
   fs?: DetectFs;
@@ -312,7 +318,10 @@ export function planDevServer(opts: ConnectOptions): DevServerPlan {
       const silent = await (opts.silent ?? ((p, f) => findSilentListeners(p, f)))(project, found).catch((): SilentListener[] => []);
       if (silent.length) {
         const waitMs = opts.startingWaitMs ?? STARTING_WAIT_MS;
-        const held = (opts.hold ?? ((urls, ms) => holdRequests(urls, ms)))(silent.flatMap((s) => s.urls), waitMs);
+        const held = (opts.hold ?? ((urls, ms) => holdRequests(urls, ms)))(
+          silent.flatMap((s) => s.urls),
+          waitMs,
+        );
         const outcome = held.outcome.catch((): AnswerOutcome => "closed");
         // Nobody listening refuses at once, and so does HTTPS: only an address that keeps the request is waited for, and named.
         let grace: ReturnType<typeof setTimeout> | undefined;

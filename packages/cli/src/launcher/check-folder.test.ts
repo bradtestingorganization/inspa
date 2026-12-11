@@ -50,9 +50,16 @@ describe("checkProjectFolder follows detectProject", () => {
   });
 
   it("opens CRA, webpack and a Vite app with no vite.config (no config file at all)", () => {
-    const cra = app("cra", { "package.json": JSON.stringify({ dependencies: { react: "^18.3.1", "react-scripts": "5.0.1" }, scripts: { start: "react-scripts start" } }) });
-    const webpack = app("webpack", { "package.json": JSON.stringify({ devDependencies: { webpack: "^5.0.0", "webpack-dev-server": "^5.0.0" }, scripts: { dev: "webpack serve" } }) });
-    const vite = app("vite-noconfig", { "package.json": JSON.stringify({ devDependencies: { vite: "^6.0.0" }, scripts: { dev: "vite" } }), "index.html": "<!doctype html><div id=root></div>" });
+    const cra = app("cra", {
+      "package.json": JSON.stringify({ dependencies: { react: "^18.3.1", "react-scripts": "5.0.1" }, scripts: { start: "react-scripts start" } }),
+    });
+    const webpack = app("webpack", {
+      "package.json": JSON.stringify({ devDependencies: { webpack: "^5.0.0", "webpack-dev-server": "^5.0.0" }, scripts: { dev: "webpack serve" } }),
+    });
+    const vite = app("vite-noconfig", {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^6.0.0" }, scripts: { dev: "vite" } }),
+      "index.html": "<!doctype html><div id=root></div>",
+    });
     expect([cra, webpack, vite].map((d) => [checkProjectFolder(d), projectFramework(d)])).toEqual([
       [cra, "cra"],
       [webpack, "webpack"],
@@ -70,8 +77,12 @@ describe("checkProjectFolder follows detectProject", () => {
     const e = refusal(notes);
     expect(e.status).toBe(422);
     expect(e.askUrl).toBe(true);
-    expect(e.message).toContain(`${notes} doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it (package.json names no known framework`);
-    expect(e.message).toContain("It looked for a package.json that depends on Vite, Next.js, React Router, Remix, Astro, Create React App (react-scripts) or webpack");
+    expect(e.message).toContain(
+      `${notes} doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it (package.json names no known framework`,
+    );
+    expect(e.message).toContain(
+      "It looked for a package.json that depends on Vite, Next.js, React Router, Remix, Astro, Create React App (react-scripts) or webpack",
+    );
     expect(e.message).toContain("start your dev server yourself and enter the address it runs on.");
     expect(checkProjectFolder(notes, { url: "http://localhost:4000" })).toBe(notes);
   });
