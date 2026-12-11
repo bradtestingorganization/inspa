@@ -14,7 +14,10 @@
  *   `promotionTarget` and its route through SR-5's codemod (`project.addRoute`), both or neither, as one session step.
  *   Its own refusals are SR-5's: 400 `invalid` or `unnamed-param`; 409 `duplicate` or `taken` (the page file is
  *   already there); 422 `no-router` (a hand-rolled router: nothing is written), `unsupported`, `no-export` or
- *   `name-taken`.
+ *   `name-taken`. With `existing: true` it is Make it a page (#1462; SR-3's "no page of its own yet" card): the route
+ *   is one the app declares already with no page of its own, and its declaration is pointed at the new page (core
+ *   `repointRouteDeclaration`) instead of a route being added; it needs `route`, and also refuses 404 `not-found` (no
+ *   such route) and 409 `has-page` (the route has a page of its own).
  *
  * Each write is one session step (`step` is its number when a session made it). Refusals are
  * {@link ErrorReplySchema} with `ok: false` and a `reason`: 400 `invalid-request`, `invalid-name`,
@@ -193,7 +196,7 @@ export const makeDraftPageCommand = defineCommand({
   method: "POST",
   path: "/api/drafts/make-page",
   summary:
-    "Make it real on a new screen (SR-6): write its page at the promotion target and add its route (SR-5's codemod), both or neither, as one session step. Refuses a hand-rolled router (`no-router`) and writes nothing.",
+    "Make it real on a new screen (SR-6): write its page at the promotion target and add its route (SR-5's codemod), both or neither, as one session step; with `existing`, Make it a page points a declared route with no page of its own at it instead. Refuses a hand-rolled router (`no-router`) and writes nothing.",
   /** A name, a route, or both; the route is the name's (`Pricing` → `/pricing`) when left out. */
   request: z
     .object({
@@ -203,8 +206,11 @@ export const makeDraftPageCommand = defineCommand({
       route: z.string().optional(),
       /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder without one. */
       draft: ExploreDraftIdSchema.or(z.literal("")).optional(),
+      /** Make it a page (#1462): the route is declared already with no page of its own; point it at the new page. */
+      existing: z.boolean().optional(),
     })
-    .refine((o) => Boolean(o.name?.trim() || o.route?.trim()), { message: "name the screen, or give its route" }),
+    .refine((o) => Boolean(o.name?.trim() || o.route?.trim()), { message: "name the screen, or give its route" })
+    .refine((o) => !o.existing || Boolean(o.route?.trim()), { message: "Make it a page needs the route" }),
   response: z.object({
     ok: z.literal(true),
     route: z.string().min(1),
