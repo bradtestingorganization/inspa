@@ -56,6 +56,9 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    // The first open's pages bar ("Add N more") mounts after the frames and refits the camera under it (Canvas.tsx,
+    // useSafeAreaCamera), moving every frame down; a header hovered before that loses its hover and hides its chips.
+    await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
   }
 
   async function noGitWords(scope: Locator): Promise<void> {
