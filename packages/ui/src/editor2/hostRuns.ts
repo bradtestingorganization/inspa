@@ -520,10 +520,14 @@ export function createRunsController(
     } catch (err) {
       const reason = (err as { reason?: string }).reason;
       if (reason === "cancelled" || stopping.has(run.id)) {
+        // A run stopped while it waited on its question (⌘. on RN-6) no longer asks: left set, the question kept the
+        // line at Needs you over the Stopped card and its Resume.
         patch(run.id, {
           state: "stopped",
           endedAt: Date.now(),
           activity: undefined,
+          question: undefined,
+          needsError: undefined,
         });
       } else {
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.

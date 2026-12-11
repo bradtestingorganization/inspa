@@ -199,3 +199,35 @@ describe("⌘. on a run with no edit to cancel", () => {
     c.dispose();
   });
 });
+
+describe("⌘. on a run waiting on its question (RN-6)", () => {
+  it("ends it Stopped with no question left, so the line no longer says Needs you", async () => {
+    const asked = gate();
+    let cancelled!: () => void;
+    const stop = new Promise<void>((ok) => (cancelled = ok));
+    const cancels: Array<string | undefined> = [];
+    const api = {
+      getSession: async () => ({ steps: [] }),
+      edit: async (_req: EditRequest, opts?: { onEvent?: (e: EditStreamEvent) => void }) => {
+        opts?.onEvent?.({ type: "started", jobId: "j-9" } as EditStreamEvent);
+        opts?.onEvent?.({ type: "question", runId: "j-9", questionId: "q1", text: "Grey or blue?", quickAnswers: ["Grey", "Blue"] } as unknown as EditStreamEvent);
+        asked.open();
+        await stop;
+        throw new ApiError("Cancelled from the Inspa UI", 499, "cancelled");
+      },
+      cancelEdit: async (id?: string) => {
+        cancels.push(id);
+        cancelled();
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore(), undefined, held);
+    const id = c.send({ prompt: "Quieter header", selection: SEL });
+    await asked.p;
+    expect(c.store.getState().runs[0]?.question?.id).toBe("q1");
+    c.commands.stop!([id]);
+    expect(await ended(c.store)).toBe("stopped");
+    expect(cancels).toEqual(["j-9"]);
+    expect(c.store.getState().runs[0]?.question).toBeUndefined();
+    c.dispose();
+  });
+});

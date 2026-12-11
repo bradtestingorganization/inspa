@@ -810,6 +810,30 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   // Reported on #610 for the engine lane.
 });
 
+// #610 (12-10 21:21): ⌘. on a run parked on its question. The run never guesses past it, and it never waits on it forever
+// either: the stop ends it Stopped with Resume, the question is no longer open on the server, and nothing is written.
+test("RN-6 + ⌘.: a run waiting on its question stops; the question closes and the card offers Resume", async ({ page }) => {
+  test.setTimeout(120_000);
+  hold!.release();
+  await open(page);
+  const before = readFileSync(join(app, REL), "utf8");
+  await selectHeader(page);
+  await send(page, "Quieter header ask: Grey or blue?");
+  const line = lineOf(page, "Quieter header");
+  await expect(line).toHaveAttribute("data-status", "need", { timeout: 60_000 });
+  const openQuestions = () =>
+    page.evaluate(async () => ((await (await fetch("/api/runs/questions")).json()) as { questions: unknown[] }).questions.length);
+  await expect.poll(openQuestions).toBeGreaterThan(0);
+  const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
+  await page.keyboard.press("ControlOrMeta+Period");
+  expect((await cancelled).status()).toBe(200);
+  await expect(line).toHaveAttribute("data-status", "stopped", { timeout: 15_000 });
+  await expect(line.getByTestId("run-resume")).toBeVisible();
+  await expect.poll(openQuestions).toBe(0);
+  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
+});
+
 test("RN-7: the element changed while the run waited, so its card shows both versions; Keep the other change keeps the hand edit", async ({ page }) => {
   test.setTimeout(180_000);
   hold!.release();
