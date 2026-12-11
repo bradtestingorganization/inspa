@@ -181,8 +181,17 @@ export function fitFrames(frames: readonly Box[], vw: number, vh: number, insets
  * otherwise null. With a selection the move is only what keeps the frames clear (no pan with the centre): the
  * inspector opening over a selection moves the camera only when something would be covered (MO-INS-1, "as MO-LS-4").
  */
-export function keepInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number, keep: readonly Box[] = []): Camera | null {
-  if (!clearOfChrome(cam, keep, next, vw)) return null;
+export function keepInSafe(
+  cam: Camera,
+  frames: readonly Box[],
+  prev: Insets,
+  next: Insets,
+  vw: number,
+  vh: number,
+  keep: readonly Box[] = [],
+  band = true,
+): Camera | null {
+  if (!clearOfChrome(cam, keep, next, vw, band)) return null;
   const to = moveInSafe(cam, frames, prev, next, vw, vh, keep.length === 0);
   return to && clearOnX(to, keep, next, vw, 0.5) ? to : null;
 }
@@ -191,10 +200,12 @@ export function keepInSafe(cam: Camera, frames: readonly Box[], prev: Insets, ne
  * Whether every box in `keep` is clear of the chrome itself on x at `cam`: inside `next` give or take its 24 px margin,
  * less 1 px. The chrome's own shift (MO-LS-4 clearOfPanel, MO-INS-1 clearShift) moves only a selection that overlaps
  * it, so a selection in the margin band, not under the chrome, is the canvas's to keep clear (#1157 part 3); the
- * 1 px keeps the two disjoint, so they never race.
+ * 1 px keeps the two disjoint, so they never race. That holds only where the chrome is as wide as its store says
+ * (xl): at lg and md the CSS draws the inspector and the panel narrower than the width MO-INS-1 and MO-LS-4 test
+ * against, so there `band` is false and the selection must be inside `next` itself (the strict gate).
  */
-export function clearOfChrome(cam: Camera, keep: readonly Box[], next: Insets, vw: number): boolean {
-  return clearOnX(cam, keep, next, vw, SAFE_MARGIN - 1);
+export function clearOfChrome(cam: Camera, keep: readonly Box[], next: Insets, vw: number, band = true): boolean {
+  return clearOnX(cam, keep, next, vw, band ? SAFE_MARGIN - 1 : 0);
 }
 
 /** Whether every box in `keep` is inside the safe area `next` on x at `cam` (within `slack` px). */

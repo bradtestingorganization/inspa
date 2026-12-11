@@ -605,6 +605,8 @@ describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1
     }
     // 1 px under the inspector is the chrome's to clear (MO-INS-1): the canvas stays out of the way.
     expect(keepInSafe({ ...c, x: 1132 + 1 - 500 }, [sel, other], closed, open, VW, VH, [sel])).toBeNull();
+    // At lg and md the chrome is drawn narrower than it tests against: no band, the strict gate (no race).
+    expect(keepInSafe(c, [sel, other], closed, open, VW, VH, [sel], false)).toBeNull();
   });
 
   it("a close is the same move the other way, and no change is no move", () => {

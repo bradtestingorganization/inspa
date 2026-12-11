@@ -356,6 +356,9 @@ function useSafeAreaCamera(
       if (t && selGlide && near(t, selGlide)) motion.stop();
       selGlide = null;
     };
+    // The safe area's margin band counts as clear of the chrome only at xl, where the chrome is drawn at its stores'
+    // widths (camera.ts clearOfChrome); at lg and md (windowSize's data-size) the gate stays strict.
+    const band = () => (el.closest<HTMLElement>('[data-testid="editor"]')?.dataset.size ?? "xl") === "xl";
     // A marquee in progress (useCanvasInput marks the root), or a frame dragged by its header.
     const gesture = () => el.dataset.marquee !== undefined || !!view.getState().dragging;
     // The opening's move, from the safe area `prev` to `s`: keep the whole frames clear of the new chrome (MO-CV-3).
@@ -372,14 +375,14 @@ function useSafeAreaCamera(
       // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift. Nor does
       // the canvas move under a drag that made or carries the selection (a marquee, a frame dragged by its header): the
       // frames would slide away from the pointer mid-gesture.
-      if (keep.length && (gesture() || pressing || !clearOfChrome(cam, keep, s, w))) {
+      if (keep.length && (gesture() || pressing || !clearOfChrome(cam, keep, s, w, band()))) {
         if (gesture() && pressing) dragged = true;
         stopSelGlide();
         // A press that may still become a drag: decide on its release (a click makes the room then, a drag never).
-        if (pressing && !gesture() && clearOfChrome(cam, keep, s, w)) held ??= prev;
+        if (pressing && !gesture() && clearOfChrome(cam, keep, s, w, band())) held ??= prev;
         return;
       }
-      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep, band());
       if (!to) return;
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
