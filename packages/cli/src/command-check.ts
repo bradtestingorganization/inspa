@@ -37,6 +37,7 @@ import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { GUEST_REFUSALS } from "./guest-runs.js";
+import { HANDOFF_REFUSALS } from "./handoff-body.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
@@ -195,6 +196,13 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // ROUTE_REFUSALS (`ADD_FONT_REFUSALS`, core's `parseAddFont`, the reader the route uses): a body core refuses gets
   // the route's 400 sentence; one core takes (an unknown `category` it drops) is still the route's (#12).
   "tokens.addFont",
+  // The older Pick and hand off (#12): api.ts reads its body with `readJson` (http.ts `readBody`, 1,000,000 bytes, an
+  // empty body is `{}`). A refusal is the route's own, through ROUTE_REFUSALS (`HANDOFF_REFUSALS`, handoff-body.ts,
+  // the rule the route uses): a missing or non-string `id` gets the route's 400 `{ error }`. Anything else the schema
+  // refuses (a `null` note the route reads as none, a non-string `prompt` the route refuses after its 404 for an
+  // unknown option) is still the route's to answer. One order changes: a bad `id` sent while another hand-off or a
+  // regenerate runs now gets the 400 before the route's 409; the editor always sends the option's id.
+  "handoff.variant",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -254,7 +262,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * `GUEST_REFUSALS`: 400 `{ ok: false, code: "bad-envelope", error: "Not a guest command: …", reason: "invalid-request" }`)
  * and storing a Scratch image (routes/scratch-images.ts `SCRATCH_IMAGE_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and Replace image (replace-image-body.ts `REPLACE_IMAGE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
- * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words).
+ * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words)
+ * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -266,6 +275,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...SCRATCH_IMAGE_REFUSALS,
   ...REPLACE_IMAGE_REFUSALS,
   ...ADD_FONT_REFUSALS,
+  ...HANDOFF_REFUSALS,
 ]);
 
 /**
@@ -298,6 +308,8 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "runs.guestCommand",
   // routes/scratch-images.ts reads with `readJsonBody(…, { empty: {} })`.
   "canvas.addScratchImage",
+  // api.ts `readJson` reads an empty body as `{}`.
+  "handoff.variant",
 ]);
 
 /**
