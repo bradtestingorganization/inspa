@@ -196,7 +196,7 @@ function writePlatformSet(): string {
     file,
     JSON.stringify({
       schemaVersion: 1,
-      apps: { tiny: { dir: "app" }, far: { realWorld: "far", repo: "https://example.invalid/far", dir: "examples/far", sha: "abc" } },
+      apps: { tiny: { dir: "app" }, far: { realWorld: "far-rw", repo: "https://example.invalid/far", dir: "examples/far", sha: "abc" } },
       tasks: [
         {
           id: "tiny-style",
@@ -227,12 +227,12 @@ describe("the platform's task set (scripts/eval/tasks.json, #1528)", () => {
     expect(set.apps.get("tiny")).toBe(join(dir, "app"));
     expect(set.skipped).toEqual([{ app: "far", tasks: 1, why: expect.stringMatching(/set INSPA_EVAL_APPS/) }]);
   });
-  it("reads a real-world app from INSPA_EVAL_APPS/<name>", () => {
+  it("reads a real-world app from INSPA_EVAL_APPS/<realWorld name>", () => {
     const file = writePlatformSet();
-    mkdirSync(join(dir, "apps", "far"), { recursive: true });
+    mkdirSync(join(dir, "apps", "far-rw"), { recursive: true });
     const set = loadTaskSet(file, { INSPA_EVAL_APPS: join(dir, "apps") });
     expect(set.skipped).toEqual([]);
-    expect(set.apps.get("far")).toBe(join(dir, "apps", "far"));
+    expect(set.apps.get("far")).toBe(join(dir, "apps", "far-rw"));
     expect(set.tasks.map((t) => t.id)).toContain("far-copy");
   });
   it("runs nothing-selected tasks as open runs, scores should-refuse, and writes checkPass skipped", async () => {

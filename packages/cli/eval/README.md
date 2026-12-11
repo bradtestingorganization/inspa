@@ -63,9 +63,9 @@ is stricter than this table's). How its fields are read:
 - `expect.landed: false` (should-refuse) passes when nothing lands and fails with "landed: should have refused".
 - `expect.allow` replaces "the target's own file" as the scope, and a file matching `expect.forbid` fails the task.
 - `checkPass` in result.json is `skipped` when a step landed with no check result, `null` when nothing landed.
-- A real-world app (`realWorld`, pinned by `repo`, `dir` and `sha`) is read from `INSPA_EVAL_APPS/<name>`, the
-  folder check.mjs reads it from too. Check the app's `dir` out at its `sha` into that folder by name first
-  (`git clone <repo> && git -C <clone> checkout <sha>`, then copy `<dir>` to `$INSPA_EVAL_APPS/<name>` and
+- A real-world app (`realWorld`, pinned by `repo`, `dir` and `sha`) is read from `INSPA_EVAL_APPS/<realWorld>`,
+  the folder check.mjs reads it from too. Check the app's `dir` out at its `sha` into that folder by name first
+  (`git clone <repo> && git -C <clone> checkout <sha>`, then copy `<dir>` to `$INSPA_EVAL_APPS/<realWorld>` and
   `npm install` in it). Without it, that app's tasks are skipped and the run says so on stderr.
 
 ```

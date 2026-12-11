@@ -240,7 +240,7 @@ const strings = (v: unknown): string[] | undefined => (Array.isArray(v) && v.eve
 
 /**
  * The platform's canonical task set (`scripts/eval/tasks.json`, #1528). A repo app (`dir`) is found from the task
- * file up; a real-world app (`realWorld`, pinned by repo and sha) is read from `INSPA_EVAL_APPS/<name>`, the folder
+ * file up; a real-world app (`realWorld`, pinned by repo and sha) is read from `INSPA_EVAL_APPS/<realWorld>`, the folder
  * `scripts/eval/check.mjs` reads it from too, and its tasks are skipped (and said so) when it is not there. Task ids
  * stay as they are, so each run directory is named after the id check.mjs scores.
  */
@@ -250,14 +250,16 @@ function loadPlatformTaskSet(file: string, cfg: PlatformTaskFile, env: NodeJS.Pr
   for (const [name, app] of Object.entries(cfg.apps ?? {})) {
     if (app.realWorld !== undefined) {
       const root = env["INSPA_EVAL_APPS"];
-      const at = root ? resolve(root, name) : null;
+      // By its `realWorld` name, as check.mjs's appDirFor reads it.
+      const folder = typeof app.realWorld === "string" ? app.realWorld : name;
+      const at = root ? resolve(root, folder) : null;
       if (at && existsSync(at)) apps.set(name, at);
       else
         missing.set(
           name,
           root
             ? `not fetched: no ${at} (check out ${String(app.repo)} at ${String(app.sha)}, folder ${String(app.dir)})`
-            : `a real-world app: set INSPA_EVAL_APPS to a folder holding it as ${name}/ (${String(app.repo)} at ${String(app.sha)}, folder ${String(app.dir)})`,
+            : `a real-world app: set INSPA_EVAL_APPS to a folder holding it as ${folder}/ (${String(app.repo)} at ${String(app.sha)}, folder ${String(app.dir)})`,
         );
       continue;
     }
