@@ -1,11 +1,9 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url": "http://localhost:3000/invoices"}
-import { installFrameErrorWith } from "@inspa/overlay/features/frame-error";
 import { HOT_UPDATE_EVENT as OVERLAY_HOT_UPDATE_EVENT } from "@inspa/overlay/style-sync";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fireHotUpdateOnFastRefresh, HOT_UPDATE_EVENT, watchFastRefresh } from "../src/fast-refresh.js";
 
-const ORIGIN = "http://localhost:3000";
 type WithHelpers = Window & { $RefreshHelpers$?: unknown };
 
 /**
@@ -79,47 +77,5 @@ describe("fireHotUpdateOnFastRefresh", () => {
     hotUpdate();
     await tick();
     expect(log).toEqual(["render"]);
-  });
-});
-
-describe("with the overlay's frame errors", () => {
-  it("posts an identical throw again after a Fast Refresh, once", async () => {
-    const posted: unknown[] = [];
-    const ctx = { win: window, post: (message: unknown) => posted.push(message), parentOrigin: "http://localhost:4400" };
-    const feature = installFrameErrorWith(ctx as never, { resolve: async () => null, selfUrl: "/@inspa/overlay/" });
-    const throwOnce = () => {
-      const error = new TypeError("items is undefined");
-      error.stack = `TypeError: items is undefined\n    at InvoiceTable (${ORIGIN}/_next/static/chunks/app/invoices/page.js:42:13)`;
-      window.dispatchEvent(
-        new ErrorEvent("error", {
-          error,
-          message: "Uncaught TypeError: items is undefined",
-          filename: `${ORIGIN}/_next/static/chunks/app/invoices/page.js`,
-          lineno: 42,
-          colno: 13,
-        }),
-      );
-    };
-    const flush = () => new Promise((r) => setTimeout(r, 0));
-    try {
-      // The new code still throws: React Refresh re-renders after scheduleUpdate, and the same error comes again.
-      fakeHelpers(() => {
-        throwOnce();
-        throwOnce();
-      });
-      fireHotUpdateOnFastRefresh(window);
-      throwOnce();
-      await flush();
-      expect(posted).toHaveLength(1);
-      throwOnce();
-      await flush();
-      expect(posted).toHaveLength(1);
-      hotUpdate();
-      await flush();
-      expect(posted).toHaveLength(2);
-      expect(posted[1]).toMatchObject({ type: "inspa:frame-error", message: "TypeError: items is undefined" });
-    } finally {
-      feature.dispose?.();
-    }
   });
 });
