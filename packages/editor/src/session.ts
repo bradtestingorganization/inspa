@@ -105,6 +105,8 @@ export interface ProjectFacts {
 
 /** The session chip's git facts (SH-11). */
 export interface Branch {
+  /** The git branch the session's files are on ("invoices-polish"), what the branch chip reads (V3-05). */
+  name?: string | null;
   /** Where the session started ("main @ a1c3f9e"). */
   from: string | null;
   /** How many commits main is ahead of the session. */

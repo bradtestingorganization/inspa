@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { Arrow, Frame } from "../doc.js";
 import { flowLinks } from "../flow/flows.js";
-import { filterCounts, markSegments, noRowsText, screenOrder, screenRowItems, screenRows, visibleRows } from "./screens.js";
+import { filterCounts, groupLabel, markSegments, noRowsText, SCREEN_FILTERS, screenOrder, screenRowItems, screenRows, visibleRows } from "./screens.js";
 
 describe("a Screens row's menu (E12 SF-3)", () => {
   it("has the row's verbs with the row's keys, and leaves out what has no handler", () => {
@@ -94,34 +94,34 @@ describe("rows", () => {
     expect(screenRows(frames, [], true).map((r) => r.detail)).toEqual(["", "", "won't load", "draft"]);
   });
 
-  it("filter: All, States, Drafts and Problems, with their counts", () => {
+  it("filter: exactly V3-06's All, Changed, Drafts and Problems, with their counts", () => {
+    expect(SCREEN_FILTERS.map((f) => f.label)).toEqual(["All", "Changed", "Drafts", "Problems"]);
     expect(ids(visibleRows(rows, "all", "").map((r) => r.frame))).toEqual(["dashboard", "invoices", "settings", "idea"]);
-    expect(visibleRows(rows, "states", "")).toEqual([]);
+    expect(visibleRows(rows, "changed", "")).toEqual([]);
     expect(ids(visibleRows(rows, "drafts", "").map((r) => r.frame))).toEqual(["idea"]);
     expect(ids(visibleRows(rows, "problems", "").map((r) => r.frame))).toEqual(["settings"]);
-    expect(filterCounts(rows)).toEqual({ all: 4, states: 0, drafts: 1, explore: 0, problems: 1 });
+    expect(filterCounts(rows)).toEqual({ all: 4, changed: 0, drafts: 1, problems: 1 });
+    const changed = screenRows(frames, [], false, (id) => (id === "invoices" ? { states: 0, explore: false, changed: true } : null));
+    expect(ids(visibleRows(changed, "changed", "").map((r) => r.frame))).toEqual(["invoices"]);
+    expect(filterCounts(changed).changed).toBe(1);
   });
 
-  it("Drafts lists explore drafts too, the kind a rejected option is (RN-8)", () => {
-    const withExplore = screenRows([...frames, frame("explore:plans-a", { route: "inspa/drafts/plans-a/A.tsx" })], [], false, (id) =>
-      id.startsWith("explore:") ? { states: 0, explore: true } : null,
-    );
-    expect(ids(visibleRows(withExplore, "drafts", "").map((r) => r.frame))).toEqual(["explore:plans-a", "idea"]);
-    expect(filterCounts(withExplore)).toMatchObject({ drafts: 2, explore: 1 });
+  it("the groups read \"In flow order · n\" and \"Drafts · n\" (Simple says pages)", () => {
+    expect(groupLabel("screens", 6)).toBe("In flow order · 6");
+    expect(groupLabel("drafts", 1)).toBe("Drafts · 1");
+    expect(groupLabel("screens", 3, true)).toBe("All pages · 3");
   });
 
-  it("Explore lists only the frames whose facts say kind explore, and drops one once it is made real", () => {
+  it("Drafts lists explore drafts too, the kind a rejected option is (RN-8), and drops one once it is made real", () => {
     const all = [...frames, frame("explore:plans-a", { route: "inspa/drafts/plans-a/A.tsx" })];
     let explore = new Set(["explore:plans-a"]);
     const facts = (id: string) => ({ states: 0, explore: explore.has(id) });
-    expect(ids(visibleRows(screenRows(all, [], false, facts), "explore", "").map((r) => r.frame))).toEqual(["explore:plans-a"]);
-    // A plain draft ("idea") is not an explore draft, so Explore leaves it out.
-    expect(ids(visibleRows(screenRows(all, [], false, facts), "explore", "").map((r) => r.frame))).not.toContain("idea");
-    // Make it real turns it into a draft frame: its facts no longer say explore, and the filter is empty.
+    const withExplore = screenRows(all, [], false, facts);
+    expect(ids(visibleRows(withExplore, "drafts", "").map((r) => r.frame))).toEqual(["explore:plans-a", "idea"]);
+    expect(filterCounts(withExplore)).toMatchObject({ drafts: 2 });
+    // Make it real turns it into a draft frame on a route: its facts no longer say explore.
     explore = new Set();
-    const after = screenRows(all, [], false, facts);
-    expect(visibleRows(after, "explore", "")).toEqual([]);
-    expect(filterCounts(after).explore).toBe(0);
+    expect(ids(visibleRows(screenRows(all, [], false, facts), "drafts", "").map((r) => r.frame))).toEqual(["idea"]);
   });
 
   it("search finds the name or the route, any case, and combines with the filter", () => {

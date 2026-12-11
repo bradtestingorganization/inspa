@@ -20,10 +20,11 @@ async function readBranch(store: SessionStore) {
   try {
     const r = await fetch("/api/session/branch");
     if (!r.ok) return;
-    const b = (await r.json()) as { from: string | null; behind: number; conflict: boolean };
+    const b = (await r.json()) as { branch?: string | null; from: string | null; behind: number; conflict: boolean };
+    const name = typeof b.branch === "string" && b.branch ? b.branch : null;
     const was = store.getState().branch;
-    if (was.from !== b.from || was.behind !== b.behind || was.conflict !== b.conflict)
-      store.getState().mirror({ branch: { from: b.from, behind: b.behind, conflict: b.conflict } });
+    if ((was.name ?? null) !== name || was.from !== b.from || was.behind !== b.behind || was.conflict !== b.conflict)
+      store.getState().mirror({ branch: { name, from: b.from, behind: b.behind, conflict: b.conflict } });
   } catch {
     /* the chip keeps what it had */
   }

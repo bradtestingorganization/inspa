@@ -218,6 +218,7 @@ export function Rail() {
               aria-label={n ? `${label}, ${n} ${n === 1 ? "issue" : "issues"}` : label}
               {...tip(label, `⌘${p.key}`, "right")}
               aria-keyshortcuts={`Meta+${p.key} Control+${p.key}`}
+              aria-pressed={on}
               aria-expanded={on}
               aria-controls={on ? PANEL_ELEMENT_ID : undefined}
               data-testid={`rail-${p.id}`}

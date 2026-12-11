@@ -108,6 +108,7 @@ export function RailSlotButton({ open, onToggle }: { open: boolean; onToggle: ()
       className="v-ib"
       aria-label={fill.label}
       {...tip(fill.label, undefined, "right")}
+      aria-pressed={open}
       aria-expanded={open}
       data-testid="slot-rail-button"
       onClick={onToggle}

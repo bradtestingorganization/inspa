@@ -29,6 +29,11 @@ const NONE = { current: null };
 export interface PopoverProps {
   /** The element that opened it: where it sits, and where focus goes back on Esc. */
   anchor: () => HTMLElement | null;
+  /**
+   * The element whose left and right edges it lines up with, when not the anchor's: V3-05's zoom menu opens 6 px
+   * below the zoom % button with its right edge on the share island's (Anatomy, "right edges for the share island").
+   */
+  alignTo?: () => HTMLElement | null;
   label: string;
   role: "menu" | "dialog";
   /** Off when it replaces another popover: no animation. */
@@ -51,6 +56,7 @@ export interface PopoverProps {
 
 export function Popover({
   anchor,
+  alignTo,
   label,
   role,
   animate = true,
@@ -78,12 +84,14 @@ export function Popover({
     const place = (moved: boolean) => {
       const a = anchor();
       const view = { width: window.innerWidth, height: window.innerHeight };
-      const rect = a?.getBoundingClientRect() ?? null;
-      if (anchorGone(rect, view)) {
+      const own = a?.getBoundingClientRect() ?? null;
+      if (anchorGone(own, view)) {
         if (moved) close.current(false);
         return;
       }
-      const at = placePopover(rect!, { width: el.offsetWidth, height: el.offsetHeight }, view, side, gap);
+      const edge = alignTo?.()?.getBoundingClientRect();
+      const rect = edge && edge.width > 0 ? { left: edge.left, width: edge.width, top: own!.top, height: own!.height } : own!;
+      const at = placePopover(rect, { width: el.offsetWidth, height: el.offsetHeight }, view, side, gap);
       const parent = (el.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? { left: 0, top: 0 };
       el.style.left = `${at.left - parent.left}px`;
       el.style.top = `${at.top - parent.top}px`;
@@ -111,7 +119,7 @@ export function Popover({
       window.removeEventListener("resize", moved);
       document.removeEventListener("scroll", moved, true);
     };
-  }, [anchor, side, gap]);
+  }, [anchor, alignTo, side, gap]);
 
   // Liquid: it grows from the corner placement set (its transform-origin), and fades out toward it while closing.
   useLiquid(liquid ? ref : NONE, closing, { spring: "glide" });

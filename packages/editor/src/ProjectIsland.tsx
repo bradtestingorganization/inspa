@@ -195,10 +195,12 @@ function AppStatus() {
 
 function SessionChip() {
   const session = useSession((s) => s.session);
+  const branch = useSession((s) => s.branch.name);
   const behind = useSession((s) => s.branch.behind);
   const conflict = useSession((s) => s.branch.conflict);
   const pop = usePopoverButton("session");
-  const name = session ?? "No branch";
+  // V3-05 › 11: the chip reads the git branch ("invoices-polish"); the session's name only until the daemon says.
+  const name = branch || session || "No branch";
   return (
     <button
       type="button"

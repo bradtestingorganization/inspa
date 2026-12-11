@@ -2,9 +2,11 @@
  * The Screens panel (master doc › E08 Panels, PN-3; ⌘1), from the doc store's frames: every screen in flow order,
  * then the drafts (screens.ts). Flows are their own tab (⌘2, FlowsPanel.tsx), not a section here (PN-3, founder,
  * 30 Nov); a flow picked there narrows this list to its steps, numbered. Each row shows a thumbnail, the name, and the route, or the problem in danger.
- * "Find a screen" filters the rows and marks the hits; the filters are All, States, Drafts and Problems.
+ * "Find a screen" filters the rows and marks the hits; the filters are V3-06's All, Changed, Drafts and Problems, and
+ * the rows sit under "In flow order · n" and "Drafts · n".
  *
- * A row's click flies the camera to its frame and selects it; a double-click focuses it, as F does. The rows are a
+ * A row's click selects its frame and fits it in the canvas's safe area with 64 px clear on every side (V3-06 MO-LS-16),
+ * then its ring pulses once; a double-click focuses it, as F does. The rows are a
  * listbox (SY-2): one tab stop, ↑ ↓ Home End move between rows, Enter flies to the row. Simple calls it Pages and
  * shows no routes.
  *
@@ -22,15 +24,17 @@ import type { PanelCamera } from "./flights.js";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { PanelStore } from "./store.js";
-import { flyTarget, focusTarget } from "./geometry.js";
+import { focusTarget } from "./geometry.js";
+import { fitFrames, type Insets } from "../camera.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { registerMenu } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
 import { screenRowItems } from "./screens.js";
 import {
-  CHANGED_FILTER,
   filterCounts,
+  groupLabel,
   markSegments,
   noRowsText,
   SCREEN_FILTERS,
@@ -41,6 +45,15 @@ import {
 } from "./screens.js";
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
+
+/** V3-06 MO-LS-16: a row's click fits its frame with this much clear inside the safe area, on every side. */
+export const ROW_FIT_MARGIN = 64;
+
+/** The safe area over the canvas the panel sits on (camera.ts's, read from the chrome), or none off the editor. */
+function rowSafeArea(from: Element | null): Insets | null {
+  const canvas = from?.closest(".ed")?.querySelector<HTMLElement>('[data-testid="editor-canvas"]') ?? document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+  return canvas ? canvasSafeArea(canvas) : null;
+}
 
 /** MO-LS-16: the frame's ring pulses once (rail.css `[data-pulse]`); a second click restarts it. */
 function pulseRing(id: string): void {
@@ -104,7 +117,7 @@ export function ScreensPanel({
       }),
     [frames, flows, arrows, simple, facts, factsAt, changedIds],
   );
-  const counts = useMemo(() => ({ ...filterCounts(rows), changed: rows.filter((r) => r.changed).length }), [rows]);
+  const counts = useMemo(() => filterCounts(rows), [rows]);
   // A picked flow (FR-14) narrows the list to its steps, in step order, each with its number.
   const nums = useMemo(() => stepNumbers(picked), [picked]);
   const flowRows = useMemo(() => (picked ? picked.steps.flatMap((id) => rows.filter((r) => r.frame.id === id)) : rows), [picked, rows]);
@@ -115,7 +128,13 @@ export function ScreensPanel({
   const go = (f: Frame, focus: boolean) => {
     view.getState().select(f.id);
     const { w, h } = canvasSize(list.current);
-    camera.fly(focus ? focusTarget(f, w, h, width) : flyTarget(view.getState().camera, f, w, h, width));
+    const safe = rowSafeArea(list.current);
+    const m = ROW_FIT_MARGIN;
+    camera.fly(
+      focus || !safe
+        ? focusTarget(f, w, h, width)
+        : fitFrames([f], w, h, { top: safe.top + m, right: safe.right + m, bottom: safe.bottom + m, left: safe.left + m }),
+    );
     // V3-06 MO-LS-16: the frame's ring pulses once (scale 1 → 1.01 → 1, its opacity .5 → 1); reduced motion: no pulse.
     if (!view.getState().reducedMotion) pulseRing(f.id);
   };
@@ -199,13 +218,15 @@ export function ScreensPanel({
     }
   };
 
+  const screensRows = shown.filter((r) => r.group === "screens");
+  const draftRows = shown.filter((r) => r.group === "drafts");
   const groups: { id: ScreenRow["group"]; label: string; rows: ScreenRow[] }[] = [
     {
       id: "screens",
-      label: picked ? `${picked.name} · ${picked.steps.length} steps` : simple ? "All pages" : "All screens · flow order",
-      rows: shown.filter((r) => r.group === "screens"),
+      label: picked ? `${picked.name} · ${picked.steps.length} steps` : groupLabel("screens", screensRows.length, simple),
+      rows: screensRows,
     },
-    { id: "drafts", label: "Drafts", rows: shown.filter((r) => r.group === "drafts") },
+    { id: "drafts", label: groupLabel("drafts", draftRows.length, simple), rows: draftRows },
   ];
   const what = simple ? "page" : "screen";
 
@@ -229,7 +250,7 @@ export function ScreensPanel({
       </label>
       <div className="v-filters" role="group" aria-label="Show">
         <FilterThumb />
-        {(counts.changed > 0 || filter === "changed" ? [...SCREEN_FILTERS, CHANGED_FILTER] : SCREEN_FILTERS).map((f) => {
+        {SCREEN_FILTERS.map((f) => {
           const n = f.id === "all" ? 0 : counts[f.id];
           return (
             <button
