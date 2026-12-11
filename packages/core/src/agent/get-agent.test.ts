@@ -72,7 +72,10 @@ describe("getAgent / getAgentFor pick up the provider", () => {
     expect((getAgentFor(dir, "edit", env) as ClaudeAgent).provider).toEqual(VERTEX);
     await writeFile(join(cfg, "settings.json"), JSON.stringify({ schemaVersion: 1, agentProvider: { kind: "vertex", region: "us-east5" } }));
     const broken = getAgentFor(dir, "plan", env);
-    await expect(broken.plan!({ prompt: "x", n: 2, context: task().context }, { cwd: dir })).rejects.toMatchObject({ kind: "auth", hint: expect.stringContaining("projectId") });
+    await expect(broken.plan!({ prompt: "x", n: 2, context: task().context }, { cwd: dir })).rejects.toMatchObject({
+      kind: "auth",
+      hint: expect.stringContaining("projectId"),
+    });
     expect(getAgentFor(dir, "edit", { ...env, INSPA_AGENT: "fake" }).name).toBe("fake");
   });
 });

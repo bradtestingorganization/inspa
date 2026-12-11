@@ -16,7 +16,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const task = (): EditTask => ({ prompt: "slightly larger", context: { target: { file: "App.tsx", line: 1, column: 26, component: "App" }, surroundingSource: "<h1>Hello</h1>", surroundingStartLine: 1 } });
+const task = (): EditTask => ({
+  prompt: "slightly larger",
+  context: { target: { file: "App.tsx", line: 1, column: 26, component: "App" }, surroundingSource: "<h1>Hello</h1>", surroundingStartLine: 1 },
+});
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 function cold() {
@@ -47,7 +50,9 @@ describe("a warm agent that cannot start (#1701)", () => {
     const agent = () => new ClaudeAgent({ query: c.query, startup, warm: true, pool });
     agent().prepare({ cwd: dir });
     await settle();
-    expect(await run(agent())).toEqual(["Claude: the warm agent could not start (Claude Code is not signed in. Run `claude` and sign in, then try again.); this edit runs on a fresh agent"]);
+    expect(await run(agent())).toEqual([
+      "Claude: the warm agent could not start (Claude Code is not signed in. Run `claude` and sign in, then try again.); this edit runs on a fresh agent",
+    ]);
     expect(await run(agent())).toEqual([]); // told once: nothing was prepared in between
     agent().prepare({ cwd: dir });
     await settle();

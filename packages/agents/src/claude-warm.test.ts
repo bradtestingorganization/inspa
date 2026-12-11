@@ -36,7 +36,12 @@ afterEach(async () => {
 const TOKENS = [{ name: "--space-3", value: "12px", file: "src/tokens.css" }];
 const task = (over: Partial<EditTask> = {}, tokens = TOKENS): EditTask => ({
   prompt: "more padding",
-  context: { target: { file: "src/App.tsx", line: 7, column: 7, component: "App" }, surroundingSource: '<section className="summary">', surroundingStartLine: 7, tokens },
+  context: {
+    target: { file: "src/App.tsx", line: 7, column: 7, component: "App" },
+    surroundingSource: '<section className="summary">',
+    surroundingStartLine: 7,
+    tokens,
+  },
   ...over,
 });
 /** A task on elements in two files: it runs open. */
@@ -119,8 +124,7 @@ class FakeSession {
 }
 
 /** The default turn: edit src/App.tsx (through the gate), then answer. Cost is cumulative, as the SDK reports it. */
-const editTurn =
-  (dirOf: () => string): TurnFn =>
+const editTurn = (dirOf: () => string): TurnFn =>
   async function* ({ index, gate }) {
     const input = { file_path: join(dirOf(), "src/App.tsx"), old_string: "a", new_string: "b" };
     yield { type: "assistant", message: { content: [{ type: "tool_use", name: "Edit", input }] } };
@@ -230,7 +234,12 @@ describe("ClaudeAgent scoped mode on the cold path (#1370)", () => {
         calls.push(options);
         prompts.push(prompt as string);
         const scoped = options.maxTurns === 6;
-        yield { type: "result", subtype: "success", result: scoped ? `${WIDER_MARKER}: src/tokens.css` : "Headline: Roomier\nUsed the token.", total_cost_usd: 0.01 };
+        yield {
+          type: "result",
+          subtype: "success",
+          result: scoped ? `${WIDER_MARKER}: src/tokens.css` : "Headline: Roomier\nUsed the token.",
+          total_cost_usd: 0.01,
+        };
       })();
     const result = await new ClaudeAgent({ query }).run(task(), { cwd: dir });
     expect(calls.map((o) => o.maxTurns)).toEqual([6, 30]);
@@ -386,7 +395,7 @@ describe("the warm Claude agent (#1371)", () => {
         await gate.ask("Write", { file_path: join(dir, "src/New.tsx") }),
         await gate.ask("Write", { file_path: join(dir, "..", "evil.ts") }),
         await gate.ask("Bash", { command: "ls" }),
-        await gate.auto("Read", { file_path: "/etc/passwd" }) && (await gate.ask("Read", { file_path: "/etc/passwd" })),
+        (await gate.auto("Read", { file_path: "/etc/passwd" })) && (await gate.ask("Read", { file_path: "/etc/passwd" })),
       ]);
       yield { type: "result", subtype: "success", result: "Headline: ok\nok." };
     });
@@ -407,7 +416,8 @@ describe("the warm Claude agent (#1371)", () => {
   it("counts the turn limit per edit: a scoped run that loops is stopped at 6 and retried as the open task", async () => {
     const sdk = fakeSdk(async function* ({ text }) {
       if (text.includes("This is a scoped edit")) {
-        for (let i = 0; i < 20; i++) yield { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: join(dir, "src/App.tsx") } }] } };
+        for (let i = 0; i < 20; i++)
+          yield { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: join(dir, "src/App.tsx") } }] } };
       }
       yield { type: "result", subtype: "success", result: "Headline: unreachable\nNever." };
     });
@@ -559,7 +569,12 @@ describe("the warm Claude agent (#1371)", () => {
     agent.prepare({ cwd: dir });
     await settle();
     const option = await agent.run(task({ variant: 0, variantCount: 3 }), { cwd: dir });
-    const figma = await agent.run(task({ figma: { url: "https://www.figma.com/design/k/x", fileKey: "k", mcp: { server: "figma", config: { type: "http", url: "http://127.0.0.1:3845/mcp" } } } }), { cwd: dir });
+    const figma = await agent.run(
+      task({
+        figma: { url: "https://www.figma.com/design/k/x", fileKey: "k", mcp: { server: "figma", config: { type: "http", url: "http://127.0.0.1:3845/mcp" } } },
+      }),
+      { cwd: dir },
+    );
     const other = await mkdtemp(join(tmpdir(), "inspa-claude-worktree-"));
     try {
       await cp(FIXTURE, other, { recursive: true });

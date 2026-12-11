@@ -146,7 +146,9 @@ describe("providerEnv", () => {
     expect(providerLabel({ kind: "bedrock", region: "eu-west-1" })).toBe("Amazon Bedrock (eu-west-1)");
     expect(providerLabel(VERTEX)).toBe("Google Vertex AI (acme-design-42, us-east5)");
     expect(providerLabel(AZURE)).toBe("Azure OpenAI (gpt-6-sol-prod at acme-ai.openai.azure.com)");
-    expect(providerKey({ kind: "bedrock", region: "a1", profile: "p" })).toBe(providerKey({ profile: "p", region: "a1", kind: "bedrock" } as AgentProviderConfig));
+    expect(providerKey({ kind: "bedrock", region: "a1", profile: "p" })).toBe(
+      providerKey({ profile: "p", region: "a1", kind: "bedrock" } as AgentProviderConfig),
+    );
   });
 
   it("each provider serves its own adapter; the other keeps its own login", () => {
