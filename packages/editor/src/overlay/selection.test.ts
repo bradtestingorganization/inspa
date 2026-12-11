@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
-import { announceText, chipText, createOverlayStore, nextRing, type ElementRef } from "./selection.js";
+import { announceText, chipText, createOverlayStore, driftOf, landedPath, nextRing, type ElementRef } from "./selection.js";
 
 const el = (frameId: string, nth = 0, extra: Partial<ElementRef> = {}): ElementRef => ({
   frameId,
@@ -91,5 +91,18 @@ describe("V3-03 T-SEL-03: one ring model", () => {
         { id: "s2|StatusPill.tsx:3:10|1", rect: b.box },
       ],
     });
+  });
+});
+
+// SR-3 (#1140): where a frame landed, and when that is a drift from its screen's route.
+describe("landed route", () => {
+  it("reads the path a frame reports and says when it drifted", () => {
+    expect(landedPath("http://127.0.0.1:5173/customers?state=empty")).toBe("/customers?state=empty");
+    expect(landedPath(42)).toBeNull();
+    expect(driftOf("/invoices", "/customers")).toBe("/customers");
+    expect(driftOf("/invoices", "/invoices/")).toBeNull();
+    expect(driftOf("/invoices", "/invoices?state=empty")).toBeNull();
+    expect(driftOf("/invoices", undefined)).toBeNull();
+    expect(createOverlayStore(createViewStore()).getState().landed).toEqual({});
   });
 });

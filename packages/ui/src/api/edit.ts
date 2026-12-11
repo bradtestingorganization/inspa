@@ -6,8 +6,21 @@ import type { DrawnMark } from "@inspa/editor";
 import { ApiError, readJson, STALE_SOURCE, type Http } from "./http.js";
 import { noteOwnEdit } from "./source-rev.js";
 
+/**
+ * An open run (#1133, #1134): nothing is selected and the agent finds what to change. `visible`: the routes of the
+ * screens on the canvas; `focus`: the one in focus. Protocol `EditTargetSchema`.
+ */
+export interface OpenEditTarget {
+  kind: "open";
+  visible?: string[];
+  focus?: string;
+}
+
 export interface EditRequest {
-  selection: MultiEditSelection;
+  /** Absent only for an open run (`target`). */
+  selection?: MultiEditSelection;
+  /** An open run (#1134): no selection, and the agent states its plan (the `plan` event) before it edits. */
+  target?: OpenEditTarget;
   prompt: string;
   /** Chain editing (#207): forget the session's earlier steps before this edit. */
   fresh?: boolean;
@@ -19,6 +32,11 @@ export interface EditRequest {
   asset?: AssetUploadRequest;
   /** Pages (#264): the app route the designer is on; the session step records it. */
   route?: string;
+  /**
+   * Screen run (#1138 SR-2, #1140 SR-3): the prompt is aimed at this screen. `page` and `own` are hints the server
+   * re-derives from route discovery; `own` is the files the editor saw only this screen draw (the runtime fallback).
+   */
+  screen?: { route: string; page?: string; own?: string[] };
   /** Before / after (#1369): the designer's frame (CSS px) and the theme forced in it, so the step is shot in the same conditions. */
   view?: ShotView;
   /** Make token (#409): a new design token the edit adds to the tokens file first (same step). */
@@ -97,6 +115,9 @@ export interface EditStreamEvent {
   quickAnswers?: string[];
   target?: string;
   merge?: { element: string; ours: { who: string; source: string }; theirs: { who: string; source: string } };
+  /** On `plan` (#1133), an open run's first step: the screens it will change (`*`: every one) and one line per file. */
+  screens?: string[];
+  items?: Array<{ file: string; screen?: string; why?: string }>;
 }
 
 /** One changed file's diff, as core computes it (`FileDiff` in edit/diff.ts). */
@@ -195,6 +216,8 @@ export function describeEvent(e: EditStreamEvent): string | null {
       return e.state === "done" ? `${baseName(e.file)}: done` : null;
     case "files-changed":
       return e.files?.length ? `Changed ${e.files.join(", ")}` : null;
+    case "plan":
+      return e.items?.length ? `Plan: ${e.items.map((i) => baseName(i.file)).join(", ")}` : null;
     default:
       return null;
   }

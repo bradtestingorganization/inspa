@@ -20,7 +20,8 @@ import { RunBlast } from "./RunBlast.js";
 import { CheckRows, Mark, type RunsHost } from "./Runs.js";
 import { SOLO } from "./store.js";
 
-const STOPPABLE = new Set(["running", "waiting", "landing"]);
+/** A landing run is not stopped: its step is written and goes in (RN-3 Landing). */
+const STOPPABLE = new Set(["running", "waiting"]);
 
 export function RunInspectorBody({ host, onClose }: { host: RunsHost; onClose?: () => void }) {
   const { store, commands } = host;

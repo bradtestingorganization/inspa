@@ -50,11 +50,30 @@ export interface CloudInfo {
   cloud?: string;
   user?: { name: string | null; email: string | null };
   workspaces?: Array<{ slug: string; name: string; role: string }>;
+  /** The signed-in account's plan (#1062): only "paid" mounts the Cloud bundle (#953). Absent until the server says. */
+  plan?: "free" | "paid";
   error?: string;
+}
+
+/**
+ * The signed Cloud UI bundle as the server passes it on, unverified (#953, #1062; master doc › E15 SY-8 "Cloud
+ * bundle"): the editor checks `signature` against the key built into the app before anything runs.
+ */
+export interface CloudBundle {
+  apiVersion: number;
+  version: string;
+  code: string;
+  signature?: string;
 }
 
 export interface CloudApi {
   getCloud?(fresh?: boolean): Promise<CloudInfo>;
+  /** `GET /api/cloud/bundle`: the signed UI bundle from Cloud for the signed-in account; rejects when Cloud can't be reached. */
+  getCloudBundle?(): Promise<CloudBundle>;
+  /** `GET /api/cloud/bundle/cache`: the last verified bundle cached on disk, or null. */
+  readCloudBundleCache?(): Promise<CloudBundle | null>;
+  /** `POST /api/cloud/bundle/cache`: keep a verified bundle on disk for the next start. */
+  writeCloudBundleCache?(bundle: CloudBundle): Promise<void>;
   /** Store a reference image for Scratch (Ink v8), base64 bytes in; its stored name out. */
   uploadScratchImage?(data: string): Promise<{ name: string }>;
 }
@@ -62,6 +81,9 @@ export interface CloudApi {
 export function cloudApi({ call, postJson }: Http): CloudApi {
   return {
     getCloud: (fresh) => call<CloudInfo>(fresh ? "/api/cloud?fresh=1" : "/api/cloud"),
+    getCloudBundle: () => call<CloudBundle>("/api/cloud/bundle"),
+    readCloudBundleCache: () => call<{ bundle: CloudBundle | null }>("/api/cloud/bundle/cache").then((r) => r.bundle ?? null),
+    writeCloudBundleCache: (bundle) => postJson<unknown>("/api/cloud/bundle/cache", bundle).then(() => undefined),
     uploadScratchImage: (data) => postJson<{ name: string }>("/api/scratch/images", { data }),
   };
 }

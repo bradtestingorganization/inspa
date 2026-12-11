@@ -22,11 +22,22 @@ export function isFrameRoot(t: PromptTarget, frame: Pick<Frame, "w"> | undefined
   return b.x <= 1 && b.y <= 1 && b.width >= frame.w - 2;
 }
 
+/**
+ * SR-3 (#1140), Focus = scope: the focused screen as the prompt's whole-screen target reads its route too
+ * ("Invoices · /invoices"), so it is plain the prompt goes to that screen's page. Null when `t` isn't it.
+ */
+export function focusLabel(t: PromptTarget, frames: readonly Frame[], focused: string | null | undefined, landed?: string): string | null {
+  if (!focused || t.element || t.frameId !== focused) return null;
+  const frame = frames.find((f) => f.id === focused);
+  // The page the frame shows now, when Interact took it elsewhere: that is where the prompt goes.
+  return frame?.route && !frame.draft ? `${t.name} · ${landed ?? frame.route}` : null;
+}
+
 /** One target as the chip names it. */
-function one(t: PromptTarget, frames: readonly Frame[]): Chip {
+function one(t: PromptTarget, frames: readonly Frame[], focused?: string | null, landed?: string): Chip {
   const frame = frames.find((f) => f.id === t.frameId);
   const screen = frame?.name ?? t.name;
-  if (!t.element) return { label: t.name, kind: "frame" };
+  if (!t.element) return { label: focusLabel(t, frames, focused, landed) ?? t.name, kind: "frame" };
   if (isFrameRoot(t, frame) || !t.element.isComponent) return { label: screen, kind: "frame" };
   return { label: t.element.name, kind: "component" };
 }
@@ -45,10 +56,15 @@ export function chipFor(targets: readonly PromptTarget[], frames: readonly Frame
 }
 
 /** The chips to draw: like targets fold into one counted chip; up to four different ones keep a chip each. */
-export function chipsFor(targets: readonly PromptTarget[], frames: readonly Frame[]): Array<Chip & { indexes: number[] }> {
+export function chipsFor(
+  targets: readonly PromptTarget[],
+  frames: readonly Frame[],
+  focused?: string | null,
+  landed?: string,
+): Array<Chip & { indexes: number[] }> {
   const out: Array<Chip & { indexes: number[] }> = [];
   targets.forEach((t, i) => {
-    const c = one(t, frames);
+    const c = one(t, frames, focused, landed);
     const same = out.find((o) => o.kind === c.kind && o.label.replace(/ · \d+$/, "") === c.label);
     if (same) {
       same.indexes.push(i);
