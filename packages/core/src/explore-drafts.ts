@@ -36,7 +36,9 @@ import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig, parseCssTokens } from "./context.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import { DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
-import { formatIntent, parseIntent, withPick, withTake, type IntentRecord } from "./draft-intent.js";
+import { formatIntent, parseIntent, withCriteria, withPick, withPickedAt, withPickedStep, withTake, type IntentRecord } from "./draft-intent.js";
+import type { OnSystemScore } from "@inspa/protocol";
+import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
 import { promotePrototypeSource, promotionTarget, validPromotionFile, validPromotionRoute } from "./prototypes.js";
@@ -526,6 +528,8 @@ export interface ExploreCheck {
   proposals: Finding[];
   /** How many off-token values: 0 is a draft built only from the system. */
   offToken: number;
+  /** The on-system score of the take (RN-12): token and component uses against raw values, every line counted as new. */
+  score: OnSystemScore;
 }
 
 /**
@@ -546,7 +550,7 @@ export async function checkExploreDraft(root: string, sessionId: string, id: str
     else if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
   }
   const proposals = checkDiff({ before: {}, after, tokens });
-  return { proposals, offToken: proposals.length };
+  return { proposals, offToken: proposals.length, score: onSystemScore({ before: {}, after, findings: proposals, tokens }) };
 }
 
 /** Remove an explore draft's rendered copies, every version. False when there was none. */
@@ -928,11 +932,37 @@ export interface ExplorePickInput {
   reasons?: Readonly<Record<string, readonly string[]>>;
   /** Who picked (`Maya`). */
   by?: string;
+  /** What the pick was judged on (DX-2, as variant picks and proposals take it): `calm`, `works on phone`. */
+  criteria?: readonly string[];
+  /** The History step the pick makes (PF-Explore › "It remembers"): kept in the pick's intent so Decisions links to it. */
+  step?: { n: number; session?: string };
+}
+
+/** The check pass metrics of one option at pick time (DX-2): its on-system share and its off-token count. */
+export interface ExplorePickMetric {
+  /** The explore draft. */
+  id: string;
+  /** Its take letter (`B`). */
+  option: string;
+  /** On-system share, 0 to 1 (RN-12, as `OptionMetrics.onSystem`); absent when the take added no values to score. */
+  onSystem?: number;
+  /** Off-token values the check pass found. */
+  offToken: number;
+}
+
+/** `92% on-system · 1 off-token`: one option's metrics as its take note says them. */
+export function pickMetricNote(m: Pick<ExplorePickMetric, "onSystem" | "offToken">): string {
+  const share = m.onSystem === undefined ? "nothing to score" : `${Math.round(m.onSystem * 100)}% on-system`;
+  return `${share} · ${m.offToken} off-token${m.offToken === 1 ? "" : "s"}`;
 }
 
 export interface ExplorePicked {
   winner: ExploreDraftRecord;
   rejected: ExploreDraftRecord[];
+  /** Each option's check pass metrics at pick time, winner first. */
+  metrics: ExplorePickMetric[];
+  /** The pick's trail, kept at `_picks/<name>/pick.json` for History's Why view. */
+  trail: ExplorePickTrail;
   /** The pick's intent record, kept on the explore ref at `_picks/<name>/intent.md`. */
   intent: IntentRecord;
 }
@@ -977,6 +1007,22 @@ export async function pickExploreDraft(root: string, sessionId: string, input: E
   if (!winner) throw new ExploreDraftError("not-found", `There is no explore draft "${input.winner}" to pick`);
   for (const id of losers) if (!byId.has(id)) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to set aside`);
   const won = takeLetterOf(winner);
+  const criteria = (input.criteria ?? []).map(oneLineText).filter(Boolean);
+  // DX-2: each option's check pass at pick time (on-system share, off-token count), so the Why view can say what
+  // the system thought of every option, the losers' kept on their Rejected block as variant picks keep theirs.
+  const metrics: ExplorePickMetric[] = [];
+  const scores = new Map<string, OnSystemScore>();
+  for (const id of [winner.id, ...losers]) {
+    const check = await checkExploreDraft(root, sessionId, id).catch(() => undefined);
+    const share = check?.score.share;
+    if (check) scores.set(id, check.score);
+    metrics.push({
+      id,
+      option: takeLetterOf(byId.get(id)!),
+      ...(share === undefined ? {} : { onSystem: share }),
+      offToken: check?.offToken ?? 0,
+    });
+  }
   const top = await topOf(root);
   const rejected: ExploreDraftRecord[] = [];
   await commitChange(top, ref, `inspa explore: pick ${input.name}`, async (env, tip) => {
@@ -986,7 +1032,18 @@ export async function pickExploreDraft(root: string, sessionId: string, input: E
       if (!present.has(id)) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to set aside`);
       const before = byId.get(id)!;
       const reasons = (input.reasons?.[id] ?? []).map(oneLineText).filter(Boolean);
-      const next = ExploreDraftRecordSchema.parse({ ...before, rejected: { pick: input.name, option: takeLetterOf(before), won, reasons } });
+      const score = scores.get(id);
+      const next = ExploreDraftRecordSchema.parse({
+        ...before,
+        rejected: {
+          pick: input.name,
+          option: takeLetterOf(before),
+          won,
+          reasons,
+          ...(criteria.length ? { criteria } : {}),
+          ...(score ? { metrics: { ...(score.share === undefined ? {} : { onSystem: score.share }), score } } : {}),
+        },
+      });
       await addBlob(top, env, `${id}/${EXPLORE_RECORD_FILE}`, `${JSON.stringify(next, null, 2)}\n`);
       rejected.push(next);
     }
@@ -1012,6 +1069,60 @@ export async function pickExploreDraft(root: string, sessionId: string, input: E
   for (const t of takes.sort((a, b) => a.letter.localeCompare(b.letter))) record = withTake(record, t);
   const why = input.why ? oneLineText(input.why) : "";
   record = withPick(record, won, why || undefined);
+  if (criteria.length) record = withCriteria(record, criteria);
+  record = withPickedAt(record, new Date().toISOString());
+  if (input.step) record = withPickedStep(record, input.step.n, input.step.session);
   const intent = await writePickIntent(root, sessionId, input.name, record);
-  return { winner, rejected, intent };
+  const trail: ExplorePickTrail = {
+    name: input.name,
+    winner: winner.id,
+    option: won,
+    ...(why ? { why } : {}),
+    criteria,
+    losers: rejected.map((r) => ({ id: r.id, option: r.rejected!.option!, reasons: [...r.rejected!.reasons] })),
+    metrics,
+    ...(intent.by ? { by: intent.by } : {}),
+    ...(intent.pickedAt ? { at: intent.pickedAt } : {}),
+    ...(input.step ? { step: input.step.n } : {}),
+  };
+  await commitChange(top, ref, `inspa explore: pick ${input.name} trail`, async (env) => {
+    await addBlob(top, env, `${EXPLORE_PICKS_DIR}/${input.name}/${EXPLORE_PICK_TRAIL_FILE}`, `${JSON.stringify(trail, null, 2)}\n`);
+    return true;
+  });
+  return { winner, rejected, metrics, intent, trail };
+}
+
+/** The pick's trail beside its intent record: what History's Why view reads (PF-Explore › "It remembers", DX-2). */
+export const EXPLORE_PICK_TRAIL_FILE = "pick.json";
+
+/** A pick's trail (DX-2): the criteria, the winner and why, each loser with its reasons, and every option's metrics. */
+export interface ExplorePickTrail {
+  name: string;
+  winner: string;
+  option: string;
+  why?: string;
+  criteria: string[];
+  losers: Array<{ id: string; option: string; reasons: string[] }>;
+  metrics: ExplorePickMetric[];
+  by?: string;
+  /** ISO time of the pick. */
+  at?: string;
+  /** The History step the pick made. */
+  step?: number;
+}
+
+/** Pick `name`'s trail from the explore ref (the Why view), or undefined when there is none. */
+export async function readExplorePickTrail(root: string, sessionId: string, name: string): Promise<ExplorePickTrail | undefined> {
+  if (!isDraftName(name)) return undefined;
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return undefined;
+  const tip = await tipOf(top, exploreRef(sessionId));
+  if (!tip) return undefined;
+  const r = await run(top, ["cat-file", "blob", `${tip}:${EXPLORE_PICKS_DIR}/${name}/${EXPLORE_PICK_TRAIL_FILE}`]);
+  if (r.code !== 0) return undefined;
+  try {
+    return JSON.parse(r.out.toString("utf8")) as ExplorePickTrail;
+  } catch {
+    return undefined;
+  }
 }

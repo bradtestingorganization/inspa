@@ -245,6 +245,7 @@ const KIND_LABEL: Record<CheckpointKind, string> = {
   delete: "Delete",
   component: "Component edit",
   revert: "Revert",
+  pick: "Explore pick",
 };
 
 function shotCount(data: ReviewData): number {
