@@ -161,42 +161,61 @@ def failed_tests(log: str) -> set[str]:
     return out
 
 
-def red_tests(failed: list[tuple[dict, dict, set[str]]]) -> dict:
-    """From (run, job, failing tests) for each failed e2e job: each test's distinct branches, first and last seen, and
-    how many e2e-red runs failed only on likely main-red tests (every failing test seen on MAIN_RED_BRANCHES or more
-    branches)."""
+def red_tests(failed: list[tuple[dict, dict, set[str]]], main_failed: list[tuple[dict, dict, set[str]]] = (),
+              lane=None) -> dict:
+    """From (run, job, failing tests) for each failed e2e job of a PR run (`failed`) and of a main-e2e run on main
+    (`main_failed`): each test's distinct branches (names too), its fails on main (main-e2e runs), first and last seen,
+    its owning lane (`lane(file)`, when given) and how many e2e-red PR runs failed only on likely main-red tests (every
+    failing test seen on MAIN_RED_BRANCHES or more branches). A test is `to_file` (the flake ledger files or updates its
+    lane ticket) when it is main-red or failed on main."""
     tests: dict[str, dict] = {}
+
+    def row(t: str, at: str) -> dict:
+        e = tests.setdefault(t, {"branches": set(), "jobs": 0, "main": set(), "first": at, "last": at})
+        e["first"], e["last"] = min(e["first"], at), max(e["last"], at)
+        return e
+
     for run, job, names in failed:
         at = job.get("started_at") or run.get("created_at") or ""
         for t in names:
-            e = tests.setdefault(t, {"branches": set(), "jobs": 0, "first": at, "last": at})
+            e = row(t, at)
             e["branches"].add(run.get("head_branch") or "?")
             e["jobs"] += 1
-            e["first"], e["last"] = min(e["first"], at), max(e["last"], at)
+    for run, job, names in main_failed:
+        at = job.get("started_at") or run.get("created_at") or ""
+        for t in names:
+            row(t, at)["main"].add(run["id"])
     main_red = {t for t, e in tests.items() if len(e["branches"]) >= MAIN_RED_BRANCHES}
     by_run: dict[int, list[set[str]]] = {}
     for run, _, names in failed:
         by_run.setdefault(run["id"], []).append(names)
     only = sum(1 for lst in by_run.values() if all(n and n <= main_red for n in lst))
-    rows = sorted(tests.items(), key=lambda kv: (-len(kv[1]["branches"]), -kv[1]["jobs"], kv[0]))
+    rows = sorted(tests.items(), key=lambda kv: (-len(kv[1]["branches"]) - len(kv[1]["main"]), -kv[1]["jobs"], kv[0]))
     return {
         "e2e_red_runs": len(by_run),
         "e2e_red_runs_only_main_red": only,
-        "unparsed_jobs": sum(1 for _, _, n in failed if not n),
-        "tests": [{"test": t, "branches": len(e["branches"]), "jobs": e["jobs"], "first": e["first"],
-                   "last": e["last"], "main_red": t in main_red} for t, e in rows],
+        "main_red_runs": len({run["id"] for run, _, names in main_failed}),
+        "unparsed_jobs": sum(1 for _, _, n in list(failed) + list(main_failed) if not n),
+        "tests": [{"test": t, "file": t.split(" › ")[0], "branches": len(e["branches"]),
+                   "branch_names": sorted(e["branches"]), "jobs": e["jobs"], "main_fails": len(e["main"]),
+                   "first": e["first"], "last": e["last"], "main_red": t in main_red,
+                   "to_file": t in main_red or bool(e["main"]),
+                   "lane": lane(t.split(" › ")[0]) if lane else None} for t, e in rows],
     }
 
 
 def render_reds(r: dict, top: int = 15) -> str:
     lines = [f"e2e-red runs: {r['e2e_red_runs']}; failed only on likely main-red tests (each seen on "
              f">= {MAIN_RED_BRANCHES} branches): {r['e2e_red_runs_only_main_red']}"
+             + (f"; main-e2e red runs on main: {r['main_red_runs']}" if r.get("main_red_runs") else "")
              + (f"; {r['unparsed_jobs']} failed jobs with no test line (setup or timeout)"
                 if r["unparsed_jobs"] else "")]
     for t in r["tests"][:top]:
         mark = "main-red " if t["main_red"] else ""
-        lines.append(f"  {mark}{t['branches']} branches, {t['jobs']} jobs, {t['first'][11:16]}-{t['last'][11:16]}: "
-                     f"{t['test']}")
+        on_main = f", {t['main_fails']} on main" if t.get("main_fails") else ""
+        lane = f" [{t['lane']}]" if t.get("lane") else ""
+        lines.append(f"  {mark}{t['branches']} branches, {t['jobs']} jobs{on_main}, {t['first'][11:16]}-"
+                     f"{t['last'][11:16]}: {t['test']}{lane}")
     return "\n".join(lines)
 
 
@@ -338,8 +357,9 @@ def render_merge_check(m: dict) -> str:
 
 def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str = "pull_request") -> list[dict]:
     out = []
+    ev = f"event={event}&" if event else ""
     for page in range(1, pages + 1):
-        got = board.gh("GET", board.R(f"actions/workflows/{workflow}/runs?event={event}&status=completed"
+        got = board.gh("GET", board.R(f"actions/workflows/{workflow}/runs?{ev}status=completed"
                                       f"&per_page=100&page={page}&created=>={since}")) or {}
         rs = got.get("workflow_runs", [])
         out += rs
@@ -368,6 +388,31 @@ def failing_step(jobs: list[dict]) -> str | None:
     return failing_job(jobs)[1]
 
 
+MAIN_E2E = "main-e2e.yml"  # the whole e2e suite on main every 2 hours: a test red there fails on main
+
+
+def red_e2e_jobs(js: list[dict]) -> list[dict]:
+    return [j for j in js if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK]
+
+
+def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None) -> dict:
+    """red_tests over the window: the failed e2e shards of the PR runs (`runs`, `jobs`) and of main-e2e's red runs on
+    main since `since` (one jobs call per red main run, one log read per red shard)."""
+    by_id = {r["id"]: r for r in runs}
+    failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"]))) for rid, js in jobs.items() for j in red_e2e_jobs(js)]
+    main_runs = [r for r in fetch_runs(since, workflow=MAIN_E2E, event="")
+                 if r.get("conclusion") == "failure" and r.get("head_branch") == "main"]
+    on_main = [(r, j, failed_tests(board.job_log(j["id"]))) for r in main_runs for j in red_e2e_jobs(fetch_jobs(r["id"]))]
+    return red_tests(failed, on_main, lane)
+
+
+def test_lane():
+    """file -> owning lane by docs/ownership.md, a feature spec by e2e/affected.mjs (the flake ledger's own rules)."""
+    import flake_ledger  # noqa: PLC0415 - only --lanes needs it (it reads docs/ownership.md and runs node once)
+    tbl, specs = flake_ledger.table(), flake_ledger.spec_lanes()
+    return lambda f: flake_ledger.lane_for(f, tbl, specs)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--days", type=int, default=7)
@@ -375,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jobs", action="store_true", help="also read each green or red run's jobs (one call per run)")
     ap.add_argument("--reds", action="store_true",
                     help="also read each failed e2e shard's log, rank its failing tests by branches (implies --jobs)")
+    ap.add_argument("--lanes", action="store_true",
+                    help="with --reds: name each red test's owning lane (docs/ownership.md, e2e/affected.mjs)")
     ap.add_argument("--merge-check", action="store_true",
                     help="also summarize board.py pr-merge's merge-check.yml runs: minutes, runs per PR, rechecks")
     ap.add_argument("--json", action="store_true")
@@ -392,11 +439,7 @@ def main(argv: list[str] | None = None) -> int:
     m = summarize(runs, jobs)
     text = render(m, window)
     if a.reds:
-        by_id = {r["id"]: r for r in runs}
-        failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"])))
-                  for rid, js in jobs.items() for j in js
-                  if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK]
-        m["reds"] = red_tests(failed)
+        m["reds"] = reds(since, runs, jobs, lane=a.lanes and test_lane())
         text += "\n" + render_reds(m["reds"])
     if a.merge_check:
         mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch")

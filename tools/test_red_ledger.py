@@ -1,0 +1,150 @@
+"""Tests for tools/red_ledger.py (#1527). Stdlib only, no network: python3 -m unittest discover -s tools -p 'test_*.py'"""
+from __future__ import annotations
+
+import io
+import os
+import sys
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ci_metrics as cm  # noqa: E402
+import red_ledger as rl  # noqa: E402
+
+T = "2026-12-11T10:{:02d}:00Z".format
+X = "e2e/v3-canvas.spec.ts › reduced motion › T-CV-06: header lane"
+Y = "e2e/editor-surfaces.spec.ts › SF-8: drop a component on a frame"
+Z = "e2e/home.spec.ts › H-1: opens"
+LANES = {"e2e/v3-canvas.spec.ts": "editor", "e2e/editor-surfaces.spec.ts": "editor", "e2e/home.spec.ts": "feature"}
+
+
+def red(rid, branch, names, at=T(0)):
+    return ({"id": rid, "head_branch": branch, "created_at": at}, {"started_at": at}, set(names))
+
+
+def reds():
+    # X: red on three branches (main-red). Y: one branch, but red on main twice. Z: one branch only.
+    return cm.red_tests(
+        [red(1, "a", [X], T(1)), red(2, "b", [X, Z], T(2)), red(3, "c", [X], T(3)), red(4, "a", [Y], T(4))],
+        [red(90, "main", [Y], T(5)), red(91, "main", [Y], T(6))],
+        lane=LANES.get)
+
+
+class Rows(unittest.TestCase):
+    def test_rows_have_branches_main_fails_lane_and_what_to_file(self):
+        r = reds()
+        by = {t["test"]: t for t in r["tests"]}
+        self.assertEqual((by[X]["branches"], by[X]["branch_names"], by[X]["main_fails"]), (3, ["a", "b", "c"], 0))
+        self.assertEqual((by[Y]["branches"], by[Y]["main_fails"], by[Y]["lane"]), (1, 2, "editor"))
+        self.assertEqual({t["test"] for t in r["tests"] if t["to_file"]}, {X, Y})
+        self.assertEqual(r["main_red_runs"], 2)
+        self.assertEqual(r["e2e_red_runs"], 4)  # main runs are not PR runs
+        self.assertEqual((by[Y]["first"], by[Y]["last"]), (T(4), T(6)))
+
+    def test_ledger_names_each_red_test(self):
+        md = rl.render_ledger(reds(), "last 24 h", {X: "#1498 (commented)"})
+        self.assertIn(f"| `{X}` **file** | editor | 3 (a, b, c) | 0 |", md)
+        self.assertIn("#1498 (commented)", md)
+        self.assertIn(f"| `{Z}` | feature | 1 (b) | 0 |", md)
+        self.assertIn("No red e2e test", rl.render_ledger(cm.red_tests([]), "w"))
+
+
+class Filing(unittest.TestCase):
+    def setUp(self):
+        self.posts, self.comments = [], []
+
+        def gh(method, path, body=None, ok404=False):
+            self.posts.append((method, path, body))
+            return {"number": 2000, "body": body["body"], "title": body["title"], "labels": []}
+
+        self.patches = [mock.patch.object(rl.board, "gh", gh), mock.patch.object(rl.board, "repo", lambda: "o/r"),
+                        mock.patch.object(rl.board, "comment", lambda n, t: self.comments.append((n, t))),
+                        mock.patch.object(rl.board, "comments", lambda n, since=None: self.existing.get(n, []))]
+        for p in self.patches:
+            p.start()
+        self.existing = {}
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_new_ticket_in_the_lane_or_a_comment_on_the_open_one(self):
+        # #1498 names X's title: it gets a comment, not a second ticket. Y has none: a new editor ticket.
+        open_issues = [{"number": 1498, "title": "T-CV-06 flake", "body": "reduced motion › T-CV-06: header lane is red",
+                        "labels": [{"name": "lane:editor"}]}]
+        out = rl.file_reds(reds(), open_issues, "2026-12-11")
+        self.assertEqual(out, {X: "#1498 (commented)", Y: "#2000 (new)"})
+        self.assertEqual([n for n, _ in self.comments], [1498])
+        self.assertIn("red on 3 branches", self.comments[0][1])
+        (method, path, body), = self.posts
+        self.assertEqual((method, path), ("POST", "repos/o/r/issues"))
+        self.assertEqual(body["labels"], ["todo", "P2", "lane:editor"])
+        self.assertIn(rl.KEY_MARK.format(rl.key(Y)), body["body"])
+        self.assertIn("red on main", body["body"])
+        self.assertNotIn("skip", body["title"].lower())
+
+    def test_no_duplicates_the_next_day_or_the_same_day(self):
+        open_issues = [{"number": 2000, "title": "Red e2e test", "body": rl.KEY_MARK.format(rl.key(Y)), "labels": []},
+                       {"number": 1498, "title": "x", "body": "reduced motion › T-CV-06: header lane", "labels": []}]
+        self.existing = {1498: [{"body": rl.ROW_MARK.format(rl.key(X), "2026-12-11")}]}
+        out = rl.file_reds(reds(), open_issues, "2026-12-11")
+        self.assertEqual(out, {X: "#1498 (already today)", Y: "#2000 (commented)"})
+        self.assertEqual(self.posts, [])  # no new ticket
+        self.assertEqual([n for n, _ in self.comments], [2000])
+
+    def test_an_unowned_spec_goes_to_platform_and_dry_run_writes_nothing(self):
+        r = cm.red_tests([red(1, "main-ish", [Z])], [red(9, "main", [Z])], lane=LANES.get)
+        self.assertEqual(rl.file_reds(r, [], "2026-12-11", dry_run=True), {Z: "new in platform (dry run)"})
+        self.assertEqual((self.posts, self.comments), ([], []))
+        rl.file_reds(r, [], "2026-12-11")
+        self.assertEqual(self.posts[0][2]["labels"][-1], "lane:platform")
+        self.assertIn("platform triages it", self.posts[0][2]["body"])
+
+
+class Summary(unittest.TestCase):
+    def test_five_lines_with_rate_trend_and_top_tests(self):
+        day = {"first_pass_green_rate": 0.5, "outcomes": {"success": 6, "failure": 4, "cancelled": 1},
+               "push_to_green_p75": 20.0}
+        week = {"first_pass_green_rate": 0.41}
+        text = rl.summary(day, week, reds(), {X: "#1498 (commented)", Y: "#2000 (new)"}, 0.45, "https://x/run")
+        lines = text.strip().splitlines()
+        self.assertEqual(len(lines), 6)  # the marker and five lines
+        self.assertEqual(rl.previous_rate([{"body": text}]), 0.5)
+        self.assertIn("**50%** of 10 runs (7 days 41%; vs the last summary +5 pts", lines[1])
+        self.assertIn(f"`{X}` (3 br, 0 main, editor)", lines[4])
+        self.assertIn("#1498, #2000; ledger: https://x/run", lines[5])
+        self.assertIsNone(rl.previous_rate([{"body": "no marker"}]))
+
+
+class Main(unittest.TestCase):
+    def test_reads_only_red_runs_jobs_and_main_e2e_reds(self):
+        calls, logs = [], []
+        pr_run = {"id": 1, "head_branch": "agent/1-x", "head_sha": "a", "conclusion": "failure", "created_at": T(0),
+                  "run_started_at": T(0), "updated_at": T(9), "run_attempt": 1}
+        green = dict(pr_run, id=2, head_sha="b", conclusion="success")
+        main_run = dict(pr_run, id=3, head_branch="main")
+        log = "2026-12-11T07:10:00.0Z   1 failed\n2026-12-11T07:10:00.0Z     [e2e] › " \
+              "e2e/v3-canvas.spec.ts:211:7 › reduced motion › T-CV-06: header lane ───\n"
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            if "/jobs" in path:
+                return {"jobs": [{"id": 10 + int(path.split("/runs/")[1].split("/")[0]), "name": "e2e (2)",
+                                  "conclusion": "failure", "started_at": T(1)}]}
+            if "main-e2e.yml" in path:
+                return {"workflow_runs": [main_run]}
+            return {"workflow_runs": [pr_run, green]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", lambda j: logs.append(j) or log), \
+                mock.patch.object(cm, "test_lane", lambda: LANES.get), redirect_stdout(out):
+            self.assertEqual(rl.main(["--ledger", os.devnull]), 0)
+        self.assertEqual(sorted(logs), [11, 13])  # the PR run's and main's red shards; the green run is not read
+        self.assertFalse(any("/runs/2/jobs" in c for c in calls))
+        self.assertIn(f"| `{X}` **file** | editor | 1 (agent/1-x) | 1 |", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

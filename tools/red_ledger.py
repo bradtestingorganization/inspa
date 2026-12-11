@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Red-test ledger (#1527, CS-2): the daily list of tests that turned CI red, each filed to its lane.
+
+Once a day (.github/workflows/red-ledger.yml) it runs ci_metrics' `--reds` over the last day: every Playwright test
+that failed (after its retry) in a ci.yml PR run's e2e shard or in a main-e2e run on main, with the branches it failed
+on, its fails on main, first and last seen, and its owning lane (docs/ownership.md; a feature spec by e2e/affected.mjs,
+the flake ledger's rules). Then:
+
+- the ledger: a Markdown table of those tests (`--ledger PATH`, also the job summary);
+- filing (`--file`): a test red on ci_metrics.MAIN_RED_BRANCHES or more branches, or on main, gets a ticket in its
+  lane, or a comment on the open ticket that already covers it (one carrying its marker, else one whose title or body
+  names the test). Never a second ticket for the same test, and at most one comment per ticket per test a day;
+- the summary (`--post`): five lines on CI's ticket (#1135): first-pass green rate and its trend, push to green, the
+  e2e reds main caused, the top five tests and what was filed.
+
+It only reports and files: nothing is skipped, quarantined or retried.
+
+  python3 tools/red_ledger.py [--days 1] [--ledger red-ledger.md] [--file] [--post] [--dry-run]
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import board  # noqa: E402
+import ci_metrics as cm  # noqa: E402
+
+CI_TICKET = 1135  # CI speed and green rate (docs/company.md "CI targets")
+SUMMARY_MARK = re.compile(r"<!-- red-ledger-summary rate=([\d.]+|none) -->")
+KEY_MARK = "<!-- red-ledger test={} -->"
+ROW_MARK = "<!-- red-ledger-row test={} day={} -->"
+TRIAGE_LANE = "platform"  # a test no lane owns (a spec affected.mjs can't place) goes to platform for triage
+MIN_TITLE = 12  # a test title shorter than this is too generic to match an existing ticket by
+
+
+def key(test: str) -> str:
+    return hashlib.sha1(test.encode()).hexdigest()[:12]
+
+
+def title_of(test: str) -> str:
+    """The test's title without its file: "describe › title"."""
+    return test.split(" › ", 1)[1] if " › " in test else test
+
+
+def ticket_lane(t: dict) -> str:
+    return t.get("lane") if t.get("lane") in board.LANES else TRIAGE_LANE
+
+
+def cell(s) -> str:
+    return str(s).replace("|", "\\|").replace("\n", " ")
+
+
+def render_ledger(reds: dict, window: str, filed: dict[str, str] | None = None) -> str:
+    filed = filed or {}
+    lines = [f"## Red-test ledger, {window}", "",
+             f"Every e2e test that failed after its retry: in a PR run's shard or in main-e2e on main (#1527). "
+             f"**File** marks a test red on {cm.MAIN_RED_BRANCHES}+ branches or on main: it gets a lane ticket. "
+             "Nothing is skipped, quarantined or retried.", ""]
+    if not reds["tests"]:
+        return "\n".join(lines + ["No red e2e test in the window."]) + "\n"
+    lines += ["| Test | Lane | Branches | Fails on main | Jobs | First seen | Last seen | Ticket |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for t in reds["tests"]:
+        names = ", ".join(t["branch_names"][:5]) + (" …" if len(t["branch_names"]) > 5 else "")
+        mark = " **file**" if t["to_file"] else ""
+        lines.append(f"| `{cell(t['test'])}`{mark} | {cell(t.get('lane') or '?')} | {t['branches']} ({cell(names)}) | "
+                     f"{t['main_fails']} | {t['jobs']} | {t['first'][:16]} | {t['last'][:16]} | "
+                     f"{filed.get(t['test'], '')} |")
+    return "\n".join(lines) + "\n"
+
+
+def row_text(t: dict) -> str:
+    return (f"`{t['test']}` failed on {t['branches']} branches ({', '.join(t['branch_names'][:8]) or '-'}) and "
+            f"{t['main_fails']} times on main in {t['jobs']} PR shards; first seen {t['first'][:16]}, last "
+            f"{t['last'][:16]}; lane {t.get('lane') or '?'}.")
+
+
+def find_ticket(t: dict, open_issues: list[dict]) -> dict | None:
+    """The open ticket that already covers test `t`: one carrying its marker, else one whose title or body names the
+    test's title (long enough not to be generic), the test's lane first."""
+    mark = KEY_MARK.format(key(t["test"]))
+    for i in open_issues:
+        if mark in (i.get("body") or ""):
+            return i
+    title = title_of(t["test"])
+    if len(title) < MIN_TITLE:
+        return None
+    hits = [i for i in open_issues if title in (i.get("title") or "") or title in (i.get("body") or "")]
+    hits.sort(key=lambda i: (board.lane_of(i) != ticket_lane(t), i["number"]))
+    return hits[0] if hits else None
+
+
+def file_reds(reds: dict, open_issues: list[dict], day: str, dry_run: bool = False) -> dict[str, str]:
+    """For each test to file: a comment on its open ticket (once a day) or a new ticket in its lane. Returns test ->
+    "#N (new|commented|already today)"."""
+    out: dict[str, str] = {}
+    since = dt.datetime.fromisoformat(day + "T00:00:00+00:00")
+    for t in reds["tests"]:
+        if not t["to_file"]:
+            continue
+        k = key(t["test"])
+        why = "on main" if t["main_fails"] else f"on {t['branches']} branches"
+        found = find_ticket(t, open_issues)
+        if found:
+            n = found["number"]
+            row = ROW_MARK.format(k, day)
+            if any(row in (c.get("body") or "") for c in ([] if dry_run else board.comments(n, since=since))):
+                out[t["test"]] = f"#{n} (already today)"
+                continue
+            if not dry_run:
+                board.comment(n, f"{row}\nRed-test ledger ({day}): this test is red {why}. {row_text(t)} "
+                                 "Fix it at the source; never skip, retry-to-green or quarantine it (#1527).")
+            out[t["test"]] = f"#{n} (commented)"
+            continue
+        lane = ticket_lane(t)
+        body = (f"{KEY_MARK.format(k)}\nThe red-test ledger (#1527) found this e2e test red {why} in the last day, so "
+                f"it is not one PR's fault: every lane pays a rerun.\n\n{row_text(t)}\n\n"
+                + ("" if t.get("lane") in board.LANES else
+                   f"No lane owns `{t['file']}` by docs/ownership.md or e2e/affected.mjs; platform triages it.\n\n")
+                + "Acceptance criteria\n- The cause is fixed at the source (the test, its fixture or the feature)\n"
+                  "- The test passes 20/20 locally under `INSPA_AGENT=fake`\n"
+                  "- Not skipped, retried-to-green or quarantined\n\nSource: master doc › PM-Specs-CS (CS-2, CS-3).")
+        if dry_run:
+            out[t["test"]] = f"new in {lane} (dry run)"
+            continue
+        made = board.gh("POST", board.R("issues"), {
+            "title": f"Red e2e test: {title_of(t['test'])[:90]} ({os.path.basename(t['file'])})",
+            "body": body, "labels": ["todo", "P2", f"lane:{lane}"]}) or {}
+        open_issues.append(made)  # a second row for the same test (two projects) finds it
+        out[t["test"]] = f"#{made.get('number')} (new)"
+    return out
+
+
+def pct_text(v: float | None) -> str:
+    return "-" if v is None else f"{100 * v:.0f}%"
+
+
+def previous_rate(cs: list[dict]) -> float | None:
+    """The 24 h first-pass rate the last summary on #1135 posted."""
+    for c in reversed(cs):
+        m = SUMMARY_MARK.search(c.get("body") or "")
+        if m:
+            return None if m.group(1) == "none" else float(m.group(1))
+    return None
+
+
+def summary(day_m: dict, week_m: dict, reds: dict, filed: dict[str, str], prev: float | None, url: str = "") -> str:
+    """Five lines for #1135, with the marker the next summary reads its trend from."""
+    rate = day_m["first_pass_green_rate"]
+    trend = "-" if rate is None or prev is None else f"{100 * (rate - prev):+.0f} pts"
+    decided = day_m["outcomes"]["success"] + day_m["outcomes"]["failure"]
+    top = "; ".join(f"`{t['test']}` ({t['branches']} br, {t['main_fails']} main, {t.get('lane') or '?'})"
+                    for t in reds["tests"][:5]) or "none"
+    acted = ", ".join(sorted({v.split(' ')[0] for v in filed.values() if v.startswith('#')})) or "none"
+    rate_mark = "none" if rate is None else f"{rate:.3f}"
+    return "\n".join([
+        f"<!-- red-ledger-summary rate={rate_mark} -->",
+        f"1. First-pass green, last 24 h: **{pct_text(rate)}** of {decided} runs (7 days {pct_text(week_m['first_pass_green_rate'])}; "
+        f"vs the last summary {trend}; target 75%).",
+        f"2. Push to green p75, 24 h: {cm.fmt(day_m['push_to_green_p75'])} (target < {cm.TARGET_MINUTES} min).",
+        f"3. e2e-red PR runs: {reds['e2e_red_runs']}, {reds['e2e_red_runs_only_main_red']} only on main-red tests; "
+        f"main-e2e red on main: {reds.get('main_red_runs', 0)}.",
+        f"4. Top tests: {top}.",
+        f"5. Filed or updated: {acted}" + (f"; ledger: {url}" if url else "") + ".",
+    ]) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--days", type=int, default=1)
+    ap.add_argument("--ledger", help="write the ledger table (Markdown) to this file")
+    ap.add_argument("--file", action="store_true", help="file or update a lane ticket for each test to file")
+    ap.add_argument("--post", action="store_true", help=f"post the five-line summary to #{CI_TICKET}")
+    ap.add_argument("--url", default="", help="the ledger's link for the summary (the workflow run)")
+    ap.add_argument("--dry-run", action="store_true", help="print what would be filed and posted; write nothing")
+    a = ap.parse_args(argv)
+    now = dt.datetime.now(dt.timezone.utc)
+    stamp = lambda d: (now - dt.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    since = stamp(a.days)
+    runs = cm.fetch_runs(since)
+    jobs = {r["id"]: cm.fetch_jobs(r["id"]) for r in runs if r.get("conclusion") == "failure"}
+    day_m = cm.summarize(runs)
+    week_m = cm.summarize(cm.fetch_runs(stamp(7))) if a.days < 7 else day_m
+    reds = cm.reds(since, runs, jobs, lane=cm.test_lane())
+    filed: dict[str, str] = {}
+    if a.file or a.dry_run:
+        filed = file_reds(reds, board.issues(), now.strftime("%Y-%m-%d"), dry_run=a.dry_run or not a.file)
+    window = f"last {a.days * 24} h (since {since})"
+    ledger = render_ledger(reds, window, filed)
+    if a.ledger:
+        with open(a.ledger, "w") as f:
+            f.write(ledger)
+    print(ledger)
+    if a.post or a.dry_run:
+        cs = board.comments(CI_TICKET, since=now - dt.timedelta(days=8))
+        text = summary(day_m, week_m, reds, filed, previous_rate(cs), a.url)
+        print(text)
+        if a.post and not a.dry_run:
+            board.comment(CI_TICKET, text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
