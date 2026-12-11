@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { AURA_WAIT_MS, AURA_WORK_MS, editingSay, editingTargets, frameAuras, PULSE_MS, workingFrames } from "./editing.js";
+import { AURA_WAIT_MS, AURA_WORK_MS, editingSay, editingTargets, frameAuras, plannedFrames, PULSE_MS, workingFrames } from "./editing.js";
 import type { Run } from "./store.js";
 
 const run = (overrides: Partial<Run> = {}): Run => ({
@@ -153,5 +153,22 @@ describe("T-RN-03: frameAuras", () => {
       ["r2", "maya", "M"],
       ["r3", "", null],
     ]);
+  });
+});
+
+describe("an open run's plan lights its screens (#1134)", () => {
+  const planned = (screens: string[]) => ({ screens, items: [{ file: "src/pages/B.tsx", screen: screens[0] }] });
+
+  it("plannedFrames: the live frames at the planned routes, every live frame for *, none before the plan", () => {
+    expect(plannedFrames(run(), frames)).toEqual([]);
+    expect(plannedFrames(run({ planned: planned(["/b"]) }), frames).map((f) => f.id)).toEqual(["f2"]);
+    expect(plannedFrames(run({ planned: planned(["*"]) }), frames).map((f) => f.id)).toEqual(["f1", "f2"]);
+  });
+
+  it("the planned screens wear the run's aura while it works, with no element, route or src on the run", () => {
+    const auras = frameAuras([run({ planned: planned(["/b"]) })], [], frames);
+    expect(auras.map((a) => a.frameId)).toEqual(["f2"]);
+    expect(auras[0]).toMatchObject({ phase: "working", periodMs: AURA_WORK_MS });
+    expect(editingTargets([run({ planned: planned(["*"]) })], [], frames, 0).map((t) => t.frameId)).toEqual(["f1", "f2"]);
   });
 });

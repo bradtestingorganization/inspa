@@ -3,7 +3,7 @@ name = "inspa-desktop"
 version = "0.0.0"
 description = "Inspa desktop shell: a window around `inspa desktop`"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.90"
 publish = false
 
 [lib]
@@ -37,6 +37,8 @@ serde_json = "1"
 url = "2"
 libc = "0.2"
 tauri-plugin-updater = "2"
+# SF-9 (#961): native notifications for the editor's `notify` host command (notify.rs). 2.8: clicks reported on desktop.
+tauri-plugin-notification = "2.8"
 
 [profile.release]
 # Small binary; the shell does little work itself.
