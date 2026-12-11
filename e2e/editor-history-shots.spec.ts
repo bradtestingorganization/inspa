@@ -4,7 +4,7 @@
 // per change (quadratic parse work, long main-thread tasks, T-MO-08). On its own demo copy and daemon, filled to
 // HISTORY_TURNS turns through the edit API (as perf.spec.ts's long History is):
 //   1. Opening a 170-turn History, and waiting for every turn to mount, issues exactly one /api/session/shots request.
-//   2. Closing and opening it again at once (no new step) issues none.
+//   2. Opening it again with no new step issues at most one (none while the list is fresh, one after that).
 //   3. A new step: the next open asks again, once.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -62,14 +62,15 @@ function countShotsLists(page: Page): { n: number } {
 }
 
 /** Shift+H, then wait for every turn to be mounted (they land over a few frames, #1178) and its cards to have asked. */
-async function openHistory(page: Page, turns: number) {
+async function openHistory(page: Page, turns: number, read = turns) {
   await page.keyboard.press("Shift+H");
   await expect(page.getByTestId("history-turns-count")).toContainText(`${turns} turns`, { timeout: 15_000 });
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, turns, { timeout: 15_000 });
   // Each turn's change card has drawn its before and after slot, and read its own step from the one list: with no
-  // screenshot browser (the e2e default) each says why it has no pictures.
+  // screenshot browser (the e2e default) each says why it has no pictures (`read` of them: a step that just landed may
+  // not have its record yet, as an edit doesn't wait for its screenshots).
   await expect(page.locator('[data-testid^="history-shots-"]:not([data-testid="history-shots-why"])')).toHaveCount(turns, { timeout: 15_000 });
-  await expect(page.getByTestId("history-shots-why")).toHaveCount(turns, { timeout: 15_000 });
+  await expect.poll(() => page.getByTestId("history-shots-why").count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(read);
 }
 
 async function closeHistory(page: Page) {
@@ -100,11 +101,13 @@ test("a 170-turn History asks for the shots list once per open, and again only a
   await page.waitForTimeout(1000);
   expect(lists.n, "one shots list for the whole History").toBe(1);
 
-  // Closed and opened again at once, with no new step: the list History has is still the one.
+  // Closed and opened again with no new step: at most one more request (none while the open's list is under 5 s old,
+  // SHOTS_FRESH_MS; one after that, for shots that landed late), never one per card.
   await closeHistory(page);
+  lists.n = 0;
   await openHistory(page, HISTORY_TURNS);
-  await page.waitForTimeout(500);
-  expect(lists.n, "no new step, no new request").toBe(1);
+  await page.waitForTimeout(1000);
+  expect(lists.n, "opened again: at most the one list").toBeLessThanOrEqual(1);
   await closeHistory(page);
 
   // A new step: the next open asks again, once.
@@ -112,7 +115,7 @@ test("a 170-turn History asks for the shots list once per open, and again only a
   // The editor has read the new step (its key for the list changes with it) before History opens.
   await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", new RegExp(`\\b${HISTORY_TURNS + 1} steps`), { timeout: 15_000 });
   lists.n = 0;
-  await openHistory(page, HISTORY_TURNS + 1);
+  await openHistory(page, HISTORY_TURNS + 1, HISTORY_TURNS);
   await page.waitForTimeout(1000);
   expect(lists.n, "a new step asks again, once").toBe(1);
 });
