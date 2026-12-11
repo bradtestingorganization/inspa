@@ -20,9 +20,14 @@ try {
   }
   throw error;
 }
-const code = await cli.run(process.argv.slice(2), {
-  out: (text) => process.stdout.write(text),
-  err: (text) => process.stderr.write(text),
-  color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
-}, undefined, { captureCrashes: true });
+const code = await cli.run(
+  process.argv.slice(2),
+  {
+    out: (text) => process.stdout.write(text),
+    err: (text) => process.stderr.write(text),
+    color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
+  },
+  undefined,
+  { captureCrashes: true },
+);
 process.exit(code);
