@@ -511,6 +511,45 @@ test("with nothing selected, a prompt on an app with no router config starts an 
   await page.screenshot({ path: info.outputPath("composer-unselected-landed.png") });
 });
 
+test("with nothing selected, Plan first shows the plan and waits; Run plan lands within the planned files (#1270)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-plan").click();
+  await expect(page.getByTestId("composer-plan")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Make the overdue rows louder");
+  const planned = page.waitForResponse((r) => r.url().endsWith("/api/edit-plan") && r.request().method() === "POST");
+  let edits = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/edit") && r.method() === "POST") edits++;
+  });
+  await page.keyboard.press("Enter");
+  const res = await planned;
+  const asked = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string } };
+  expect(asked.selection).toBeUndefined();
+  expect(asked.target?.kind).toBe("open");
+  const { plan } = (await res.json()) as { plan: { files: string[] } };
+  // The plan waits for the designer: the run needs you, and nothing is edited yet.
+  const line = page.getByTestId("runs-stack").getByTestId("runs-lines").locator('[data-testid="run-card"][aria-label*="Make the overdue rows louder"]');
+  await expect(line).toHaveAttribute("data-status", "need", { timeout: 30_000 });
+  await line.getByTestId("run-line-open").click();
+  const card = page.getByTestId("run-plan");
+  await expect(card).toBeVisible();
+  expect(edits).toBe(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-plan.png") });
+  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+  await card.getByTestId("run-plan-run").click();
+  const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string }; plan?: { steps: string[]; files?: string[] } };
+  expect(body.selection).toBeUndefined();
+  expect(body.target?.kind).toBe("open");
+  expect(body.plan?.files).toEqual(plan.files);
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+  await expect(stack).not.toHaveAttribute("data-failed", "1");
+});
+
 test("two selected screens and one prompt start two runs", async ({ page }) => {
   test.setTimeout(180_000);
   await withRouter(page);
