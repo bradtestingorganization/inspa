@@ -3,7 +3,10 @@
  *
  * P-03 (npm vs the desktop shim, #1397) is the founder's call. Whichever wins, `inspa` ends up on
  * PATH, so {@link INSPA_PUBLISHED_COMMAND} is the single switch: change it here (say to the npx form
- * once the CLI is on npm and that is the form we want to print) and every string follows.
+ * once the CLI is on npm and that is the form we want to print). Lines built with these helpers
+ * follow; a few published-form lines still spell `inspa` literally (the overlay's runtime-source
+ * hints, core's source-resolve, cli's hand-off, starter README, no-project-hosting and share help,
+ * the skill text): move them onto `inspaCommand` when P-03 changes the form.
  *
  * Two kinds of line use it:
  *  - Lines read on another machine (a PR comment, a hand-off folder, a starter README, the
