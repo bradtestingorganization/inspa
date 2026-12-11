@@ -277,6 +277,7 @@ test("#1158: Esc on a menu opened with the mouse closes only the menu, keeps the
   await expect(ctl(page, "more")).toHaveAttribute("aria-expanded", "false");
   await expect(bar(page)).toBeVisible();
   await expect(page.getByTestId("editor-sel")).toBeVisible();
+  await expect(page.getByTestId("editor-inspector")).toBeVisible();
   // The next Esc leaves the bar for the canvas (selection kept), and the one after clears the selection.
   await page.keyboard.press("Escape");
   await expect(bar(page).locator(":focus")).toHaveCount(0);
@@ -300,6 +301,31 @@ test("#1158: a click that doesn't focus the button (WebKit) still puts focus on 
   await expect(ctl(page, "more")).toBeFocused();
   await expect(bar(page)).toBeVisible();
   await expect(page.getByTestId("editor-sel")).toBeVisible();
+});
+
+test("#1158: by keyboard too, Esc closes the menu (from an item or from ⋯) and keeps the selection", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  // ↓ opens it with focus on the first item; Esc from there.
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  // Space presses ⋯ and leaves focus on it (↵ on a component is OV-10's "enter the instance"); Esc from there.
+  await page.keyboard.press(" ");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.getByTestId("editor-sel")).toBeVisible();
+  await expect(page.getByTestId("editor-inspector")).toBeVisible();
 });
 
 test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write the layer, one undo step each, and the keys work", async ({ page }) => {
