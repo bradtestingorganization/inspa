@@ -471,6 +471,22 @@ export async function measure({
       out.edit.element = el.id;
       out.edit.file = manifest.edit.file ?? el.source.split(":")[0];
       await reopenIfGone("the direct edit");
+      // Two frames, so no Locator.or: poll both until one has the field ("attached") or neither has it ("detached").
+      const editField = async (state, timeoutMs) => {
+        const count = async () =>
+          (await app
+            .locator("[contenteditable]")
+            .count()
+            .catch(() => 0)) +
+          (await page
+            .locator('[contenteditable]:not([data-testid="editor-frame"] *)')
+            .count()
+            .catch(() => 0));
+        for (const until = Date.now() + timeoutMs; ; await sleep(100)) {
+          if ((await count()) > 0 === (state === "attached")) return;
+          if (Date.now() > until) throw new Error(`no text edit field ${state === "attached" ? "appeared" : "went away"} within ${timeoutMs / 1000}s`);
+        }
+      };
       const before = snapshotFiles(workDir);
       // A double-click that does not start the text edit (app-rsc on a hosted runner, #1007) gets one more try after
       // an Escape and a fresh selection, as `locate` clicks twice; `gestures` says how many it took.
@@ -480,14 +496,12 @@ export async function measure({
         await target(el).dblclick({ timeout: 5000 });
         out.edit.attempted = true;
         out.edit.gestures = gesture;
-        const editing = await app
-          .locator("[contenteditable]")
-          .first()
-          .waitFor({ state: "attached", timeout: 10_000 })
-          .then(
-            () => null,
-            (err) => err,
-          );
+        // The text edit's field is in the app frame, or on the editor page over it ("Editing text", seen on a hosted
+        // runner for app-rsc's server-rendered title, #1007): either one means the edit started.
+        const editing = await editField("attached", 10_000).then(
+          () => null,
+          (err) => err,
+        );
         if (!editing) break;
         if (gesture === 2) throw editing;
         log("the double-click did not start a text edit; trying once more");
@@ -509,11 +523,7 @@ export async function measure({
           .then(() => true)
           .catch(() => false);
       // The optimistic text in the page isn't proof; only look once the edit left edit mode.
-      await app
-        .locator("[contenteditable]")
-        .first()
-        .waitFor({ state: "detached", timeout: 15_000 })
-        .catch(() => {});
+      await editField("detached", 15_000).catch(() => {});
       if (out.edit.fileChanged && (await shown())) {
         // Rendered from the file, not just typed into the DOM: it must survive a reload of the app frame.
         out.edit.pageChangedVia = "hot-update";
