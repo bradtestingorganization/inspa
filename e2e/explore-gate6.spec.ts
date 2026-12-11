@@ -139,10 +139,7 @@ async function historySteps(request: APIRequestContext): Promise<string[]> {
   return entries.map((e) => `${String(e.kind)}: ${String(e.summary ?? e.prompt ?? e.optionSet ?? e.title ?? "")}`);
 }
 
-test("gate 6: blank explore project → sketch → Make this ×3 → pick with reasons → Make it real, 0 off-token values", async ({
-  page,
-  request,
-}, info) => {
+test("gate 6: blank explore project → sketch → Make this ×3 → pick with reasons → Make it real, 0 off-token values", async ({ page, request }, info) => {
   test.setTimeout(240_000);
   const steps: Step[] = [];
   const timed = async <T>(name: string, body: () => Promise<T>): Promise<T> =>
@@ -211,7 +208,11 @@ test("gate 6: blank explore project → sketch → Make this ×3 → pick with r
     const branch = movedSession(refsBefore);
     const changed = git(app, "diff", "--name-only", base, branch).trim().split("\n").filter(Boolean);
     expect(changed.length, `the design changed files on ${branch}`).toBeGreaterThan(0);
-    for (const f of made.files) expect(changed.some((c) => c.endsWith(f) || f.endsWith(c)), `${f} is in the hand-off diff`).toBe(true);
+    for (const f of made.files)
+      expect(
+        changed.some((c) => c.endsWith(f) || f.endsWith(c)),
+        `${f} is in the hand-off diff`,
+      ).toBe(true);
     return offTokenValues(branch, base);
   });
 
@@ -219,7 +220,10 @@ test("gate 6: blank explore project → sketch → Make this ×3 → pick with r
   const text = summary(steps, history);
   console.log(text);
   await info.attach("gate6-summary.txt", { body: text, contentType: "text/plain" });
-  expect(steps.reduce((s, x) => s + x.ms, 0), "gate 6's 20-minute budget").toBeLessThan(20 * 60_000);
+  expect(
+    steps.reduce((s, x) => s + x.ms, 0),
+    "gate 6's 20-minute budget",
+  ).toBeLessThan(20 * 60_000);
   expectOnToken(found);
 });
 
