@@ -246,7 +246,7 @@ await window.__TAURI__.core.invoke("notify", { title: "Added the totals row", bo
   The shell remembers the last 64 tags; a click on an older one only brings the window forward.
 - **Who may call it.** Only the launcher's origin, like Check in Chrome (`allow-notify`, declared in `build.rs`).
 - **The web API too.** `tauri-plugin-notification` replaces `window.Notification` in every page with its own. The launcher's origin gets the three commands that one needs (`notification:allow-is-permission-granted`, `-request-permission`, `-notify`), so an editor without the `notify` host command still gets a native notification through the web API; its click only brings the window forward. The plugin's listener and action commands are not granted.
-- **Permission.** macOS asks the person the first time a notification is shown; desktop apps need no permission from the page.
+- **Which system service.** macOS: `NSUserNotificationCenter` (notify-rust's default), posted as the app (`app.inspa.desktop`); a debug build (`cargo run`) posts as Terminal, so check clicks in a built app. Windows: a toast for the app. The page asks no permission: the plugin answers granted on desktop.
 
 Its tests use only `std` and `serde_json`, so they run off a Mac too, in a throwaway crate, from `src-tauri`:
 
