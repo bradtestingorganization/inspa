@@ -342,11 +342,7 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
     pinch.detach();
     const before = view.getState().camera;
     gesture(el, "gesturestart", { scale: 1, clientX: 0, clientY: 0 });
-    const e = gesture(el, "gesturechange", {
-      scale: 2,
-      clientX: 0,
-      clientY: 0,
-    });
+    const e = gesture(el, "gesturechange", { scale: 2, clientX: 0, clientY: 0 });
     expect(e.defaultPrevented).toBe(false);
     expect(view.getState().camera).toBe(before);
   });

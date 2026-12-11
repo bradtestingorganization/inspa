@@ -94,12 +94,7 @@ export function createCameraMotion(
   let idle: ReturnType<typeof setTimeout> | null = null;
   // The camera spring (MO-CV-1, MO-CV-3): one at a time, retargeted in place.
   // `request`: who asked for the running spring (CS-1); a retarget takes the new request's kind.
-  let spring: {
-    s: CameraSpring;
-    kind: "camera" | "glide";
-    request: CameraRequest;
-    raf: number;
-  } | null = null;
+  let spring: { s: CameraSpring; kind: "camera" | "glide"; request: CameraRequest; raf: number } | null = null;
 
   const stopSpring = () => {
     const s = spring;
@@ -273,12 +268,7 @@ export function createCameraMotion(
 // ---- The safe area on the page (V3-02 › Anatomy, "Safe area": computed in camera.ts, read here from the chrome) ----
 
 /** `el`'s layout box in page px, before any transform (a panel mid-morph is measured where it will settle). */
-function layoutRect(el: HTMLElement): {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-} {
+function layoutRect(el: HTMLElement): { left: number; top: number; width: number; height: number } {
   let left = 0;
   let top = 0;
   let n: HTMLElement | null = el;
@@ -334,14 +324,7 @@ export function readChrome(canvas: HTMLElement): Chrome {
     // Only the chrome along the top (the bottom islands are the composer stack's row).
     if (r.top - c.top < vh / 3 && r.left - c.left < vw && r.right > c.left) top = Math.max(top, r.bottom - c.top);
   }
-  return {
-    vw,
-    vh,
-    left: { open: panelOpen, right },
-    inspector: { open: inspOpen, left: inspLeft },
-    composerTop,
-    top,
-  };
+  return { vw, vh, left: { open: panelOpen, right }, inspector: { open: inspOpen, left: inspLeft }, composerTop, top };
 }
 
 /** The safe area over `canvas` now: camera.ts's safeArea of what readChrome sees. */

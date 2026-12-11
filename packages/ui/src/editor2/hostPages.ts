@@ -45,17 +45,7 @@ export function withPages(ws: WorkspaceDoc, paths: readonly string[], reset = fa
     if (!path.startsWith("/") || have.has(path)) continue;
     have.add(path);
     const at = gridAt(n++, { x: 0, y: reset ? 0 : below });
-    screens = [
-      ...screens,
-      {
-        id: newId(screens),
-        route: path,
-        viewport: "desktop",
-        ...at,
-        w,
-        h,
-      } as Screen,
-    ];
+    screens = [...screens, { id: newId(screens), route: path, viewport: "desktop", ...at, w, h } as Screen];
   }
   return screens.length === ws.screens.length ? ws : { ...ws, screens };
 }
@@ -81,21 +71,11 @@ export function arrangedByChains(ws: WorkspaceDoc, chains: string[][]): Workspac
   if (!chains.length) return ws;
   const links = chains.flatMap((c) => c.slice(1).map((to, i) => ({ from: c[i]!, to })));
   const place = arrangeByFlow(
-    ws.screens.map((s) => ({
-      id: s.id,
-      route: s.route,
-      x: s.x,
-      y: s.y,
-      w: s.w,
-      h: s.h,
-    })),
+    ws.screens.map((s) => ({ id: s.id, route: s.route, x: s.x, y: s.y, w: s.w, h: s.h })),
     links,
     { everything: true },
   );
-  return {
-    ...ws,
-    screens: ws.screens.map((s) => ({ ...s, ...(place.get(s.id) ?? {}) })),
-  };
+  return { ...ws, screens: ws.screens.map((s) => ({ ...s, ...(place.get(s.id) ?? {}) })) };
 }
 
 /** Asks each page for its links, one at a time, in one hidden frame. A page that does not answer is skipped. */
@@ -131,20 +111,12 @@ export function scanLinks(appUrl: string, paths: string[], follow: (pages: PageL
       };
       const giveUp = setTimeout(stop, SCAN_PAGE_TIMEOUT_MS);
       const onMessage = (e: MessageEvent) => {
-        const msg = e.data as {
-          type?: unknown;
-          version?: unknown;
-          links?: unknown;
-          nav?: unknown;
-        } | null;
+        const msg = e.data as { type?: unknown; version?: unknown; links?: unknown; nav?: unknown } | null;
         if (!msg || typeof msg !== "object" || msg.version !== PROTOCOL_VERSION || e.source !== frame.contentWindow) return;
         if (msg.type === "inspa:ready") {
           if (!asks) ask();
         } else if (msg.type === "inspa:links") {
-          const found = {
-            links: parsePageLinks(msg.links),
-            nav: parsePageLinks(msg.nav),
-          };
+          const found = { links: parsePageLinks(msg.links), nav: parsePageLinks(msg.nav) };
           pages[path] = found;
           const key = JSON.stringify(found);
           if (key === last || asks >= 4) stop();

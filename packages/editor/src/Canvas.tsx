@@ -123,10 +123,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     () =>
       createCameraMotion(
         view,
-        () => ({
-          w: root.current?.clientWidth ?? 0,
-          h: root.current?.clientHeight ?? 0,
-        }),
+        () => ({ w: root.current?.clientWidth ?? 0, h: root.current?.clientHeight ?? 0 }),
         () => frameBounds(framesRef.current),
         (flying) => {
           const el = root.current;
@@ -255,32 +252,9 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     [arrange, rearrange, personFit, placeNote, view, docApi],
   );
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
-  useEffect(
-    () =>
-      arrange
-        ? registerCommand({
-            name: "arrange",
-            description: "the screens by flow, left to right",
-            run: arrange,
-          })
-        : undefined,
-    [arrange],
-  );
+  useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
   useCheckInChromeCommand();
-  useCanvasInput({
-    view,
-    root,
-    marquee,
-    frames: framesRef,
-    fit: glideFit,
-    motion,
-    touched,
-    openMenu: openCanvasMenu,
-    pointer,
-    placeNote,
-    docApi,
-    safe,
-  });
+  useCanvasInput({ view, root, marquee, frames: framesRef, fit: glideFit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote, docApi, safe });
   useCanvasArrival(root);
 
   const focusedAny = useView((s) => s.focusedFrame !== null);
@@ -432,12 +406,7 @@ function useSafeAreaCamera(
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
       selGlide = keep.length ? to : null;
       if (keep.length) moved = moved ? { ...moved, after: to } : null;
-      else
-        moved = {
-          before: moved?.before ?? cam,
-          from: moved?.from ?? prev,
-          after: to,
-        };
+      else moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
       // After the open's frame (#1447): that frame holds the panel's mount; the room's first move lands in the next.
       motion.glideTo(to, "glide", { afterFrame: true });
     };
@@ -511,11 +480,7 @@ function useSafeAreaCamera(
         }
       }
     });
-    mo.observe(el.ownerDocument.body, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-state", "data-hidden"],
-    });
+    mo.observe(el.ownerDocument.body, { subtree: true, attributes: true, attributeFilter: ["data-state", "data-hidden"] });
     // The canvas's own chrome coming and going (the pages bar): its direct children only.
     mo.observe(el, { childList: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
@@ -574,16 +539,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
     if (!body || (was.w === f.w && was.h === f.h) || reduced) return;
     const r = body.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    void liquid.morph(
-      body,
-      {
-        left: r.left,
-        top: r.top,
-        width: (r.width * was.w) / f.w,
-        height: (r.height * was.h) / f.h,
-      },
-      { spring: "glide" },
-    );
+    void liquid.morph(body, { left: r.left, top: r.top, width: (r.width * was.w) / f.w, height: (r.height * was.h) / f.h }, { spring: "glide" });
   }, [f.w, f.h, reduced]);
   return (
     <div
@@ -601,13 +557,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       data-dim={dim ? "" : undefined}
       data-step={step}
       data-testid="editor-frame"
-      style={{
-        left: f.x,
-        top: f.y,
-        width: f.w,
-        height: f.h,
-        ["--ed-w" as string]: f.w,
-      }}
+      style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--ed-w" as string]: f.w }}
       // The hovered frame's connectors are at full strength (E05 FR-12).
       onPointerEnter={() => view.getState().setHoveredFrame(f.id)}
       onPointerLeave={() => {
@@ -912,14 +862,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
 
     // A pan or a marquee in progress: where it started, and whether it has moved past a click yet.
     let baseLayers: readonly DrawnRef[] = [];
-    let drag: {
-      id: number;
-      sx: number;
-      sy: number;
-      cam: Camera;
-      moved: boolean;
-      mode: "pan" | "marquee";
-    } | null = null;
+    let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; mode: "pan" | "marquee" } | null = null;
     // The pan's last moves (time, x, y), for the momentum when it is let go (V3-02 MO-CV-4).
     let trail: { t: number; x: number; y: number }[] = [];
     const hideMarquee = () => {
@@ -965,14 +908,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       // Space and the middle button pan; a plain press on the empty canvas is a marquee (the Select tool), which
       // clears the selection when it does not move.
       const mode = button === 0 && !space ? "marquee" : "pan";
-      drag = {
-        id: e.pointerId,
-        sx: e.clientX,
-        sy: e.clientY,
-        cam: cam(),
-        moved: false,
-        mode,
-      };
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, mode };
       trail = [];
       // ⇧ adds to the drawn layers already picked.
       baseLayers = e.shiftKey ? view.getState().drawSelection : [];
