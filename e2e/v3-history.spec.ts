@@ -209,10 +209,32 @@ test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Und
   await page.screenshot({ path: test.info().outputPath("history-restore-toast.png") });
 
   const undoBtn = page.getByTestId("editor-toast-action");
-  await expect(undoBtn).toBeVisible({ timeout: 5000 });
+  await expect(undoBtn).toHaveText("Undo", { timeout: 5000 });
   await undoBtn.click();
   await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterTwo);
+});
+
+test("V3-10 Restore toast: Undo restore only when the restore undid several turns", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Several one change\n- color: var(--color-danger)");
+  const afterOne = readFileSync(join(app, REL), "utf8");
+  await send(page, "Several two change\n- font-weight: 700");
+  await send(page, "Several three change\n- font-style: italic");
+
+  await page.keyboard.press("Shift+H");
+  await expect(page.getByTestId("history-entry")).toHaveCount(3, { timeout: 10_000 });
+  const oldest = page.getByTestId("history-entry").nth(2);
+  await oldest.click();
+  await oldest.getByTestId("history-revert-turn").click();
+
+  await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+  const toast = page.getByTestId("editor-toast").filter({ hasText: 'Restored to "Several one change" · Undid 2 turns' });
+  await expect(toast).toBeVisible({ timeout: 5000 });
+  await expect(toast.getByTestId("editor-toast-action")).toHaveText("Undo restore");
+  await page.screenshot({ path: test.info().outputPath("history-restore-several-toast.png") });
 });
 
 test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banner, and the banner leaves", async ({ page }) => {
@@ -240,9 +262,9 @@ test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banne
   await expect(list.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
   await expect(list.getByTestId("history-entry").first()).toContainText('Undid "Banner two change');
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
-  // The toast reads the Restore card's own line (#1233), as T-HI-09 asserts.
   await expect(page.getByTestId("editor-toast").filter({ hasText: 'Undid "Banner two change"' })).toBeVisible({ timeout: 5000 });
-  await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo restore");
+  // One turn undone: the toast says 'Undid "…"', so its button is plain Undo (Undo restore is for several turns).
+  await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo");
   // Focus goes to the turn restored to, rather than falling to the page as the banner leaves.
   await expect(list.getByTestId("history-entry").filter({ hasText: "Banner one change" })).toBeFocused();
 
