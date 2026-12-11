@@ -15,10 +15,32 @@ export interface Spot {
   detached: boolean;
 }
 
-/** The screen a pin belongs to: the live frame on its route, else the first live one. */
+/**
+ * The route a note made on frame `f` carries, so it comes back onto that frame. A screen's is its route. A draft frame
+ * (a take of a screen draft, an explore draft, a one-take draft: DX-3, #1197) has no route in the app, and the takes of
+ * one draft share their file, so its note carries the frame's own harness page (`/__inspa/proto/<slug>?take=B`), the
+ * page the snapshot shoots for it too.
+ */
+export function noteRouteOf(f: Pick<Frame, "route" | "src" | "draft">): string {
+  if (f.route.startsWith("/") && !f.draft) return f.route;
+  if (!f.src) return f.route;
+  try {
+    const u = new URL(f.src);
+    return /^\/__inspa\//.test(u.pathname) ? `${u.pathname}${u.search}` : f.route;
+  } catch {
+    return f.route;
+  }
+}
+
+/**
+ * The frame a pin belongs to: the frame showing its route (a draft frame by its harness page, `noteRouteOf`; a note
+ * made before that carried the draft's file, so the file still matches), else, for a note with no route, the first
+ * live screen.
+ */
 export function frameOfNote(frames: readonly Frame[], n: Pick<PinNote, "route">): Frame | undefined {
-  const live = frames.filter((f) => !f.draft && f.src);
-  return (n.route ? live.find((f) => f.route === n.route) : undefined) ?? (n.route ? undefined : live[0]);
+  const shown = frames.filter((f) => f.src);
+  if (n.route) return shown.find((f) => noteRouteOf(f) === n.route) ?? shown.find((f) => !f.draft && f.route === n.route);
+  return shown.find((f) => !f.draft && f.route.startsWith("/"));
 }
 
 /**

@@ -12,7 +12,7 @@ import { useDoc, useView, useViewApi } from "../stores.js";
 import { isTextField } from "../keys.js";
 import { clampOffset, useDragHandle } from "./dragPop.js";
 import { peopleApi } from "./api.js";
-import { spotOfNote, useFrameLoop } from "./place.js";
+import { noteRouteOf, spotOfNote, useFrameLoop } from "./place.js";
 import { mentionsIn } from "./mentions.js";
 import { authorsOf, useThreads } from "./threads.js";
 import { useYou } from "./useRole.js";
@@ -53,7 +53,8 @@ export function InlineComment() {
     const el = box.current;
     const t = targetRef.current;
     if (!el || !t) return;
-    const route = frames.find((x) => x.id === t.frameId)?.route;
+    const at = frames.find((x) => x.id === t.frameId);
+    const route = at ? noteRouteOf(at) : undefined;
     const spot = spotOfNote(view, frames, { src: t.src, nth: t.nth ?? 0, ...(route ? { route } : {}) }, overlay?.getState().srcs, 0);
     el.hidden = !spot;
     if (!spot) return;
@@ -101,7 +102,7 @@ export function InlineComment() {
         mentions: mentionsIn(text, authorsOf(useThreads.getState().notes)),
         ...(target.nth ? { nth: target.nth } : {}),
         ...(target.isComponent || /^(frame|layer):/.test(target.src) ? { component: target.name } : {}),
-        ...(frame?.route ? { route: frame.route } : {}),
+        ...(frame && noteRouteOf(frame) ? { route: noteRouteOf(frame) } : {}),
       })
       .then(
         (next) => {
