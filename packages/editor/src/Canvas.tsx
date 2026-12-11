@@ -341,6 +341,13 @@ function useSafeAreaCamera(
     let size = { w: el.clientWidth, h: el.clientHeight };
     // The camera before and after an opening moved it (its close goes back, if nobody moved the camera since).
     let moved: { before: CamState; from: Insets; after: CamState } | null = null;
+    // ⌘\ (V3-05 MO-ISL-2/3) is not a panel opening or closing (MO-CV-3): the islands leave and come back the way they
+    // left, and the camera stays. While the default chrome is hidden the canvas keeps the safe area it had when it
+    // left; showing it again compares with that, so the same chrome coming back moves nothing (#1226), and a panel
+    // opened by the same key (a panel's digit, ⇧H) still makes its room.
+    const chromeHidden = () => !!el.ownerDocument.querySelector('[data-testid="editor-chrome-default"]')?.hasAttribute("data-hidden");
+    let hidden = chromeHidden();
+    let shown: Insets | null = null;
     // Where the canvas's last glide over a selection is going (a covered selection's chrome shift stops only that one).
     let selGlide: CamState | null = null;
     // A press on the canvas is down (it may select a frame and become a drag), whether it has dragged, and the safe area
@@ -389,12 +396,21 @@ function useSafeAreaCamera(
     };
     const check = () => {
       const s = safe();
-      const prev = last;
+      let prev = last;
       last = s;
       const w = el.clientWidth;
       const h = el.clientHeight;
       const resized = w !== size.w || h !== size.h;
       size = { w, h };
+      const nowHidden = chromeHidden();
+      const hiding = nowHidden && !hidden;
+      const showing = !nowHidden && hidden;
+      hidden = nowHidden;
+      if (hiding) shown = prev;
+      if (showing) {
+        prev = shown ?? prev;
+        shown = null;
+      }
       if (!prev || !view.getState().placed) return;
       if (resized) {
         // V3-12 MO-TH-2/6: when a resize narrows or widens the safe area with a selected frame, keep it clear inside the safe area.
@@ -408,6 +424,8 @@ function useSafeAreaCamera(
         }
         return;
       }
+      // Hiding the chrome, or anything while it is hidden: the camera stays where it is.
+      if (hidden) return;
       // The top chrome changed (the pages bar came or went): the first open's fit, again, if the camera is still its.
       if (Math.abs(s.top - prev.top) >= 0.5) refit.current?.();
       const dl = s.left - prev.left;

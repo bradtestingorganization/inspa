@@ -224,6 +224,68 @@ test("T-ISL-06: ⌘\\ hides every island (data-hidden, inert), shows the hint, a
   for (const id of ["project-island", "people-island"]) await expect(page.getByTestId(id)).toHaveAttribute("data-state", "open");
 });
 
+/** Every frame's box on screen, rounded to the px, left to right. */
+function frameBoxes(page: Page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-frame]"))
+      .map((el) => el.getBoundingClientRect())
+      .map((r) => ({ left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }))
+      .sort((a, b) => a.left - b.left),
+  );
+}
+
+/** The canvas's camera at rest: the world layer stops moving (no flight or spring). */
+async function cameraAtRest(page: Page) {
+  await expect.poll(() => page.evaluate(() => document.querySelector(".ed .ed-canvas")?.hasAttribute("data-flying") ?? false)).toBe(false);
+  let prev = "";
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await frameBoxes(page));
+      const still = now === prev;
+      prev = now;
+      return still;
+    })
+    .toBe(true);
+}
+/** ⌘\ twice, `cycles` times: the frames never move, hidden or shown again. */
+/** ⌘\\ twice, `cycles` times: the frames never move, hidden or shown again. */
+async function hideShowKeepsCamera(page: Page, cycles = 2) {
+  const before = await frameBoxes(page);
+  for (let i = 1; i <= cycles; i++) {
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(page.getByTestId("editor-chrome-default")).toHaveAttribute("data-hidden", "");
+    await cameraAtRest(page);
+    expect(await frameBoxes(page), `hidden, cycle ${i}`).toEqual(before);
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(page.getByTestId("editor-chrome-default")).not.toHaveAttribute("data-hidden", "");
+    await expect(page.getByTestId("editor-rail")).toBeVisible();
+    await cameraAtRest(page);
+    expect(await frameBoxes(page), `shown again, cycle ${i}`).toEqual(before);
+  }
+  return before;
+}
+
+// #1226 (V3-05 MO-ISL-2/3: the islands "come back the way they left"; V3-02: nothing in the chrome covers a frame after
+// fit). ⌘\\ is not a panel opening (MO-CV-3), so it never moves the camera: showing the chrome used to pan every frame
+// by half the rail's width (28 px), and the next hide glided it back, whenever some frame was cut by the window's edge.
+test("T-ISL-06: ⌘\\ hiding and showing the chrome never moves the camera; a fit stays fitted", async ({ page }) => {
+  await open(page);
+  const vw = page.viewportSize()!.width;
+  // Fit all: every frame whole, and still whole and in place after each cycle.
+  await page.keyboard.press("Shift+Digit1");
+  await cameraAtRest(page);
+  for (const f of await hideShowKeepsCamera(page)) expect(f.right, "the fit is inside the window").toBeLessThanOrEqual(vw);
+  // 100%: the frames run past the window's edges.
+  await page.keyboard.press("ControlOrMeta+Digit0");
+  await cameraAtRest(page);
+  await hideShowKeepsCamera(page);
+  // A frame selected (the inspector open in the right slot), at 100%: /invoices, whose header is on screen.
+  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+  await expect(page.getByTestId("editor-inspector")).toBeVisible();
+  await cameraAtRest(page);
+  await hideShowKeepsCamera(page);
+});
+
 test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
   test("T-ISL-06: under reduced motion the islands' hide and show are opacity only, at most 120 ms", async ({ page }) => {
