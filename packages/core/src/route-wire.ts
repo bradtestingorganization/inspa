@@ -455,7 +455,7 @@ export function addRouteDeclaration(root: string, route: string, file: string, c
   writeFileSync(abs, plan.after);
   const p = checkRoutePath(route);
   const page = path.posix.normalize(file.replace(/\\/g, "/"));
-  let ok = false;
+  let ok: boolean;
   try {
     ok = discoverRoutes(root).routes.some((r) => r.source === "router" && pattern(r.path) === pattern(p) && r.page?.file === page);
   } catch {

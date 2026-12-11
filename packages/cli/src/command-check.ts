@@ -114,6 +114,8 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "edit.tailwindEdit",
   "edit.swapIcon",
   "tokens.create",
+  // Add a route (SR-5, #1141): route-wire-api.ts reads with http.ts `readBody`, which takes the stash.
+  "project.addRoute",
   // The live-frame lease (frame-snapshots.ts): its route reads with http.ts `readJsonBody` (4,000 bytes) and parses
   // with these same schemas, so only the error's wording changes (`<name>: invalid request: …`) (#12).
   "frames.live.acquire",
