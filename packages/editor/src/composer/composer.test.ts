@@ -8,7 +8,7 @@ import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
 import { composerRect, setComposerRect } from "./anchor.js";
-import { chipLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
+import { chipLabel, offlineNote, placeholderFor, SECTION_PLACEHOLDER, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { activeTool, TOOLS } from "./tools.js";
@@ -343,5 +343,25 @@ describe("the reviewer's composer (E10, No agent yet / reviewer; PP-7)", () => {
     expect(reviewerHint(pill, "quieter", codex)).toBe("Comments on StatusPill and proposes a change to an editor");
     expect(proposes("quieter", [{ kind: "token", id: "--ink", label: "--ink" }])).toBe(false);
     expect(GIT_WORDS.test([REVIEWER_PLACEHOLDER, reviewerHint(pill, "@agent x")].join(" "))).toBe(false);
+  });
+});
+
+describe("a shared section as the target (#1413, C07)", () => {
+  const frames = [{ id: "p", name: "Pricing", route: "/pricing.html", x: 0, y: 0, w: 10, h: 10, src: "x" }];
+  const el = { frameId: "p", src: "components/site-header.html:2:1", nth: 0, box: { x: 0, y: 0, width: 10, height: 4 }, name: "header", isComponent: false, section: "site-header" };
+
+  it("names the section and asks for a change to every page", () => {
+    const targets = targetsFor(["p"], frames, [el]);
+    expect(targets).toHaveLength(1);
+    expect(targets[0]!.name).toBe("site-header");
+    expect(targets[0]!.section).toBe("site-header");
+    expect(targets[0]!.element?.src).toBe("components/site-header.html:2:1");
+    expect(placeholderFor(targets, true)).toBe(SECTION_PLACEHOLDER);
+    expect(SECTION_PLACEHOLDER).toBe("Describe a change to every page");
+  });
+
+  it("an element of the page keeps the plain placeholder", () => {
+    const { section: _s, ...plain } = el;
+    expect(placeholderFor(targetsFor(["p"], frames, [{ ...plain, src: "pricing.html:9:3" }]), true)).toBe("Describe a change");
   });
 });

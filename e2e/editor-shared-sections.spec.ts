@@ -173,6 +173,9 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
   await expect(page.getByTestId("editor-inspector-src")).toHaveText("components/site-header.html");
   await expect(page.getByTestId("editor-inspector-usedon")).toContainText("2 pages");
+  // The composer: the target chip is the section and the placeholder asks for a change to every page.
+  await expect(page.getByTestId("composer-target")).toContainText("site-header");
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: path.join(SHOTS, "site-header-selected-light.png") });
   await page.emulateMedia({ colorScheme: "dark" });

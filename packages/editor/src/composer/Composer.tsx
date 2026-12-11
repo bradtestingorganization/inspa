@@ -74,6 +74,8 @@ export interface PromptTarget {
   name: string;
   /** The selected element, when the target is one: where it is written, as the overlay found it. */
   element?: Pick<ElementRef, "src" | "name" | "isComponent" | "usage" | "box">;
+  /** C07 (#1413): the target is a shared section of an HTML/CSS site (`site-header`): the change is to every page. */
+  section?: string;
 }
 
 /** What the composer sends for one target. Several targets send one each (#559, "one prompt over many targets"). */
@@ -173,7 +175,8 @@ export function targetsFor(selection: readonly string[], frames: readonly Frame[
   if (live.length && !screens) {
     return live.map((e) => ({
       frameId: e.frameId,
-      name: e.name,
+      name: e.section ?? e.name,
+      ...(e.section ? { section: e.section } : {}),
       element: {
         src: e.src,
         name: e.name,
@@ -208,6 +211,9 @@ const withView = (view: RunView | undefined): { view?: RunView } => (view ? { vi
 /** Nothing selected (#1134): the prompt still sends, and the agent finds what to change. */
 export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
 
+/** C07 (#1413): the placeholder with a shared section selected. */
+export const SECTION_PLACEHOLDER = "Describe a change to every page";
+
 /** State 1 and 2: the placeholder names what will change. */
 export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
   if (reviewer) return REVIEWER_PLACEHOLDER;
@@ -215,6 +221,8 @@ export function placeholderFor(targets: readonly PromptTarget[], canPrompt: bool
   // V3-08 CM-4: the chip names the target, so the placeholder never repeats it (it said "App").
   // #1134: nothing selected is a prompt too; the agent picks what to change and says so on the run's card.
   if (!targets.length) return NO_TARGET_PLACEHOLDER;
+  // C07 (#1413): a shared section changes on every page that has it.
+  if (targets.length === 1 && targets[0]!.section) return SECTION_PLACEHOLDER;
   return "Describe a change";
 }
 
