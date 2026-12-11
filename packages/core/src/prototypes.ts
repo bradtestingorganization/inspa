@@ -29,7 +29,7 @@ import { PICKED_MIX, pickedTake, readIntent, type IntentRecord, type IntentTake 
 import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
 import { discoverRoutes } from "./routes.js";
-import { addRouteDeclaration, checkRoutePath, RouteWireError, type RouteWireReason } from "./route-wire.js";
+import { addRouteDeclaration, checkRoutePath, repointRouteDeclaration, RouteWireError, type RouteWireReason } from "./route-wire.js";
 import { screenScope } from "./screen-scope.js";
 import { clipText, safeText } from "./pr-body.js";
 
@@ -435,6 +435,11 @@ export interface DraftPageInput {
   route?: string;
   /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder page without one. */
   draft?: string;
+  /**
+   * Make it a page (#1462; SR-3's "no page of its own yet" card): the route is declared already but draws no page of
+   * its own, so its declaration is pointed at the new page instead of a route being added. Needs `route`.
+   */
+  existing?: boolean;
 }
 
 export interface DraftPage {
@@ -473,11 +478,14 @@ export function draftPageSource(component: string, title: string): string {
  * or neither: when the route can't be added (no router config inspa can read, a duplicate, several router files),
  * the page file and any folder made for it are removed again and the refusal is thrown as a {@link DraftPageError}
  * with the route-wire reason. The caller records the writes as one session step, so one Undo takes back both.
+ * With `existing` (Make it a page, #1462) the route is one the app declares already with no page of its own: its
+ * declaration is pointed at the new page (`repointRouteDeclaration`) instead, refusing `not-found` / `has-page`.
  */
 export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   const name = String(input.name ?? "").trim();
   const route = input.route?.trim() || proposedRoute(name);
   if (!route) throw new DraftPageError("Name the screen first: its route comes from its name", "invalid");
+  if (input.existing && !input.route?.trim()) throw new DraftPageError("Say which route gets the page, e.g. /settings", "invalid");
   try {
     checkRoutePath(route);
   } catch (e) {
@@ -512,7 +520,7 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, code);
   try {
-    const wired = addRouteDeclaration(root, route, file, component);
+    const wired = (input.existing ? repointRouteDeclaration : addRouteDeclaration)(root, route, file, component);
     return {
       route,
       file,

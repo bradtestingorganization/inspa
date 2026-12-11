@@ -21,7 +21,18 @@ import path from "node:path";
 import ts from "typescript";
 import { discoverRoutes, joinRoute, type RouteDiscovery } from "./routes.js";
 
-export type RouteWireReason = "invalid" | "duplicate" | "unnamed-param" | "no-router" | "unsupported" | "no-export" | "name-taken";
+export type RouteWireReason =
+  | "invalid"
+  | "duplicate"
+  | "unnamed-param"
+  | "no-router"
+  | "unsupported"
+  | "no-export"
+  | "name-taken"
+  /** Repoint only: the app declares no such route. */
+  | "not-found"
+  /** Repoint only: the route has a page of its own already. */
+  | "has-page";
 
 export class RouteWireError extends Error {
   constructor(
@@ -262,10 +273,14 @@ function afterInList(text: string, anchor: ts.Node, indent: string, entry: strin
 
 interface Edit {
   at: number;
+  /** Where the replaced text ends; an insert when unset. */
+  end?: number;
   insert: string;
 }
 
-const apply = (text: string, edits: Edit[]) => [...edits].sort((a, b) => b.at - a.at).reduce((t, e) => t.slice(0, e.at) + e.insert + t.slice(e.at), text);
+/** Applies non-overlapping edits, last first, so each offset still points into the original text. */
+const apply = (text: string, edits: Edit[]) =>
+  [...edits].sort((a, b) => b.at - a.at).reduce((t, e) => t.slice(0, e.at) + e.insert + t.slice(e.end ?? e.at), text);
 
 /** The page's export for `component`: a named export of that name, else its default export. */
 function pageExport(root: string, file: string, component: string): "named" | "default" {
@@ -450,7 +465,12 @@ export function planRouteDeclaration(root: string, route: string, file: string, 
 export function addRouteDeclaration(root: string, route: string, file: string, component: string): RouteWireResult {
   const plan = planRouteDeclaration(root, route, file, component);
   if (!plan.changed || !plan.file || plan.after === undefined || plan.before === undefined) return { router: plan.router, changed: false };
-  const abs = path.join(path.resolve(root), plan.file);
+  return writeAndReadBack(root, plan, route, file);
+}
+
+/** Writes the plan's router file and checks `discoverRoutes` reads `route` back drawn by `file`; else puts it back. */
+function writeAndReadBack(root: string, plan: RouteWirePlan, route: string, file: string): RouteWireResult {
+  const abs = path.join(path.resolve(root), plan.file!);
   const raw = readFileSync(abs);
   writeFileSync(abs, plan.after);
   const p = checkRoutePath(route);
@@ -463,7 +483,112 @@ export function addRouteDeclaration(root: string, route: string, file: string, c
   }
   if (!ok) {
     writeFileSync(abs, raw);
-    throw new RouteWireError("inspa added the route but couldn't read it back, so it put the router file back as it was", "unsupported");
+    throw new RouteWireError("inspa changed the route but couldn't read it back, so it put the router file back as it was", "unsupported");
   }
-  return { router: plan.router, changed: true, file: plan.file };
+  return { router: plan.router, changed: true, file: plan.file! };
+}
+
+/** A route declaration found by its full path: a JSX `<Route>` or a route object, and whether it has child routes. */
+function findDeclaration(sf: ts.SourceFile, route: string): Array<{ node: ts.JsxElement | ts.JsxSelfClosingElement | ts.ObjectLiteralExpression; kids: boolean }> {
+  const out: Array<{ node: ts.JsxElement | ts.JsxSelfClosingElement | ts.ObjectLiteralExpression; kids: boolean }> = [];
+  const want = pattern(route);
+  const visit = (node: ts.Node, base: string): void => {
+    if (isRouteTag(node)) {
+      const open = openOf(node);
+      const p = literal(jsxAttr(open, "path")?.initializer);
+      const index = !!jsxAttr(open, "index");
+      const here = p ? joinRoute(base, p.text) : base;
+      if ((p || index) && pattern(here) === want) out.push({ node, kids: ts.isJsxElement(node) && node.children.some(isRouteTag) });
+      node.forEachChild((c) => visit(c, here));
+      return;
+    }
+    if (isRouteObject(node)) {
+      const pp = objProp(node, "path");
+      const p = pp && ts.isPropertyAssignment(pp) ? literal(pp.initializer) : undefined;
+      const index = !!objProp(node, "index");
+      const here = p ? joinRoute(base, p.text) : base;
+      if ((p || index) && pattern(here) === want) out.push({ node, kids: !!objProp(node, "children") });
+      node.forEachChild((c) => visit(c, here));
+      return;
+    }
+    node.forEachChild((c) => visit(c, base));
+  };
+  visit(sf, "/");
+  return out;
+}
+
+/**
+ * The change {@link repointRouteDeclaration} would make, without writing it. Throws {@link RouteWireError}.
+ */
+export function planRouteRepoint(root: string, route: string, file: string, component: string): RouteWirePlan {
+  const abs = path.resolve(root);
+  const p = checkRoutePath(route);
+  const page = checkFile(abs, file);
+  const found = discoverRoutes(abs);
+  if (found.router === "links" || found.router === "none")
+    throw new RouteWireError("This app has no router config inspa can read (its pages are switched by hand), so the route wasn't changed", "no-router");
+  if (found.router === "file-routes") throw new RouteWireError("This app takes its routes from its files, so each route has a page of its own already", "unsupported");
+  const same = found.routes.filter((r) => r.source === "router" && pattern(r.path) === pattern(p));
+  if (!same.length) throw new RouteWireError(`${p} isn't a route of this app yet`, "not-found");
+  const declared = same[0]!;
+  if (declared.page?.file === page) return { router: found.router, changed: false };
+  const own = declared.page && !found.routes.some((r) => r !== declared && r.page?.file === declared.page!.file);
+  if (own) throw new RouteWireError(`${p} already has a page of its own, ${declared.page!.file}`, "has-page");
+  const routerFile = declared.file;
+  const before = readFileSync(path.join(abs, routerFile), "utf8");
+  if (/from\s+["']@react-router\/dev\/routes["']/.test(before) || /from\s+["']@tanstack\//.test(before))
+    throw new RouteWireError("This kind of route config can't point a route at a new page yet, so the route wasn't changed", "unsupported");
+  if (!COMPONENT.test(component)) throw new RouteWireError("The component's name starts with a capital letter, e.g. Pricing", "invalid");
+  const sf = parse(routerFile, before);
+  const hits = findDeclaration(sf, p);
+  if (hits.length !== 1)
+    throw new RouteWireError(
+      hits.length ? `${p} is declared ${hits.length} times in ${routerFile}, so inspa can't tell which to change` : `Couldn't find where ${routerFile} declares ${p}`,
+      "unsupported",
+    );
+  const { node, kids } = hits[0]!;
+  if (kids) throw new RouteWireError(`${p} also draws the routes inside it, so pointing it at a new page would change them too`, "unsupported");
+  const edits: Edit[] = [];
+  if (ts.isObjectLiteralExpression(node)) {
+    const jsx = /\.(?:tsx|jsx|js|mjs)$/.test(routerFile);
+    const el = objProp(node, "element");
+    const comp = objProp(node, "Component");
+    const lazyProp = objProp(node, "lazy");
+    if (lazyProp) throw new RouteWireError(`${p} loads its page lazily in ${routerFile}, so inspa can't point it at a new page`, "unsupported");
+    if (el && ts.isPropertyAssignment(el) && jsx) edits.push({ at: el.initializer.getStart(sf), end: el.initializer.getEnd(), insert: `<${component} />` });
+    else if (comp && ts.isPropertyAssignment(comp)) edits.push({ at: comp.initializer.getStart(sf), end: comp.initializer.getEnd(), insert: component });
+    else if (!el && !comp) {
+      const pp = objProp(node, "path") ?? objProp(node, "index");
+      edits.push({ at: pp!.getEnd(), insert: `, ${jsx ? `element: <${component} />` : `Component: ${component}`}` });
+    } else throw new RouteWireError(`Couldn't read what ${p} draws in ${routerFile}`, "unsupported");
+  } else {
+    const open = openOf(node);
+    const el = jsxAttr(open, "element");
+    const comp = jsxAttr(open, "Component");
+    if (el?.initializer) edits.push({ at: el.initializer.getStart(sf), end: el.initializer.getEnd(), insert: `{<${component} />}` });
+    else if (comp?.initializer) edits.push({ at: comp.initializer.getStart(sf), end: comp.initializer.getEnd(), insert: `{${component}}` });
+    else if (!el && !comp) {
+      const anchor = jsxAttr(open, "path") ?? jsxAttr(open, "index");
+      edits.push({ at: anchor!.getEnd(), insert: ` element={<${component} />}` });
+    } else throw new RouteWireError(`Couldn't read what ${p} draws in ${routerFile}`, "unsupported");
+  }
+  const imp = importEdit(abs, routerFile, sf, page, component);
+  if (imp) edits.push(imp);
+  return { router: found.router, changed: true, file: routerFile, before, after: apply(before, edits) };
+}
+
+/**
+ * Point the route `route`, which the app declares already but which has no page of its own (a placeholder element,
+ * a shared stand-in component, or no element at all), at `component` in the project file `file` (SR-6's Make it a
+ * page, #1462). Rewrites that one declaration's `element` / `Component` in the router file and adds the page's
+ * import; nothing else in the file changes (the old element's import stays). Refuses rather than guesses
+ * ({@link RouteWireError}): no such route (`not-found`), a route with a page of its own (`has-page`), a layout route
+ * with child routes, a route declared more than once or lazily, React Router 7 / TanStack configs (`unsupported`),
+ * and a hand-rolled router (`no-router`). Checks that `discoverRoutes` then reads the route back with `page` set to
+ * `file`; when it doesn't, the file is put back and the call refuses.
+ */
+export function repointRouteDeclaration(root: string, route: string, file: string, component: string): RouteWireResult {
+  const plan = planRouteRepoint(root, route, file, component);
+  if (!plan.changed || !plan.file || plan.after === undefined) return { router: plan.router, changed: false };
+  return writeAndReadBack(root, plan, route, file);
 }

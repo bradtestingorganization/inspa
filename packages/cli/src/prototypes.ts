@@ -879,17 +879,25 @@ const MAKE_PAGE_STATUS: Record<DraftPageReason, number> = {
   unsupported: 422,
   "no-export": 422,
   "name-taken": 422,
+  "not-found": 404,
+  "has-page": 409,
 };
 
-/** `{ name, route?, draft? }` from a make-page body; a bad field is refused in the route's own words. */
+/**
+ * `{ name, route?, draft?, existing? }` from a make-page body; a bad field is refused in the route's own words.
+ * `existing: true` is Make it a page on a declared route with no page of its own (#1462), so it needs the route.
+ */
 export function parseMakePage(o: Record<string, unknown>): DraftPageInput {
   const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string).trim() : undefined);
   const name = (str("name") ?? "").slice(0, MAX_PROTOTYPE_NAME);
   const route = str("route");
   const draft = str("draft");
+  if (o.existing !== undefined && typeof o.existing !== "boolean") throw new BlankDraftError(400, "invalid-request", "existing is true or false.");
+  const existing = o.existing === true;
   if (!name && !route) throw new BlankDraftError(400, "invalid", "Name the screen, or give its route (/pricing).");
+  if (existing && !route) throw new BlankDraftError(400, "invalid", "Say which route gets the page, e.g. /settings.");
   if (draft !== undefined && draft !== "" && !isDraftName(draft)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
-  return { name: name || route!.replace(/^\/+/, ""), ...(route ? { route } : {}), ...(draft ? { draft } : {}) };
+  return { name: name || route!.replace(/^\/+/, ""), ...(route ? { route } : {}), ...(draft ? { draft } : {}), ...(existing ? { existing } : {}) };
 }
 
 /** The routes under {@link BLANK_DRAFTS_PATH}. Registered in edit-routes.ts, so they exist only when editing is on. */
@@ -968,13 +976,17 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       });
     }
     if (p === `${BLANK_DRAFTS_PATH}make-page`) {
-      // SR-6 (#1142): Make it real on a new screen: its page at promotionTarget and its route, one step.
+      // SR-6 (#1142): Make it real on a new screen: its page at promotionTarget and its route, one step. With
+      // `existing` (#1462), Make it a page on a declared route with no page of its own: the route is pointed at it.
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const o = await body(req, {});
       if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
       const input = parseMakePage(o as Record<string, unknown>);
       const route = input.route || proposedRoute(input.name);
-      const meta = { prompt: `Make it real: ${input.name || route}`, summary: `Made ${input.name || route} a page at ${route}` };
+      const meta = {
+        prompt: `${input.existing ? "Make it a page" : "Make it real"}: ${input.name || route}`,
+        summary: `Made ${input.name || route} a page at ${route}`,
+      };
       return step(res, meta, async () => {
         let made: DraftPage;
         try {

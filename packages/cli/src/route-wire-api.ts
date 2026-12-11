@@ -33,6 +33,9 @@ const STATUS: Record<RouteWireError["reason"], number> = {
   unsupported: 422,
   "no-export": 422,
   "name-taken": 422,
+  // Only the repoint (Make it a page, #1462) refuses these; adding a route never does.
+  "not-found": 404,
+  "has-page": 409,
 };
 
 interface AddRouteBody {

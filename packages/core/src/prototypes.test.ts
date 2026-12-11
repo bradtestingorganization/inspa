@@ -271,6 +271,37 @@ describe("makeDraftPage on a react-router app", () => {
   });
 });
 
+describe("makeDraftPage with existing: Make it a page on a placeholder route (#1462)", () => {
+  beforeEach(() => {
+    cpSync(fixture, root, { recursive: true });
+    const app = read("src/App.tsx").replace(
+      '          <Route path="projects" element={<ProjectsPage />} />\n',
+      '          <Route path="projects" element={<ProjectsPage />} />\n          <Route path="settings" element={<p>Settings are on their way</p>} />\n',
+    );
+    writeFileSync(path.join(root, "src/App.tsx"), app);
+  });
+
+  it("writes the page and points the declared route at it, which discovery reads back", () => {
+    expect(discoverRoutes(root).routes.find((r) => r.path === "/settings")?.page).toBeUndefined();
+    const made = makeDraftPage(root, { name: "Settings", route: "/settings", existing: true });
+    expect(made).toMatchObject({ route: "/settings", file: "src/pages/Settings.tsx", component: "Settings", routerFile: "src/App.tsx" });
+    expect(made.files).toEqual(["src/pages/Settings.tsx", "src/App.tsx"]);
+    const app = read("src/App.tsx");
+    expect(app).toContain('<Route path="settings" element={<Settings />} />');
+    expect(app.match(/path="settings"/g)).toHaveLength(1);
+    expect(discoverRoutes(root).routes.find((r) => r.path === "/settings")?.page?.file).toBe("src/pages/Settings.tsx");
+  });
+
+  it("refuses a route with a page of its own, an undeclared route and a missing route, and leaves no page behind", () => {
+    const before = read("src/App.tsx");
+    expect(() => makeDraftPage(root, { name: "Projects", route: "/projects", existing: true })).toThrow(expect.objectContaining({ reason: "has-page" }));
+    expect(() => makeDraftPage(root, { name: "Billing", route: "/billing", existing: true })).toThrow(expect.objectContaining({ reason: "not-found" }));
+    expect(() => makeDraftPage(root, { name: "Settings", existing: true })).toThrow(expect.objectContaining({ reason: "invalid" }));
+    expect(existsSync(path.join(root, "src/pages"))).toBe(false);
+    expect(read("src/App.tsx")).toBe(before);
+  });
+});
+
 describe("makeDraftPage on an app with no router config", () => {
   it("refuses with no-router and leaves no page behind", () => {
     mkdirSync(path.join(root, "src"), { recursive: true });

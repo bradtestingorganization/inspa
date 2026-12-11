@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { addRouteDeclaration, checkRoutePath, planRouteDeclaration, RouteWireError } from "./route-wire.js";
+import { addRouteDeclaration, checkRoutePath, planRouteDeclaration, planRouteRepoint, repointRouteDeclaration, RouteWireError } from "./route-wire.js";
 import { discoverRoutes } from "./routes.js";
 
 const dirs: string[] = [];
@@ -272,5 +272,85 @@ describe("addRouteDeclaration: file routers and refusals (SR-5)", () => {
     expect(plan.before).toBe(JSX_APP);
     expect(plan.after).toContain('<Route path="pricing" element={<Pricing />} />');
     expect(read(root, "src/App.tsx")).toBe(JSX_APP);
+  });
+});
+
+describe("repointRouteDeclaration: Make it a page on a route with no page of its own (#1462)", () => {
+  const PLACEHOLDER_APP = JSX_APP.replace(
+    '          <Route path="invoices" element={<Invoices />} />\n',
+    '          <Route path="invoices" element={<Invoices />} />\n          <Route path="pricing" element={<p>Pricing is on its way</p>} />\n',
+  );
+
+  it("points a JSX placeholder's element at the page and adds the import; only those lines change", () => {
+    const root = project({ ...JSX_FILES, "src/App.tsx": PLACEHOLDER_APP });
+    expect(found(root, "/pricing")?.page).toBeUndefined();
+    expect(repointRouteDeclaration(root, "/pricing", "src/pages/Pricing.tsx", "Pricing")).toEqual({ router: "react-router", changed: true, file: "src/App.tsx" });
+    const after = read(root, "src/App.tsx");
+    expect(after).toBe(
+      PLACEHOLDER_APP.replace("<p>Pricing is on its way</p>", "<Pricing />").replace(
+        'import NotFound from "./pages/NotFound";',
+        'import NotFound from "./pages/NotFound";\nimport { Pricing } from "./pages/Pricing";',
+      ),
+    );
+    expect(found(root, "/pricing")?.page?.file).toBe("src/pages/Pricing.tsx");
+    // Done already: a no-op the second time.
+    expect(repointRouteDeclaration(root, "/pricing", "src/pages/Pricing.tsx", "Pricing")).toEqual({ router: "react-router", changed: false });
+  });
+
+  it("adds an element to a route that has none, and repoints a Component attribute", () => {
+    const bare = project({ ...JSX_FILES, "src/App.tsx": PLACEHOLDER_APP.replace("<Route path=\"pricing\" element={<p>Pricing is on its way</p>} />", '<Route path="pricing" />') });
+    repointRouteDeclaration(bare, "/pricing", "src/pages/Pricing.tsx", "Pricing");
+    expect(read(bare, "src/App.tsx")).toContain('<Route path="pricing" element={<Pricing />} />');
+    expect(found(bare, "/pricing")?.page?.file).toBe("src/pages/Pricing.tsx");
+
+    const shared = project({
+      ...JSX_FILES,
+      "src/Soon.tsx": "export function Soon() {\n  return null;\n}\n",
+      "src/App.tsx": PLACEHOLDER_APP.replace('import NotFound from "./pages/NotFound";', 'import NotFound from "./pages/NotFound";\nimport { Soon } from "./Soon";')
+        .replace("<Route path=\"pricing\" element={<p>Pricing is on its way</p>} />", '<Route path="pricing" Component={Soon} />\n          <Route path="plans" Component={Soon} />'),
+    });
+    // A stand-in component shared by two routes is no page of its own.
+    repointRouteDeclaration(shared, "/pricing", "src/pages/Pricing.tsx", "Pricing");
+    const after = read(shared, "src/App.tsx");
+    expect(after).toContain('<Route path="pricing" Component={Pricing} />');
+    expect(after).toContain('<Route path="plans" Component={Soon} />');
+    expect(found(shared, "/pricing")?.page?.file).toBe("src/pages/Pricing.tsx");
+  });
+
+  it("repoints a route object's element", () => {
+    const root = project({
+      "src/router.tsx": `import { createBrowserRouter } from "react-router-dom";
+import { Invoices } from "./pages/Invoices";
+
+export const router = createBrowserRouter([
+  { path: "/invoices", element: <Invoices /> },
+  { path: "/pricing", element: <p>Soon</p> },
+]);
+`,
+      "src/pages/Invoices.tsx": "export function Invoices() {\n  return null;\n}\n",
+      ...pricing,
+    });
+    repointRouteDeclaration(root, "/pricing", "src/pages/Pricing.tsx", "Pricing");
+    const after = read(root, "src/router.tsx");
+    expect(after).toContain('{ path: "/pricing", element: <Pricing /> },');
+    expect(after).toContain('import { Pricing } from "./pages/Pricing";');
+    expect(found(root, "/pricing")?.page?.file).toBe("src/pages/Pricing.tsx");
+  });
+
+  it("refuses rather than guesses, and writes nothing", () => {
+    const root = project({ ...JSX_FILES, "src/App.tsx": PLACEHOLDER_APP });
+    expect(reason(() => repointRouteDeclaration(root, "/plans", "src/pages/Pricing.tsx", "Pricing"))).toBe("not-found");
+    expect(reason(() => repointRouteDeclaration(root, "/invoices", "src/pages/Pricing.tsx", "Pricing"))).toBe("has-page");
+    // The layout route draws the routes inside it.
+    const layout = project({ ...JSX_FILES, "src/App.tsx": PLACEHOLDER_APP.replace('<Route path="/" element={<Layout />}>', '<Route path="/" element={<div />}>') });
+    expect(reason(() => repointRouteDeclaration(layout, "/", "src/pages/Pricing.tsx", "Pricing"))).toBe("unsupported");
+    expect(read(layout, "src/App.tsx")).toContain('<Route path="/" element={<div />}>');
+    // A page file outside a pages folder, so the links-only app doesn't look like a file router.
+    const links = project({ "src/App.tsx": 'export function App() {\n  return <a href="/pricing">Pricing</a>;\n}\n', "src/Pricing.tsx": pricing["src/pages/Pricing.tsx"] });
+    expect(reason(() => repointRouteDeclaration(links, "/pricing", "src/Pricing.tsx", "Pricing"))).toBe("no-router");
+    expect(read(root, "src/App.tsx")).toBe(PLACEHOLDER_APP);
+    // Planning writes nothing.
+    expect(planRouteRepoint(root, "/pricing", "src/pages/Pricing.tsx", "Pricing").after).toContain("<Pricing />");
+    expect(read(root, "src/App.tsx")).toBe(PLACEHOLDER_APP);
   });
 });
