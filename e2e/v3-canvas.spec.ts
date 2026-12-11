@@ -255,10 +255,17 @@ test.describe("reduced motion", () => {
     await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     await check("a frame selected");
-    // An element at the very top edge of a frame: the app's sidebar logo on Dashboard.
+    // An element at the very top edge of a frame: the app's sidebar logo on Dashboard. It is part of the app's shell,
+    // so a plain press selects the screen (SR-4, #1139); ⌘-click reaches it, chip "… · on every screen".
     const app = page.frameLocator('[data-frame="s1"] iframe.ed-app');
-    await app.locator(".sidebar__brand").click({ position: { x: 4, y: 4 } });
+    const brand = (await app.locator(".sidebar__brand").boundingBox())!;
+    await page.mouse.move(brand.x + 4, brand.y + 4);
+    await page.keyboard.down("ControlOrMeta");
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("ControlOrMeta");
     await expect(page.getByTestId("editor-sel")).toBeVisible();
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("on every screen");
     await cameraStill(page);
     await check("an element at a frame's top edge selected");
   });
