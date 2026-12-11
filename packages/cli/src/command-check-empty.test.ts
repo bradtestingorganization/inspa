@@ -81,13 +81,23 @@ const HANDLER_DEFAULT: ReadonlySet<string> = new Set(["canvas.makeExploreDraftRe
  */
 const notMountedSession = (name: string) => name.startsWith("session.");
 
+/**
+ * Checked writes mounted through `api` (index.ts), which this server leaves out, whose schema takes `{}`: the session
+ * hand-off (api.ts). An empty body the check passes as `{}` ends at 404 here; command-check-session-handoff.test.ts
+ * covers it mounted.
+ */
+const NOT_MOUNTED_API: ReadonlySet<string> = new Set(["handoff.session"]);
+
+/** Whether the command's schema refuses `{}`, so the check refuses an empty body on EMPTY_AS_OBJECT. */
+const refusesEmpty = (name: string) => !COMMANDS.find((c) => c.name === name)!.request.safeParse({}).success;
+
 describe("an empty body on a checked write is judged as what its handler reads it as (#12 item 2)", () => {
   const writes = COMMANDS.filter((c) => CHECKED_WRITES.has(c.name));
 
   it.each(writes.map((c) => [c.name, c.method, c.path] as const))("%s (%s %s)", async (name, method, path) => {
     const r = await send(method, path, "");
     const error = (JSON.parse(r.body) as { error?: string }).error ?? "";
-    if (EMPTY_AS_OBJECT.has(name) && ROUTE_REFUSALS.has(name)) {
+    if (EMPTY_AS_OBJECT.has(name) && ROUTE_REFUSALS.has(name) && refusesEmpty(name)) {
       // Read as {} and refused in the route's own words (home-api.ts, mounted by index.ts, not this server).
       expect(r.status).toBe(400);
       expect(JSON.parse(r.body)).toEqual(ROUTE_REFUSALS.get(name)!({})!.body);
@@ -100,7 +110,7 @@ describe("an empty body on a checked write is judged as what its handler reads i
           reason: "invalid-request",
           error: expect.stringMatching(new RegExp(`^${name.replace(".", "\\.")}: invalid request: `)),
         });
-      else expect(r.status).toBe(notMountedSession(name) ? 404 : 200);
+      else expect(r.status).toBe(notMountedSession(name) || NOT_MOUNTED_API.has(name) ? 404 : 200);
     } else if (NOT_MOUNTED.has(name)) {
       expect(r.status).toBe(404);
     } else if (HANDLER_DEFAULT.has(name)) {
