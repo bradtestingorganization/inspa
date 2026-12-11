@@ -19,17 +19,49 @@
  *   It uses a temporary index only: no checkout, no working-tree writes.
  */
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Dirent } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  type Dirent,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { discoverComponents, discoverTokens, loadConfig, type DesignSystemComponent, type InspaConfig } from "./context.js";
-import { DRAFT_FIRST_TAKE, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, screenDraftFile } from "./design-workspace.js";
-import { PICKED_MIX, pickedTake, readIntent, type IntentRecord, type IntentTake } from "./draft-intent.js";
+import {
+  discoverComponents,
+  discoverTokens,
+  loadConfig,
+  type DesignSystemComponent,
+  type InspaConfig,
+} from "./context.js";
+import {
+  DRAFT_FIRST_TAKE,
+  DRAFT_INTENT_FILE,
+  DRAFTS_PATH,
+  isDraftName,
+  screenDraftFile,
+} from "./design-workspace.js";
+import {
+  PICKED_MIX,
+  pickedTake,
+  readIntent,
+  type IntentRecord,
+  type IntentTake,
+} from "./draft-intent.js";
 import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
 import { discoverRoutes } from "./routes.js";
-import { addRouteDeclaration, checkRoutePath, RouteWireError, type RouteWireReason } from "./route-wire.js";
+import {
+  addRouteDeclaration,
+  checkRoutePath,
+  RouteWireError,
+  type RouteWireReason,
+} from "./route-wire.js";
 import { screenScope } from "./screen-scope.js";
 import { clipText, safeText } from "./pr-body.js";
 
@@ -86,20 +118,34 @@ const isDir = (p: string) => {
  *
  * The route is `/<slug>`.
  */
-export function promotionTarget(root: string, slug: string): PrototypePromotion {
+export function promotionTarget(
+  root: string,
+  slug: string,
+): PrototypePromotion {
   const route = `/${slug}`;
   for (const app of ["src/app", "app"]) {
     const abs = path.join(root, app);
-    if (isDir(abs) && readdirSync(abs).some((n) => /^page\.(?:tsx|jsx|ts|js)$/.test(n))) {
+    if (
+      isDir(abs) &&
+      readdirSync(abs).some((n) => /^page\.(?:tsx|jsx|ts|js)$/.test(n))
+    ) {
       return { slug, file: `${app}/${slug}/page.tsx`, route };
     }
   }
   for (const dir of ["src/pages", "src/routes", "pages"]) {
     const abs = path.join(root, dir);
     if (!isDir(abs)) continue;
-    const files = readdirSync(abs).filter((n) => /\.(?:tsx|jsx)$/.test(n) && !/\.(?:test|spec|stories)\./.test(n));
-    const kebab = files.length > 0 && files.filter((n) => /^[a-z]/.test(n)).length > files.length / 2;
-    return { slug, file: `${dir}/${kebab ? slug : pascalCase(slug)}.tsx`, route };
+    const files = readdirSync(abs).filter(
+      (n) => /\.(?:tsx|jsx)$/.test(n) && !/\.(?:test|spec|stories)\./.test(n),
+    );
+    const kebab =
+      files.length > 0 &&
+      files.filter((n) => /^[a-z]/.test(n)).length > files.length / 2;
+    return {
+      slug,
+      file: `${dir}/${kebab ? slug : pascalCase(slug)}.tsx`,
+      route,
+    };
   }
   const base = isDir(path.join(root, "src")) ? "src/pages" : "pages";
   return { slug, file: `${base}/${pascalCase(slug)}.tsx`, route };
@@ -110,7 +156,10 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
  * {@link screenScope}) when the client named none, so Make it real can put a pick back onto that page. A screen with
  * no page of its own (a links-only router, a placeholder screen) keeps no file. A file already named is kept as it is.
  */
-export function withOriginPage<P extends { route: string; file?: string }>(root: string, parent: P | null | undefined): P | null | undefined {
+export function withOriginPage<P extends { route: string; file?: string }>(
+  root: string,
+  parent: P | null | undefined,
+): P | null | undefined {
   if (!parent || parent.file) return parent;
   const file = screenScope(root, { route: parent.route })?.page.file;
   return file ? { ...parent, file } : parent;
@@ -119,16 +168,29 @@ export function withOriginPage<P extends { route: string; file?: string }>(root:
 /** A root-relative page path a promotion may use: inside the root, a `.tsx`/`.jsx` file, never in `.inspa/` or `inspa/drafts/`. */
 export function validPromotionFile(file: string): boolean {
   if (typeof file !== "string" || !/\.(?:tsx|jsx)$/.test(file)) return false;
-  if (file.startsWith("/") || file.includes("\\") || /^[a-zA-Z]:/.test(file)) return false;
+  if (file.startsWith("/") || file.includes("\\") || /^[a-zA-Z]:/.test(file))
+    return false;
   const norm = path.posix.normalize(file);
-  if (norm !== file || norm.startsWith("../") || norm === ".." || norm.startsWith(".inspa/") || norm.startsWith(`${DRAFTS_PATH}/`) || norm.startsWith(".git/"))
+  if (
+    norm !== file ||
+    norm.startsWith("../") ||
+    norm === ".." ||
+    norm.startsWith(".inspa/") ||
+    norm.startsWith(`${DRAFTS_PATH}/`) ||
+    norm.startsWith(".git/")
+  )
     return false;
   return norm.split("/").every((seg) => seg && seg !== "." && seg !== "..");
 }
 
 /** A route a promotion may use: `/` followed by path segments, no query or hash. */
 export function validPromotionRoute(route: string): boolean {
-  return typeof route === "string" && /^\/[A-Za-z0-9\-._~/:]*$/.test(route) && !route.startsWith(PROTO_ROUTE) && !route.includes("//");
+  return (
+    typeof route === "string" &&
+    /^\/[A-Za-z0-9\-._~/:]*$/.test(route) &&
+    !route.startsWith(PROTO_ROUTE) &&
+    !route.includes("//")
+  );
 }
 
 function relativeSpecifier(fromDir: string, target: string): string {
@@ -150,19 +212,33 @@ export function promotePrototypeSource(
 ): { code: string; unresolvedLinks: string[] } {
   const fromDir = path.posix.dirname(from);
   const toDir = path.posix.dirname(to);
-  const reImport = (spec: string) => (spec.startsWith("./") || spec.startsWith("../") ? relativeSpecifier(toDir, path.posix.join(fromDir, spec)) : spec);
+  const reImport = (spec: string) =>
+    spec.startsWith("./") || spec.startsWith("../")
+      ? relativeSpecifier(toDir, path.posix.join(fromDir, spec))
+      : spec;
   let out = code
     // import x from "…" / export … from "…" / import "…"
-    .replace(/(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`)
+    .replace(
+      /(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g,
+      (_m, pre: string, q: string, spec: string) =>
+        `${pre}${q}${reImport(spec)}${q}`,
+    )
     // import("…")
-    .replace(/(\bimport\(\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`);
+    .replace(
+      /(\bimport\(\s*)(["'])([^"'\n]+)\2/g,
+      (_m, pre: string, q: string, spec: string) =>
+        `${pre}${q}${reImport(spec)}${q}`,
+    );
   // The seed's header comment says it's a dev-only prototype; it isn't any more.
   out = out.replace(
     /^\/\/ Prototype screen made with Inspa\.[^\n]*\n(?:\/\/ Build the page from[^\n]*\n)?/,
     "// Page made with Inspa (promoted from a prototype screen).\n",
   );
   const unresolved = new Set<string>();
-  const link = new RegExp(`${PROTO_ROUTE.replace(/[/.]/g, "\\$&")}/([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)(?![a-z0-9-])`, "g");
+  const link = new RegExp(
+    `${PROTO_ROUTE.replace(/[/.]/g, "\\$&")}/([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)(?![a-z0-9-])`,
+    "g",
+  );
   out = out.replace(link, (m, slug: string) => {
     const route = routes.get(slug);
     if (route) return route;
@@ -172,12 +248,32 @@ export function promotePrototypeSource(
   return { code: out, unresolvedLinks: [...unresolved].sort() };
 }
 
-function git(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<string> {
+function git(
+  cwd: string,
+  args: string[],
+  env?: Record<string, string>,
+  input?: string,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile("git", args, { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env }, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
-      else resolve(stdout);
-    });
+    const child = execFile(
+      "git",
+      args,
+      {
+        cwd,
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, ...env },
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error)
+          reject(
+            new PrototypePromotionError(
+              `git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`,
+            ),
+          );
+        else resolve(stdout);
+      },
+    );
     if (input !== undefined) {
       child.stdin?.end(input);
     }
@@ -205,34 +301,89 @@ export async function promotePrototypesInTree(
   // The session's draft changes are left out of a branch: screens unless promoted (below), and component
   // proposals (./proposals.ts) always, since Promote already wrote the promoted ones into the app.
   const draftsDir = `${prefix}${DRAFTS_PATH}`;
-  const subtree = async (t: string) => (await git(top, ["ls-tree", "--full-tree", t, "--", draftsDir])).trim();
-  if (promote.length === 0 && (await subtree(tree)) === (await subtree(base))) return { tree, promoted: [] };
-  const listed = (await git(top, ["ls-tree", "-r", "-z", "--full-tree", "--name-only", tree, "--", draftsDir])).split("\0").filter(Boolean);
-  const baseDrafts = await git(top, ["ls-tree", "-r", "-z", "--full-tree", base, "--", draftsDir]);
+  const subtree = async (t: string) =>
+    (await git(top, ["ls-tree", "--full-tree", t, "--", draftsDir])).trim();
+  if (promote.length === 0 && (await subtree(tree)) === (await subtree(base)))
+    return { tree, promoted: [] };
+  const listed = (
+    await git(top, [
+      "ls-tree",
+      "-r",
+      "-z",
+      "--full-tree",
+      "--name-only",
+      tree,
+      "--",
+      draftsDir,
+    ])
+  )
+    .split("\0")
+    .filter(Boolean);
+  const baseDrafts = await git(top, [
+    "ls-tree",
+    "-r",
+    "-z",
+    "--full-tree",
+    base,
+    "--",
+    draftsDir,
+  ]);
   const routes = new Map(promote.map((p) => [p.slug, p.route]));
   const dir = await mkdtemp(path.join(tmpdir(), "inspa-promote-"));
   const env = { GIT_INDEX_FILE: path.join(dir, "index") };
   try {
     await git(top, ["read-tree", tree], env);
-    if (listed.length) await git(top, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", draftsDir], env);
-    if (baseDrafts) await git(top, ["update-index", "-z", "--index-info"], env, baseDrafts);
+    if (listed.length)
+      await git(
+        top,
+        ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", draftsDir],
+        env,
+      );
+    if (baseDrafts)
+      await git(top, ["update-index", "-z", "--index-info"], env, baseDrafts);
     const promoted: PromotedPrototype[] = [];
     for (const p of promote) {
-      if (!isDraftName(p.slug)) throw new PrototypePromotionError(`"${p.slug}" isn't a prototype name.`);
-      if (!validPromotionFile(p.file)) throw new PrototypePromotionError(`"${p.file}" isn't a page file path in this project.`);
-      if (!validPromotionRoute(p.route)) throw new PrototypePromotionError(`"${p.route}" isn't a route (like /billing).`);
+      if (!isDraftName(p.slug))
+        throw new PrototypePromotionError(
+          `"${p.slug}" isn't a prototype name.`,
+        );
+      if (!validPromotionFile(p.file))
+        throw new PrototypePromotionError(
+          `"${p.file}" isn't a page file path in this project.`,
+        );
+      if (!validPromotionRoute(p.route))
+        throw new PrototypePromotionError(
+          `"${p.route}" isn't a route (like /billing).`,
+        );
       const from = screenDraftFile(p.slug);
       if (!listed.includes(`${prefix}${from}`)) {
         if (opts.skipMissing) continue; // an earlier step, before the prototype was made
-        throw new PrototypePromotionError(`Prototype "${p.slug}" isn't part of the handed-off steps.`);
+        throw new PrototypePromotionError(
+          `Prototype "${p.slug}" isn't part of the handed-off steps.`,
+        );
       }
       const target = `${prefix}${p.file}`;
-      const exists = (await git(top, ["ls-files", "-z", "--", target], env)).split("\0").filter(Boolean);
-      if (exists.length) throw new PrototypePromotionError(`${p.file} already exists; pick another place for "${p.slug}".`);
-      const code = await git(top, ["cat-file", "blob", `${tree}:${prefix}${from}`]);
+      const exists = (await git(top, ["ls-files", "-z", "--", target], env))
+        .split("\0")
+        .filter(Boolean);
+      if (exists.length)
+        throw new PrototypePromotionError(
+          `${p.file} already exists; pick another place for "${p.slug}".`,
+        );
+      const code = await git(top, [
+        "cat-file",
+        "blob",
+        `${tree}:${prefix}${from}`,
+      ]);
       const next = promotePrototypeSource(code, from, p.file, routes);
-      const blob = (await git(top, ["hash-object", "-w", "--stdin"], undefined, next.code)).trim();
-      await git(top, ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`], env);
+      const blob = (
+        await git(top, ["hash-object", "-w", "--stdin"], undefined, next.code)
+      ).trim();
+      await git(
+        top,
+        ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`],
+        env,
+      );
       promoted.push({ ...p, from, unresolvedLinks: next.unresolvedLinks });
     }
     const written = (await git(top, ["write-tree"], env)).trim();
@@ -241,7 +392,9 @@ export async function promotePrototypesInTree(
       try {
         recordDraftStage(root, p.slug, "proposal");
       } catch (e) {
-        console.warn(`inspa: could not update ${DRAFTS_PATH}/${p.slug}/intent.md: ${(e as Error).message}`);
+        console.warn(
+          `inspa: could not update ${DRAFTS_PATH}/${p.slug}/intent.md: ${(e as Error).message}`,
+        );
       }
     }
     return { tree: written, promoted };
@@ -265,8 +418,12 @@ const MAX_INTENT_ITEM_CHARS = 200;
  * The pick is read from the take notes (`picked, <why>`) as well as the status, because promoting moves the
  * status on to `proposal`.
  */
-export function handoffIntentSection(root: string, names: readonly string[]): string[] {
-  const one = (text: string, max: number) => safeText(clipText(text.replace(/\s+/g, " ").trim(), max));
+export function handoffIntentSection(
+  root: string,
+  names: readonly string[],
+): string[] {
+  const one = (text: string, max: number) =>
+    safeText(clipText(text.replace(/\s+/g, " ").trim(), max));
   const blocks: string[] = [];
   for (const name of [...new Set(names)]) {
     let record: IntentRecord | undefined;
@@ -276,23 +433,42 @@ export function handoffIntentSection(root: string, names: readonly string[]): st
       record = undefined;
     }
     if (!record) continue;
-    const letter = pickedTake(record) ?? record.takes.find((t) => t.note !== undefined && /^picked\b/i.test(t.note))?.letter;
-    const take = (t: IntentTake) => `${t.letter}, ${one(t.summary, MAX_INTENT_ITEM_CHARS)}` + (t.note ? ` (${one(t.note, MAX_INTENT_ITEM_CHARS)})` : "");
+    const letter =
+      pickedTake(record) ??
+      record.takes.find(
+        (t) => t.note !== undefined && /^picked\b/i.test(t.note),
+      )?.letter;
+    const take = (t: IntentTake) =>
+      `${t.letter}, ${one(t.summary, MAX_INTENT_ITEM_CHARS)}` +
+      (t.note ? ` (${one(t.note, MAX_INTENT_ITEM_CHARS)})` : "");
     const lines = [`### \`${name}\``, ""];
-    if (record.asked?.trim()) lines.push(`- **Asked:** “${one(record.asked, MAX_INTENT_ASKED_CHARS)}”`);
-    if (record.by?.trim()) lines.push(`- **By:** ${one(record.by, MAX_INTENT_ITEM_CHARS)}`);
+    if (record.asked?.trim())
+      lines.push(`- **Asked:** “${one(record.asked, MAX_INTENT_ASKED_CHARS)}”`);
+    if (record.by?.trim())
+      lines.push(`- **By:** ${one(record.by, MAX_INTENT_ITEM_CHARS)}`);
     const picked = record.takes.find((t) => t.letter === letter);
     if (picked) lines.push(`- **Picked:** ${take(picked)}`);
-    else if (record.status === PICKED_MIX) lines.push("- **Picked:** a mix of the takes");
+    else if (record.status === PICKED_MIX)
+      lines.push("- **Picked:** a mix of the takes");
     const others = record.takes.filter((t) => t !== picked);
-    if (others.length) lines.push(`- **${picked ? "Other takes" : "Takes"}:** ${others.map(take).join("; ")}`);
-    if (record.criteria?.length) lines.push(`- **Judged on:** ${record.criteria.map((c) => one(c, MAX_INTENT_ITEM_CHARS)).join(", ")}`);
-    if (record.references.length) lines.push(`- **References:** ${record.references.map((r) => one(r, MAX_INTENT_ITEM_CHARS)).join(", ")}`);
+    if (others.length)
+      lines.push(
+        `- **${picked ? "Other takes" : "Takes"}:** ${others.map(take).join("; ")}`,
+      );
+    if (record.criteria?.length)
+      lines.push(
+        `- **Judged on:** ${record.criteria.map((c) => one(c, MAX_INTENT_ITEM_CHARS)).join(", ")}`,
+      );
+    if (record.references.length)
+      lines.push(
+        `- **References:** ${record.references.map((r) => one(r, MAX_INTENT_ITEM_CHARS)).join(", ")}`,
+      );
     if (record.offSystem.length)
       lines.push(
         `- **Proposed tokens:** ${record.offSystem.map((o) => one(`${o.token}: ${o.value}${o.note ? ` (${o.note})` : ""}`, MAX_INTENT_ITEM_CHARS)).join("; ")}`,
       );
-    if (lines.length === 2) lines.push("- _The record says nothing yet about how it came to be._");
+    if (lines.length === 2)
+      lines.push("- _The record says nothing yet about how it came to be._");
     blocks.push(...lines, "");
   }
   if (!blocks.length) return [];
@@ -311,14 +487,19 @@ export function handoffIntentSection(root: string, names: readonly string[]): st
  * that failed leaves the drafts where they were. Never throws: a record that can't be written is logged and the
  * others are still marked. Returns the names that were marked.
  */
-export function recordDraftsHandedOff(root: string, names: readonly string[]): string[] {
+export function recordDraftsHandedOff(
+  root: string,
+  names: readonly string[],
+): string[] {
   const marked: string[] = [];
   for (const name of [...new Set(names)]) {
     try {
       recordDraftStage(root, name, "handed-off");
       marked.push(name);
     } catch (e) {
-      console.warn(`inspa: could not update ${DRAFTS_PATH}/${name}/${DRAFT_INTENT_FILE}: ${(e as Error).message}`);
+      console.warn(
+        `inspa: could not update ${DRAFTS_PATH}/${name}/${DRAFT_INTENT_FILE}: ${(e as Error).message}`,
+      );
     }
   }
   return marked;
@@ -349,14 +530,22 @@ export function screenDraftSlugs(root: string): string[] {
       } catch {
         return false;
       }
-      return names.includes(DRAFT_FIRST_TAKE) && !names.some((n) => SIDECAR.test(n));
+      return (
+        names.includes(DRAFT_FIRST_TAKE) && !names.some((n) => SIDECAR.test(n))
+      );
     })
     .sort();
 }
 
 /** Root-relative prototype files in the working tree (`inspa/drafts/<slug>/A.tsx`), as `{ slug, file, target }`. */
-export function prototypePromotions(root: string): Array<{ slug: string; file: string; target: PrototypePromotion }> {
-  return screenDraftSlugs(root).map((slug) => ({ slug, file: screenDraftFile(slug), target: promotionTarget(root, slug) }));
+export function prototypePromotions(
+  root: string,
+): Array<{ slug: string; file: string; target: PrototypePromotion }> {
+  return screenDraftSlugs(root).map((slug) => ({
+    slug,
+    file: screenDraftFile(slug),
+    target: promotionTarget(root, slug),
+  }));
 }
 
 /** A prototype link's href: `/__inspa/proto/<slug>`. */
@@ -393,11 +582,23 @@ export interface ExploreDesignSystem {
  * the index or any ref, so starting an explore project never shows in `git status` (master doc › E15, FR-19). It
  * needs no routes: it never looks at the app's pages.
  */
-export function exploreDesignSystem(root: string, config: InspaConfig = loadConfig(root)): ExploreDesignSystem {
+export function exploreDesignSystem(
+  root: string,
+  config: InspaConfig = loadConfig(root),
+): ExploreDesignSystem {
   const components = discoverComponents(root, config);
-  const tokens = discoverTokens(root, config).tokens.map((t) => ({ name: t.name, value: t.value, file: t.file }));
+  const tokens = discoverTokens(root, config).tokens.map((t) => ({
+    name: t.name,
+    value: t.value,
+    file: t.file,
+  }));
   if (components.length > 0) return { source: "repo", components, tokens };
-  return { source: "starter", starterKit: EXPLORE_STARTER_KIT, components, tokens };
+  return {
+    source: "starter",
+    starterKit: EXPLORE_STARTER_KIT,
+    components,
+    tokens,
+  };
 }
 
 /**
@@ -477,38 +678,70 @@ export function draftPageSource(component: string, title: string): string {
 export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   const name = String(input.name ?? "").trim();
   const route = input.route?.trim() || proposedRoute(name);
-  if (!route) throw new DraftPageError("Name the screen first: its route comes from its name", "invalid");
+  if (!route)
+    throw new DraftPageError(
+      "Name the screen first: its route comes from its name",
+      "invalid",
+    );
   try {
     checkRoutePath(route);
   } catch (e) {
-    if (e instanceof RouteWireError) throw new DraftPageError(e.message, e.reason);
+    if (e instanceof RouteWireError)
+      throw new DraftPageError(e.message, e.reason);
     throw e;
   }
-  if (!validPromotionRoute(route) || /[:*]/.test(route)) throw new DraftPageError(`Not a route for a new page: ${JSON.stringify(route)}`, "invalid");
+  if (!validPromotionRoute(route) || /[:*]/.test(route))
+    throw new DraftPageError(
+      `Not a route for a new page: ${JSON.stringify(route)}`,
+      "invalid",
+    );
   const last = route.split("/").filter(Boolean).pop() ?? "";
-  const slug = proposedRoute(last).slice(1) || proposedRoute(name).slice(1) || "home";
+  const slug =
+    proposedRoute(last).slice(1) || proposedRoute(name).slice(1) || "home";
   const target = promotionTarget(root, slug);
   const file = target.file;
   const named = pascalCase(slug);
   const component = /^[A-Z]/.test(named) ? named : `Page${named}`;
   const abs = path.join(root, file);
-  if (existsSync(abs)) throw new DraftPageError(`${file} already exists, so the page wasn't made`, "taken");
+  if (existsSync(abs))
+    throw new DraftPageError(
+      `${file} already exists, so the page wasn't made`,
+      "taken",
+    );
   // Asked before the page is written: a new pages folder can make a hand-rolled app look like a file router.
   const router = discoverRoutes(root).router;
   if (router === "links" || router === "none")
-    throw new DraftPageError("This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made", "no-router");
+    throw new DraftPageError(
+      "This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made",
+      "no-router",
+    );
 
   let code = draftPageSource(component, name || titleOfSlug(slug));
   if (input.draft !== undefined) {
-    if (!isDraftName(input.draft)) throw new DraftPageError(`Not a draft name: ${JSON.stringify(input.draft)}`, "invalid");
+    if (!isDraftName(input.draft))
+      throw new DraftPageError(
+        `Not a draft name: ${JSON.stringify(input.draft)}`,
+        "invalid",
+      );
     const from = screenDraftFile(input.draft);
     const src = path.join(root, from);
-    if (existsSync(src)) code = promotePrototypeSource(readFileSync(src, "utf8"), from, file, new Map()).code;
+    if (existsSync(src))
+      code = promotePrototypeSource(
+        readFileSync(src, "utf8"),
+        from,
+        file,
+        new Map(),
+      ).code;
   }
 
   // The first folder this write makes, so a refusal takes it away again.
   let made: string | undefined;
-  for (let dir = path.dirname(abs); dir.startsWith(root) && dir !== root && !existsSync(dir); dir = path.dirname(dir)) made = dir;
+  for (
+    let dir = path.dirname(abs);
+    dir.startsWith(root) && dir !== root && !existsSync(dir);
+    dir = path.dirname(dir)
+  )
+    made = dir;
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, code);
   try {
@@ -524,7 +757,8 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   } catch (e) {
     rmSync(abs, { force: true });
     if (made) rmSync(made, { recursive: true, force: true });
-    if (e instanceof RouteWireError) throw new DraftPageError(e.message, e.reason);
+    if (e instanceof RouteWireError)
+      throw new DraftPageError(e.message, e.reason);
     throw e;
   }
 }
@@ -559,13 +793,19 @@ function htmlPages(root: string): string[] {
         return false;
       }
     })
-    .sort((a, b) => (a === "index.html" ? -1 : b === "index.html" ? 1 : a.localeCompare(b)));
+    .sort((a, b) =>
+      a === "index.html" ? -1 : b === "index.html" ? 1 : a.localeCompare(b),
+    );
 }
 
 /** Where an HTML/CSS project's new page `slug` goes: `<slug>.html` beside its other pages; its route is the file (`/pricing.html`). */
-export function htmlPromotionTarget(root: string, slug: string): PrototypePromotion {
+export function htmlPromotionTarget(
+  root: string,
+  slug: string,
+): PrototypePromotion {
   const pages = htmlPages(root);
-  const inPages = pages.length > 0 && pages.every((f) => f.startsWith("pages/"));
+  const inPages =
+    pages.length > 0 && pages.every((f) => f.startsWith("pages/"));
   const file = `${inPages ? "pages/" : ""}${slug}.html`;
   return { slug, file, route: `/${file}` };
 }
@@ -576,7 +816,12 @@ export function validHtmlPromotionFile(file: string): boolean {
   return validPromotionFile(file.replace(/\.html$/, ".tsx"));
 }
 
-const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const escapeHtml = (s: string) =>
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
 /** The body's top-level shared sections of a page: `<html-include …>` lines and whole `<header>`/`<nav>`/`<footer>` blocks, as written. */
 function bodySections(html: string): { before: string[]; after: string[] } {
@@ -584,13 +829,17 @@ function bodySections(html: string): { before: string[]; after: string[] } {
   const main = /<main[\s>]/i.exec(body);
   const parts = (text: string) => {
     const out: string[] = [];
-    const re = /<html-include\b[^>]*>\s*<\/html-include>|<(header|nav|footer)\b[\s\S]*?<\/\1>/gi;
+    const re =
+      /<html-include\b[^>]*>\s*<\/html-include>|<(header|nav|footer)\b[\s\S]*?<\/\1>/gi;
     for (let m = re.exec(text); m; m = re.exec(text)) out.push(m[0]);
     return out;
   };
   if (!main) return { before: parts(body), after: [] };
   const end = body.search(/<\/main>/i);
-  return { before: parts(body.slice(0, main.index)), after: end < 0 ? [] : parts(body.slice(end)) };
+  return {
+    before: parts(body.slice(0, main.index)),
+    after: end < 0 ? [] : parts(body.slice(end)),
+  };
 }
 
 /**
@@ -598,7 +847,12 @@ function bodySections(html: string): { before: string[]; after: string[] } {
  * scripts) with the title in the siblings' pattern (`Pricing · Site`), the sections every page shares around `<main>`
  * (header and footer includes, or the markup itself), and a titled `<main>` in place of the sibling's content.
  */
-export function htmlPageSource(root: string, title: string, pages: readonly string[] = htmlPages(root), file?: string): string {
+export function htmlPageSource(
+  root: string,
+  title: string,
+  pages: readonly string[] = htmlPages(root),
+  file?: string,
+): string {
   const text = escapeHtml(title.trim() || "Page");
   const read = (f: string) => {
     try {
@@ -614,8 +868,9 @@ export function htmlPageSource(root: string, title: string, pages: readonly stri
   }
   // Shared: in every page (with one page, all of it).
   const all = docs.map(bodySections);
-  const shared = (pick: (s: { before: string[]; after: string[] }) => string[]) =>
-    pick(all[0]!).filter((part) => all.every((s) => pick(s).includes(part)));
+  const shared = (
+    pick: (s: { before: string[]; after: string[] }) => string[],
+  ) => pick(all[0]!).filter((part) => all.every((s) => pick(s).includes(part)));
   const before = shared((s) => s.before);
   const after = shared((s) => s.after);
   // The sibling's title pattern: `Home · Site` → `Pricing · Site`.
@@ -624,7 +879,10 @@ export function htmlPageSource(root: string, title: string, pages: readonly stri
       .map((d) => /<title[^>]*>([\s\S]*?)<\/title>/i.exec(d)?.[1]?.trim() ?? "")
       .map((t) => /\s[·|\-–—]\s.+$/.exec(t)?.[0])
       .find(Boolean) ?? "";
-  const head = (/<head[^>]*>[\s\S]*?<\/head>/i.exec(base)?.[0] ?? "<head>\n    <meta charset=\"UTF-8\" />\n  </head>").replace(
+  const head = (
+    /<head[^>]*>[\s\S]*?<\/head>/i.exec(base)?.[0] ??
+    '<head>\n    <meta charset="UTF-8" />\n  </head>'
+  ).replace(
     /<title[^>]*>[\s\S]*?<\/title>/i,
     `<title>${text}${suffix}</title>`,
   );
@@ -634,7 +892,11 @@ export function htmlPageSource(root: string, title: string, pages: readonly stri
   const repoint = (html: string) =>
     fromDir === baseDir
       ? html
-      : html.replace(/\b(href|src)="([^":#?/][^":]*)"/g, (all, attr: string, url: string) => `${attr}="${relativeSpecifier(fromDir, path.posix.join(baseDir, url)).replace(/^\.\//, "")}"`);
+      : html.replace(
+          /\b(href|src)="([^":#?/][^":]*)"/g,
+          (all, attr: string, url: string) =>
+            `${attr}="${relativeSpecifier(fromDir, path.posix.join(baseDir, url)).replace(/^\.\//, "")}"`,
+        );
   const htmlTag = /<html[^>]*>/i.exec(base)?.[0] ?? '<html lang="en">';
   const mainClass = /<main(\s[^>]*)?>/i.exec(base)?.[1] ?? "";
   const lines = [
@@ -658,7 +920,9 @@ export function htmlPageSource(root: string, title: string, pages: readonly stri
 function menuFiles(root: string, pages: readonly string[]): string[] {
   const hasNav = (f: string) => {
     try {
-      return /<nav[\s>][\s\S]*?<a\b[\s\S]*?<\/nav>/i.test(readFileSync(path.join(root, f), "utf8"));
+      return /<nav[\s>][\s\S]*?<a\b[\s\S]*?<\/nav>/i.test(
+        readFileSync(path.join(root, f), "utf8"),
+      );
     } catch {
       return false;
     }
@@ -680,20 +944,33 @@ function menuFiles(root: string, pages: readonly string[]): string[] {
  * `<nav>` partial once, or each page's own `<nav>`). A menu that links the page already is left alone, and nothing
  * else on a page changes. Returns the files it changed.
  */
-export function addHtmlMenuLink(root: string, file: string, label: string, pages: readonly string[] = htmlPages(root)): string[] {
+export function addHtmlMenuLink(
+  root: string,
+  file: string,
+  label: string,
+  pages: readonly string[] = htmlPages(root),
+): string[] {
   const changed: string[] = [];
   for (const f of menuFiles(root, pages)) {
     const abs = path.join(root, f);
     const text = readFileSync(abs, "utf8");
-    const href = relativeSpecifier(path.posix.dirname(f.startsWith("components/") ? (pages[0] ?? f) : f), file).replace(/^\.\//, "");
-    const next = text.replace(/(<nav[\s>][\s\S]*?)(<a\b[^>]*>[^<]*<\/a>)(\s*)(<\/nav>)/i, (all, open: string, last: string, gap: string, close: string) => {
-      if (all.includes(`href="${href}"`)) return all;
-      // The last link and its indentation: the new one goes on its own line under it.
-      const before = open + last;
-      const indent = /\n([ \t]*)<a\b[^\n]*$/.exec(before)?.[1];
-      const link = `<a href="${href}">${escapeHtml(label.trim() || href)}</a>`;
-      return indent !== undefined ? `${before}\n${indent}${link}${gap}${close}` : `${before} ${link}${gap}${close}`;
-    });
+    const href = relativeSpecifier(
+      path.posix.dirname(f.startsWith("components/") ? (pages[0] ?? f) : f),
+      file,
+    ).replace(/^\.\//, "");
+    const next = text.replace(
+      /(<nav[\s>][\s\S]*?)(<a\b[^>]*>[^<]*<\/a>)(\s*)(<\/nav>)/i,
+      (all, open: string, last: string, gap: string, close: string) => {
+        if (all.includes(`href="${href}"`)) return all;
+        // The last link and its indentation: the new one goes on its own line under it.
+        const before = open + last;
+        const indent = /\n([ \t]*)<a\b[^\n]*$/.exec(before)?.[1];
+        const link = `<a href="${href}">${escapeHtml(label.trim() || href)}</a>`;
+        return indent !== undefined
+          ? `${before}\n${indent}${link}${gap}${close}`
+          : `${before} ${link}${gap}${close}`;
+      },
+    );
     if (next !== text) {
       writeFileSync(abs, next);
       changed.push(f);
@@ -716,18 +993,45 @@ export interface HtmlPageInput extends DraftPageInput {
 export function makeHtmlPage(root: string, input: HtmlPageInput): DraftPage {
   const name = String(input.name ?? "").trim();
   const asked = input.route?.trim() || proposedRoute(name);
-  if (!asked) throw new DraftPageError("Name the screen first: its page comes from its name", "invalid");
-  const last = (asked.split("/").filter(Boolean).pop() ?? "").replace(/\.html?$/i, "");
+  if (!asked)
+    throw new DraftPageError(
+      "Name the screen first: its page comes from its name",
+      "invalid",
+    );
+  const last = (asked.split("/").filter(Boolean).pop() ?? "").replace(
+    /\.html?$/i,
+    "",
+  );
   const slug = proposedRoute(last).slice(1) || proposedRoute(name).slice(1);
-  if (!slug || slug === "index") throw new DraftPageError(`Not a page name for a new page: ${JSON.stringify(asked)}`, "invalid");
+  if (!slug || slug === "index")
+    throw new DraftPageError(
+      `Not a page name for a new page: ${JSON.stringify(asked)}`,
+      "invalid",
+    );
   const pages = htmlPages(root);
   const target = htmlPromotionTarget(root, slug);
-  if (!validHtmlPromotionFile(target.file)) throw new DraftPageError(`Not a page file: ${JSON.stringify(target.file)}`, "invalid");
+  if (!validHtmlPromotionFile(target.file))
+    throw new DraftPageError(
+      `Not a page file: ${JSON.stringify(target.file)}`,
+      "invalid",
+    );
   const abs = path.join(root, target.file);
-  if (existsSync(abs)) throw new DraftPageError(`There is a ${titleOfSlug(slug)} page already, so a new one wasn't made`, "taken");
+  if (existsSync(abs))
+    throw new DraftPageError(
+      `There is a ${titleOfSlug(slug)} page already, so a new one wasn't made`,
+      "taken",
+    );
   const title = name || titleOfSlug(slug);
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, htmlPageSource(root, title, pages, target.file));
-  const menu = input.menu ? addHtmlMenuLink(root, target.file, title, pages) : [];
-  return { route: target.route, file: target.file, component: pascalCase(slug) || "Page", router: "file-routes", files: [target.file, ...menu] };
+  const menu = input.menu
+    ? addHtmlMenuLink(root, target.file, title, pages)
+    : [];
+  return {
+    route: target.route,
+    file: target.file,
+    component: pascalCase(slug) || "Page",
+    router: "file-routes",
+    files: [target.file, ...menu],
+  };
 }
