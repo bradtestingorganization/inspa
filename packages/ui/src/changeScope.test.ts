@@ -61,14 +61,15 @@ describe("groupChanges", () => {
     ]);
     expect([...titles]).toEqual([
       ["/pricing", "Pricing"],
-      ["/about", "/about"],
+      ["/about", "About"],
     ]);
-    expect(screenLabel("/about", titles)).toBe("/about");
+    // AU-1: an unnamed screen reads as its readable default, beside its route.
+    expect(screenLabel("/about", titles)).toBe("About · /about");
     const groups = groupChanges([step(2, { route: "/pricing", files: ["src/pages/Pricing.tsx", "src/pages/About.tsx", "src/components/Nav.tsx"] }), step(1, { route: "/about" })], { titles });
     expect(groups.map((g) => [g.label, g.steps.map((s) => s.n), [...g.also]])).toEqual([
       ["Design system", [2], [[2, "Also on 2 screens"]]],
       ["Pricing · /pricing", [2], [[2, "Also on 1 other screen and in the design system"]]],
-      ["/about", [2, 1], [[2, "Also on 1 other screen and in the design system"]]],
+      ["About · /about", [2, 1], [[2, "Also on 1 other screen and in the design system"]]],
     ]);
   });
 });

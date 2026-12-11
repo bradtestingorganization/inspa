@@ -1,5 +1,6 @@
 /**
- * The v2 frame header (FR-2, FR-9; master doc › E04 Frames): the screen's name in 600, its route in muted mono (a
+ * The v2 frame header (FR-2, FR-9; master doc › E04 Frames, V3-02 header lane): the screen's name in 600, its route in
+ * muted mono that truncates before the name does (AU-1), never the route twice (a
  * draft's file in place of a route, then its hatched Draft chip, as E01 draws it), then the chips, drawn 22 px tall at screen size 6 px
  * above the frame (frame-parts.css). What shows at each size is header.ts's; the header re-renders only when that
  * changes, never per camera move.
@@ -91,7 +92,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const drift = useLanded(f.id, draft ? undefined : f.route);
   // A pinned state's header names the screen it was pinned from (FR-10).
   const parent = useDoc((s) => (f.recipe !== undefined && f.stateOf ? s.frames.find((x) => x.id === f.stateOf)?.name : undefined));
-  const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
+  const sub = headerSub({ route: f.route, draft, parent, name: f.name }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
   const agentEditing = useFrameEditing(f.id);
   const viewing = useView((s) => s.historyViewing);
@@ -245,7 +246,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         </span>
       )}
       {sub && (
-        <span className="m" data-testid={draft ? "editor-frame-file" : undefined}>
+        <span className="m ed-fh-route" data-testid={draft ? "editor-frame-file" : "editor-frame-route"} title={sub}>
           {sub}
         </span>
       )}

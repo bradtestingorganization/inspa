@@ -12,6 +12,7 @@
  * - Whole app: a change with no page that touched no shared file (e.g. `src/lib/format.ts` from an outside edit).
  */
 import type { SessionStep } from "./api/session.js";
+import { screenName, typedName } from "./screenName.js";
 
 export type ChangeScope = { kind: "system" } | { kind: "screen"; route: string } | { kind: "app" };
 
@@ -142,8 +143,9 @@ export function screenTitles(screens: ReadonlyArray<{ route: string; label?: str
   for (const s of screens) {
     if (s.branch) continue;
     const r = pageOf(s.route);
-    if (s.label && !out.has(r)) out.set(r, s.label);
-    else if (!out.has(r)) out.set(r, r);
+    const typed = typedName(s.label, s.route);
+    if (typed && !out.has(r)) out.set(r, typed);
+    else if (!out.has(r)) out.set(r, screenName({ route: r }));
   }
   return out;
 }
