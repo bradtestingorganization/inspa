@@ -154,10 +154,15 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       const el = root.current;
       if (!el) return;
       const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
+      const again = lastFit.current !== null && view.getState().placed;
       lastFit.current = next;
-      view.getState().setCamera(next, kind);
+      // CS-1: the first open starts at the fit (MO-CV-5: no motion). Its refit, when chrome along the top arrives later
+      // (the pages bar, seconds after a cold open), glides there on the camera spring: a cut of ~30 px and a zoom step
+      // read as the canvas jumping on its own.
+      if (again) motion.glideTo(next, "camera", { kind });
+      else view.getState().setCamera(next, kind);
     },
-    [frames, view, safe],
+    [frames, view, safe, motion],
   );
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
   // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
@@ -166,10 +171,13 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // nothing refits it: reload never moves the camera.
   const stillOpenFit = useCallback(() => {
     if (touched.current) return false;
-    const cur = view.getState().camera;
     const prev = lastFit.current;
-    return !!prev && Math.abs(cur.x - prev.x) <= 0.5 && Math.abs(cur.y - prev.y) <= 0.5 && Math.abs(cur.zoom - prev.zoom) <= 1e-4;
-  }, [view]);
+    if (!prev) return false;
+    const at = (cur: Camera) => Math.abs(cur.x - prev.x) <= 0.5 && Math.abs(cur.y - prev.y) <= 0.5 && Math.abs(cur.zoom - prev.zoom) <= 1e-4;
+    // At the fit, or on the spring of its refit (more top chrome arriving mid-glide retargets it).
+    const going = motion.target();
+    return at(view.getState().camera) || (going !== null && at(going));
+  }, [view, motion]);
   refit.current = () => {
     if (stillOpenFit()) fit();
   };

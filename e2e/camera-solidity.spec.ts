@@ -172,9 +172,21 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
+  // Part 4: on a cold open the pages bar arrives seconds after the first fit and the first open's fit runs again (the
+  // camera is still the fit's). Wait for it, so that refit is in the opening's window, not a round's.
+  await page
+    .getByTestId("editor-pages-bar")
+    .waitFor({ state: "visible", timeout: 20_000 })
+    .catch(() => {});
+  await cameraStill(page);
   const opening = await drain(page);
   expect(opening.length, "the first open placed the camera").toBeGreaterThan(0);
   checkRules("first open", opening, ["open", "restore"]);
+  // Only the very first placement may cut (MO-CV-5: the camera starts at the fit). A refit after it glides on the
+  // camera spring: a lone write is a jump the person never asked for (#1526 part 3 saw 27 px and a zoom step).
+  const refits = opening.slice(1).filter((m) => m.kind === "open");
+  if (refits.length === 1) expect(jump(refits[0]!), "first open: the refit cut in one write").toBeLessThanOrEqual(24);
+  for (const m of refits) expect(jump(m), `first open: a refit frame jumped (${JSON.stringify(m)})`).toBeLessThanOrEqual(120);
 
   const t0 = Date.now();
   const ids = ["s2", "s1", "s3"];
