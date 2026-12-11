@@ -190,22 +190,57 @@ export function keepInSafe(
   vh: number,
   keep: readonly Box[] = [],
   band = true,
+  rows?: ChromeRows,
 ): Camera | null {
-  if (!clearOfChrome(cam, keep, next, vw, band)) return null;
+  if (!clearOfChrome(cam, keep, next, vw, band, rows)) return null;
   const to = moveInSafe(cam, frames, prev, next, vw, vh, keep.length === 0);
-  return to && clearOnX(to, keep, next, vw, 0.5) ? to : null;
+  return to && clearOf(to, keep, next, vw, 0.5, rows) ? to : null;
+}
+
+/** A band of screen rows, in px from the canvas's top: [top, bottom). */
+export interface Rows {
+  top: number;
+  bottom: number;
 }
 
 /**
- * Whether every box in `keep` is clear of the chrome itself on x at `cam`: inside `next` give or take its 24 px margin,
- * less 1 px. The chrome's own shift (MO-LS-4 clearOfPanel, MO-INS-1 clearShift) moves only a selection that overlaps
+ * The rows the side chrome covers on each side: the left panel's (MO-LS-4 clearOfPanel's RAIL_TOP to vh - RAIL_BOTTOM)
+ * and the inspector's (MO-INS-1 panelRect's TOP to vh - BOTTOM). A box entirely above or below one is never under it,
+ * whatever its x (#1157 part 4).
+ */
+export interface ChromeRows {
+  left: Rows;
+  right: Rows;
+}
+
+/**
+ * Whether every box in `keep` is clear of the chrome itself at `cam`: inside `next` on x give or take its 24 px margin,
+ * less 1 px, or (given `rows`) entirely above or below that side's chrome. The chrome's own shift (MO-LS-4 clearOfPanel, MO-INS-1 clearShift) moves only a selection that overlaps
  * it, so a selection in the margin band, not under the chrome, is the canvas's to keep clear (#1157 part 3); the
  * 1 px keeps the two disjoint, so they never race. That holds only where the chrome is as wide as its store says
  * (xl): at lg and md the CSS draws the inspector and the panel narrower than the width MO-INS-1 and MO-LS-4 test
  * against, so there `band` is false and the selection must be inside `next` itself (the strict gate).
  */
-export function clearOfChrome(cam: Camera, keep: readonly Box[], next: Insets, vw: number, band = true): boolean {
-  return clearOnX(cam, keep, next, vw, band ? SAFE_MARGIN - 1 : 0);
+export function clearOfChrome(cam: Camera, keep: readonly Box[], next: Insets, vw: number, band = true, rows?: ChromeRows): boolean {
+  return clearOf(cam, keep, next, vw, band ? SAFE_MARGIN - 1 : 0, rows);
+}
+
+/**
+ * clearOnX, where a box entirely above or below a side's chrome `rows` counts as clear of that side whatever its x:
+ * the chrome's own shift (MO-LS-4, MO-INS-1) moves only a selection that overlaps it on y too, so such a box is the
+ * canvas's to keep the others clear around (#1157 part 4). 1 px short of touching, as `slack` on x, so the two stay
+ * disjoint. With no `rows`, x alone (as clearOnX). Pass the boxes with their header lane, as the chrome measures them.
+ */
+function clearOf(cam: Camera, keep: readonly Box[], next: Insets, vw: number, slack: number, rows?: ChromeRows): boolean {
+  return keep.every((f) => {
+    const top = f.y * cam.zoom + cam.y;
+    const bottom = (f.y + f.h) * cam.zoom + cam.y;
+    const off = (r: Rows | undefined) => !!r && (bottom <= r.top - 1 || top >= r.bottom + 1);
+    return (
+      (f.x * cam.zoom + cam.x >= next.left - slack || off(rows?.left)) &&
+      ((f.x + f.w) * cam.zoom + cam.x <= vw - next.right + slack || off(rows?.right))
+    );
+  });
 }
 
 /** Whether every box in `keep` is inside the safe area `next` on x at `cam` (within `slack` px). */

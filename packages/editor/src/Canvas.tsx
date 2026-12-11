@@ -43,7 +43,8 @@ import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from 
 import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
-import { cameraNudge } from "./panels/geometry.js";
+import { cameraNudge, frameBox, RAIL_BOTTOM, RAIL_TOP } from "./panels/geometry.js";
+import { BOTTOM as SHEET_BOTTOM, TOP as SHEET_TOP } from "./inspector/glide.js";
 import type { ViewStore } from "./view.js";
 import {
   boundCamera,
@@ -57,6 +58,7 @@ import {
   toCanvas,
   zoomCameraTo,
   type Camera as CamState,
+  type ChromeRows,
   type Insets,
 } from "./camera.js";
 import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
@@ -359,6 +361,12 @@ function useSafeAreaCamera(
     // The safe area's margin band counts as clear of the chrome only at xl, where the chrome is drawn at its stores'
     // widths (camera.ts clearOfChrome); at lg and md (windowSize's data-size) the gate stays strict.
     const band = () => (el.closest<HTMLElement>('[data-testid="editor"]')?.dataset.size ?? "xl") === "xl";
+    // The rows the side panel (MO-LS-4) and the inspector (MO-INS-1) cover: a selection above or below one is never
+    // under it, so it is the canvas's to make room around, as the chrome won't move for it (#1157 part 4).
+    const rows = (h: number): ChromeRows => ({
+      left: { top: RAIL_TOP, bottom: h - RAIL_BOTTOM },
+      right: { top: SHEET_TOP, bottom: h - SHEET_BOTTOM },
+    });
     // A marquee in progress (useCanvasInput marks the root), or a frame dragged by its header.
     const gesture = () => el.dataset.marquee !== undefined || !!view.getState().dragging;
     // The opening's move, from the safe area `prev` to `s`: keep the whole frames clear of the new chrome (MO-CV-3).
@@ -369,20 +377,21 @@ function useSafeAreaCamera(
       if ((overlay?.getState().selection.length ?? 0) > 0) return;
       const ids = new Set(v.selection);
       if (v.selected) ids.add(v.selected);
-      const keep = framesRef.current.filter((f) => ids.has(f.id));
+      // With their header lanes, as the chrome measures the selection (frameRect, frameBox).
+      const keep = framesRef.current.filter((f) => ids.has(f.id)).map(frameBox);
       if (ids.size > 0 && keep.length === 0) return;
       // The selection is covered: the chrome shifts the camera for it (MO-LS-4, MO-INS-1), so the canvas's own glide,
       // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift. Nor does
       // the canvas move under a drag that made or carries the selection (a marquee, a frame dragged by its header): the
       // frames would slide away from the pointer mid-gesture.
-      if (keep.length && (gesture() || pressing || !clearOfChrome(cam, keep, s, w, band()))) {
+      if (keep.length && (gesture() || pressing || !clearOfChrome(cam, keep, s, w, band(), rows(h)))) {
         if (gesture() && pressing) dragged = true;
         stopSelGlide();
         // A press that may still become a drag: decide on its release (a click makes the room then, a drag never).
-        if (pressing && !gesture() && clearOfChrome(cam, keep, s, w, band())) held ??= prev;
+        if (pressing && !gesture() && clearOfChrome(cam, keep, s, w, band(), rows(h))) held ??= prev;
         return;
       }
-      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep, band());
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep, band(), rows(h));
       if (!to) return;
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
