@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeCredentialUrl, fakeSecret } from "../test-secrets.js";
 import { createRedactor } from "./diagnose/redact.js";
 import {
   buildFeedback,
@@ -16,7 +17,7 @@ import {
 } from "./feedback.js";
 
 // Credential-shaped values are built at run time (CLAUDE.md): never a literal.
-const ghToken = () => ["gh", "p_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
+const ghToken = () => fakeSecret("github-pat", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
 const HOME = "/Users/ana";
 
 function redactorWith(env: Record<string, string>) {
@@ -48,7 +49,7 @@ describe("homeRedactor", () => {
 });
 
 describe("buildFeedback", () => {
-  const env = { OPENAI_API_KEY: "zq9WxvP3kLm7Rt2YbN", DATABASE_URL: "postgres://app:hunter2secret@db:5432/x" };
+  const env = { OPENAI_API_KEY: "zq9WxvP3kLm7Rt2YbN", DATABASE_URL: fakeCredentialUrl("postgres", "app", "hunter2secret", "db:5432/x") };
   const doctor = [
     "Inspa doctor",
     "",
