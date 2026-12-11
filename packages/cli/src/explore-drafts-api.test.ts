@@ -557,6 +557,79 @@ describe("explore-draft routes (FR-19)", () => {
   });
 });
 
+describe("explore drafts outlive the session (DX-12, #1598)", () => {
+  type Listed = { id: string; session: string };
+  const ids = (r: { body: Record<string, unknown> }) => (r.body.drafts as Array<{ id: string }>).map((d) => d.id);
+
+  it("after a new session the earlier set is listed, thrown away and brought back, picked and made real on its own ref", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    const earlier = (await session.ensure()).id;
+    const head = git(dir, "rev-parse", "HEAD");
+    const branch = git(dir, "branch", "--show-current");
+
+    // Reproduced (#1598): a new session's list is empty, so the earlier set left the canvas.
+    expect((await fetch(`${base}/api/session/new`, { method: "POST" })).status).toBe(200);
+    const now = (await session.ensure()).id;
+    expect(now).not.toBe(earlier);
+    expect(ids(await call("GET", "/api/explore-drafts"))).toEqual([]);
+
+    // Every session's drafts, tagged with their session; the current one named.
+    const all = await call("GET", "/api/explore-drafts?sessions=all");
+    expect(all.status).toBe(200);
+    expect(all.body.session).toBe(now);
+    expect((all.body.drafts as Listed[]).map((d) => [d.session, d.id])).toEqual([
+      [earlier, "plans-a"],
+      [earlier, "plans-b"],
+      [earlier, "plans-c"],
+    ]);
+    const q = `?session=${earlier}`;
+    expect((await call("GET", `/api/explore-drafts/plans-a${q}`)).status).toBe(200);
+    expect((await call("GET", "/api/explore-drafts/plans-a")).status).toBe(404);
+    const render = await call("GET", `/api/explore-drafts/plans-a/render${q}`);
+    expect(render.status).toBe(200);
+    expect(render.body.folder).toContain(earlier);
+
+    // Throw away and bring back, on the earlier ref.
+    expect((await call("DELETE", `/api/explore-drafts/plans-c${q}`)).body).toEqual({ ok: true, id: "plans-c", ids: ["plans-c"] });
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all"))).toEqual(["plans-a", "plans-b"]);
+    expect((await call("POST", `/api/explore-drafts/plans-c/restore${q}`)).status).toBe(200);
+    expect(git(dir, "ls-tree", "--name-only", exploreRef(earlier))).toContain("plans-c");
+
+    // Pick: the pick is written on the earlier ref, the step is this session's.
+    const pick = await call("POST", `/api/explore-drafts/plans-b/pick${q}`, { losers: ["plans-a", "plans-c"], why: "clearer", name: "plans" });
+    expect(pick.status).toBe(200);
+    expect(pick.body.step).toBe(1);
+    expect(git(dir, "ls-tree", "-r", "--name-only", exploreRef(earlier))).toContain("_picks/plans/intent.md");
+    expect(git(dir, "status", "--porcelain")).toBe("");
+    expect(git(dir, "rev-parse", "HEAD")).toBe(head);
+    expect(git(dir, "branch", "--show-current")).toBe(branch);
+
+    // Make it real from the earlier ref: one step here; Undo puts it back on its own ref, Redo clears it again.
+    const made = await call("POST", `/api/explore-drafts/plans-b/make-real${q}`, {});
+    expect(made.status).toBe(200);
+    expect((made.body.made as { cleared: boolean }).cleared).toBe(true);
+    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(true);
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all"))).toEqual(["plans-a", "plans-c"]);
+    expect((await fetch(`${base}/api/session/undo`, { method: "POST" })).status).toBe(200);
+    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(false);
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all")).sort()).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect((await fetch(`${base}/api/session/redo`, { method: "POST" })).status).toBe(200);
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all"))).toEqual(["plans-a", "plans-c"]);
+    expect(ids(await call("GET", "/api/explore-drafts"))).toEqual([]);
+  });
+
+  it("refuses a session that can't be one, and more from an earlier draft until it is brought back", async () => {
+    const bad = await call("GET", "/api/explore-drafts/plans-a?session=..%2Fmain");
+    expect(bad.status).toBe(400);
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 1, name: "plans" });
+    const earlier = (await session.ensure()).id;
+    await fetch(`${base}/api/session/new`, { method: "POST" });
+    const more = await call("POST", `/api/explore-drafts/plans/prompt?session=${earlier}`, { prompt: "more" });
+    expect(more.status).toBe(400);
+    expect(String(more.body.error)).toMatch(/Bring this exploration back/);
+  });
+});
+
 describe("a prompt beside a real screen (FR-19, #775)", () => {
   const INVOICES = [
     'import { Card } from "../components/Card";',

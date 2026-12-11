@@ -4,6 +4,9 @@
  * never in the working tree, the session branch or a hand-off until Make it real.
  *
  *   GET    /api/explore-drafts                       → { drafts: ExploreDraftRecord[] }
+ *   GET    /api/explore-drafts?sessions=all          → { session, drafts: (ExploreDraftRecord & { session })[] }
+ *                                                      (every session's explore drafts, the most recently changed
+ *                                                      session first; `session` is the current one; DX-12)
  *   POST   /api/explore-drafts { intent, files, ... } → { ok, draft }
  *   POST   /api/explore-drafts { prompt, takes?, ... } → { ok, explore: ExploreDraftRecord[] }
  *                                                      (the agent makes it in a scratch copy, P0-12, #721)
@@ -25,7 +28,10 @@
  *   POST   /api/explore-drafts/<id>/make-real { to: "draft", name? } | { to: "route", take?, file?, route? }
  *                                                    → { ok, made: { id, to, name?, page?, files, step, cleared } }
  *
- * Every route works on the current design session's explore ref (`opts.session`, started when needed). Make it real
+ * Every route works on the current design session's explore ref (`opts.session`, started when needed). DX-12: the
+ * routes on one draft or set (read, render, throw away, restore, pick, make-real) take `?session=<id>` to work on an
+ * earlier session's explore draft on that session's own ref; a pick or Make it real is still a step of the current
+ * session. Make it real
  * is one session step, so History's Undo takes the files back out of the project; the next call here then puts the
  * explore draft back on the ref (core's `reconcileMadeReal`), and Redo clears it again.
  *
@@ -48,7 +54,9 @@ import {
   ExploreDraftError,
   getAgentFor,
   isDraftName,
+  listAllExploreDrafts,
   listExploreDrafts,
+  exploreRef,
   makeExploreDraftReal,
   materializeExploreDraft,
   pickExploreDraft,
@@ -325,12 +333,17 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
     const [id, action, ...extra] = rest ? rest.split("/") : [];
     const method = req.method ?? "GET";
+    const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
+    // DX-12: `?session=<id>` names the earlier session whose ref keeps the explore draft; none is the current one.
+    const earlier = query.get("session");
+    if (earlier !== null) exploreRef(earlier);
+    const from = async (): Promise<string> => earlier ?? (await session()).id;
 
     // DX-6: Undo a throw-away of several, in one change to the ref.
     if (id === EXPLORE_RESTORE_SEGMENT && action === undefined) {
       if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
       const ids = parseRestoreRequest(await body(req));
-      const drafts = await restoreExploreDrafts(opts.root, (await session()).id, ids);
+      const drafts = await restoreExploreDrafts(opts.root, await from(), ids);
       if (!drafts.length) return sendJson(res, 404, { ok: false, error: "There is nothing thrown away to bring back", reason: "not-found" });
       return sendJson(res, 200, { ok: true, drafts });
     }
@@ -347,12 +360,16 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 
     if (id === undefined) {
-      if (method === "GET") return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, (await session()).id) });
+      if (method === "GET") {
+        const sid = (await session()).id;
+        if (query.get("sessions") === "all") return sendJson(res, 200, { session: sid, drafts: await listAllExploreDrafts(opts.root) });
+        return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, sid) });
+      }
       if (method === "DELETE") {
         // DX-6: throw a whole set away, in one change to the ref.
-        const set = new URLSearchParams((req.url ?? "").split("?")[1] ?? "").get("set") ?? "";
+        const set = query.get("set") ?? "";
         if (!isDraftName(set)) throw new BadRequest("Say which set to throw away: ?set=<name>");
-        const sid = (await session()).id;
+        const sid = await from();
         const ids = await deleteExploreDrafts(opts.root, sid, exploreSetIds(await listExploreDrafts(opts.root, sid), set));
         if (!ids.length) return sendJson(res, 404, { ok: false, error: `There is no explore set "${set}" to throw away`, reason: "not-found" });
         return sendJson(res, 200, { ok: true, set, ids });
@@ -375,19 +392,19 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
 
     if (action === undefined) {
       if (method === "GET") {
-        const found = await readExploreDraft(opts.root, (await session()).id, id);
+        const found = await readExploreDraft(opts.root, await from(), id);
         if (!found) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
         return sendJson(res, 200, { draft: found.record, files: Object.fromEntries([...found.files].map(([f, b]) => [f, b.toString("utf8")])) });
       }
       if (method !== "DELETE") return sendJson(res, 405, { ok: false, error: "Use GET or DELETE", reason: "invalid-request" });
-      if (!(await deleteExploreDraft(opts.root, (await session()).id, id)))
+      if (!(await deleteExploreDraft(opts.root, await from(), id)))
         return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}" to throw away`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, id, ids: [id] });
     }
 
     if (action === "render") {
       if (method !== "GET") return sendJson(res, 405, { ok: false, error: "Use GET", reason: "invalid-request" });
-      const sid = (await session()).id;
+      const sid = await from();
       const copy = await materializeExploreDraft(opts.root, sid, id);
       const check = copy && (await checkExploreDraft(opts.root, sid, id));
       if (!copy || !check) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
@@ -397,11 +414,13 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     if (action === "files") {
       const raw = await body(req);
       const { files } = parseExploreDraftRequest({ intent: { asked: id }, ...(raw && typeof raw === "object" ? raw : {}) });
-      const draft = await writeExploreDraftFiles(opts.root, (await session()).id, id, files);
+      const draft = await writeExploreDraftFiles(opts.root, await from(), id, files);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
     }
     if (action === "prompt") {
+      if (earlier !== null && earlier !== (await session()).id)
+        throw new BadRequest("Bring this exploration back onto the canvas before you ask for more from it");
       const raw = await body(req);
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
       const ask = { ...parseExplorePromptRequest(raw as Record<string, unknown>), from: id };
@@ -410,7 +429,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 200, { ok: true, explore });
     }
     if (action === "restore") {
-      const draft = await restoreExploreDraft(opts.root, (await session()).id, id);
+      const draft = await restoreExploreDraft(opts.root, await from(), id);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
     }
@@ -420,7 +439,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       // PF-Explore › "It remembers": the pick is a History step, "Picked B · plans". The step is a checkpoint on the
       // session's own ref: the working tree, the index and every branch stay as they are. Hand edits go in first.
       if ((await handEditedFiles(s).catch(() => [])).length) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
-      const picked = await pickExploreDraft(opts.root, s.id, { ...input, step: { n: s.cur + 1, session: s.id } });
+      const picked = await pickExploreDraft(opts.root, earlier ?? s.id, { ...input, step: { n: s.cur + 1, session: s.id } });
       const option = picked.trail.option;
       await checkpoint(s, {
         kind: "pick",
@@ -440,7 +459,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     }
     const target = parseMakeRealRequest(await body(req));
     const s = await session();
-    const made = await makeExploreDraftReal(s, id, target);
+    const made = await makeExploreDraftReal(s, id, target, { from: earlier ?? s.id });
     return sendJson(res, 200, {
       ok: true,
       made: {
