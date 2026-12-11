@@ -33,18 +33,29 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py create --title "..." --body "..." --lane engine --priority P2
   python3 tools/board.py show 12 | pr-diff 40 | unlabel 40 changes-requested | merged --lane kit | held | ci-log 40 | ci-log main
 
+  python3 tools/board.py api-calls --hours 24          # top REST callers (by subcommand, by endpoint) from the call log
+
 Use these instead of `gh issue ...` / `gh pr ...`: those subcommands use GraphQL, which cloud sessions block.
+
+REST quota (#1605): the token is shared by every session (5000 calls/h). Every GET stores its ETag and sends it back
+as If-None-Match; a 304 Not Modified costs no quota and returns the cached body. Cache and call log live in
+INSPA_BOARD_CACHE (default $TMPDIR/inspa-board-<uid>); the log file is INSPA_BOARD_LOG (default calls.jsonl there).
+pr-wait / pr-merge poll a pending head every 30 s twice, then every 2 min three times, then every 5 min, up to
+--minutes. Under 500 calls remaining pr-wait and pr-merge refuse with one line (single reads still work); under 100
+every command waits for the quota's reset instead of failing mid-way.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 LANES = ["platform", "engine", "editor", "kit", "drafts"]
@@ -114,20 +125,166 @@ def repo() -> str:
     return f"{m.group(1)}/{m.group(2)}"
 
 
+# #1605: board.py stays inside the shared token's REST quota (5000/h). Every GET keeps its ETag and sends it back as
+# If-None-Match: a 304 does not count against the primary rate limit and returns the cached body. Every call is logged
+# (one JSONL line: when, who, which subcommand, endpoint, status, remaining) so `api-calls` can name the top callers.
+# Under QUOTA_POLL_FLOOR remaining, polling commands (pr-wait, pr-merge) refuse to start and a running poll stops;
+# under QUOTA_WAIT_FLOOR every command waits for the reset instead of failing mid-way.
+QUOTA_POLL_FLOOR = 500
+QUOTA_WAIT_FLOOR = 100
+POLLING_COMMANDS = {"pr-wait", "pr-merge"}
+QUOTA = {"remaining": None, "reset": None, "warned": False}
+COMMAND = {"name": None}
+HEAD_SPLIT = re.compile(r"\r?\n\r?\n")
+
+
+def cache_dir() -> pathlib.Path:
+    d = os.environ.get("INSPA_BOARD_CACHE") or os.path.join(tempfile.gettempdir(), f"inspa-board-{os.getuid()}")
+    p = pathlib.Path(d)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def call_log() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("INSPA_BOARD_LOG") or cache_dir() / "calls.jsonl")
+
+
+def split_response(raw: str) -> tuple[int | None, dict, str]:
+    """`gh api -i` output: status line, headers, blank line, body. Returns (status, {lowercased header: value}, body).
+    Output without a status line (a stub, an old gh) is all body."""
+    if not raw.startswith("HTTP/"):
+        return None, {}, raw
+    m = HEAD_SPLIT.search(raw)
+    head, body = (raw[:m.start()], raw[m.end():]) if m else (raw, "")
+    lines = head.splitlines()
+    try:
+        status = int(lines[0].split()[1])
+    except (IndexError, ValueError):
+        status = None
+    headers = {}
+    for line in lines[1:]:
+        k, sep, v = line.partition(":")
+        if sep:
+            headers[k.strip().lower()] = v.strip()
+    return status, headers, body
+
+
+def etag_file(path: str) -> pathlib.Path:
+    return cache_dir() / (hashlib.sha1(f"{repo_key()}|{path}".encode()).hexdigest() + ".json")
+
+
+def repo_key() -> str:
+    return os.environ.get("INSPA_REPO") or ""
+
+
+def read_etag(path: str) -> dict | None:
+    try:
+        return json.loads(etag_file(path).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def write_etag(path: str, etag: str, body: str) -> None:
+    f = etag_file(path)
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps({"etag": etag, "body": body}))
+        os.replace(tmp, f)
+    except OSError:
+        pass
+
+
+def log_call(method: str, path: str, status: int | None, headers: dict) -> None:
+    rec = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "agent": agent_id(),
+           "cmd": COMMAND["name"], "method": method, "endpoint": endpoint_of(path), "status": status,
+           "remaining": headers.get("x-ratelimit-remaining")}
+    try:
+        with open(call_log(), "a") as f:
+            f.write(json.dumps(rec) + "\n")
+    except OSError:
+        pass
+
+
+def endpoint_of(path: str) -> str:
+    """The endpoint shape of a path, for counting: numbers and shas become placeholders, the query is dropped."""
+    p = re.sub(r"^repos/[^/]+/[^/]+/", "", path.split("?")[0])
+    p = re.sub(r"/[0-9a-f]{40}(?=/|$)", "/{sha}", p)
+    return re.sub(r"/\d+(?=/|$)", "/{n}", p)
+
+
+def note_quota(headers: dict) -> None:
+    try:
+        QUOTA["remaining"] = int(headers["x-ratelimit-remaining"])
+        QUOTA["reset"] = int(headers["x-ratelimit-reset"])
+    except (KeyError, ValueError):
+        pass
+
+
+def guard_quota() -> None:
+    """Before a call: under QUOTA_WAIT_FLOOR wait for the reset (with one line saying so); under QUOTA_POLL_FLOOR say
+    once that polling is off. Only knows the quota after the first call of the run."""
+    left, reset = QUOTA["remaining"], QUOTA["reset"]
+    if left is None:
+        return
+    if left < QUOTA_WAIT_FLOOR and reset:
+        wait = max(0, reset - int(time.time())) + 1
+        print(f"board: GitHub REST quota at {left} (< {QUOTA_WAIT_FLOOR}); waiting {wait}s for the reset at "
+              f"{dt.datetime.fromtimestamp(reset, dt.timezone.utc):%H:%M:%S} UTC (#1605)", file=sys.stderr)
+        time.sleep(wait)
+        QUOTA["remaining"] = None
+        return
+    if left < QUOTA_POLL_FLOOR and not QUOTA["warned"]:
+        QUOTA["warned"] = True
+        print(f"board: GitHub REST quota at {left} (< {QUOTA_POLL_FLOOR}); polling commands refuse until the reset "
+              f"(#1605)", file=sys.stderr)
+
+
+def low_quota() -> bool:
+    return QUOTA["remaining"] is not None and QUOTA["remaining"] < QUOTA_POLL_FLOOR
+
+
+def refuse_polling(cmd: str) -> None:
+    """Before pr-wait / pr-merge start: read /rate_limit (it costs no quota) and stop with one line when under
+    QUOTA_POLL_FLOOR, so a polling command never starts on a token other sessions need for single reads."""
+    try:
+        core = (gh("GET", "rate_limit") or {}).get("resources", {}).get("core", {})
+        QUOTA["remaining"], QUOTA["reset"] = int(core["remaining"]), int(core["reset"])
+    except (RuntimeError, KeyError, TypeError, ValueError):
+        return
+    if low_quota():
+        reset = dt.datetime.fromtimestamp(QUOTA["reset"], dt.timezone.utc)
+        sys.exit(f"board: GitHub REST quota at {QUOTA['remaining']} (< {QUOTA_POLL_FLOOR}); `{cmd}` polls, so it "
+                 f"refuses until the reset at {reset:%H:%M} UTC. Single reads (show, list, status-get) still work (#1605)")
+
+
 def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
-    args = ["gh", "api", "-X", method, path, "-H", "Accept: application/vnd.github+json"]
+    args = ["gh", "api", "-i", "-X", method, path, "-H", "Accept: application/vnd.github+json"]
+    cached = read_etag(path) if method == "GET" and body is None else None
+    if cached and cached.get("etag"):
+        args += ["-H", f"If-None-Match: {cached['etag']}"]
     if body is not None:
         args += ["--input", "-"]
     for attempt in range(4):
+        guard_quota()
         r = subprocess.run(args, input=json.dumps(body) if body is not None else None, capture_output=True, text=True)
-        if r.returncode == 0:
-            return json.loads(r.stdout) if r.stdout.strip() else None
-        if ok404 and ("404" in r.stderr or "Not Found" in r.stderr):
+        status, headers, text = split_response(r.stdout)
+        note_quota(headers)
+        log_call(method, path, status, headers)
+        if status == 304 and cached:
+            text = cached["body"]
+        elif r.returncode == 0 and status is not None and headers.get("etag") and method == "GET" and body is None:
+            write_etag(path, headers["etag"], text)
+        if r.returncode == 0 or (status == 304 and cached):
+            return json.loads(text) if text.strip() else None
+        if ok404 and (status == 404 or "404" in r.stderr or "Not Found" in r.stderr):
             return None
+        limited = status in (403, 429) and headers.get("x-ratelimit-remaining") == "0"
+        if limited and attempt < 3:
+            continue  # guard_quota waits for the reset before the retry
         if any(s in r.stderr for s in ("502", "503", "timeout", "rate limit")) and attempt < 3:
             time.sleep(2 ** attempt * 3)
             continue
-        raise RuntimeError(f"gh api {method} {path}: {r.stderr.strip() or r.stdout.strip()}")
+        raise RuntimeError(f"gh api {method} {path}: {r.stderr.strip() or text.strip()}")
 
 
 def R(path: str) -> str:
@@ -643,12 +800,25 @@ def wait_head(n: int, minutes: int, sha: str | None = None) -> tuple[str, dict]:
     """Wait until a head has a verdict (or the time is up); returns (that head's sha, its check runs). With `sha` it
     judges that commit only, never whatever the PR's head is by then (#402: a branch just updated onto main)."""
     deadline = time.time() + minutes * 60
+    polls = 0
     while True:
         head = sha or gh("GET", R(f"pulls/{n}"))["head"]["sha"]
         c = checks_of(head)
-        if verdict(c)[0] != "PENDING" or time.time() > deadline:
+        left = deadline - time.time()
+        if verdict(c)[0] != "PENDING" or left <= 0:
             return head, c
-        time.sleep(30)
+        if low_quota():
+            print(f"board: GitHub REST quota at {QUOTA['remaining']} (< {QUOTA_POLL_FLOOR}); stopped polling #{n}, "
+                  "still PENDING (#1605)", file=sys.stderr)
+            return head, c
+        time.sleep(min(poll_delay(polls), left))
+        polls += 1
+
+
+def poll_delay(polls: int) -> int:
+    """#1605: seconds before the next poll of a head that is still PENDING: 30 s twice, then 2 min three times, then
+    every 5 min. CI takes 15-40 min, so a 30 s loop mostly read the same pending runs (with ETags, as cheap 304s)."""
+    return 30 if polls < 2 else 120 if polls < 5 else 300
 
 
 def wait_checks(n: int, minutes: int) -> dict:
@@ -1961,6 +2131,39 @@ def cmd_ci_log(a):
     print(failed_logs(sha, a.lines))
 
 
+def cmd_api_calls(a):
+    """#1605: count the logged REST calls of the last --hours by subcommand and by endpoint, and the peak hour."""
+    since = now() - dt.timedelta(hours=a.hours)
+    recs = []
+    try:
+        for line in call_log().read_text().splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if parse_time(rec["ts"]) >= since:
+                recs.append(rec)
+    except OSError:
+        pass
+    print(f"{len(recs)} REST calls in the last {a.hours:g} h ({call_log()}); 304s (free): "
+          f"{sum(1 for r in recs if r.get('status') == 304)}")
+    for key in ("cmd", "endpoint"):
+        counts: dict[str, int] = {}
+        for r in recs:
+            k = f"{r.get('method', '')} {r.get(key)}" if key == "endpoint" else str(r.get(key))
+            counts[k] = counts.get(k, 0) + 1
+        print(f"top {key}s:")
+        for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:a.top]:
+            print(f"  {v:6d}  {k}")
+    hours: dict[str, int] = {}
+    for r in recs:
+        if r.get("status") != 304:
+            hours[r["ts"][:13]] = hours.get(r["ts"][:13], 0) + 1
+    if hours:
+        h, v = max(hours.items(), key=lambda kv: kv[1])
+        print(f"peak hour {h}:00Z: {v} counted calls from this machine ({v / 50:.0f}% of 5000/h)")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1986,7 +2189,11 @@ def main():
     s = sub.add_parser("merged"); s.add_argument("--hours", type=float, default=24); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_merged)
     s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.add_argument("--recount", action="store_true", help="read-only: would the #675 rule have placed each hold"); s.set_defaults(f=cmd_held)
     s = sub.add_parser("ci-log"); s.add_argument("target", help="a PR number, or main"); s.add_argument("--lines", type=int, default=80); s.set_defaults(f=cmd_ci_log)
+    s = sub.add_parser("api-calls", help="top REST callers from the call log (#1605)"); s.add_argument("--hours", type=float, default=24); s.add_argument("--top", type=int, default=5); s.set_defaults(f=cmd_api_calls)
     a = p.parse_args()
+    COMMAND["name"] = a.cmd
+    if a.cmd in POLLING_COMMANDS:
+        refuse_polling(a.cmd)
     a.f(a)
 
 

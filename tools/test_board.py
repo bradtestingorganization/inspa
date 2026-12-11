@@ -2739,5 +2739,159 @@ class PrOpenFormatPreflight(unittest.TestCase):
         self.assertEqual(self.calls, [True])
 
 
+def gh_out(status: int, body: str = "", etag: str | None = None, remaining: int = 4000, reset: int = 2_000_000_000) -> str:
+    """What `gh api -i` prints: a status line, CRLF headers, a blank line, the body."""
+    head = [f"HTTP/1.1 {status} {'OK' if status == 200 else 'Not Modified'}", f"X-Ratelimit-Remaining: {remaining}\r",
+            f"X-Ratelimit-Reset: {reset}\r"] + ([f"Etag: {etag}\r"] if etag else [])
+    return "\n".join(head) + "\n\r\n" + body
+
+
+class RestQuota(unittest.TestCase):
+    """#1605: ETag reuse, the call log, polling backoff and the low-quota refusal, with the gh CLI stubbed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "INSPA_BOARD_CACHE": self.tmp.name, "AGENT_ID": "t-1"})
+        env.start()
+        self.addCleanup(env.stop)
+        quota = mock.patch.dict(board.QUOTA, {"remaining": None, "reset": None, "warned": False})
+        quota.start()
+        self.addCleanup(quota.stop)
+        self.calls, self.replies, self.sleeps = [], [], []
+
+    def run_stub(self, args, input=None, capture_output=True, text=True):
+        self.calls.append(args)
+        rc, out, err = self.replies.pop(0)
+        return mock.Mock(returncode=rc, stdout=out, stderr=err)
+
+    def call(self, *a, **k):
+        with mock.patch.object(board.subprocess, "run", self.run_stub), \
+                mock.patch.object(board.time, "sleep", self.sleeps.append), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            out = board.gh(*a, **k)
+        self.err = err.getvalue()
+        return out
+
+    def test_second_get_sends_the_etag_and_a_304_returns_the_cached_body(self):
+        self.replies = [(0, gh_out(200, '{"n": 1}', etag='W/"abc"'), ""), (1, gh_out(304, etag='"abc"'), "gh: HTTP 304")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"n": 1})
+        self.assertNotIn("If-None-Match", " ".join(self.calls[0]))
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"n": 1})
+        self.assertIn('If-None-Match: W/"abc"', self.calls[1])
+        log = [json.loads(line) for line in pathlib.Path(self.tmp.name, "calls.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["endpoint"], r["status"], r["agent"]) for r in log],
+                         [("issues/{n}", 200, "t-1"), ("issues/{n}", 304, "t-1")])
+
+    def test_writes_send_no_etag_and_other_paths_have_their_own(self):
+        self.replies = [(0, gh_out(200, "[]", etag='"one"'), ""), (0, gh_out(201, '{"id": 3}'), ""),
+                        (0, gh_out(200, "[]", etag='"two"'), "")]
+        self.call("GET", "repos/o/r/issues/1/comments")
+        self.assertEqual(self.call("POST", "repos/o/r/issues/1/comments", {"body": "x"}), {"id": 3})
+        self.call("GET", "repos/o/r/issues/2/comments")
+        self.assertFalse(any("If-None-Match" in a for a in self.calls[1] + self.calls[2]))
+
+    def test_errors_keep_their_message_and_404_still_reads_as_none(self):
+        self.replies = [(1, gh_out(404, '{"message": "Not Found"}'), "gh: Not Found (HTTP 404)")]
+        self.assertIsNone(self.call("GET", "repos/o/r/issues/9", ok404=True))
+        self.replies = [(1, gh_out(422, '{"message": "bad"}'), "gh: Validation Failed (HTTP 422)")]
+        with self.assertRaisesRegex(RuntimeError, "Validation Failed"):
+            self.call("POST", "repos/o/r/issues", {"title": "x"})
+
+    def test_under_100_waits_for_the_reset_before_the_next_call(self):
+        reset = int(board.time.time()) + 120
+        self.replies = [(0, gh_out(200, "{}", remaining=50, reset=reset), ""), (0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/1")
+        self.assertEqual(self.sleeps, [])
+        self.call("GET", "repos/o/r/issues/2")
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertTrue(115 <= self.sleeps[0] <= 122, self.sleeps)
+        self.assertIn("waiting", self.err)
+
+    def test_rate_limited_403_waits_for_the_reset_and_retries(self):
+        reset = int(board.time.time()) + 60
+        self.replies = [(1, gh_out(403, '{"message": "API rate limit exceeded"}', remaining=0, reset=reset),
+                         "gh: API rate limit exceeded (HTTP 403)"), (0, gh_out(200, '{"ok": 1}'), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
+        self.assertEqual(len(self.sleeps), 1)
+
+    def test_under_500_polling_commands_refuse_and_single_reads_go_on(self):
+        rl = json.dumps({"resources": {"core": {"remaining": 450, "reset": 2_000_000_000}}})
+        self.replies = [(0, gh_out(200, rl, remaining=450), "")]
+        ran = []
+        with mock.patch.object(sys, "argv", ["board.py", "pr-wait", "40"]), \
+                mock.patch.object(board, "cmd_pr_wait", ran.append), \
+                mock.patch.object(board.subprocess, "run", self.run_stub), self.assertRaises(SystemExit) as e:
+            board.main()
+        self.assertIn("450", str(e.exception))
+        self.assertIn("refuses", str(e.exception))
+        self.assertEqual(ran, [])
+        self.replies = [(0, gh_out(200, '{"n": 1}', remaining=440), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"n": 1})  # a single read is not refused
+
+    def test_above_500_polling_commands_run(self):
+        rl = json.dumps({"resources": {"core": {"remaining": 900, "reset": 2_000_000_000}}})
+        self.replies = [(0, gh_out(200, rl), "")]
+        ran = []
+        with mock.patch.object(sys, "argv", ["board.py", "pr-merge", "40"]), \
+                mock.patch.object(board, "cmd_pr_merge", ran.append), \
+                mock.patch.object(board.subprocess, "run", self.run_stub):
+            board.main()
+        self.assertEqual(len(ran), 1)
+
+    def wait(self, pending_polls, minutes=60, quota_after=None):
+        clock = [1000.0]
+        states = iter([{"check": "in_progress"}] * pending_polls + [{k: "success" for k in board.REQUIRED_CHECKS}])
+
+        def checks(sha):
+            if quota_after is not None and len(self.sleeps) >= quota_after:
+                board.QUOTA["remaining"] = 300
+            return next(states)
+
+        def sleep(s):
+            self.sleeps.append(s)
+            clock[0] += s
+        with mock.patch.object(board, "checks_of", checks), mock.patch.object(board.time, "time", lambda: clock[0]), \
+                mock.patch.object(board.time, "sleep", sleep), contextlib.redirect_stderr(io.StringIO()) as err:
+            out = board.wait_head(40, minutes, sha="abc")
+        self.err = err.getvalue()
+        return out
+
+    def test_polling_backs_off_30s_2min_5min(self):
+        self.assertEqual(board.verdict(self.wait(8)[1])[0], "GREEN")
+        self.assertEqual(self.sleeps, [30, 30, 120, 120, 120, 300, 300, 300])
+
+    def test_polling_stops_at_the_time_limit(self):
+        head, c = self.wait(100, minutes=10)
+        self.assertEqual(board.verdict(c)[0], "PENDING")
+        self.assertEqual(sum(self.sleeps), 600)
+        self.assertEqual(self.sleeps[-1], 600 - 30 - 30 - 120 - 120 - 120)
+
+    def test_polling_stops_when_the_quota_drops_under_500(self):
+        head, c = self.wait(100, quota_after=2)
+        self.assertEqual(board.verdict(c)[0], "PENDING")
+        self.assertEqual(self.sleeps, [30, 30])
+        self.assertIn("stopped polling", self.err)
+
+    def test_api_calls_names_the_top_callers(self):
+        log = pathlib.Path(self.tmp.name, "calls.jsonl")
+        ts = board.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [("pr-wait", "commits/{sha}/check-runs", 200)] * 3 + [("list", "issues", 304)]
+        log.write_text("".join(json.dumps({"ts": ts, "cmd": c, "method": "GET", "endpoint": e, "status": s}) + "\n"
+                               for c, e, s in rows))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            board.cmd_api_calls(argparse.Namespace(hours=1, top=5))
+        self.assertIn("4 REST calls", out.getvalue())
+        self.assertIn("304s (free): 1", out.getvalue())
+        self.assertRegex(out.getvalue(), r"3  pr-wait")
+        self.assertRegex(out.getvalue(), r"3  GET commits/\{sha\}/check-runs")
+
+    def test_endpoint_shapes(self):
+        self.assertEqual(board.endpoint_of("repos/o/r/commits/" + "a" * 40 + "/check-runs?per_page=100"),
+                         "commits/{sha}/check-runs")
+        self.assertEqual(board.endpoint_of("repos/o/r/issues/12/comments"), "issues/{n}/comments")
+
+
 if __name__ == "__main__":
     unittest.main()
