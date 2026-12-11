@@ -63,7 +63,8 @@ function pickWhy(note: string | undefined): string | undefined {
 function noteReasons(note: string | undefined): string[] {
   let n = (note ?? "").trim();
   n = n.replace(/\s*·\s*(?:explore\/[a-z0-9-]+|no changes to keep)\s*$/i, "").trim();
-  const m = /^rejected\s*(?::\s*(.*))?$/i.exec(n);
+  // `rejected; brought back` (DX-9, no reasons given) reads as `brought back`, as `rejected: too busy` reads as `too busy`.
+  const m = /^rejected\s*(?:[:;]\s*(.*))?$/i.exec(n);
   const text = m ? (m[1] ?? "") : n;
   return text
     .split(/\s*;\s*/)
@@ -146,6 +147,7 @@ function flowDecision(
   r: IntentRecord,
   losersOf: readonly ExploreDraftRecord[],
   thrown: readonly ExploreDraftRecord[] = [],
+  broughtBack: ReadonlyMap<string, string> = new Map(),
 ): Decision | undefined {
   const pick = chosenOf(r);
   if (!pick) return undefined;
@@ -162,13 +164,17 @@ function flowDecision(
     const rec = (id ? byId.get(id) : undefined) ?? byOption.get(t.letter);
     const reasons = rec?.rejected?.reasons?.length ? rec.rejected.reasons : noteReasons(t.note);
     // Made real since: it is a draft now (`inspa/drafts/<id>/`); not kept at all: no files to open.
+    // DX-9: a loser brought back is a candidate again, still an explore draft; its reasons stay, ending "brought back".
+    const back = rec || id ? undefined : broughtBack.get(t.letter);
     const lives: DecisionLoser["lives"] | undefined = rec
       ? gone.has(rec.id) && !losersOf.some((l) => l.id === rec.id)
         ? { kind: "thrown-away", id: rec.id, session }
         : { kind: "explore-draft", id: rec.id, session }
       : id
         ? { kind: "draft", draft: id, letter: t.letter }
-        : undefined;
+        : back
+          ? { kind: "explore-draft", id: back, session }
+          : undefined;
     if (!lives) continue;
     losers.push({ letter: t.letter, summary: t.summary, reasons, lives, ...(rec?.rejected?.metrics ? { metrics: rec.rejected.metrics } : {}) });
   }
@@ -286,8 +292,23 @@ async function refDecisions(top: string, session: string, tip: string): Promise<
       parseIntent(t),
       losers.filter((x) => x.rejected?.pick === p.name),
       thrownLosers.filter((x) => x.pick === p.name).map((x) => x.rec),
+      broughtBackOf(text.get(trails.get(p.name) ?? "")),
     );
     if (d) out.push(withWinnerMetrics(d, text.get(trails.get(p.name) ?? "")));
+  }
+  return out;
+}
+
+/** DX-9: the losers of an explore pick's trail (`pick.json`) that were brought back, option letter → explore draft id. */
+function broughtBackOf(trail: string | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!trail) return out;
+  try {
+    const t = JSON.parse(trail) as { losers?: Array<{ id?: unknown; option?: unknown; broughtBack?: unknown }> };
+    for (const l of t.losers ?? [])
+      if (l.broughtBack === true && typeof l.id === "string" && typeof l.option === "string" && isDraftName(l.id)) out.set(l.option, l.id);
+  } catch {
+    /* a trail that doesn't parse has none */
   }
   return out;
 }

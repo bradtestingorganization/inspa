@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listDecisions } from "./decisions.js";
 import {
   applyExploreStep,
   createExploreDraft,
@@ -139,5 +140,36 @@ describe("bring back, pick instead, one undo each (DX-9)", () => {
     await undo(s);
     await reconcileExploreSteps(s);
     expect(Object.keys(await state())).toEqual(["plans-a", "plans-b"]);
+  });
+
+  it("History's Why: B brought back stays a loser with its reasons; after Pick it instead the Why is on that step", async () => {
+    const why = async () => {
+      const d = (await listDecisions(root, { session: s.id })).find((x) => x.name === "plans")!;
+      return { won: d.chosen.letter, step: d.links.step, losers: d.losers.map((l) => [l.letter, l.reasons, l.lives.kind]) };
+    };
+    await step(await planBringBack(root, s.id, "plans-b"), "Brought back B · plans");
+    expect(await why()).toEqual({
+      won: "A",
+      step: undefined,
+      losers: [
+        ["B", ["too busy", "brought back"], "explore-draft"],
+        ["C", [], "explore-draft"],
+      ],
+    });
+    const at = s.cur + 1;
+    await step(await planPickInstead(root, s.id, "plans-b", { reasons: ["too plain"], step: { n: at, session: s.id } }), "Picked B instead of A · plans");
+    expect(s.cur).toBe(at);
+    expect(await why()).toEqual({
+      won: "B",
+      step: at,
+      losers: [
+        ["A", ["too plain"], "explore-draft"],
+        ["C", [], "explore-draft"],
+      ],
+    });
+    await undo(s);
+    await undo(s);
+    await reconcileExploreSteps(s);
+    expect((await why()).won).toBe("A");
   });
 });

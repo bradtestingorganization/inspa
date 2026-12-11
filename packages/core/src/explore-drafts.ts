@@ -1343,7 +1343,7 @@ export async function planPickInstead(
   root: string,
   sessionId: string,
   id: string,
-  input: { why?: string; reasons?: readonly string[] } = {},
+  input: { why?: string; reasons?: readonly string[]; step?: { n: number; session?: string } } = {},
 ): Promise<ExploreStepPlan> {
   const top = await topOf(root);
   const tip = await tipOf(top, exploreRef(sessionId));
@@ -1396,6 +1396,8 @@ export async function planPickInstead(
         ),
       };
       intent = withPickedAt(intent, next.at!);
+      // History's Why view hangs on the step that made the pick: now the "Picked B instead of A" step (undo puts A's back).
+      if (input.step) intent = withPickedStep(intent, input.step.n, input.step.session);
       files[intentPath(name)] = formatIntent(intent);
     }
   }

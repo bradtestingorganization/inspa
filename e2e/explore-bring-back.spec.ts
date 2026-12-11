@@ -3,7 +3,8 @@
 // INSPA_AGENT=fake:
 //   1. An explore set of three beside Invoices; Pick A: B and C fold into the pile chip.
 //   2. Unfold it; Bring back B: B is a candidate again ("Brought back B" in History), the pile holds C only.
-//   3. Pick it instead on B: B wins as one step ("Picked B instead of A"), A becomes a Rejected take.
+//   3. Pick it instead on B: B wins as one step ("Picked B instead of A"), A becomes a Rejected take. History names
+//      both steps; the Why view sits on the Picked-instead step.
 //   4. ⌘Z twice: A is the pick again, B and C rejected. A reload keeps it.
 //   5. The working tree, HEAD and every branch are as they were before the pick.
 // Screenshots of each state go to the test's output folder for the polish pass.
@@ -154,6 +155,23 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   const prompts = JSON.stringify(session);
   expect(prompts).toContain("Brought back B · plans");
   expect(prompts).toContain("Picked B instead of A · plans");
+
+  // History: both steps by name; the Why view is on "Picked B instead of A": B won, A lost with its reasons.
+  await page.getByTestId("editor-steps").click();
+  const sheet = page.getByTestId("history");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByTestId("history-entry").filter({ hasText: "Brought back B · plans" })).toHaveCount(1, { timeout: 15_000 });
+  const insteadEntry = sheet.getByTestId("history-entry").filter({ hasText: "Picked B instead of A · plans" });
+  const pickLine = insteadEntry.getByTestId("history-pick");
+  await expect(pickLine).toBeVisible({ timeout: 15_000 });
+  await pickLine.getByTestId("history-why-toggle").click();
+  const why = pickLine.getByTestId("history-why");
+  await expect(why.getByTestId("history-why-won-B")).toBeVisible();
+  await expect(why.getByTestId("history-why-lost-A")).toBeVisible();
+  await expect(why.getByTestId("history-why-lost-C")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("history-why.png") });
+  await sheet.getByTestId("history-close").click();
+  await expect(sheet).toBeHidden();
 
   // 4. ⌘Z twice: A is the pick again.
   await page.mouse.click(720, 880);

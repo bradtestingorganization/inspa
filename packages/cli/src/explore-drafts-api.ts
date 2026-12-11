@@ -467,10 +467,15 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     if (action === "bring-back" || action === "pick-instead") {
       const raw = await body(req);
       const s = await session();
-      const plan =
-        action === "bring-back" ? await planBringBack(opts.root, s.id, id) : await planPickInstead(opts.root, s.id, id, parsePickInsteadRequest(raw));
+      const input = action === "pick-instead" ? parsePickInsteadRequest(raw) : {};
       // One History step each (DX-9), on the session's own ref: the working tree and every branch stay as they are.
-      if ((await handEditedFiles(s).catch(() => [])).length) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+      // Hand edits go in first, as their own step; the pick's Why (History) follows the step that made it.
+      const hand = (await handEditedFiles(s).catch(() => [])).length > 0;
+      const plan =
+        action === "bring-back"
+          ? await planBringBack(opts.root, s.id, id)
+          : await planPickInstead(opts.root, s.id, id, { ...input, step: { n: s.cur + 1 + (hand ? 1 : 0), session: s.id } });
+      if (hand) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
       const step = await checkpoint(s, {
         kind: "pick",
         prompt: action === "bring-back" ? `Brought back ${plan.option} · ${plan.name}` : `Picked ${plan.option} instead of ${plan.instead} · ${plan.name}`,
