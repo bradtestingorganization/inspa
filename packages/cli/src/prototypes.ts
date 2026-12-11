@@ -42,6 +42,10 @@ import {
   DRAFTS_PATH,
   draftBy,
   draftPick,
+  DraftPageError,
+  type DraftPage,
+  type DraftPageInput,
+  type DraftPageReason,
   DraftTakeError,
   draftTakes,
   formatDraftImportFinding,
@@ -52,12 +56,14 @@ import {
   isEditRunning,
   isTakeLetter,
   loadConfig,
+  makeDraftPage,
   MAX_TAKES,
   nextTakeLetters,
   OutOfScopeError,
   pickTake,
   playwrightScreenshotter,
   prototypeHref,
+  proposedRoute,
   readBlankArrangement,
   recordDraftAsked,
   screenDraftFile,
@@ -863,6 +869,29 @@ function methodNotAllowed(res: ServerResponse, allow: string): void {
   res.end(JSON.stringify({ ok: false, error: `Use ${allow.replace(", ", " or ")}`, reason: "method" }));
 }
 
+/** How a refused Make it real answers: SR-5's statuses (400 invalid, 409 duplicate, 422 no router), 409 when the page file is taken. */
+const MAKE_PAGE_STATUS: Record<DraftPageReason, number> = {
+  invalid: 400,
+  "unnamed-param": 400,
+  duplicate: 409,
+  taken: 409,
+  "no-router": 422,
+  unsupported: 422,
+  "no-export": 422,
+  "name-taken": 422,
+};
+
+/** `{ name, route?, draft? }` from a make-page body; a bad field is refused in the route's own words. */
+export function parseMakePage(o: Record<string, unknown>): DraftPageInput {
+  const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string).trim() : undefined);
+  const name = (str("name") ?? "").slice(0, MAX_PROTOTYPE_NAME);
+  const route = str("route");
+  const draft = str("draft");
+  if (!name && !route) throw new BlankDraftError(400, "invalid", "Name the screen, or give its route (/pricing).");
+  if (draft !== undefined && draft !== "" && !isDraftName(draft)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+  return { name: name || route!.replace(/^\/+/, ""), ...(route ? { route } : {}), ...(draft ? { draft } : {}) };
+}
+
 /** The routes under {@link BLANK_DRAFTS_PATH}. Registered in edit-routes.ts, so they exist only when editing is on. */
 export function createBlankDraftApi(opts: EditApiOptions) {
   const st = editState(opts);
@@ -938,6 +967,25 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         return { ok: true, name, href: prototypeHref(name), file: screenDraftFile(name), files: w.files };
       });
     }
+    if (p === `${BLANK_DRAFTS_PATH}make-page`) {
+      // SR-6 (#1142): Make it real on a new screen: its page at promotionTarget and its route, one step.
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const o = await body(req, {});
+      if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
+      const input = parseMakePage(o as Record<string, unknown>);
+      const route = input.route || proposedRoute(input.name);
+      const meta = { prompt: `Make it real: ${input.name || route}`, summary: `Made ${input.name || route} a page at ${route}` };
+      return step(res, meta, async () => {
+        let made: DraftPage;
+        try {
+          made = makeDraftPage(opts.root, input);
+        } catch (e) {
+          if (e instanceof DraftPageError) throw new BlankDraftError(MAKE_PAGE_STATUS[e.reason], e.reason, e.message);
+          throw e;
+        }
+        return { ok: true, ...made, message: meta.summary };
+      });
+    }
     const m = /^\/api\/drafts\/([^/]+)\/arrangement$/.exec(p);
     if (!m) throw new BlankDraftError(404, "not-found", "No such route.");
     let name: string;
@@ -977,7 +1025,13 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
-    if (p !== `${BLANK_DRAFTS_PATH}blank` && p !== `${BLANK_DRAFTS_PATH}file` && !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))) return false;
+    if (
+      p !== `${BLANK_DRAFTS_PATH}blank` &&
+      p !== `${BLANK_DRAFTS_PATH}file` &&
+      p !== `${BLANK_DRAFTS_PATH}make-page` &&
+      !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))
+    )
+      return false;
     handle(req, res, p).catch((e: unknown) => {
       if (res.headersSent) return;
       if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });

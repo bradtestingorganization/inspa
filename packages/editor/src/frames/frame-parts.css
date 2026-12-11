@@ -64,7 +64,8 @@
 .ed-fr > .v-fh .v-chip[data-tone="island"] { color: var(--ink-2); }
 .ed-fr > .v-fh .v-chip[data-tone="island"]::after { opacity: 1; transform: none; }
 .ed-fr > .v-fh :is(.v-chip, .m) { transition: opacity var(--dur-1) linear, visibility 0s linear 0s; }
-.ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-gaps"], [data-testid="editor-frame-explore"]), [data-open], :focus-visible) {
+/* DX-8: the explore pile chip stays at rest too, so the options you didn't pick are always findable. */
+.ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-gaps"], [data-testid="editor-frame-explore"], [data-testid="explore-pile"]), [data-open], :focus-visible) {
   opacity: 0;
   visibility: hidden;
   /* AU-1: a chip at rest gives up its room in the lane before the route and the name do (V3-02: no chips at rest), so

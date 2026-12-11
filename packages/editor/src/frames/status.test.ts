@@ -16,12 +16,11 @@ describe("frame status card (FR-8)", () => {
     expect(statusCard({ kind: "live" })).toBeNull();
     expect(statusCard({ kind: "loading" })).toBeNull();
   });
-  it("crashed in Pro: the title, the message, then file:line, with Fix it and Open file", () => {
+  it("crashed in Pro: the title, the message, then file:line, with one fix action, Ask to fix, and Open file", () => {
     const card = statusCard(CRASH, "repo");
     expect(card?.title).toBe("This screen crashed");
     expect(card?.detail).toEqual(["TypeError: items is undefined", "InvoiceTable.tsx:42"]);
     expect(card?.actions.map((a) => [a.slot, a.label])).toEqual([
-      ["fixError", "Fix it"],
       ["askToFix", "Ask to fix"],
       ["openFile", "Open file"],
     ]);
@@ -29,18 +28,15 @@ describe("frame status card (FR-8)", () => {
   it("crashed without a source has no file line and no Open file", () => {
     const card = statusCard({ kind: "crashed", message: "Error: boom" });
     expect(card?.detail).toEqual(["Error: boom"]);
-    expect(card?.actions.map((a) => a.slot)).toEqual(["fixError", "askToFix"]);
+    expect(card?.actions.map((a) => a.slot)).toEqual(["askToFix"]);
   });
-  it("crashed in Simple: plain sentences, no file path, no stack, Try to fix it", () => {
+  it("crashed in Simple: plain sentences, no file path, no stack, one action: Ask to fix", () => {
     const card = statusCard(CRASH, "draft");
     expect(card?.detail).toBeUndefined();
     const text = JSON.stringify(card);
     expect(text).not.toContain("InvoiceTable");
     expect(text).not.toContain("TypeError");
-    expect(card?.actions).toEqual([
-      { slot: "fixError", label: "Try to fix it", primary: true },
-      { slot: "askToFix", label: "Ask to fix" },
-    ]);
+    expect(card?.actions).toEqual([{ slot: "askToFix", label: "Ask to fix", primary: true }]);
   });
   it("sign-in says what to do and offers Sign in in this frame", () => {
     const card = statusCard({ kind: "sign-in", from: "/settings", to: "/login" });
@@ -127,14 +123,11 @@ describe("a draft file's one fix by itself (FR-8 Simple)", () => {
     expect(card).toEqual({ kind: "crashed", title: "This screen ran into a problem", body: FIXING_LINE, actions: [] });
     expect(statusChip(CRASH, "draft", NOW, "trying")).toEqual({ label: "Working…", tone: "off" });
   });
-  it("once it tried: says so in plain words and hands Try to fix it to the designer", () => {
+  it("once it tried: says so in plain words and hands Ask to fix to the designer", () => {
     const card = statusCard(CRASH, "draft", "tried");
     expect(card?.body).toBe(FIX_TRIED_LINE);
     expect(card?.detail).toBeUndefined();
-    expect(card?.actions).toEqual([
-      { slot: "fixError", label: "Try to fix it", primary: true },
-      { slot: "askToFix", label: "Ask to fix" },
-    ]);
+    expect(card?.actions).toEqual([{ slot: "askToFix", label: "Ask to fix", primary: true }]);
     expect(statusChip(CRASH, "draft", NOW, "tried")).toEqual({ label: "Problem", tone: "err" });
   });
   it("a repo file (Pro) keeps its own card whatever the mark", () => {

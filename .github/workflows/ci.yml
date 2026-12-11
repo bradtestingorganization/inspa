@@ -232,9 +232,11 @@ jobs:
   # seconds, like an unneeded shard, so the required check exists and passes; the job summary says why. A merge
   # group and any planning error run it. main runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
   # timeout-minutes (#1135): the slowest green perf job in 60 PR and 33 merge-group runs (1-10 Dec) took 7 min.
+  # #1414 added `written`, `agentSign` and `editVisible` (#1429's perf job took 8.5 min) and enforces two more rows
+  # (up to 3 rounds each instead of 1), so the limit is 16.
   perf:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     env:
       INSPA_AGENT: fake
     steps:

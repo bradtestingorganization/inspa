@@ -2363,6 +2363,97 @@ class PartMerged(unittest.TestCase):
         self.assertIn("#142 -> todo (part PR #42 merged)", out)
 
 
+class ReleaseHolder(unittest.TestCase):
+    """#1425: only the ticket's holder (or that holder's orchestrator) releases it; a release resets every claim."""
+
+    def release(self, t, agent, env=None):
+        args = argparse.Namespace(number=t.n, note="out of time")
+        environ = {"INSPA_REPO": "o/r", "AGENT_ID": agent} if env is None else env
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, environ, clear=env is not None), \
+                mock.patch.object(board, "gh", t.gh), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(err):
+            try:
+                board.cmd_release(args)
+            except SystemExit as e:
+                return str(e.code)
+        return None
+
+    def held(self, holder="winner"):
+        t = FakeTicket(n=1308, labels=("todo", "lane:engine"))
+        self.assertTrue(t.claim(holder))
+        return t
+
+    def assert_refused(self, t, agent, holder, env=None):
+        before = (set(t.labels), [c["body"] for c in t.comments])
+        refusal = self.release(t, agent, env)
+        self.assertIsNotNone(refusal)
+        self.assertTrue(refusal.startswith("NOT_HOLDER"), refusal)
+        self.assertEqual((t.labels, [c["body"] for c in t.comments]), before)
+        self.assertEqual(board.holder_of(t.comments), holder)
+        return refusal
+
+    def test_the_loser_of_a_claim_race_can_t_release_the_winner_s_ticket(self):
+        # The #1308 case: engine-...-fix-1380 lost the claim to the winner, then ran release anyway.
+        t = self.held()
+        self.assertFalse(t.claim("loser"))
+        labels, bodies = set(t.labels), [c["body"] for c in t.comments]
+        refusal = self.release(t, "loser")
+        self.assertTrue(refusal and refusal.startswith("NOT_HOLDER: #1308 is held by `winner`"), refusal)
+        self.assertEqual(t.labels, labels)
+        self.assertEqual(t.labels, {"in-progress", "lane:engine"})
+        self.assertEqual([c["body"] for c in t.comments], bodies)
+        self.assertEqual(board.holder_of(t.comments), "winner")
+        self.assertFalse(t.claim("third"))
+
+    def test_the_holder_releases_and_the_next_claim_wins(self):
+        t = self.held()
+        self.assertIsNone(self.release(t, "winner"))
+        self.assertEqual(t.labels, {"todo", "lane:engine"})
+        self.assertTrue(t.comments[-1]["body"].startswith("<!-- release agent=winner -->"))
+        self.assertTrue(t.claim("next"))
+
+    def test_a_reaped_ticket_releases_for_anyone(self):
+        t = self.held()
+        t.comments.append({"body": "<!-- release agent=reaper -->\nReaped: claimed over 2 h ago with no PR.",
+                           "created_at": t.stamp(), "user": {}})
+        t.gh("DELETE", "repos/o/r/issues/1308/labels/in-progress")
+        t.gh("POST", "repos/o/r/issues/1308/labels", {"labels": ["todo"]})
+        self.assertIsNone(self.release(t, "late"))
+        self.assertEqual(t.labels, {"todo", "lane:engine"})
+
+    def test_the_orchestrator_releases_its_own_engineer_s_ticket(self):
+        t = self.held("engine-s1-20261211T1505-eng-1")
+        self.assertIsNone(self.release(t, "engine-s1-20261211T1505"))
+        self.assertEqual(t.labels, {"todo", "lane:engine"})
+
+    def test_another_run_or_a_sibling_engineer_is_refused(self):
+        t = self.held("engine-s1-20261211T1505-eng-1")
+        for other in ("engine-s2-20261211T1505", "engine-s1-20261211T1505-eng-2", "engine-s1-20261211T1505-eng-10",
+                      "engine-s1-20261211T1505-eng"):
+            self.assert_refused(t, other, "engine-s1-20261211T1505-eng-1")
+        t10 = self.held("engine-s1-20261211T1505-eng-10")
+        self.assert_refused(t10, "engine-s1-20261211T1505-eng-1", "engine-s1-20261211T1505-eng-10")
+
+    def test_without_agent_id_a_held_ticket_is_refused(self):
+        t = self.held()
+        refusal = self.assert_refused(t, "", "winner", env={"INSPA_REPO": "o/r"})
+        self.assertIn("AGENT_ID is unset", refusal)
+
+    def test_an_unreadable_claim_list_changes_nothing(self):
+        t = self.held()
+        real = t.gh
+
+        def gh(method, path, body=None, ok404=False):
+            if method == "GET" and path.endswith("/comments?per_page=100"):
+                raise RuntimeError("gh api GET comments: HTTP 502")
+            return real(method, path, body, ok404)
+
+        t.gh = gh
+        refusal = self.assert_refused(t, "winner", "winner")
+        self.assertIn("can't read who holds #1308", refusal)
+
+
 class ReapInReview(unittest.TestCase):
     """#787: reap releases a ticket in in-review with no open PR for over an hour; claim only hands out todo."""
 

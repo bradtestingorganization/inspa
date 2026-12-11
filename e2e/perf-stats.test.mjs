@@ -155,16 +155,38 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(budgets.teammateCursor).toMatchObject({ p95: 150 });
   });
 
+  it("ARCH-Target's edit and agent budgets are rebuilt on the editor (#1414): visible 100 ms, written 300 ms, first agent sign 1 s", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(budgets.editVisible).toMatchObject({ p95: 100 });
+    expect(budgets.written).toMatchObject({ p95: 300 });
+    expect(budgets.agentSign).toMatchObject({ p95: 1000 });
+  });
+
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
   const REPORTED_ONLY = {
-    // SY-6 "pan and zoom, 40 frames, 8 live: 60 fps": reported only since #885 drew every found link; #886 brings it back.
+    // SY-6 "pan and zoom, 40 frames, 8 live: 60 fps": reported only since #885 drew every found link; #886 brings both back.
     frame40x8: 886,
-    longTask40x8: 416,
-    longTaskV2: 416,
-    composerSuggest: 416,
-    // SY-6 "teammate cursor, end to end: 150 ms" (#724), through the presence relay and e2e/fake-presence-room.ts.
-    teammateCursor: 416,
+    longTask40x8: 886,
+    // ARCH-Target "direct edit written to the file ≤ 300 ms", "direct edit visible (optimistic) ≤ 100 ms" and "first
+    // sign an agent is working ≤ 1 s" (SY-6 "agent shows its plan or first step: 1 s"), rebuilt on the editor in #1414:
+    // reported only until main's perf runs give them a baseline.
+    written: 1414,
+    editVisible: 1414,
+    agentSign: 1414,
+    // SY-6 "no main-thread task during hover, drag or camera: < 50 ms": over in 25 of 96 perf jobs (#1414's baseline).
+    longTaskV2: 1431,
   };
+
+  it("composer suggestions and the teammate cursor gate merges since #1414's baseline (SY-6: < 50 ms, 150 ms)", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(budgets.composerSuggest.enforce).not.toBe(false);
+    expect(budgets.teammateCursor.enforce).not.toBe(false);
+  });
+
+  it("every reported-only row's $comment names the ticket that makes it enforced", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    for (const [key, ticket] of Object.entries(REPORTED_ONLY)) expect(budgets[key].$comment, key).toContain(`#${ticket}`);
+  });
 
   it("every budget in perf-budgets.json is enforced, except the ones reported only with a follow-up ticket (#180, #416)", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
