@@ -78,10 +78,7 @@ describe("the fake agent's breakpoint edit", () => {
       "- @media (max-width: 390px) padding: var(--space-2) (token --space-2)",
       "- @media (max-width: 390px) rule: .page-header in src/H.css",
     ].join("\n");
-    const r = await new FakeAgent().run(
-      { prompt, context: { target: { file: "src/H.tsx", line: 2 } } } as Parameters<FakeAgent["run"]>[0],
-      { cwd: root },
-    );
+    const r = await new FakeAgent().run({ prompt, context: { target: { file: "src/H.tsx", line: 2 } } } as Parameters<FakeAgent["run"]>[0], { cwd: root });
     expect(r.changedFiles).toEqual(["src/H.css"]);
     expect(r.headline).toBe("Restyled the selected element at (max-width: 390px)");
     expect(readFileSync(path.join(root, "src/H.css"), "utf8")).toBe(
@@ -94,7 +91,9 @@ describe("the fake agent's breakpoint edit", () => {
     const root = project({ "src/H.tsx": "<header />\n" });
     await expect(
       new FakeAgent().run(
-        { prompt: "- @media (max-width: 390px) padding: var(--space-2)", context: { target: { file: "src/H.tsx", line: 1 } } } as Parameters<FakeAgent["run"]>[0],
+        { prompt: "- @media (max-width: 390px) padding: var(--space-2)", context: { target: { file: "src/H.tsx", line: 1 } } } as Parameters<
+          FakeAgent["run"]
+        >[0],
         { cwd: root },
       ),
     ).rejects.toThrow("no CSS rule given for @media (max-width: 390px)");

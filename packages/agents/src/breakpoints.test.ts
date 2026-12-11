@@ -64,7 +64,10 @@ describe("applyMediaRule", () => {
 
   it("reuses an existing block for that breakpoint: updates its rule for the selector", () => {
     const css = ".card { padding: var(--space-4); }\n\n@media (max-width:640px) {\n  .card {\n    padding: 4px;\n    color: red;\n  }\n}\n";
-    const out = applyMediaRule(css, q, ".card", [["padding", "var(--space-2)"], ["gap", "var(--space-1)"]]);
+    const out = applyMediaRule(css, q, ".card", [
+      ["padding", "var(--space-2)"],
+      ["gap", "var(--space-1)"],
+    ]);
     expect(out).toBe(
       ".card { padding: var(--space-4); }\n\n@media (max-width:640px) {\n  .card {\n    padding: var(--space-2);\n    color: red;\n    gap: var(--space-1);\n  }\n}\n",
     );

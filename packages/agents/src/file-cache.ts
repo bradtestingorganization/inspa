@@ -24,8 +24,7 @@ export function fileStamp(abs: string): FileStamp | undefined {
   }
 }
 
-const sameStamp = (a: FileStamp | undefined, b: FileStamp | undefined) =>
-  a === b || (!!a && !!b && a.mtimeMs === b.mtimeMs && a.size === b.size);
+const sameStamp = (a: FileStamp | undefined, b: FileStamp | undefined) => a === b || (!!a && !!b && a.mtimeMs === b.mtimeMs && a.size === b.size);
 
 interface Entry<T> {
   stamp: FileStamp;
