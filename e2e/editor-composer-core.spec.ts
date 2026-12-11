@@ -575,7 +575,9 @@ test("with nothing selected, ×3 asks for three open options and the run doesn't
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
 });
 
-test("with nothing selected, ×3 draws each option on its own screens; 2 previews B across them; ↵ picks B as one step (#1270 AC3, OP-3)", async ({ page }, info) => {
+test("with nothing selected, ×3 draws each option on its own screens; 2 previews B across them; ↵ picks B as one step (#1270 AC3, OP-3)", async ({
+  page,
+}, info) => {
   test.setTimeout(300_000);
   await open(page);
   await expect(page.getByTestId("composer-target")).toHaveCount(0);

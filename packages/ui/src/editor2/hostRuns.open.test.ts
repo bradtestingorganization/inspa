@@ -2,7 +2,7 @@
 // selection; the run's first step is the agent's plan, which the card shows and whose screens wear the aura; Retry sends
 // it open again.
 import { createSessionStore, type RunsStore } from "@inspa/editor";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
 import { createRunsController, OPEN_OPTION_SCREENS, openOptionFrames, openTarget } from "./hostRuns.js";
 
@@ -27,6 +27,8 @@ function until(store: RunsStore, ok: () => boolean): Promise<void> {
 }
 
 describe("open runs from the editor (#1134)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("sends target open with no selection, and the plan event becomes the run's plan", async () => {
     const reqs: EditRequest[] = [];
     const api = {
@@ -136,25 +138,32 @@ describe("open runs from the editor (#1134)", () => {
     ];
     let frames: Array<Record<string, unknown>> = [...screens];
     const doc = { getState: () => ({ frames, mirror: (s: { frames: typeof frames }) => (frames = s.frames) }) };
-    const opt = (id: string, letter: string, s: string[]) => ({ id, letter, branch: `b-${id}`, url: `http://127.0.0.1:9/${id}/`, openPlan: { screens: s, files: [] } });
+    const opt = (id: string, letter: string, s: string[]) => ({
+      id,
+      letter,
+      branch: `b-${id}`,
+      url: `http://127.0.0.1:9/${id}/`,
+      openPlan: { screens: s, files: [] },
+    });
     const variants = {
       create: async () => [opt("a", "a", ["/invoices"]), opt("b", "b", ["/invoices", "/customers"]), opt("c", "c", ["*"])],
     };
+    // No arrival motion here (jsdom has no CSS.escape): only where the frames go.
+    vi.stubGlobal("requestAnimationFrame", undefined);
     const c = createRunsController({} as InspaApi, createSessionStore(), undefined, held, doc as never, variants as never);
     const id = c.send({ prompt: "Make the overdue rows louder", target: { kind: "open" }, x3: true });
     const run = () => c.store.getState().runs.find((r) => r.id === id);
     await until(c.store, () => !!run()?.options);
     const items = run()!.options!.items;
-    expect(items.map((i) => i.frameIds ?? [i.frameId])).toEqual([
-      ["option-a"],
-      ["option-b", "option-b~1"],
-      ["option-c", "option-c~1", "option-c~2"],
-    ]);
+    expect(items.map((i) => i.frameIds ?? [i.frameId])).toEqual([["option-a"], ["option-b", "option-b~1"], ["option-c", "option-c~1", "option-c~2"]]);
     const drawn = frames.filter((f) => String(f.id).startsWith("option-")) as unknown as Array<(typeof screens)[number] & { src: string; name: string }>;
     expect(drawn).toHaveLength(6);
     // B lights /invoices and /customers, in their columns, in B's row; nothing covers a screen.
     const b = drawn.filter((f) => f.name === "Option B");
-    expect(b.map((f) => [f.route, f.x])).toEqual([["/invoices", 0], ["/customers", 480]]);
+    expect(b.map((f) => [f.route, f.x])).toEqual([
+      ["/invoices", 0],
+      ["/customers", 480],
+    ]);
     expect(b[0]!.src).toBe("http://127.0.0.1:9/invoices");
     const rows = [...new Set(drawn.map((f) => f.y))];
     expect(rows).toHaveLength(3);
