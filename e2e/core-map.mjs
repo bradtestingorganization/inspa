@@ -30,9 +30,9 @@
 //   - a project listed under `unmapped` (no daemon coverage was written: its `inspa` was SIGKILLed before it could
 //     write the file, or the spec never starts `inspa`, like `dev`) is not known to reach nothing: treat it as
 //     reaching every cli/core file, as today;
-//   - known gap: that check is per project, not per daemon. A spec that starts several `inspa`s, one of which is
-//     SIGKILLed after killTree's grace, still passes with a partial set. Before `select` trusts the map, count the
-//     daemons a project started against the coverage files that hold the daemon entry.
+//   - the check is per daemon: `run` preloads core-map-mark.mjs, which marks every `inspa` process a spec starts, and
+//     a project with a marked daemon whose pid wrote no coverage (SIGKILLed after killTree's grace) is listed under
+//     `lost` and `unmapped`, never mapped with a partial set.
 // `ran` also counts callbacks that run while a module loads (a table built with .map at the top level, as in
 // core/figma-import.ts): that is top-level work, so counting it is the safe direction.
 import { spawnSync } from "node:child_process";
@@ -88,26 +88,44 @@ export function reduceProject(files, root = product, exists = existsSync) {
   return { ran: [...ran].sort(), loaded: [...loaded].sort() };
 }
 
-/** One project's entry from the V8 coverage files in `dir`: its sets, or null when the daemon wrote no coverage. */
+/**
+ * One project's entry from the files in `dir`: V8 coverage (`coverage-<pid>-*.json`) and the `daemon-<pid>.started`
+ * marks core-map-mark.mjs leaves. `sets` is null when no daemon wrote coverage. `lost` counts the marked daemons
+ * whose pid has no coverage file holding the daemon entry (SIGKILLed before they could write it): the sets then miss
+ * what those daemons reached, so the project is not mapped.
+ */
 export function reduceDir(dir, root = product, exists = existsSync) {
-  const files = readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
+  const names = readdirSync(dir);
+  const covered = new Set();
+  const files = [];
+  for (const f of names.filter((n) => n.endsWith(".json"))) {
+    const file = JSON.parse(readFileSync(join(dir, f), "utf8"));
+    files.push(file);
+    const pid = /^coverage-(\d+)-/.exec(f)?.[1];
+    if (pid && reduceProject([file], root, exists).loaded.includes(DAEMON_ENTRY)) covered.add(pid);
+  }
+  const started = names.map((n) => /^daemon-(\d+)\.started$/.exec(n)?.[1]).filter(Boolean);
+  const lost = started.filter((pid) => !covered.has(pid)).length;
   const sets = reduceProject(files, root, exists);
-  return sets.loaded.includes(DAEMON_ENTRY) ? sets : null;
+  return { sets: sets.loaded.includes(DAEMON_ENTRY) ? sets : null, started: started.length, lost };
 }
 
-/** The whole map from `<out>/raw/<project>/*.json`. Projects without the daemon entry go to `unmapped`. */
+/** Adds one project's reduceDir result to `map`: mapped only with daemon coverage and no lost daemon. */
+function place(map, project, { sets, started, lost }) {
+  if (lost) map.lost[project] = { started, lost };
+  if (sets && !lost) map.projects[project] = sets;
+  else map.unmapped.push(project);
+}
+
+/**
+ * The whole map from `<out>/raw/<project>/`. Projects without the daemon entry, or with a daemon that wrote no
+ * coverage (`lost`: { started, lost }), go to `unmapped`.
+ */
 export function reduce(out, root = product, exists = existsSync) {
   const rawDir = join(out, "raw");
-  const projects = {};
-  const unmapped = [];
-  for (const project of readdirSync(rawDir).sort()) {
-    const sets = reduceDir(join(rawDir, project), root, exists);
-    if (sets) projects[project] = sets;
-    else unmapped.push(project);
-  }
-  return { generated: new Date().toISOString(), projects, unmapped };
+  const map = { generated: new Date().toISOString(), projects: {}, unmapped: [], lost: {} };
+  for (const project of readdirSync(rawDir).sort()) place(map, project, reduceDir(join(rawDir, project), root, exists));
+  return map;
 }
 
 /**
@@ -117,8 +135,12 @@ export function reduce(out, root = product, exists = existsSync) {
 export function merge(maps) {
   const sets = {};
   const unmapped = new Set();
+  const lost = {};
   for (const map of maps) {
     for (const p of map.unmapped ?? []) unmapped.add(p);
+    for (const [p, l] of Object.entries(map.lost ?? {})) {
+      lost[p] = { started: (lost[p]?.started ?? 0) + l.started, lost: (lost[p]?.lost ?? 0) + l.lost };
+    }
     for (const [p, s] of Object.entries(map.projects ?? {})) {
       const into = (sets[p] ??= { ran: new Set(), loaded: new Set() });
       for (const f of s.ran) into.ran.add(f);
@@ -130,7 +152,7 @@ export function merge(maps) {
     if (unmapped.has(p)) continue;
     projects[p] = { ran: [...sets[p].ran].sort(), loaded: [...sets[p].loaded].sort() };
   }
-  return { generated: new Date().toISOString(), projects, unmapped: [...unmapped].sort() };
+  return { generated: new Date().toISOString(), projects, unmapped: [...unmapped].sort(), lost };
 }
 
 /**
@@ -149,10 +171,18 @@ export function pickProjects(list, part, all = specProjects().map((p) => p.name)
   return projects;
 }
 
+const MARK = `--import ${new URL("./core-map-mark.mjs", import.meta.url).href}`;
+/** NODE_OPTIONS with core-map-mark.mjs preloaded, an existing value kept. */
+export function withMark(options) {
+  const existing = options?.trim();
+  return existing ? (existing.includes(MARK) ? existing : `${existing} ${MARK}`) : MARK;
+}
+
 function printMap(map, write) {
   for (const [p, s] of Object.entries(map.projects)) console.log(`${p}: ran ${s.ran.length}, loaded ${s.loaded.length}`);
   // Reported, not a failure: `dev` and `prod` never start inspa. `select` treats them as reaching everything.
-  if (map.unmapped.length) console.log(`unmapped (no daemon coverage): ${map.unmapped.join(", ")}`);
+  if (map.unmapped.length) console.log(`unmapped (no or partial daemon coverage): ${map.unmapped.join(", ")}`);
+  for (const [p, l] of Object.entries(map.lost ?? {})) console.log(`${p}: ${l.lost} of ${l.started} daemons wrote no coverage`);
   console.log(`wrote ${write}`);
 }
 
@@ -170,7 +200,7 @@ function main(argv) {
     const projects = pickProjects(args[0], arg(args, "--part"));
     // With --prune each project is reduced as soon as it ran and its raw coverage deleted; the part map is
     // rewritten after every project, so a job that times out still leaves what it finished.
-    const partMap = { generated: "", projects: {}, unmapped: [] };
+    const partMap = { generated: "", projects: {}, unmapped: [], lost: {} };
     let failed = 0;
     for (const project of projects) {
       const dir = join(out, "raw", project);
@@ -179,7 +209,7 @@ function main(argv) {
       const r = spawnSync("npx", ["playwright", "test", "--project", project, "--retries", "0"], {
         cwd: product,
         stdio: "inherit",
-        env: { ...process.env, INSPA_AGENT: "fake", NODE_V8_COVERAGE: dir },
+        env: { ...process.env, INSPA_AGENT: "fake", NODE_V8_COVERAGE: dir, NODE_OPTIONS: withMark(process.env.NODE_OPTIONS) },
       });
       // A red spec still reached what it reached; say so, the map is kept.
       if (r.status !== 0) {
@@ -187,9 +217,7 @@ function main(argv) {
         console.error(`core-map: ${project} exited ${r.status}; its coverage is kept`);
       }
       if (prune) {
-        const sets = reduceDir(dir);
-        if (sets) partMap.projects[project] = sets;
-        else partMap.unmapped.push(project);
+        place(partMap, project, reduceDir(dir));
         rmSync(dir, { recursive: true, force: true });
         partMap.generated = new Date().toISOString();
         writeFileSync(join(out, "core-map.json"), `${JSON.stringify(partMap, null, 2)}\n`);
