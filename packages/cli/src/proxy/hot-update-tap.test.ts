@@ -44,7 +44,15 @@ const openSource = (url: string): FakeChannel => new (w.EventSource as new (u: s
 function throwSame(): void {
   const error = new TypeError("items is undefined");
   error.stack = `TypeError: items is undefined\n    at InvoiceTable (${ORIGIN}/_next/static/chunks/app/invoices/page.js:120:13)`;
-  window.dispatchEvent(new ErrorEvent("error", { error, message: "Uncaught TypeError: items is undefined", filename: `${ORIGIN}/_next/static/chunks/app/invoices/page.js`, lineno: 120, colno: 13 }));
+  window.dispatchEvent(
+    new ErrorEvent("error", {
+      error,
+      message: "Uncaught TypeError: items is undefined",
+      filename: `${ORIGIN}/_next/static/chunks/app/invoices/page.js`,
+      lineno: 120,
+      colno: 13,
+    }),
+  );
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));

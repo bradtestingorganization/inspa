@@ -446,7 +446,12 @@ describe("crashed (FR-8, #442)", () => {
 });
 
 describe("webpack rebuilds (FR-8, #950)", () => {
-  const crash = { kind: "crashed", message: "TypeError: items is undefined", source: { file: "src/InvoiceTable.tsx", line: 42, column: 13 }, stack: "" } as const;
+  const crash = {
+    kind: "crashed",
+    message: "TypeError: items is undefined",
+    source: { file: "src/InvoiceTable.tsx", line: 42, column: 13 },
+    stack: "",
+  } as const;
   const moduleError = { message: "Module not found: Can't resolve './Missing'", moduleName: "./src/InvoiceTable.tsx", loc: "3:1-28" };
 
   /** A hot-reload socket at `path` through the proxy; resolves once it is open. */

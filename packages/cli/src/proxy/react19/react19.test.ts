@@ -215,7 +215,10 @@ describe("Vite's react/jsx-dev-runtime module", () => {
     expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js`)).toEqual({ kind: "wrap", raw: `${DEPS}/react_jsx-dev-runtime.js?inspa-raw` });
     expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?inspa-raw`)).toEqual({ kind: "raw", forward: `${DEPS}/react_jsx-dev-runtime.js` });
     expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?inspa-raw&v=1`)).toEqual({ kind: "raw", forward: `${DEPS}/react_jsx-dev-runtime.js?v=1` });
-    expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?v=1&inspa-raw&x=2`)).toEqual({ kind: "raw", forward: `${DEPS}/react_jsx-dev-runtime.js?v=1&x=2` });
+    expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?v=1&inspa-raw&x=2`)).toEqual({
+      kind: "raw",
+      forward: `${DEPS}/react_jsx-dev-runtime.js?v=1&x=2`,
+    });
   });
 
   it("every other module passes through unchanged", async () => {
