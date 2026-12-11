@@ -2198,7 +2198,7 @@ class PrOpenFormatPreflight(unittest.TestCase):
         (self.top / "node_modules" / "@biomejs" / "biome").mkdir(parents=True)
         self.calls = []
 
-    def run_preflight(self, check=None, merge_base=(0, "base123\n"), raises=None):
+    def run_preflight(self, check=None, merge_base=(0, "base123\n"), raises=None, committed=""):
         """board.format_preflight with git and node faked: `check` is the node call's (returncode, stdout, stderr)."""
         def run(args, **kw):
             self.calls.append(args)
@@ -2206,6 +2206,9 @@ class PrOpenFormatPreflight(unittest.TestCase):
                 return mock.Mock(returncode=0, stdout=f"{self.top}\n", stderr="")
             if args[:2] == ["git", "merge-base"]:
                 return mock.Mock(returncode=merge_base[0], stdout=merge_base[1], stderr="")
+            if args[:2] == ["git", "diff"]:
+                self.assertEqual(args[-2:], ["base123", "HEAD"])
+                return mock.Mock(returncode=0, stdout=committed, stderr="")
             if args[0] == "node":
                 if raises:
                     raise raises
@@ -2231,10 +2234,28 @@ class PrOpenFormatPreflight(unittest.TestCase):
 
     def test_unformatted_files_refuse_with_the_list_and_the_fix(self):
         msg = "format-changed: 1 file this branch changes is not formatted (Biome, biome.json):\n  tools/x.mjs\n"
-        got, _ = self.run_preflight(check=(1, "", msg))
+        got, _ = self.run_preflight(check=(1, "", msg), committed="tools/x.mjs\ntools/board.py\n")
         self.assertIn("tools/x.mjs", got)
         self.assertIn("npm run format", got)
         self.assertIn("--skip-format-check", got)
+
+    def test_only_uncommitted_or_untracked_misses_warn_but_open(self):
+        # e.g. flaky.json, which an e2e run leaves in the worktree and .gitignore doesn't cover: CI never sees it.
+        msg = "format-changed: 1 file this branch changes is not formatted (Biome, biome.json):\n  flaky.json\n"
+        got, err = self.run_preflight(check=(1, "", msg), committed="tools/board.py\n")
+        self.assertIsNone(got)
+        self.assertIn("flaky.json", err)
+        self.assertIn("CI won't see them", err)
+
+    def test_a_committed_file_biome_cannot_parse_refuses(self):
+        got, _ = self.run_preflight(check=(1, "", "format-changed: tools/y.mjs: Expected an expression\n"),
+                                    committed="tools/y.mjs\n")
+        self.assertIn("  tools/y.mjs", got)
+
+    def test_mixed_names_only_the_committed_file(self):
+        msg = "format-changed: 2 files this branch changes are not formatted (Biome, biome.json):\n  flaky.json\n  tools/x.mjs\n"
+        got, _ = self.run_preflight(check=(1, "", msg), committed="tools/x.mjs\n")
+        self.assertIn("branch's commits:\n  tools/x.mjs\n", got)
 
     def test_missing_node_modules_warns_and_lets_it_open(self):
         (self.top / "node_modules" / "@biomejs" / "biome").rmdir()

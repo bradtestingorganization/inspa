@@ -389,8 +389,8 @@ def format_preflight() -> str | None:
     """#1135: CI's `format check (touched files)` step, run here before the PR opens. A Biome miss fails `check` in
     seconds (4 of the 44 red PR runs, 4-11 Dec), and each costs the author a push and a whole new queue wait (p75 13 to
     16 min). Runs `scripts/format-changed.mjs --check` against the merge base of origin/main and HEAD, as CI compares
-    with the merge commit's first parent. Returns the refusal text when the check ran and found unformatted files (or
-    a file Biome can't parse, which CI fails too); None when it passed. Fail-open: when it can't run here (no
+    with the merge commit's first parent. Returns the refusal text when the check ran and found an unformatted file (or
+    one Biome can't parse, which CI fails too) among the branch's commits; None when it passed. Fail-open: when it can't run here (no
     node_modules, no origin/main, no node, a timeout) it warns on stderr and returns None, so pr-open never blocks on
     tooling. Later pushes to an open PR don't come through here."""
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
@@ -415,9 +415,22 @@ def format_preflight() -> str | None:
     if r.returncode != 1:  # 2: the script itself failed (a bad base, git missing): not a verdict on the files
         print(f"pr-open: format check skipped (format-changed exited {r.returncode}):\n{out}", file=sys.stderr)
         return None
-    return (f"pr-open: CI's `check` would fail its format step on this branch:\n{out}\n"
-            "Run `npm run format`, commit, push, then pr-open again "
-            "(--skip-format-check opens it anyway, e.g. when the miss is only in an uncommitted file).")
+    # The script also checks uncommitted and untracked files (flaky.json from an e2e run is not git-ignored); CI sees
+    # only the commits. Refuse only for a committed file, and only name those, so nobody commits a test run's leftovers.
+    diff = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACMR", mb.stdout.strip(), "HEAD"],
+                          capture_output=True, text=True, cwd=top)
+    committed = set(diff.stdout.split()) if diff.returncode == 0 else set()
+    named = {line.strip() for line in out.splitlines() if line.startswith("  ")}
+    named |= {m.group(1) for m in re.finditer(r"^format-changed: ([^\s:]+): ", out, re.M)}
+    bad = sorted(named & committed)
+    if not bad:
+        print(f"pr-open: format check: only files outside this branch's commits fail it (CI won't see them):\n{out}",
+              file=sys.stderr)
+        return None
+    files = "\n".join(f"  {f}" for f in bad)
+    return (f"pr-open: CI's `check` would fail its format step on this branch's commits:\n{files}\n\n{out}\n\n"
+            "Run `npm run format` (or `npx biome format --write <file>` for just these), commit them, push, then "
+            "pr-open again (--skip-format-check opens it anyway).")
 
 
 def cmd_pr_open(a):
