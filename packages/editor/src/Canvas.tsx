@@ -214,14 +214,16 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // moves the camera, so the fit waits for the project's name (its saved camera, put back by useCameraMemory above,
   // places the camera first and the fit never runs), or FIRST_FIT_WAIT_MS for a host that never names one.
   const [waited, setWaited] = useState(false);
+  const hasFrames = frames.length > 0;
+  // One wait from the frames' first arrival (not restarted by each later batch of frames).
   useEffect(() => {
-    if (!loaded || !frames.length || view.getState().placed) return;
-    if (project || waited) {
-      fit();
-      return;
-    }
+    if (!loaded || !hasFrames || project || waited) return;
     const t = setTimeout(() => setWaited(true), FIRST_FIT_WAIT_MS);
     return () => clearTimeout(t);
+  }, [loaded, hasFrames, project, waited]);
+  useEffect(() => {
+    if (!loaded || !frames.length || view.getState().placed) return;
+    if (project || waited) fit();
   }, [loaded, frames, fit, view, project, waited]);
 
   usePinKey();
