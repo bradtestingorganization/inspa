@@ -451,6 +451,8 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
         files: made.files,
         step: s.checkpoints.findIndex((c) => c.sha === made.step.sha),
         cleared: made.cleared,
+        // DX-10 (#1538): off-token values snapped onto a token, and those left (each listed in the plan).
+        offToken: made.offToken,
       },
     });
   }

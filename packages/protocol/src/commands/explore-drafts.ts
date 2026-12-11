@@ -134,6 +134,18 @@ export const makeExploreDraftRealCommand = defineCommand({
       step: z.number().int(),
       /** False when the step landed but the explore draft is still listed. */
       cleared: z.boolean(),
+      /**
+       * Off-token values (DX-10): `snapped` moved onto a token (a colour within ΔE 2, a length within 2 px), `left`
+       * kept as written because no token is that close. Files are relative to the draft.
+       */
+      offToken: z
+        .object({
+          snapped: z.array(
+            z.object({ file: z.string(), line: z.number().int(), kind: z.string(), value: z.string(), token: z.string(), distance: z.number() }),
+          ),
+          left: z.array(z.object({ file: z.string(), line: z.number().int(), kind: z.string(), value: z.string(), suggestion: z.string().optional() }).passthrough()),
+        })
+        .optional(),
     }),
   }),
 });
