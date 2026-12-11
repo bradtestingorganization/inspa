@@ -65,6 +65,8 @@ export interface SnapBoxOptions extends SnapOptions {
   equalSpacing?: boolean;
   /** Per axis, what the drag moves (default `"move"`): a resize snaps only the edge in hand and keeps the other still. */
   edges?: { x?: SnapEdge; y?: SnapEdge };
+  /** An edge or centre snap to a box apart on the other axis also measures the distance between the two. Default on. */
+  distances?: boolean;
 }
 
 export interface BoxSnap {
@@ -207,12 +209,17 @@ function shift(box: Rect, axis: "x" | "y", delta: number, edge: SnapEdge): Rect 
   return { ...box, [k]: start, [s]: end - start };
 }
 
-function guidesFor(c: Candidate, moved: Rect, axis: "x" | "y"): Guide[] {
+function guidesFor(c: Candidate, moved: Rect, axis: "x" | "y", distances: boolean): Guide[] {
   const c2 = cross(axis);
   if (c.kind === "edge") {
     const lo2 = Math.min(lo(moved, c2), lo(c.other, c2));
     const hi2 = Math.max(hi(moved, c2), hi(c.other, c2));
-    return [{ axis, at: c.at, from: lo2, to: hi2 }];
+    const line: Guide = { axis, at: c.at, from: lo2, to: hi2 };
+    if (!distances) return [line];
+    // The distance between the two along the line, when they are apart on it (not for the parent, which holds the box).
+    const near0 = Math.min(hi(moved, c2), hi(c.other, c2));
+    const near1 = Math.max(lo(moved, c2), lo(c.other, c2));
+    return near1 > near0 ? [line, { axis, at: c.at, from: near0, to: near1, gap: Math.round(near1 - near0) }] : [line];
   }
   // A gap line runs across the gap, halfway down the span the two boxes share.
   return (c.gaps ?? []).map((g) => {
@@ -238,15 +245,16 @@ export function snapBox(moving: Rect, others: readonly Rect[], opts: SnapBoxOpti
   let box = shift(moving, "x", cx?.delta ?? 0, ex);
   box = shift(box, "y", cy?.delta ?? 0, ey);
   const guides: Guide[] = [];
-  if (cx) guides.push(...guidesFor(cx, box, "x"));
-  if (cy) guides.push(...guidesFor(cy, box, "y"));
+  const d = opts.distances !== false;
+  if (cx) guides.push(...guidesFor(cx, box, "x", d));
+  if (cy) guides.push(...guidesFor(cy, box, "y", d));
   return { box, guides };
 }
 
 /** Where a frame dragged to `moving` lands (OV-13): `snapBox` with the 80 px house gap and no equal spacing. */
 export function snapFrame(moving: Rect, others: readonly Rect[], opts: SnapOptions): Snap {
   if (opts.off || !others.length) return { x: moving.x, y: moving.y, guides: [] };
-  const s = snapBox(moving, others, { ...opts, gap: HOUSE_GAP, equalSpacing: false });
+  const s = snapBox(moving, others, { ...opts, gap: HOUSE_GAP, equalSpacing: false, distances: false });
   return { x: s.box.x, y: s.box.y, guides: s.guides };
 }
 

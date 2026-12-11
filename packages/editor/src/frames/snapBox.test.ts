@@ -11,10 +11,13 @@ describe("snapBox: edges and centres", () => {
     expect(s.guides).toEqual([{ axis: "x", at: 200, from: 100, to: 200 }]);
   });
 
-  it("snaps centre to centre on both axes", () => {
+  it("snaps centre to centre, with the distance between the two labelled on the guide", () => {
     const s = snapBox({ x: 127, y: 323, w: 50, h: 50 }, [sib], { zoom: 1 });
     expect(s.box.x + s.box.w / 2).toBe(150);
-    expect(s.guides[0]).toMatchObject({ axis: "x", at: 150 });
+    expect(s.guides).toEqual([
+      { axis: "x", at: 150, from: 100, to: 373 },
+      { axis: "x", at: 150, from: 200, to: 323, gap: 123 },
+    ]);
   });
 
   it("a resize snaps only the edge in hand and keeps the other still", () => {
@@ -54,7 +57,7 @@ describe("snapBox: equal spacing", () => {
   it("continues a row at the gap already in it, with both gaps labelled", () => {
     const s = snapBox({ x: 283, y: 0, w: 100, h: 100 }, [a, b], { zoom: 1 });
     expect(s.box.x).toBe(280);
-    const gaps = s.guides.filter((g) => g.gap);
+    const gaps = s.guides.filter((g) => g.gap && g.at === 50);
     expect(gaps).toEqual([
       { axis: "y", at: 50, from: 100, to: 140, gap: 40 },
       { axis: "y", at: 50, from: 240, to: 280, gap: 40 },
