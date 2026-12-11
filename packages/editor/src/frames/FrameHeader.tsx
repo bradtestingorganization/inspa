@@ -31,8 +31,6 @@ import "./frame-parts.css";
 
 /** A press that moves less than this (screen px) is a click, not a move. */
 const MOVE_SLOP = 4;
-/** Two presses this close in time (ms) and place (MOVE_SLOP) are one double-click. */
-const DOUBLE_MS = 500;
 
 export interface FrameChip {
   id: string;
@@ -118,17 +116,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const drag = useRef<((commit: boolean) => void) | null>(null);
   // Whether the last press began on the name and did not move: only then is a double-click a rename.
   const onName = useRef(false);
-  // The last press, so the second press of a double-click keeps the first's answer: the first selects the frame, and
-  // its state chip can grow into the island over where the name was before the second lands (#1418).
-  const lastPress = useRef<{ t: number; x: number; y: number; onName: boolean } | null>(null);
   useEffect(() => () => drag.current?.(false), []);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const target = e.target as Element;
-    const prev = lastPress.current;
-    const repeat = !!prev && e.timeStamp - prev.t < DOUBLE_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < MOVE_SLOP;
-    onName.current = !!target.closest(".v-fh > b") || (repeat && !!prev?.onName);
-    lastPress.current = { t: e.timeStamp, x: e.clientX, y: e.clientY, onName: onName.current };
+    onName.current = !!target.closest(".v-fh > b");
     const move = commands.move;
     if (!move || e.button !== 0 || editing || target.closest("button, input, [role=button]")) return;
     const head = e.currentTarget;
