@@ -110,7 +110,12 @@ describe("a token belongs to the selection it came with", () => {
     const scan = {};
     const undo = ignoreFrameWindow(scan);
     noteFrameMessage(select(TWO, R1), canvas);
-    for (const message of [{ type: "inspa:ready", version: 1 }, { type: "inspa:selection-lost", version: 1 }, select(THREE, R2), { type: "inspa:deselect", version: 1 }])
+    for (const message of [
+      { type: "inspa:ready", version: 1 },
+      { type: "inspa:selection-lost", version: 1 },
+      select(THREE, R2),
+      { type: "inspa:deselect", version: 1 },
+    ])
       noteFrameMessage(message, scan);
     expect([tokenFor(TWO), tokenFor(THREE)]).toEqual([token(TWO, R1), undefined]);
     noteFrameMessage({ type: "inspa:ready", version: 1 }, canvas);
