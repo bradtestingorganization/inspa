@@ -676,10 +676,9 @@ function CheckItem({
     ? `${row.ratio !== undefined ? `${row.ratio.toFixed(2)}:1, needs ${row.required}:1` : "Below AA"}${row.token ? ` · try ${row.token}` : ""}`
     : `${screen ? `${screen} · ` : ""}${row.token ? `nearest ${row.token.replace(/^--(color|space|radius)-/, "")}${row.far ? " (far)" : ""}` : "no token near"}`;
   return (
+    // A focusable row, not an option: it holds its own Fix and × buttons, which an option can't (#1225, axe).
     <div
       className={`v-chk${dismissed ? " ed-chk--dismissed" : ""}`}
-      role="option"
-      aria-selected={false}
       tabIndex={0}
       data-testid={dismissed ? "checks-dismissed-row" : "checks-row"}
       data-kind={row.kind}
@@ -794,11 +793,15 @@ function Suggestions() {
         <div
           key={f.id}
           className="v-chk"
-          role="option"
-          aria-selected={false}
           tabIndex={0}
           data-testid="checks-suggestion"
           onClick={() => view.getState().select(f.id)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              view.getState().select(f.id);
+            }
+          }}
         >
           <span className="v-sev" aria-hidden="true" />
           <span className="t">
