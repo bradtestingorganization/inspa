@@ -6,7 +6,7 @@ import { DecisionSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { foldText, listDecisions, searchDecisions } from "./decisions.js";
 import { parseIntent, formatIntent, readIntent } from "./draft-intent.js";
-import { recordDraftAsked, recordDraftPick } from "./draft-record.js";
+import { recordDraftAsked, recordDraftPick, recordDraftStage } from "./draft-record.js";
 import { createExploreDraft, writePickIntent } from "./explore-drafts.js";
 
 type Timed = { result: Awaited<ReturnType<typeof listDecisions>>; cpu: number; wall: number };
@@ -272,6 +272,21 @@ describe("listDecisions (#657)", () => {
     expect(byId.get("draft:welcome")).toEqual({ draft: "welcome", step: 3, session: "calm-mi3k-a1b2c3" });
     expect(byId.get("draft:settings")).toEqual({ draft: "settings" }); // picked with no design open: no step
     expect(byId.get("pick:s1:overdue")).toEqual({ step: 5, session: "s1" });
+  });
+
+  it("keeps a draft's pick once it is promoted and handed off (#564: the status moves past the pick)", async () => {
+    draftPick("welcome", { asked: "Calm first screen", letter: "B", why: "one clear action", at: ago(1) });
+    recordDraftStage(root, "welcome", "proposal");
+    expect(readIntent(root, "welcome")!.status).toBe("proposal");
+    const promoted = await listDecisions(root);
+    expect(promoted.map((d) => d.id)).toEqual(["draft:welcome"]);
+    expect(promoted[0]!.chosen).toEqual({ letter: "B", summary: "big preview, one button", why: "one clear action" });
+    recordDraftStage(root, "welcome", "handed-off");
+    expect((await listDecisions(root))[0]!.chosen).toEqual({ letter: "B", summary: "big preview, one button", why: "one clear action" });
+    // A promoted draft that was never picked is still no decision.
+    recordDraftAsked(root, "unpicked", { prompt: "Not picked yet", takes: [{ letter: "A", summary: "one" }] });
+    recordDraftStage(root, "unpicked", "proposal");
+    expect((await listDecisions(root)).map((d) => d.id)).toEqual(["draft:welcome"]);
   });
 
   it("names the component a proposal's pick was about", async () => {
