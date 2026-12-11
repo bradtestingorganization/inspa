@@ -82,8 +82,7 @@ async function rawClient(server: ReturnType<typeof createMcpServer>) {
       waiting.set(id, resolve);
       void b.send(m);
     });
-  const request = (method: string, params: Record<string, unknown>) =>
-    send({ jsonrpc: "2.0", id: next++, method, params } as JSONRPCMessage);
+  const request = (method: string, params: Record<string, unknown>) => send({ jsonrpc: "2.0", id: next++, method, params } as JSONRPCMessage);
   return { send, request, close: () => b.close() };
 }
 
@@ -95,7 +94,7 @@ async function sdkClient(server: ReturnType<typeof createMcpServer>, name: strin
 }
 
 type Res = { result?: Record<string, unknown>; error?: { code: number; message: string } };
-const textOf = (r: Res) => ((r.result as { content: Array<{ text: string }> }).content[0]!.text);
+const textOf = (r: Res) => (r.result as { content: Array<{ text: string }> }).content[0]!.text;
 
 describe("a 2026-07-28 client (stateless)", () => {
   it("server/discover answers versions, capabilities and identity", async () => {
