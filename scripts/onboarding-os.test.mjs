@@ -135,6 +135,8 @@ describe("summary and bug", () => {
     const dir = join(tmp, "results");
     mkdirSync(join(dir, "onboarding-os-json-linux"), { recursive: true });
     writeFileSync(join(dir, "onboarding-os-json-linux", "linux.json"), JSON.stringify(linux));
+    // A Playwright report beside them is not an OS's result.
+    writeFileSync(join(dir, "playwright.json"), JSON.stringify({ suites: [] }));
     const out = join(tmp, "summary.md");
     const bug = join(tmp, "bug.md");
     const r = spawnSync(process.execPath, [SCRIPT, "summary", "--dir", dir, "--expect", "linux,macos,windows", "--out", out, "--bug", bug], {

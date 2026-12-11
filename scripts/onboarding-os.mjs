@@ -200,7 +200,11 @@ function main([cmd, ...rest]) {
   }
   if (cmd === "summary") {
     const files = existsSync(a.dir) ? readdirSync(a.dir, { recursive: true }).filter((f) => String(f).endsWith(".json")) : [];
-    const results = files.map((f) => JSON.parse(readFileSync(join(a.dir, String(f)), "utf8"))).sort((x, y) => x.os.localeCompare(y.os));
+    // Only collect's outputs (an OS and its rows): a Playwright report beside them is not one.
+    const results = files
+      .map((f) => JSON.parse(readFileSync(join(a.dir, String(f)), "utf8")))
+      .filter((r) => typeof r?.os === "string" && Array.isArray(r.rows))
+      .sort((x, y) => x.os.localeCompare(y.os));
     for (const os of (a.expect ?? "").split(",").filter(Boolean)) if (!results.some((r) => r.os === os)) results.push({ os, rows: [], missing: true });
     const ctx = { runUrl: a["run-url"] ?? "", sha: a.sha ?? "" };
     writeFileSync(a.out, summaryMarkdown(results, ctx));
