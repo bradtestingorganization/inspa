@@ -168,8 +168,15 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByTestId("editor-selchip")).toHaveText("<site-header>");
+  // The inspector: `<site-header>`, the scope "all pages", the partial's path, and Used on lists both pages.
+  await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-header>");
+  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
+  await expect(page.getByTestId("editor-inspector-src")).toHaveText("components/site-header.html");
+  await expect(page.getByTestId("editor-inspector-usedon")).toContainText("2 pages");
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: path.join(SHOTS, "site-header-selected-light.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: path.join(SHOTS, "site-header-selected-dark.png") });
 });
 
 test("dark: the group reads the same", async ({ page }) => {

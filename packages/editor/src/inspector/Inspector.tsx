@@ -348,7 +348,10 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
   const frame = frameOf(what);
   const multi = what.kind === "multi";
   const el = multi ? what.els[0]! : what.el;
-  const name = multi ? multiTitle(what.els.length) : el.name;
+  // C07 (#1413): a shared section of an HTML/CSS project reads `<site-header>`, "all pages" and its partial's path.
+  const sections = useDoc((s) => s.sections);
+  const section = !multi && el.section ? (sections?.find((x) => x.name === el.section) ?? null) : null;
+  const name = multi ? multiTitle(what.els.length) : section ? `<${section.name}>` : el.name;
   const kind = multi ? null : what.kind === "component" ? "component" : "element";
   const current = tab;
   const tabs: Array<{ id: "design" | "code"; label: string }> = [
@@ -382,10 +385,20 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
           <span key={who} className="n ed-xfade" data-testid="editor-inspector-name">
             {name}
           </span>
-          {frame && <ScopeChip frame={frame} />}
+          {section ? (
+            <span className="v-scope" data-testid="editor-inspector-scope" title={`Changes every page that has <${section.name}>`}>
+              {SECTION_SCOPE}
+            </span>
+          ) : (
+            frame && <ScopeChip frame={frame} />
+          )}
           <CloseButton />
         </div>
-        {multi ? (
+        {section ? (
+          <span key={who} className="src ed-xfade" data-testid="editor-inspector-src" title={section.file}>
+            {section.file}
+          </span>
+        ) : multi ? (
           <span key={who} className="src ed-xfade" data-testid="editor-inspector-src">
             {multiSummary(what.els)}
           </span>
@@ -463,6 +476,9 @@ function SourceLine({ src, frame, open }: { src: string; frame: Frame | null; op
     </button>
   );
 }
+
+/** C07 (#1413): the scope a shared section's edits have. */
+const SECTION_SCOPE = "all pages";
 
 /** IN-3: the scope chip and its menu. */
 function ScopeChip({ frame }: { frame: Frame }) {
@@ -709,7 +725,8 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
     <div className="v-sec" data-testid="editor-inspector-usedon">
       <span className="v-sh">
         Used on
-        <span className="n">{u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}</span>
+        {/* C07: a shared section of an HTML/CSS site is on pages. */}
+        <span className="n">{u.screens.length === 1 ? `1 ${el.section ? "page" : "screen"}` : `${u.screens.length} ${el.section ? "pages" : "screens"}`}</span>
       </span>
       {
         <div className="v-blast">
