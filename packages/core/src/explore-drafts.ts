@@ -392,8 +392,7 @@ export type SessionExploreDraft = ExploreDraftRecord & { session: string };
  */
 export async function listAllExploreDrafts(root: string): Promise<SessionExploreDraft[]> {
   const out: SessionExploreDraft[] = [];
-  for (const { session } of await listExploreSessions(root))
-    for (const r of await listExploreDrafts(root, session)) out.push({ ...r, session });
+  for (const { session } of await listExploreSessions(root)) for (const r of await listExploreDrafts(root, session)) out.push({ ...r, session });
   return out;
 }
 
@@ -937,9 +936,7 @@ export async function makeExploreDraftReal(
     // Without its note, Undo leaves the draft cleared: a note that can't be written never fails the step. The note
     // sits on the draft's own ref; one from an earlier session's ref names the session whose step holds it.
     if (cleared)
-      await noteMadeReal(root, from, { id, step: step.at, createdAt: record.createdAt, ...(from !== s.id ? { session: s.id } : {}) }).catch(
-        () => undefined,
-      );
+      await noteMadeReal(root, from, { id, step: step.at, createdAt: record.createdAt, ...(from !== s.id ? { session: s.id } : {}) }).catch(() => undefined);
     return { id, ...made, files: [...new Set(written)].sort(), step, cleared };
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
@@ -1031,8 +1028,7 @@ export async function reconcileMadeReal(s: Session): Promise<MadeRealReconciled>
   if (!top) return done;
   await reconcileRef(s, top, s.id, (n) => !n.session || n.session === s.id, done);
   // DX-12: an earlier session's explore draft made real here is noted on that session's ref, naming this session.
-  for (const { session } of await listExploreSessions(s.root))
-    if (session !== s.id) await reconcileRef(s, top, session, (n) => n.session === s.id, done);
+  for (const { session } of await listExploreSessions(s.root)) if (session !== s.id) await reconcileRef(s, top, session, (n) => n.session === s.id, done);
   return done;
 }
 
