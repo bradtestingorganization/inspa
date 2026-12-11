@@ -1,5 +1,5 @@
 /**
- * The lock mark (OV-11): a grey chip with the lock glyph ("PageHeader · locked", `@inspa/kit/overlay.css`
+ * The lock mark (OV-11): a grey chip with the lock glyph ("Locked", `@inspa/kit/overlay.css`
  * .k-selchip--lock), on the hovered element and on the selection. The hover outline turns grey too (.k-hover--lock);
  * the selection box stays blue, since a locked element is still yours to edit. The overlay layer places the hover chip
  * outside React, like the hover outline (OverlayLayer.tsx's draw).
