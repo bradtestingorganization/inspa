@@ -976,7 +976,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             />
           ))}
         {activeSel.length > 0 && !typing && chipLocked && !chipInside && (
-          <span className="k-selchip k-selchip--lock ed-ov-at ed-sel-lock" data-testid="editor-lockchip" data-locked="" data-state={ringState === "closing" ? "closing" : undefined}>
+          <span
+            className="k-selchip k-selchip--lock ed-ov-at ed-sel-lock"
+            data-testid="editor-lockchip"
+            data-locked=""
+            data-state={ringState === "closing" ? "closing" : undefined}
+          >
             <LockGlyph />
             <span className="k-label">{lockChip()}</span>
           </span>
