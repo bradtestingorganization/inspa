@@ -386,7 +386,10 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
           if (state) q.set("state", state);
         }
         q.set("t", String(Date.now())); // a fresh module per page load, so new call sites show up
-        const html = single ? singleHtml(name, q.toString()) : harnessHtml(name, q.toString());
+        // An explore draft's page (DX-3, #1197) is a single render the designer selects in and pins notes to, so it
+        // keeps the overlay (`overlay=1`); the Library's preview stays plain.
+        const plain = single && url.searchParams.get("overlay") !== "1";
+        const html = plain ? singleHtml(name, q.toString()) : harnessHtml(name, q.toString());
         server.transformIndexHtml(req.url ?? HARNESS_PATH, html, req.originalUrl).then((html) => {
           res.statusCode = 200;
           res.setHeader("Content-Type", "text/html; charset=utf-8");

@@ -332,16 +332,44 @@ test("6. a note on option B's button comes back on B's frame, and Include my not
   const b = frames[1]!;
   const bApp = b.locator("iframe.ed-app");
   await expect(page.frameLocator('[data-frame="explore:crit-b"] iframe.ed-app').locator("button")).toBeVisible({ timeout: 30_000 });
-  // The overlay doesn't track an explore draft's harness page yet (no hover or selection inside it: editor lane), so
-  // the note is pinned the way the comment box does it: the element's source and B's own page as its route.
-  const src = await page.frameLocator('[data-frame="explore:crit-b"] iframe.ed-app').locator("button").getAttribute("data-inspa-src");
+  // The overlay runs in an explore draft's page (overlay=1): hover B's button, select it, and pin a note from the
+  // selection bar's Comment, the way the designer does.
+  const bBtn = page.frameLocator('[data-frame="explore:crit-b"] iframe.ed-app').locator("button").first();
+  const btnAt = async () => {
+    const f = await bApp.evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await bBtn.evaluate((el) => {
+      const x = el.getBoundingClientRect();
+      return { x: x.left, y: x.top, w: x.width, h: x.height };
+    });
+    return { x: f.x + r.x * f.k, y: f.y + r.y * f.k, w: r.w * f.k, h: r.h * f.k };
+  };
+  let c = await btnAt();
+  await expect
+    .poll(async () => {
+      await page.waitForTimeout(120);
+      const d = await btnAt();
+      const moved = Math.hypot(d.x - c.x, d.y - c.y);
+      c = d;
+      return moved;
+    })
+    .toBeLessThan(0.5);
+  await page.keyboard.down("Control");
+  await page.mouse.move(c.x + c.w / 2, c.y + c.h / 2);
+  await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 15_000 });
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await page.getByTestId("editor-selbar-comment").click();
+  const box = page.getByTestId("comment-inline");
+  await expect(box).toBeVisible();
+  await box.getByRole("textbox").fill("Pay now reads as a link: make it the primary button");
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveCount(0, { timeout: 20_000 });
   const bSrc = new URL((await bApp.getAttribute("src"))!);
   const route = `${bSrc.pathname}${bSrc.search}`;
-  const made = await page.request.post(new URL("/api/session/notes", baseUrl).toString(), {
-    headers: { origin: new URL(baseUrl).origin },
-    data: { src, text: "Pay now reads as a link: make it the primary button", component: "CritB", route },
-  });
-  expect(made.status(), await made.text()).toBe(200);
   await page.reload();
   await expect(page.locator('[data-frame="s1"]')).toHaveCount(1, { timeout: 30_000 });
   await expect(page.getByTestId("editor-make-real")).toHaveText(/Make it real/, { timeout: 15_000 });
@@ -360,6 +388,10 @@ test("6. a note on option B's button comes back on B's frame, and Include my not
   expect(centreX).toBeGreaterThan(aBox.x + aBox.width);
   expect(at.y + at.height).toBeGreaterThanOrEqual(bBox.y - 4);
   expect(at.y).toBeLessThanOrEqual(bBox.y + bBox.height);
+  // On the button itself, not at the frame's corner.
+  const btn = await btnAt();
+  expect(Math.abs(at.x + at.width / 2 - btn.x)).toBeLessThan(40);
+  expect(Math.abs(at.y + at.height / 2 - btn.y)).toBeLessThan(40);
   // It was saved against B's own page, so it comes back onto B after a reload too.
   const notes = (await (await page.request.get(new URL("/api/session/notes", baseUrl).toString())).json()) as {
     notes: Array<{ route?: string; src: string }>;

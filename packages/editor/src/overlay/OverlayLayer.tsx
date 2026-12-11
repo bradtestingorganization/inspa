@@ -574,7 +574,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     };
     const keep = new Set<string>();
     for (const f of frames) {
-      if (f.draft || !f.src) continue;
+      if ((f.draft && !pinnable(f)) || !f.src) continue;
       keep.add(f.id);
       const had = bridges.current.get(f.id);
       if (had?.src === f.src) continue;
@@ -713,7 +713,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const fs = framesRef.current;
       for (let k = fs.length - 1; k >= 0; k--) {
         const f = fs[k]!;
-        if (f.draft || !f.src || wx < f.x || wy < f.y || wx >= f.x + f.w || wy >= f.y + f.h) continue;
+        if ((f.draft && !pinnable(f)) || !f.src || wx < f.x || wy < f.y || wx >= f.x + f.w || wy >= f.y + f.h) continue;
         if (track) {
           retry.current(f.id, f.id !== inFrame);
           inFrame = f.id;
@@ -1003,4 +1003,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       <div ref={live} className="ed-ov-live" role="status" aria-live="polite" data-testid="editor-overlay-live" />
     </>
   );
+}
+
+/**
+ * An explore draft's frame (DX-3, #1197): its page runs the overlay (`overlay=1`), so the designer can select an element
+ * in it and pin a note to it. Other draft frames stay out of the overlay as before.
+ */
+function pinnable(f: { id: string }): boolean {
+  return f.id.startsWith("explore:");
 }

@@ -271,7 +271,7 @@ export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck
   for (const take of copy.takes) {
     const file = `${copy.dir}/${take}.tsx`;
     const name = defaultExportName(readFileSync(path.join(root, file), "utf8"));
-    if (name) pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams({ name, file, single: "1" })}`;
+    if (name) pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams({ name, file, single: "1", overlay: "1" })}`;
   }
   return {
     ok: true as const,
