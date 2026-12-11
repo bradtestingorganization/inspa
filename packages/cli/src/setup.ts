@@ -133,7 +133,8 @@ export function signInInfo(deps: Pick<DoctorDeps, "env" | "readFile" | "platform
 export function startSetup(opts: SetupOptions): Setup {
   const deps = opts.deps ?? nodeDoctorDeps();
   const findDeps = opts.findDeps ?? nodeFindAgentDeps(agentDataDir(userConfigDir(deps.env, deps.platform, deps.homeDir)));
-  const bundled = opts.bundled ?? ((bin: "claude" | "codex") => bundledAgentPresent(bin));
+  // INSPA_NO_BUNDLED_AGENT=1 acts like the desktop build, which has no SDK-bundled executable (e2e).
+  const bundled = opts.bundled ?? ((bin: "claude" | "codex") => deps.env.INSPA_NO_BUNDLED_AGENT !== "1" && bundledAgentPresent(bin));
 
   // #1390: one "Get Claude Code" download at a time; its state wins over what is on disk while it runs or failed.
   let download: { state: Extract<AgentInstall, { state: "downloading" | "failed" }>; abort?: AbortController } | undefined;
