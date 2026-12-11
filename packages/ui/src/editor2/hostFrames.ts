@@ -56,7 +56,7 @@ function viewportFor(w: number, h: number): Screen["viewport"] {
   return SCREEN_VIEWPORTS.find((v) => v.w === w && v.h === h)?.id ?? "custom";
 }
 
-type Change = { x?: number; y?: number; w?: number; h?: number; name?: string };
+type Change = { x?: number; y?: number; w?: number; h?: number; name?: string; route?: string };
 
 /**
  * The layout with one frame changed: a screen's place, size or label, or a scratch draft's place, size or name.
@@ -76,7 +76,7 @@ export function withFrame(ws: WorkspaceDoc, id: string, c: Change, notes?: reado
   if (id.startsWith("bd:")) {
     const drafts = blankDraftsOf(ws);
     if (!drafts.some((d) => `bd:${d.id}` === id)) return null;
-    const { name, ...box } = c;
+    const { name, route: _route, ...box } = c;
     const moved = drafts.map((d) => (`bd:${d.id}` === id ? { ...d, ...box } : d));
     return withBlankDrafts(ws, name ? renameDraft(moved, id.slice(3), name) : moved);
   }
@@ -210,6 +210,10 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
       move: (id, x, y) => void write(id, { x, y }),
       resize: (id, w, h) => void write(id, { w, h }),
       rename: (id, name) => void write(id, { name }),
+      // SR-3 (#1140): Keep the page a screen landed on as its route (a layout screen only).
+      keepRoute: (id, route) => {
+        if (route.startsWith("/") && doc.getState().frames.some((f) => f.id === id && !f.draft && f.route)) void write(id, { route });
+      },
     };
   }, [api, doc, store]);
 
