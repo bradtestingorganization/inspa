@@ -236,8 +236,8 @@ test("V3-10 Viewing banner: Restore to here adds one Restore turn from the banne
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
   await expect(page.getByTestId("editor-toast").filter({ hasText: "Restored. 1 turn undone" })).toBeVisible({ timeout: 5000 });
   await expect(page.getByTestId("editor-toast-action")).toHaveText("Undo restore");
-  // Focus stays in History rather than falling to the page as the banner leaves.
-  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="history"]'))).toBe(true);
+  // Focus goes to the turn restored to, rather than falling to the page as the banner leaves.
+  await expect(list.getByTestId("history-entry").filter({ hasText: "Banner one change" })).toBeFocused();
 
   // The newest turn is now: arrowing to it shows no banner, so there is no Restore to here to press.
   await list.getByTestId("history-entry").first().focus();

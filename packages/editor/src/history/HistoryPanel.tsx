@@ -293,7 +293,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   );
 
   // The Viewing banner's Restore to here (V3-10 Anatomy › Viewing banner) asks through the view store; the restore is
-  // the card's own (one new Restore turn, the toast with Undo restore). Focus stays in History, as the banner leaves.
+  // the card's own (one new Restore turn, the toast with Undo restore).
   const restoreAsk = useView((s) => s.historyRestoreAsk);
   useEffect(() => {
     if (restoreAsk === null) return;
@@ -302,7 +302,9 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     if (!e) return;
     previewBy.current = null;
     handleRestore(e);
-    panelRef.current?.focus();
+    // Focus goes to the turn you restored to (the banner and its button are leaving), never to the page.
+    const card = panelRef.current?.querySelector<HTMLElement>(`[data-testid="history-entry"][data-entry="${e.id}"]`);
+    (card ?? panelRef.current)?.focus({ preventScroll: true });
   }, [restoreAsk, completed, handleRestore, view]);
 
   // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
