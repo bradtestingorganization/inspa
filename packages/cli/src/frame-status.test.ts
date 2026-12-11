@@ -592,23 +592,26 @@ describe("webpack rebuilds (FR-8, #950)", () => {
 
   it("Next webpack: a rebuild whose hash did not move clears nothing", () => {
     void tracker.report({ frameId: "invoices", status: crash });
-    return tracker.idle().then(() => {
-      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "sync", hash: "a1", errors: [] } });
-      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
-      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "a1", errors: [] } });
-      expect(tracker.status("invoices")).toEqual(crash);
-      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
-      tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "b2", errors: [] } });
-      expect(tracker.status("invoices")).toBeUndefined();
-      // A socket that closed forgets it was Turbopack's: a new socket with that number is read as webpack again.
-      tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "turbopack-connected", data: {} } });
-      tracker.signal({ kind: "relay-lost", via: "next", socket: 6 });
-      return tracker.report({ frameId: "invoices", status: crash });
-    }).then(() => {
-      tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "building" } });
-      tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "built", hash: "c3", errors: [] } });
-      expect(tracker.status("invoices")).toBeUndefined();
-    });
+    return tracker
+      .idle()
+      .then(() => {
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "sync", hash: "a1", errors: [] } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "a1", errors: [] } });
+        expect(tracker.status("invoices")).toEqual(crash);
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "b2", errors: [] } });
+        expect(tracker.status("invoices")).toBeUndefined();
+        // A socket that closed forgets it was Turbopack's: a new socket with that number is read as webpack again.
+        tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "turbopack-connected", data: {} } });
+        tracker.signal({ kind: "relay-lost", via: "next", socket: 6 });
+        return tracker.report({ frameId: "invoices", status: crash });
+      })
+      .then(() => {
+        tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "built", hash: "c3", errors: [] } });
+        expect(tracker.status("invoices")).toBeUndefined();
+      });
   });
 
   it("reads a rebuild per socket: a build started on one socket and ended on another is no rebuild, and a lost socket forgets its start", () => {

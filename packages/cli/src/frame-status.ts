@@ -374,7 +374,8 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
    */
   const webpackRan = (via: "next" | "webpack", socket: number | undefined, message: unknown): void => {
     if (socket === undefined) return;
-    const msg = message && typeof message === "object" ? (message as { action?: unknown; type?: unknown; errors?: unknown; hash?: unknown; data?: unknown }) : null;
+    const msg =
+      message && typeof message === "object" ? (message as { action?: unknown; type?: unknown; errors?: unknown; hash?: unknown; data?: unknown }) : null;
     const what = via === "next" ? msg?.action : msg?.type;
     if (via === "next" && what === "turbopack-connected") {
       turbopack.add(socket);
