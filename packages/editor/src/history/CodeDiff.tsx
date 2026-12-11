@@ -54,12 +54,15 @@ function Finding({ f, line }: { f: LineFinding; line?: number }) {
   );
 }
 
-/** The findings on one added line, in a row right under it; in Split, under the new (right) side where the line is. */
+/**
+ * The findings on one added line, in a row right under it, lined up with its code: Inline skips the two line-number
+ * cells, Split skips the old (left) side, so they sit under the new side where the line is.
+ */
 function FindingRow({ fs, cols }: { fs: readonly LineFinding[]; cols: number }) {
   return (
     <tr className="ed-cd-fi-row" data-testid="history-code-findings">
-      {cols === 4 && <td colSpan={2} />}
-      <td colSpan={cols === 4 ? 2 : cols}>
+      <td colSpan={2} />
+      <td colSpan={cols - 2}>
         {fs.map((f, i) => (
           <Finding key={i} f={f} />
         ))}

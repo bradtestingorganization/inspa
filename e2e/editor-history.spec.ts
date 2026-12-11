@@ -489,15 +489,12 @@ test("one change opened › Code: the check's findings sit under the added line 
   const { session } = (await (await get("/api/session")).json()) as { session: { steps: Array<{ n: number; kind: string; files?: string[] }> } };
   const checks = new Map<number, unknown>();
   for (const step of session.steps.filter((x) => x.kind === "prompt" && (x.files ?? []).some((f) => f.endsWith("StateMessage.tsx")))) {
-    const diff = await (await get(`/api/session/diff?step=${step.n}`)).text();
-    // The new-file numbers of this step's added lines in StateMessage.tsx, read off its hunks.
+    const { diffs } = (await (await get(`/api/session/diff?step=${step.n}`)).json()) as { diffs: Array<{ file: string; diff?: string }> };
+    // The new-file numbers of this step's added lines in StateMessage.tsx, read off its hunks (`GET /api/session/diff`).
     const added: number[] = [];
-    let inFile = false;
     let at = 0;
-    for (const raw of diff.split("\n")) {
-      if (raw.startsWith("# ")) inFile = raw.slice(2).trim() === REL;
-      else if (!inFile) continue;
-      else if (raw.startsWith("@@")) at = Number(/\+(\d+)/.exec(raw)?.[1] ?? 0);
+    for (const raw of (diffs.find((d) => d.file === REL)?.diff ?? "").split("\n")) {
+      if (raw.startsWith("@@")) at = Number(/\+(\d+)/.exec(raw)?.[1] ?? 0);
       else if (raw.startsWith("+") && !raw.startsWith("+++")) added.push(at++);
       else if (raw.startsWith(" ")) at++;
     }
@@ -540,9 +537,12 @@ test("one change opened › Code: the check's findings sit under the added line 
   const file = code.locator(`[data-testid="history-code-file"][data-file="${REL}"]`);
   await expect(file).toBeVisible({ timeout: 10_000 });
 
-  // Inline: one row of findings, right under the added line it flags (its new number), both findings in it.
+  // Inline: one row of findings, right under the added line it flags (its new number), both findings in it, lined up
+  // with the code (the two line-number cells stay empty).
   const row = file.getByTestId("history-code-findings");
   await expect(row).toHaveCount(1);
+  await expect(row.locator("> td")).toHaveCount(2);
+  await expect(row.locator("> td").first()).toHaveAttribute("colspan", "2");
   const notes = row.getByTestId("history-code-finding");
   await expect(notes).toHaveText(["#d92d20 is not a token; use --color-danger", "Says “click here” · copy"]);
   await expect(notes.first()).toHaveClass(/ed-cd-fi--block/);

@@ -530,12 +530,15 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  padding: 2px 10px 3px calc(1.2em + 10px);
+  padding: 2px 10px 3px calc(1.2em + 6px);
   background: color-mix(in srgb, var(--code-hl) 10%, transparent);
   color: var(--code-ink);
   font: var(--fw-regular) 11px / 16px var(--sans);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.ed-cd-split .ed-cd-fi {
+  padding-left: 6px;
 }
 .ed-cd-fi--block {
   background: color-mix(in srgb, var(--code-del) 12%, transparent);
