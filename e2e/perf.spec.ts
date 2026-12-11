@@ -889,16 +889,39 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       const menu = tab.getByTestId("editor-props").locator('[data-prop="variant"]').getByRole("combobox", { name: "variant" });
       await expect(menu).toHaveValue("secondary", { timeout: 15_000 });
       let current = "secondary";
+      let lostFlips = 0;
+      let propsReadAt = Date.now();
+      const onProps = (r: { url(): string }) => {
+        if (r.url().includes("/api/props?")) propsReadAt = Date.now();
+      };
+      tab.on("request", onProps);
+      tab.on("response", onProps);
       /** One direct edit: the menu flipped, then ms from its change event to the file holding the new value. */
       const writeOnce = async () => {
         const next = current === "secondary" ? "primary" : "secondary";
-        await tab.evaluate(() => {
-          const w = window as unknown as { __written?: number };
-          delete w.__written;
-          window.addEventListener("change", (e) => (w.__written = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
-        });
-        const wrote = tab.waitForResponse((r) => r.url().includes("/api/prop-edit"));
-        await menu.selectOption(next);
+        // A flip made while the Inspector replaces its row (its re-read after the last write's hot reload) is lost:
+        // no write is sent. Such a flip is made again, and timed from the change that was sent.
+        let wrote: ReturnType<typeof tab.waitForResponse> | undefined;
+        for (let attempt = 0; !wrote; attempt++) {
+          await tab.evaluate(() => {
+            const w = window as unknown as { __written?: number };
+            delete w.__written;
+            window.addEventListener("change", (e) => (w.__written = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
+          });
+          const sent = tab.waitForRequest((r) => r.url().includes("/api/prop-edit"), { timeout: 2_000 });
+          const res = tab.waitForResponse((r) => r.url().includes("/api/prop-edit"), { timeout: 15_000 });
+          res.catch(() => undefined);
+          await menu.selectOption(next);
+          if (
+            await sent.then(
+              () => true,
+              () => false,
+            )
+          )
+            wrote = res;
+          else if (attempt >= 3) throw new Error(`the Inspector sent no write for variant ${next} in ${attempt + 1} tries`);
+          else lostFlips++;
+        }
         const want = callSite(next);
         const deadline = Date.now() + 10_000;
         let at = 0;
@@ -918,6 +941,10 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         // Inspector reads it back (the next write's `expect` must be the file's value).
         await expect(live.locator(`.btn--${next}`, { hasText: "Export" })).toHaveCount(1, { timeout: 15_000 });
         await expect(menu).toHaveValue(next, { timeout: 15_000 });
+        // After a write the Inspector reads the call site again (`/api/props`), and again once the hot reload has
+        // re-resolved the selection; a flip while its row is being replaced is lost. Wait until those reads are done.
+        await expect.poll(() => Date.now() - propsReadAt, { timeout: 15_000, intervals: [50] }).toBeGreaterThan(400);
+        await expect(menu).toHaveValue(next, { timeout: 15_000 });
         return at - start!;
       };
       await metric("written", async () => {
@@ -926,6 +953,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         return out.slice(-SAMPLES);
       });
       if (current !== "secondary") await writeOnce();
+      if (lostFlips) console.log(`written: ${lostFlips} flips of the Inspector's menu sent no write and were made again`);
       expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
 
       await tab.keyboard.press("Escape");
@@ -941,7 +969,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         await tab.keyboard.type(`Softer pill ${++prompts}`);
         // The cards already there are marked, so the sign armed is this run's new card.
         await tab.evaluate(() => {
-          for (const el of document.querySelectorAll('[data-testid="run-card"]')) el.setAttribute("data-perf-seen", "");
+          document.querySelectorAll('[data-testid="run-card"]').forEach((el) => el.setAttribute("data-perf-seen", ""));
         });
         const edit = tab.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
         await armVisibleClick(tab, '[data-testid="run-card"]:not([data-perf-seen])', true, "keydown");
