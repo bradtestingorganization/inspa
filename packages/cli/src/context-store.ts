@@ -153,7 +153,9 @@ function linkFile(title: string, url: string, page?: LinkPage): string {
 function linkFileFor(dir: string, url: string): string | undefined {
   let names: string[];
   try {
-    names = readdirSync(dir).filter((n) => n.endsWith(".link.md")).sort();
+    names = readdirSync(dir)
+      .filter((n) => n.endsWith(".link.md"))
+      .sort();
   } catch {
     return undefined;
   }

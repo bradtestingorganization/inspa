@@ -109,7 +109,9 @@ describe("addLinkContextIn (#1216)", () => {
     expect(e).toMatchObject({ name: "brief.link.md", kind: "link", title: "Q4 brief & goals" });
     expect(e.note).toBeUndefined();
     const body = readFileSync(path.join(dir, e.name), "utf8");
-    expect(body).toMatch(/^# Q4 brief & goals\n\n<http:\/\/127\.0\.0\.1:\d+\/brief>\n\nFetched \d{4}-\d\d-\d\dT[^\n]+\.\n\nQ4 brief\nInvoices should feel calm\.\nOverdue gets one quiet colour\.\n$/);
+    expect(body).toMatch(
+      /^# Q4 brief & goals\n\n<http:\/\/127\.0\.0\.1:\d+\/brief>\n\nFetched \d{4}-\d\d-\d\dT[^\n]+\.\n\nQ4 brief\nInvoices should feel calm\.\nOverdue gets one quiet colour\.\n$/,
+    );
     expect(listContextIn(dir)).toEqual([expect.objectContaining({ name: "brief.link.md", title: "Q4 brief & goals" })]);
   });
 
