@@ -60,6 +60,7 @@ function tokensOf(element: unknown, into: Map<string, string>): void {
 /** Take the selection a frame reports, with its tokens; forget it when the frame says it is gone. */
 export function noteFrameMessage(data: unknown): void {
   if (!isObject(data) || typeof data.type !== "string") return;
+  for (const listener of [...frameListeners]) listener(data);
   if (data.type === "inspa:ready" || data.type === "inspa:deselect" || data.type === "inspa:selection-lost") {
     tokens = new Map();
     tokensChanged();
@@ -341,6 +342,47 @@ function untokened(value: unknown, into: Set<string>, depth = 0): void {
 /** How long a location waits for the page's proof (see `proveLocations`). */
 const PROOF_WAIT_MS = 1500;
 
+/** Told of every frame message `noteFrameMessage` takes, before it is taken. */
+const frameListeners = new Set<(data: Record<string, unknown>) => void>();
+
+/**
+ * Resolves once the page has answered for `location`: a token is held for it, or a frame reported a
+ * selection at that location (as its element or its call site) without one, which is all that page can
+ * say (#1586: a request is never held for the whole wait by a page that makes no tokens). Else after `ms`.
+ */
+function proofOf(location: string, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      changeListeners.delete(check);
+      frameListeners.delete(answer);
+      clearTimeout(timer);
+      resolve();
+    };
+    const check = () => {
+      if (tokens.get(location) !== undefined) done();
+    };
+    // Taken before the message is: a selection with the location's token ends the wait through `check`.
+    const answer = (data: Record<string, unknown>) => {
+      if (data.type === "inspa:select" && (data.src === location || data.usage === location)) queueMicrotask(done);
+    };
+    const timer = setTimeout(done, ms);
+    changeListeners.add(check);
+    frameListeners.add(answer);
+  });
+}
+
+/** The locations a request's JSON body names that no held token covers (none when it has no string body). */
+function untokenedIn(body: unknown): Set<string> {
+  const missing = new Set<string>();
+  if (typeof body !== "string" || !body.includes(":")) return missing;
+  try {
+    untokened(JSON.parse(body), missing);
+  } catch {
+    // not JSON: no locations to prove
+  }
+  return missing;
+}
+
 /**
  * Editor 2 selects on the canvas without the frame's `inspa:select` (its overlay reads the boxes), so the tokens
  * held can be those of an earlier selection made another way (a Checks or Comments row, the layers tree): a request
@@ -354,7 +396,7 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
   // One at a time: each `inspa:select` replaces the held tokens whole, so the proofs are collected and put back together.
   const proven = new Map<string, string>();
   for (const src of locations) {
-    const waiting = newTokenFor(src, undefined, PROOF_WAIT_MS);
+    const waiting = proofOf(src, PROOF_WAIT_MS);
     for (const frame of frames) {
       try {
         frame.contentWindow?.postMessage({ type: "inspa:select-src", version: PROTOCOL_VERSION, src }, "*");
@@ -373,23 +415,18 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
 /** One request, bound to the selection as it is when it is made (see `withSelection`). */
 function sendOnce(fetchImpl: typeof fetch): typeof fetch {
   return async (rawInput, rawInit) => {
+    // A location of the body the selection holds no token for is proven again by the page first (see `proveLocations`);
+    // a request that got one goes bound at once, as the paths the server has refused a plain location on do. That holds
+    // with no tokens held at all (#1586): on a fresh editor 2 the canvas has selected without `inspa:select`, so the
+    // composer's first prompt names a location the selection never had a token for.
+    const missing = untokenedIn(rawInit?.body);
+    const proved = missing.size ? await proveLocations(missing) : false;
+    // Nothing held, nothing proven (a page that makes no tokens): the request goes exactly as it was given.
     if (!tokens.size) return fetchImpl(rawInput, rawInit);
     const [input, headed] = withTokensHeader(rawInput, rawInit);
     const renewed = typeof headed?.body === "string" ? renewBody(headed.body) : headed?.body;
     const init = renewed === headed?.body ? headed : { ...headed, body: renewed };
     const path = pathOf(input);
-    // A location of the body the selection holds no token for is proven again by the page first (see `proveLocations`);
-    // a request that got one goes bound at once, as the paths the server has refused a plain location on do.
-    let proved = false;
-    if (typeof init?.body === "string") {
-      const missing = new Set<string>();
-      try {
-        untokened(JSON.parse(init.body), missing);
-      } catch {
-        // not JSON: no locations to prove
-      }
-      if (missing.size) proved = await proveLocations(missing);
-    }
     // The request is bound now, from the selection as it is when the request is made: if it has
     // to go again, what goes is this, not whatever the selection has become by then.
     const url = typeof input === "string" ? bindUrl(input) : input;
