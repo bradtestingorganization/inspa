@@ -5,8 +5,17 @@
  * zod-only so the draft host's iframe and the MCP tools can read a scene without pulling Yjs in.
  *
  * Layout in the doc: `scene.layers`: id → Y.Map of the layer's fields (each value is plain JSON, so two people editing
- * different fields of one layer merge); `scene.children`: parent id ("" is the canvas) → Y.Array of child ids, back to
- * front. The same op through `applySceneOp` (protocol) and `applyOp` here gives the same scene (yscene.test.ts).
+ * different fields of one layer merge). A layer's parent and its place among its siblings are ONE field, `@place`:
+ * `{ parent, order }`, `order` a fractional-index key (`order.ts`). Children are derived on read: a parent's layers
+ * sorted by `(order, id)`, back to front. So a move or reorder is one last-writer-wins write, and two people moving one
+ * layer at once leave it under exactly one parent, listed once (WF-1, DR-1b). A layer whose parent was deleted by
+ * someone else meanwhile sits on the canvas rather than vanishing. The same op through `applySceneOp` (protocol) and
+ * `applyOp` here gives the same scene (yscene.test.ts). `order` never leaves this file: `Layer`s and `canvas.json`
+ * keep order as list order, unchanged.
+ *
+ * Docs written before WF-1 kept `parent` on the layer and a `scene.children` map of id arrays; `migrateScene` turns
+ * them into `@place` (the layer's own `parent` wins over the arrays, duplicates are dropped), and `readScene` reads
+ * them the same way before they are migrated.
  */
 import * as Y from "yjs";
 import {
@@ -15,6 +24,7 @@ import {
   type Scene,
   type SceneJson,
   type SceneOp,
+  SceneError,
   checkSceneOp,
   descendants,
   emptyScene,
@@ -22,61 +32,173 @@ import {
   sceneFromJson,
   sceneToJson,
 } from "@inspa/protocol";
+import { keyBetween, keysBetween } from "./order.js";
+
+/** A layer's parent (null: the canvas) and its order key among that parent's children: one field, written at once. */
+interface Place {
+  parent: string | null;
+  order: string;
+}
+const PLACE = "@place";
+const MIGRATE_ORIGIN = "scene-migrate";
 
 const layersOf = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("scene.layers");
-const childrenOf = (doc: Y.Doc) => doc.getMap<Y.Array<string>>("scene.children");
+/** Before WF-1 only: parent id → Y.Array of child ids. Emptied by `migrateScene`. */
+const legacyChildrenOf = (doc: Y.Doc) => doc.getMap<Y.Array<string>>("scene.children");
+
+const key = (parent: string | null) => parent ?? ROOT;
+
+/** Places for a pre-WF-1 doc's layers that have none yet: the layer's `parent` field wins, the arrays give the order. */
+function legacyPlaces(doc: Y.Doc): Map<string, Place> {
+  const layers = layersOf(doc);
+  const parentOf = new Map<string, string | null>();
+  layers.forEach((m, id) => {
+    if (!m.has(PLACE)) parentOf.set(id, (m.get("parent") as string | null | undefined) ?? null);
+  });
+  const lists = new Map<string, string[]>();
+  const listed = new Set<string>();
+  const add = (id: string) => {
+    const k = key(parentOf.get(id)!);
+    lists.set(k, [...(lists.get(k) ?? []), id]);
+    listed.add(id);
+  };
+  const arrays = [...legacyChildrenOf(doc).entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const [parent, ids] of arrays) for (const id of ids.toArray()) if (!listed.has(id) && parentOf.has(id) && key(parentOf.get(id)!) === parent) add(id);
+  // A layer the arrays lost (the bug this layout fixes) goes after its parent's listed children, not nowhere.
+  for (const id of [...parentOf.keys()].sort()) if (!listed.has(id)) add(id);
+  const out = new Map<string, Place>();
+  for (const ids of lists.values()) {
+    const orders = keysBetween(null, null, ids.length);
+    ids.forEach((id, i) => out.set(id, { parent: parentOf.get(id)!, order: orders[i]! }));
+  }
+  return out;
+}
+
+/**
+ * Moves a doc written before WF-1 onto `@place`, in one transaction that no person's undo takes back. Every peer
+ * migrating the same doc writes the same places, so they converge. Does nothing for a doc that needs none.
+ */
+export function migrateScene(doc: Y.Doc): void {
+  const legacy = legacyChildrenOf(doc);
+  if (!legacy.size) return;
+  const places = legacyPlaces(doc);
+  doc.transact(() => {
+    const layers = layersOf(doc);
+    for (const [id, place] of places) {
+      const m = layers.get(id)!;
+      m.set(PLACE, place);
+      m.delete("parent");
+    }
+    for (const k of [...legacy.keys()]) legacy.delete(k);
+  }, MIGRATE_ORIGIN);
+}
+
+/** A layer's place as the scene sees it: a parent that no longer exists means the canvas. */
+const placeOf = (layers: Y.Map<Y.Map<unknown>>, m: Y.Map<unknown>, legacy?: Map<string, Place>, id?: string): Place => {
+  const place = (m.get(PLACE) as Place | undefined) ?? (id !== undefined ? legacy?.get(id) : undefined) ?? { parent: null, order: "a0" };
+  return place.parent !== null && !layers.has(place.parent) ? { parent: null, order: place.order } : place;
+};
+
+const toLayer = (m: Y.Map<unknown>, place: Place): Layer => {
+  const { [PLACE]: _place, ...fields } = m.toJSON() as Record<string, unknown>;
+  return { ...fields, parent: place.parent } as Layer;
+};
+
+const byOrder = (a: { order: string; id: string }, b: { order: string; id: string }) =>
+  a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 /** The scene as it is in the doc now. */
 export function readScene(doc: Y.Doc): Scene {
   const scene = emptyScene();
-  layersOf(doc).forEach((m, id) => (scene.layers[id] = m.toJSON() as Layer));
-  childrenOf(doc).forEach((a, parent) => (scene.children[parent] = a.toArray()));
+  const layers = layersOf(doc);
+  const legacy = legacyChildrenOf(doc).size ? legacyPlaces(doc) : undefined;
+  const groups = new Map<string, { id: string; order: string }[]>();
+  layers.forEach((m, id) => {
+    const place = placeOf(layers, m, legacy, id);
+    scene.layers[id] = toLayer(m, place);
+    const k = key(place.parent);
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = []));
+    g.push({ id, order: place.order });
+  });
+  for (const [parent, g] of groups) scene.children[parent] = g.sort(byOrder).map((s) => s.id);
   return scene;
 }
 
-const list = (doc: Y.Doc, parent: string): Y.Array<string> => {
-  const m = childrenOf(doc);
-  let a = m.get(parent);
-  if (!a) m.set(parent, (a = new Y.Array<string>()));
-  return a;
+/** One parent's children with their maps, back to front, leaving out `except`. */
+const siblings = (doc: Y.Doc, parent: string | null, except?: string) => {
+  const layers = layersOf(doc);
+  const out: { id: string; order: string; m: Y.Map<unknown> }[] = [];
+  layers.forEach((m, id) => {
+    if (id === except) return;
+    const place = placeOf(layers, m);
+    if (place.parent === parent) out.push({ id, order: place.order, m });
+  });
+  return out;
 };
 
-const detach = (doc: Y.Doc, id: string, parent: string) => {
-  const a = list(doc, parent);
-  const at = a.toArray().indexOf(id);
-  if (at >= 0) a.delete(at, 1);
-};
+/**
+ * The order key for a layer going to `index` among `parent`'s children (after `except`, the layer itself, is taken out).
+ * An append reads only the last key. Two people who put a layer at the same place at once get the same key (the id
+ * breaks the tie); a later insert between such a pair first gives the tied run fresh keys, in the same transaction.
+ */
+function orderAt(doc: Y.Doc, parent: string | null, index: number | undefined, except?: string): string {
+  const sibs = siblings(doc, parent, except);
+  if (index === undefined || index >= sibs.length) {
+    let last: string | null = null;
+    for (const s of sibs) if (last === null || s.order > last) last = s.order;
+    return keyBetween(last, null);
+  }
+  sibs.sort(byOrder);
+  const lo = index > 0 ? sibs[index - 1]!.order : null;
+  let hi = sibs[index]!.order;
+  if (lo !== null && hi <= lo) {
+    let end = index;
+    while (end < sibs.length && sibs[end]!.order <= lo) end++;
+    const fresh = keysBetween(lo, sibs[end]?.order ?? null, end - index);
+    for (let i = index; i < end; i++) sibs[i]!.m.set(PLACE, { parent, order: fresh[i - index]! } satisfies Place);
+    hi = fresh[0]!;
+  }
+  return keyBetween(lo, hi);
+}
 
-const attach = (doc: Y.Doc, id: string, parent: string, index?: number) => {
-  const a = list(doc, parent);
-  a.insert(Math.min(index ?? a.length, a.length), [id]);
-};
-
-/** The scene read lazily from the doc, one layer or child list at a time, so one op never reads the whole scene. */
-const lazyScene = (doc: Y.Doc): Scene => {
-  const lazy = <T>(read: (key: string) => T) => new Proxy({} as Record<string, T>, { get: (_, k) => (typeof k === "string" ? read(k) : undefined) });
-  return {
-    layers: lazy((id) => layersOf(doc).get(id)?.toJSON() as Layer | undefined) as Record<string, Layer>,
-    children: lazy((parent) => childrenOf(doc).get(parent)?.toArray()) as Record<string, string[]>,
+/** The scene read lazily from the doc, one layer at a time, so a check never reads the whole scene. */
+const lazyScene = (doc: Y.Doc): Pick<Scene, "layers"> => {
+  const layers = layersOf(doc);
+  const read = (id: string) => {
+    const m = layers.get(id);
+    return m ? toLayer(m, placeOf(layers, m)) : undefined;
   };
+  return { layers: new Proxy({} as Record<string, Layer>, { get: (_, k) => (typeof k === "string" ? read(k) : undefined) }) };
+};
+
+/** Every parent's children, for a delete's subtree: one pass over the layers. */
+const childIndex = (doc: Y.Doc): Scene => ({ layers: {}, children: readChildren(doc) });
+const readChildren = (doc: Y.Doc): Record<string, string[]> => {
+  const layers = layersOf(doc);
+  const out: Record<string, string[]> = {};
+  layers.forEach((m, id) => (out[key(placeOf(layers, m).parent)] ??= []).push(id));
+  return out;
 };
 
 /**
  * Applies one op in one transaction, so one op is one undo step. Throws `SceneError` (from the protocol's check) before
- * anything changes. `origin` names who made it: the undo manager and observers tell people apart by it. It reads only
- * the layers the op names (and, for a delete, that subtree), so it costs the same at 2,000 layers as at 20.
+ * anything changes. `origin` names who made it: the undo manager and observers tell people apart by it. A create,
+ * update, move or reorder writes only the layer it names (a move or reorder reads its new siblings' order keys).
  */
 export function applyOp(doc: Y.Doc, rawOp: SceneOp, origin?: unknown): void {
+  migrateScene(doc);
   const scene = lazyScene(doc);
   const op = normalizeSceneOp(scene, rawOp);
   checkSceneOp(scene, op);
-  const parentOf = (id: string) => (layersOf(doc).get(id)!.get("parent") as string | null) ?? ROOT;
+  if (op.op === "update" && (PLACE in op.patch || op.unset?.includes(PLACE))) throw new SceneError(`${PLACE} can't be updated`);
   doc.transact(() => {
     const layers = layersOf(doc);
     switch (op.op) {
       case "create": {
-        layers.set(op.layer.id, new Y.Map(Object.entries(op.layer)));
-        attach(doc, op.layer.id, op.layer.parent ?? ROOT, op.index);
+        const { parent, ...fields } = op.layer;
+        const place: Place = { parent, order: orderAt(doc, parent, op.index) };
+        layers.set(op.layer.id, new Y.Map<unknown>([...Object.entries(fields), [PLACE, place]]));
         break;
       }
       case "update": {
@@ -86,34 +208,42 @@ export function applyOp(doc: Y.Doc, rawOp: SceneOp, origin?: unknown): void {
         break;
       }
       case "move": {
-        detach(doc, op.id, parentOf(op.id));
-        layers.get(op.id)!.set("parent", op.parent);
-        attach(doc, op.id, op.parent ?? ROOT, op.index);
+        layers.get(op.id)!.set(PLACE, { parent: op.parent, order: orderAt(doc, op.parent, op.index, op.id) } satisfies Place);
         break;
       }
       case "reorder": {
-        const parent = parentOf(op.id);
-        detach(doc, op.id, parent);
-        attach(doc, op.id, parent, op.index);
+        const parent = placeOf(layers, layers.get(op.id)!).parent;
+        layers.get(op.id)!.set(PLACE, { parent, order: orderAt(doc, parent, op.index, op.id) } satisfies Place);
         break;
       }
       case "delete": {
-        const gone = [op.id, ...descendants(scene, op.id)];
-        detach(doc, op.id, parentOf(op.id));
-        for (const id of gone) {
-          layers.delete(id);
-          childrenOf(doc).delete(id);
-        }
+        for (const id of [op.id, ...descendants(childIndex(doc), op.id)]) layers.delete(id);
       }
     }
   }, origin);
 }
 
-/** Loads `canvas.json`'s scene (the `scene` key's value) into an empty doc, as one transaction. */
+/**
+ * Loads `canvas.json`'s scene (the `scene` key's value) into an empty doc, as one transaction. The file keeps order as
+ * list order, so each parent's children get keys in that order and the scene reads back exactly as it was written.
+ */
 export function loadScene(doc: Y.Doc, json: unknown, origin?: unknown): void {
   const scene = sceneFromJson(json);
+  migrateScene(doc);
+  const layers = layersOf(doc);
   doc.transact(() => {
-    for (const layer of sceneToJson(scene).layers) applyOp(doc, { op: "create", layer }, origin);
+    // Into a doc that already has layers, each one goes through the op (checked, appended after what is there).
+    if (layers.size) {
+      for (const layer of sceneToJson(scene).layers) applyOp(doc, { op: "create", layer }, origin);
+      return;
+    }
+    for (const ids of Object.values(scene.children)) {
+      const orders = keysBetween(null, null, ids.length);
+      ids.forEach((id, i) => {
+        const { parent, ...fields } = scene.layers[id]!;
+        layers.set(id, new Y.Map<unknown>([...Object.entries(fields), [PLACE, { parent, order: orders[i]! } satisfies Place]]));
+      });
+    }
   }, origin);
 }
 
@@ -122,4 +252,4 @@ export const saveScene = (doc: Y.Doc): SceneJson => sceneToJson(readScene(doc));
 
 /** An undo stack for one person's ops (the ones made with `origin`); a teammate's ops are not undone by it. */
 export const sceneUndo = (doc: Y.Doc, origin: unknown): Y.UndoManager =>
-  new Y.UndoManager([layersOf(doc), childrenOf(doc)], { trackedOrigins: new Set([origin]), captureTimeout: 0 });
+  new Y.UndoManager([layersOf(doc)], { trackedOrigins: new Set([origin]), captureTimeout: 0 });
