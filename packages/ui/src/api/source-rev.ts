@@ -46,38 +46,21 @@ const MAX_TOKENS = 500;
  */
 let tokens = new Map<string, string>();
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null;
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 /** The tokens one element description carries, for its own location and its call site. */
 function tokensOf(element: unknown, into: Map<string, string>): void {
-  if (
-    !isObject(element) ||
-    typeof element.src !== "string" ||
-    !isObject(element.tokens)
-  )
-    return;
+  if (!isObject(element) || typeof element.src !== "string" || !isObject(element.tokens)) return;
   for (const location of [element.src, element.usage]) {
-    const token =
-      typeof location === "string" ? element.tokens[location] : undefined;
-    if (
-      typeof location === "string" &&
-      LOCATION.test(location) &&
-      typeof token === "string" &&
-      TOKEN.exec(token)?.[1] === location
-    )
-      into.set(location, token);
+    const token = typeof location === "string" ? element.tokens[location] : undefined;
+    if (typeof location === "string" && LOCATION.test(location) && typeof token === "string" && TOKEN.exec(token)?.[1] === location) into.set(location, token);
   }
 }
 
 /** Take the selection a frame reports, with its tokens; forget it when the frame says it is gone. */
 export function noteFrameMessage(data: unknown): void {
   if (!isObject(data) || typeof data.type !== "string") return;
-  if (
-    data.type === "inspa:ready" ||
-    data.type === "inspa:deselect" ||
-    data.type === "inspa:selection-lost"
-  ) {
+  if (data.type === "inspa:ready" || data.type === "inspa:deselect" || data.type === "inspa:selection-lost") {
     tokens = new Map();
     tokensChanged();
     return;
@@ -88,20 +71,15 @@ export function noteFrameMessage(data: unknown): void {
     // A location the selection does not have is not taken.
     const next = new Map<string, string>();
     tokensOf(data.element, next);
-    if (Array.isArray(data.extras))
-      for (const element of data.extras.slice(0, MAX_TOKENS))
-        tokensOf(element, next);
-    for (const [location, token] of next)
-      if (tokens.has(location)) tokens.set(location, token);
+    if (Array.isArray(data.extras)) for (const element of data.extras.slice(0, MAX_TOKENS)) tokensOf(element, next);
+    for (const [location, token] of next) if (tokens.has(location)) tokens.set(location, token);
     tokensChanged();
     return;
   }
   if (data.type !== "inspa:select") return;
   const next = new Map<string, string>();
   tokensOf(data, next);
-  if (Array.isArray(data.multi))
-    for (const element of data.multi.slice(0, MAX_TOKENS))
-      tokensOf(element, next);
+  if (Array.isArray(data.multi)) for (const element of data.multi.slice(0, MAX_TOKENS)) tokensOf(element, next);
   tokens = next;
   tokensChanged();
 }
@@ -120,11 +98,9 @@ function bind(value: unknown, changed: { any: boolean }, depth = 0): unknown {
     return token;
   }
   if (depth > 12 || !isObject(value)) return value;
-  if (Array.isArray(value))
-    return value.map((item) => bind(item, changed, depth + 1));
+  if (Array.isArray(value)) return value.map((item) => bind(item, changed, depth + 1));
   const out: Record<string, unknown> = {};
-  for (const [name, item] of Object.entries(value))
-    out[name] = bind(item, changed, depth + 1);
+  for (const [name, item] of Object.entries(value)) out[name] = bind(item, changed, depth + 1);
   return out;
 }
 
@@ -138,11 +114,9 @@ function renew(value: unknown, changed: { any: boolean }, depth = 0): unknown {
     return now;
   }
   if (depth > 12 || !isObject(value)) return value;
-  if (Array.isArray(value))
-    return value.map((item) => renew(item, changed, depth + 1));
+  if (Array.isArray(value)) return value.map((item) => renew(item, changed, depth + 1));
   const out: Record<string, unknown> = {};
-  for (const [name, item] of Object.entries(value))
-    out[name] = renew(item, changed, depth + 1);
+  for (const [name, item] of Object.entries(value)) out[name] = renew(item, changed, depth + 1);
   return out;
 }
 
@@ -180,9 +154,7 @@ export function bindUrl(url: string): string {
   const at = url.indexOf("?");
   if (!tokens.size || at < 0) return url;
   const hash = url.indexOf("#", at);
-  const params = new URLSearchParams(
-    url.slice(at + 1, hash < 0 ? undefined : hash),
-  );
+  const params = new URLSearchParams(url.slice(at + 1, hash < 0 ? undefined : hash));
   let any = false;
   const next = new URLSearchParams();
   for (const [name, value] of params) {
@@ -190,9 +162,7 @@ export function bindUrl(url: string): string {
     if (token !== undefined) any = true;
     next.append(name, token ?? value);
   }
-  return any
-    ? `${url.slice(0, at)}?${next.toString()}${hash < 0 ? "" : url.slice(hash)}`
-    : url;
+  return any ? `${url.slice(0, at)}?${next.toString()}${hash < 0 ? "" : url.slice(hash)}` : url;
 }
 
 /** The server's answer after its own edit: the new token of each location it can tell exactly. */
@@ -202,12 +172,7 @@ export function noteSelectionUpdate(header: string | null): void {
     const update: unknown = JSON.parse(decodeURIComponent(header));
     if (!isObject(update)) return;
     for (const [location, token] of Object.entries(update)) {
-      if (
-        tokens.has(location) &&
-        typeof token === "string" &&
-        TOKEN.exec(token)?.[1] === location
-      )
-        tokens.set(location, token);
+      if (tokens.has(location) && typeof token === "string" && TOKEN.exec(token)?.[1] === location) tokens.set(location, token);
     }
     tokensChanged();
   } catch {
@@ -216,18 +181,11 @@ export function noteSelectionUpdate(header: string | null): void {
 }
 
 /** `input` and `init` with the selection's tokens in their header (a `Request` is left as it is). */
-function withTokensHeader(
-  input: RequestInfo | URL,
-  init: RequestInit | undefined,
-): [RequestInfo | URL, RequestInit | undefined] {
-  if (typeof Request !== "undefined" && input instanceof Request)
-    return [input, init];
+function withTokensHeader(input: RequestInfo | URL, init: RequestInit | undefined): [RequestInfo | URL, RequestInit | undefined] {
+  if (typeof Request !== "undefined" && input instanceof Request) return [input, init];
   try {
     const headers = new Headers(init?.headers);
-    headers.set(
-      SELECTION_TOKENS_HEADER,
-      encodeURIComponent(JSON.stringify(Object.fromEntries(tokens))),
-    );
+    headers.set(SELECTION_TOKENS_HEADER, encodeURIComponent(JSON.stringify(Object.fromEntries(tokens))));
     return [input, { ...init, headers }];
   } catch {
     return [input, init];
@@ -247,11 +205,7 @@ export const CATCH_UP_MS = 4000;
  * Resolves true once the token held for `location` is no longer `was` (the page proved the same
  * selection again for a newer text, or the selection changed), false after `ms`.
  */
-function newTokenFor(
-  location: string,
-  was: string | undefined,
-  ms: number,
-): Promise<boolean> {
+function newTokenFor(location: string, was: string | undefined, ms: number): Promise<boolean> {
   if (tokens.get(location) !== was) return Promise.resolve(true);
   return new Promise((resolve) => {
     const done = (value: boolean) => {
@@ -278,8 +232,7 @@ export const OWN_EDIT_CATCH_UP_MS = 15_000;
 const ownEdits = new Map<string, string>();
 
 const fileOf = (location: string): string => location.replace(/:\d+:\d+$/, "");
-const plainFile = (file: string): string =>
-  file.replace(/\\/g, "/").replace(/^\.\//, "");
+const plainFile = (file: string): string => file.replace(/\\/g, "/").replace(/^\.\//, "");
 
 /**
  * An edit of Inspa's own (an agent's prompt, `POST /api/edit`) changed `files` (#1754). A token the
@@ -292,10 +245,8 @@ const plainFile = (file: string): string =>
 export function noteOwnEdit(files: readonly string[]): void {
   const changed = new Set(files.map(plainFile));
   // Only the current selection's locations are kept: an older selection's tokens are never sent again.
-  for (const location of [...ownEdits.keys()])
-    if (!tokens.has(location)) ownEdits.delete(location);
-  for (const [location, token] of tokens)
-    if (changed.has(fileOf(location))) ownEdits.set(location, token);
+  for (const location of [...ownEdits.keys()]) if (!tokens.has(location)) ownEdits.delete(location);
+  for (const [location, token] of tokens) if (changed.has(fileOf(location))) ownEdits.set(location, token);
 }
 
 /** True when `token` is the one held for `location` when an own edit changed its file (see `noteOwnEdit`). */
@@ -308,6 +259,7 @@ export function resetSelection(): void {
   tokens = new Map();
   tokenPaths.clear();
   ownEdits.clear();
+  typingSince = undefined;
 }
 
 /** The paths the server has said need tokens (it refused a plain location there). */
@@ -315,14 +267,7 @@ const tokenPaths = new Set<string>();
 
 const pathOf = (input: RequestInfo | URL): string => {
   try {
-    return new URL(
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url,
-      "http://x",
-    ).pathname;
+    return new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://x").pathname;
   } catch {
     return "";
   }
@@ -344,11 +289,7 @@ const pathOf = (input: RequestInfo | URL): string => {
  * files is refused, from the first request on. Its pages make tokens as well (the plugin's modules
  * record the text they run and each stamp's mark).
  */
-export function withSelection(
-  fetchImpl: typeof fetch,
-  catchUpMs = CATCH_UP_MS,
-  ownEditMs = OWN_EDIT_CATCH_UP_MS,
-): typeof fetch {
+export function withSelection(fetchImpl: typeof fetch, catchUpMs = CATCH_UP_MS, ownEditMs = OWN_EDIT_CATCH_UP_MS): typeof fetch {
   const once = sendOnce(fetchImpl);
   return async (input, init) => {
     const sent = new Map(tokens);
@@ -357,8 +298,7 @@ export function withSelection(
     // page drew it): an edit that just landed and whose hot update is still on its way, or one that
     // failed. When the page proves the same selection again for its new text (inspa:selection-proof,
     // or an inspa:select), the request goes again once, with the new tokens; otherwise the refusal stands.
-    if (res.status !== 409 || !sent.size || typeof res.clone !== "function")
-      return res;
+    if (res.status !== 409 || !sent.size || typeof res.clone !== "function") return res;
     const answer = (await res
       .clone()
       .json()
@@ -367,24 +307,12 @@ export function withSelection(
       why?: unknown;
       at?: unknown;
     } | null;
-    if (
-      answer?.reason !== "stale-source" ||
-      (answer.why !== "rev" && answer.why !== "mark") ||
-      typeof answer.at !== "string" ||
-      !sent.has(answer.at)
-    )
+    if (answer?.reason !== "stale-source" || (answer.why !== "rev" && answer.why !== "mark") || typeof answer.at !== "string" || !sent.has(answer.at))
       return res;
     // The token went out before Inspa's own edit of that file landed on the page (#1754): its hot update
     // is on its way, and on a busy machine it can take several seconds.
     const own = ownEditOf(answer.at, sent.get(answer.at)!);
-    if (
-      !(await newTokenFor(
-        answer.at,
-        sent.get(answer.at),
-        own ? Math.max(catchUpMs, ownEditMs) : catchUpMs,
-      ))
-    )
-      return res;
+    if (!(await newTokenFor(answer.at, sent.get(answer.at), own ? Math.max(catchUpMs, ownEditMs) : catchUpMs))) return res;
     // Only the same element, proven again by the page from the node it has selected, at the same
     // location: for a write, also with the same source written there (its mark), so a change elsewhere in
     // the file. Anything else (the element moved, was changed or replaced, another selection) is not
@@ -393,23 +321,17 @@ export function withSelection(
     if (!now) return res;
     // A write goes again only for the same source written there (its mark); a read for the element as
     // the page proves it now.
-    const write =
-      (
-        init?.method ??
-        (typeof input === "object" && "method" in input ? input.method : "GET")
-      ).toUpperCase() !== "GET";
+    const write = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase() !== "GET";
     // Unless the source there changed with Inspa's own edit of the element (an agent's prompt, #1754): the
     // page that proves the same node at the same place after that edit's hot update is the page the designer
     // works on next, the one a request made a moment later would have been bound to.
-    if (write && markOf(now) !== markOf(sent.get(answer.at)!) && !own)
-      return res;
+    if (write && markOf(now) !== markOf(sent.get(answer.at)!) && !own) return res;
     return once(input, init);
   };
 }
 
 /** The mark part of a token: what is written at its location. */
-const markOf = (token: string): string =>
-  token.slice(token.lastIndexOf(".") + 1);
+const markOf = (token: string): string => token.slice(token.lastIndexOf(".") + 1);
 
 /** A source location as an editor request names one (`src/A.tsx:42:5`): a file with an extension, a line and a column. */
 const SOURCE_LOCATION = /^[^\s:][^:\n]*\.[A-Za-z]+:\d+:\d+$/;
@@ -417,44 +339,22 @@ const SOURCE_LOCATION = /^[^\s:][^:\n]*\.[A-Za-z]+:\d+:\d+$/;
 /** The locations a JSON body names that no held token covers (a plain location next to the selection's tokens). */
 function untokened(value: unknown, into: Set<string>, depth = 0): void {
   if (typeof value === "string") {
-    if (
-      value.length <= 512 &&
-      SOURCE_LOCATION.test(value) &&
-      !tokens.has(value)
-    )
-      into.add(value);
-  } else if (depth <= 12 && isObject(value))
-    for (const item of Object.values(value)) untokened(item, into, depth + 1);
+    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value)) into.add(value);
+  } else if (depth <= 12 && isObject(value)) for (const item of Object.values(value)) untokened(item, into, depth + 1);
 }
 
 /** The locations a URL's query names that no held token covers (`GET /api/text?src=`, #1399). */
 function untokenedQuery(input: RequestInfo | URL, into: Set<string>): void {
-  const url =
-    typeof input === "string"
-      ? input
-      : input instanceof URL
-        ? input.href
-        : input.url;
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const at = url.indexOf("?");
   if (at < 0) return;
   const hash = url.indexOf("#", at);
-  for (const value of new URLSearchParams(
-    url.slice(at + 1, hash < 0 ? undefined : hash),
-  ).values())
-    if (
-      value.length <= 512 &&
-      SOURCE_LOCATION.test(value) &&
-      !tokens.has(value)
-    )
-      into.add(value);
+  for (const value of new URLSearchParams(url.slice(at + 1, hash < 0 ? undefined : hash)).values())
+    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value)) into.add(value);
 }
 
 /** The locations a request names (its query, and its JSON body) that no held token covers. */
-function untokenedIn(
-  input: RequestInfo | URL,
-  body: unknown,
-  query: boolean,
-): Set<string> {
+function untokenedIn(input: RequestInfo | URL, body: unknown, query: boolean): Set<string> {
   const missing = new Set<string>();
   if (query) untokenedQuery(input, missing);
   if (typeof body === "string") {
@@ -477,6 +377,20 @@ async function refusedForToken(res: Response): Promise<boolean> {
   return answer?.reason === "stale-source" && answer.why === "no-token";
 }
 
+/** When a frame last offered an element's text for typing (`inspa:text-request`), until it says the typing ended. */
+let typingSince: number | undefined;
+/** Most a text request holds proofs back for, should the typing never begin (the host refused it) or its end never come. */
+const TYPING_MS = 60_000;
+const typingInFrame = (): boolean => typingSince !== undefined && Date.now() - typingSince < TYPING_MS;
+
+/** A frame's text editing, as its messages tell it: proofs wait while the designer types (see `proveLocations`). */
+export function noteTyping(data: unknown): void {
+  if (!isObject(data) || typeof data.type !== "string") return;
+  if (data.type === "inspa:text-request") typingSince = Date.now();
+  else if (data.type === "inspa:text-commit" || data.type === "inspa:text-cancel" || data.type === "inspa:ready" || data.type === "inspa:deselect")
+    typingSince = undefined;
+}
+
 /** How long a location waits for the page's proof (see `proveLocations`). */
 const PROOF_WAIT_MS = 1500;
 
@@ -488,11 +402,9 @@ const PROOF_WAIT_MS = 1500;
  * request goes with the token the page proves for it now, which is the one the selection has.
  */
 async function proveLocations(locations: Set<string>): Promise<boolean> {
-  const frames =
-    typeof document === "undefined"
-      ? []
-      : [...document.querySelectorAll("iframe")];
-  if (!frames.length) return false;
+  const frames = typeof document === "undefined" ? [] : [...document.querySelectorAll("iframe")];
+  // A proof selects the location in the frame: never while the designer types in it (#1399), which would end the typing.
+  if (!frames.length || typingInFrame()) return false;
   // One at a time: each `inspa:select` replaces the held tokens whole, so the proofs are collected and put back together.
   const proven = new Map<string, string>();
   for (const src of locations) {
@@ -505,10 +417,7 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
     const waiting = newTokenFor(src, undefined, PROOF_WAIT_MS);
     for (const frame of frames) {
       try {
-        frame.contentWindow?.postMessage(
-          { type: "inspa:select-src", version: PROTOCOL_VERSION, src },
-          "*",
-        );
+        frame.contentWindow?.postMessage({ type: "inspa:select-src", version: PROTOCOL_VERSION, src }, "*");
       } catch {
         // a frame that cannot be reached does not prove anything
       }
@@ -532,14 +441,13 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
       const res = await fetchImpl(rawInput, rawInit);
       if (!(await refusedForToken(res))) return res;
       tokenPaths.add(path);
-      if (!(await proveLocations(untokenedIn(rawInput, rawInit?.body, true))))
-        return res;
+      // Its locations may have been proven while it went (another request's proof): then it goes bound at once.
+      const missing = untokenedIn(rawInput, rawInit?.body, true);
+      if (missing.size ? !(await proveLocations(missing)) : !tokens.size) return res;
     }
     const [input, headed] = withTokensHeader(rawInput, rawInit);
-    const renewed =
-      typeof headed?.body === "string" ? renewBody(headed.body) : headed?.body;
-    const init =
-      renewed === headed?.body ? headed : { ...headed, body: renewed };
+    const renewed = typeof headed?.body === "string" ? renewBody(headed.body) : headed?.body;
+    const init = renewed === headed?.body ? headed : { ...headed, body: renewed };
     // A location of the request the selection holds no token for is proven again by the page first (see `proveLocations`):
     // those of its body always, those of its query (a read like `GET /api/text?src=`) on a path the server has asked tokens
     // on. A request that got one goes bound at once, as the paths the server has refused a plain location on do.
@@ -548,8 +456,7 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
     // The request is bound now, from the selection as it is when the request is made: if it has
     // to go again, what goes is this, not whatever the selection has become by then.
     const url = typeof input === "string" ? bindUrl(input) : input;
-    const body =
-      typeof init?.body === "string" ? bindBody(init.body) : init?.body;
+    const body = typeof init?.body === "string" ? bindBody(init.body) : init?.body;
     const bound = async (): Promise<Response> => {
       const res =
         url === input && body === init?.body
@@ -569,11 +476,7 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
     tokenPaths.add(path);
     // The query's locations the selection holds no token for are proven now (#1399); what was bound goes otherwise.
     const query = untokenedIn(input, undefined, true);
-    if (
-      typeof input === "string" &&
-      query.size &&
-      (await proveLocations(query))
-    ) {
+    if (typeof input === "string" && query.size && (await proveLocations(query))) {
       const proven = bindUrl(input);
       const res2 = await fetchImpl(proven, {
         ...init,
@@ -586,9 +489,7 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
   };
 }
 
-if (
-  typeof window !== "undefined" &&
-  typeof window.addEventListener === "function"
-) {
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("message", (event) => noteFrameMessage(event.data));
+  window.addEventListener("message", (event) => noteTyping(event.data));
 }

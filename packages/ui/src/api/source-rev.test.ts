@@ -5,6 +5,7 @@ import {
   bindUrl,
   noteFrameMessage,
   noteOwnEdit,
+  noteTyping,
   noteSelectionUpdate,
   renewBody,
   resetSelection,
@@ -21,27 +22,14 @@ const THREE = `${FILE}:6:7`;
 const R1 = "1111111111111111";
 const R2 = "2222222222222222";
 const MARK = "aaaaaaaaaaaaaaaa";
-const token = (location: string, rev: string, mark = MARK) =>
-  `${location}#${rev}.${mark}`;
-const describeElement = (
-  src: string,
-  rev: string,
-  extra: Record<string, unknown> = {},
-) => ({ src, tag: "li", tokens: { [src]: token(src, rev) }, ...extra });
-const select = (
-  src: string,
-  rev: string,
-  extra: Record<string, unknown> = {},
-) => ({
+const token = (location: string, rev: string, mark = MARK) => `${location}#${rev}.${mark}`;
+const describeElement = (src: string, rev: string, extra: Record<string, unknown> = {}) => ({ src, tag: "li", tokens: { [src]: token(src, rev) }, ...extra });
+const select = (src: string, rev: string, extra: Record<string, unknown> = {}) => ({
   type: "inspa:select",
   version: 1,
   ...describeElement(src, rev, extra),
 });
-const json = (
-  status: number,
-  body: unknown,
-  headers: Record<string, string> = {},
-) =>
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json", ...headers },
@@ -70,31 +58,22 @@ describe("a selection made without inspa:select is proven again before its reque
       },
     };
     const sent: { headers?: unknown; body?: string }[] = [];
-    const fetchImpl = (async (
-      _i: unknown,
-      init?: { body?: string; headers?: unknown },
-    ) => {
+    const fetchImpl = (async (_i: unknown, init?: { body?: string; headers?: unknown }) => {
       sent.push(init ?? {});
       // The server holds a plain location to the header's tokens: refused until the body carries one.
-      return init?.body?.includes("#")
-        ? json(200, { ok: true })
-        : json(409, NO_TOKEN);
+      return init?.body?.includes("#") ? json(200, { ok: true }) : json(409, NO_TOKEN);
     }) as unknown as typeof fetch;
     const real = document.querySelectorAll.bind(document);
-    (document as unknown as { querySelectorAll: unknown }).querySelectorAll =
-      () => [frame];
+    (document as unknown as { querySelectorAll: unknown }).querySelectorAll = () => [frame];
     try {
       await withSelection(fetchImpl)("/api/edit", {
         method: "POST",
         body: JSON.stringify({ selection: { src: THREE } }),
       });
     } finally {
-      (document as unknown as { querySelectorAll: unknown }).querySelectorAll =
-        real;
+      (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
     }
-    expect(posted).toEqual([
-      { type: "inspa:select-src", version: 1, src: THREE },
-    ]);
+    expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]!.body!)).toEqual({
       selection: { src: token(THREE, R1) },
@@ -106,9 +85,7 @@ describe("a selection made without inspa:select is proven again before its reque
     const bodies: string[] = [];
     const fetchImpl = (async (_i: unknown, init?: { body?: string }) => {
       bodies.push(init?.body ?? "");
-      return init?.body?.includes("#")
-        ? json(200, { ok: true })
-        : json(409, NO_TOKEN);
+      return init?.body?.includes("#") ? json(200, { ok: true }) : json(409, NO_TOKEN);
     }) as unknown as typeof fetch;
     await withSelection(fetchImpl)("/api/edit", {
       method: "POST",
@@ -123,9 +100,7 @@ describe("a selection made without inspa:select is proven again before its reque
 describe("#1399: the inspector's read of a selection made without inspa:select carries its token (no build plugin)", () => {
   const USAGE = "src/qa/Page.tsx:9:5";
   /** A frame whose page answers `inspa:select-src` with the element's description and its tokens (its call site's too). */
-  const withFrame = async <T>(
-    run: (posted: { type: string; src: string }[]) => Promise<T>,
-  ): Promise<T> => {
+  const withFrame = async <T>(run: (posted: { type: string; src: string }[]) => Promise<T>): Promise<T> => {
     const posted: { type: string; src: string }[] = [];
     const frame = {
       contentWindow: {
@@ -146,13 +121,11 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
       },
     };
     const real = document.querySelectorAll.bind(document);
-    (document as unknown as { querySelectorAll: unknown }).querySelectorAll =
-      () => [frame];
+    (document as unknown as { querySelectorAll: unknown }).querySelectorAll = () => [frame];
     try {
       return await run(posted);
     } finally {
-      (document as unknown as { querySelectorAll: unknown }).querySelectorAll =
-        real;
+      (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
     }
   };
   /** A server without the plugin: `GET /api/text` refuses a location that is not its token. */
@@ -161,12 +134,8 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
       const url = String(input);
       urls.push(url);
       const q = new URL(url, "http://x").searchParams;
-      const proven = [q.get("src"), q.get("usage")].every(
-        (v) => v === null || v.includes("#"),
-      );
-      return proven
-        ? json(200, { editable: true, text: "Home", src: q.get("src") })
-        : json(409, NO_TOKEN);
+      const proven = [q.get("src"), q.get("usage")].every((v) => v === null || v.includes("#"));
+      return proven ? json(200, { editable: true, text: "Home", src: q.get("src") }) : json(409, NO_TOKEN);
     }) as unknown as typeof fetch;
 
   it("with no tokens held, the refused read is proven by the page and goes again with the element's and its call site's tokens", async () => {
@@ -174,9 +143,7 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
     const info = await withFrame(async (posted) => {
       const got = await createApi("", server(urls)).readText!(THREE, USAGE);
       // One proof: the page's answer for the element carries its call site's token too.
-      expect(posted).toEqual([
-        { type: "inspa:select-src", version: 1, src: THREE },
-      ]);
+      expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
       return got;
     });
     expect(info).toMatchObject({ editable: true, text: "Home" });
@@ -192,28 +159,34 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
     await withFrame(async () => {
       const api = createApi("", server(urls));
       expect(await api.readText!(THREE)).toMatchObject({ editable: true });
-      expect(
-        urls.map((u) => new URL(u, "http://x").searchParams.get("src")),
-      ).toEqual([THREE, token(THREE, R1)]);
+      expect(urls.map((u) => new URL(u, "http://x").searchParams.get("src"))).toEqual([THREE, token(THREE, R1)]);
       // The canvas selects another element (no inspa:select): its read goes proven at once, no refusal first.
       noteFrameMessage({ type: "inspa:deselect", version: 1 });
       const FOUR = `${FILE}:7:7`;
       expect(await api.readText!(FOUR)).toMatchObject({ editable: true });
-      expect(
-        urls
-          .slice(2)
-          .map((u) => new URL(u, "http://x").searchParams.get("src")),
-      ).toEqual([token(FOUR, R1)]);
+      expect(urls.slice(2).map((u) => new URL(u, "http://x").searchParams.get("src"))).toEqual([token(FOUR, R1)]);
+    });
+  });
+
+  it("while the designer types in a frame, nothing is proven there (a proof selects in the frame and would end the typing)", async () => {
+    const urls: string[] = [];
+    await withFrame(async (posted) => {
+      const api = createApi("", server(urls));
+      // The frame offers the heading's text for typing; an inspector read of another element goes meanwhile.
+      noteTyping({ type: "inspa:text-request", version: 1, src: TWO });
+      await expect(api.readText!(THREE)).rejects.toMatchObject({ status: 409 });
+      expect(posted).toEqual([]);
+      // The typing ends: the next read is proven again.
+      noteTyping({ type: "inspa:text-commit", version: 1, src: TWO, text: "x" });
+      expect(await api.readText!(THREE)).toMatchObject({ editable: true });
+      expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
     });
   });
 
   it("a read the server answers is passed on as it was (a page of the build plugin): nothing is proven", async () => {
     const urls: string[] = [];
     await withFrame(async (posted) => {
-      const ok = (async (input: RequestInfo | URL) => (
-        urls.push(String(input)),
-        json(200, { editable: true, text: "Home" })
-      )) as unknown as typeof fetch;
+      const ok = (async (input: RequestInfo | URL) => (urls.push(String(input)), json(200, { editable: true, text: "Home" }))) as unknown as typeof fetch;
       expect(await createApi("", ok).readText!(THREE)).toMatchObject({
         editable: true,
       });
@@ -237,10 +210,7 @@ describe("a token belongs to the selection it came with", () => {
     noteFrameMessage({
       type: "inspa:tree",
       version: 1,
-      nodes: [
-        describeElement(TWO, R2),
-        { src: THREE, tokens: { [THREE]: token(THREE, R2) } },
-      ],
+      nodes: [describeElement(TWO, R2), { src: THREE, tokens: { [THREE]: token(THREE, R2) } }],
     });
     noteFrameMessage({
       type: "inspa:computed-style",
@@ -251,9 +221,7 @@ describe("a token belongs to the selection it came with", () => {
     // which the server refuses (the file is R2): the edit cannot land on the element that moved in.
     expect(tokenFor(TWO)).toBe(token(TWO, R1));
     expect(tokenFor(THREE)).toBeUndefined();
-    expect(
-      JSON.parse(bindBody(JSON.stringify({ src: TWO, other: THREE }))),
-    ).toEqual({ src: token(TWO, R1), other: THREE });
+    expect(JSON.parse(bindBody(JSON.stringify({ src: TWO, other: THREE })))).toEqual({ src: token(TWO, R1), other: THREE });
   });
 
   it("the next selection replaces it whole; a lost selection, a deselect or a page load drops it", () => {
@@ -265,22 +233,10 @@ describe("a token belongs to the selection it came with", () => {
         multi: [describeElement(THREE, R1)],
       }),
     );
-    expect([tokenFor(TWO), tokenFor(usage), tokenFor(THREE)]).toEqual([
-      token(TWO, R1),
-      token(usage, R2),
-      token(THREE, R1),
-    ]);
+    expect([tokenFor(TWO), tokenFor(usage), tokenFor(THREE)]).toEqual([token(TWO, R1), token(usage, R2), token(THREE, R1)]);
     noteFrameMessage(select(THREE, R2));
-    expect([tokenFor(TWO), tokenFor(usage), tokenFor(THREE)]).toEqual([
-      undefined,
-      undefined,
-      token(THREE, R2),
-    ]);
-    for (const gone of [
-      "inspa:deselect",
-      "inspa:selection-lost",
-      "inspa:ready",
-    ]) {
+    expect([tokenFor(TWO), tokenFor(usage), tokenFor(THREE)]).toEqual([undefined, undefined, token(THREE, R2)]);
+    for (const gone of ["inspa:deselect", "inspa:selection-lost", "inspa:ready"]) {
       noteFrameMessage(select(TWO, R1));
       noteFrameMessage({ type: gone, version: 1 });
       expect([gone, tokenFor(TWO)]).toEqual([gone, undefined]);
@@ -318,9 +274,7 @@ describe("a token belongs to the selection it came with", () => {
     );
     expect(tokenFor(TWO)).toBe(token(TWO, R2, "bbbbbbbbbbbbbbbb"));
     expect(tokenFor(THREE)).toBeUndefined();
-    noteSelectionUpdate(
-      encodeURIComponent(JSON.stringify({ [TWO]: token(THREE, R2) })),
-    ); // a token for another place
+    noteSelectionUpdate(encodeURIComponent(JSON.stringify({ [TWO]: token(THREE, R2) }))); // a token for another place
     noteSelectionUpdate("%E0%A4%A");
     noteSelectionUpdate(null);
     expect(tokenFor(TWO)).toBe(token(TWO, R2, "bbbbbbbbbbbbbbbb"));
@@ -350,9 +304,7 @@ describe("binding a request", () => {
     const untouched = JSON.stringify({ src: "src/Other.tsx:1:1", text: "x" });
     expect(bindBody(untouched)).toBe(untouched);
     expect(bindBody("not json")).toBe("not json");
-    expect(bindUrl(`/api/text?src=${encodeURIComponent(TWO)}&text=hello`)).toBe(
-      `/api/text?src=${encodeURIComponent(token(TWO, R1))}&text=hello`,
-    );
+    expect(bindUrl(`/api/text?src=${encodeURIComponent(TWO)}&text=hello`)).toBe(`/api/text?src=${encodeURIComponent(token(TWO, R1))}&text=hello`);
     expect(bindUrl("/api/text?src=other")).toBe("/api/text?src=other");
   });
 });
@@ -360,20 +312,11 @@ describe("binding a request", () => {
 describe("requests", () => {
   const record = (answers: (bound: boolean) => Response) => {
     const calls: { url: string; body: unknown }[] = [];
-    const fetchImpl = withSelection(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const body =
-          typeof init?.body === "string"
-            ? (JSON.parse(init.body) as { src?: string })
-            : undefined;
-        calls.push({ url: String(input), body });
-        return answers(
-          typeof body?.src === "string"
-            ? body.src.includes("#")
-            : String(input).includes("%23"),
-        );
-      },
-    );
+    const fetchImpl = withSelection(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { src?: string }) : undefined;
+      calls.push({ url: String(input), body });
+      return answers(typeof body?.src === "string" ? body.src.includes("#") : String(input).includes("%23"));
+    });
     return { calls, fetchImpl };
   };
   const init = (body: unknown) => ({
@@ -385,39 +328,20 @@ describe("requests", () => {
   it("with no tokens (a page of the build plugin) a request is passed on exactly as it was given", async () => {
     const seen: unknown[] = [];
     const given = init({ src: TWO });
-    await withSelection(
-      async (input: RequestInfo | URL, i?: RequestInit) => (
-        seen.push([input, i]),
-        json(200, {})
-      ),
-    )("/api/text-edit", given);
+    await withSelection(async (input: RequestInfo | URL, i?: RequestInit) => (seen.push([input, i]), json(200, {})))("/api/text-edit", given);
     expect(seen).toEqual([["/api/text-edit", given]]);
   });
 
   it("a route that needs a token says so; the request goes again with it, and that path gets tokens at once from then on", async () => {
     noteFrameMessage(select(TWO, R1));
-    const { calls, fetchImpl } = record((bound) =>
-      bound ? json(200, { ok: true }) : json(409, NO_TOKEN),
-    );
-    expect(
-      (await fetchImpl("/api/text-edit", init({ src: TWO, text: "a" }))).status,
-    ).toBe(200);
-    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([
-      TWO,
-      token(TWO, R1),
-    ]);
+    const { calls, fetchImpl } = record((bound) => (bound ? json(200, { ok: true }) : json(409, NO_TOKEN)));
+    expect((await fetchImpl("/api/text-edit", init({ src: TWO, text: "a" }))).status).toBe(200);
+    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([TWO, token(TWO, R1)]);
     await fetchImpl("/api/text-edit", init({ src: TWO, text: "b" }));
-    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([
-      TWO,
-      token(TWO, R1),
-      token(TWO, R1),
-    ]);
+    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([TWO, token(TWO, R1), token(TWO, R1)]);
     // A read by location (the query) works the same way.
     await fetchImpl(`/api/text?src=${encodeURIComponent(TWO)}`);
-    expect(calls.slice(3).map((c) => c.url)).toEqual([
-      `/api/text?src=${encodeURIComponent(TWO)}`,
-      `/api/text?src=${encodeURIComponent(token(TWO, R1))}`,
-    ]);
+    expect(calls.slice(3).map((c) => c.url)).toEqual([`/api/text?src=${encodeURIComponent(TWO)}`, `/api/text?src=${encodeURIComponent(token(TWO, R1))}`]);
   });
 
   it("a route that does not ask for tokens never gets one in place of a location (notes, the selection for MCP)", async () => {
@@ -425,33 +349,24 @@ describe("requests", () => {
     const { calls, fetchImpl } = record(() => json(200, { ok: true }));
     await fetchImpl("/api/notes", init({ src: TWO, text: "a note" }));
     await fetchImpl("/api/notes", init({ src: TWO, text: "another" }));
-    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([
-      TWO,
-      TWO,
-    ]);
+    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([TWO, TWO]);
   });
 
   it("#1754: every request carries the selection's tokens in a header, so a plain location is held to them from the first request on (with the build plugin too)", async () => {
     noteFrameMessage(select(TWO, R1));
     const headers: (string | null)[] = [];
-    const fetchImpl = withSelection(
-      async (_input: RequestInfo | URL, i?: RequestInit) => {
-        headers.push(new Headers(i?.headers).get(SELECTION_TOKENS_HEADER));
-        return json(
-          200,
-          { ok: true },
-          {
-            [SELECTION_UPDATE_HEADER]: encodeURIComponent(
-              JSON.stringify({ [TWO]: token(TWO, R2) }),
-            ),
-          },
-        );
-      },
-    );
+    const fetchImpl = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      headers.push(new Headers(i?.headers).get(SELECTION_TOKENS_HEADER));
+      return json(
+        200,
+        { ok: true },
+        {
+          [SELECTION_UPDATE_HEADER]: encodeURIComponent(JSON.stringify({ [TWO]: token(TWO, R2) })),
+        },
+      );
+    });
     await fetchImpl("/api/notes", init({ src: TWO, text: "a note" }));
-    expect(headers).toEqual([
-      encodeURIComponent(JSON.stringify({ [TWO]: token(TWO, R1) })),
-    ]);
+    expect(headers).toEqual([encodeURIComponent(JSON.stringify({ [TWO]: token(TWO, R1) }))]);
     // An edit the server held to that token says its new one, on a path that never asked for tokens too.
     expect(tokenFor(TWO)).toBe(token(TWO, R2));
     // The content type and the rest of the request are as they were given.
@@ -460,12 +375,7 @@ describe("requests", () => {
         (
           await (async () => {
             let seen: RequestInit | undefined;
-            await withSelection(
-              async (_input: RequestInfo | URL, i?: RequestInit) => (
-                (seen = i),
-                json(200, {})
-              ),
-            )("/api/x", init({ a: 1 }));
+            await withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => ((seen = i), json(200, {})))("/api/x", init({ a: 1 }));
             return seen;
           })()
         )?.headers,
@@ -483,16 +393,11 @@ describe("requests", () => {
     };
     noteFrameMessage(select(TWO, R1));
     const sent: (string | null)[] = [];
-    const fetchImpl = withSelection(
-      async (_input: RequestInfo | URL, i?: RequestInit) => {
-        const header = new Headers(i?.headers).get(SELECTION_TOKENS_HEADER);
-        sent.push(header);
-        return header?.includes(R2)
-          ? json(200, { ok: true })
-          : json(409, BEHIND);
-      },
-      2000,
-    );
+    const fetchImpl = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      const header = new Headers(i?.headers).get(SELECTION_TOKENS_HEADER);
+      sent.push(header);
+      return header?.includes(R2) ? json(200, { ok: true }) : json(409, BEHIND);
+    }, 2000);
     const pending = fetchImpl("/api/edit", init({ src: TWO, prompt: "x" }));
     await new Promise((r) => setTimeout(r, 20));
     // The hot update of the first edit lands: the page proves the same element for the new text.
@@ -543,10 +448,7 @@ describe("requests", () => {
     expect(sent).toEqual(["POST R1"]);
     sent.length = 0;
     noteFrameMessage(select(TWO, R1));
-    const read = withSelection(
-      server,
-      2000,
-    )(`/api/direct-support?src=${encodeURIComponent(TWO)}`);
+    const read = withSelection(server, 2000)(`/api/direct-support?src=${encodeURIComponent(TWO)}`);
     await new Promise((r) => setTimeout(r, 20));
     changedThere();
     expect((await read).status).toBe(200);
@@ -582,28 +484,19 @@ describe("requests", () => {
     noteFrameMessage(select(TWO, R1));
     noteOwnEdit([FILE, "src/other.css"]);
     // The wait is the own edit's, not the shorter one for a hot update Inspa knows nothing of.
-    const write = withSelection(
-      server,
-      10,
-      2000,
-    )("/api/edit", init({ src: TWO, prompt: "now the footer" }));
+    const write = withSelection(server, 10, 2000)("/api/edit", init({ src: TWO, prompt: "now the footer" }));
     await new Promise((r) => setTimeout(r, 60));
     proven();
     expect((await write).status).toBe(200);
     expect(sent).toEqual(["R1", "R2"]);
     // A token the page proved after the edit is not the edit's: a change at that place is a refusal again.
     sent.length = 0;
-    const again = withSelection(
-      async (_input: RequestInfo | URL, i?: RequestInit) => {
-        sent.push("sent");
-        return new Headers(i?.headers)
-          .get(SELECTION_TOKENS_HEADER)
-          ?.includes("cccccccccccccccc")
-          ? json(200, { ok: true })
-          : json(409, { ...BEHIND, why: "mark" });
-      },
-      2000,
-    )("/api/edit", init({ src: TWO }));
+    const again = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      sent.push("sent");
+      return new Headers(i?.headers).get(SELECTION_TOKENS_HEADER)?.includes("cccccccccccccccc")
+        ? json(200, { ok: true })
+        : json(409, { ...BEHIND, why: "mark" });
+    }, 2000)("/api/edit", init({ src: TWO }));
     await new Promise((r) => setTimeout(r, 20));
     noteFrameMessage({
       type: "inspa:selection-proof",
@@ -621,10 +514,7 @@ describe("requests", () => {
     noteFrameMessage(select(TWO, R1));
     noteOwnEdit(["src/other.tsx"]);
     sent.length = 0;
-    const elsewhere = withSelection(server, 2000)(
-      "/api/edit",
-      init({ src: TWO }),
-    );
+    const elsewhere = withSelection(server, 2000)("/api/edit", init({ src: TWO }));
     await new Promise((r) => setTimeout(r, 20));
     proven();
     expect((await elsewhere).status).toBe(409);
@@ -670,16 +560,14 @@ describe("requests", () => {
   it("the request that goes again is the one that was made: bound when it was first sent, not from what the selection is by then", async () => {
     noteFrameMessage(select(TWO, R1));
     const sent: string[] = [];
-    const fetchImpl = withSelection(
-      async (_input: RequestInfo | URL, i?: RequestInit) => {
-        const src = (JSON.parse(String(i?.body)) as { src: string }).src;
-        sent.push(src);
-        if (src.includes("#")) return json(200, { ok: true });
-        // While the plain request is being refused, the selection changes: the page now says 5:7 with a newer text.
-        noteFrameMessage(select(TWO, R2));
-        return json(409, NO_TOKEN);
-      },
-    );
+    const fetchImpl = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      const src = (JSON.parse(String(i?.body)) as { src: string }).src;
+      sent.push(src);
+      if (src.includes("#")) return json(200, { ok: true });
+      // While the plain request is being refused, the selection changes: the page now says 5:7 with a newer text.
+      noteFrameMessage(select(TWO, R2));
+      return json(409, NO_TOKEN);
+    });
     await fetchImpl("/api/text-edit", init({ src: TWO, text: "a" }));
     expect(sent).toEqual([TWO, token(TWO, R1)]);
   });
@@ -694,10 +582,7 @@ describe("requests", () => {
         error: "The preview is behind your files",
       }),
     );
-    const res = await fetchImpl(
-      "/api/text-edit",
-      init({ src: TWO, text: "a" }),
-    );
+    const res = await fetchImpl("/api/text-edit", init({ src: TWO, text: "a" }));
     expect(res.status).toBe(409);
     expect(calls).toHaveLength(1);
     const busy = record(() => json(409, { ok: false, reason: "busy" }));
@@ -717,9 +602,7 @@ describe("requests", () => {
             { ok: true },
             update
               ? {
-                  [SELECTION_UPDATE_HEADER]: encodeURIComponent(
-                    JSON.stringify(update),
-                  ),
+                  [SELECTION_UPDATE_HEADER]: encodeURIComponent(JSON.stringify(update)),
                 }
               : {},
           )
@@ -728,9 +611,7 @@ describe("requests", () => {
     // A prop edit: the place did not move, the server says its new token, and the next edit sends that one.
     await fetchImpl("/api/prop-edit", init({ src: TWO, name: "title" }));
     await fetchImpl("/api/prop-edit", init({ src: TWO, name: "title" }));
-    expect((calls.at(-1)!.body as { src: string }).src).toBe(
-      token(TWO, R2, "cccccccccccccccc"),
-    );
+    expect((calls.at(-1)!.body as { src: string }).src).toBe(token(TWO, R2, "cccccccccccccccc"));
     // A delete: the server gives no token. The location keeps the one it had, which the server now refuses.
     update = null;
     await fetchImpl("/api/prop-edit", init({ src: TWO, name: "title" }));

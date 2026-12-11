@@ -42,14 +42,9 @@ async function appPoint(page: Page, selector: string) {
   return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
 }
 
-test("a project without the build plugin: selecting a heading shows Replace text, and its edit lands in the file", async ({
-  page,
-}) => {
+test("a project without the build plugin: selecting a heading shows Replace text, and its edit lands in the file", async ({ page }) => {
   test.setTimeout(420_000);
-  dir = makeDemoCopy(
-    ".e2e-inspector-text-",
-    join(product, "e2e", "fixtures", "react-router-app"),
-  );
+  dir = makeDemoCopy(".e2e-inspector-text-", join(product, "e2e", "fixtures", "react-router-app"));
   seedWorkspace(dir, {
     schemaVersion: 1,
     screens: [
@@ -90,8 +85,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
   const reads: { status: number; src: string | null }[] = [];
   page.on("response", (r) => {
     const url = new URL(r.url());
-    if (url.pathname === "/api/text" && r.request().method() === "GET")
-      reads.push({ status: r.status(), src: url.searchParams.get("src") });
+    if (url.pathname === "/api/text" && r.request().method() === "GET") reads.push({ status: r.status(), src: url.searchParams.get("src") });
   });
 
   const doc = page.locator("[data-frame] iframe").first().contentFrame();
@@ -101,15 +95,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
     timeout: 60_000,
   });
   // No build plugin: the page runs on locations read from React, so the server needs a token for each.
-  expect(
-    await doc
-      .locator("body")
-      .evaluate(
-        () =>
-          (window as unknown as { __INSPA__?: { runtimeSource?: boolean } })
-            .__INSPA__?.runtimeSource,
-      ),
-  ).toBe(true);
+  expect(await doc.locator("body").evaluate(() => (window as unknown as { __INSPA__?: { runtimeSource?: boolean } }).__INSPA__?.runtimeSource)).toBe(true);
 
   const p = await appPoint(page, "h1");
   await page.mouse.move(p.x, p.y);
@@ -124,36 +110,24 @@ test("a project without the build plugin: selecting a heading shows Replace text
   await expect(page.getByTestId("editor-sel")).toHaveCount(1, {
     timeout: 15_000,
   });
-  await expect(
-    page.getByRole("complementary", { name: "Inspector" }),
-  ).toContainText("h1", { timeout: 15_000 });
+  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("h1", { timeout: 15_000 });
 
   // IN-5: the Design tab's Replace text, with the heading's words.
-  const replace = page
-    .getByTestId("editor-design-text")
-    .getByLabel("Replace text");
+  const replace = page.getByTestId("editor-design-text").getByLabel("Replace text");
   await expect(replace).toBeVisible({ timeout: 20_000 });
   await expect(replace).toHaveValue("Home");
   // The read that answered went with the selection's token for the heading's location.
   const answered = reads.filter((r) => r.status === 200);
   expect(answered.length, JSON.stringify(reads)).toBeGreaterThan(0);
   expect(
-    answered.every((r) =>
-      /:\d+:\d+#[0-9a-f]{16}\.[0-9a-f]{16}$/.test(r.src ?? ""),
-    ),
+    answered.every((r) => /:\d+:\d+#[0-9a-f]{16}\.[0-9a-f]{16}$/.test(r.src ?? "")),
     JSON.stringify(reads),
   ).toBe(true);
 
   await replace.fill("Welcome");
-  const written = page.waitForResponse(
-    (r) =>
-      r.request().method() === "POST" &&
-      new URL(r.url()).pathname === "/api/text-edit",
-  );
+  const written = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/text-edit");
   await replace.press("Enter");
   expect((await written).status()).toBe(200);
-  await expect
-    .poll(() => readFileSync(join(dir, FILE), "utf8"), { timeout: 15_000 })
-    .toContain(">Welcome<");
+  await expect.poll(() => readFileSync(join(dir, FILE), "utf8"), { timeout: 15_000 }).toContain(">Welcome<");
   await expect(heading).toHaveText("Welcome", { timeout: 15_000 });
 });
