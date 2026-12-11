@@ -1,3 +1,6 @@
+"use client";
+
+// A Client Component, so its heading carries a source a direct edit can change (/clients stays a Server Component).
 export default function InvoicesPage() {
   return (
     <>

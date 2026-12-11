@@ -1,10 +1,17 @@
 {
   "name": "e2e-fixture-vite-noconfig-app",
   "version": "0.0.0",
-  "description": "e2e fixture (#1389): Vite with no vite.config file and no React plugin, React from the repo. A shell and two screens (/invoices, /clients). Run in a copy under examples/ (e2e/onboarding-fixtures.spec.ts), so the repo's node_modules resolve.",
+  "description": "e2e fixture (#1389): Vite with no vite.config file and no React plugin, its dependencies declared as a real app's are but resolved from the repo's node_modules (nothing installed). A shell and two screens (/invoices, /clients). Run in a copy under examples/ (e2e/onboarding-fixtures.spec.ts), so the repo's node_modules resolve.",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "vite": "8.3.5"
   }
 }

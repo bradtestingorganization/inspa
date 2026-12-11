@@ -87,8 +87,9 @@ for (const f of ALL) {
       const doc = page.locator("[data-frame] iframe").first().contentFrame();
       const title = doc.locator("h1.page-title");
       await expect(title).toHaveText("Invoices", { timeout: 30_000 });
-      // The overlay stamped where the heading is written, so a direct edit has a place to change.
-      await expect(title).toHaveAttribute("data-inspa-src", /\.(t|j)sx:\d+:\d+$/, { timeout: 30_000 });
+      // The overlay stamped where the heading is written, so a direct edit has a place to change (Next's /invoices
+      // page is a Client Component for this; a Server Component's elements carry no client source).
+      await expect(title).toHaveAttribute("data-inspa-src", /^(src\/App\.tsx|src\/App\.jsx|app\/invoices\/page\.jsx):\d+:\d+$/, { timeout: 30_000 });
       await page.screenshot({ path: info.outputPath(`${f.name}.png`) });
       const timing = { prepareMs: prepared - t0, inspaMs: listening - prepared, overlayReadyMs: ready - listening };
       console.log(`${f.name}: ${JSON.stringify(timing)}`);

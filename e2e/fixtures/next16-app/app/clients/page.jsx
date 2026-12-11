@@ -1,3 +1,4 @@
+// A Server Component (create-next-app's default for a page): the shell's other screen.
 export default function ClientsPage() {
   return (
     <>
