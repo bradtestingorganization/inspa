@@ -50,3 +50,28 @@ like with like.
 `tasks.json` lists sets: a gate 11 prompts file and the app its tasks run on, both relative to `tasks.json`. Add a
 set to score another app (`--tasks <file>` runs a different list). A prompt's gate 11 `agent` field
 (`fake:stubborn`) is ignored here: every agent gets the same prompt, and bad behaviour comes only from `--fake-mode`.
+
+### The platform's task set (`scripts/eval/tasks.json`, #1528)
+
+`--tasks scripts/eval/tasks.json` runs the platform's canonical set instead: 24 tasks across seven categories on
+Ledgerly and two real-world apps. Each task's run directory is named after its own id, so
+`node scripts/eval/check.mjs <out>/runs` scores the run (check.mjs also checks content and the DOM, so its verdict
+is stricter than this table's). How its fields are read:
+
+- `target: null` (nothing-selected, new-screen) runs as an open run, anchored and told about the app's screens the
+  way the prompt bar does it with nothing selected (core's `openRunContext`); such a step is always on target.
+- `expect.landed: false` (should-refuse) passes when nothing lands and fails with "landed: should have refused".
+- `expect.allow` replaces "the target's own file" as the scope, and a file matching `expect.forbid` fails the task.
+- `checkPass` in result.json is `skipped` when a step landed with no check result, `null` when nothing landed.
+- A real-world app (`realWorld`, pinned by `repo`, `dir` and `sha`) is read from `INSPA_EVAL_APPS/<name>`, the
+  folder check.mjs reads it from too. Check the app's `dir` out at its `sha` into that folder by name first
+  (`git clone <repo> && git -C <clone> checkout <sha>`, then copy `<dir>` to `$INSPA_EVAL_APPS/<name>` and
+  `npm install` in it). Without it, that app's tasks are skipped and the run says so on stderr.
+
+```
+INSPA_EVAL_APPS=~/inspa-eval-apps node packages/cli/bin/inspa.js eval --tasks scripts/eval/tasks.json --agent claude --out eval-claude --no-baseline
+node scripts/eval/check.mjs eval-claude/runs
+```
+
+Not yet written: `dom/<route>.html` snapshots for the tasks with DOM checks (check.mjs reports those checks as
+missing a snapshot).
