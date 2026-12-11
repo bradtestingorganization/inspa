@@ -173,7 +173,7 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     written: 1414,
     editVisible: 1414,
     agentSign: 1414,
-    // SY-6 "no main-thread task during hover, drag or camera: < 50 ms": over in 20 of 97 perf jobs (#1414's baseline).
+    // SY-6 "no main-thread task during hover, drag or camera: < 50 ms": over in 25 of 96 perf jobs (#1414's baseline).
     longTaskV2: 1431,
   };
 
