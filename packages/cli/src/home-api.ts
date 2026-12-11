@@ -11,9 +11,14 @@
  *   PATCH  /api/home/drafts { id, restore: true }    → back from Recently thrown away → { ok, ...drafts listing }
  *   POST   /api/home/drafts { id }                   → duplicate, filed in the same Home folder → { ok, draft, ...listing }
  *   DELETE /api/home/drafts?id=                      → throw away for 30 days        → { ok, ...drafts listing }
+ *   GET    /api/home/recents                         → { projects: [{ path, name, framework, lastOpened, missing }] } (#1296)
  *   GET    /api/context[?draft=]                     → { entries, count }
  *   POST   /api/context { kind, name, url | content | contentBase64, draft? } → { ok, entry, count }
  *   DELETE /api/context?name=[&draft=]               → { ok, count }
+ *
+ * `/api/home/recents` is the launcher's Recent projects (`launcher/recents.ts`, `<configDir>/recents.json`), newest
+ * first, read-only: the launcher records every open (`POST /api/launcher/recents`), so this route never writes. It sends
+ * every entry, missing folders and the open project too; the editor leaves those out of Switch to.
  *
  * `draft` is a draft id from the drafts listing (`drafts-home.ts`); any other is refused, so a path can't escape.
  *
@@ -29,6 +34,7 @@ import {
   listContextCommand,
   duplicateHomeDraftCommand,
   listHomeDraftsCommand,
+  listHomeRecentsCommand,
   removeContextCommand,
   throwAwayHomeDraftCommand,
   updateHomeDraftCommand,
@@ -53,6 +59,7 @@ import { HomeFolderError, attachContextToFolder, createFolder, deleteFolder, fil
 export const HOME_FOLDERS_PATH = "/api/home/folders";
 export const CONTEXT_API_PATH = "/api/context";
 export const HOME_DRAFTS_PATH = "/api/home/drafts";
+export const HOME_RECENTS_PATH = "/api/home/recents";
 
 export interface HomeApiOptions {
   /** The open project's root. */
@@ -61,6 +68,8 @@ export interface HomeApiOptions {
   foldersFile?: string;
   /** The folder that holds the drafts; default the projects folder (`projectsRoot()`, `INSPA_PROJECTS_DIR`). */
   draftsRoot?: string;
+  /** The launcher's recent projects file; default `<configDir>/recents.json` (`recentsPath()`). */
+  recentsFile?: string;
 }
 
 /** The refusal of a `draft` that is not in the drafts listing. */
@@ -135,7 +144,25 @@ export async function handleHomeApi(req: IncomingMessage, res: ServerResponse, o
   if (url.pathname === HOME_FOLDERS_PATH) return homeFolders(req, res, url, method, opts);
   if (url.pathname === CONTEXT_API_PATH) return context(req, res, url, method, opts);
   if (url.pathname === HOME_DRAFTS_PATH) return homeDrafts(req, res, url, method, opts);
+  if (url.pathname === HOME_RECENTS_PATH) return await homeRecents(res, method, opts);
   return false;
+}
+
+/** The launcher's recent projects, as its Recent projects list shows them: only the fields Switch to needs. */
+async function homeRecents(res: ServerResponse, method: string, opts: HomeApiOptions): Promise<true> {
+  if (method !== "GET" && method !== "HEAD") return refuse(res, 405, "method-not-allowed", "Recent projects are only read here; opening a project records it.");
+  // Loaded on first use: the launcher's store imports its session module, whose imports reach the router's command
+  // check, which imports this file's refusals; a static import would make that a cycle at load time.
+  const { listRecents, recentsPath } = await import("./launcher/recents.js");
+  const projects = listRecents(opts.recentsFile ?? recentsPath()).map(({ path, name, framework, lastOpened, missing }) => ({
+    path,
+    name,
+    framework,
+    lastOpened,
+    missing,
+  }));
+  sendJson(res, 200, listHomeRecentsCommand.response.parse({ projects }));
+  return true;
 }
 
 /** The drafts listing, after removing drafts thrown away more than 30 days ago (and unfiling them from Home folders). */
