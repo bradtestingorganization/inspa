@@ -165,6 +165,28 @@ const EditNewTokenSchema = NewTokenSchema.extend({
 /** What the designer asks for: not blank. The route trims it. */
 const PromptSchema = z.string().refine((s) => s.trim() !== "", "a prompt");
 
+/** At most this many routes an open run names as on the canvas (agents `MAX_LISTED_SCREENS`). */
+const MAX_OPEN_VISIBLE = 40;
+
+/**
+ * What a prompt is about (#1133). `open`: nothing is selected, and the agent finds what to change. It is told the
+ * project's screens (the daemon finds them by route discovery), `visible`: the routes of the screens on the canvas, and
+ * `focus`: the one in focus. It states its plan first (the `plan` event) and edits only the files the plan names.
+ * An edit with a selection and no `target` is about the selected elements, as before.
+ */
+export const EditTargetSchema = z.object({
+  kind: z.literal("open"),
+  visible: z.array(PageRouteSchema).max(MAX_OPEN_VISIBLE).optional(),
+  focus: PageRouteSchema.optional(),
+});
+
+/** One line of an open run's plan (agents `OpenPlanItem`): a file it will change, and for which screen (`*`: every one). */
+export const OpenPlanItemSchema = z.object({
+  file: z.string().min(1),
+  screen: z.string().optional(),
+  why: z.string().optional(),
+});
+
 // ── what an edit answers ──
 
 /** Why an edit failed (core `EditErrorReason`). */
@@ -260,6 +282,16 @@ const EditEventSchemas = [
     /** The adapter's name. */
     agent: z.string(),
     at: z.string(),
+  }),
+  z.object({
+    /**
+     * An open run's plan (#1133), its first step after `started`: the screens it will change (`*` for every screen) and
+     * one line per file. The edit that follows writes only these files and their stylesheets, unless it asks for a wider search.
+     */
+    type: z.literal("plan"),
+    jobId: z.string(),
+    screens: z.array(z.string()),
+    items: z.array(OpenPlanItemSchema).min(1),
   }),
   z.object({
     type: z.literal("context"),
@@ -401,30 +433,35 @@ export const runEditCommand = defineCommand({
   path: "/api/edit",
   summary:
     "Run the agent on a prompt for the selected element (and the rest of a multi-selection), as one session step and one Undo. JSON answer, or an NDJSON stream of progress with `Accept: application/x-ndjson`.",
-  request: z.object({
-    selection: ElementSelectionSchema.refine((s) => (s.also?.length ?? 0) <= MAX_SELECTED - 1, `at most ${MAX_SELECTED} elements`),
-    prompt: PromptSchema,
-    /** Forget the earlier steps first ("start fresh"): the agent gets no history. */
-    fresh: z.boolean().optional(),
-    /** RN-10 (#443): when the agent's step fails, send it back once with the error before the failure card shows. */
-    oneFix: z.boolean().optional(),
-    /** "Edit and rerun": the thread entry this one replaces. */
-    replaces: z.string().max(64).optional(),
-    images: z.array(EditImageSchema).max(MAX_EDIT_IMAGES).optional(),
-    asset: EditAssetSchema.optional(),
-    route: PageRouteSchema.optional(),
-    /** Make token: a token the edit writes to the tokens file first (422 `token-refused` for a duplicate). */
-    token: EditNewTokenSchema.optional(),
-    marks: z.array(DrawnMarkSchema).max(MAX_DRAWN_MARKS).nullable().optional(),
-    /** The plan the designer approved after `POST /api/edit-plan`. */
-    plan: ApprovedEditPlanSchema.optional(),
-    view: EditViewSchema.optional(),
-    /**
-     * RN-10 `fix`: the failed run whose held step this edit starts from. Only after `runs.resolve` picked `fix` on that
-     * run's failure card, and once (409 `not-fixed` otherwise).
-     */
-    fromHeldStep: RunIdSchema.optional(),
-  }),
+  request: z
+    .object({
+      /** Absent only for an open run (`target: { kind: "open" }`, #1133). */
+      selection: ElementSelectionSchema.refine((s) => (s.also?.length ?? 0) <= MAX_SELECTED - 1, `at most ${MAX_SELECTED} elements`).optional(),
+      /** `open`: nothing is selected and the agent finds what to change (#1133). */
+      target: EditTargetSchema.optional(),
+      prompt: PromptSchema,
+      /** Forget the earlier steps first ("start fresh"): the agent gets no history. */
+      fresh: z.boolean().optional(),
+      /** RN-10 (#443): when the agent's step fails, send it back once with the error before the failure card shows. */
+      oneFix: z.boolean().optional(),
+      /** "Edit and rerun": the thread entry this one replaces. */
+      replaces: z.string().max(64).optional(),
+      images: z.array(EditImageSchema).max(MAX_EDIT_IMAGES).optional(),
+      asset: EditAssetSchema.optional(),
+      route: PageRouteSchema.optional(),
+      /** Make token: a token the edit writes to the tokens file first (422 `token-refused` for a duplicate). */
+      token: EditNewTokenSchema.optional(),
+      marks: z.array(DrawnMarkSchema).max(MAX_DRAWN_MARKS).nullable().optional(),
+      /** The plan the designer approved after `POST /api/edit-plan`. */
+      plan: ApprovedEditPlanSchema.optional(),
+      view: EditViewSchema.optional(),
+      /**
+       * RN-10 `fix`: the failed run whose held step this edit starts from. Only after `runs.resolve` picked `fix` on that
+       * run's failure card, and once (409 `not-fixed` otherwise).
+       */
+      fromHeldStep: RunIdSchema.optional(),
+    })
+    .refine((r) => r.selection !== undefined || r.target?.kind === "open", "a selection, or target kind open"),
   response: EditReplySchema,
 });
 

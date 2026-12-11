@@ -3,7 +3,7 @@
  * HTTP/WebSocket API (#9) and the UI (#44) import, so the wire format lives here.
  * Every event is plain JSON-serialisable data.
  */
-import type { AgentErrorKind } from "@inspa/agents";
+import type { AgentErrorKind, OpenPlanItem } from "@inspa/agents";
 import type { AgentEvent, AgentUsage, EditContext } from "../agent/types.js";
 import type { FileDiff } from "./diff.js";
 import type { Finding } from "../guardrails/offSystem.js";
@@ -112,6 +112,16 @@ export type EditEvent =
       agent: string;
       /** ISO timestamp. */
       at: string;
+    }
+  | {
+      /**
+       * An open run's plan (#1133), its first step: the screens it changes (`*`: every screen) and one line per file.
+       * The edit that follows writes only these files and their stylesheets, unless it asks for a wider search.
+       */
+      type: "plan";
+      jobId: string;
+      screens: string[];
+      items: OpenPlanItem[];
     }
   | {
       type: "context";
