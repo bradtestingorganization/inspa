@@ -1796,27 +1796,34 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
 
 // T-MO-08 on a long History (#1178): the case the test above no longer reads (its demo copy starts with an empty
 // History, #1131). A person with an afternoon's session has ~130 turns, and History must still open and close without a
-// main-thread task over 50 ms. The shared daemon holds the budgets test's fake-agent edits; this tops it up to
-// HISTORY_TURNS through the same edit API, so the test also stands alone (`-g "long History"`).
+// main-thread task over 50 ms. It runs on its own demo copy and daemon, filled to exactly HISTORY_TURNS through the
+// edit API (#1135, #1447): on the shared daemon it read whatever the budgets test left there, and once that test's
+// editor-2 rows landed (#1414) that was 174 turns, which turned perf red on unrelated PRs. The count is checked exactly,
+// so the load this test judges can't grow under it again.
 const HISTORY_TURNS = 130;
 test("T-MO-08: opening and closing History on a long History (130 turns) five times runs no main-thread task over 50 ms", async ({ browser }) => {
   test.setTimeout(240_000 + 120_000 * rules.rounds);
-  const api = (path: string) => new URL(path, baseUrl).toString();
-  const headers = { origin: new URL(baseUrl).origin };
-  const file = "src/billing/InvoiceTable.tsx";
-  // The budgets test's fake-agent edits run first on this same demo copy and rewrite the tag's attributes
-  // (`data-inspa-edit`, `style`), so find the Customer header by its text, not its exact source.
-  const line =
-    readFileSync(join(app, file), "utf8")
-      .split(/\r?\n/)
-      .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
-  expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
+  const historyApp = makeDemoCopy(".e2e-perf-history-");
+  seedWorkspace(historyApp);
+  let historyInspa: ChildProcess | undefined;
   const context = await browser.newContext({
     reducedMotion: "no-preference",
     viewport: { width: 1440, height: 900 },
   });
   const page = await context.newPage();
   try {
+    const started = await startInspa(historyApp);
+    historyInspa = started.child;
+    const historyUrl = started.url;
+    const api = (path: string) => new URL(path, historyUrl).toString();
+    const headers = { origin: new URL(historyUrl).origin };
+    const file = "src/billing/InvoiceTable.tsx";
+    // Each edit rewrites the tag's attributes (`data-inspa-edit`, `style`), so find the Customer header by its text.
+    const line =
+      readFileSync(join(historyApp, file), "utf8")
+        .split(/\r?\n/)
+        .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
+    expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
     const stepsNow = async () =>
       ((await (await page.request.get(api("/api/session"))).json()) as { session: { steps: unknown[] } | null }).session?.steps.length ?? 0;
     // Step 0 is the session's start, not a turn.
@@ -1860,7 +1867,7 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     await reach("open");
     await expect(page.getByTestId("history-turns-count")).toContainText(/\d+ turns/);
     const count = Number((await page.getByTestId("history-turns-count").innerText()).match(/\d+/)![0]);
-    expect(count, "History holds the long session").toBeGreaterThanOrEqual(HISTORY_TURNS);
+    expect(count, "History holds exactly the long session this test built").toBe(HISTORY_TURNS);
     await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { timeout: 10_000 });
     await page.keyboard.press("Escape");
     await reach(null);
@@ -1883,5 +1890,8 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     await conclude("T-MO-08, a long History (#1178):", [result], test.info());
   } finally {
     await context.close();
+    if (historyInspa) await killTree(historyInspa);
+    await removeDir(historyApp);
+    expect(existsSync(historyApp), `demo copy ${historyApp} should be removed`).toBeFalsy();
   }
 });
