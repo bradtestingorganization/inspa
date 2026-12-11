@@ -7,7 +7,7 @@
 //   3. The frame shows the draft's own markup and no editor inside it.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, test, type Page } from "@playwright/test";
 import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -104,14 +104,27 @@ test.describe("Make this on a drawing", () => {
     await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
   }
 
-  // A drawing is saved a moment after it is made: let the last test's land, then clear the scene so each starts empty.
-  test.beforeEach(async ({ page, request }) => {
-    await page.waitForTimeout(1500);
+  // Empty the drawing everywhere the editor may load it from: the canvas document behind `/api/draft-scene` (the explore
+  // ref on this repo; #1150 / #1176, where drawings are saved now) and the legacy `workspace.scene` it migrates once.
+  // Clearing only `workspace.scene` left earlier tests' shapes on the canvas (#1254: 7 layers, not 3).
+  async function clearScene(request: APIRequestContext) {
+    const origin = new URL(baseUrl).origin;
     const r = await request.get(new URL("/api/workspace", baseUrl).toString());
     const ws = ((await r.json()) as { workspace: { [k: string]: unknown } }).workspace;
     delete ws.scene;
-    const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin: new URL(baseUrl).origin } });
+    const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin } });
     expect(put.ok(), await put.text()).toBe(true);
+    const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
+      data: { scene: { version: 1, layers: [] } },
+      headers: { origin },
+    });
+    expect(cleared.ok(), await cleared.text()).toBe(true);
+  }
+
+  // A drawing is saved a moment after it is made: let the last test's land, then clear the scene so each starts empty.
+  test.beforeEach(async ({ page, request }) => {
+    await page.waitForTimeout(1500);
+    await clearScene(request);
     await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
   });
 
@@ -170,12 +183,7 @@ test.describe("Make this on a drawing", () => {
       await page.screenshot({ path: info.outputPath(`made-${scheme}-${reducedMotion}${video ? "-video" : ""}.png`) });
       await ctx.close();
       // The next pass starts on an empty scene.
-      const r = await request.get(new URL("/api/workspace", baseUrl).toString()).catch(() => null);
-      if (r) {
-        const ws = ((await r.json()) as { workspace: { [k: string]: unknown } }).workspace;
-        delete ws.scene;
-        await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin: new URL(baseUrl).origin } });
-      }
+      await clearScene(request);
     }
   });
 

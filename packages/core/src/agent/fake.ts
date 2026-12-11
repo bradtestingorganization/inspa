@@ -4,7 +4,7 @@
  * The exact behaviour is documented in packages/core/README.md — the E2E test
  * depends on it, so change both together.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { toAgentError } from "@inspa/agents";
 import { checkToolUse } from "./claude-tools.js";
@@ -453,6 +453,30 @@ async function readFailMode(file: string): Promise<FakeFailMode | undefined> {
   return text as FakeFailMode;
 }
 
+/**
+ * A screen run (#1138): its target is the page component's declaration (`function ProjectsPage() {`), which is no JSX
+ * tag. Like a real agent, the fake edits the screen's first JSX element after it (deterministically: the first line at
+ * or after the target with an opening tag). Any other task is given back as it is.
+ */
+export function fakeScreenTask(task: EditTask, cwd: string): EditTask {
+  const screen = task.context.screen;
+  const target = task.context.target;
+  if (!screen || target.file !== screen.page.file) return task;
+  let lines: string[];
+  try {
+    lines = readFileSync(resolveInside(cwd, target.file).abs, "utf8").split("\n");
+  } catch {
+    return task;
+  }
+  for (let i = Math.max(0, target.line - 1); i < lines.length; i++) {
+    if (/<[A-Za-z_$][\w$.:-]*/.test(lines[i]!)) {
+      if (i === target.line - 1) return task;
+      return { ...task, context: { ...task.context, target: { file: target.file, line: i + 1 } } };
+    }
+  }
+  return task;
+}
+
 /** In a prompt, makes the FakeAgent's scoped run ask for a wider search (#1370), for tests. */
 export const FAKE_WIDER_HINT = "fake:wider";
 
@@ -707,7 +731,7 @@ export class FakeAgent implements AgentAdapter {
         const hint = stuck ? `${FAKE_STUCK_HINT}${task.context.target.file}` : FAKE_WIDER_HINT;
         return { changedFiles: [], summary: `${WIDER_MARKER}: another file (${hint} in the prompt)`, usage: { ...FAKE_USAGE } };
       }
-      return this.edit(task, opts);
+      return this.edit(fakeScreenTask(task, opts.cwd), opts);
     });
   }
 

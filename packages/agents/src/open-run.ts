@@ -16,7 +16,7 @@
  * screen list into prompt lines and a plan into an edit scope.
  */
 import type { EditTask } from "./adapter.js";
-import { importedStylesheets } from "./mode.js";
+import { withStylesheets } from "./mode.js";
 
 /** One screen of the project, as route discovery found it. */
 export interface OpenScreen {
@@ -134,9 +134,10 @@ export function formatOpenPlan(plan: OpenPlan): string {
  * of them imports. Root-relative, forward slashes, each once, plan order first.
  */
 export function openPlanScope(plan: OpenPlan, cwd?: string): string[] {
-  const files = plan.items.map((i) => norm(i.file)).filter((f, i, all) => safePath(f) && all.indexOf(f) === i);
-  if (cwd) for (const f of [...files]) for (const css of importedStylesheets(cwd, f)) if (!files.includes(css)) files.push(css);
-  return files;
+  return withStylesheets(
+    plan.items.map((i) => norm(i.file)),
+    cwd,
+  );
 }
 
 /** The screens a plan changes: their routes, `*` (every screen) first. */

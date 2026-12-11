@@ -135,7 +135,12 @@ export interface ViewData {
   /** The frames the History entry under the pointer changed (C11): outlined on the canvas while it is hovered. */
   historyHover: readonly string[];
   /** The History step being viewed (V3-10 / SF-10): its step number, time ("13:30"), turns ago count, and touched frame ids. */
-  historyViewing: { n: number; at: string; turnsAgo?: number; frames?: readonly string[] } | null;
+  historyViewing: { n: number; at: string; turnsAgo?: number; frames?: readonly string[]; restorable?: boolean } | null;
+  /**
+   * The Viewing banner's Restore to here (V3-10 Anatomy › Viewing banner): the viewed step that History should restore
+   * to, or null. History owns the restore (its plan, the toast with Undo restore), so the banner only asks.
+   */
+  historyRestoreAsk: number | null;
 }
 
 export interface ViewState extends ViewData {
@@ -209,7 +214,11 @@ export interface ViewState extends ViewData {
   /** ⇧H: opens History on the latest entry, or closes it when it is open. */
   toggleHistory: () => void;
   /** Previews the app at step `v` in place without closing History in the right slot, or returns to now with null. */
-  viewStep: (v: { n: number; at: string; turnsAgo?: number; frames?: readonly string[] } | null) => void;
+  viewStep: (v: { n: number; at: string; turnsAgo?: number; frames?: readonly string[]; restorable?: boolean } | null) => void;
+  /** The Viewing banner's Restore to here: asks History to restore to the viewed step when it can (`restorable`). */
+  restoreViewing: () => void;
+  /** History took the ask (or dropped it): clears `historyRestoreAsk`. */
+  takeRestoreAsk: () => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -291,6 +300,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     historySeenAt: Date.now(),
     historyHover: [],
     historyViewing: null,
+    historyRestoreAsk: null,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -332,6 +342,8 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       }),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
     viewStep: (v) => set(() => (v ? { historyViewing: v, historyHover: [] } : { historyViewing: null })),
+    restoreViewing: () => set((s) => (s.historyViewing?.restorable ? { historyRestoreAsk: s.historyViewing.n } : s)),
+    takeRestoreAsk: () => set((s) => (s.historyRestoreAsk === null ? s : { historyRestoreAsk: null })),
     setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>
