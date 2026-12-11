@@ -408,7 +408,7 @@ test("T-FO-11: icon-only chrome buttons have accessible names + tips and Axe pas
 // DOM contract's editor-chrome-default. Screenshots of the tool row in each state (light and dark) go to the test's
 // output folder for the polish pass.
 const pressedTools = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="composer-tools-island"] [aria-pressed="true"]')].map((b) => b.dataset.testid));
+  page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="composer-tools-island"] [aria-pressed="true"]')).map((b) => b.dataset.testid));
 
 test("#1192 AC1: at rest exactly one tool is pressed (Select); Interact moves it; the Comment switch is never pressed", async ({ page }, info) => {
   for (const theme of ["light", "dark"] as const) {
