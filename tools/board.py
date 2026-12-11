@@ -25,6 +25,7 @@ Label it `drain` to stop new claims: open PRs still land.
                                                       # variable) turns that check off
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"   # its holder (or the holder's orchestrator) only, else NOT_HOLDER
+  python3 tools/board.py move 12 todo --note "why"   # same terms as release (#1459); also: move 12 in-review
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
   python3 tools/board.py reap --hours 2 --lane engine   # also in-review tickets with no open PR (--review-hours 1)
   python3 tools/board.py status-get
@@ -472,6 +473,13 @@ def held_by_other(n: int, ticket=None) -> str | None:
 
 def cmd_move(a):
     status = a.status
+    # #1459: `move <N> todo` posts the same release marker as release, so it resets every claim and the next
+    # `claim --lane` hands a held ticket out again (#1308 by another route). Same terms as release: checked before
+    # anything is written, so a refusal leaves labels and claims as they were.
+    if status == "todo":
+        refusal = release_refusal(a.number)
+        if refusal:
+            sys.exit(refusal)
     # #787: a fixer runs `move <T> in-review` after fixing a part PR; a part leaves its area open, so in-review would
     # outlive the merge and claim never hands the area out again. Its open PRs all parts: todo, as pr-open --part does.
     if status == "in-review":
