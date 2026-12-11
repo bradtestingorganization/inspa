@@ -111,6 +111,25 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   await expect(doc.getByRole("heading", { level: 1, name: "Pricing" })).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: info.outputPath("pricing-live.png") });
 
+  // A prompt on the new screen targets its new page (SR-3), not the line in App.tsx that declares its route. The edit
+  // is caught here, before the fake agent runs, so the one History step below is still Make it real's.
+  let sent: { selection?: { src?: string } } | undefined;
+  await page.route("**/api/edit", (r) => {
+    if (r.request().method() !== "POST") return r.continue();
+    sent = r.request().postDataJSON() as typeof sent;
+    return r.abort();
+  });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+p");
+  await page.keyboard.type("Pricing");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("composer-target")).toHaveText("Pricing");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Make the plans louder");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent?.selection?.src ?? "", { timeout: 15_000 }).toMatch(/^src\/pages\/Pricing\.tsx:\d+:\d+/);
+  await page.unroute("**/api/edit");
+
   // âŒ˜Z in History takes back the page and the route together, as one step.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Shift+H");

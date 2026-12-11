@@ -242,7 +242,6 @@ function heldErrorText(err: unknown): string {
   return (err as Error).message || "That didn't go through.";
 }
 
-/** The newest History step number the session has now (0 when none or unknown). */
 /** SR-6: the window event a landed run's new pages go out on; the pages host adds a screen for each (`usePagesHost`). */
 export const ROUTES_ADDED_EVENT = "inspa:routes-added";
 
@@ -267,6 +266,7 @@ export async function announceAddedRoutes(
   return added;
 }
 
+/** The newest History step number the session has now (0 when none or unknown). */
 async function lastStep(api: InspaApi): Promise<number> {
   try {
     const s = await api.getSession?.();
