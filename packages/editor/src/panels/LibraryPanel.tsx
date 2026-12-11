@@ -97,22 +97,14 @@ export function cardProps(c: LibComponent): Record<string, string | number> {
   return props;
 }
 
-/** A list type (`Invoice[]`, `readonly Row[]`, `Array<Row>`): a preview gets it empty, so `.map` has something to walk. */
-const LIST_TYPE = /^\s*(readonly\s+)?([\w.]+(<[^>]*>)?\[\]|(ReadonlyArray|Array)<.+>)\s*$/;
-
 /**
  * The props a card's preview renders with (#1256: InvoiceTable's preview threw "reading 'map'" on first open): the
- * insert's (cardProps) plus an empty list for each required list prop. `needsData` when a required prop is still
- * missing (an object, say): the card then shows "Needs data" instead of a preview that would throw.
+ * insert's (cardProps). `needsData` when a required prop is still missing (a list or an object: the app's harness takes
+ * only strings, numbers and booleans): the card then shows "Needs data" instead of a preview that would throw.
  */
-export function previewProps(c: LibComponent): { props: Record<string, string | number | never[]>; needsData: boolean } {
-  const props: Record<string, string | number | never[]> = cardProps(c);
-  let needsData = false;
-  for (const p of c.props) {
-    if (p.optional || p.default !== undefined || p.name === "children" || /^on[A-Z]/.test(p.name) || p.name in props) continue;
-    if (LIST_TYPE.test(p.type)) props[p.name] = [];
-    else needsData = true;
-  }
+export function previewProps(c: LibComponent): { props: Record<string, string | number>; needsData: boolean } {
+  const props = cardProps(c);
+  const needsData = c.props.some((p) => !p.optional && p.default === undefined && p.name !== "children" && !/^on[A-Z]/.test(p.name) && !(p.name in props));
   return { props, needsData };
 }
 

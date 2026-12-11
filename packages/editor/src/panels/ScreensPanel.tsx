@@ -128,13 +128,18 @@ export function ScreensPanel({
   const go = (f: Frame, focus: boolean) => {
     view.getState().select(f.id);
     const { w, h } = canvasSize(list.current);
-    const safe = rowSafeArea(list.current);
-    const m = ROW_FIT_MARGIN;
-    camera.fly(
-      focus || !safe
-        ? focusTarget(f, w, h, width)
-        : fitFrames([f], w, h, { top: safe.top + m, right: safe.right + m, bottom: safe.bottom + m, left: safe.left + m }),
-    );
+    const from = list.current;
+    if (focus) camera.fly(focusTarget(f, w, h, width));
+    // MO-LS-16 fits in the safe area as it is once the selection has landed: selecting can open the inspector, which
+    // takes the right of the canvas, so the safe area is read on the next frame, after it has started to open.
+    else
+      requestAnimationFrame(() => {
+        const safe = rowSafeArea(from);
+        const m = ROW_FIT_MARGIN;
+        camera.fly(
+          safe ? fitFrames([f], w, h, { top: safe.top + m, right: safe.right + m, bottom: safe.bottom + m, left: safe.left + m }) : focusTarget(f, w, h, width),
+        );
+      });
     // V3-06 MO-LS-16: the frame's ring pulses once (scale 1 → 1.01 → 1, its opacity .5 → 1); reduced motion: no pulse.
     if (!view.getState().reducedMotion) pulseRing(f.id);
   };
