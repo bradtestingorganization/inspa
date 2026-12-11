@@ -129,7 +129,8 @@ describe("/api/draft-scene/motion (#1600)", () => {
     transition: [{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }],
     states: { hover: [{ prop: "background-color", value: "#1d4ed8" }] },
   };
-  const post = (body: unknown) => fetch(base + DRAFT_MOTION_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = (body: unknown) =>
+    fetch(base + DRAFT_MOTION_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
   it("takes the Motion section's change on a draft element and returns it with the draft", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "inspa-draft-motion-api-"));

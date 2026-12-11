@@ -181,7 +181,16 @@ describe("motion on draft elements (#1600)", () => {
       { prop: "color", value: "white" },
     ]);
     expect(two.transition).toEqual(hoverChange.transition);
-    const three = applyDraftMotionPatch(two, { transition: [], states: { hover: [{ prop: "background-color", value: "" }, { prop: "color", value: "" }], active: [{ prop: "transform", value: "" }] } });
+    const three = applyDraftMotionPatch(two, {
+      transition: [],
+      states: {
+        hover: [
+          { prop: "background-color", value: "" },
+          { prop: "color", value: "" },
+        ],
+        active: [{ prop: "transform", value: "" }],
+      },
+    });
     expect(three).toBeNull();
   });
 

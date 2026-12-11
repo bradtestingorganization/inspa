@@ -176,7 +176,8 @@ const CSS_PROP = /^(--[A-Za-z0-9_-]{1,80}|-?[a-z][a-z-]{0,60})$/;
 /** Values are written into CSS on Make it real: no quotes, brackets, braces, semicolons or backticks to close a rule. */
 const SAFE_VALUE = /^[^"'`;{}<>\\]*$/;
 /** A CSS easing: a keyword, cubic-bezier(), steps() or linear() (POL-Motion springs are linear()). */
-const EASING = /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|(cubic-bezier|steps|linear)\([0-9.,%\s-]{1,280}\)|var\(--[A-Za-z0-9_-]{1,80}\))$/;
+const EASING =
+  /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|(cubic-bezier|steps|linear)\([0-9.,%\s-]{1,280}\)|var\(--[A-Za-z0-9_-]{1,80}\))$/;
 const MAX_TRANSITIONS = 12;
 const MAX_DECLS = 40;
 
@@ -314,7 +315,8 @@ type MotionBlock = { version: number; scenes: Record<string, unknown> };
 
 function motionBlock(doc: CanvasDoc): MotionBlock {
   const m = doc.motion as Partial<MotionBlock> | undefined;
-  if (!m || typeof m !== "object" || m.version !== DRAFT_MOTION_VERSION || !m.scenes || typeof m.scenes !== "object") return { version: DRAFT_MOTION_VERSION, scenes: {} };
+  if (!m || typeof m !== "object" || m.version !== DRAFT_MOTION_VERSION || !m.scenes || typeof m.scenes !== "object")
+    return { version: DRAFT_MOTION_VERSION, scenes: {} };
   return { version: DRAFT_MOTION_VERSION, scenes: { ...m.scenes } };
 }
 
