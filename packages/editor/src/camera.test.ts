@@ -562,6 +562,21 @@ describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1
     expect(next.x - close.x).toBeCloseTo((329 - 80) / 2, 5);
   });
 
+  it("with /invoices selected and clear, the inspector opening still moves the others out from under it (#1157 part 2)", () => {
+    const open = { ...closed, right: 332 };
+    const next = keepInSafe(cam, frames, closed, open, VW, VH, [frames[0]!])!;
+    expect(next).not.toBeNull();
+    for (const f of frames) expect(onScreen(next, f).right).toBeLessThanOrEqual(VW - 332 + 0.5);
+    expect(onScreen(next, frames[0]!).left).toBeGreaterThanOrEqual(closed.left - 0.5);
+  });
+
+  it("a selection the new chrome covers is the chrome's to clear (MO-INS-1, MO-LS-4): no move here", () => {
+    // /settings, the rightmost, runs under the inspector: MO-INS-1 shifts it, so the canvas stays out of the way.
+    expect(keepInSafe(cam, frames, closed, { ...closed, right: 332 }, VW, VH, [frames[3]!])).toBeNull();
+    // /dashboard, the leftmost, ends under the Screens panel: MO-LS-4's.
+    expect(keepInSafe(cam, frames, closed, { ...closed, left: 329 }, VW, VH, [frames[0]!])).toBeNull();
+  });
+
   it("a close is the same move the other way, and no change is no move", () => {
     const back = keepInSafe(cam, [], { ...closed, left: 329 }, closed, VW, VH)!;
     expect(back.x - cam.x).toBeCloseTo(-(329 - 80) / 2, 5);

@@ -174,8 +174,29 @@ export function fitFrames(frames: readonly Box[], vw: number, vh: number, insets
  * under the chrome: a further pan that brings them inside `next`, or, when they are wider than `next` at this zoom, the
  * fit of them in `next` (never zooming in). Frames that were off screen or cut by an edge don't count, so a camera
  * zoomed into one screen just pans with the centre. Null when nothing needs to move.
+ *
+ * `keep` is the selection (its frames' boxes), when something is selected. Making room for a covered selection is the
+ * chrome's own (V3-06 MO-LS-4, V3-07 MO-INS-1, an x shift), so this moves only when each kept box is already clear of
+ * the new chrome on x (strictly: then the chrome's shift is 0 and the two never race) and stays clear at the result;
+ * otherwise null.
  */
-export function keepInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number): Camera | null {
+export function keepInSafe(
+  cam: Camera,
+  frames: readonly Box[],
+  prev: Insets,
+  next: Insets,
+  vw: number,
+  vh: number,
+  keep: readonly Box[] = [],
+): Camera | null {
+  const clearX = (c: Camera, slack: number) =>
+    keep.every((f) => f.x * c.zoom + c.x >= next.left - slack && (f.x + f.w) * c.zoom + c.x <= vw - next.right + slack);
+  if (!clearX(cam, 0)) return null;
+  const to = moveInSafe(cam, frames, prev, next, vw, vh);
+  return to && clearX(to, 0.5) ? to : null;
+}
+
+function moveInSafe(cam: Camera, frames: readonly Box[], prev: Insets, next: Insets, vw: number, vh: number): Camera | null {
   const screen = (f: Box) => ({
     left: f.x * cam.zoom + cam.x,
     right: (f.x + f.w) * cam.zoom + cam.x,

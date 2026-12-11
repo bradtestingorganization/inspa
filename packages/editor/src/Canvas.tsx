@@ -319,8 +319,10 @@ function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivEle
  * the chrome's data-state and data-hidden, never from its boxes mid-morph; a window resize only moves the baseline.
  *
  * Making room for a selection is the chrome's own: the rail's MO-LS-4 (a panel opening over the selected frame) and
- * the inspector's MO-INS-1 (opening over the selection). So the canvas leaves the camera alone whenever something is
- * selected, and never moves it for the inspector.
+ * the inspector's MO-INS-1 (opening over the selection). With frames selected, the canvas moves only when the
+ * selection is already clear of the new chrome (so the chrome doesn't move), keeping the other whole frames clear too
+ * (the audit's /invoices selected, then the inspector opening over /settings); an element selected inside a frame
+ * leaves the camera to the inspector. Such a move has no way back on close (MO-INS-2 keeps the camera).
  */
 function useSafeAreaCamera(
   root: React.RefObject<HTMLDivElement | null>,
@@ -379,11 +381,18 @@ function useSafeAreaCamera(
         }
         if (dl <= 0 && dr <= 0) return;
       }
-      const selected = !!v.selected || v.selection.length > 0 || (overlay?.getState().selection.length ?? 0) > 0;
-      if (selected) return;
-      const to = keepInSafe(cam, framesRef.current, prev, s, w, h);
+      // An element inside a frame is the inspector's to make room for (MO-INS-1); the canvas leaves those alone.
+      if ((overlay?.getState().selection.length ?? 0) > 0) return;
+      const ids = new Set(v.selection);
+      if (v.selected) ids.add(v.selected);
+      const keep = framesRef.current.filter((f) => ids.has(f.id));
+      if (ids.size > 0 && keep.length === 0) return;
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
       if (!to) return;
-      moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
+      // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
+      // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
+      if (keep.length) moved = moved ? { ...moved, after: to } : null;
+      else moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
       motion.glideTo(to, "glide");
     };
     check();
