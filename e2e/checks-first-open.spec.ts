@@ -120,6 +120,11 @@ test("margin-top: auto is layout, not an off-token spacing", async ({ page }) =>
   await expect(list).toBeVisible({ timeout: 10_000 });
   await agreed(page, list);
   // The list has loaded the Sidebar's findings: the planted px margin is there, the auto one is not.
-  await expect(list.getByTestId("checks-row").filter({ hasText: /13px margin-bottom on Sidebar/ }).first()).toBeVisible();
+  await expect(
+    list
+      .getByTestId("checks-row")
+      .filter({ hasText: /13px margin-bottom on Sidebar/ })
+      .first(),
+  ).toBeVisible();
   await expect(list.getByTestId("checks-row").filter({ hasText: /margin-top on Sidebar/ })).toHaveCount(0);
 });
