@@ -541,6 +541,34 @@ interface Sheet {
   text: string;
 }
 
+/** A pseudo-element: a rule for it styles the generated box, not the element. */
+const PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter)\b/i;
+
+/**
+ * Another rule that sets one of `names` on the element (#867): a selector whose subject (its last
+ * compound, `.card .card-title`, `.card-title.is-wide`, `.card-title:hover`) has one of its classes,
+ * at the top level or inside `@media`. Its own `.class` rules (top level, or a size's) are not
+ * others, nor a pseudo-element's or a descendant's. Returns that rule's selector, or null.
+ * Rules that reach it only by tag, id or `*` are not seen.
+ */
+function otherSetter(sheets: Sheet[], classes: string[], names: string[]): string | null {
+  const pats = classes.map((c) => new RegExp(`\\.${tokenNamePattern(c).source}`));
+  const subject = (part: string): boolean => {
+    const last = part.trim().split(/\s*[\s>+~]\s*/).pop() ?? "";
+    return !PSEUDO_ELEMENT.test(last) && pats.some((p) => p.test(last));
+  };
+  for (const s of sheets) {
+    if (!classes.some((c) => s.text.includes(`.${c}`))) continue;
+    const rules = [...topLevelRules(s.text), ...mediaBlocks(s.text).flatMap((b) => b.rules)];
+    for (const r of rules) {
+      if (classes.some((c) => r.selector === `.${c}`)) continue;
+      if (!r.selector.split(",").some(subject)) continue;
+      if (declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop))) return r.selector;
+    }
+  }
+  return null;
+}
+
 /** The project's plain stylesheets (CSS modules are left out: their class names are rewritten). */
 function plainSheets(root: string): Sheet[] {
   return [...tokenSourceFiles(root)]
@@ -697,8 +725,11 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     if (!setters.length) {
       if (candidates.length > 1 || lists)
         throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
-      if (!INHERITED.has(change.prop) && !SIZING.test(change.prop) && !isInitial(change.prop, change.from)) {
-        throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does, so the agent will make this change.`);
+      const sizing = SIZING.test(change.prop);
+      const other = sizing ? otherSetter(plainSheets(root), classes, names) : null;
+      if (other || (!INHERITED.has(change.prop) && !sizing && !isInitial(change.prop, change.from))) {
+        const by = other ? ` (${other})` : "";
+        throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does${by}, so the agent will make this change.`);
       }
       return { target: candidateTarget(candidates[0]!), decl: null };
     }

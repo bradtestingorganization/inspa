@@ -286,6 +286,78 @@ describe("editStyleRule (#1373)", () => {
   });
 });
 
+describe("editStyleRule: a first size on a Hug element (resize handles, Fixed size; #867)", () => {
+  const HEADER_TSX = `import "./Header.css";
+
+export const Header = () => (
+  <header className="page-header">
+    <div className="page-header__actions">
+      <button className="btn">New invoice</button>
+    </div>
+  </header>
+);
+`;
+  const HEADER_CSS = `.page-header {
+  display: flex;
+  justify-content: space-between;
+}
+
+.page-header__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+`;
+  const ACTIONS = "src/Header.tsx:5:5";
+  const header = (css = "") => project({ "src/Header.tsx": HEADER_TSX, "src/Header.css": HEADER_CSS + css });
+  const width = (value: string, from = "116px") => ({ src: ACTIONS, changes: [{ prop: "width", value, from }] });
+
+  it("adds width to the element's own rule when no rule sets it (Hug → Fixed), and writes fit-content back", async () => {
+    const root = await header();
+    const res = await editStyleRule(root, width("156px"), TOKENS);
+    expect(res.changes).toEqual([
+      { prop: "width", file: "src/Header.css", selector: ".page-header__actions", before: null, after: "156px" },
+    ]);
+    expect(await readFile(join(root, "src/Header.css"), "utf8")).toBe(HEADER_CSS.replace("gap: var(--space-2);\n}", "gap: var(--space-2);\n  width: 156px;\n}"));
+    // Back to Hug: the declaration it added now matches the page, and is changed in place.
+    await editStyleRule(root, width("fit-content", "156px"), TOKENS);
+    expect(await readFile(join(root, "src/Header.css"), "utf8")).toContain("  gap: var(--space-2);\n  width: fit-content;\n}");
+  });
+
+  it("adds height, min-* and max-* the same way", async () => {
+    const root = await header();
+    const changes = [
+      { prop: "height", value: "40px", from: "36px" },
+      { prop: "min-width", value: "120px", from: "0px" },
+      { prop: "max-height", value: "80px", from: "none" },
+    ];
+    await editStyleRule(root, { src: ACTIONS, changes }, TOKENS);
+    expect(await readFile(join(root, "src/Header.css"), "utf8")).toContain("  height: 40px;\n  min-width: 120px;\n  max-height: 80px;\n}");
+  });
+
+  it("refuses no-rule when another rule sets the element's width, and writes nothing", async () => {
+    for (const css of [
+      "\n.page-header .page-header__actions { width: 116px; }\n",
+      "\n.page-header > .page-header__actions { width: 116px; }\n",
+      "\n.page-header__actions.is-wide { width: 116px; }\n",
+      "\n@media (max-width: 600px) {\n  .page-header .page-header__actions { width: 100%; }\n}\n",
+    ]) {
+      const root = await header(css);
+      await expect(editStyleRule(root, width("156px"), TOKENS)).rejects.toMatchObject({ reason: "no-rule" });
+      expect(await readFile(join(root, "src/Header.css"), "utf8")).toBe(HEADER_CSS + css);
+    }
+  });
+
+  it("a descendant's, a pseudo-element's, a longer class's or another property's rule is not another setter", async () => {
+    const css =
+      "\n.page-header__actions .btn { width: 80px; }\n.page-header__actions::after { width: 4px; }\n" +
+      ".page-header__actions-extra { width: 10px; }\n.page-header .page-header__actions { height: 32px; }\n" +
+      "@media (max-width: 600px) {\n  .page-header__actions { width: 100%; }\n}\n";
+    const root = await header(css);
+    expect(await reason(editStyleRule(root, width("156px"), TOKENS))).toBe("written");
+    expect(await readFile(join(root, "src/Header.css"), "utf8")).toContain("  gap: var(--space-2);\n  width: 156px;\n}");
+  });
+});
+
 describe("editStyleRule at the scope chip's size and theme (IN-3, #703)", () => {
   const pad = { prop: "padding", value: "var(--space-3)", from: "8px 16px" };
   const red = { prop: "color", value: "var(--color-danger)", from: "rgb(14, 15, 18)" };
