@@ -210,6 +210,36 @@ export function parseDrawnMarks(v: unknown): DrawnMark[] {
   });
 }
 
+/** Validate the request's approved `plan` (#736). Throws BadRequest. */
+export function parseApprovedPlan(v: unknown): ApprovedPlan | undefined {
+  if (v === undefined) return undefined;
+  try {
+    return normalizeApprovedPlan(v);
+  } catch (e) {
+    throw new BadRequest(`Bad plan: ${(e as Error).message}`);
+  }
+}
+
+/** At most this many files an approved open plan names (agents `MAX_OPEN_PLAN_FILES` is lower). */
+const MAX_PLAN_FILES = 50;
+
+/**
+ * The files of an approved open-run plan (#1308, OP-3): root-relative paths that stay in the project, as
+ * `POST /api/edit-plan` named them. Throws BadRequest for anything else, so a run is never wider than asked.
+ */
+export function parsePlanFiles(v: unknown): string[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new BadRequest("plan.files must be an array");
+  if (v.length > MAX_PLAN_FILES) throw new BadRequest(`A plan names at most ${MAX_PLAN_FILES} files`);
+  const files = v.map((f, i) => {
+    if (typeof f !== "string" || !f || f.length > 500 || /[\r\n]/.test(f)) throw new BadRequest(`plan.files[${i}] must be a file path`);
+    const rel = f.replace(/\\/g, "/").replace(/^\.\//, "");
+    if (/^([A-Za-z]:|\/)/.test(rel) || rel.split("/").includes("..")) throw new BadRequest(`plan.files[${i}] must stay inside the project`);
+    return rel;
+  });
+  return [...new Set(files)];
+}
+
 /** An open run's target (#1133): the routes on the canvas and the one in focus. */
 export interface OpenTarget {
   kind: "open";
@@ -253,6 +283,8 @@ export function parseEditRequest(raw: string): {
   target?: OpenTarget;
   /** Screen run (#1138): the prompt is aimed at this screen. edit-api resolves it (`screenScope`) and sets `selection.src`. */
   screen?: ScreenRequest;
+  /** Plan first on an open run (#1308): the files the approved plan names; the run edits only these, with no new plan. */
+  planFiles?: string[];
 } {
   let body: unknown;
   try {
@@ -298,11 +330,21 @@ export function parseEditRequest(raw: string): {
   const screen = parseScreenRequest((body as { screen?: unknown }).screen);
   if (target && sel === undefined) {
     if (typeof prompt !== "string" || !prompt.trim()) throw new BadRequest("prompt is required");
+    // OP-3 (#1308): reference images, marks and an approved plan are kept exactly as on a selection.
+    const images = parseRequestImages(rawImages);
+    const marks = parseDrawnMarks(rawMarks);
+    const plan = parseApprovedPlan(rawPlan);
+    const planFiles = rawPlan !== undefined ? parsePlanFiles((rawPlan as { files?: unknown } | null)?.files) : [];
     return {
       selection: { src: "" },
       target,
       prompt: prompt.trim(),
+      ...(images.length ? { images } : {}),
+      ...(marks.length ? { marks } : {}),
+      ...(plan ? { plan } : {}),
+      ...(planFiles.length ? { planFiles } : {}),
       ...(fresh === true ? { fresh: true } : {}),
+      ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
       ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
       ...(route ? { route } : {}),
       ...(view ? { view } : {}),
@@ -387,14 +429,7 @@ export function parseEditRequest(raw: string): {
   }
   const marks = parseDrawnMarks(rawMarks);
   // Plan first (#736): the plan the designer approved; the agent carries it out in this edit.
-  let plan: ApprovedPlan | undefined;
-  if (rawPlan !== undefined) {
-    try {
-      plan = normalizeApprovedPlan(rawPlan);
-    } catch (e) {
-      throw new BadRequest(`Bad plan: ${(e as Error).message}`);
-    }
-  }
+  const plan = parseApprovedPlan(rawPlan);
   return {
     ...(asset ? { asset } : {}),
     ...(token ? { token } : {}),

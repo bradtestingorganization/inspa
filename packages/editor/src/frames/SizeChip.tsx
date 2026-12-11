@@ -1,6 +1,7 @@
 /**
- * The size chip (FR-5; master doc › E04 Frames, anatomy callout 3 and the "Every part, specified" row): "md · 1280",
- * or a device name for a preset. Its menu lists the app's breakpoints (`app.viewports`, #453), then Phone, Tablet,
+ * The size chip (FR-5; master doc › E04 Frames, anatomy callout 3 and the "Every part, specified" row): the device
+ * and the width, "Desktop · 1280", as V3-02's header chips and AU-4 (#1193) draw it (E04's "W × H" and "md · 1280"
+ * are older; V3-02 wins). Its menu lists the app's breakpoints (`app.viewports`, #453), then Phone, Tablet,
  * Desktop and Custom; Simple has the three devices only. Picking resizes this frame's viewport through
  * `FrameCommands.resize` (the host saves it, FR-1's write); ⌥-pick adds a sibling frame at that size through
  * `FrameCommands.addSized`. The inspector's scope chip (slice 3) reads the frame's size from the facts store.
@@ -17,7 +18,7 @@ import { toast } from "../surfaces/toasts.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
-import { currentRow, parseCustomWidth, sizeLabel, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import { currentRow, parseCustomWidth, sizeChipLine, sizeChipText, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
 import { gridFrameCount, gridNeedsConfirm, gridStates } from "./spread.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";
@@ -204,11 +205,11 @@ export function ChipAction({ id, label, hint, run }: { id: string; label: string
 export function SizeChip({ frame }: { frame: Frame }) {
   const tone = useChipTone();
   const facts = useFrameFacts(frame.id);
-  const viewports = useAppViewports();
   const simple = useView((s) => s.depth === "draft");
   const { chip, at, toggle, close } = useChipMenu();
   const width = facts?.viewport ?? frame.w;
-  const label = sizeLabel(width, viewports, simple);
+  const label = sizeChipLine(width, simple);
+  const words = sizeChipText(width, simple);
   return (
     <>
       <button
@@ -225,9 +226,14 @@ export function SizeChip({ frame }: { frame: Frame }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}
       >
-        {/* The name and the size as one: "Desktop · 1440 × 900", "md · 1280 × 800", or just "1280 × 800" for a bare width. */}
-        {label.replace(/\s*·\s*\d+$/, "").replace(/^\d+$/, "")}
-        <span className="ed-sz">{sizeText(width, frame.h)}</span>
+        {/* The device and the width as one: "Desktop · 1280" (Simple: "Desktop"). */}
+        {words.name}
+        {words.width && (
+          <>
+            {" "}
+            <span className="ed-sz">· {words.width}</span>
+          </>
+        )}
         <Chevron />
       </button>
       {at && (
@@ -380,6 +386,6 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
   );
 }
 
-export const SIZE_CHIP: FrameChip = { id: "size", order: 20, kind: "other", Chip: SizeChip };
+export const SIZE_CHIP: FrameChip = { id: "size", order: 20, kind: "other", collapses: true, Chip: SizeChip };
 
 registerFrameChip(SIZE_CHIP);
