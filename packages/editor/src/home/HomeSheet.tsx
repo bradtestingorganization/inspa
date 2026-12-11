@@ -43,12 +43,7 @@ interface Entry {
 }
 
 /** What the nav has picked: everything, a folder, Unfiled, a project or the drafts. */
-type Pick =
-  | { kind: "all" }
-  | { kind: "folder"; id: string }
-  | { kind: "unfiled" }
-  | { kind: "project"; id: string }
-  | { kind: "drafts" };
+type Pick = { kind: "all" } | { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "project"; id: string } | { kind: "drafts" };
 
 /**
  * Start something new's cards. "explore" (P0-12; master doc › PF-Explore, flow step 01) is Home's own: it expands in
@@ -92,8 +87,7 @@ type ExploreStart = {
 
 /** What an explore project starts from, in plain words (the same line as the empty canvas's card). */
 function exploreFrom(ds: ExploreStart): string {
-  if (ds.source === "starter")
-    return "The inspa starter kit: a Button, a Card, and its colours and spacing";
+  if (ds.source === "starter") return "The inspa starter kit: a Button, a Card, and its colours and spacing";
   const n = (k: number, one: string) => `${k} ${k === 1 ? one : `${one}s`}`;
   return `${n(ds.components, "component")} and ${n(ds.tokens, "token")} from your design system`;
 }
@@ -101,16 +95,13 @@ function exploreFrom(ds: ExploreStart): string {
 const NOT_YET = "Not wired in this editor yet (#586)";
 
 export function itemKey(item: HomeItem): string {
-  return item.kind === "design"
-    ? `design:${item.project}:${item.design}`
-    : `draft:${item.project}:${item.draft}`;
+  return item.kind === "design" ? `design:${item.project}:${item.design}` : `draft:${item.project}:${item.draft}`;
 }
 
 /** Which folder holds each item, from the listing. */
 function folderOf(listing: HomeFolderListing): Map<string, string> {
   const out = new Map<string, string>();
-  for (const [folder, items] of Object.entries(listing.items))
-    for (const item of items) out.set(itemKey(item), folder);
+  for (const [folder, items] of Object.entries(listing.items)) for (const item of items) out.set(itemKey(item), folder);
   return out;
 }
 
@@ -146,9 +137,7 @@ export function homeEntries(info: HomeInfo): Entry[] {
       folder: filed.get(key) ?? null,
     });
   }
-  return out.sort((a, b) =>
-    (b.lastOpened ?? "").localeCompare(a.lastOpened ?? ""),
-  );
+  return out.sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? ""));
 }
 
 /** "2 hours ago", "yesterday", "3 days ago", from an ISO time. */
@@ -167,22 +156,14 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   return d < 14 ? "last week" : `${Math.round(d / 7)} weeks ago`;
 }
 
-export function HomeSheet({
-  onClose,
-  closing,
-}: {
-  onClose: () => void;
-  closing?: boolean;
-}) {
+export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
   const c = useCommands();
   const [info, setInfo] = useState<HomeInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick>({ kind: "all" });
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"cards" | "list">("cards");
-  const [naming, setNaming] = useState<{ id: string; name: string } | null>(
-    null,
-  );
+  const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
   // A draft's card: its menu (Rename, Duplicate, Throw away) and its inline rename (#1258).
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{
@@ -221,10 +202,7 @@ export function HomeSheet({
   /** A new blank draft to the right of every frame, selected and flown to, so it is never off screen or under another. */
   const newDraft = () => {
     if (!create) return;
-    const right = Math.max(
-      0,
-      ...docApi.getState().frames.map((f) => f.x + f.w),
-    );
+    const right = Math.max(0, ...docApi.getState().frames.map((f) => f.x + f.w));
     const at = { x: right + 80 + 640, y: 400 };
     void create(at).then((id) => {
       if (!id) return;
@@ -253,8 +231,7 @@ export function HomeSheet({
       onClose();
       return view.getState().setDraw("rect");
     }
-    if (kind === "prompt" || kind === "open" || kind === "explore")
-      return setStart(start === kind ? null : kind);
+    if (kind === "prompt" || kind === "open" || kind === "explore") return setStart(start === kind ? null : kind);
     c.startNew?.(kind);
   };
   const startExploring = () => {
@@ -286,9 +263,7 @@ export function HomeSheet({
     if (!c.loadHome) return;
     c.loadHome().then(
       (next) => live && setInfo(next),
-      (e: unknown) =>
-        live &&
-        setFailed(e instanceof Error ? e.message : "Home couldn't load"),
+      (e: unknown) => live && setFailed(e instanceof Error ? e.message : "Home couldn't load"),
     );
     return () => {
       live = false;
@@ -298,12 +273,7 @@ export function HomeSheet({
   useEffect(() => {
     // ⌘P searches Home while it is open (the canvas's Go to a screen waits behind the sheet).
     const onKey = (e: KeyboardEvent) => {
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        !e.altKey &&
-        e.code === "KeyP"
-      ) {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === "KeyP") {
         e.preventDefault();
         e.stopPropagation();
         search.current?.focus();
@@ -314,13 +284,7 @@ export function HomeSheet({
   }, []);
 
   /** A folder call answered with the listing: keep the projects and drafts, take its folders and items. */
-  const take = useCallback(
-    (listing: HomeFolderListing) =>
-      setInfo((s) =>
-        s ? { ...s, folders: listing.folders, items: listing.items } : s,
-      ),
-    [],
-  );
+  const take = useCallback((listing: HomeFolderListing) => setInfo((s) => (s ? { ...s, folders: listing.folders, items: listing.items } : s)), []);
 
   const entries = useMemo(() => (info ? homeEntries(info) : []), [info]);
   const shown = useMemo(() => {
@@ -329,34 +293,25 @@ export function HomeSheet({
       if (q && !`${e.name} ${e.source}`.toLowerCase().includes(q)) return false;
       if (pick.kind === "folder") return e.folder === pick.id;
       if (pick.kind === "unfiled") return e.folder === null;
-      if (pick.kind === "project")
-        return e.item.kind === "design" && e.item.project === pick.id;
+      if (pick.kind === "project") return e.item.kind === "design" && e.item.project === pick.id;
       if (pick.kind === "drafts") return e.item.kind === "draft";
       return true;
     });
   }, [entries, pick, query]);
 
   const unfiled = entries.filter((e) => e.folder === null).length;
-  const project =
-    pick.kind === "project"
-      ? info?.projects.find((p) => p.id === pick.id)
-      : info?.projects[0];
-  const folderName = (id: string | null) =>
-    id ? (info?.folders.find((f) => f.id === id)?.name ?? "") : "Unfiled";
+  const project = pick.kind === "project" ? info?.projects.find((p) => p.id === pick.id) : info?.projects[0];
+  const folderName = (id: string | null) => (id ? (info?.folders.find((f) => f.id === id)?.name ?? "") : "Unfiled");
 
   /** A folder call: its listing, or its refusal shown as it is (a plain sentence from the route). */
-  const folderCall = async (
-    run: () => Promise<HomeFolderListing>,
-  ): Promise<HomeFolderListing | null> => {
+  const folderCall = async (run: () => Promise<HomeFolderListing>): Promise<HomeFolderListing | null> => {
     try {
       const listing = await run();
       setFailed(null);
       take(listing);
       return listing;
     } catch (e) {
-      setFailed(
-        e instanceof Error ? e.message : "That folder change couldn't be saved",
-      );
+      setFailed(e instanceof Error ? e.message : "That folder change couldn't be saved");
       return null;
     }
   };
@@ -373,10 +328,7 @@ export function HomeSheet({
   };
 
   /** A draft change (#1258): saved through the host, then Home loads again so the drafts, folders and counts agree. */
-  const draftCall = async (
-    run: () => Promise<void>,
-    failure: string,
-  ): Promise<boolean> => {
+  const draftCall = async (run: () => Promise<void>, failure: string): Promise<boolean> => {
     try {
       await run();
       setFailed(null);
@@ -401,33 +353,19 @@ export function HomeSheet({
 
   const duplicate = async (id: string) => {
     const { duplicateDraft } = c;
-    if (duplicateDraft)
-      await draftCall(
-        () => duplicateDraft(id),
-        "That draft couldn't be duplicated",
-      );
+    if (duplicateDraft) await draftCall(() => duplicateDraft(id), "That draft couldn't be duplicated");
   };
 
   /** Throw a draft away: it waits in Recently thrown away for 30 days, with an Undo now. Nothing else is touched. */
   const throwAway = async (id: string, name: string) => {
     const { throwAwayDraft, restoreDraft } = c;
     if (!throwAwayDraft) return;
-    if (
-      !(await draftCall(
-        () => throwAwayDraft(id),
-        "That draft couldn't be thrown away",
-      ))
-    )
-      return;
+    if (!(await draftCall(() => throwAwayDraft(id), "That draft couldn't be thrown away"))) return;
     toast(
       `Threw away ${name}. It stays in Recently thrown away for 30 days.`,
       restoreDraft
         ? {
-            undo: () =>
-              void draftCall(
-                () => restoreDraft(id),
-                "That draft couldn't be restored",
-              ),
+            undo: () => void draftCall(() => restoreDraft(id), "That draft couldn't be restored"),
           }
         : undefined,
     );
@@ -435,22 +373,14 @@ export function HomeSheet({
 
   const restore = async (id: string) => {
     const { restoreDraft } = c;
-    if (restoreDraft)
-      await draftCall(
-        () => restoreDraft(id),
-        "That draft couldn't be restored",
-      );
+    if (restoreDraft) await draftCall(() => restoreDraft(id), "That draft couldn't be restored");
   };
 
   // A draft's menu closes on a click anywhere else.
   useEffect(() => {
     if (!menu) return;
     const away = (e: PointerEvent) => {
-      if (
-        !(e.target instanceof Element) ||
-        !e.target.closest(".ed-home-menu, .ed-home-more")
-      )
-        setMenu(null);
+      if (!(e.target instanceof Element) || !e.target.closest(".ed-home-menu, .ed-home-more")) setMenu(null);
     };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
@@ -462,20 +392,10 @@ export function HomeSheet({
     const f = info?.folders.find((x) => x.id === id);
     if (!deleteFolder || !f) return;
     const ask = deleteFolderAsk(f.name, info?.items[id]?.length ?? f.count);
-    if (
-      ask &&
-      !(await confirm({ ...ask, action: "Delete folder", danger: true }))
-    )
-      return;
+    if (ask && !(await confirm({ ...ask, action: "Delete folder", danger: true }))) return;
     if (!(await folderCall(() => deleteFolder(id)))) return;
     if (pick.kind === "folder" && pick.id === id) setPick({ kind: "all" });
-    if (!ask)
-      toast(
-        `Deleted ${f.name}`,
-        createFolder
-          ? { undo: () => void folderCall(() => createFolder(f.name)) }
-          : undefined,
-      );
+    if (!ask) toast(`Deleted ${f.name}`, createFolder ? { undo: () => void folderCall(() => createFolder(f.name)) } : undefined);
   };
 
   /** The + beside Folders (C02): makes a folder at once, opens it and puts its name into rename. */
@@ -486,9 +406,7 @@ export function HomeSheet({
     making.current = true;
     try {
       const before = new Set(info?.folders.map((f) => f.id));
-      const listing = await folderCall(() =>
-        createFolder(nextFolderName(info?.folders.map((f) => f.name) ?? [])),
-      );
+      const listing = await folderCall(() => createFolder(nextFolderName(info?.folders.map((f) => f.name) ?? [])));
       const made = listing?.folders.find((f) => !before.has(f.id));
       if (!made) return;
       setPick({ kind: "folder", id: made.id });
@@ -533,14 +451,7 @@ export function HomeSheet({
             : { t: "Recent", d: "Across all folders" };
 
   return (
-    <Sheet
-      size="full"
-      title="Home"
-      subtitle="Your projects, designs and drafts"
-      onClose={onClose}
-      closing={closing}
-      testId="sheet-home"
-    >
+    <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="sheet-home">
       <div className="ed-home">
         <nav className="ed-home-nav" aria-label="Home">
           {/* The brand (C01 Welcome, Overview): the outlined logo (brand/inspa-logo.svg), with the doc's line. Only this header is branded. */}
@@ -582,14 +493,7 @@ export function HomeSheet({
               onClick={() => void newFolder()}
               data-testid="editor-home-new-folder"
             >
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
                 <path d="M8 3v10M3 8h10" />
               </svg>
             </button>
@@ -605,24 +509,13 @@ export function HomeSheet({
                   onCancel={() => setNaming(null)}
                 />
               ) : (
-                <div
-                  key={f.id}
-                  className="ed-home-folder"
-                  {...dropTarget(f.id)}
-                  data-testid={`editor-home-folder-${f.id}`}
-                >
+                <div key={f.id} className="ed-home-folder" {...dropTarget(f.id)} data-testid={`editor-home-folder-${f.id}`}>
                   <button
                     type="button"
                     className="ed-home-row ed-press"
-                    aria-current={
-                      pick.kind === "folder" && pick.id === f.id
-                        ? "page"
-                        : undefined
-                    }
+                    aria-current={pick.kind === "folder" && pick.id === f.id ? "page" : undefined}
                     onClick={() => setPick({ kind: "folder", id: f.id })}
-                    onDoubleClick={() =>
-                      c.renameFolder && setNaming({ id: f.id, name: f.name })
-                    }
+                    onDoubleClick={() => c.renameFolder && setNaming({ id: f.id, name: f.name })}
                   >
                     <span className="ed-home-row-t">{f.name}</span>
                     <span className="ed-home-n ed-mono">{f.count}</span>
@@ -636,14 +529,7 @@ export function HomeSheet({
                       onClick={() => void removeFolder(f.id)}
                       data-testid={`editor-home-folder-delete-${f.id}`}
                     >
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        aria-hidden="true"
-                      >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
                         <path d="M4 4l8 8M12 4l-8 8" />
                       </svg>
                     </button>
@@ -651,11 +537,7 @@ export function HomeSheet({
                 </div>
               ),
             )}
-            <div
-              className="ed-home-folder"
-              {...dropTarget(null)}
-              data-testid="editor-home-folder-unfiled"
-            >
+            <div className="ed-home-folder" {...dropTarget(null)} data-testid="editor-home-folder-unfiled">
               <button
                 type="button"
                 className="ed-home-row ed-press"
@@ -677,20 +559,12 @@ export function HomeSheet({
                 key={p.id}
                 type="button"
                 className="ed-home-row ed-press"
-                aria-current={
-                  pick.kind === "project" && pick.id === p.id
-                    ? "page"
-                    : undefined
-                }
+                aria-current={pick.kind === "project" && pick.id === p.id ? "page" : undefined}
                 onClick={() => setPick({ kind: "project", id: p.id })}
                 data-testid={`editor-home-project-${p.id}`}
               >
                 <span className="ed-home-row-t">{p.name}</span>
-                <span className="ed-home-n">
-                  {p.designs.length === 1
-                    ? "1 design"
-                    : `${p.designs.length} designs`}
-                </span>
+                <span className="ed-home-n">{p.designs.length === 1 ? "1 design" : `${p.designs.length} designs`}</span>
               </button>
             ))}
           </div>
@@ -702,9 +576,7 @@ export function HomeSheet({
             data-testid="editor-home-drafts"
           >
             <span className="ed-home-row-t">Drafts</span>
-            <span className="ed-home-n">
-              {info ? `${info.drafts.length} · not linked` : ""}
-            </span>
+            <span className="ed-home-n">{info ? `${info.drafts.length} · not linked` : ""}</span>
           </button>
         </nav>
 
@@ -716,100 +588,52 @@ export function HomeSheet({
             </p>
           ) : null}
 
-          <section
-            className="ed-home-sec"
-            aria-label={heading.t}
-            data-testid="editor-home-recent"
-          >
+          <section className="ed-home-sec" aria-label={heading.t} data-testid="editor-home-recent">
             <header className="ed-home-sec-h">
               <div>
                 <h3>{heading.t}</h3>
                 <span className="ed-home-hd">{heading.d}</span>
               </div>
               {pick.kind === "project" && project ? (
-                <span
-                  className="ed-home-ctx"
-                  data-testid="editor-home-context-count"
-                >
+                <span className="ed-home-ctx" data-testid="editor-home-context-count">
                   Context · {project.context}
                 </span>
               ) : null}
-              <div
-                className="ed-home-seg"
-                role="radiogroup"
-                aria-label="Layout"
-              >
+              <div className="ed-home-seg" role="radiogroup" aria-label="Layout">
                 {(["cards", "list"] as const).map((l) => (
-                  <button
-                    key={l}
-                    type="button"
-                    role="radio"
-                    aria-checked={layout === l}
-                    className="ed-press"
-                    onClick={() => setLayout(l)}
-                  >
+                  <button key={l} type="button" role="radio" aria-checked={layout === l} className="ed-press" onClick={() => setLayout(l)}>
                     {l === "cards" ? "Cards" : "List"}
                   </button>
                 ))}
               </div>
             </header>
-            {info && shown.length === 0 ? (
-              <p className="ed-home-empty">
-                {query ? "Nothing matches" : "Nothing here yet"}
-              </p>
-            ) : null}
-            <div
-              className={layout === "cards" ? "ed-home-cards" : "ed-home-rows"}
-              data-testid="editor-home-items"
-            >
+            {info && shown.length === 0 ? <p className="ed-home-empty">{query ? "Nothing matches" : "Nothing here yet"}</p> : null}
+            <div className={layout === "cards" ? "ed-home-cards" : "ed-home-rows"} data-testid="editor-home-items">
               {shown.map((e) => {
                 const draftId = e.item.kind === "draft" ? e.item.draft : null;
                 const editing = draftId !== null && renaming?.id === draftId;
-                const canManage =
-                  draftId !== null &&
-                  !!(c.renameDraft || c.duplicateDraft || c.throwAwayDraft);
+                const canManage = draftId !== null && !!(c.renameDraft || c.duplicateDraft || c.throwAwayDraft);
                 return (
-                  <div
-                    key={e.key}
-                    className="ed-home-item"
-                    data-menu-open={menu === e.key ? "" : undefined}
-                  >
+                  <div key={e.key} className="ed-home-item" data-menu-open={menu === e.key ? "" : undefined}>
                     {editing ? (
-                      <div
-                        className={
-                          layout === "cards" ? "ed-home-card" : "ed-home-line"
-                        }
-                        data-testid={`editor-home-item-${e.key}`}
-                      >
+                      <div className={layout === "cards" ? "ed-home-card" : "ed-home-line"} data-testid={`editor-home-item-${e.key}`}>
                         <span className="ed-home-card-t">
                           <DraftNameField
                             value={renaming.name}
-                            onChange={(name) =>
-                              setRenaming((r) => (r ? { ...r, name } : r))
-                            }
+                            onChange={(name) => setRenaming((r) => (r ? { ...r, name } : r))}
                             onDone={() => void saveDraftName()}
                             onCancel={() => setRenaming(null)}
                           />
                         </span>
                         <span className="ed-home-card-d">{e.source}</span>
-                        {layout === "list" ? (
-                          <span className="ed-home-card-d">
-                            {folderName(e.folder)}
-                          </span>
-                        ) : null}
-                        <span className="ed-home-card-d">
-                          {ago(e.lastOpened)}
-                        </span>
+                        {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
+                        <span className="ed-home-card-d">{ago(e.lastOpened)}</span>
                       </div>
                     ) : (
                       <button
                         type="button"
                         draggable
-                        className={
-                          layout === "cards"
-                            ? "ed-home-card ed-press"
-                            : "ed-home-line ed-press"
-                        }
+                        className={layout === "cards" ? "ed-home-card ed-press" : "ed-home-line ed-press"}
                         onDragStart={(ev) => {
                           dragged.current = e.item;
                           ev.dataTransfer?.setData("text/plain", e.name);
@@ -820,37 +644,21 @@ export function HomeSheet({
                         }}
                         // The project that is open is still loaded behind Home (camera, selection, panels, runs): opening
                         // it again just closes Home and the person is back where they were. Another project is switched to.
-                        onClick={() =>
-                          e.item.project === openProject
-                            ? onClose()
-                            : c.openItem?.(e.item)
-                        }
+                        onClick={() => (e.item.project === openProject ? onClose() : c.openItem?.(e.item))}
                         data-testid={`editor-home-item-${e.key}`}
-                        data-open={
-                          e.item.project === openProject ? "" : undefined
-                        }
+                        data-open={e.item.project === openProject ? "" : undefined}
                       >
                         <span className="ed-home-card-t">
-                          <b>{e.name}</b>{" "}
-                          <span className="ed-home-kind">{e.kind}</span>
+                          <b>{e.name}</b> <span className="ed-home-kind">{e.kind}</span>
                           {e.item.project === openProject && (
-                            <span
-                              className="ed-home-open"
-                              data-testid="editor-home-open"
-                            >
+                            <span className="ed-home-open" data-testid="editor-home-open">
                               Open
                             </span>
                           )}
                         </span>
                         <span className="ed-home-card-d">{e.source}</span>
-                        {layout === "list" ? (
-                          <span className="ed-home-card-d">
-                            {folderName(e.folder)}
-                          </span>
-                        ) : null}
-                        <span className="ed-home-card-d">
-                          {ago(e.lastOpened)}
-                        </span>
+                        {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
+                        <span className="ed-home-card-d">{ago(e.lastOpened)}</span>
                       </button>
                     )}
                     {canManage && !editing ? (
@@ -863,12 +671,7 @@ export function HomeSheet({
                         onClick={() => setMenu(menu === e.key ? null : e.key)}
                         data-testid={`editor-home-more-${draftId}`}
                       >
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 14 14"
-                          aria-hidden="true"
-                        >
+                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                           <circle cx="3" cy="7" r="1.25" fill="currentColor" />
                           <circle cx="7" cy="7" r="1.25" fill="currentColor" />
                           <circle cx="11" cy="7" r="1.25" fill="currentColor" />
@@ -942,33 +745,20 @@ export function HomeSheet({
             </div>
           </section>
 
-          {info?.thrownAway?.length &&
-          (pick.kind === "all" || pick.kind === "drafts") ? (
-            <section
-              className="ed-home-sec"
-              aria-label="Recently thrown away"
-              data-testid="editor-home-thrown-away"
-            >
+          {info?.thrownAway?.length && (pick.kind === "all" || pick.kind === "drafts") ? (
+            <section className="ed-home-sec" aria-label="Recently thrown away" data-testid="editor-home-thrown-away">
               <header className="ed-home-sec-h">
                 <div>
                   <h3>Recently thrown away</h3>
-                  <span className="ed-home-hd">
-                    Drafts stay here for 30 days, then they are gone
-                  </span>
+                  <span className="ed-home-hd">Drafts stay here for 30 days, then they are gone</span>
                 </div>
               </header>
               <div className="ed-home-rows">
                 {info.thrownAway.map((d) => (
-                  <div
-                    key={d.id}
-                    className="ed-home-gone"
-                    data-testid={`editor-home-gone-${d.id}`}
-                  >
+                  <div key={d.id} className="ed-home-gone" data-testid={`editor-home-gone-${d.id}`}>
                     <b>{d.name}</b>
                     <span className="ed-home-card-d">{d.detail}</span>
-                    <span className="ed-home-card-d">
-                      {leftFor(d.expiresAt)}
-                    </span>
+                    <span className="ed-home-card-d">{leftFor(d.expiresAt)}</span>
                     <button
                       type="button"
                       className="ed-home-chip ed-press"
@@ -1020,11 +810,7 @@ export function HomeSheet({
                 <button
                   type="submit"
                   className="ed-home-chip ed-press"
-                  disabled={
-                    !promptText.trim() ||
-                    !c.startFromPrompt ||
-                    starting !== null
-                  }
+                  disabled={!promptText.trim() || !c.startFromPrompt || starting !== null}
                   title={c.startFromPrompt ? undefined : "Needs an agent"}
                   data-testid="editor-home-prompt-go"
                 >
@@ -1034,20 +820,10 @@ export function HomeSheet({
             ) : null}
             {start === "open" ? (
               <div className="ed-home-modes" data-testid="editor-home-open">
-                <button
-                  type="button"
-                  className="ed-home-chip ed-press"
-                  onClick={() => c.startNew?.("open")}
-                  data-testid="editor-home-open-app"
-                >
+                <button type="button" className="ed-home-chip ed-press" onClick={() => c.startNew?.("open")} data-testid="editor-home-open-app">
                   Open a running app or folder
                 </button>
-                <button
-                  type="button"
-                  className="ed-home-chip ed-press"
-                  onClick={() => view.getState().openSheet("route")}
-                  data-testid="editor-home-open-route"
-                >
+                <button type="button" className="ed-home-chip ed-press" onClick={() => view.getState().openSheet("route")} data-testid="editor-home-open-route">
                   Point at a route
                 </button>
                 <button
@@ -1061,15 +837,8 @@ export function HomeSheet({
               </div>
             ) : null}
             {start === "explore" ? (
-              <div
-                className="ed-home-modes"
-                data-testid="editor-home-explore"
-                aria-live="polite"
-              >
-                <span
-                  className="ed-home-card-d ed-home-explore-from"
-                  data-testid="editor-home-explore-from"
-                >
+              <div className="ed-home-modes" data-testid="editor-home-explore" aria-live="polite">
+                <span className="ed-home-card-d ed-home-explore-from" data-testid="editor-home-explore-from">
                   {explore === "loading"
                     ? "Reading your design system…"
                     : explore
@@ -1086,12 +855,7 @@ export function HomeSheet({
                   Start exploring
                 </button>
                 {!explore ? (
-                  <button
-                    type="button"
-                    className="ed-home-chip ed-press"
-                    onClick={() => setStart("open")}
-                    data-testid="editor-home-explore-open"
-                  >
+                  <button type="button" className="ed-home-chip ed-press" onClick={() => setStart("open")} data-testid="editor-home-explore-open">
                     Open your app
                   </button>
                 ) : null}
@@ -1116,11 +880,7 @@ export function HomeSheet({
                         s
                           ? {
                               ...s,
-                              projects: s.projects.map((p) =>
-                                p.id === project.id
-                                  ? { ...p, context: count }
-                                  : p,
-                              ),
+                              projects: s.projects.map((p) => (p.id === project.id ? { ...p, context: count } : p)),
                             }
                           : s,
                       );
@@ -1145,17 +905,7 @@ export function leftFor(expiresAt: string, now = Date.now()): string {
 }
 
 /** A draft's name, renamed in place on its card or row: Enter saves, Esc cancels, clicking away saves. */
-function DraftNameField({
-  value,
-  onChange,
-  onDone,
-  onCancel,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  onDone: () => void;
-  onCancel: () => void;
-}) {
+function DraftNameField({ value, onChange, onDone, onCancel }: { value: string; onChange: (v: string) => void; onDone: () => void; onCancel: () => void }) {
   // One answer per rename: Enter or Esc settles it, and the blur that follows changes nothing.
   const settled = useRef(false);
   const settle = (fn: () => void) => {
@@ -1188,17 +938,7 @@ function DraftNameField({
   );
 }
 
-function NameField({
-  value,
-  onChange,
-  onDone,
-  onCancel,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  onDone: () => void;
-  onCancel: () => void;
-}) {
+function NameField({ value, onChange, onDone, onCancel }: { value: string; onChange: (v: string) => void; onDone: () => void; onCancel: () => void }) {
   return (
     <input
       className="ed-home-name"
@@ -1239,23 +979,13 @@ const MODES: Array<{ id: ContextMode; label: string }> = [
 export function linkName(url: string): string {
   try {
     const u = new URL(url);
-    return (
-      `${u.hostname}${u.pathname}`
-        .replace(/[^a-zA-Z0-9.-]+/g, "-")
-        .replace(/-+$/, "") || "link"
-    );
+    return `${u.hostname}${u.pathname}`.replace(/[^a-zA-Z0-9.-]+/g, "-").replace(/-+$/, "") || "link";
   } catch {
     return "link";
   }
 }
 
-function AddContext({
-  projectName,
-  onAdd,
-}: {
-  projectName: string;
-  onAdd?: (input: ContextInput) => Promise<void>;
-}) {
+function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (input: ContextInput) => Promise<void> }) {
   const [mode, setMode] = useState<ContextMode | null>(null);
   const [text, setText] = useState("");
   const [name, setName] = useState("");
@@ -1287,8 +1017,7 @@ function AddContext({
   useEffect(() => {
     if (!onAdd) return;
     let depth = 0;
-    const hasFiles = (e: DragEvent) =>
-      !!e.dataTransfer?.types.includes("Files");
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
     const enter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       depth++;
@@ -1324,16 +1053,9 @@ function AddContext({
   }, [onAdd]);
 
   return (
-    <section
-      className="ed-home-sec ed-home-drop"
-      aria-label="Add context"
-      data-testid="editor-home-add-context"
-      data-over={over ? "" : undefined}
-    >
+    <section className="ed-home-sec ed-home-drop" aria-label="Add context" data-testid="editor-home-add-context" data-over={over ? "" : undefined}>
       <h3>Add context or drop files here</h3>
-      <span className="ed-home-hd">
-        Saved to {projectName}. Every agent run on it can read it.
-      </span>
+      <span className="ed-home-hd">Saved to {projectName}. Every agent run on it can read it.</span>
       <div className="ed-home-modes">
         {MODES.map((m) => (
           <button
@@ -1351,14 +1073,7 @@ function AddContext({
         ))}
       </div>
       {mode === "file" ? (
-        <FileDrop
-          over={over}
-          disabled={!onAdd}
-          rows={uploads.rows}
-          onFiles={uploads.add}
-          onRetry={uploads.retry}
-          onClear={uploads.clear}
-        />
+        <FileDrop over={over} disabled={!onAdd} rows={uploads.rows} onFiles={uploads.add} onRetry={uploads.retry} onClear={uploads.clear} />
       ) : mode === "link" ? (
         <form
           className="ed-home-form"
@@ -1376,12 +1091,7 @@ function AddContext({
             onChange={(e) => setText(e.target.value)}
             data-testid="editor-home-context-url"
           />
-          <button
-            type="submit"
-            className="ed-home-chip ed-press"
-            disabled={busy || !text.trim()}
-            data-testid="editor-home-context-add"
-          >
+          <button type="submit" className="ed-home-chip ed-press" disabled={busy || !text.trim()} data-testid="editor-home-context-add">
             Add
           </button>
         </form>
@@ -1398,23 +1108,9 @@ function AddContext({
               });
           }}
         >
-          <input
-            aria-label="Name"
-            placeholder="Name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <textarea
-            aria-label={mode === "doc" ? "Doc" : "Meeting transcript"}
-            rows={4}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="ed-home-chip ed-press"
-            disabled={busy || !text.trim()}
-          >
+          <input aria-label="Name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <textarea aria-label={mode === "doc" ? "Doc" : "Meeting transcript"} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="ed-home-chip ed-press" disabled={busy || !text.trim()}>
             Add
           </button>
         </form>

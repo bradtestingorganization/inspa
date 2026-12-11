@@ -336,7 +336,10 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
         // Another project's canvas state on this origin (a reused port) goes before this one's loads.
         if (c.project && claimProjectState(c.project)) return window.location.reload();
         // A draft renamed on Home (#1258) is shown by its name; the project key above stays the folder's.
-        if (live) store.getState().mirror({ project: c.draftName ?? c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+        if (live)
+          store
+            .getState()
+            .mirror({ project: c.draftName ?? c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
       },
       () => undefined,
     );

@@ -1,11 +1,4 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-  existsSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -47,10 +40,7 @@ function draft(name: string): string {
   const dir = path.join(root, name);
   mkdirSync(path.join(dir, "inspa", "drafts", name), { recursive: true });
   writeFileSync(path.join(dir, "inspa", "canvas.json"), SCENE);
-  writeFileSync(
-    path.join(dir, "inspa", "drafts", name, "intent.md"),
-    `---\ndraft: ${name}\nstatus: draft\n---\n## Asked\n"Calm first screen"\n`,
-  );
+  writeFileSync(path.join(dir, "inspa", "drafts", name, "intent.md"), `---\ndraft: ${name}\nstatus: draft\n---\n## Asked\n"Calm first screen"\n`);
   mkdirSync(path.join(dir, ".git"), { recursive: true });
   writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
   return dir;
@@ -70,13 +60,9 @@ describe("Managing Home's drafts (#1258)", () => {
       name: "Payment reminder",
       frames: 2,
     });
-    expect(
-      JSON.parse(readFileSync(path.join(dir, DRAFT_HOME_RECORD), "utf8")),
-    ).toEqual({ name: "Payment reminder" });
+    expect(JSON.parse(readFileSync(path.join(dir, DRAFT_HOME_RECORD), "utf8"))).toEqual({ name: "Payment reminder" });
     expect(() => renameDraft(root, "welcome", "   ")).toThrow(DraftHomeError);
-    expect(() => renameDraft(root, "welcome", "x".repeat(81))).toThrow(
-      /at most 80/,
-    );
+    expect(() => renameDraft(root, "welcome", "x".repeat(81))).toThrow(/at most 80/);
     expect(() => renameDraft(root, "../welcome", "x")).toThrow(/no draft/);
     expect(() => renameDraft(root, "nope", "x")).toThrow(/no draft/);
   });
@@ -96,25 +82,8 @@ describe("Managing Home's drafts (#1258)", () => {
       frames: 2,
       context: 1,
     });
-    expect(
-      readFileSync(
-        path.join(root, "welcome-copy", "inspa", "canvas.json"),
-        "utf8",
-      ),
-    ).toBe(SCENE);
-    expect(
-      readFileSync(
-        path.join(
-          root,
-          "welcome-copy",
-          "inspa",
-          "drafts",
-          "welcome",
-          "intent.md",
-        ),
-        "utf8",
-      ),
-    ).toContain("Calm first screen");
+    expect(readFileSync(path.join(root, "welcome-copy", "inspa", "canvas.json"), "utf8")).toBe(SCENE);
+    expect(readFileSync(path.join(root, "welcome-copy", "inspa", "drafts", "welcome", "intent.md"), "utf8")).toContain("Calm first screen");
     expect(existsSync(path.join(root, "welcome-copy", ".git"))).toBe(false);
     // A second copy gets the next free name and folder.
     expect(duplicateDraft(root, "welcome")).toMatchObject({
@@ -150,13 +119,8 @@ describe("Managing Home's drafts (#1258)", () => {
 
     throwAwayDraft(root, "welcome", now);
     const removed: string[] = [];
-    expect(
-      listHomeDrafts(root, now + 29 * DAY, (d) => removed.push(d.id))
-        .thrownAway,
-    ).toHaveLength(1);
-    const after = listHomeDrafts(root, now + 30 * DAY + 1, (d) =>
-      removed.push(d.id),
-    );
+    expect(listHomeDrafts(root, now + 29 * DAY, (d) => removed.push(d.id)).thrownAway).toHaveLength(1);
+    const after = listHomeDrafts(root, now + 30 * DAY + 1, (d) => removed.push(d.id));
     expect(after).toMatchObject({ drafts: [{ id: "other" }], thrownAway: [] });
     expect(removed).toEqual(["welcome"]);
     expect(existsSync(path.join(root, "welcome"))).toBe(false);
@@ -197,11 +161,7 @@ describe("/api/home/drafts writes (#1258)", () => {
   it("renames, duplicates into the same folder, throws away and restores through protocol commands", async () => {
     const dir = draft("welcome");
     const folder = createFolder(foldersFile(), "Billing");
-    fileItem(
-      foldersFile(),
-      { kind: "draft", project: dir, draft: "welcome" },
-      folder.id,
-    );
+    fileItem(foldersFile(), { kind: "draft", project: dir, draft: "welcome" }, folder.id);
 
     const renamed = await call("PATCH", "/api/home/drafts", {
       id: "welcome",
@@ -215,14 +175,8 @@ describe("/api/home/drafts writes (#1258)", () => {
         thrownAway: [],
       },
     });
-    expect(
-      (await call("PATCH", "/api/home/drafts", { id: "welcome", name: "" }))
-        .status,
-    ).toBe(400);
-    expect(
-      (await call("PATCH", "/api/home/drafts", { id: "nope", name: "x" }))
-        .status,
-    ).toBe(404);
+    expect((await call("PATCH", "/api/home/drafts", { id: "welcome", name: "" })).status).toBe(400);
+    expect((await call("PATCH", "/api/home/drafts", { id: "nope", name: "x" })).status).toBe(404);
 
     const dup = await call("POST", "/api/home/drafts", { id: "welcome" });
     expect(dup.json).toMatchObject({
@@ -245,19 +199,14 @@ describe("/api/home/drafts writes (#1258)", () => {
       thrownAway: [{ id: "welcome", name: "Payment reminder" }],
     });
     expect((await call("DELETE", "/api/home/drafts")).status).toBe(400);
-    expect((await call("DELETE", "/api/home/drafts?id=..%2Fx")).status).toBe(
-      404,
-    );
+    expect((await call("DELETE", "/api/home/drafts?id=..%2Fx")).status).toBe(404);
 
     const back = await call("PATCH", "/api/home/drafts", {
       id: "welcome",
       restore: true,
     });
     expect(back.json.thrownAway).toEqual([]);
-    expect(back.json.drafts.map((d) => d.id).sort()).toEqual([
-      "welcome",
-      "welcome-copy",
-    ]);
+    expect(back.json.drafts.map((d) => d.id).sort()).toEqual(["welcome", "welcome-copy"]);
     // Back where it was: still filed in its folder.
     expect(listFolders(foldersFile()).items[folder.id]).toContainEqual({
       kind: "draft",

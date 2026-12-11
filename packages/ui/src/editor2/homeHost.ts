@@ -8,38 +8,19 @@
  * Drafts come from `/api/home/drafts` (#1182): every no-repo folder under the projects folder, keyed by its folder
  * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
-import type {
-  ContextInput,
-  EditorCommands,
-  HomeDraft,
-  HomeFolderListing,
-  HomeInfo,
-  HomeItem,
-  SessionStore,
-  ThrownAwayDraft,
-} from "@inspa/editor";
+import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, SessionStore, ThrownAwayDraft } from "@inspa/editor";
 
 type Fetch = typeof fetch;
 
 const EMPTY: HomeFolderListing = { folders: [], items: {} };
 
 async function call<T>(f: Fetch, path: string, init?: RequestInit): Promise<T> {
-  const res = await f(
-    path,
-    init
-      ? { ...init, headers: { "content-type": "application/json" } }
-      : undefined,
-  );
+  const res = await f(path, init ? { ...init, headers: { "content-type": "application/json" } } : undefined);
   const body = (await res.json().catch(() => ({}))) as T & {
     reason?: string;
     error?: string;
   };
-  if (!res.ok)
-    throw new Error(
-      body.reason ??
-        body.error ??
-        `Home couldn't reach ${path} (${res.status})`,
-    );
+  if (!res.ok) throw new Error(body.reason ?? body.error ?? `Home couldn't reach ${path} (${res.status})`);
   return body;
 }
 
@@ -48,12 +29,8 @@ function listing(r: HomeFolderListing): HomeFolderListing {
   return { folders: r.folders ?? [], items: r.items ?? {} };
 }
 
-export function homeCommands(
-  store: SessionStore,
-  f: Fetch = (...a) => fetch(...a),
-): EditorCommands {
-  const folders = () =>
-    call<HomeFolderListing>(f, "/api/home/folders").then(listing, () => EMPTY);
+export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...a)): EditorCommands {
+  const folders = () => call<HomeFolderListing>(f, "/api/home/folders").then(listing, () => EMPTY);
   const context = () =>
     call<{ count: number }>(f, "/api/context").then(
       (r) => r.count ?? 0,
@@ -79,9 +56,7 @@ export function homeCommands(
   const drafts = () =>
     call<{
       drafts?: WireDraft[];
-      thrownAway?: Array<
-        WireDraft & { thrownAwayAt: string; expiresAt: string }
-      >;
+      thrownAway?: Array<WireDraft & { thrownAwayAt: string; expiresAt: string }>;
     }>(f, "/api/home/drafts").then(
       (r): { live: HomeDraft[]; thrownAway: ThrownAwayDraft[] } => ({
         live: (r.drafts ?? []).map(toDraft),
@@ -93,11 +68,7 @@ export function homeCommands(
       }),
       () => ({ live: [], thrownAway: [] }),
     );
-  const draftCall = async (
-    method: string,
-    body?: unknown,
-    query = "",
-  ): Promise<void> => {
+  const draftCall = async (method: string, body?: unknown, query = ""): Promise<void> => {
     await call(f, `/api/home/drafts${query}`, {
       method,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -106,20 +77,13 @@ export function homeCommands(
   return {
     loadHome: async (): Promise<HomeInfo> => {
       const s = store.getState();
-      const [list, count, draftList] = await Promise.all([
-        folders(),
-        context(),
-        drafts(),
-      ]);
+      const [list, count, draftList] = await Promise.all([folders(), context(), drafts()]);
       const open = s.project
         ? [
             {
               id: s.project,
               name: s.project,
-              detail:
-                [s.app.url?.replace(/^https?:\/\//, ""), s.facts.framework]
-                  .filter(Boolean)
-                  .join(" · ") || undefined,
+              detail: [s.app.url?.replace(/^https?:\/\//, ""), s.facts.framework].filter(Boolean).join(" · ") || undefined,
               context: count,
               // The design open now: the session, or the project's own canvas before one starts.
               designs: [
@@ -132,9 +96,7 @@ export function homeCommands(
             },
           ]
         : [];
-      const others = s.recent
-        .filter((r) => r.name !== s.project)
-        .map((r) => ({ id: r.id, name: r.name, context: 0, designs: [] }));
+      const others = s.recent.filter((r) => r.name !== s.project).map((r) => ({ id: r.id, name: r.name, context: 0, designs: [] }));
       return {
         ...list,
         projects: [...open, ...others],
@@ -164,8 +126,7 @@ export function homeCommands(
       ),
     renameDraft: (id, name) => draftCall("PATCH", { id, name }),
     duplicateDraft: (id) => draftCall("POST", { id }),
-    throwAwayDraft: (id) =>
-      draftCall("DELETE", undefined, `?id=${encodeURIComponent(id)}`),
+    throwAwayDraft: (id) => draftCall("DELETE", undefined, `?id=${encodeURIComponent(id)}`),
     restoreDraft: (id) => draftCall("PATCH", { id, restore: true }),
     fileItem: async (item: HomeItem, folder) =>
       listing(

@@ -55,8 +55,7 @@ export const listHomeFoldersCommand = defineCommand({
   group: "project",
   method: "GET",
   path: "/api/home/folders",
-  summary:
-    "Home's folders of designs and drafts on this computer, with their counts and items.",
+  summary: "Home's folders of designs and drafts on this computer, with their counts and items.",
   request: NoRequestSchema,
   response: FolderListingSchema,
 });
@@ -66,8 +65,7 @@ export const createHomeFolderCommand = defineCommand({
   group: "project",
   method: "POST",
   path: "/api/home/folders",
-  summary:
-    "Make a Home folder. Folders only group things; they hold no context.",
+  summary: "Make a Home folder. Folders only group things; they hold no context.",
   request: z.object({ name: FolderNameSchema }).strict(),
   response: z.object({ ok: z.literal(true), folder: FolderSchema }),
 });
@@ -77,13 +75,10 @@ export const updateHomeFolderCommand = defineCommand({
   group: "project",
   method: "PATCH",
   path: "/api/home/folders",
-  summary:
-    "Rename a Home folder (`id`, `name`), or file a design or draft into one (`item`, `folder`; `folder: null` is Unfiled). Never changes code.",
+  summary: "Rename a Home folder (`id`, `name`), or file a design or draft into one (`item`, `folder`; `folder: null` is Unfiled). Never changes code.",
   request: z.union([
     z.object({ id: z.string().min(1), name: FolderNameSchema }).strict(),
-    z
-      .object({ item: HomeItemSchema, folder: z.string().min(1).nullable() })
-      .strict(),
+    z.object({ item: HomeItemSchema, folder: z.string().min(1).nullable() }).strict(),
   ]),
   response: FolderListingSchema.extend({ ok: z.literal(true) }),
 });
@@ -93,8 +88,7 @@ export const deleteHomeFolderCommand = defineCommand({
   group: "project",
   method: "DELETE",
   path: "/api/home/folders",
-  summary:
-    "Delete a Home folder (`?id=`); its designs and drafts go back to Unfiled and are not touched.",
+  summary: "Delete a Home folder (`?id=`); its designs and drafts go back to Unfiled and are not touched.",
   request: z.object({ id: z.string().min(1) }),
   response: FolderListingSchema.extend({ ok: z.literal(true) }),
 });
@@ -154,12 +148,8 @@ export const updateHomeDraftCommand = defineCommand({
   group: "project",
   method: "PATCH",
   path: "/api/home/drafts",
-  summary:
-    "Rename a draft (`id`, `name`), or bring one back from Recently thrown away (`id`, `restore: true`). Only the draft changes.",
-  request: z.union([
-    z.object({ id: DraftNameSchema, name: DraftTitleSchema }).strict(),
-    z.object({ id: DraftNameSchema, restore: z.literal(true) }).strict(),
-  ]),
+  summary: "Rename a draft (`id`, `name`), or bring one back from Recently thrown away (`id`, `restore: true`). Only the draft changes.",
+  request: z.union([z.object({ id: DraftNameSchema, name: DraftTitleSchema }).strict(), z.object({ id: DraftNameSchema, restore: z.literal(true) }).strict()]),
   response: HomeDraftsListingSchema.extend({ ok: z.literal(true) }),
 });
 
@@ -168,8 +158,7 @@ export const duplicateHomeDraftCommand = defineCommand({
   group: "project",
   method: "POST",
   path: "/api/home/drafts",
-  summary:
-    'Duplicate a draft: a copy named "<name> copy" with its drawing, intent and context, filed in the same Home folder.',
+  summary: 'Duplicate a draft: a copy named "<name> copy" with its drawing, intent and context, filed in the same Home folder.',
   request: z.object({ id: DraftNameSchema }).strict(),
   response: HomeDraftsListingSchema.extend({
     ok: z.literal(true),
@@ -182,8 +171,7 @@ export const throwAwayHomeDraftCommand = defineCommand({
   group: "project",
   method: "DELETE",
   path: "/api/home/drafts",
-  summary:
-    "Throw a draft away (`?id=`): it waits in Recently thrown away for 30 days, restorable, then it is removed. Never touches a project's code.",
+  summary: "Throw a draft away (`?id=`): it waits in Recently thrown away for 30 days, restorable, then it is removed. Never touches a project's code.",
   request: z.object({ id: DraftNameSchema }),
   response: HomeDraftsListingSchema.extend({ ok: z.literal(true) }),
 });
@@ -193,8 +181,7 @@ export const listContextCommand = defineCommand({
   group: "project",
   method: "GET",
   path: "/api/context",
-  summary:
-    "The open project's context (inspa/context/), or a draft's own with `?draft=`. `count` is Home's Context · N.",
+  summary: "The open project's context (inspa/context/), or a draft's own with `?draft=`. `count` is Home's Context · N.",
   request: z.object({ draft: DraftNameSchema.optional() }),
   response: z.object({
     entries: z.array(ContextEntrySchema),
@@ -207,8 +194,7 @@ export const addContextCommand = defineCommand({
   group: "project",
   method: "POST",
   path: "/api/context",
-  summary:
-    "Add context to the project (or a draft): a link, a pasted transcript or doc, or an uploaded file (base64). Credential-shaped text is refused.",
+  summary: "Add context to the project (or a draft): a link, a pasted transcript or doc, or an uploaded file (base64). Credential-shaped text is refused.",
   request: z
     .object({
       draft: DraftNameSchema.optional(),
@@ -232,8 +218,7 @@ export const removeContextCommand = defineCommand({
   group: "project",
   method: "DELETE",
   path: "/api/context",
-  summary:
-    "Remove one piece of context by its name (`?name=`, and `?draft=` for a draft's own).",
+  summary: "Remove one piece of context by its name (`?name=`, and `?draft=` for a draft's own).",
   request: z.object({
     name: z.string().min(1),
     draft: DraftNameSchema.optional(),

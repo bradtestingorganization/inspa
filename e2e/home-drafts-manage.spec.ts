@@ -8,23 +8,10 @@
 //      was, still in its folder.
 //   4. Polish: the card menu, inline rename and Recently thrown away, light and dark.
 import type { ChildProcess } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  product,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -50,10 +37,7 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
     moodboard = join(projects, "moodboard");
     mkdirSync(join(moodboard, "inspa", "context"), { recursive: true });
     writeFileSync(join(moodboard, "inspa", "canvas.json"), SCENE);
-    writeFileSync(
-      join(moodboard, "inspa", "context", "brief.doc.md"),
-      "Calm, one action.\n",
-    );
+    writeFileSync(join(moodboard, "inspa", "context", "brief.doc.md"), "Calm, one action.\n");
     const started = await startInspa(app, {
       INSPA_CONFIG_DIR: config,
       INSPA_PROJECTS_DIR: projects,
@@ -76,10 +60,7 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
     await page.keyboard.press("ControlOrMeta+Shift+KeyH");
     const home = page.getByRole("dialog", { name: "Home" });
     await expect(home).toBeVisible();
-    await expect(page.getByTestId("editor-home-drafts")).toContainText(
-      "not linked",
-      { timeout: 15_000 },
-    );
+    await expect(page.getByTestId("editor-home-drafts")).toContainText("not linked", { timeout: 15_000 });
     await page.getByTestId("editor-home-drafts").click();
     return home;
   }
@@ -100,17 +81,14 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
       [method, path, body] as const,
     );
 
-  const card = (page: Page, id: string) =>
-    page.getByTestId(`editor-home-item-draft:${join(projects, id)}:${id}`);
+  const card = (page: Page, id: string) => page.getByTestId(`editor-home-item-draft:${join(projects, id)}:${id}`);
   const menuFor = async (page: Page, id: string) => {
     await card(page, id).hover();
     await page.getByTestId(`editor-home-more-${id}`).click();
     await expect(page.getByTestId(`editor-home-menu-${id}`)).toBeVisible();
   };
 
-  test("1. rename a draft inline; Home and the editor's header show the new name after a reload", async ({
-    page,
-  }) => {
+  test("1. rename a draft inline; Home and the editor's header show the new name after a reload", async ({ page }) => {
     await openDrafts(page);
     await expect(card(page, "reminder")).toContainText("reminder");
     // Esc cancels.
@@ -126,20 +104,14 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
     await page.getByTestId("editor-home-draft-name").fill("Payment reminder");
     await page.getByTestId("editor-home-draft-name").press("Enter");
     await expect(card(page, "reminder")).toContainText("Payment reminder");
-    expect(
-      JSON.parse(readFileSync(join(app, "inspa", "draft.json"), "utf8")),
-    ).toEqual({ name: "Payment reminder" });
+    expect(JSON.parse(readFileSync(join(app, "inspa", "draft.json"), "utf8"))).toEqual({ name: "Payment reminder" });
 
     await openDrafts(page); // a fresh load of the editor and Home
     await expect(card(page, "reminder")).toContainText("Payment reminder");
-    await expect(page.getByTestId("editor-project")).toContainText(
-      "Payment reminder",
-    );
+    await expect(page.getByTestId("editor-project")).toContainText("Payment reminder");
   });
 
-  test("2. duplicate: the copy has the same frames, drawing and context, in the same folder", async ({
-    page,
-  }) => {
+  test("2. duplicate: the copy has the same frames, drawing and context, in the same folder", async ({ page }) => {
     await openDrafts(page);
     const made = await api(page, "POST", "/api/home/folders", {
       name: "Billing",
@@ -150,40 +122,22 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
       folder,
     });
     await openDrafts(page);
-    await expect(card(page, "moodboard")).toContainText(
-      "2 frames · Context · 1",
-    );
+    await expect(card(page, "moodboard")).toContainText("2 frames · Context · 1");
     await menuFor(page, "moodboard");
     await page.getByTestId("editor-home-draft-duplicate").click();
     await expect(card(page, "moodboard-copy")).toContainText("moodboard copy");
-    await expect(card(page, "moodboard-copy")).toContainText(
-      "2 frames · Context · 1",
-    );
-    expect(
-      readFileSync(
-        join(projects, "moodboard-copy", "inspa", "canvas.json"),
-        "utf8",
-      ),
-    ).toBe(SCENE);
-    expect(
-      readFileSync(
-        join(projects, "moodboard-copy", "inspa", "context", "brief.doc.md"),
-        "utf8",
-      ),
-    ).toBe("Calm, one action.\n");
+    await expect(card(page, "moodboard-copy")).toContainText("2 frames · Context · 1");
+    expect(readFileSync(join(projects, "moodboard-copy", "inspa", "canvas.json"), "utf8")).toBe(SCENE);
+    expect(readFileSync(join(projects, "moodboard-copy", "inspa", "context", "brief.doc.md"), "utf8")).toBe("Calm, one action.\n");
     const folders = await api(page, "GET", "/api/home/folders");
-    expect(
-      (folders.json.items as Record<string, unknown[]>)[folder],
-    ).toContainEqual({
+    expect((folders.json.items as Record<string, unknown[]>)[folder]).toContainEqual({
       kind: "draft",
       project: join(projects, "moodboard-copy"),
       draft: "moodboard-copy",
     });
   });
 
-  test("3. throw away, then restore from Recently thrown away: the draft is back where it was", async ({
-    page,
-  }) => {
+  test("3. throw away, then restore from Recently thrown away: the draft is back where it was", async ({ page }) => {
     await openDrafts(page);
     await menuFor(page, "moodboard");
     await page.getByTestId("editor-home-draft-throw-away").click();
@@ -191,34 +145,20 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
     const gone = page.getByTestId("editor-home-gone-moodboard");
     await expect(gone).toContainText("moodboard");
     await expect(gone).toContainText("Gone in 30 days");
-    await expect(page.getByTestId("editor-home-thrown-away")).toContainText(
-      "Recently thrown away",
-    );
+    await expect(page.getByTestId("editor-home-thrown-away")).toContainText("Recently thrown away");
     // Still there after a reload, and on disk nothing was removed.
     await openDrafts(page);
     await expect(page.getByTestId("editor-home-gone-moodboard")).toBeVisible();
-    expect(readFileSync(join(moodboard, "inspa", "canvas.json"), "utf8")).toBe(
-      SCENE,
-    );
+    expect(readFileSync(join(moodboard, "inspa", "canvas.json"), "utf8")).toBe(SCENE);
 
     await page.getByTestId("editor-home-restore-moodboard").click();
-    await expect(card(page, "moodboard")).toContainText(
-      "2 frames · Context · 1",
-    );
+    await expect(card(page, "moodboard")).toContainText("2 frames · Context · 1");
     await expect(page.getByTestId("editor-home-thrown-away")).toHaveCount(0);
-    await page
-      .locator(".ed-home-folder")
-      .filter({ hasText: "Billing" })
-      .first()
-      .getByRole("button")
-      .first()
-      .click();
+    await page.locator(".ed-home-folder").filter({ hasText: "Billing" }).first().getByRole("button").first().click();
     await expect(card(page, "moodboard")).toBeVisible(); // still in its folder
   });
 
-  test("4. polish: card menu, inline rename and Recently thrown away, light and dark", async ({
-    browser,
-  }) => {
+  test("4. polish: card menu, inline rename and Recently thrown away, light and dark", async ({ browser }) => {
     const out = test.info().outputPath("polish");
     for (const theme of ["light", "dark"] as const) {
       const page = await browser.newPage({
@@ -234,9 +174,7 @@ test.describe("Home › Drafts: rename, duplicate, throw away (#1258)", () => {
       await page.getByTestId("editor-home-draft-name").press("Escape");
       await menuFor(page, "moodboard-copy");
       await page.getByTestId("editor-home-draft-throw-away").click();
-      await expect(
-        page.getByTestId("editor-home-gone-moodboard-copy"),
-      ).toBeVisible();
+      await expect(page.getByTestId("editor-home-gone-moodboard-copy")).toBeVisible();
       await page.waitForTimeout(250);
       await page.screenshot({
         path: join(out, `drafts-thrown-away-${theme}.png`),
