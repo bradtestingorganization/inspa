@@ -44,13 +44,7 @@
  * Mounted through `startInspaServer`'s `api` option (index.ts), like frame-status-api.ts; writes pass guard.ts first.
  */
 import { execFile } from "node:child_process";
-import {
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -84,11 +78,7 @@ import type { Env } from "./cloud-auth.js";
 import { describeIssues } from "./command-check.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { askpassPath } from "./launcher/clone.js";
-import {
-  githubAuthPath,
-  githubEndpoints,
-  readGithubAuth,
-} from "./launcher/github-auth.js";
+import { githubAuthPath, githubEndpoints, readGithubAuth } from "./launcher/github-auth.js";
 import { buildSnapshotData } from "./share-snapshot-data.js";
 
 export const SHARE_SNAPSHOT_PATH = "/api/share/snapshot";
@@ -99,18 +89,10 @@ export const SHARE_STATE_FILE = ".inspa/share.json";
 /** Forty frames with long names and queries fit well inside this. */
 export const MAX_BODY = 256 * 1024;
 
-const OFFER =
-  "Share a Live link (while inspa is open) or a Private link (inspa Cloud) instead.";
+const OFFER = "Share a Live link (while inspa is open) or a Private link (inspa Cloud) instead.";
 
 /** What the route says about support: core's {@link PagesSupport}, or why GitHub couldn't be asked. */
-export type SnapshotSupport =
-  | PagesSupport
-  | {
-      ok: false;
-      reason: "no-remote" | "lookup-failed";
-      message: string;
-      fallbacks: typeof PAGES_FALLBACKS;
-    };
+export type SnapshotSupport = PagesSupport | { ok: false; reason: "no-remote" | "lookup-failed"; message: string; fallbacks: typeof PAGES_FALLBACKS };
 
 export interface ShareSnapshotApiOptions {
   /** The app's folder, inside its git repo. */
@@ -154,16 +136,9 @@ const SHOT_MIN = 100;
 const SHOT_MAX = 4000;
 
 /** The option shots' route and size: the snapshot's first frame, inside what the shot endpoint takes. */
-export function optionShotSpec(
-  frame: Pick<SnapshotFrame, "route" | "width" | "height">,
-): OptionShotSpec {
-  const side = (n: number | undefined, d: number) =>
-    Math.min(SHOT_MAX, Math.max(SHOT_MIN, Math.round(n ?? d)));
-  return {
-    route: frame.route,
-    width: side(frame.width, OPTION_SHOT_DEFAULT.width),
-    height: side(frame.height, OPTION_SHOT_DEFAULT.height),
-  };
+export function optionShotSpec(frame: Pick<SnapshotFrame, "route" | "width" | "height">): OptionShotSpec {
+  const side = (n: number | undefined, d: number) => Math.min(SHOT_MAX, Math.max(SHOT_MIN, Math.round(n ?? d)));
+  return { route: frame.route, width: side(frame.width, OPTION_SHOT_DEFAULT.width), height: side(frame.height, OPTION_SHOT_DEFAULT.height) };
 }
 
 /** Shoot every option; the ones that fail are counted, not thrown. */
@@ -180,9 +155,7 @@ export async function shootOptions(
       ),
     ),
   );
-  const shots = results
-    .filter((r): r is NonNullable<typeof r> => r !== null)
-    .map(({ route: _r, ...s }) => s);
+  const shots = results.filter((r): r is NonNullable<typeof r> => r !== null).map(({ route: _r, ...s }) => s);
   return { shots, leftOut: results.length - shots.length };
 }
 
@@ -205,13 +178,7 @@ export async function shootDrafts(
     drafts.map((d) => {
       const shot = optionShotSpec(d);
       return shoot(shot).then(
-        (png): SnapshotOptionShot => ({
-          id: d.id,
-          name: d.name,
-          png,
-          width: shot.width,
-          height: shot.height,
-        }),
+        (png): SnapshotOptionShot => ({ id: d.id, name: d.name, png, width: shot.width, height: shot.height }),
         () => null,
       );
     }),
@@ -222,12 +189,7 @@ export async function shootDrafts(
 
 function gitRemoteUrl(root: string): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile(
-      "git",
-      ["remote", "get-url", SNAPSHOT_REMOTE],
-      { cwd: root, timeout: 10_000 },
-      (err, stdout) => resolve(err ? null : stdout.trim() || null),
-    );
+    execFile("git", ["remote", "get-url", SNAPSHOT_REMOTE], { cwd: root, timeout: 10_000 }, (err, stdout) => resolve(err ? null : stdout.trim() || null));
   });
 }
 
@@ -242,11 +204,7 @@ function storedToken(env: Env): string | null {
  * A GitHub REST POST with the token. Without a token it answers 401 and sends nothing; like the GET, it never
  * follows a redirect.
  */
-export function createGithubPost(
-  token: () => string | null,
-  env: Env = process.env,
-  doFetch: typeof fetch = fetch,
-): GitHubPost {
+export function createGithubPost(token: () => string | null, env: Env = process.env, doFetch: typeof fetch = fetch): GitHubPost {
   return async (p, body) => {
     const api = githubEndpoints(env)?.api;
     if (!api) throw new Error("GitHub isn't set up in this build of inspa.");
@@ -270,11 +228,7 @@ export function createGithubPost(
 }
 
 /** A GitHub REST GET with the token, if any. Never follows a redirect (it must not carry the token elsewhere). */
-export function createGithubGet(
-  token: () => string | null,
-  env: Env = process.env,
-  doFetch: typeof fetch = fetch,
-): GitHubGet {
+export function createGithubGet(token: () => string | null, env: Env = process.env, doFetch: typeof fetch = fetch): GitHubGet {
   return async (p) => {
     const api = githubEndpoints(env)?.api;
     if (!api) throw new Error("GitHub isn't set up in this build of inspa.");
@@ -299,11 +253,7 @@ export function createGithubGet(
  * clone.ts does with `-c`): nothing may answer instead of the askpass script, and no helper may store the token
  * after a push succeeds.
  */
-export function snapshotGitEnv(
-  remoteUrl: string | null,
-  token: string | null,
-  env: Env = process.env,
-): Record<string, string> {
+export function snapshotGitEnv(remoteUrl: string | null, token: string | null, env: Env = process.env): Record<string, string> {
   if (!remoteUrl || !token) return {};
   let u: URL;
   try {
@@ -311,13 +261,7 @@ export function snapshotGitEnv(
   } catch {
     return {};
   }
-  if (
-    u.protocol !== "https:" ||
-    u.hostname !== "github.com" ||
-    u.username ||
-    u.password
-  )
-    return {};
+  if (u.protocol !== "https:" || u.hostname !== "github.com" || u.username || u.password) return {};
   const had = Number(env.GIT_CONFIG_COUNT);
   const n = Number.isInteger(had) && had > 0 ? had : 0;
   return {
@@ -334,10 +278,7 @@ export function snapshotGitEnv(
 }
 
 /** The project's fixtures, split into the synthetic ones a snapshot may use and a count of the recorded ones. */
-export function readSnapshotFixtures(root: string): {
-  synthetic: Fixture[];
-  recorded: number;
-} {
+export function readSnapshotFixtures(root: string): { synthetic: Fixture[]; recorded: number } {
   const dir = path.join(root, FIXTURES_DIR);
   let names: string[];
   try {
@@ -366,13 +307,7 @@ export function readSnapshotFixtures(root: string): {
 
 export function readPublicAcknowledged(root: string): boolean {
   try {
-    return (
-      (
-        JSON.parse(readFileSync(path.join(root, SHARE_STATE_FILE), "utf8")) as {
-          pagesPublicAcknowledged?: unknown;
-        }
-      ).pagesPublicAcknowledged === true
-    );
+    return (JSON.parse(readFileSync(path.join(root, SHARE_STATE_FILE), "utf8")) as { pagesPublicAcknowledged?: unknown }).pagesPublicAcknowledged === true;
   } catch {
     return false;
   }
@@ -382,10 +317,7 @@ function writePublicAcknowledged(root: string): void {
   const file = path.join(root, SHARE_STATE_FILE);
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(
-    tmp,
-    `${JSON.stringify({ pagesPublicAcknowledged: true }, null, 2)}\n`,
-  );
+  writeFileSync(tmp, `${JSON.stringify({ pagesPublicAcknowledged: true }, null, 2)}\n`);
   renameSync(tmp, file);
 }
 
@@ -399,11 +331,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
   const publish = opts.publish ?? publishSnapshot;
   let busy = false;
 
-  async function lookup(): Promise<{
-    support: SnapshotSupport;
-    repo: GitHubRepoRef | null;
-    url: string | null;
-  }> {
+  async function lookup(): Promise<{ support: SnapshotSupport; repo: GitHubRepoRef | null; url: string | null }> {
     const url = await remoteUrl();
     if (!url) {
       return {
@@ -420,29 +348,11 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     const repo = parseGitHubRemote(url);
     if (!repo) return { url, repo, support: notGitHubSupport() };
     try {
-      return {
-        url,
-        repo,
-        support: classifyPagesSupport(await readPagesRepoInfo(repo, get)),
-      };
+      return { url, repo, support: classifyPagesSupport(await readPagesRepoInfo(repo, get)) };
     } catch (e) {
-      const why =
-        e instanceof TypeError || (e as Error).name === "TimeoutError"
-          ? "Can't reach GitHub."
-          : (e as Error).message;
-      const signIn = token()
-        ? ""
-        : " Signing in with GitHub may let inspa see it.";
-      return {
-        url,
-        repo,
-        support: {
-          ok: false,
-          reason: "lookup-failed",
-          message: `${why}${signIn} ${OFFER}`,
-          fallbacks: PAGES_FALLBACKS,
-        },
-      };
+      const why = e instanceof TypeError || (e as Error).name === "TimeoutError" ? "Can't reach GitHub." : (e as Error).message;
+      const signIn = token() ? "" : " Signing in with GitHub may let inspa see it.";
+      return { url, repo, support: { ok: false, reason: "lookup-failed", message: `${why}${signIn} ${OFFER}`, fallbacks: PAGES_FALLBACKS } };
     }
   }
 
@@ -450,10 +360,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
    * Pages was off and the snapshot is now on `inspa-pages`: with a GitHub sign-in, turn Pages on for that branch and
    * give the snapshot its link. Anything GitHub refuses leaves the reply as it was, with the steps for an admin.
    */
-  async function turnPagesOn(
-    result: Extract<PublishSnapshotResult, { ok: true }>,
-    repo: GitHubRepoRef | null,
-  ): Promise<PublishSnapshotResult> {
+  async function turnPagesOn(result: Extract<PublishSnapshotResult, { ok: true }>, repo: GitHubRepoRef | null): Promise<PublishSnapshotResult> {
     if (!result.pagesSetup || !repo || !token()) return result;
     const on = await enablePages(repo, post);
     if (!on.ok) return result;
@@ -466,86 +373,40 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     return t ? s.split(t).join("***") : s;
   };
 
-  async function handlePost(
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<void> {
+  async function handlePost(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let body: unknown;
     try {
       body = await readJsonBody(req, { maxBytes: MAX_BODY });
     } catch (e) {
-      return sendJson(res, bodyErrorStatus(e), {
-        ok: false,
-        reason: "invalid-request",
-        error: (e as Error).message,
-      });
+      return sendJson(res, bodyErrorStatus(e), { ok: false, reason: "invalid-request", error: (e as Error).message });
     }
     const parsed = shareSnapshotPublishCommand.request.safeParse(body);
     if (!parsed.success) {
-      return sendJson(res, 400, {
-        ok: false,
-        reason: "invalid-request",
-        error: `${shareSnapshotPublishCommand.name}: ${describeIssues(parsed.error)}`,
-      });
+      return sendJson(res, 400, { ok: false, reason: "invalid-request", error: `${shareSnapshotPublishCommand.name}: ${describeIssues(parsed.error)}` });
     }
-    if (busy)
-      return sendJson(res, 409, {
-        ok: false,
-        reason: "busy",
-        error:
-          "A snapshot is already publishing. Wait for it, then share again.",
-      });
+    if (busy) return sendJson(res, 409, { ok: false, reason: "busy", error: "A snapshot is already publishing. Wait for it, then share again." });
     busy = true;
     try {
-      const {
-        title,
-        frames,
-        drafts: wantDrafts = [],
-        publicAcknowledged,
-        options: wantOptions,
-      } = parsed.data;
+      const { title, frames, drafts: wantDrafts = [], publicAcknowledged, options: wantOptions } = parsed.data;
       if (publicAcknowledged === true) writePublicAcknowledged(opts.root);
-      const acknowledged =
-        publicAcknowledged ?? readPublicAcknowledged(opts.root);
+      const acknowledged = publicAcknowledged ?? readPublicAcknowledged(opts.root);
       const base = { root: opts.root, remote: SNAPSHOT_REMOTE, title, frames };
       // Core answers this before it builds or asks anything.
-      if (!acknowledged)
-        return sendJson(
-          res,
-          200,
-          await publish({ ...base, publicAcknowledged: false }),
-        );
+      if (!acknowledged) return sendJson(res, 200, await publish({ ...base, publicAcknowledged: false }));
       const { support, url, repo } = await lookup();
       // Pages off still publishes (core `canPublish`): the first snapshot creates the branch the admin selects.
       if (!support.ok && !("canPublish" in support && support.canPublish))
-        return sendJson(res, 200, {
-          ok: false,
-          reason: "unsupported",
-          support,
-          message: support.message,
-        });
+        return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
       const fixtures = readSnapshotFixtures(opts.root);
       const sample = buildSnapshotData(opts.root);
-      const open =
-        wantOptions === false || !opts.shootOption || !frames[0]
-          ? []
-          : (opts.options?.() ?? []);
-      const options = open.length
-        ? await shootOptions(
-            open,
-            opts.shootOption!,
-            optionShotSpec(frames[0]!),
-          )
-        : null;
-      const drafts = wantDrafts.length
-        ? await shootDrafts(wantDrafts, opts.shootDraft)
-        : null;
+      const open = wantOptions === false || !opts.shootOption || !frames[0] ? [] : (opts.options?.() ?? []);
+      const options = open.length ? await shootOptions(open, opts.shootOption!, optionShotSpec(frames[0]!)) : null;
+      const drafts = wantDrafts.length ? await shootDrafts(wantDrafts, opts.shootDraft) : null;
       if (!frames.length && !drafts?.shots.length) {
         return sendJson(res, 422, {
           ok: false,
           reason: "refused",
-          error:
-            "Couldn't take a picture of the drafts. Check that the app is running, then share again.",
+          error: "Couldn't take a picture of the drafts. Check that the app is running, then share again.",
         });
       }
       const result = await publish({
@@ -561,12 +422,8 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         gitEnv: snapshotGitEnv(url, token(), env),
       });
       const optionCounts = {
-        ...(options
-          ? { options: options.shots.length, optionsLeftOut: options.leftOut }
-          : {}),
-        ...(drafts
-          ? { drafts: drafts.shots.length, draftsLeftOut: drafts.leftOut }
-          : {}),
+        ...(options ? { options: options.shots.length, optionsLeftOut: options.leftOut } : {}),
+        ...(drafts ? { drafts: drafts.shots.length, draftsLeftOut: drafts.leftOut } : {}),
       };
       sendJson(
         res,
@@ -575,23 +432,13 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
           ? {
               ...(await turnPagesOn(result, repo)),
               fixturesLeftOut: fixtures.recorded + sample.leftOut,
-              ...(sample.data
-                ? {
-                    sampleData: {
-                      fixtures: sample.data.fixtures,
-                      states: sample.data.states,
-                    },
-                  }
-                : {}),
+              ...(sample.data ? { sampleData: { fixtures: sample.data.fixtures, states: sample.data.states } } : {}),
               ...optionCounts,
             }
           : result,
       );
     } catch (e) {
-      const known =
-        e instanceof SnapshotBuildError ||
-        e instanceof PagesPushError ||
-        e instanceof SnapshotRefusedError;
+      const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
       const reason =
         e instanceof SnapshotBuildError
           ? "build-failed"
@@ -600,22 +447,13 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
             : e instanceof SnapshotRefusedError
               ? "refused"
               : "failed";
-      sendJson(res, known ? 422 : 500, {
-        ok: false,
-        reason,
-        error: blank(
-          known ? (e as Error).message : "The snapshot couldn't be published.",
-        ),
-      });
+      sendJson(res, known ? 422 : 500, { ok: false, reason, error: blank(known ? (e as Error).message : "The snapshot couldn't be published.") });
     } finally {
       busy = false;
     }
   }
 
-  return async (
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<boolean> => {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     let p: string;
     try {
       p = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
@@ -635,10 +473,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
       return true;
     }
     if (req.method !== "POST") {
-      res.writeHead(405, {
-        "content-type": "application/json; charset=utf-8",
-        allow: "GET, HEAD, POST",
-      });
+      res.writeHead(405, { "content-type": "application/json; charset=utf-8", allow: "GET, HEAD, POST" });
       res.end(JSON.stringify({ error: "method not allowed" }));
       return true;
     }

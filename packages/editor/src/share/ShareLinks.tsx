@@ -21,23 +21,13 @@
  */
 import { useState } from "react";
 import type { Frame } from "../doc.js";
-import {
-  useCommands,
-  useDoc,
-  useSession,
-  useView,
-  type SnapshotDraft,
-  type SnapshotFrame,
-  type SnapshotRequest,
-} from "../stores.js";
+import { useCommands, useDoc, useSession, useView, type SnapshotDraft, type SnapshotFrame, type SnapshotRequest } from "../stores.js";
 
 const CLOUD = "Needs inspa Cloud";
 const NO_RELAY = "Live links come with the relay; not in this editor yet";
-const GIT_WORDS =
-  /\b(PRs?|MRs?|pull requests?|branch(es)?|commits?|push(ed|es)?|pull(ed)?|merge[sd]?|rebase|diffs?)\b/i;
+const GIT_WORDS = /\b(PRs?|MRs?|pull requests?|branch(es)?|commits?|push(ed|es)?|pull(ed)?|merge[sd]?|rebase|diffs?)\b/i;
 /** What a draft file never says either (SY-3): where a snapshot is hosted, or the repo a draft doesn't have. */
-const HOST_WORDS =
-  /\b(GitHub|GitLab|Pages|repos?|repositor(y|ies)|remotes?)\b/i;
+const HOST_WORDS = /\b(GitHub|GitLab|Pages|repos?|repositor(y|ies)|remotes?)\b/i;
 /** The snapshot route takes at most 40 screens (protocol `share.snapshot.publish`). */
 const MAX_FRAMES = 40;
 /** And at most 12 drafts. */
@@ -49,16 +39,8 @@ const HARNESS = /^\/__inspa\/(proto\/|component\?)/;
  * A reason to show as it is, or a plain one when it has git words and "I ship code" is off. In a draft file (`draft`)
  * a reason that names GitHub, Pages or a repo is replaced too, whatever "I ship code" says (a draft has no code).
  */
-export function plainReason(
-  message: string,
-  shipCode: boolean,
-  fallback = "Couldn't publish the snapshot. Try again in a moment.",
-  draft = false,
-): string {
-  if (draft)
-    return GIT_WORDS.test(message) || HOST_WORDS.test(message)
-      ? fallback
-      : message;
+export function plainReason(message: string, shipCode: boolean, fallback = "Couldn't publish the snapshot. Try again in a moment.", draft = false): string {
+  if (draft) return GIT_WORDS.test(message) || HOST_WORDS.test(message) ? fallback : message;
   return !shipCode && GIT_WORDS.test(message) ? fallback : message;
 }
 
@@ -93,10 +75,8 @@ export function shareWords(draft: boolean): ShareWords {
   if (draft) {
     return {
       snapshotNote: "free",
-      snapshotTitle: (what) =>
-        `A copy of ${what} that anyone with the link can open`,
-      noTargets:
-        "Nothing on this canvas can be snapshotted yet; share a Live link",
+      snapshotTitle: (what) => `A copy of ${what} that anyone with the link can open`,
+      noTargets: "Nothing on this canvas can be snapshotted yet; share a Live link",
       unsupported: "Snapshot links can't be published for this file yet.",
       stillWorks: "Live links still work.",
       notLiveYet: "The link works once sharing is turned on for this project.",
@@ -107,8 +87,7 @@ export function shareWords(draft: boolean): ShareWords {
   return {
     snapshotNote: "GitHub Pages · free",
     snapshotTitle: (what) => `A static copy of ${what} on your GitHub Pages`,
-    noTargets:
-      "Nothing picked can be snapshotted yet; select a screen or a draft",
+    noTargets: "Nothing picked can be snapshotted yet; select a screen or a draft",
     unsupported: "Snapshot links can't be published for this project.",
     stillWorks: "Live and Private links still work.",
     notLiveYet: PAGES_OFF,
@@ -120,23 +99,14 @@ export function shareWords(draft: boolean): ShareWords {
 /** The first-snapshot notice: the host's, unless a draft file would read GitHub, Pages or a repo in it. */
 export function shareNotice(notice: string, draft: boolean): string {
   if (!draft) return notice;
-  return !notice.trim() || HOST_WORDS.test(notice) || GIT_WORDS.test(notice)
-    ? DRAFT_PUBLIC_NOTICE
-    : notice;
+  return !notice.trim() || HOST_WORDS.test(notice) || GIT_WORDS.test(notice) ? DRAFT_PUBLIC_NOTICE : notice;
 }
 
 /** The screens a snapshot carries: the selected ones, else every screen; drafts (no route yet) are left out. */
-export function snapshotFrames(
-  frames: readonly Frame[],
-  selection: readonly string[],
-): SnapshotFrame[] {
-  const picked = selection.length
-    ? frames.filter((f) => selection.includes(f.id))
-    : frames;
+export function snapshotFrames(frames: readonly Frame[], selection: readonly string[]): SnapshotFrame[] {
+  const picked = selection.length ? frames.filter((f) => selection.includes(f.id)) : frames;
   return picked
-    .filter(
-      (f) => !f.draft && f.route.startsWith("/") && !f.route.startsWith("//"),
-    )
+    .filter((f) => !f.draft && f.route.startsWith("/") && !f.route.startsWith("//"))
     .slice(0, MAX_FRAMES)
     .map((f) => {
       const q = f.route.indexOf("?");
@@ -144,9 +114,7 @@ export function snapshotFrames(
       return {
         name: f.name,
         route: q < 0 ? f.route : f.route.slice(0, q),
-        ...(q >= 0 && q < f.route.length - 1
-          ? { search: f.route.slice(q) }
-          : {}),
+        ...(q >= 0 && q < f.route.length - 1 ? { search: f.route.slice(q) } : {}),
         width: size(f.w),
         height: size(f.h),
       };
@@ -157,24 +125,14 @@ export function snapshotFrames(
  * The draft frames a snapshot carries: the selected ones, else every one, that show a harness page on the app (a draft
  * the app isn't serving yet has nothing to take a picture of), at most 12. Its id is the frame's, in file-name letters.
  */
-export function snapshotDrafts(
-  frames: readonly Frame[],
-  selection: readonly string[],
-): SnapshotDraft[] {
-  const picked = selection.length
-    ? frames.filter((f) => selection.includes(f.id))
-    : frames;
+export function snapshotDrafts(frames: readonly Frame[], selection: readonly string[]): SnapshotDraft[] {
+  const picked = selection.length ? frames.filter((f) => selection.includes(f.id)) : frames;
   const used = new Set<string>();
   const out: SnapshotDraft[] = [];
   for (const f of picked) {
     // A screen draft's take and an explore draft carry their file where a screen has its route; a blank draft has
     // no page yet. What makes it a draft here is the harness page it shows.
-    if (
-      !f.src ||
-      out.length >= MAX_DRAFTS ||
-      (!f.draft && f.route.startsWith("/"))
-    )
-      continue;
+    if (!f.src || out.length >= MAX_DRAFTS || (!f.draft && f.route.startsWith("/"))) continue;
     let route: string;
     try {
       const u = new URL(f.src);
@@ -183,21 +141,11 @@ export function snapshotDrafts(
       continue;
     }
     if (!HARNESS.test(route) || route.length > 2000) continue;
-    let id =
-      f.id
-        .replace(/[^A-Za-z0-9_-]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 120) || "draft";
+    let id = f.id.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120) || "draft";
     for (let n = 2; used.has(id); n++) id = `${id.replace(/-\d+$/, "")}-${n}`;
     used.add(id);
     const size = (n: number) => Math.min(10_000, Math.max(1, Math.round(n)));
-    out.push({
-      id,
-      name: f.name.trim().slice(0, 200) || "Draft",
-      route,
-      width: size(f.w),
-      height: size(f.h),
-    });
+    out.push({ id, name: f.name.trim().slice(0, 200) || "Draft", route, width: size(f.w), height: size(f.h) });
   }
   return out;
 }
@@ -241,34 +189,11 @@ export function ShareLinks() {
     };
     try {
       const r = await c.publishSnapshot(req);
-      if (r.ok)
-        setSnap({
-          at: "done",
-          url: r.url,
-          ...(r.note
-            ? { note: plainReason(r.note, shipCode, words.notLiveYet, draft) }
-            : {}),
-        });
-      else if (r.needsNotice)
-        setSnap({
-          at: "notice",
-          notice: shareNotice(r.notice ?? r.message, draft),
-        });
-      else
-        setSnap({
-          at: "error",
-          message: plainReason(r.message, shipCode, undefined, draft),
-        });
+      if (r.ok) setSnap({ at: "done", url: r.url, ...(r.note ? { note: plainReason(r.note, shipCode, words.notLiveYet, draft) } : {}) });
+      else if (r.needsNotice) setSnap({ at: "notice", notice: shareNotice(r.notice ?? r.message, draft) });
+      else setSnap({ at: "error", message: plainReason(r.message, shipCode, undefined, draft) });
     } catch (e) {
-      setSnap({
-        at: "error",
-        message: plainReason(
-          e instanceof Error ? e.message : String(e),
-          shipCode,
-          undefined,
-          draft,
-        ),
-      });
+      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode, undefined, draft) });
     }
   };
 
@@ -279,26 +204,12 @@ export function ShareLinks() {
     try {
       const s = await c.shareSupport();
       if (!s.snapshot) {
-        const why = plainReason(
-          s.reason ?? words.unsupported,
-          shipCode,
-          words.unsupported,
-          draft,
-        );
+        const why = plainReason(s.reason ?? words.unsupported, shipCode, words.unsupported, draft);
         setSnap({ at: "error", message: `${why} ${words.stillWorks}` });
-      } else if (!s.noticeAccepted)
-        setSnap({ at: "notice", notice: shareNotice(s.notice, draft) });
+      } else if (!s.noticeAccepted) setSnap({ at: "notice", notice: shareNotice(s.notice, draft) });
       else await publish(false);
     } catch (e) {
-      setSnap({
-        at: "error",
-        message: plainReason(
-          e instanceof Error ? e.message : String(e),
-          shipCode,
-          undefined,
-          draft,
-        ),
-      });
+      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode, undefined, draft) });
     }
   };
 
@@ -313,30 +224,15 @@ export function ShareLinks() {
     ? "Not wired in this editor yet (#312)"
     : count === 0
       ? words.noTargets
-      : words.snapshotTitle(
-          count === 1
-            ? title
-            : drafts.length && !targets.length
-              ? `${count} drafts`
-              : `${count} screens`,
-        );
+      : words.snapshotTitle(count === 1 ? title : drafts.length && !targets.length ? `${count} drafts` : `${count} screens`);
 
   return (
-    <div
-      role="group"
-      data-testid="editor-share-links"
-      aria-label="Share a link"
-      style={LIST}
-    >
+    <div role="group" data-testid="editor-share-links" aria-label="Share a link" style={LIST}>
       <button
         type="button"
         className="ed-li ed-press"
         aria-disabled={!c.liveLink || undefined}
-        title={
-          c.liveLink
-            ? "The running screens, from this computer while inspa is open"
-            : NO_RELAY
-        }
+        title={c.liveLink ? "The running screens, from this computer while inspa is open" : NO_RELAY}
         data-testid="editor-share-live"
         onClick={() => {
           if (!c.liveLink) return;
@@ -346,16 +242,11 @@ export function ShareLinks() {
               setLive(url);
               void navigator.clipboard?.writeText(url).catch(() => undefined);
             },
-            (e) =>
-              setLiveError(
-                e instanceof Error ? e.message : "Needs inspa Cloud",
-              ),
+            (e) => setLiveError(e instanceof Error ? e.message : "Needs inspa Cloud"),
           );
         }}
       >
-        <span className="ed-li-t">
-          {live ? "Live link copied" : "Live link"}
-        </span>
+        <span className="ed-li-t">{live ? "Live link copied" : "Live link"}</span>
         <span className="ed-li-r">free</span>
       </button>
       {liveError ? (
@@ -372,23 +263,11 @@ export function ShareLinks() {
         data-testid="editor-share-snapshot"
         onClick={() => void startSnapshot()}
       >
-        <span className="ed-li-t">
-          {snap.at === "publishing"
-            ? "Publishing snapshot…"
-            : snap.at === "checking"
-              ? "Snapshot link…"
-              : "Snapshot link"}
-        </span>
+        <span className="ed-li-t">{snap.at === "publishing" ? "Publishing snapshot…" : snap.at === "checking" ? "Snapshot link…" : "Snapshot link"}</span>
         <span className="ed-li-r">{words.snapshotNote}</span>
       </button>
       {snap.at === "notice" && (
-        <div
-          className="ed-share-notice"
-          role="alertdialog"
-          aria-label="Snapshot links are public"
-          data-testid="editor-share-notice"
-          style={BOX}
-        >
+        <div className="ed-share-notice" role="alertdialog" aria-label="Snapshot links are public" data-testid="editor-share-notice" style={BOX}>
           <span>{snap.notice}</span>
           <span className="ed-row">
             <button
@@ -399,23 +278,14 @@ export function ShareLinks() {
             >
               Publish snapshot
             </button>
-            <button
-              type="button"
-              className="ip-kit-btn ip-kit-btn--sm"
-              data-testid="editor-share-notice-cancel"
-              onClick={() => setSnap({ at: "idle" })}
-            >
+            <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-share-notice-cancel" onClick={() => setSnap({ at: "idle" })}>
               Cancel
             </button>
           </span>
         </div>
       )}
       {snap.at === "done" && (
-        <div
-          className="ed-share-done"
-          data-testid="editor-share-result"
-          style={BOX}
-        >
+        <div className="ed-share-done" data-testid="editor-share-result" style={BOX}>
           {snap.url ? (
             <span className="ed-row">
               <input
@@ -426,19 +296,12 @@ export function ShareLinks() {
                 data-testid="editor-share-link"
                 onFocus={(e) => e.currentTarget.select()}
               />
-              <button
-                type="button"
-                className="ip-kit-btn ip-kit-btn--sm"
-                data-testid="editor-share-link-copy"
-                onClick={() => copy(snap.url!)}
-              >
+              <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-share-link-copy" onClick={() => copy(snap.url!)}>
                 {snap.copied ? "Copied" : "Copy"}
               </button>
             </span>
           ) : null}
-          {snap.note ? (
-            <span data-testid="editor-share-note">{snap.note}</span>
-          ) : null}
+          {snap.note ? <span data-testid="editor-share-note">{snap.note}</span> : null}
         </div>
       )}
       {snap.at === "error" && (
@@ -455,11 +318,7 @@ export function ShareLinks() {
           data-testid="editor-share-private"
           onClick={() => {
             setLiveError(null);
-            void Promise.resolve(c.privateLink?.()).catch((e) =>
-              setLiveError(
-                e instanceof Error ? e.message : "Needs inspa Cloud",
-              ),
-            );
+            void Promise.resolve(c.privateLink?.()).catch((e) => setLiveError(e instanceof Error ? e.message : "Needs inspa Cloud"));
           }}
         >
           <span className="ed-li-t">Private link</span>
@@ -473,16 +332,10 @@ export function ShareLinks() {
 }
 
 /** What a snapshot published while Pages is off says, in plain words. */
-const PAGES_OFF =
-  "The link works once GitHub Pages is turned on for this project.";
+const PAGES_OFF = "The link works once GitHub Pages is turned on for this project.";
 
 /** The rows line up with the popover's other rows (Session rules), not the people list's wider ones. */
 const LIST = { display: "flex", flexDirection: "column", gap: 2 } as const;
 
 /** The notice, link and reason sit inside the list, aligned with its rows (no stylesheet of its own: CSS is kit's). */
-const BOX = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 8,
-  padding: "6px 8px 8px",
-} as const;
+const BOX = { display: "flex", flexDirection: "column", gap: 8, padding: "6px 8px 8px" } as const;

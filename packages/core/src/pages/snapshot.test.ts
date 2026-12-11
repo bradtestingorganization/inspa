@@ -34,13 +34,7 @@ const record: SnapshotRecord = {
   createdAt: "2026-11-29T04:00:00.000Z",
   frames: [
     { name: "Invoices · Data", route: "/invoices" },
-    {
-      name: "Invoices · Empty",
-      route: "/invoices",
-      search: "?state=empty",
-      width: 390,
-      height: 844,
-    },
+    { name: "Invoices · Empty", route: "/invoices", search: "?state=empty", width: 390, height: 844 },
   ],
 };
 const app = [
@@ -53,45 +47,15 @@ const app = [
 
 const png = (n: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, n]);
 const optionShots = [
-  {
-    id: "dense-pill-a",
-    name: "Option A · Dense <pill>",
-    png: png(1),
-    width: 1280,
-    height: 800,
-  },
-  {
-    id: "dense-pill-b",
-    name: "Option B",
-    png: png(2),
-    width: 1280,
-    height: 800,
-  },
+  { id: "dense-pill-a", name: "Option A · Dense <pill>", png: png(1), width: 1280, height: 800 },
+  { id: "dense-pill-b", name: "Option B", png: png(2), width: 1280, height: 800 },
 ];
 
 describe("assembleSnapshot: draft frames (DX-3, #1197)", () => {
   const draftShots = [
-    {
-      id: "explore-dense-a",
-      name: "Option A",
-      png: png(3),
-      width: 640,
-      height: 480,
-    },
-    {
-      id: "explore-dense-b",
-      name: "Option B <bold>",
-      png: png(4),
-      width: 640,
-      height: 480,
-    },
-    {
-      id: "explore-dense-c",
-      name: "Option C",
-      png: png(5),
-      width: 640,
-      height: 480,
-    },
+    { id: "explore-dense-a", name: "Option A", png: png(3), width: 640, height: 480 },
+    { id: "explore-dense-b", name: "Option B <bold>", png: png(4), width: 640, height: 480 },
+    { id: "explore-dense-c", name: "Option C", png: png(5), width: 640, height: 480 },
   ];
 
   it("writes each draft's picture to drafts/<id>.png and shows the set side by side at a lo-fi look", () => {
@@ -117,39 +81,21 @@ describe("assembleSnapshot: draft frames (DX-3, #1197)", () => {
     expect(viewer).not.toMatch(/GitHub|Pages|branch|commit|repo/i);
     expect(viewer).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(JSON.parse(String(files[1]!.data)).drafts).toEqual(
-      draftShots.map(({ id, name, width, height }) => ({
-        id,
-        name,
-        image: `drafts/${id}.png`,
-        width,
-        height,
-      })),
+      draftShots.map(({ id, name, width, height }) => ({ id, name, image: `drafts/${id}.png`, width, height })),
     );
   });
 
   it("an explore set alone (no routed frame) is a snapshot; nothing at all is still refused", () => {
-    const files = assembleSnapshot({
-      record: { ...record, frames: [] },
-      app,
-      drafts: draftShots,
-    });
+    const files = assembleSnapshot({ record: { ...record, frames: [] }, app, drafts: draftShots });
     expect(String(files[0]!.data)).toContain('id="drafts"');
-    expect(() =>
-      assembleSnapshot({ record: { ...record, frames: [] }, app }),
-    ).toThrow(SnapshotRefusedError);
+    expect(() => assembleSnapshot({ record: { ...record, frames: [] }, app })).toThrow(SnapshotRefusedError);
   });
 
   it("no drafts: no section and no drafts key; a draft id that could leave its folder is refused", () => {
     const files = assembleSnapshot({ record, app });
     expect(String(files[0]!.data)).not.toContain('id="drafts"');
     expect(JSON.parse(String(files[1]!.data)).drafts).toBeUndefined();
-    expect(() =>
-      assembleSnapshot({
-        record,
-        app,
-        drafts: [{ ...draftShots[0]!, id: "../x" }],
-      }),
-    ).toThrow(/Not a draft id/);
+    expect(() => assembleSnapshot({ record, app, drafts: [{ ...draftShots[0]!, id: "../x" }] })).toThrow(/Not a draft id/);
   });
 });
 
@@ -172,20 +118,8 @@ describe("assembleSnapshot: options (#633)", () => {
     );
     expect(viewer).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(JSON.parse(String(files[1]!.data)).options).toEqual([
-      {
-        id: "dense-pill-a",
-        name: "Option A · Dense <pill>",
-        image: "options/dense-pill-a.png",
-        width: 1280,
-        height: 800,
-      },
-      {
-        id: "dense-pill-b",
-        name: "Option B",
-        image: "options/dense-pill-b.png",
-        width: 1280,
-        height: 800,
-      },
+      { id: "dense-pill-a", name: "Option A · Dense <pill>", image: "options/dense-pill-a.png", width: 1280, height: 800 },
+      { id: "dense-pill-b", name: "Option B", image: "options/dense-pill-b.png", width: 1280, height: 800 },
     ]);
   });
 
@@ -196,61 +130,28 @@ describe("assembleSnapshot: options (#633)", () => {
   });
 
   it("an HTML/CSS project's snapshot carries them too", () => {
-    const files = assembleSnapshot({
-      record: {
-        ...record,
-        kind: "pages",
-        frames: [{ name: "Home", route: "/" }],
-      },
-      app,
-      options: [optionShots[0]!],
-    });
+    const files = assembleSnapshot({ record: { ...record, kind: "pages", frames: [{ name: "Home", route: "/" }] }, app, options: [optionShots[0]!] });
     expect(files.map((f) => f.path)).toContain("options/dense-pill-a.png");
     expect(String(files[0]!.data)).toContain('src="options/dense-pill-a.png"');
   });
 
   it("refuses an id that could leave the options folder, or the same id twice", () => {
-    expect(() =>
-      assembleSnapshot({
-        record,
-        app,
-        options: [{ ...optionShots[0]!, id: "../index" }],
-      }),
-    ).toThrow(SnapshotRefusedError);
-    expect(() =>
-      assembleSnapshot({
-        record,
-        app,
-        options: [optionShots[0]!, optionShots[0]!],
-      }),
-    ).toThrow(/option id/);
+    expect(() => assembleSnapshot({ record, app, options: [{ ...optionShots[0]!, id: "../index" }] })).toThrow(SnapshotRefusedError);
+    expect(() => assembleSnapshot({ record, app, options: [optionShots[0]!, optionShots[0]!] })).toThrow(/option id/);
   });
 });
 
 describe("assembleSnapshot", () => {
   it("lays out viewer, record and app, with the boot script first in the app's head", () => {
-    const files = assembleSnapshot({
-      record,
-      app,
-      fixtures: [fixture("synthetic:ledgerly")],
-    });
-    expect(files.map((f) => f.path)).toEqual([
-      "index.html",
-      "snapshot.json",
-      "app/index.html",
-      "app/assets/index.js",
-    ]);
+    const files = assembleSnapshot({ record, app, fixtures: [fixture("synthetic:ledgerly")] });
+    expect(files.map((f) => f.path)).toEqual(["index.html", "snapshot.json", "app/index.html", "app/assets/index.js"]);
     const viewer = String(files[0]!.data);
     expect(viewer).toContain("<title>Invoices &lt;review&gt;</title>");
     expect(viewer).toContain('src="app/index.html?inspa-route=%2Finvoices"');
-    expect(viewer).toContain(
-      'src="app/index.html?state=empty&amp;inspa-route=%2Finvoices" width="390" height="844"',
-    );
+    expect(viewer).toContain('src="app/index.html?state=empty&amp;inspa-route=%2Finvoices" width="390" height="844"');
     expect(viewer).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     const appIndex = String(files[2]!.data);
-    expect(appIndex.indexOf("data-inspa-snapshot")).toBeLessThan(
-      appIndex.indexOf('src="./assets/index.js"'),
-    );
+    expect(appIndex.indexOf("data-inspa-snapshot")).toBeLessThan(appIndex.indexOf('src="./assets/index.js"'));
     expect(appIndex).toContain('"k":"GET /api/invoices"');
     expect(JSON.parse(String(files[1]!.data))).toEqual(record);
   });
@@ -259,40 +160,20 @@ describe("assembleSnapshot", () => {
     expect(isSyntheticFixture(fixture("synthetic"))).toBe(true);
     expect(isSyntheticFixture(fixture("http://localhost:5173"))).toBe(false);
     expect(isSyntheticFixture(fixture("har:staging.har"))).toBe(false);
-    expect(() =>
-      assembleSnapshot({
-        record,
-        app,
-        fixtures: [fixture("synthetic"), fixture("https://api.ledgerly.test")],
-      }),
-    ).toThrow(SnapshotRefusedError);
-    expect(() =>
-      assembleSnapshot({ record, app, fixtures: [fixture("har:staging.har")] }),
-    ).toThrow(
+    expect(() => assembleSnapshot({ record, app, fixtures: [fixture("synthetic"), fixture("https://api.ledgerly.test")] })).toThrow(SnapshotRefusedError);
+    expect(() => assembleSnapshot({ record, app, fixtures: [fixture("har:staging.har")] })).toThrow(
       /never data recorded from a real API: GET \/api\/invoices \(from har:staging.har\)/,
     );
   });
 
   it("refuses no frames and routes that aren't root paths", () => {
-    expect(() =>
-      assembleSnapshot({ record: { ...record, frames: [] }, app }),
-    ).toThrow(/at least one frame/);
-    expect(() =>
-      assembleSnapshot({
-        record: { ...record, frames: [{ name: "x", route: "//evil.test" }] },
-        app,
-      }),
-    ).toThrow(/route/);
+    expect(() => assembleSnapshot({ record: { ...record, frames: [] }, app })).toThrow(/at least one frame/);
+    expect(() => assembleSnapshot({ record: { ...record, frames: [{ name: "x", route: "//evil.test" }] }, app })).toThrow(/route/);
   });
 
   it("keeps fixture JSON from closing the script", () => {
-    const f = {
-      ...fixture("synthetic"),
-      body: "</script><script>alert(1)</script>",
-    };
-    expect(withBootScript("<html><head></head></html>", [f])).not.toContain(
-      "</script><script>alert(1)",
-    );
+    const f = { ...fixture("synthetic"), body: "</script><script>alert(1)</script>" };
+    expect(withBootScript("<html><head></head></html>", [f])).not.toContain("</script><script>alert(1)");
   });
 
   it("the boot script is one valid script", () => {
@@ -306,9 +187,7 @@ describe("assembleSnapshot", () => {
     const ids = new Set(Array.from({ length: 50 }, newSnapshotId));
     expect(ids.size).toBe(50);
     for (const id of ids) expect(id).toMatch(/^[a-z2-7]{20}$/);
-    expect(frameSrc({ name: "x", route: "/a b" })).toBe(
-      "app/index.html?inspa-route=%2Fa+b",
-    );
+    expect(frameSrc({ name: "x", route: "/a b" })).toBe("app/index.html?inspa-route=%2Fa+b");
   });
 });
 
@@ -318,18 +197,9 @@ describe("readBuildDir", () => {
     try {
       mkdirSync(path.join(dir, "assets"));
       writeFileSync(path.join(dir, "index.html"), "<html></html>");
-      writeFileSync(
-        path.join(dir, "assets/a.js"),
-        "x();\n//# sourceMappingURL=a.js.map",
-      );
-      writeFileSync(
-        path.join(dir, "assets/a.js.map"),
-        '{"sourcesContent":["secret source"]}',
-      );
-      writeFileSync(
-        path.join(dir, "assets/a.css"),
-        "a{}\n/*# sourceMappingURL=a.css.map */",
-      );
+      writeFileSync(path.join(dir, "assets/a.js"), "x();\n//# sourceMappingURL=a.js.map");
+      writeFileSync(path.join(dir, "assets/a.js.map"), '{"sourcesContent":["secret source"]}');
+      writeFileSync(path.join(dir, "assets/a.css"), "a{}\n/*# sourceMappingURL=a.css.map */");
       expect(readBuildDir(dir).map((f) => [f.path, String(f.data)])).toEqual([
         ["assets/a.css", "a{}"],
         ["assets/a.js", "x();"],
@@ -345,8 +215,7 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
   let tmp: string;
   let project: string;
   let remote: string;
-  const git = (cwd: string, ...args: string[]) =>
-    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
   beforeEach(() => {
     tmp = mkdtempSync(path.join(tmpdir(), "inspa-snapshot-test-"));
@@ -368,11 +237,7 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
     repo: "ledgerly",
     private: false,
     plan: "free",
-    pages: {
-      buildType: "legacy",
-      source: { branch: "inspa-pages", path: "/" },
-      htmlUrl: null,
-    },
+    pages: { buildType: "legacy", source: { branch: "inspa-pages", path: "/" }, htmlUrl: null },
   });
 
   it("publishes a clean build and returns its Pages URL", async () => {
@@ -389,19 +254,11 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.url).toBe(`https://acme.github.io/ledgerly/s/${r.id}/`);
-    expect(
-      git(remote, "ls-tree", "-r", "--name-only", "inspa-pages"),
-    ).toContain(`s/${r.id}/app/assets/index.js`);
+    expect(git(remote, "ls-tree", "-r", "--name-only", "inspa-pages")).toContain(`s/${r.id}/app/assets/index.js`);
   });
 
   it("Pages off: publishes anyway so the branch exists for the admin to select, and says what's left", async () => {
-    const off = classifyPagesSupport({
-      owner: "acme",
-      repo: "ledgerly",
-      private: false,
-      plan: "free",
-      pages: null,
-    });
+    const off = classifyPagesSupport({ owner: "acme", repo: "ledgerly", private: false, plan: "free", pages: null });
     expect(git(remote, "branch", "--list")).toBe("");
     const r = await publishSnapshot({
       root: project,
@@ -420,15 +277,9 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
     );
     // The first step (publish once) is done; the admin's three are left.
     expect(r.pagesSetup?.steps).toHaveLength(3);
-    expect(r.pagesSetup?.url).toBe(
-      `https://acme.github.io/ledgerly/s/${r.id}/`,
-    );
-    expect(r.pagesSetup?.steps[0]).toContain(
-      "https://github.com/acme/ledgerly/settings/pages",
-    );
-    expect(
-      git(remote, "ls-tree", "-r", "--name-only", "inspa-pages"),
-    ).toContain(`s/${r.id}/app/assets/index.js`);
+    expect(r.pagesSetup?.url).toBe(`https://acme.github.io/ledgerly/s/${r.id}/`);
+    expect(r.pagesSetup?.steps[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
+    expect(git(remote, "ls-tree", "-r", "--name-only", "inspa-pages")).toContain(`s/${r.id}/app/assets/index.js`);
   });
 
   it("Pages on: no setup steps", async () => {
@@ -447,10 +298,7 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
 
   it("a planted VITE_ key blocks the publish with file and line; nothing is pushed", async () => {
     const key = fakeSecret("stripe-live", "plantedKey123");
-    writeFileSync(
-      path.join(project, ".env.local"),
-      `VITE_PAYMENTS_KEY=${key}\n`,
-    );
+    writeFileSync(path.join(project, ".env.local"), `VITE_PAYMENTS_KEY=${key}\n`);
     const r = await publishSnapshot({
       root: project,
       remote,
@@ -466,9 +314,7 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
       ["app/assets/index.js", 2, "Stripe API key"],
       ["app/assets/index.js", 2, "built env value VITE_PAYMENTS_KEY"],
     ]);
-    expect(r.message).toContain(
-      "app/assets/index.js:2:10: built env value VITE_PAYMENTS_KEY",
-    );
+    expect(r.message).toContain("app/assets/index.js:2:10: built env value VITE_PAYMENTS_KEY");
     expect(r.message).not.toContain(key);
     expect(git(remote, "branch", "--list")).toBe("");
   });
@@ -516,40 +362,11 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
       built++;
       await fakeBuild("ok()")(outDir);
     };
-    const notAck = await publishSnapshot({
-      root: project,
-      remote,
-      title: "T",
-      frames: record.frames,
-      publicAcknowledged: false,
-      support,
-      build,
-    });
-    expect(notAck).toMatchObject({
-      ok: false,
-      reason: "public-unacknowledged",
-    });
-    const off = classifyPagesSupport({
-      owner: "acme",
-      repo: "ledgerly",
-      private: true,
-      plan: "free",
-      pages: null,
-    });
-    const blocked = await publishSnapshot({
-      root: project,
-      remote,
-      title: "T",
-      frames: record.frames,
-      publicAcknowledged: true,
-      support: off,
-      build,
-    });
-    expect(blocked).toMatchObject({
-      ok: false,
-      reason: "unsupported",
-      support: { reason: "private-free", fallbacks: ["live", "private"] },
-    });
+    const notAck = await publishSnapshot({ root: project, remote, title: "T", frames: record.frames, publicAcknowledged: false, support, build });
+    expect(notAck).toMatchObject({ ok: false, reason: "public-unacknowledged" });
+    const off = classifyPagesSupport({ owner: "acme", repo: "ledgerly", private: true, plan: "free", pages: null });
+    const blocked = await publishSnapshot({ root: project, remote, title: "T", frames: record.frames, publicAcknowledged: true, support: off, build });
+    expect(blocked).toMatchObject({ ok: false, reason: "unsupported", support: { reason: "private-free", fallbacks: ["live", "private"] } });
     expect(built).toBe(0);
   });
 });
