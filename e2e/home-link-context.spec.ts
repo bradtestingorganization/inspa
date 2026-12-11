@@ -75,6 +75,16 @@ test.describe("Home › Add context › Paste a link (#1216)", () => {
     await page.locator('[data-testid^="editor-home-project-"]').first().click();
   }
 
+  /** Polish evidence: the Add context section, light and dark. */
+  async function shoot(page: Page, name: string) {
+    const section = page.getByTestId("editor-home-add-context");
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await section.screenshot({ path: test.info().outputPath(`${name}-${scheme}.png`), animations: "disabled" });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+
   async function paste(page: Page, url: string) {
     await page.getByRole("button", { name: "Paste a link" }).click();
     await page.getByTestId("editor-home-context-url").fill(url);
@@ -88,7 +98,7 @@ test.describe("Home › Add context › Paste a link (#1216)", () => {
     await expect(row).toContainText("Q4 invoices brief", { timeout: 15_000 });
     await expect(row).toContainText("Added. The agent can read this page.");
     await expect(row).not.toHaveAttribute("data-unread");
-    await page.getByTestId("editor-home-add-context").screenshot({ path: test.info().outputPath("row-fetched.png") });
+    await shoot(page, "row-fetched");
     const name = readdirSync(ctx()).find((f) => f.endsWith(".link.md"))!;
     const body = readFileSync(join(ctx(), name), "utf8");
     expect(body).toContain(`<${site}/brief>`);
@@ -117,7 +127,7 @@ test.describe("Home › Add context › Paste a link (#1216)", () => {
       expect(body.startsWith("# ")).toBe(true);
       expect(body.endsWith(`\n\n<${site}${path}>\n\n${UNREAD}\n`)).toBe(true);
     }
-    await page.getByTestId("editor-home-add-context").screenshot({ path: test.info().outputPath("row-unread.png") });
+    await shoot(page, "row-unread");
   });
 
   test("4. re-adding the same link refreshes it instead of adding a -2", async ({ page }) => {
