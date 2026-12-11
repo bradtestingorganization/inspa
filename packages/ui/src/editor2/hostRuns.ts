@@ -66,6 +66,8 @@ export interface PromptDetail {
   approved?: {
     steps: string[];
     answers?: Array<{ question: string; answer: string }>;
+    /** An open run's plan (#1270): the files the agent proposed; the approved run edits only these (#1308). */
+    files?: string[];
   };
   /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
   x3?: boolean;
@@ -365,13 +367,14 @@ export function createRunsController(
     });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
-    if (p.plan && !p.approved && p.selection) {
+    if (p.plan && !p.approved && (p.selection || p.target)) {
       // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
+      // #1270: with nothing selected the plan is asked for the open target (`POST /api/edit-plan { prompt, target }`).
       patch(run.id, { activity: "Planning the change…" });
       try {
         const plan = await variants.planEdit!({
           prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
-          selection: p.selection,
+          ...(p.selection ? { selection: p.selection } : { target: p.target! }),
         });
         // ⌘. while planning: there is no edit to cancel, so the plan is dropped and the card is Stopped (Resume plans again).
         if (stopping.has(run.id)) patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
@@ -411,7 +414,8 @@ export function createRunsController(
       // ⌘. between the card going running and the edit being posted: the server has no edit to cancel yet, so the
       // stop is honoured here and nothing is sent (a stop lost in that window used to land the run).
       if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
-      if (p.x3 && p.selection) {
+      // #1270: ×3 with nothing selected asks for three open options, each planning its own screens and files.
+      if (p.x3 && (p.selection || p.target)) {
         await makeOptions(run, p);
         return;
       }
@@ -652,7 +656,7 @@ export function createRunsController(
 
 ${p.context}`
         : run.prompt,
-      selection: p.selection!,
+      ...(p.selection ? { selection: p.selection } : { target: p.target! }),
       n: 3,
       ...(p.approved ? { plan: p.approved } : {}),
     });
@@ -768,7 +772,9 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       const p = pending.get(id);
       if (!r?.plan || !p) return;
-      pending.set(id, { ...p, approved });
+      // #1270: an open run's approval names the files its plan proposed; the server edits only those (#1308).
+      const files = p.target && !p.selection ? r.plan.files : undefined;
+      pending.set(id, { ...p, approved: files?.length ? { ...approved, files: [...files] } : approved });
       patch(id, { plan: undefined });
       requeue(id);
     },

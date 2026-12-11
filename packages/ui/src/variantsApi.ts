@@ -1,4 +1,4 @@
-import { ApiError, type FileDiff, type Finding, parseDiffs, parseFindings } from "./api.js";
+import { ApiError, type FileDiff, type Finding, type OpenEditTarget, parseDiffs, parseFindings } from "./api.js";
 import type { EditSelection } from "./protocol.js";
 
 /**
@@ -117,6 +117,8 @@ export interface CreateVariantsRequest {
   context?: VariantsContext;
   /** The overlay selection (as `POST /api/edit` takes it); the server builds the full context from it. */
   selection?: EditSelection;
+  /** Nothing selected (#1270, OP-3): an open run's target; each option plans its own screens and files (#1308). */
+  target?: OpenEditTarget;
   n?: number;
   slug?: string;
   /** Directions the designer reviewed (#188); the server then skips planning and `n` is their count. */
@@ -138,6 +140,8 @@ export interface EditPlanInfo {
 export interface ApprovedPlan {
   steps: string[];
   answers?: Array<{ question: string; answer: string }>;
+  /** An open run's approved plan (#1270, #1308): the files it edits, and no other. */
+  files?: string[];
 }
 
 /** `{ plan }` from `POST /api/edit-plan`, read defensively. */
