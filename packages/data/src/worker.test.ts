@@ -231,7 +231,10 @@ describe("data service worker", () => {
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }]);
     expect(s.fixturesFetches()).toBe(1);
     // Save as state writes a new folder; the frame asks for it well inside REFRESH_MS of that check.
-    s.endpoint.set = { ...SET, entries: [...SET.entries, ...createFixtureSet([f("three", "GET api.invoices.json", [{ id: 1 }, { id: 2 }, { id: 3 }])]).entries] };
+    s.endpoint.set = {
+      ...SET,
+      entries: [...SET.entries, ...createFixtureSet([f("three", "GET api.invoices.json", [{ id: 1 }, { id: 2 }, { id: 3 }])]).entries],
+    };
     s.clock.now += REFRESH_MS / 10;
     s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=three`);
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
