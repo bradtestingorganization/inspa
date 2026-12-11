@@ -109,6 +109,18 @@ describe("screen targets send the page", () => {
     expect(sent[0]!.route).toBe("/invoices");
   });
 
+  it("with the frame's page srcs, the page's first drawn element is the anchor (a JSX location, not the declaration)", async () => {
+    const sent: PromptDetail[] = [];
+    await host([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 7 } }], sent)({
+      text: "Overdue rows louder",
+      target: { frameId: "s2", name: "Invoices" },
+      mentions: [],
+      pageSrcs: { s2: ["src/App.tsx:41:5", "src/pages/Invoices.tsx:12:5", "src/pages/Invoices.tsx:14:7"] },
+    } as never);
+    expect(sent[0]!.selection.src).toBe("src/pages/Invoices.tsx:12:5");
+    expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/pages/Invoices.tsx" });
+  });
+
   it("a links-only route falls back to the screen's own files, past the shell every screen draws", () => {
     const srcs = {
       s1: ["src/App.tsx:41:5", "src/layout/Sidebar.tsx:9:3", "src/dashboard/DashboardPage.tsx:12:5", "src/ui/Card.tsx:4:3"],
@@ -118,6 +130,10 @@ describe("screen targets send the page", () => {
       src: "src/billing/InvoicesPage.tsx:20:5",
       own: ["src/billing/InvoicesPage.tsx", "src/billing/InvoiceTable.tsx"],
     });
+    // A component only this screen uses can come first in the document; the file named for the screen is its page.
+    const button = { s1: srcs.s1, s2: ["src/App.tsx:41:5", "src/components/Button.tsx:10:10", "src/billing/InvoiceTable.tsx:8:5", "src/billing/InvoicesPage.tsx:57:9"] };
+    expect(ownPage(button, "s2", ["s1", "s2"], [], { name: "Invoices", route: "/invoices" })?.src).toBe("src/billing/InvoicesPage.tsx:57:9");
+    expect(ownPage(button, "s2", ["s1", "s2"], [], { name: "Billing", route: "/billing" })?.src).toBe("src/billing/InvoicesPage.tsx:57:9");
     // One screen alone: the files that declare routes are the shell.
     const links = [{ path: "/invoices", label: "Invoices", dynamic: false, source: "link" as const, file: "src/layout/Sidebar.tsx", line: 9 }];
     expect(ownPage({ s2: ["src/layout/Sidebar.tsx:9:3", "src/billing/InvoicesPage.tsx:20:5"] }, "s2", ["s2"], links)?.src).toBe(
@@ -163,5 +179,20 @@ describe("screen targets send the page", () => {
     } as never);
     expect(sent[0]!.selection.src).toBe("src/ui/Button.tsx:3:1");
     expect(sent[0]!.screen).toBeUndefined();
+  });
+});
+
+describe("parseRoutes keeps SR-1's page", () => {
+  it("keeps a page with a file, and drops a malformed one", async () => {
+    const { parseRoutes } = await import("../api/canvas.js");
+    const r = parseRoutes({
+      router: "react-router",
+      routes: [
+        { path: "/a", source: "router", file: "src/App.tsx", line: 4, page: { file: "src/pages/A.tsx", line: 2, component: "A" } },
+        { path: "/b", source: "router", file: "src/App.tsx", line: 5, page: { line: 2 } },
+      ],
+    });
+    expect(r.routes[0]!.page).toEqual({ file: "src/pages/A.tsx", line: 2, component: "A" });
+    expect(r.routes[1]!.page).toBeUndefined();
   });
 });

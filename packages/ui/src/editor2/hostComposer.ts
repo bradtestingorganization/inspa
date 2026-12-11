@@ -57,15 +57,19 @@ export function srcFile(src: string): string {
 /**
  * SR-3's runtime fallback (research screen-routing.md §3.2), for a route discovery gave no page: the screen's **shell**
  * is the files every live screen draws (with one screen, the files that declare routes and their layouts); its **own**
- * files are the rest of what it draws; its page is the first element, in document order, written in an own file. Null
- * when the screen draws nothing of its own (a placeholder): it has no page yet.
+ * files are the rest of what it draws. Its page is the own file named for the screen (`/invoices` → InvoicesPage.tsx),
+ * then one named as a page, then the first in document order (a component only this screen uses, such as a Button,
+ * can come before the page's own markup). Null when the screen draws nothing of its own (a placeholder): it has no
+ * page yet.
  */
 export function ownPage(
   srcs: Readonly<Record<string, readonly string[]>>,
   frameId: string,
   liveIds: readonly string[],
   routes: readonly AppRoute[] = [],
+  screen: { name: string; route: string } = { name: "", route: "" },
 ): { src: string; own: string[] } | null {
+  const { name, route } = screen;
   const mine = srcs[frameId];
   if (!mine?.length) return null;
   const others = liveIds.filter((id) => id !== frameId && srcs[id]?.length);
@@ -80,8 +84,14 @@ export function ownPage(
     for (const f of files(frameId)) if (sets.every((set) => set.has(f))) shell.add(f);
   }
   const own = [...new Set(mine.map(srcFile))].filter((f) => f && !shell.has(f));
-  const first = mine.find((x) => own.includes(srcFile(x)));
-  return first ? { src: first, own } : null;
+  if (!own.length) return null;
+  const words = [name, route.split("/").filter(Boolean).pop() ?? ""].map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  const rank = (f: string) => {
+    const base = (f.split("/").pop() ?? f).toLowerCase().replace(/[^a-z0-9]/g, "");
+    return (words.some((w) => base.includes(w)) ? 2 : 0) + (base.includes("page") ? 1 : 0);
+  };
+  const page = own.reduce((best, f) => (rank(f) > rank(best) ? f : best), own[0]!);
+  return { src: mine.find((x) => srcFile(x) === page)!, own };
 }
 
 /** The run card's words for a screen with no page of its own (SR-3; SR-6 later offers Make it a page). */
@@ -257,8 +267,11 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       .getState()
       .frames.filter((f) => !f.draft && f.route && !f.id.startsWith("option-"))
       .map((f) => f.id);
-    const found = pageSrc(all, frame.route);
-    const fallback = found ? null : ownPage(p.pageSrcs ?? {}, frame.id, live, all);
+    // The page's first element the frame draws (a JSX location the edit can anchor on), else where its component is declared.
+    const declared = pageSrc(all, frame.route);
+    const pageFile = declared ? srcFile(declared) : null;
+    const found = declared ? ((p.pageSrcs?.[frame.id] ?? []).find((x) => srcFile(x) === pageFile) ?? declared) : null;
+    const fallback = found ? null : ownPage(p.pageSrcs ?? {}, frame.id, live, all, frame);
     const src = found ?? fallback?.src;
     if (!src) return fail(p.text, noPageYet(frame), p);
     dispatch({
