@@ -11,23 +11,56 @@
  *
  * The commands it serves (protocol `daemonRunQueueCommands` and `questionCommands`, all in `COMMANDS`):
  *
+ *   POST /api/runs/enqueue { prompt, targets[], budget?, marks?, mentions? }
+ *                                     → { ok, runs: [records] }: one run per target (`file:line[:col]`, root-relative),
+ *                                       each `running` or `queued`, its write lease the target's file; 400
+ *                                       `bad-target` (none is asked) for a target that is not a location of a file
+ *                                       inside the project; 503 `no-agent` when the daemon has no agent to run
  *   POST /api/runs/cancel { id }      → { ok, id }; 404 `not-found`; 409 `not-cancellable` (ended, or landing)
  *   POST /api/runs/stop-all           → { ok, stopped: [ids] } (runs landing finish landing)
  *   POST /api/runs/reorder { ids }    → { ok, queued: [ids] }; 409 `not-queued` when one is not queued (nothing moves)
  *   POST /api/questions/answer { questionId, answer } → { ok, questionId }; 404 `not-found`
  *
- * A bad body is 400 `invalid-request` with the first rule it broke, never the value sent. Not yet here (#556): the
- * route for `runs.enqueue` (a target's scope and an agent's work per target), the HTTP bridge that gives the stdio
- * `inspa mcp` this coordinator, and lanes (the Settings toggle and the lane dev server).
+ * A bad body is 400 `invalid-request` with the first rule it broke, never the value sent.
+ *
+ * An enqueued run's work ({@link agentRunWork}): the daemon's edit agent edits the target's file in the run's tree
+ * (the project, or its lane), told the target and the lines around it; every agent event renews the run's lease, and
+ * the agent's `ask_designer` asks through the run (RN-6). Its summary and cost are the run's step. It is the agent
+ * alone: house rules, Design Check and the landing check of `POST /api/edit` are not on this path yet.
+ *
+ * Not yet here (#556): the HTTP bridge that gives the stdio `inspa mcp` this coordinator, `/api/edit` runs going
+ * through this scheduler, and lanes (the Settings toggle and the lane dev server).
  */
-import { RunScheduler, schedulerRunEvents, type RunLaneOptions, type Session } from "@inspa/core";
-import { answerQuestionCommand, cancelRunCommand, reorderRunsCommand, stopAllRunsCommand, type DaemonEvent } from "@inspa/protocol";
+import { existsSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { relative, resolve, sep } from "node:path";
+import {
+  resolveInsideRoot,
+  RunScheduler,
+  schedulerRunEvents,
+  type AgentAdapter,
+  type RunLaneOptions,
+  type RunTarget,
+  type RunWork,
+  type Session,
+} from "@inspa/core";
+import {
+  answerQuestionCommand,
+  cancelRunCommand,
+  enqueueRunsCommand,
+  parseSourceLocation,
+  reorderRunsCommand,
+  stopAllRunsCommand,
+  type DaemonEvent,
+  type SourceLocation,
+} from "@inspa/protocol";
 import { commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
 import type { EventBus } from "./event-bus.js";
 import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
 
 /** The routes' paths, as the commands name them (spelled here so the CLI's route table lists them). */
 export const SCHEDULER_ROUTE_PATHS = {
+  enqueue: "/api/runs/enqueue",
   cancel: "/api/runs/cancel",
   stopAll: "/api/runs/stop-all",
   reorder: "/api/runs/reorder",
@@ -41,6 +74,10 @@ export interface DaemonRunsOptions {
   session: () => Promise<Session>;
   /** The event socket's bus: run, queue, question and comment events are published here. */
   events: EventBus;
+  /** The agent an enqueued run's work runs (read per enqueue, like `/api/edit`'s). Absent: `runs.enqueue` is 503. */
+  agent?: () => AgentAdapter;
+  /** The work of one enqueued run. Default {@link agentRunWork} on {@link agent}. */
+  work?: (task: EnqueuedRunTask) => RunWork;
   /** Lanes allowed (the user's setting). Absent: an overlapping run queues. */
   lanes?: RunLaneOptions;
   /** Lease lifetime without a heartbeat (tests). Default the scheduler's 30 s. */
@@ -59,6 +96,65 @@ export interface DaemonRuns {
 }
 
 const BODY = { body: { maxBytes: 100_000, empty: {} } } as const;
+/** `runs.enqueue` carries up to 100 targets and drawn marks: a larger body than the other commands. */
+const ENQUEUE_BODY = { body: { maxBytes: 1_000_000 } } as const;
+
+/** One target of `runs.enqueue`, checked: what an enqueued run's work is built from. */
+export interface EnqueuedRunTask {
+  prompt: string;
+  /** The target as sent, `file:line[:col]`. */
+  target: string;
+  /** Its location, `file` root-relative with forward slashes. */
+  at: SourceLocation;
+  agent: AgentAdapter;
+}
+
+/** Lines of source the agent is shown on each side of the target. */
+const AROUND = 20;
+
+/**
+ * The work of one enqueued run: the agent edits the target in the run's tree (`ctx.root`: the project, or the run's
+ * lane), told the target and the lines around it. Every agent event renews the lease; its `ask_designer` waits on
+ * the run (`waiting`); its summary (headline first) and cost are the run's step.
+ */
+export function agentRunWork(task: EnqueuedRunTask): RunWork {
+  return async (ctx) => {
+    const lines = (await readFile(resolveInsideRoot(ctx.root, task.at.file), "utf8")).split("\n");
+    const start = Math.max(1, Math.min(task.at.line, lines.length) - AROUND);
+    const end = Math.min(lines.length, task.at.line + AROUND);
+    const result = await task.agent.run(
+      { prompt: task.prompt, context: { target: { ...task.at }, surroundingSource: lines.slice(start - 1, end).join("\n"), surroundingStartLine: start } },
+      {
+        cwd: ctx.root,
+        signal: ctx.signal,
+        runId: ctx.id,
+        onEvent: () => ctx.heartbeat(),
+        ask: (q) => ctx.ask({ text: q.text, ...(q.quickAnswers ? { quickAnswers: q.quickAnswers } : {}), ...(q.target ? { target: q.target } : {}) }),
+      },
+    );
+    const summary = result.headline ?? result.summary;
+    return { ...(summary ? { summary } : {}), ...(result.usage ? { usage: result.usage } : {}) };
+  };
+}
+
+/** A target as a location of a file inside the project, or why not (no value echoed beyond the target itself). */
+function checkTarget(root: string, target: string): SourceLocation | string {
+  let at: SourceLocation;
+  try {
+    at = parseSourceLocation(target);
+  } catch {
+    return `${target} is not a file:line location.`;
+  }
+  if (at.line < 1) return `${target} is not a file:line location.`;
+  let abs: string;
+  try {
+    abs = resolveInsideRoot(root, at.file);
+  } catch {
+    return `${target} is outside the project.`;
+  }
+  if (!existsSync(abs) || !statSync(abs).isFile()) return `${target} is not a file in the project.`;
+  return { ...at, file: relative(resolve(root), abs).split(sep).join("/") };
+}
 
 /** A 400 for a body the command's schema refuses: the first rule it broke. */
 function invalid(error: { issues: ReadonlyArray<{ message: string }> }): CommandReply {
@@ -89,7 +185,34 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
   const unsubscribeQueue = scheduler.subscribeQueue((queued) => publish({ type: "runs.queue", queued }));
   const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
 
+  const work = opts.work ?? agentRunWork;
   const routes: CommandRoute[] = [
+    commandRoute(enqueueRunsCommand, ENQUEUE_BODY, (body) => {
+      const parsed = enqueueRunsCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      const { prompt, targets, budget, marks, mentions } = parsed.data;
+      const checked: SourceLocation[] = [];
+      for (const target of targets) {
+        const at = checkTarget(opts.root, target);
+        if (typeof at === "string") return [400, { error: at, reason: "bad-target" }];
+        checked.push(at);
+      }
+      const agent = opts.agent?.();
+      if (!agent) return [503, { error: "No agent is set up to run this.", reason: "no-agent" }];
+      const runTargets: RunTarget[] = checked.map((at, i) => {
+        const target = targets[i]!;
+        return { target, scope: { files: [at.file], elements: [target] }, work: work({ prompt, target, at, agent }) };
+      });
+      const handles = scheduler.enqueue({
+        author: { agent: agent.name, ...(agent.model ? { model: agent.model } : {}) },
+        prompt,
+        ...(budget ? { budget } : {}),
+        ...(marks ? { marks: marks.map((m, i) => ({ ...m, n: m.n ?? i + 1 })) } : {}),
+        ...(mentions ? { mentions } : {}),
+        targets: runTargets,
+      });
+      return [200, { ok: true, runs: handles.map((h) => h.record()) }];
+    }),
     commandRoute(cancelRunCommand, BODY, (body) => {
       const parsed = cancelRunCommand.request.safeParse(body);
       if (!parsed.success) return invalid(parsed.error);

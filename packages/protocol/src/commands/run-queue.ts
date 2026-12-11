@@ -16,10 +16,10 @@
  * A run stopped at its ceiling (`budget`: tokens are `inputTokens + outputTokens`, dollars `costUsd` when the
  * provider reports it) is `stopped` with `stopReason: "budget"` and does not land; its steps stay on its ref.
  *
- * The daemon owns one run scheduler (cli `scheduler-routes.ts`) and serves `runs.cancel`, `runs.stopAll` and
- * `runs.reorder` on it ({@link daemonRunQueueCommands}, in `COMMANDS`), and sends `runs.queue` (in `DaemonEventSchema`).
- * `runs.enqueue` joins `COMMANDS` with its route once the daemon turns a target into a scope and an agent's work;
- * `commands.test.ts` holds every listed command to a route the CLI serves.
+ * The daemon owns one run scheduler (cli `scheduler-routes.ts`) and serves all four on it ({@link daemonRunQueueCommands},
+ * in `COMMANDS`), and sends `runs.queue` (in `DaemonEventSchema`). `runs.enqueue` turns each target into its run's
+ * write lease (the target's file) and the daemon's edit agent's work on it; a target that is not a location of a file
+ * inside the project is 400 `bad-target`, and a daemon with no agent answers 503 `no-agent`.
  */
 
 import { z } from "zod";
@@ -48,7 +48,8 @@ export const enqueueRunsCommand = defineCommand({
   group: "runs",
   method: "POST",
   path: "/api/runs/enqueue",
-  summary: "Ask one prompt over one or many targets: one run per target, each running or queued. 400 on a bad target (none is asked).",
+  summary:
+    "Ask one prompt over one or many targets: one run per target, each running or queued. 400 bad-target (none is asked), 503 no-agent.",
   request: EnqueueRunsRequestSchema,
   response: z.object({ ok: z.literal(true), runs: z.array(RunRecordSchema).min(1) }),
 });
@@ -99,5 +100,5 @@ export type RunQueueEvent = z.infer<typeof RunQueueEventSchema>;
 
 export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;
 
-/** The queue commands the daemon serves today (`COMMANDS`): all of {@link runQueueCommands} but `runs.enqueue`. */
-export const daemonRunQueueCommands = [cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;
+/** The queue commands the daemon serves (`COMMANDS`): all of {@link runQueueCommands}. */
+export const daemonRunQueueCommands = runQueueCommands;
