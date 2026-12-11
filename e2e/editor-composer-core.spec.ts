@@ -736,7 +736,8 @@ for (const theme of ["light", "dark"] as const) {
       readFileSync(join(app, "src/components/StatusPill.tsx"), "utf8")
         .split(/\r?\n/)
         .findIndex((l) => l.includes("<span")) + 1;
-    expect(body.selection.src).toMatch(new RegExp(`StatusPill\\.tsx:${line}:\\d+$`));
+    // The location goes bound to the page's proof of it (#1586: a selection made on the canvas is proven before it goes).
+    expect(body.selection.src).toMatch(new RegExp(`StatusPill\\.tsx:${line}:\\d+(#[0-9a-f]{16}\\.[0-9a-f]{16})?$`));
     expect(body.selection.component).toBe("StatusPill");
     expect(body.route).toBe("/invoices");
     expect(body.prompt).toBe("Softer pill\n\nScreen: Invoices (/invoices)");
