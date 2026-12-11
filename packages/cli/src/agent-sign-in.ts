@@ -146,16 +146,20 @@ export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
           let timer: ReturnType<typeof setTimeout> | undefined;
           const stop = new AbortController();
           const outcome = await Promise.race([
-            run(cmd, (raw) => {
-              const line = scrub(raw, apiKey).trim();
-              if (!line) return;
-              last = line;
-              const url = URL_RE.exec(line)?.[0];
-              if (!waiting || url) {
-                waiting = true;
-                opts.publish({ type: "agent.signin", agent, state: "waiting", ...(url ? { url } : {}) });
-              }
-            }, stop.signal),
+            run(
+              cmd,
+              (raw) => {
+                const line = scrub(raw, apiKey).trim();
+                if (!line) return;
+                last = line;
+                const url = URL_RE.exec(line)?.[0];
+                if (!waiting || url) {
+                  waiting = true;
+                  opts.publish({ type: "agent.signin", agent, state: "waiting", ...(url ? { url } : {}) });
+                }
+              },
+              stop.signal,
+            ),
             new Promise<{ code: null; timedOut: true }>((resolve) => {
               timer = setTimeout(() => resolve({ code: null, timedOut: true }), timeoutMs);
             }),
@@ -164,8 +168,7 @@ export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
           if ("timedOut" in outcome) {
             stop.abort();
             last = "The sign-in took too long. Try again.";
-          }
-          else if (outcome.code !== 0 && !last) last = `The sign-in ended with code ${String(outcome.code)}.`;
+          } else if (outcome.code !== 0 && !last) last = `The sign-in ended with code ${String(outcome.code)}.`;
         }
         const after = result();
         opts.publish(

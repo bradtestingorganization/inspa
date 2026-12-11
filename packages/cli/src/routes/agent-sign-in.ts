@@ -23,7 +23,11 @@ export const createAgentSignInRoutes: RouteFactory = (ctx) => (req, res, path) =
     try {
       body = await readJsonBody(req, { maxBytes: 16 * 1024, empty: {} });
     } catch (e) {
-      return reply(res, { error: e instanceof BodyTooLargeError ? "Request body too large" : "Body must be a JSON object" }, e instanceof BodyTooLargeError ? 413 : 400);
+      return reply(
+        res,
+        { error: e instanceof BodyTooLargeError ? "Request body too large" : "Body must be a JSON object" },
+        e instanceof BodyTooLargeError ? 413 : 400,
+      );
     }
     const parsed = AgentSignInRequestSchema.safeParse(body);
     if (!parsed.success) return reply(res, { error: "Body must be {} or { apiKey }." }, 400);
