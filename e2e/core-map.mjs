@@ -20,7 +20,12 @@
 //   - a cli/core file that is in no project's `loaded` set means the full suite, as an unmapped file does today;
 //   - a project listed under `unmapped` (no daemon coverage was written: its `inspa` was SIGKILLed before it could
 //     write the file, or the spec never starts `inspa`, like `dev`) is not known to reach nothing: treat it as
-//     reaching every cli/core file, as today.
+//     reaching every cli/core file, as today;
+//   - known gap: that check is per project, not per daemon. A spec that starts several `inspa`s, one of which is
+//     SIGKILLed after killTree's grace, still passes with a partial set. Before `select` trusts the map, count the
+//     daemons a project started against the coverage files that hold the daemon entry.
+// `ran` also counts callbacks that run while a module loads (a table built with .map at the top level, as in
+// core/figma-import.ts): that is top-level work, so counting it is the safe direction.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
