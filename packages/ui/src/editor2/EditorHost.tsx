@@ -357,7 +357,9 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
         if (c.project && claimProjectState(c.project)) return window.location.reload();
         if (!live) return;
         // A draft renamed on Home (#1258) is shown by its name; the project key above stays the folder's.
-        store.getState().mirror({ project: c.draftName ?? c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+        store
+          .getState()
+          .mirror({ project: c.draftName ?? c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
         // The project popover's Switch to and Home's other projects: the launcher's recent projects (#1087).
         void loadRecent({ name: c.project ?? null, root: c.root }).then((recent) => live && store.getState().mirror({ recent }));
       },

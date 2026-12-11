@@ -8,7 +8,17 @@
  * Drafts come from `/api/home/drafts` (#1182): every no-repo folder under the projects folder, keyed by its folder
  * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
-import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, RecentProject, SessionStore, ThrownAwayDraft } from "@inspa/editor";
+import type {
+  ContextInput,
+  EditorCommands,
+  HomeDraft,
+  HomeFolderListing,
+  HomeInfo,
+  HomeItem,
+  RecentProject,
+  SessionStore,
+  ThrownAwayDraft,
+} from "@inspa/editor";
 
 type Fetch = typeof fetch;
 
