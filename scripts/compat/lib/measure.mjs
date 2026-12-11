@@ -771,13 +771,20 @@ export async function measure({
       }
       await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
       await page.keyboard.press("Enter");
-      for (const until = Date.now() + 30_000; Date.now() < until && !out.edit.fileChanged; await sleep(250)) {
+      const committed = Date.now();
+      // The text edit's answer: on the first direct edit the server starts its session (a checkpoint of the whole
+      // tree) before it writes: Enter to the new text on the page took 1.6 s locally and about 5 s on a hosted runner; a slow run (#969: its
+      // `GET /api/text` 4x slower than the good one) may have gone past the 30 s this waited, so the file gets 60 s; a refusal
+      // ends the wait at once. `writeMs`: Enter to the server's answer.
+      const answered = () => answers.find((a) => a.api === "/api/text-edit" && a.t >= committed);
+      for (const until = committed + 60_000; Date.now() < until && !out.edit.fileChanged && !(answered()?.status >= 400); await sleep(250)) {
         await noteToasts();
         const after = snapshotFiles(workDir);
         out.edit.changedFiles = changedFiles(before, after);
         const wrote = out.edit.changedFiles.filter((file) => after.get(file).includes(manifest.edit.text));
         out.edit.fileChanged = manifest.edit.file ? wrote.includes(manifest.edit.file) : wrote.length > 0;
       }
+      if (answered()) out.edit.writeMs = answered().t - committed;
       const shown = () =>
         app
           .getByText(manifest.edit.text, { exact: true })
