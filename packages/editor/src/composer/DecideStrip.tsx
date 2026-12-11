@@ -87,7 +87,9 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
       // (DX-8), so the camera goes back to the original with them (the preview had flown it to the option).
       const frames = doc.getState().frames;
       const chosen = frames.find((f) => f.id === offer.options.find((o) => o.id === id)?.frameId);
-      const orig = chosen?.route ? frames.find((f) => f.route === chosen.route && !f.id.startsWith("option-") && !offer.options.some((o) => o.frameId === f.id)) : undefined;
+      const orig = chosen?.route
+        ? frames.find((f) => f.route === chosen.route && !f.id.startsWith("option-") && !offer.options.some((o) => o.frameId === f.id))
+        : undefined;
       if (orig) {
         const w = window.innerWidth;
         const h = window.innerHeight;

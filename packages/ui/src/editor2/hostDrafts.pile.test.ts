@@ -18,7 +18,12 @@ const frame = (id: string, route: string, x = 0, y = 0): Frame => ({ id, name: i
 describe("explore piles (DX-8, #1313)", () => {
   it("gathers each screen's losers by the route the pick was made on", () => {
     const frames = [frame("f1", "/invoices"), frame("f2", "/clients", 1400)];
-    const explore = [loser("invoices-a", "/invoices"), loser("invoices-c", "/invoices", "C"), loser("old", null), { ...loser("kept", "/invoices"), rejected: undefined }];
+    const explore = [
+      loser("invoices-a", "/invoices"),
+      loser("invoices-c", "/invoices", "C"),
+      loser("old", null),
+      { ...loser("kept", "/invoices"), rejected: undefined },
+    ];
     const piles = explorePiles(frames, explore);
     expect([...piles.keys()]).toEqual(["f1"]);
     expect(piles.get("f1")!.map((e) => e.id)).toEqual(["invoices-a", "invoices-c"]);
