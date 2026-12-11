@@ -464,6 +464,20 @@ test("SF-8: a link dropped on the canvas goes into the prompt; a drag that start
 
 test("SF-8: an image dropped on empty canvas becomes an image note where it landed, and stays after a reload", async ({ page }) => {
   await open(page);
+  // The drop point is read in window px: wait for the late pages bar, whose arrival refits the first open's camera
+  // (#1327: on CI the drop beat it at 88%, the refit to 82% moved the note 42 px), and for the camera to hold still.
+  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
+  const frame = page.getByTestId("editor-frame").first();
+  let last = "";
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const now = JSON.stringify(await box(frame));
+      const still = now === last;
+      last = now;
+      return still;
+    })
+    .toBe(true);
   const png = tinyPng();
   const at = await emptyPoint(page);
   await drag(page, "dragenter", at.x, at.y, undefined, png);
