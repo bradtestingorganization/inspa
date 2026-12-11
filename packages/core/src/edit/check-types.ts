@@ -49,6 +49,8 @@ function oneLine(text: string): string {
 }
 
 interface Project {
+  /** The tsconfig it was read from. */
+  config: string;
   options: ts.CompilerOptions;
   fileNames: string[];
   refs?: readonly ts.ProjectReference[];
@@ -58,8 +60,8 @@ interface Project {
 function parseConfig(path: string): Project | undefined {
   const read = ts.readConfigFile(path, ts.sys.readFile);
   if (read.error) return undefined;
-  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(path), undefined, path);
-  return { options: parsed.options, fileNames: parsed.fileNames, ...(parsed.projectReferences ? { refs: parsed.projectReferences } : {}) };
+  const cmd = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(path), undefined, path);
+  return { config: path, options: cmd.options, fileNames: cmd.fileNames, ...(cmd.projectReferences ? { refs: cmd.projectReferences } : {}) };
 }
 
 /**
@@ -84,27 +86,66 @@ export function projectFor(root: string, file: string): Project | undefined {
       }
       // A config that doesn't cover the file: a new file the step made is still checked with it, if it is in its folder tree.
       if (p?.refs?.length && !p.fileNames.length) return undefined;
-      if (p) return { options: p.options, fileNames: [...p.fileNames, file] };
+      if (p) return { config: p.config, options: p.options, fileNames: [...p.fileNames, file] };
     }
     if (dir === top || dirname(dir) === dir) return undefined;
     dir = dirname(dir);
   }
 }
 
+/**
+ * Parsed files kept between looks (the lib and the project's `node_modules` types are most of a program's cost), keyed
+ * by path and language version, reused while the text is the same. Bounded: cleared when it grows past
+ * {@link MAX_CACHED_FILES}.
+ */
+const parsed = new Map<string, { text: string; sf: ts.SourceFile }>();
+const MAX_CACHED_FILES = 4000;
+
+function sourceFile(name: string, text: string, lang: ts.ScriptTarget | ts.CreateSourceFileOptions): ts.SourceFile {
+  const key = `${typeof lang === "object" ? `${lang.languageVersion}:${lang.impliedNodeFormat ?? ""}` : lang}\0${name}`;
+  const hit = parsed.get(key);
+  if (hit && hit.text === text) return hit.sf;
+  if (parsed.size >= MAX_CACHED_FILES) {
+    parsed.clear();
+    vendored.clear();
+    lastProgram.clear();
+  }
+  const sf = ts.createSourceFile(name, text, lang, false);
+  parsed.set(key, { text, sf });
+  return sf;
+}
+
+/** A file that is not the project's own (a dependency's types, TypeScript's lib): read once, never edited by a step. */
+const VENDORED = /\/node_modules\//;
+
 /** A host that reads the step's files from `contents` (missing there: the file does not exist), the rest from disk. */
 function overlayHost(options: ts.CompilerOptions, contents: ReadonlyMap<string, string | undefined>): ts.CompilerHost {
   const host = ts.createCompilerHost(options, true);
   const own = (name: string) => slash(resolve(name));
-  const { readFile, fileExists, getSourceFile } = host;
+  const { readFile, fileExists } = host;
   host.readFile = (name) => (contents.has(own(name)) ? contents.get(own(name)) : readFile.call(host, name));
   host.fileExists = (name) => (contents.has(own(name)) ? contents.get(own(name)) !== undefined : fileExists.call(host, name));
-  host.getSourceFile = (name, lang, onError, create) => {
-    if (!contents.has(own(name))) return getSourceFile.call(host, name, lang, onError, create);
-    const text = contents.get(own(name));
-    return text === undefined ? undefined : ts.createSourceFile(name, text, lang, true);
+  host.getSourceFile = (name, lang) => {
+    const path = own(name);
+    if (!contents.has(path) && VENDORED.test(path)) {
+      // A dependency's file is parsed once per look's lifetime of the cache (the first look pays for it; #1143's budget).
+      const hit = vendored.get(path);
+      if (hit) return hit;
+    }
+    const text = host.readFile(name);
+    if (text === undefined) return undefined;
+    const sf = sourceFile(path, text, lang);
+    if (!contents.has(path) && VENDORED.test(path)) vendored.set(path, sf);
+    return sf;
   };
   return host;
 }
+
+/** Dependencies' parsed files, by path (see {@link VENDORED}); cleared with {@link parsed}. */
+const vendored = new Map<string, ts.SourceFile>();
+
+/** The last program per tsconfig, passed to the next as `oldProgram` so its structure and module resolution are reused. */
+const lastProgram = new Map<string, ts.Program>();
 
 interface TypeError {
   file: string;
@@ -176,7 +217,14 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
 
   const afterContents = new Map<string, string | undefined>();
   for (const f of input.files) afterContents.set(abs(f), input.after[f]);
-  const afterProgram = ts.createProgram({ rootNames, options: options_, host: overlayHost(options_, afterContents) });
+  const old = lastProgram.get(project.config);
+  const afterProgram = ts.createProgram({
+    rootNames,
+    options: options_,
+    host: overlayHost(options_, afterContents),
+    ...(old ? { oldProgram: old } : {}),
+  });
+  lastProgram.set(project.config, afterProgram);
   const after = errorsIn(afterProgram, root, targets);
   if (overBudget()) return [tooSlow()];
   if (!after.length) return [];
