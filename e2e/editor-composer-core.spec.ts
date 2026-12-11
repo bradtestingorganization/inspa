@@ -582,12 +582,14 @@ test("with nothing selected, ×3 draws each option on its own screens; 2 preview
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByTestId("composer-x3").click();
   await page.getByTestId("composer-input").focus();
-  await page.keyboard.type("Make the overdue rows louder");
+  await page.keyboard.type("Add a footer to every screen");
   const made = page.waitForResponse((r) => r.url().endsWith("/api/variants") && r.request().method() === "POST", { timeout: 180_000 });
   await page.keyboard.press("Enter");
   const res = await made;
   const { variants } = (await res.json()) as { variants: Array<{ id: string; openPlan?: { screens: string[] } }> };
   expect(variants).toHaveLength(3);
+  // The fake agent plans the shared shell for "every screen": each option changed both screens.
+  for (const v of variants) expect(v.openPlan?.screens).toEqual(["*"]);
   const strip = page.getByTestId("composer-decide");
   await expect(strip).toBeVisible({ timeout: 60_000 });
   const options = strip.getByTestId("composer-decide-option");
@@ -609,6 +611,10 @@ test("with nothing selected, ×3 draws each option on its own screens; 2 preview
   await expect(page.locator(`[data-frame^="option-${b}"]:not([data-dim])`)).toHaveCount(counts[1]!);
   await expect(page.locator('[data-frame^="option-"][data-dim]')).toHaveCount(total - counts[1]!);
   await expect(page.getByTestId("composer-decide-live")).toHaveText(/^Previewing B/);
+  // B shows on both screens, each in its screen's column (under it, covering neither).
+  const shots = await page.locator(`[data-frame^="option-${b}"]`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().x));
+  expect(shots).toHaveLength(2);
+  expect(Math.abs(shots[0]! - shots[1]!)).toBeGreaterThan(100);
   await page.waitForTimeout(600);
   await page.screenshot({ path: info.outputPath("composer-unselected-decide.png") });
   // ↵ picks B as one step: the pick goes to the server, the run lands and every option frame goes.
