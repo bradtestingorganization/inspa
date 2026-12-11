@@ -35,6 +35,8 @@ export interface AppRoute {
   source: "router" | "file" | "link";
   file: string;
   line: number;
+  /** The component that draws the route (SR-1): its file and line, when discovery could resolve it statically. */
+  page?: { file: string; line: number; component?: string };
   /** Layout files that wrap the page, shared with sibling routes (SR-1): the shell until frames report theirs (SR-4). */
   layouts?: string[];
 }

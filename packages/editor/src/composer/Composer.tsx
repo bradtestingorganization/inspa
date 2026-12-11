@@ -92,6 +92,11 @@ export interface ComposerPrompt {
   images?: Array<{ mediaType: string; data: string; name?: string }>;
   /** RN-11: the target's frame for the check pass (size, its states, the screens Used on names), as sent. */
   view?: RunView;
+  /**
+   * SR-3: every live frame's page srcs (`inspa:page-srcs`, by frame id) when the prompt left, so the host can tell a
+   * screen's own files from the shell every screen shares (the runtime fallback for routes with no page found).
+   */
+  pageSrcs?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** The host's composer commands, beside the editor's own (the host passes them in the same `commands`). */
@@ -504,6 +509,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
+        ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs } : {}),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
