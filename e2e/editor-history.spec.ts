@@ -345,6 +345,10 @@ test("a turn's changes: open one for before and after, Revert this change adds o
   await opened.getByTestId("history-revert-change").click();
   await expect(entries).toHaveCount(3, { timeout: 20_000 });
   await expect(entries.first()).toHaveAttribute("data-kind", "revert");
+  // The revert card names the turn it took back in the designer's words, never the daemon's step number (V3-10).
+  await expect(entries.first()).toContainText(/Undid "/);
+  await expect(entries.first()).not.toContainText(/Undid changes? \d/);
+  await page.screenshot({ path: info.outputPath("revert-card.png") });
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(original);
 });
 

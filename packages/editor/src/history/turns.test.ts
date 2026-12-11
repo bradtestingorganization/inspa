@@ -16,6 +16,8 @@ import {
   groupByDay,
   hereIndex,
   historySummary,
+  revertLine,
+  revertedSteps,
   shotInText,
   shotPair,
   skippedLabel,
@@ -410,5 +412,47 @@ describe("shotPair and shotInText (C11 › before and after, editor 1's ChangeSh
     expect(shotInText(c, undefined, false)).toBe("1280 × 800 · dark theme");
     expect(shotInText({ width: 390, height: 844, route: "/invoices" }, undefined, true)).toBe("390 × 844 · the app's own theme · /invoices");
     expect(shotInText(undefined, "Invoices", true)).toBe("");
+  });
+});
+
+describe("revert cards read in the designer's words (V3-10 Kinds, state 5)", () => {
+  const p = (n: number, runId: string, prompt: string): Step => ({ n, label: `${prompt} - font-weight: 700`, kind: "prompt", prompt, runId });
+  const undid = (n: number, label: string, extra: Partial<Step> = {}): Step => ({ n, label, kind: "revert", ...extra });
+
+  it("reads the steps a revert took back from #879's reverts, else from the daemon's summary", () => {
+    expect(revertedSteps(undid(5, "Undid change 2: Turn two change - font-weight: 700"))).toEqual([2]);
+    expect(revertedSteps(undid(5, "Undid changes 2, 3, 4"))).toEqual([2, 3, 4]);
+    expect(revertedSteps({ ...undid(5, "Undid changes 9"), reverts: [3] } as Step)).toEqual([3]);
+    expect(revertedSteps(undid(5, "Something else"))).toEqual([]);
+  });
+
+  it("one turn taken back quotes its prompt, never a step number or the label's raw CSS", () => {
+    const steps = [p(1, "r1", "Turn one"), p(2, "r2", "Turn two change"), p(3, "r2", "Turn two change"), undid(4, "Undid changes 2, 3")];
+    const e = entriesOf(steps, 4);
+    expect(e[0]).toMatchObject({ kind: "revert", line: 'Undid "Turn two change"' });
+    expect(e[0]!.line).not.toMatch(/change \d|font-weight/);
+    // Only some of its changes: "a change in".
+    expect(entriesOf([...steps.slice(0, 3), undid(4, "Undid change 3: Turn two change - font-weight: 700")], 4)[0]!.line).toBe(
+      'Undid a change in "Turn two change"',
+    );
+  });
+
+  it("several turns taken back is a restore to the turn before them, with the counts", () => {
+    const steps = [p(1, "r1", "Denser table"), p(2, "r2", "Overdue louder"), p(3, "r3", "Sort overdue first"), p(4, "r3", "Sort overdue first")];
+    const e = entriesOf([...steps, undid(5, "Undid changes 2, 3, 4")], 5);
+    expect(e[0]!.line).toBe('Restored to "Denser table" · Undid 2 turns · 3 changes');
+    // Undo restore takes back the restore turn, which reads by its own plain line.
+    const back = entriesOf([...steps, undid(5, "Undid changes 2, 3, 4"), undid(6, "Undid change 5: revert")], 6);
+    expect(back[0]!.line).toBe('Undid the restore to "Denser table"');
+    // The toast's Undo after Undo this change brings the turn back.
+    const again = entriesOf([...steps.slice(0, 2), undid(3, "Undid change 2: Overdue louder"), undid(4, "Undid change 3: Undid change 2")], 4);
+    expect(again.map((x) => x.line).slice(0, 2)).toEqual(['Brought back "Overdue louder"', 'Undid "Overdue louder"']);
+  });
+
+  it("a step no entry holds still reads in words", () => {
+    expect(revertLine([7], [])).toBe("Undid a change");
+    expect(revertLine([7, 8], [])).toBe("Undid 2 changes");
+    // A label that names no steps keeps its line.
+    expect(entriesOf([undid(1, "Rolled back the header")], 1)[0]!.line).toBe("Rolled back the header");
   });
 });
