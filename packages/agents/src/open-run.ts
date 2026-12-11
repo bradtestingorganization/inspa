@@ -26,6 +26,19 @@ export interface OpenScreen {
   file?: string;
   /** The screen's name, e.g. `Invoices`. */
   name?: string;
+  /**
+   * Where `file` came from (#1387): `page`, the component route discovery resolved (SR-1); `guess`, a walked file whose
+   * name matches the route (only when discovery has no page for it).
+   */
+  source?: "page" | "guess";
+}
+
+/** A shell file (a layout, or the file that renders the routes in the app's chrome) and the screens it is on. */
+export interface OpenShellFile {
+  /** Root-relative, forward slashes. */
+  file: string;
+  /** The routes of the screens it wraps. */
+  screens: string[];
 }
 
 /** What an open run is told about the project, and, once it has one, its plan. */
@@ -36,8 +49,10 @@ export interface OpenRunContext {
   visible?: string[];
   /** The route of the screen in focus, if one is. */
   focus?: string;
-  /** Files every screen shares (the app shell, layouts), root-relative. */
+  /** Files every screen shares (the app shell, layouts), root-relative, outer first. */
   shell?: string[];
+  /** Every shell file route discovery found, with the screens each is on (#1387); `shell` are those on every screen. */
+  shells?: OpenShellFile[];
   /** An app with no router: its entry file and the project files it imports, root-relative, entry first. */
   entry?: string[];
   /** The plan the run stated before editing; its files are the edit scope. */
@@ -77,13 +92,18 @@ export function describeOpenRun(ctx: OpenRunContext): string[] {
     lines.push("The app's screens (route: page file):");
     for (const s of ctx.screens.slice(0, MAX_LISTED_SCREENS)) {
       const tags = [ctx.focus === s.route ? "in focus" : "", ctx.visible?.includes(s.route) ? "on the canvas" : ""].filter(Boolean);
-      lines.push(`- ${s.route}${s.name ? ` (${s.name})` : ""}: ${s.file ?? "page file unknown"}${tags.length ? ` [${tags.join(", ")}]` : ""}`);
+      const file = s.file ? `${s.file}${s.source === "guess" ? " (guessed from its name: check it draws this screen)" : ""}` : "page file unknown";
+      lines.push(`- ${s.route}${s.name ? ` (${s.name})` : ""}: ${file}${tags.length ? ` [${tags.join(", ")}]` : ""}`);
     }
     if (ctx.screens.length > MAX_LISTED_SCREENS) lines.push(`- and ${ctx.screens.length - MAX_LISTED_SCREENS} more`);
   } else if (ctx.entry?.length) {
     lines.push(`This app has no router: its entry is ${ctx.entry[0]}${ctx.entry.length > 1 ? `, which imports ${ctx.entry.slice(1).join(", ")}` : ""}.`);
   }
   if (ctx.shell?.length) lines.push(`Shared by every screen (the app shell): ${ctx.shell.join(", ")}.`);
+  const partial = (ctx.shells ?? []).filter((s) => !ctx.shell?.includes(s.file));
+  for (const s of partial) lines.push(`Shared by ${s.screens.length} screens (${s.screens.join(", ")}): ${s.file}.`);
+  if (ctx.shell?.length || partial.length)
+    lines.push("A change those screens share (a footer, the navigation) goes in their shared file once, not in each page file.");
   if (ctx.focus) lines.push(`The designer is looking at ${ctx.focus}: prefer it when the request could mean several screens.`);
   lines.push("");
   return lines;
@@ -157,6 +177,24 @@ export class OpenPlanMissing extends Error {
   constructor(readonly reply: string) {
     super("The agent did not say which files it would change, so nothing was changed. Try naming the screen or the part of the app.");
   }
+}
+
+/**
+ * Why a guest's prompt with nothing selected is refused (OP-5, #1448): the plan step reads the whole project, and it
+ * does not run in a guest's sandbox yet. An adapter's `planOpen` throws it as `SandboxUnavailable`'s reason.
+ */
+export const OPEN_PLAN_GUEST_UNAVAILABLE = "finding what to change reads the whole project, which a guest's sandbox doesn't allow yet";
+
+/** What a guest sees when their prompt has nothing selected (OP-5): core refuses it before any agent starts. */
+export const OPEN_RUN_GUEST_REFUSAL =
+  "A guest's prompt needs something selected: finding what to change on its own doesn't run in a guest's sandbox yet. Select what to change first.";
+
+/**
+ * What the designer sees when the picked agent has no `planOpen` (OP-5, #1448), in one plain sentence: every agent
+ * inspa ships (Claude Code, Codex, Cursor, the fake agent) plans, so this is for an adapter that truly can't.
+ */
+export function openRunUnsupported(agent: string): string {
+  return `The ${agent} agent can't find what to change on its own, so it needs something selected. Select what to change first.`;
 }
 
 /** The prompt that asks an open run's agent for its plan (no file is changed by it). */

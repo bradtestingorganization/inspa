@@ -6,7 +6,9 @@
 // On each, with the fake agent: route discovery finds the Invoices page, and "Overdue rows louder" aimed at the
 // Invoices screen changes that page file and nothing else (git diff names one file), even when the request's
 // own-files hint names the shell too; a click on the Invoices screen's blank area selects the screen, and ⌘-click on
-// the Sidebar selects it "on every screen". Next and TanStack run for real (root devDependencies, the versions the
+// the Sidebar selects it "on every screen". With nothing selected (OP-4, #1387), "make the invoices table header bold"
+// plans and changes that page file alone, and "add a footer to every screen" plans and changes the shell's first file
+// (the layout, `_app` or root route) alone (OP-6, #1453; the other routers are in open-run-routers.spec.ts). Next and TanStack run for real (root devDependencies, the versions the
 // compat fixtures use). A fixture where a case fails has a bug ticket and runs that case as `test.fail` (AC3).
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
@@ -173,6 +175,38 @@ for (const fx of FIXTURES) {
       expect(changed()).toEqual([fx.page]);
       expect(git("diff", "--name-only").trim().split("\n")).toEqual([fx.page]);
       expect(git("diff", "--", fx.page)).toContain('data-inspa-edit="a"');
+      git("checkout", "--", ".");
+    });
+
+    test("nothing selected: 'make the invoices table header bold' plans and edits only the Invoices page (OP-4, #1387)", async ({ request }) => {
+      test.setTimeout(120_000);
+      const res = await request.post(new URL("/api/edit", baseUrl).toString(), {
+        headers: { origin: new URL(baseUrl).origin },
+        data: { prompt: "make the invoices table header bold", target: { kind: "open", visible: ["/invoices"] } },
+        timeout: 90_000,
+      });
+      expect(res.status(), await res.text()).toBe(200);
+      const reply = (await res.json()) as Reply;
+      expect(reply.files.filter((f) => !/^(?:\.inspa|node_modules|\.next)\//.test(f))).toEqual([fx.page]);
+      expect(changed()).toEqual([fx.page]);
+      expect(git("diff", "--", fx.page)).toContain("+// FakeAgent open run: make the invoices table header bold");
+      git("checkout", "--", ".");
+    });
+
+    test("nothing selected: 'add a footer to every screen' plans and edits only the shared shell (OP-6, #1453)", async ({ request }) => {
+      test.setTimeout(120_000);
+      const res = await request.post(new URL("/api/edit", baseUrl).toString(), {
+        headers: { origin: new URL(baseUrl).origin },
+        data: { prompt: "add a footer to every screen", target: { kind: "open", visible: ["/", "/invoices"] } },
+        timeout: 90_000,
+      });
+      expect(res.status(), await res.text()).toBe(200);
+      const reply = (await res.json()) as Reply;
+      // The layout, `_app` or root route: the file every screen renders through (never a generated route tree).
+      expect(reply.files.filter((f) => !/^(?:\.inspa|node_modules|\.next)\//.test(f))).toEqual([fx.shell[0]]);
+      expect(reply.message ?? "").toContain(`plan: ${fx.shell[0]} (every screen)`);
+      expect(changed()).toEqual([fx.shell[0]]);
+      expect(git("diff", "--", fx.shell[0]!)).toContain("+// FakeAgent open run: add a footer to every screen");
       git("checkout", "--", ".");
     });
 

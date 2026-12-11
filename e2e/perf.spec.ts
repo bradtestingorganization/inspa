@@ -7,9 +7,11 @@
 // and zoom and long tasks on a canvas of 40 frames with 8 live (SY-6, SH-3 level of detail); the daemon's start and the
 // time from starting `inspa` next to a dev server that is already running to the canvas showing the app (#126, #416);
 // and (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
-// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network. The classic editor's
-// rows (hover, select, Inspector preview, ⌘K palette, its canvas's pan/zoom and clicks, the direct write and the run
-// strip) went with it in #885 (perf-budgets.json says so). Each metric gets warm-up runs that are thrown away, then
+// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network; and (#1414, ARCH-Target)
+// a direct edit written to the file, a direct edit visible in the live frame and the first sign an agent is working.
+// The classic editor's rows (hover, select, Inspector preview, ⌘K palette, its canvas's pan/zoom and clicks, the direct
+// write and the run strip) went with it in #885; the editor rows above replace them (perf-budgets.json says which).
+// Each metric gets warm-up runs that are thrown away, then
 // `samples` measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with a table
 // of measured vs budget (also attached to the report and printed). Marks in an app frame and in the Inspa page have
 // different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -848,16 +850,17 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     }
   });
 
-  // Direct edit written and first agent sign (#1414; master doc › ARCH-Target, Budgets: "direct edit written to the
-  // file ≤ 300 ms", "first sign an agent is working ≤ 1 s"; E14-System › SY-6 "agent shows its plan or first step:
-  // 1 s"), rebuilt on the editor after #885 removed the classic editor's rows. In a fresh tab on this file's `inspa`.
+  // Direct edit written, direct edit visible and first agent sign (#1414; master doc › ARCH-Target, Budgets: "direct
+  // edit written to the file ≤ 300 ms", "direct edit visible (optimistic) ≤ 100 ms", "first sign an agent is working
+  // ≤ 1 s"; E14-System › SY-6 "agent shows its plan or first step: 1 s"), rebuilt on the editor after #885 removed the
+  // classic editor's rows. In a fresh tab on this file's `inspa`.
   // `written`: the Inspector's Props menu for the Export button's `variant` (IN-5, a direct edit through
   // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its epoch time,
   // timeOrigin + timeStamp) to the first read of InvoicesPage.tsx, polled from Node every 2 ms, that holds the new
   // call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
   // to the frame that paints the run's card in the runs stack (packages/editor/src/runs, `run-card`), each run left to
-  // land before the next; the median of a few prompts, as each one is a whole agent run. Both reported only until
-  // main's perf runs give them a baseline, as #180 did.
+  // land before the next; the median of a few prompts, as each one is a whole agent run. `editVisible` is described
+  // where it is measured, below. All three are enforced since #1414's part 3 (perf-budgets.json gives the baseline).
   await test.step("direct edit written, direct edit visible and first agent sign", async () => {
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
@@ -1516,8 +1519,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     }
   });
 
-  // Every budget in the file was measured: a metric that is in the file and not in the run is a hole.
-  expect(results.map((r) => r.key).sort()).toEqual(Object.keys(config.budgets).sort());
+  // Every budget in the file was measured: a metric that is in the file and not in the run is a hole. The cold rows run
+  // only where INSPA_PERF_COLD is set (main-e2e), so a PR-tier run doesn't expect them (#1490).
+  const cold = new Set(["firstFrameCold", "whiteBoxCold"]);
+  const expected = Object.keys(config.budgets).filter((k) => process.env.INSPA_PERF_COLD || !cold.has(k));
+  expect(results.map((r) => r.key).sort()).toEqual(expected.sort());
   await conclude("perf budgets (#742):", results, test.info());
 });
 

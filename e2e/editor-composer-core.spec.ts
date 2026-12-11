@@ -6,7 +6,9 @@
 //      keeps the text as a draft, and no Esc clears it (V3-04's Esc ladder).
 //   2. Typing a screen's name offers Go to (the prompt row last), and ↵ on it selects the screen; ⌘P opens Go to mode.
 //   3. With no agent connected (the default agent signed out), the prompt row and the control row say how to connect,
-//      and / still lists the commands, with no git words ("with the live version").
+//      and / still lists the commands, with no git words ("with the live version"). ON-4 (#1391): the control row
+//      says the agent's real sign-in hint (`signInHint`) once, verbatim; Sign in to Claude opens Settings › Agents with
+//      its Sign in row focused; Check again picks up a new sign-in with no reload.
 //   4. Suggestions show within 50 ms of a key, and with the Screens panel open the composer sits right of it.
 //   5. @ lists tokens, agents and screens, also when the host's tokens land after the @; a pick is a grey chip. The agent picker and the + menu; Connect another
 //      agent opens Settings › Connections.
@@ -24,6 +26,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { signInHint } from "@inspa/agents";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -62,11 +65,14 @@ async function box(target: Locator) {
   return b;
 }
 
+// The agent's own hint, as the daemon sends it (packages/cli/src/setup.ts), not a copy of it.
+const SIGN_IN = signInHint("claude");
+
 async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAgent?: boolean } = {}) {
   // No agent: the default agent, signed out (the fake agent the server runs is always connected).
   if (opts.noAgent)
     await page.route("**/api/setup", (route) =>
-      route.fulfill({ json: { agent: "claude", signIn: { signedIn: false, message: "Not signed in", fix: "claude login" }, browser: { state: "unknown" } } }),
+      route.fulfill({ json: { agent: "claude", signIn: { signedIn: false, message: "Not signed in", fix: SIGN_IN }, browser: { state: "unknown" } } }),
     );
   await page.emulateMedia({ colorScheme: theme });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -128,7 +134,11 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("ControlOrMeta+k");
     // In place, the way to connect: the agent's own fix and "Sign in to Claude" (E10 "No agent yet").
     const noAgent = page.getByTestId("composer-noagent");
-    await expect(noAgent).toContainText("Not signed in. Run claude login, then try again.");
+    // ON-4: the hint verbatim, said once, with no "Run … then try again." around it.
+    await expect(page.getByTestId("composer-signin-fix")).toHaveText(SIGN_IN);
+    const said = (await noAgent.textContent()) ?? "";
+    expect(said.split("then try again").length - 1).toBe(1);
+    expect(said).not.toContain("Not signed in. Run");
     await expect(noAgent).toContainText("Sign in to Claude");
     await page.keyboard.type("/");
     await expect(page.getByTestId("composer-row-command-compare")).toContainText("with the live version");
@@ -140,6 +150,36 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`composer-noagent-${theme}.png`) });
   });
 }
+
+test("ON-4: Sign in to Claude lands on Settings › Agents at the Sign in row; Check again connects with no reload", async ({ page }, info) => {
+  await open(page, "light", { noAgent: true });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-signin").click();
+  await expect(page.getByTestId("sheet-settings")).toBeVisible();
+  await expect(page.getByTestId("editor-settings-tab-agents")).toHaveAttribute("aria-current", "page");
+  const row = page.getByTestId("editor-settings-agents").getByTestId("editor-settings-signin");
+  await expect(row).toBeVisible();
+  await expect(row.getByTestId("editor-settings-signin-hint")).toHaveText(SIGN_IN);
+  // The row holds the focus (its Check again), not the sheet's first control.
+  await expect(row.getByTestId("editor-settings-signin-check")).toBeFocused();
+  await page.screenshot({ path: info.outputPath("settings-agents-signin-light.png") });
+
+  // The person signs in outside inspa; Check again reads the setup afresh (no reload) and the composer connects.
+  await page.unroute("**/api/setup");
+  await page.route("**/api/setup", (route) =>
+    route.fulfill({ json: { agent: "claude", signIn: { signedIn: true, message: "Signed in" }, browser: { state: "unknown" } } }),
+  );
+  let loads = 0;
+  page.on("load", () => loads++);
+  await row.getByTestId("editor-settings-signin-check").click();
+  await expect(row.getByTestId("editor-settings-signin-hint")).not.toHaveText(SIGN_IN);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("sheet-settings")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-controls")).toBeVisible();
+  await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
+  expect(loads).toBe(0);
+});
 
 test("suggestions show within 50 ms of a key, and the composer never sits under the open panel", async ({ page }) => {
   await open(page);
@@ -573,6 +613,46 @@ test("with nothing selected, ×3 asks for three open options and the run doesn't
   await expect(line).toBeVisible();
   await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-failed", "1");
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
+});
+
+test("with nothing selected, an image dropped on the composer rides the open run's request to the agent (#1270, OP-3)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  // A real 1×1 PNG, dropped on the composer as a file from the desktop would be.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const dropped = await page.evaluateHandle((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "reference.png", { type: "image/png" }));
+    return dt;
+  }, png);
+  await page.getByTestId("composer-input").dispatchEvent("drop", { dataTransfer: dropped });
+  // The image is read before the prompt goes, or the request would leave without it.
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("composer-attachment")).toHaveAttribute("data-status", "attached");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Match the overdue rows to this reference");
+  const edit = page.waitForResponse((r) => r.url().endsWith("/api/edit") && r.request().method() === "POST", { timeout: 60_000 });
+  await page.keyboard.press("Enter");
+  const res = await edit;
+  const body = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; images?: Array<{ mediaType: string; data: string }> };
+  expect(body.selection).toBeUndefined();
+  expect(body.target?.kind).toBe("open");
+  expect(body.images).toHaveLength(1);
+  expect(body.images?.[0]?.mediaType).toBe("image/png");
+  expect(body.images?.[0]?.data).toBe(png);
+  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
+  expect(await res.text()).toContain("received 1 image");
+  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
+  const line = page
+    .getByTestId("runs-stack")
+    .getByTestId("runs-lines")
+    .locator('[data-testid="run-card"][aria-label*="Match the overdue rows to this reference"]');
+  await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(page.getByTestId("run-failure")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-image-landed.png") });
 });
 
 test("two selected screens and one prompt start two runs", async ({ page }) => {

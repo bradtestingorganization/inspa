@@ -482,11 +482,19 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     return { openRun, anchor };
   }
 
+  /** An open run's `file:line` anchor as a server-made selection token (#1387); the plain location when none can be made. */
+  function openAnchorSrc(anchor: string): string {
+    const [, file = anchor, line = "1"] = /^(.+):(\d+)$/.exec(anchor) ?? [];
+    return core.screenSelectionSrc(opts.root, { page: { file, line: Number(line) } });
+  }
+
   function readRequest(body: Record<string, unknown>) {
     const prompt = str(body, "prompt", true)!;
     const open = readOpenTarget(body);
+    // An open run's anchor is a selection token the server makes itself, as `POST /api/edit`'s is (#1387), so a
+    // zero-config app takes it.
     const context = open
-      ? contextFromSelection(opts.root, { src: open.anchor })
+      ? contextFromSelection(opts.root, { src: openAnchorSrc(open.anchor) })
       : body["selection"] !== undefined
         ? contextFromSelection(opts.root, body["selection"])
         : (body["context"] as EditContext | undefined);
