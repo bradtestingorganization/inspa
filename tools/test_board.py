@@ -2185,5 +2185,147 @@ class ReapInReview(unittest.TestCase):
             board.main()
 
 
+class PrOpenFormatPreflight(unittest.TestCase):
+    """#1135: pr-open runs CI's format check (scripts/format-changed.mjs --check) before it opens the PR, so a Biome
+    miss costs a local fix, not a red `check` and a whole new queue wait. Fail-open when it can't run here."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.top = pathlib.Path(self.tmp.name)
+        (self.top / "scripts").mkdir()
+        (self.top / "scripts" / "format-changed.mjs").write_text("// stub\n")
+        (self.top / "node_modules" / "@biomejs" / "biome").mkdir(parents=True)
+        self.calls = []
+
+    def run_preflight(self, check=None, merge_base=(0, "base123\n"), raises=None, committed=""):
+        """board.format_preflight with git and node faked: `check` is the node call's (returncode, stdout, stderr)."""
+        def run(args, **kw):
+            self.calls.append(args)
+            if args[:2] == ["git", "rev-parse"]:
+                return mock.Mock(returncode=0, stdout=f"{self.top}\n", stderr="")
+            if args[:2] == ["git", "merge-base"]:
+                return mock.Mock(returncode=merge_base[0], stdout=merge_base[1], stderr="")
+            if args[:2] == ["git", "diff"]:
+                self.assertEqual(args[-2:], ["base123", "HEAD"])
+                return mock.Mock(returncode=0, stdout=committed, stderr="")
+            if args[0] == "node":
+                if raises:
+                    raise raises
+                code, out, err = check
+                return mock.Mock(returncode=code, stdout=out, stderr=err)
+            raise AssertionError(f"unexpected subprocess {args}")
+
+        err = io.StringIO()
+        with mock.patch.object(board.subprocess, "run", run), contextlib.redirect_stderr(err):
+            got = board.format_preflight()
+        return got, err.getvalue()
+
+    def node_calls(self):
+        return [c for c in self.calls if c[0] == "node"]
+
+    def test_formatted_branch_passes_against_the_merge_base(self):
+        got, err = self.run_preflight(check=(0, "format-changed: 3 changed file(s) checked, all formatted\n", ""))
+        self.assertIsNone(got)
+        self.assertEqual(err, "")
+        self.assertEqual(self.node_calls(), [["node", str(self.top / "scripts" / "format-changed.mjs"), "--check",
+                                              "--base", "base123"]])
+        self.assertIn(["git", "merge-base", "origin/main", "HEAD"], self.calls)
+
+    def test_unformatted_files_refuse_with_the_list_and_the_fix(self):
+        msg = "format-changed: 1 file this branch changes is not formatted (Biome, biome.json):\n  tools/x.mjs\n"
+        got, _ = self.run_preflight(check=(1, "", msg), committed="tools/x.mjs\ntools/board.py\n")
+        self.assertIn("tools/x.mjs", got)
+        self.assertIn("npm run format", got)
+        self.assertIn("--skip-format-check", got)
+
+    def test_only_uncommitted_or_untracked_misses_warn_but_open(self):
+        # e.g. flaky.json, which an e2e run leaves in the worktree and .gitignore doesn't cover: CI never sees it.
+        msg = "format-changed: 1 file this branch changes is not formatted (Biome, biome.json):\n  flaky.json\n"
+        got, err = self.run_preflight(check=(1, "", msg), committed="tools/board.py\n")
+        self.assertIsNone(got)
+        self.assertIn("flaky.json", err)
+        self.assertIn("CI won't see them", err)
+
+    def test_a_committed_file_biome_cannot_parse_refuses(self):
+        got, _ = self.run_preflight(check=(1, "", "format-changed: tools/y.mjs: Expected an expression\n"),
+                                    committed="tools/y.mjs\n")
+        self.assertIn("  tools/y.mjs", got)
+
+    def test_mixed_names_only_the_committed_file(self):
+        msg = "format-changed: 2 files this branch changes are not formatted (Biome, biome.json):\n  flaky.json\n  tools/x.mjs\n"
+        got, _ = self.run_preflight(check=(1, "", msg), committed="tools/x.mjs\n")
+        self.assertIn("branch's commits:\n  tools/x.mjs\n", got)
+
+    def test_missing_node_modules_warns_and_lets_it_open(self):
+        (self.top / "node_modules" / "@biomejs" / "biome").rmdir()
+        got, err = self.run_preflight()
+        self.assertIsNone(got)
+        self.assertIn("format check skipped", err)
+        self.assertEqual(self.node_calls(), [])
+
+    def test_no_merge_base_warns_and_lets_it_open(self):
+        got, err = self.run_preflight(merge_base=(1, ""))
+        self.assertIsNone(got)
+        self.assertIn("git fetch origin", err)
+        self.assertEqual(self.node_calls(), [])
+
+    def test_a_script_error_is_not_a_verdict(self):
+        got, err = self.run_preflight(check=(2, "", "format-changed: base is not a commit here\n"))
+        self.assertIsNone(got)
+        self.assertIn("exited 2", err)
+
+    def test_no_node_or_a_timeout_lets_it_open(self):
+        for exc in (FileNotFoundError("node"), board.subprocess.TimeoutExpired("node", 180)):
+            got, err = self.run_preflight(raises=exc)
+            self.assertIsNone(got)
+            self.assertIn("format check skipped", err)
+
+    def test_pr_open_stops_before_any_github_call_on_a_miss(self):
+        def gh(*a, **k):
+            raise AssertionError("no GitHub call before the format check passes")
+
+        branch = mock.Mock(returncode=0, stdout="agent/1135-x\n", stderr="")
+        args = argparse.Namespace(number=1135, title="t", body="b", part=True, skip_format_check=False)
+        with mock.patch.object(board.subprocess, "run", lambda *a, **k: branch), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "format_preflight", lambda: "pr-open: CI's `check` would fail"):
+            with self.assertRaises(SystemExit) as e:
+                board.cmd_pr_open(args)
+        self.assertIn("would fail", str(e.exception.code))
+
+    def test_skip_flag_opens_without_the_check(self):
+        branch = mock.Mock(returncode=0, stdout="agent/1135-x\n", stderr="")
+        opened = []
+
+        def gh(method, path, body=None, ok404=False):
+            if method == "GET" and path.endswith("/issues/1135"):
+                return {"number": 1135, "labels": [{"name": "lane:platform"}]}
+            if method == "GET" and "/pulls?" in path:
+                return []
+            if method == "POST" and path.endswith("/pulls"):
+                opened.append(body)
+                return {"number": 9, "html_url": "https://example.test/pull/9"}
+            return None
+
+        def preflight():
+            raise AssertionError("--skip-format-check must not run the check")
+
+        args = argparse.Namespace(number=1135, title="t", body="b", part=True, skip_format_check=True)
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", lambda *a, **k: branch), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "format_preflight", preflight), \
+                mock.patch.object(board, "comment", lambda n, text: None), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_pr_open(args)
+        self.assertEqual(len(opened), 1)
+
+    def test_parser_has_the_skip_flag(self):
+        with mock.patch.object(sys, "argv", ["board.py", "pr-open", "5", "--title", "t", "--body", "b",
+                                             "--skip-format-check"]), \
+                mock.patch.object(board, "cmd_pr_open", lambda a: self.calls.append(a.skip_format_check)):
+            board.main()
+        self.assertEqual(self.calls, [True])
+
+
 if __name__ == "__main__":
     unittest.main()
