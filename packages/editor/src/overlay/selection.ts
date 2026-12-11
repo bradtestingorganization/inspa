@@ -25,6 +25,8 @@ export interface ElementRef {
   usage?: string;
   /** SR-4: part of the app's shell, drawn on every screen (reached by ⌘-click): the chip says "on every screen". */
   shared?: boolean;
+  /** #1413 (C07): a shared section of an HTML/CSS project (`site-header`): the chip reads `<site-header>`. */
+  section?: string;
 }
 
 /** Active "All like this" bloom (V3-03 Stage 3, ⌘⇧A / "Like this · n"): rings all matches while keeping one primary selection. */
@@ -138,6 +140,7 @@ export function chipText(sel: readonly ElementRef[], simple = false, likeCount =
   const name = first.isComponent && !simple ? `◇ ${first.name}` : first.name;
   if (sel.length > 1) return `${sel.length} · ${first.name}`;
   if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
+  if (first.section) return `<${first.section}>`;
   return first.shared ? sharedName(name) : name;
 }
 

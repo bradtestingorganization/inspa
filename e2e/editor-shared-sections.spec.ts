@@ -129,6 +129,49 @@ test("a section row selects the first page that has it", async ({ page }) => {
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-selected", "true");
 });
 
+/** A link in the site header of the frame `frameId`, in page px. */
+async function headerLinkRect(page: Page, frameId: string) {
+  const sel = `[data-frame="${frameId}"] iframe.ed-app`;
+  const f = await page.locator(sel).evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await page
+    .frameLocator(sel)
+    .locator(".site-header nav a")
+    .last()
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k, width: r.width * f.k, height: r.height * f.k };
+}
+
+test("a press inside the header on pricing.html selects the section: the chip reads <site-header>", async ({ page }) => {
+  await openScreens(page, siteUrl);
+  const panel = page.getByTestId("editor-panel");
+  const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
+  const id = (await pricing.getAttribute("data-frame-id"))!;
+  await pricing.click();
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toBeVisible();
+  await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header nav a").last()).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(async () => {
+      const a = await headerLinkRect(page, id);
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      return page.getByTestId("editor-hover").getAttribute("data-name").catch(() => null);
+    }, { timeout: 20_000 })
+    .not.toBeNull();
+  const a = await headerLinkRect(page, id);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toHaveText("<site-header>");
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS, "site-header-selected-light.png") });
+});
+
 test("dark: the group reads the same", async ({ page }) => {
   await openScreens(page, siteUrl, "dark");
   const panel = page.getByTestId("editor-panel");

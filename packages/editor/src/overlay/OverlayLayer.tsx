@@ -15,6 +15,7 @@ import { liquid } from "@inspa/kit/motion";
 import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
+import { sectionHit } from "./sectionHit.js";
 import { linkOverlay } from "../layers/overlayLink.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
@@ -243,6 +244,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   directRef.current = directEdit;
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
+  // #1413 (C07): an HTML/CSS project's shared sections; a plain press inside one selects the section.
+  const sections = useDoc((s) => s.sections);
+  const sectionsRef = useRef(sections);
+  sectionsRef.current = sections;
   // SR-4: the shell (what every route draws: the app's root, <main>, the Sidebar). A plain press on it selects the
   // screen; ⌘-click reaches it, marked "on every screen". One frame per route counts: a state of a screen repeats its
   // route's files. Classified once per tree and shell set (shell.ts), so hover stays a lookup on the cached tree.
@@ -729,6 +734,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const hit = tree && hitTest(tree, wx - f.x, wy - f.y, deep);
         if (!hit) return null;
         const inside = boundary.getState().inside;
+        // C07 (#1413): a plain press inside an HTML/CSS shared section selects the section (its root, chip
+        // `<site-header>`), before the shell rule: a section on every page is a choice to edit, not the page's frame.
+        const sec = !deep && !inside ? sectionHit(tree, hit.i, sectionsRef.current) : null;
+        if (sec) return { ...refOf(f.id, tree, sec.i), section: sec.section.name };
         // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
         const shared = !inside && shellCache.has(tree, hit.i);
         if (shared && !deep) return null;
