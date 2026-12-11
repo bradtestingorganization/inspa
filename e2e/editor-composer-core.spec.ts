@@ -594,14 +594,17 @@ test("with nothing selected, an image dropped on the composer rides the open run
   await expect(page.getByTestId("composer-attachment")).toHaveAttribute("data-status", "attached");
   await page.getByTestId("composer-input").focus();
   await page.keyboard.type("Match the overdue rows to this reference");
-  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+  const edit = page.waitForResponse((r) => r.url().endsWith("/api/edit") && r.request().method() === "POST", { timeout: 60_000 });
   await page.keyboard.press("Enter");
-  const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string }; images?: Array<{ mediaType: string; data: string }> };
+  const res = await edit;
+  const body = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; images?: Array<{ mediaType: string; data: string }> };
   expect(body.selection).toBeUndefined();
   expect(body.target?.kind).toBe("open");
   expect(body.images).toHaveLength(1);
   expect(body.images?.[0]?.mediaType).toBe("image/png");
   expect(body.images?.[0]?.data).toBe(png);
+  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
+  expect(await res.text()).toContain("received 1 image");
   // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
   const line = page
     .getByTestId("runs-stack")
