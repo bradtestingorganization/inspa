@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listExploreDrafts, readExploreDraft } from "./explore-drafts.js";
 import {
@@ -13,6 +14,7 @@ import {
   discoverCodeConnect,
   libraryCodeConnect,
   componentRoles,
+  figmaFrameToTsx,
   figmaLayerRole,
   mapFigmaFrame,
   type FigmaFetch,
@@ -494,5 +496,134 @@ describe("Code Connect across files: published library components (#557, FR-20)"
     ];
     const figma = libraryFigma(libraryFrame());
     expect(await libraryCodeConnect(libraryFrame(), "AbC123xyz", links, { token: TOKEN, fetch: figma.fetch })).toEqual({ "lib-divider": "Card" });
+  });
+});
+
+describe("figmaFrameToTsx with hostile Figma names (#1280)", () => {
+  // Every string here comes from a shared Figma file, so any of them may be written to break out of the draft's code.
+  const HOSTILE = [
+    'quote " inside',
+    "back\\slash and \\\" escaped quote",
+    'x" data-x={globalThis.pwned = 1} y="',
+    "{braces} and {globalThis.pwned = 1}",
+    "ends */ a comment {globalThis.pwned = 1} /* again",
+    "</p></div>{globalThis.pwned = 1}<div>",
+    "<script>alert(1)</script> & &amp; > <",
+    "back`tick` ${globalThis.pwned = 1}",
+    "new\nline\r\nand\u2028separator",
+    "**/ star slash",
+    "trailing star *",
+  ];
+  const BENIGN = HOSTILE.map((_, i) => `Layer ${i}`);
+
+  /** One frame that puts each name in every place the generator writes one: unmapped layer, container, text, header. */
+  const frame = (names: readonly string[]): { entry: FigmaNodesEntry; mapping: Parameters<typeof figmaFrameToTsx>[1] } => {
+    const kids: FigmaNode[] = names.map((n, i) => ({
+      id: `row-${i}`,
+      name: n,
+      type: "FRAME",
+      layoutMode: "HORIZONTAL",
+      itemSpacing: 8,
+      children: [
+        { id: `miss-${i}`, name: n, type: "VECTOR" },
+        { id: `text-${i}`, name: "Label", type: "TEXT", characters: n },
+        { id: `text-name-${i}`, name: n, type: "TEXT" },
+        { id: `hit-${i}`, name: n, type: "INSTANCE" },
+      ],
+    }));
+    const entry: FigmaNodesEntry = { document: { id: "0:1", name: names.join(" | "), type: "FRAME", children: kids } };
+    return {
+      entry,
+      mapping: {
+        mapped: names.map((n, i) => ({ id: `hit-${i}`, name: n, type: "INSTANCE", component: "Button", file: "src/components/Button.tsx", via: "layer-name" as const })),
+        unmapped: names.map((n, i) => ({ id: `miss-${i}`, name: n, type: "VECTOR" })),
+        score: 0.5,
+      },
+    };
+  };
+
+  const parse = (tsx: string) => ts.createSourceFile("A.tsx", tsx, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const diagnostics = (tsx: string) =>
+    (ts.transpileModule(tsx, { fileName: "A.tsx", reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.Preserve } }).diagnostics ?? []).map((d) =>
+      ts.flattenDiagnosticMessageText(d.messageText, "\n"),
+    );
+  const walk = (node: ts.Node, visit: (n: ts.Node) => void) => {
+    visit(node);
+    node.forEachChild((c) => walk(c, visit));
+  };
+  /** The code's shape, without the words: every identifier and how many elements and attributes there are. */
+  const shape = (sf: ts.SourceFile) => {
+    const ids: string[] = [];
+    const counts: Record<string, number> = {};
+    walk(sf, (n) => {
+      if (ts.isIdentifier(n)) ids.push(n.text);
+      if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n) || ts.isJsxAttribute(n) || ts.isCallExpression(n) || ts.isBinaryExpression(n))
+        counts[ts.SyntaxKind[n.kind]] = (counts[ts.SyntaxKind[n.kind]] ?? 0) + 1;
+    });
+    return { ids: ids.sort(), counts };
+  };
+  const literal = (init: ts.JsxAttributeValue | undefined): string | undefined =>
+    init && ts.isJsxExpression(init) && init.expression && ts.isStringLiteral(init.expression) ? init.expression.text : undefined;
+  /** What a `<p>` renders: its text and string-literal children, in order. */
+  const pText = (el: ts.JsxElement) =>
+    el.children
+      .map((c) => (ts.isJsxText(c) ? c.text : ts.isJsxExpression(c) && c.expression && ts.isStringLiteral(c.expression) ? c.expression.text : `<${ts.SyntaxKind[c.kind]}>`))
+      .join("");
+
+  it("writes code that compiles cleanly and has the same shape as with plain names: no name can add code", () => {
+    const benign = figmaFrameToTsx(frame(BENIGN).entry, frame(BENIGN).mapping);
+    const hostile = figmaFrameToTsx(frame(HOSTILE).entry, frame(HOSTILE).mapping);
+    expect(diagnostics(benign)).toEqual([]);
+    expect(diagnostics(hostile)).toEqual([]);
+    expect(shape(parse(hostile))).toEqual(shape(parse(benign)));
+  });
+
+  it("keeps every layer name exactly, as a string inside an expression, never a quoted JSX attribute", () => {
+    const { entry, mapping } = frame(HOSTILE);
+    const sf = parse(figmaFrameToTsx(entry, mapping));
+    const layers: string[] = [];
+    const texts: string[] = [];
+    walk(sf, (n) => {
+      if (ts.isJsxAttribute(n)) {
+        // No `name="..."` form anywhere in the draft's code.
+        expect(n.initializer && ts.isStringLiteral(n.initializer)).toBeFalsy();
+        if (n.name.getText(sf) === "data-figma-layer") layers.push(literal(n.initializer)!);
+      }
+      if (ts.isJsxElement(n) && n.openingElement.tagName.getText(sf) === "p") texts.push(pText(n));
+    });
+    // The frame itself, then each row: its container, then its unmapped layer.
+    expect(layers).toEqual([entry.document.name, ...HOSTILE.flatMap((n) => [n, n])]);
+    // Each row: the text's characters, then a text layer with no characters (its name).
+    expect(texts).toEqual(HOSTILE.flatMap((n) => [n, n]));
+  });
+
+  it("keeps names inside their comments and drops a layer type that isn't a plain word", () => {
+    const { entry, mapping } = frame(HOSTILE);
+    mapping.unmapped[0] = { ...mapping.unmapped[0]!, type: "VECTOR */ {globalThis.pwned = 1} /*" };
+    entry.document.children![0]!.children![0]!.type = "VECTOR */ {globalThis.pwned = 1} /*";
+    const tsx = figmaFrameToTsx(entry, mapping);
+    expect(diagnostics(tsx)).toEqual([]);
+    expect(shape(parse(tsx))).toEqual(shape(parse(figmaFrameToTsx(frame(BENIGN).entry, frame(BENIGN).mapping))));
+    // The comments the parser sees are exactly the generator's: the header and one per unmapped layer, each one line.
+    const sf = parse(tsx);
+    const comments = new Map<number, string>();
+    walk(sf, (n) => {
+      for (const r of ts.getLeadingCommentRanges(tsx, n.pos) ?? []) comments.set(r.pos, tsx.slice(r.pos, r.end));
+      // A JSX comment is an empty expression container: what the parser put between its braces.
+      if (ts.isJsxExpression(n) && !n.expression) comments.set(n.getStart(sf), tsx.slice(n.getStart(sf) + 1, n.end - 1));
+    });
+    expect(comments.size).toBe(1 + HOSTILE.length);
+    for (const c of comments.values()) expect(c).toMatch(/^\/\*\*? (Brought in from Figma: |Figma layer not mapped to a component: )[^\r\n\u2028\u2029]*\*\/$/);
+    expect([...comments.values()].filter((c) => c.includes("(layer)"))).toHaveLength(1);
+  });
+
+  it("only writes a component that is a plain identifier; anything else comes in as plain markup", () => {
+    const { entry, mapping } = frame(["Row"]);
+    mapping.mapped[0] = { ...mapping.mapped[0]!, component: "Button />{globalThis.pwned = 1}<Button" };
+    const tsx = figmaFrameToTsx(entry, mapping);
+    expect(diagnostics(tsx)).toEqual([]);
+    expect(tsx).not.toContain("pwned");
+    expect(tsx).not.toContain("import ");
+    expect(tsx).toContain('<div data-figma-layer={"Row"} />');
   });
 });
