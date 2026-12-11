@@ -339,7 +339,7 @@ export function runCheckReport(cwd: string, base?: string): CheckResult {
 }
 
 const NO_TOKENS =
-  "No design tokens found (looked for tokens.css, *.tokens.css, theme.css, tokens.json, or \"tokens\" in inspa.config.json). Nothing to check against.";
+  'No design tokens found (looked for tokens.css, *.tokens.css, theme.css, tokens.json, or "tokens" in inspa.config.json). Nothing to check against.';
 
 function summarize(findings: readonly CheckFinding[]): CheckReport["summary"] {
   return {
@@ -417,7 +417,13 @@ export function checkContents(cwd: string, { before, after }: DiffFiles, prefix 
   const allowed = applyHouseRules(all, houseRules);
   // Inline exceptions (`inspa-ignore-next-line`, `inspa-ignore-line`) are not findings (#1376).
   // Then the team rules. Finding paths are relative to the repository root: `prefix` levels above `cwd`.
-  const base = resolve(cwd, ...prefix.split("/").filter(Boolean).map(() => ".."));
+  const base = resolve(
+    cwd,
+    ...prefix
+      .split("/")
+      .filter(Boolean)
+      .map(() => ".."),
+  );
   const ruled = applyRules(allowed, { contents: after, rules: teamRules, base });
   if (out.rules) out.rules.allowed = all.length - allowed.length;
   if (ruled.intentional.length) out.intentional = ruled.intentional.length;
@@ -442,7 +448,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function summaryLine(r: CheckReport): string {
   const { findings, errors, warnings } = r.summary;
   const base = `${r.base.ref === r.base.sha ? r.base.sha.slice(0, 7) : `${r.base.ref} (${r.base.sha.slice(0, 7)})`}`;
-  const marked = r.summary.intentional ? ` ${r.summary.intentional} marked as intentional (inspa-ignore) ${r.summary.intentional === 1 ? "is" : "are"} not counted.` : "";
+  const marked = r.summary.intentional
+    ? ` ${r.summary.intentional} marked as intentional (inspa-ignore) ${r.summary.intentional === 1 ? "is" : "are"} not counted.`
+    : "";
   if (findings === 0) return `No off-system values in added lines vs ${base} (${plural(r.files.length, "file")} checked).${marked}`;
   return `${plural(findings, "finding")} (${plural(errors, "error")}, ${plural(warnings, "warning")}) in added lines vs ${base}.${marked}`;
 }

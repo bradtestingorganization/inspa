@@ -3,15 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  CHECK_HELP,
-  HELP,
-  parseCheckArgs,
-  run,
-  runCheckReport,
-  type CheckReport,
-  type CliIO,
-} from "../src/index.js";
+import { CHECK_HELP, HELP, parseCheckArgs, run, runCheckReport, type CheckReport, type CliIO } from "../src/index.js";
 import { commentTargetFromEnv, runCheck, suggestLine } from "../src/check.js";
 import { DESIGN_CHECK_MARKER, type CommentClient, type IssueComment } from "@inspa/core";
 
@@ -140,7 +132,10 @@ describe("inspa check", () => {
     );
     write(root, "app/src/Card.css", BASE_CSS.replace("}\n", "  margin: 7px; /* inspa-ignore-line */\n}\n"));
     const { report } = runCheckReport(app, "HEAD");
-    expect(report.findings.map((f) => `${f.file}:${f.line} ${f.kind} ${f.value}`)).toEqual(["app/src/Badge.tsx:5 color #ff0000", "app/src/Badge.tsx:6 spacing 13"]);
+    expect(report.findings.map((f) => `${f.file}:${f.line} ${f.kind} ${f.value}`)).toEqual([
+      "app/src/Badge.tsx:5 color #ff0000",
+      "app/src/Badge.tsx:6 spacing 13",
+    ]);
     expect(report.summary).toEqual({ findings: 2, errors: 1, warnings: 1, intentional: 2 });
     const text = await check(app, "--base", "HEAD");
     expect(text.out).toMatch(/2 findings \(1 error, 1 warning\) in added lines vs HEAD \(\w+\)\. 2 marked as intentional \(inspa-ignore\) are not counted\./);
@@ -151,7 +146,7 @@ describe("inspa check", () => {
   });
 
   it("rebuilt component (#753): a raw <button> where src/components/Button wraps one is a warning", async () => {
-    const button = "export function Button(p: Props) {\n  return <button className=\"btn\" {...p} />;\n}\n";
+    const button = 'export function Button(p: Props) {\n  return <button className="btn" {...p} />;\n}\n';
     const { app, root } = makeRepo({ "app/src/components/Button.tsx": button });
     write(root, "app/src/Badge.tsx", BASE_TSX + "export const Pay = () => <button>Pay</button>;\n");
     const { report } = runCheckReport(app, "HEAD");
@@ -179,9 +174,7 @@ describe("inspa check", () => {
     write(root, "app/src/Card.css", BASE_CSS.replace("var(--color-accent)", "#ff0000"));
     const { report } = runCheckReport(app, "HEAD");
     // The pre-existing #123456 in Legacy.css is not on an added line: not flagged.
-    expect(report.findings).toEqual([
-      { file: "app/src/Card.css", line: 2, kind: "color", severity: "error", value: "#ff0000", suggestion: "--color-danger" },
-    ]);
+    expect(report.findings).toEqual([{ file: "app/src/Card.css", line: 2, kind: "color", severity: "error", value: "#ff0000", suggestion: "--color-danger" }]);
     expect((await check(app, "--base", "HEAD", "--fail-on", "error")).code).toBe(1);
     expect((await check(app, "--base", "HEAD")).code).toBe(0); // default --fail-on never
   });
@@ -190,9 +183,7 @@ describe("inspa check", () => {
     const { app, root } = makeRepo();
     write(root, "app/src/Badge.tsx", BASE_TSX.replace('color: "var(--color-accent)"', 'color: "var(--color-accent)", padding: "13px"'));
     const { report } = runCheckReport(app, "HEAD");
-    expect(report.findings).toEqual([
-      { file: "app/src/Badge.tsx", line: 2, kind: "spacing", severity: "warn", value: "13px", suggestion: null },
-    ]);
+    expect(report.findings).toEqual([{ file: "app/src/Badge.tsx", line: 2, kind: "spacing", severity: "warn", value: "13px", suggestion: null }]);
     expect((await check(app, "--base", "HEAD", "--fail-on", "error")).code).toBe(0);
     expect((await check(app, "--base", "HEAD", "--fail-on", "warn")).code).toBe(1);
   });
@@ -227,9 +218,7 @@ describe("inspa check", () => {
     const { app, root } = makeRepo({ "app/src/Win.css": crlf(BASE_CSS) });
     write(root, "app/src/Win.css", crlf(BASE_CSS.replace("}\n", "  gap: 16px;\n}\n")));
     const { report } = runCheckReport(app, "HEAD");
-    expect(report.findings.map((f) => [f.file, f.line, f.value, f.suggestion])).toEqual([
-      ["app/src/Win.css", 4, "16px", "--space-4"],
-    ]);
+    expect(report.findings.map((f) => [f.file, f.line, f.value, f.suggestion])).toEqual([["app/src/Win.css", 4, "16px", "--space-4"]]);
   });
 
   it("renamed file: unchanged lines are not re-flagged, edited ones are", async () => {
@@ -284,9 +273,7 @@ describe("inspa check", () => {
     expect(json.base.ref).toBe("HEAD");
     expect(json.base.sha).toMatch(/^[0-9a-f]{40}$/);
     expect(json.tokens).toEqual({ files: ["src/tokens.css"], count: 4 });
-    expect(json.findings).toEqual([
-      { file: "app/src/Card.css", line: 3, kind: "spacing", severity: "warn", value: "16px", suggestion: "--space-4" },
-    ]);
+    expect(json.findings).toEqual([{ file: "app/src/Card.css", line: 3, kind: "spacing", severity: "warn", value: "16px", suggestion: "--space-4" }]);
     expect(json.summary).toEqual({ findings: 1, errors: 0, warnings: 1 });
   });
 
@@ -348,9 +335,7 @@ export default function A() {
     write(root, "app/src/Home.tsx", `import A from "../inspa/drafts/welcome/A";\nexport const Home = A;\n`);
     const { code, out } = await check(app, "--base", "HEAD", "--fail-on", "never");
     expect(code).toBe(1);
-    expect(out).toContain(
-      "src/Home.tsx:1 ../inspa/drafts/welcome/A (app-imports-draft: the app never imports a draft)",
-    );
+    expect(out).toContain("src/Home.tsx:1 ../inspa/drafts/welcome/A (app-imports-draft: the app never imports a draft)");
     expect(out).toContain("1 draft import finding: drafts stay out of the app until made real.");
   });
 
@@ -383,7 +368,12 @@ export default function A() {
 
 describe("suggestLine", () => {
   const f = (value: string, suggestion: string | null, kind: "color" | "spacing" | "font-size" | "radius" = "color") => ({
-    file: "a.tsx", line: 1, kind, severity: "error" as const, value, suggestion,
+    file: "a.tsx",
+    line: 1,
+    kind,
+    severity: "error" as const,
+    value,
+    suggestion,
   });
   it("replaces known values in order and leaves the rest", () => {
     expect(suggestLine("a: #fff; b: #fff;", [f("#fff", "--c1"), f("#fff", "--c2")])).toBe("a: var(--c1); b: var(--c2);");
