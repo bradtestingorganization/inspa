@@ -59,10 +59,9 @@ describe("seedDrafts (#28)", () => {
         expect((await variantPatch(repo, v)).toString("utf8")).not.toContain("inspa/drafts/");
       }
       // The main working tree keeps its uncommitted drafts as they were.
-      expect(execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean).sort()).toEqual([
-        " M inspa/drafts/welcome/A.tsx",
-        "?? inspa/drafts/billing/A.tsx",
-      ]);
+      expect(
+        execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean).sort(),
+      ).toEqual([" M inspa/drafts/welcome/A.tsx", "?? inspa/drafts/billing/A.tsx"]);
     } finally {
       await cleanupVariants({ root: repo, variants });
     }

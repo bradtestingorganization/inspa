@@ -31,8 +31,8 @@ describe("headlines (#334)", () => {
     expect(fakeHeadline({ ...base, direction: { name: "Warm", changes: [] } }, "New background colour on the selected element")).toBe(
       "Warm: new background colour on the selected element",
     );
-    expect(
-      fakeHeadline({ ...base, context: { ...base.context, also: [{ target: { file: "src/B.tsx", line: 2 } }] } }, "Restyled the selected element"),
-    ).toBe("Restyled the selected element (+1 more)");
+    expect(fakeHeadline({ ...base, context: { ...base.context, also: [{ target: { file: "src/B.tsx", line: 2 } }] } }, "Restyled the selected element")).toBe(
+      "Restyled the selected element (+1 more)",
+    );
   });
 });

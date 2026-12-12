@@ -178,7 +178,13 @@ describe("createComponentPreview / keep / discard (#260)", () => {
     const edited = await readFile(path.join(p.variant.appDir, "src/App.tsx"), "utf8");
     const cp1 = await keepComponentPreview({ session: s, preview: p });
     expect(await readFile(path.join(repo, "src/App.tsx"), "utf8")).toBe(edited);
-    expect(cp1).toMatchObject({ kind: "prompt", prompt: task.prompt, component: "App", src: "src/App.tsx:7", summary: "<App> component edit, previewed across 2 usages" });
+    expect(cp1).toMatchObject({
+      kind: "prompt",
+      prompt: task.prompt,
+      component: "App",
+      src: "src/App.tsx:7",
+      summary: "<App> component edit, previewed across 2 usages",
+    });
     expect(s.cur).toBe(1);
     expect(s.checkpoints).toHaveLength(2);
     expect(existsSync(p.variant.worktree)).toBe(false);
@@ -188,7 +194,14 @@ describe("createComponentPreview / keep / discard (#260)", () => {
   });
 
   it("Visual only (#239): a kept component edit that adds a sort keeps its Behaviour change flag on the step", async () => {
-    const p = await createComponentPreview({ root: repo, task: { ...task, prompt: "overdue first fake:sort" }, agent: new FakeAgent(), component: "App", usages: [], startDevServer: starter });
+    const p = await createComponentPreview({
+      root: repo,
+      task: { ...task, prompt: "overdue first fake:sort" },
+      agent: new FakeAgent(),
+      component: "App",
+      usages: [],
+      startDevServer: starter,
+    });
     expect(p.variant.behaviourChange!.reasons).toEqual([expect.stringMatching(/^src\/App\.tsx: sorting\/logic: /)]);
     const cp1 = await keepComponentPreview({ session: s, preview: p });
     expect(cp1.behaviourChange).toEqual(p.variant.behaviourChange);

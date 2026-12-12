@@ -44,7 +44,12 @@ beforeEach(async () => {
   git(dir, "init", "-q", "--bare", "-b", "main", bare);
   await mkdir(join(root, "src"), { recursive: true });
   git(root, "init", "-q", "-b", "main");
-  for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "T"], ["commit.gpgsign", "false"]] as const) git(root, "config", k, v);
+  for (const [k, v] of [
+    ["user.email", "t@example.com"],
+    ["user.name", "T"],
+    ["commit.gpgsign", "false"],
+  ] as const)
+    git(root, "config", k, v);
   await writeFile(join(root, "src/Pair.tsx"), PAIR);
   git(root, "add", ".");
   git(root, "commit", "-q", "-m", "init");

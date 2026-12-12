@@ -11,14 +11,7 @@ import type { EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import type { FileDiff } from "./edit/diff.js";
 import { cleanupVariants, combineVariants, createVariants, regenerateVariant } from "./variants.js";
-import {
-  CombineError,
-  type CombineSource,
-  combineConflicts,
-  combinedLabel,
-  combineInstruction,
-  optionHunks,
-} from "./variants-combine.js";
+import { CombineError, type CombineSource, combineConflicts, combinedLabel, combineInstruction, optionHunks } from "./variants-combine.js";
 
 const diff = (file: string, text: string): FileDiff => ({ file, status: "modified", diff: text, added: 1, removed: 1 });
 
@@ -27,18 +20,15 @@ const B: CombineSource = {
   letter: "b",
   headline: "Bolder header",
   diffs: [
-    diff(
-      "src/Header.tsx",
-      "@@ -3,2 +3,2 @@\n <header>\n-  <h1>Hi</h1>\n+  <h1 className=\"bold\">Hi</h1>\n@@ -20 +20 @@\n-  padding: 4px;\n+  padding: 8px;\n",
-    ),
+    diff("src/Header.tsx", '@@ -3,2 +3,2 @@\n <header>\n-  <h1>Hi</h1>\n+  <h1 className="bold">Hi</h1>\n@@ -20 +20 @@\n-  padding: 4px;\n+  padding: 8px;\n'),
   ],
 };
 const C: CombineSource = {
   id: "x-c",
   letter: "c",
   diffs: [
-    diff("src/Header.tsx", "@@ -4 +4 @@\n-  <h1>Hi</h1>\n+  <h1 className=\"blue\">Hi</h1>\n"),
-    diff("src/Table.tsx", "@@ -10,3 +10,3 @@\n <table>\n-  <tr className=\"row\">\n+  <tr className=\"row striped\">\n"),
+    diff("src/Header.tsx", '@@ -4 +4 @@\n-  <h1>Hi</h1>\n+  <h1 className="blue">Hi</h1>\n'),
+    diff("src/Table.tsx", '@@ -10,3 +10,3 @@\n <table>\n-  <tr className="row">\n+  <tr className="row striped">\n'),
   ],
   changedFiles: ["src/Header.tsx", "src/Table.tsx", "public/logo.png"],
 };
@@ -63,19 +53,25 @@ describe("combinedLabel", () => {
 
 describe("combineConflicts", () => {
   it("flags ticked hunks from different options on overlapping lines of the same file", () => {
-    const c = combineConflicts([B, C], [
-      { id: "x-b", hunks: ["src/Header.tsx#0"] },
-      { id: "x-c", hunks: ["src/Header.tsx#0"] },
-    ]);
+    const c = combineConflicts(
+      [B, C],
+      [
+        { id: "x-b", hunks: ["src/Header.tsx#0"] },
+        { id: "x-c", hunks: ["src/Header.tsx#0"] },
+      ],
+    );
     expect(c).toHaveLength(1);
     expect(c[0]!.message).toBe("B and C both change src/Header.tsx line 4");
   });
   it("is empty for different files or non-overlapping lines", () => {
     expect(
-      combineConflicts([B, C], [
-        { id: "x-b", hunks: ["src/Header.tsx#1"] },
-        { id: "x-c", hunks: ["src/Header.tsx#0", "src/Table.tsx#0"] },
-      ]),
+      combineConflicts(
+        [B, C],
+        [
+          { id: "x-b", hunks: ["src/Header.tsx#1"] },
+          { id: "x-c", hunks: ["src/Header.tsx#0", "src/Table.tsx#0"] },
+        ],
+      ),
     ).toEqual([]);
   });
 });
@@ -119,9 +115,24 @@ describe("combineInstruction", () => {
   });
   it("refuses a single option and unknown changes", () => {
     const run = (picks: { id: string; hunks: string[] }[]) => () => combineInstruction({ prompt: "p", options: [B, C], picks });
-    expect(run([{ id: "x-b", hunks: ["src/Header.tsx#0"] }, { id: "x-c", hunks: [] }])).toThrow(CombineError);
-    expect(run([{ id: "x-b", hunks: ["nope#0"] }, { id: "x-c", hunks: ["src/Table.tsx#0"] }])).toThrow(/no change "nope#0"/);
-    expect(run([{ id: "x-z", hunks: ["a#0"] }, { id: "x-c", hunks: ["src/Table.tsx#0"] }])).toThrow(/No live option/);
+    expect(
+      run([
+        { id: "x-b", hunks: ["src/Header.tsx#0"] },
+        { id: "x-c", hunks: [] },
+      ]),
+    ).toThrow(CombineError);
+    expect(
+      run([
+        { id: "x-b", hunks: ["nope#0"] },
+        { id: "x-c", hunks: ["src/Table.tsx#0"] },
+      ]),
+    ).toThrow(/no change "nope#0"/);
+    expect(
+      run([
+        { id: "x-z", hunks: ["a#0"] },
+        { id: "x-c", hunks: ["src/Table.tsx#0"] },
+      ]),
+    ).toThrow(/No live option/);
   });
 });
 
@@ -165,7 +176,10 @@ describe("combineVariants", () => {
       },
     });
     // The fake agent's options all edit the same lines: the picks overlap, which is flagged and passed on.
-    const picks = [{ id: a!.id, hunks: [ha[0]!.key] }, { id: c!.id, hunks: [hc[0]!.key] }];
+    const picks = [
+      { id: a!.id, hunks: [ha[0]!.key] },
+      { id: c!.id, hunks: [hc[0]!.key] },
+    ];
     expect(combineConflicts(set, picks).map((x) => x.message)).toEqual([expect.stringMatching(/^A and C both change src\/App.tsx lines/)]);
     const r = await combineVariants({ root: repo, variants: set, picks, note: "calm", task, agent: spy, startDevServer: start });
     expect(r.variants).toHaveLength(4);

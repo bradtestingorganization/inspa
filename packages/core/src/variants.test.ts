@@ -12,13 +12,7 @@ import { slugify } from "./naming.js";
 import type { AgentAdapter, EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import { getFreePort, npmDevServer, waitForHttp } from "./devserver.js";
-import {
-  cleanupVariants,
-  cleanupVariantsOnSignal,
-  createVariants,
-  liveVariantIds,
-  variantBranch,
-} from "./variants.js";
+import { cleanupVariants, cleanupVariantsOnSignal, createVariants, liveVariantIds, variantBranch } from "./variants.js";
 
 const FIXTURE = fileURLToPath(new URL("../test/fixtures/basic", import.meta.url));
 
@@ -112,7 +106,7 @@ describe("createVariants with planned directions (#188)", () => {
       expect(a!.direction).toEqual(directions[0]);
       expect(a!.outsideScope).toEqual([]);
       expect(a!.diffs.map((d) => d.file)).toEqual(["src/App.tsx"]);
-      expect(a!.diffs[0]!.diff).toContain('+');
+      expect(a!.diffs[0]!.diff).toContain("+");
       expect(a!.findings).toBeDefined();
       expect(b!.changedFiles).toEqual(["src/App.tsx", "src/Button.tsx"]);
       expect(b!.outsideScope).toEqual(["src/Button.tsx"]);
@@ -123,9 +117,9 @@ describe("createVariants with planned directions (#188)", () => {
   });
 
   it("rejects a directions list whose length isn't n", async () => {
-    await expect(
-      createVariants({ root: repo, n: 3, slug: "x", task, agent: new FakeAgent(), directions: [{ name: "A", changes: [] }] }),
-    ).rejects.toThrow(/1 directions for 3 variants/);
+    await expect(createVariants({ root: repo, n: 3, slug: "x", task, agent: new FakeAgent(), directions: [{ name: "A", changes: [] }] })).rejects.toThrow(
+      /1 directions for 3 variants/,
+    );
   });
 });
 
@@ -174,9 +168,7 @@ describe("createVariants", () => {
       const src = await readFile(path.join(v.worktree, "src/App.tsx"), "utf8");
       expect(src).toContain(`data-inspa-edit="${"abc"[i]}"`);
       expect(git(v.worktree, "status", "--porcelain")).toBe("");
-      expect(git(repo, "log", "-1", "--format=%s", v.branch)).toBe(
-        `Make the summary stand out (Inspa option ${"ABC"[i]})`,
-      );
+      expect(git(repo, "log", "-1", "--format=%s", v.branch)).toBe(`Make the summary stand out (Inspa option ${"ABC"[i]})`);
       expect(git(repo, "diff", "--name-only", "main", v.branch)).toBe("src/App.tsx");
     }
     // The main working tree is untouched and .inspa/ is ignored by its own .gitignore,
@@ -269,9 +261,7 @@ describe("createVariants", () => {
 
   it("cleans everything up and throws when every variant fails", async () => {
     const agent: AgentAdapter = { name: "bad", run: () => Promise.reject(new Error("nope")) };
-    await expect(
-      createVariants({ root: repo, n: 2, slug: "bad", task, agent, startDevServer: mockStarter().start }),
-    ).rejects.toThrow(/All variants failed/);
+    await expect(createVariants({ root: repo, n: 2, slug: "bad", task, agent, startDevServer: mockStarter().start })).rejects.toThrow(/All variants failed/);
     expect(git(repo, "branch", "--list", "--format=%(refname:short)", "inspa/*")).toBe("");
     expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
   });
@@ -349,10 +339,7 @@ describe("dev server helpers", () => {
 const i = process.argv.indexOf("--port");
 createServer((q, s) => s.end("hi")).listen(Number(process.argv[i + 1]), "localhost");`,
     );
-    await writeFile(
-      path.join(app, "package.json"),
-      JSON.stringify({ name: "app", private: true, scripts: { dev: "node server.mjs" } }),
-    );
+    await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "app", private: true, scripts: { dev: "node server.mjs" } }));
     const port = await getFreePort();
     const srv = await npmDevServer({ timeoutMs: 20_000 })({ cwd: app, port });
     expect(srv.url).toBe(`http://localhost:${port}/`);
