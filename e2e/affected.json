@@ -49,8 +49,6 @@
     "e2e/helpers.ts",
     "e2e/fake-hold.ts",
     "e2e/tsconfig.json",
-    "e2e/affected.mjs",
-    "e2e/affected.json",
     "e2e/projects.mjs",
     "playwright.config.ts",
     "package.json",
@@ -71,6 +69,7 @@
     "editor-*": ["packages/editor/**", "packages/kit/**", "packages/ui/src/**"],
     "launcher-*": ["packages/ui/src/launcher/**", "packages/ui/launcher.html"],
     "perf": ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json", "e2e/perf-stats.mjs", "e2e/canvas-screens.mjs"],
+    "open-run-routers": ["e2e/fixtures/react-router-app/**", "e2e/fixtures/no-router-app/**"],
     "screen-routers": ["e2e/fixtures/next-app-routes/**", "e2e/fixtures/next-pages-routes/**", "e2e/fixtures/tanstack-router-routes/**"],
     "token-fixtures": ["e2e/fixtures/tokens-*/**"]
   }
