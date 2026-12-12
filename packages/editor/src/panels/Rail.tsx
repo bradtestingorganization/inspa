@@ -44,7 +44,7 @@ import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
 import type { Depth } from "../session.js";
 import { createPanelCamera, type PanelCamera } from "./flights.js";
-import { clearOfPanel } from "./geometry.js";
+import { clearOfPanelAll } from "./geometry.js";
 import { PanelGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
@@ -158,10 +158,13 @@ export function Rail() {
       store.subscribe((s, prev) => {
         if (!s.open || prev.open) return;
         const v = view.getState();
-        const frame = v.selected ? doc.getState().frames.find((f) => f.id === v.selected) : undefined;
-        if (!frame) return;
+        // Every selected frame, not only the first (#1157): the canvas yields when any of them is covered.
+        const ids = new Set(v.selection);
+        if (v.selected) ids.add(v.selected);
+        const frames = doc.getState().frames.filter((f) => ids.has(f.id));
+        if (!frames.length) return;
         const { w, h } = canvasSize(ref.current);
-        const to = clearOfPanel(v.camera, frame, w, h, s.width);
+        const to = clearOfPanelAll(v.camera, frames, w, h, s.width);
         if (to) camera.shift(to);
       }),
     [store, view, doc, camera],
