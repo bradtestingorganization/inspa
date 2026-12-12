@@ -49,6 +49,9 @@ class Rows(unittest.TestCase):
         self.assertIn("#1498 (commented)", md)
         self.assertIn(f"| `{Z}` | platform (triage) | 1 (b) | 0 |", md)  # never `feature`
         self.assertIn("No red e2e test", rl.render_ledger(cm.red_tests([]), "w"))
+        # A red shard whose log had no test (unread, or a crash before the summary) is counted, never silent.
+        empty = cm.red_tests([red(1, "a", [])])
+        self.assertIn("**1 red e2e job log(s) had no failed test to read**", rl.render_ledger(empty, "w"))
 
 
 class Filing(unittest.TestCase):

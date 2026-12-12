@@ -74,6 +74,9 @@ def render_ledger(reds: dict, window: str, filed: dict[str, str] | None = None) 
              f"Every e2e test that failed after its retry: in a PR run's shard or in main-e2e on main (#1527). "
              f"**File** marks a test red on {cm.MAIN_RED_BRANCHES}+ branches or on main: it gets a lane ticket. "
              "Nothing is skipped, quarantined or retried.", ""]
+    if reds.get("unparsed_jobs"):
+        lines += [f"**{reds['unparsed_jobs']} red e2e job log(s) had no failed test to read** (log unread, or no "
+                  "Playwright summary: a crash, timeout or setup failure). The job log says why.", ""]
     if not reds["tests"]:
         return "\n".join(lines + ["No red e2e test in the window."]) + "\n"
     lines += ["| Test | Lane | Branches | Fails on main | Jobs | First seen | Last seen | Ticket |",
@@ -239,7 +242,8 @@ def summary(day_m: dict, week_m: dict, reds: dict, filed: dict[str, str], prev: 
         f"(7 days {pct_text(week_m['first_pass_green_rate'])}; vs the last summary {trend}; target 75%).",
         f"2. Push to green p75, 24 h: {cm.fmt(day_m['push_to_green_p75'])} (target < {cm.TARGET_MINUTES} min).",
         f"3. e2e-red PR runs: {reds['e2e_red_runs']}, {reds['e2e_red_runs_only_main_red']} only on main-red tests; "
-        f"main-e2e red on main: {reds.get('main_red_runs', 0)}.",
+        f"main-e2e red on main: {reds.get('main_red_runs', 0)}"
+        + (f"; {reds['unparsed_jobs']} red job logs with no test read" if reds.get("unparsed_jobs") else "") + ".",
         f"4. Top tests: {top}.",
         f"5. Filed or updated: {acted}" + (f"; ledger: {url}" if url else "") + ".",
     ]) + "\n"

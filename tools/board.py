@@ -2451,7 +2451,12 @@ def cmd_held(a):
 
 
 def job_log(job_id: int) -> str:
-    return subprocess.run(["gh", "api", R(f"actions/jobs/{job_id}/logs")], capture_output=True, text=True).stdout
+    """One job's log text; "" when it can't be read, with gh's reason on stderr (the red-test ledger's first dry run
+    read no log at all and could not say why, #1527)."""
+    r = subprocess.run(["gh", "api", R(f"actions/jobs/{job_id}/logs")], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"board: job {job_id} log unread: {r.stderr.strip()[:300]}", file=sys.stderr)
+    return r.stdout
 
 
 def failed_logs(sha: str, lines: int) -> str:
