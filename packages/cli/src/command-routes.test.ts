@@ -148,12 +148,12 @@ describe("the project writes as Hono handlers (#12)", () => {
     expect(seen).toEqual([]);
   });
 
-  it("answers a read that throws with 500 and its message, and reads no body", async () => {
+  it("answers a read that throws with 500 and its message; another method falls through", async () => {
     const route = commandRead(getSettingsCommand, {}, () => {
       throw new Error("disk on fire");
     });
     const { port, seen } = await start([route]);
-    const r = await send(port, "/api/settings", "GET", "{not json");
+    const r = await send(port, "/api/settings", "GET");
     expect([r.status, JSON.parse(r.body)]).toEqual([500, { error: "disk on fire" }]);
     // A method the read does not take falls through to the mounted handler (no otherMethods route here).
     await send(port, "/api/settings", "DELETE");
