@@ -11,6 +11,7 @@ import { CAMERA_SHIFT_MS, cameraShiftProgress } from "../camera.js";
 import {
   cameraNudge,
   clearOfPanel,
+  clearOfPanelAll,
   CLEAR,
   easeInOut,
   flyTarget,
@@ -105,6 +106,24 @@ describe("rail geometry", () => {
     expect(clearOfPanel({ x: -2400, y: 0, zoom: 1 }, frame, VW, VH, 264)).toBeNull();
     expect(clearOfPanel({ x: -500, y: -2000, zoom: 1 }, frame, VW, VH, 264)).toBeNull();
     expect(clearOfPanel({ x: -500, y: 600, zoom: 1 }, frame, VW, VH, 264)).toBeNull();
+  });
+
+  it("several selected frames: the one furthest under the panel sets the shift; frames clear of it never move it (#1157)", () => {
+    const cam = { x: -300, y: 0, zoom: 0.5 };
+    // A second frame further left than `frame` (so further under the panel), and one far right, clear of it.
+    const left = { x: 700, y: 400, w: 400, h: 300 };
+    const right = { x: 3000, y: 400, w: 400, h: 300 };
+    const to = clearOfPanelAll(cam, [frame, left, right], VW, VH, 264)!;
+    expect(to).toEqual(clearOfPanel(cam, left, VW, VH, 264));
+    expect(screenBox(to, left).left).toBeCloseTo(panelRight(264) + CLEAR, 6);
+    expect(screenBox(to, frame).left).toBeGreaterThan(panelRight(264) + CLEAR);
+    // The first selected frame clear of the panel, a later one under it: the camera still moves (the rail read only the first).
+    expect(clearOfPanel(cam, right, VW, VH, 264)).toBeNull();
+    expect(clearOfPanelAll(cam, [right, left], VW, VH, 264)).toEqual(clearOfPanel(cam, left, VW, VH, 264));
+    // None under it (right of the panel, or below its rows): null.
+    const below = { x: 700, y: 3000, w: 400, h: 300 };
+    expect(clearOfPanelAll(cam, [right, below], VW, VH, 264)).toBeNull();
+    expect(clearOfPanelAll(cam, [], VW, VH, 264)).toBeNull();
   });
 });
 

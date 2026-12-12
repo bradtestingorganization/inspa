@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { ClaudeAgent, type QueryFn } from "./claude.js";
-import type { EditTask } from "./types.js";
+import type { EditTask } from "./adapter.js";
 
 const task: EditTask = { prompt: "make it pop", context: { target: { file: "src/App.tsx", line: 7 } } };
 
