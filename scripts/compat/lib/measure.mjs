@@ -718,7 +718,11 @@ export async function measure({
               t,
               api: path,
               status,
-              ...(body?.ok === false || status >= 400 ? { reason: body?.reason, error: String(body?.error ?? "").slice(0, 200) } : {}),
+              ...(body?.ok === false || status >= 400
+                ? { reason: body?.reason, why: body?.why, at: body?.at, error: String(body?.error ?? "").slice(0, 200) }
+                : {}),
+              // Whether the editor sent the selection's tokens: an edit without the build plugin needs them (#1615).
+              tokens: Boolean(response.request().headers()["x-inspa-selection-tokens"]),
             };
             if (path === "/api/text") answer.editable = body?.editable;
             answers.push(answer);

@@ -30,6 +30,12 @@
       "setup": [["cp", ".env.example", ".env"], ["npx", "prisma", "migrate", "deploy"], ["npx", "prisma", "generate", "--sql"]],
       "dev": ["npm", "run", "dev"],
       "routes": ["/", "/login"],
+      "canvas": {
+        "$comment": "The home page's heading link (app/routes/_marketing/index.tsx). /login's heading was tried first (#1523): the canvas opened only the first screen and hung there, so the entry stays on '/'.",
+        "route": "/",
+        "elements": [{ "id": "heading", "selector": "h1 a:text-is(\"The Epic Stack\")", "source": "app/routes/_marketing/index.tsx:55:7" }],
+        "edit": { "element": "heading", "text": "The Epic Canvas", "file": "app/routes/_marketing/index.tsx" }
+      },
       "verified": true
     },
     {
