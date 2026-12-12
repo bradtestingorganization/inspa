@@ -69,6 +69,31 @@ async function drain(page: Page): Promise<Move[]> {
   });
 }
 
+/**
+ * Watches the world layer's transform on every frame for `ms` and returns each change it saw: an idle camera's window
+ * is observed frame by frame (a single-frame jump shows), not slept through.
+ */
+async function watchCamera(page: Page, ms: number): Promise<string[]> {
+  return page.evaluate(
+    (span) =>
+      new Promise<string[]>((resolve) => {
+        const w = document.querySelector<HTMLElement>("[data-world]");
+        let last = w?.style.transform ?? "";
+        const changes: string[] = [];
+        const t0 = performance.now();
+        const tick = () => {
+          const t = w?.style.transform ?? "";
+          if (t !== last) changes.push(`${(performance.now() - t0).toFixed(0)} ms: ${last} -> ${t}`);
+          last = t;
+          if (performance.now() - t0 >= span) return resolve(changes);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    ms,
+  );
+}
+
 /** Waits until the camera is still: the world layer's transform is the same for ten frames running. */
 async function cameraStill(page: Page) {
   await page.evaluate(
@@ -172,8 +197,8 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
-  // Part 4: on a cold open the pages bar arrives seconds after the first fit and the first open's fit runs again (the
-  // camera is still the fit's). Wait for it, so that refit is in the opening's window, not a round's.
+  // On a cold open the pages bar arrives seconds after the first fit. Wait for it, so any move it made is in the
+  // opening's window, not a round's.
   await page
     .getByTestId("editor-pages-bar")
     .waitFor({ state: "visible", timeout: 20_000 })
@@ -182,11 +207,12 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
   const opening = await drain(page);
   expect(opening.length, "the first open placed the camera").toBeGreaterThan(0);
   checkRules("first open", opening, ["open", "restore"]);
-  // Only the very first placement may cut (MO-CV-5: the camera starts at the fit). A refit after it glides on the
-  // camera spring: a lone write is a jump the person never asked for (#1526 part 3 saw 27 px and a zoom step).
-  const refits = opening.slice(1).filter((m) => m.kind === "open");
-  if (refits.length === 1) expect(jump(refits[0]!), "first open: the refit cut in one write").toBeLessThanOrEqual(24);
-  for (const m of refits) expect(jump(m), `first open: a refit frame jumped (${JSON.stringify(m)})`).toBeLessThanOrEqual(120);
+  // The first open fits once (MO-CV-5: the camera starts at the fit). Chrome that arrives after it (the pages bar) is
+  // discovery, and discovery never moves the camera: no second "open" fit (product on #1526; part 3 saw it jump 27 px).
+  expect(
+    opening.slice(1).filter((m) => m.kind === "open"),
+    `first open: refit after the first placement (${JSON.stringify(opening)})`,
+  ).toEqual([]);
 
   const t0 = Date.now();
   const ids = ["s2", "s1", "s3"];
@@ -254,21 +280,21 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
     await page.keyboard.press("Escape");
     await cameraStill(page);
     checkRules(`${r} deselect`, await drain(page), ["panel", "chrome"]);
-    await page.waitForTimeout(1500);
+    expect(await watchCamera(page, 1500), `${r}: an idle camera moved`).toEqual([]);
     expect(await drain(page), `${r}: an idle camera moved`).toEqual([]);
   }
 
   // Reload: the camera comes back where it was (saved once still), and nothing moves it after.
   await stepName(page, "reload");
   const before = await page.locator("[data-world]").evaluate((w) => (w as HTMLElement).style.transform);
-  // The camera is saved once it has been still a moment (SAVE_IDLE_MS).
-  await page.waitForTimeout(1500);
+  // The camera is saved once it has been still a moment (SAVE_IDLE_MS, 250 ms) and again on pagehide; watching it hold
+  // still for longer than that also proves nothing moved it before the reload.
+  expect(await watchCamera(page, 1000), "the camera moved before the reload").toEqual([]);
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(screens, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
-  await page.waitForTimeout(1500);
-  await cameraStill(page);
+  expect(await watchCamera(page, 1500), "the camera moved after the reload").toEqual([]);
   const reload = await drain(page);
   const after = await page.locator("[data-world]").evaluate((w) => (w as HTMLElement).style.transform);
   expect(after, `reload moved the camera (trace: ${JSON.stringify(reload.map((m) => m.kind))})`).toBe(before);

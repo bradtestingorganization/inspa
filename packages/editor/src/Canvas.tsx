@@ -147,41 +147,28 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
   const lastFit = useRef<CamState | null>(null);
-  // First open (and the pages' own fit): the camera starts at the fit, no motion.
-  // `kind` (CS-1): "open" for the first open and its refit while untouched, "fit" when the person asked (⇧1).
+  // First open (and the pages' own fit): the camera starts at the fit, no motion (MO-CV-5).
+  // `kind` (CS-1): "open" for the first open and the pages' own fit while untouched, "fit" when the person asked (⇧1).
   const fit = useCallback(
     (kind: CameraRequest = "open") => {
       const el = root.current;
       if (!el) return;
       const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
-      const again = lastFit.current !== null && view.getState().placed;
       lastFit.current = next;
-      // CS-1: the first open starts at the fit (MO-CV-5: no motion). Its refit, when chrome along the top arrives later
-      // (the pages bar, seconds after a cold open), glides there on the camera spring: a cut of ~30 px and a zoom step
-      // read as the canvas jumping on its own.
-      if (again) motion.glideTo(next, "camera", { kind });
-      else view.getState().setCamera(next, kind);
+      view.getState().setCamera(next, kind);
     },
-    [frames, view, safe, motion],
+    [frames, view, safe],
   );
-  // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
-  // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
-  const refit = useRef(() => {});
-  // CS-1: only the first open's own fit is fit again. A camera put back on reload ("restore") was never a fit, so
-  // nothing refits it: reload never moves the camera.
+  // CS-1: only the first open's own fit is fit again (by the pages' fit key). A camera put back on reload ("restore")
+  // was never a fit, so nothing refits it: reload never moves the camera. Chrome that arrives after the first open (the
+  // pages bar, seconds after a cold open) never refits it either: that is discovery moving the camera (product, #1526).
   const stillOpenFit = useCallback(() => {
     if (touched.current) return false;
+    const cur = view.getState().camera;
     const prev = lastFit.current;
-    if (!prev) return false;
-    const at = (cur: Camera) => Math.abs(cur.x - prev.x) <= 0.5 && Math.abs(cur.y - prev.y) <= 0.5 && Math.abs(cur.zoom - prev.zoom) <= 1e-4;
-    // At the fit, or on the spring of its refit (more top chrome arriving mid-glide retargets it).
-    const going = motion.target();
-    return at(view.getState().camera) || (going !== null && at(going));
-  }, [view, motion]);
-  refit.current = () => {
-    if (stillOpenFit()) fit();
-  };
-  useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext), refit);
+    return !!prev && Math.abs(cur.x - prev.x) <= 0.5 && Math.abs(cur.y - prev.y) <= 0.5 && Math.abs(cur.zoom - prev.zoom) <= 1e-4;
+  }, [view]);
+  useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext));
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).
   const glideFit = useCallback(() => {
     const el = root.current;
@@ -361,7 +348,6 @@ function useSafeAreaCamera(
   motion: CameraMotion,
   safe: () => Insets,
   overlay: OverlayStore | null,
-  refit: React.RefObject<() => void>,
 ) {
   useEffect(() => {
     const el = root.current;
@@ -459,8 +445,6 @@ function useSafeAreaCamera(
       }
       // Hiding the chrome, or anything while it is hidden: the camera stays where it is.
       if (hidden) return;
-      // The top chrome changed (the pages bar came or went): the first open's fit, again, if the camera is still its.
-      if (Math.abs(s.top - prev.top) >= 0.5) refit.current?.();
       const dl = s.left - prev.left;
       const dr = s.right - prev.right;
       if (Math.abs(dl) < 0.5 && Math.abs(dr) < 0.5) return;
@@ -544,7 +528,7 @@ function useSafeAreaCamera(
       window.removeEventListener("pointerup", onRelease);
       window.removeEventListener("pointercancel", onRelease);
     };
-  }, [root, view, framesRef, motion, safe, overlay, refit]);
+  }, [root, view, framesRef, motion, safe, overlay]);
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
