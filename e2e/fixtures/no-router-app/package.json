@@ -1,0 +1,10 @@
+{
+  "name": "no-router-fixture",
+  "version": "0.0.0",
+  "description": "e2e fixture (OP-6, #1453): a single-page React app with no router and no links: one screen, an entry that renders a shell (App) around an Invoices table and a Summary. Route discovery finds no routes. Run in a copy under examples/ (e2e/open-run-routers.spec.ts), so the repo's node_modules resolve.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  }
+}

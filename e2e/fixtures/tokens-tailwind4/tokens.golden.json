@@ -1,0 +1,182 @@
+{
+  "about": "The contract TK-1 (#1505) tests against (TK-fx, #1529). One entry per token, in source order. modes holds each mode the source declares; a mode left out inherits base. value is the text as written, alias the token it points at (or null), resolved its final value in that mode, source the file:line of the declaration. e2e/token-fixtures.test.mjs checks this file against the source.",
+  "fixture": "tokens-tailwind4",
+  "format": "tailwind-v4",
+  "modes": [
+    "base",
+    "dark"
+  ],
+  "files": [
+    "src/app.css"
+  ],
+  "tokens": [
+    {
+      "name": "--color-brand-500",
+      "modes": {
+        "base": {
+          "value": "#3b5bdb",
+          "alias": null,
+          "source": "src/app.css:8",
+          "resolved": "#3b5bdb"
+        },
+        "dark": {
+          "value": "#748ffc",
+          "alias": null,
+          "source": "src/app.css:24",
+          "resolved": "#748ffc"
+        }
+      }
+    },
+    {
+      "name": "--color-brand-600",
+      "modes": {
+        "base": {
+          "value": "#2f4ac0",
+          "alias": null,
+          "source": "src/app.css:9",
+          "resolved": "#2f4ac0"
+        },
+        "dark": {
+          "value": "#91a7ff",
+          "alias": null,
+          "source": "src/app.css:25",
+          "resolved": "#91a7ff"
+        }
+      }
+    },
+    {
+      "name": "--color-neutral-0",
+      "modes": {
+        "base": {
+          "value": "#ffffff",
+          "alias": null,
+          "source": "src/app.css:10",
+          "resolved": "#ffffff"
+        },
+        "dark": {
+          "value": "#141517",
+          "alias": null,
+          "source": "src/app.css:26",
+          "resolved": "#141517"
+        }
+      }
+    },
+    {
+      "name": "--color-neutral-100",
+      "modes": {
+        "base": {
+          "value": "#f1f3f5",
+          "alias": null,
+          "source": "src/app.css:11",
+          "resolved": "#f1f3f5"
+        },
+        "dark": {
+          "value": "#25262b",
+          "alias": null,
+          "source": "src/app.css:27",
+          "resolved": "#25262b"
+        }
+      }
+    },
+    {
+      "name": "--color-neutral-500",
+      "modes": {
+        "base": {
+          "value": "#868e96",
+          "alias": null,
+          "source": "src/app.css:12",
+          "resolved": "#868e96"
+        }
+      }
+    },
+    {
+      "name": "--color-neutral-900",
+      "modes": {
+        "base": {
+          "value": "#1a1b1e",
+          "alias": null,
+          "source": "src/app.css:13",
+          "resolved": "#1a1b1e"
+        },
+        "dark": {
+          "value": "#f8f9fa",
+          "alias": null,
+          "source": "src/app.css:28",
+          "resolved": "#f8f9fa"
+        }
+      }
+    },
+    {
+      "name": "--color-accent",
+      "modes": {
+        "base": {
+          "value": "var(--color-brand-600)",
+          "alias": "--color-brand-600",
+          "source": "src/app.css:14",
+          "resolved": "#2f4ac0"
+        }
+      }
+    },
+    {
+      "name": "--color-success-500",
+      "modes": {
+        "base": {
+          "value": "#2f9e44",
+          "alias": null,
+          "source": "src/app.css:15",
+          "resolved": "#2f9e44"
+        },
+        "dark": {
+          "value": "#51cf66",
+          "alias": null,
+          "source": "src/app.css:29",
+          "resolved": "#51cf66"
+        }
+      }
+    },
+    {
+      "name": "--color-warning-500",
+      "modes": {
+        "base": {
+          "value": "#e8590c",
+          "alias": null,
+          "source": "src/app.css:16",
+          "resolved": "#e8590c"
+        }
+      }
+    },
+    {
+      "name": "--spacing-gutter",
+      "modes": {
+        "base": {
+          "value": "1.5rem",
+          "alias": null,
+          "source": "src/app.css:17",
+          "resolved": "1.5rem"
+        }
+      }
+    },
+    {
+      "name": "--radius-card",
+      "modes": {
+        "base": {
+          "value": "0.75rem",
+          "alias": null,
+          "source": "src/app.css:18",
+          "resolved": "0.75rem"
+        }
+      }
+    },
+    {
+      "name": "--font-display",
+      "modes": {
+        "base": {
+          "value": "\"Instrument Sans\", system-ui, sans-serif",
+          "alias": null,
+          "source": "src/app.css:19",
+          "resolved": "\"Instrument Sans\", system-ui, sans-serif"
+        }
+      }
+    }
+  ]
+}

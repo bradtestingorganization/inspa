@@ -7,6 +7,7 @@ import type { AgentAdapter } from "./types.js";
 import { agentDataDir, findAgentExecutable, nodeFindAgentDeps, type AgentBinary, type AgentProviderConfig, type ProviderConfigError } from "@inspa/agents";
 import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
 import { readAgentProvider, userConfigDir } from "../user-settings.js";
+import { currentClientWorkspace } from "../client-workspaces.js";
 
 /**
  * The agent executable a run starts (#1390): the user's own install, else the copy "Get Claude Code" fetched into
@@ -97,10 +98,20 @@ export function getAgentFor(root: string, role: ModelRole, env: NodeJS.ProcessEn
   const s = resolveAgentSettings(root, env);
   const name = (s.provider ?? "").trim().toLowerCase();
   // #241: only the adapters a provider can serve read the user settings file; the fake agent never does.
-  const p = name === "claude" || name === "openai" ? readAgentProvider({ env }) : undefined;
-  const provider = p ? (p.ok ? { provider: p.provider } : { providerError: p.error }) : {};
+  const provider = name === "claude" || name === "openai" ? cloudProviderFor(root, env) : {};
   // #1371: only single edits use the warm agent; options and plans run cold.
   return getAgent(s.provider, { model: s[role], ...(role === "edit" ? { warm: true } : {}), ...provider });
+}
+
+/**
+ * The cloud provider (#241) for runs in `root`: the client workspace's own account when the project is under one that
+ * has it (#1014), so a client's key only ever runs on that client's projects; else the user's saved provider.
+ */
+function cloudProviderFor(root: string, env: NodeJS.ProcessEnv): Pick<GetAgentOptions, "provider" | "providerError"> {
+  const ws = currentClientWorkspace(root, { env });
+  if (ws?.agentProvider) return { provider: ws.agentProvider };
+  const p = readAgentProvider({ env });
+  return p.ok ? { provider: p.provider } : { providerError: p.error };
 }
 
 /** Whether `name` is an adapter this Inspa can run (`AGENT_NAMES`; case and spaces ignored). */
@@ -125,8 +136,7 @@ export function getGuestAgent(root: string, name: string, env: NodeJS.ProcessEnv
   if (s.env.provider) return getAgentFor(root, "edit", env);
   const key = name.trim().toLowerCase();
   if (!isAgentName(key)) throw new Error(`The host's Inspa can't run the agent ${JSON.stringify(name)}; pick one of: ${AGENT_NAMES.join(", ")}`);
-  const p = key === "claude" || key === "openai" ? readAgentProvider({ env }) : undefined;
-  const provider = p ? (p.ok ? { provider: p.provider } : { providerError: p.error }) : {};
+  const provider = key === "claude" || key === "openai" ? cloudProviderFor(root, env) : {};
   return getAgent(key, { model: s.provider === key ? s.edit : DEFAULT_MODEL, ...provider });
 }
 

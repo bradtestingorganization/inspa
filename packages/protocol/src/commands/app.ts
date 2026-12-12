@@ -6,7 +6,8 @@
  * presets; its theme chip (FR-6) is shown only when `darkMode.has` is true. Project-wide: the element-scoped
  * `tokens.breakpoints` (`GET /api/breakpoints?src=`) is a different command and stays as it is.
  *
- * Schemas only, no exported types: `@inspa/core` exports the same shapes as TypeScript types (`AppViewports`).
+ * `app.viewports` is schemas only: `@inspa/core` exports the same shapes as TypeScript types (`AppViewports`). `app.status`
+ * exports its type here (`AppStatus`).
  */
 
 import { z } from "zod";
@@ -55,5 +56,40 @@ export const appViewportsCommand = defineCommand({
   response: AppViewportsSchema,
 });
 
+/**
+ * `app.status` (#1356, master doc › V3-11 Surfaces › SF-8): whether the app's dev server is up. When the dev server
+ * inspa started exits (it crashed, or someone stopped `npm run dev`), inspa keeps running so the editor can say so with
+ * the SF-8 error banner ("The app stopped responding on /invoices · Restart app"); Restart app is `POST /api/app/restart`.
+ * The editor polls this; `managed` says whether inspa may restart it (it started it) or the person must (their terminal).
+ */
+export const AppStatusSchema = z.object({
+  /** `running`: the dev server is up. `stopped`: its process exited, or nothing answers at its address. */
+  state: z.enum(["running", "stopped"]),
+  /** Whether inspa started this dev server, so Restart app can start it again. */
+  managed: z.boolean(),
+  /** The dev server's address (`http://localhost:5173`). */
+  url: z.string(),
+  /** How the process inspa started last ended, when it exited on its own: its exit code or signal, and when (ISO). */
+  exit: z
+    .object({
+      code: z.number().int().nullable(),
+      signal: z.string().nullable(),
+      at: z.iso.datetime(),
+    })
+    .optional(),
+});
+/** The `app.status` answer (the CLI sends it, the editor reads it). */
+export type AppStatus = z.infer<typeof AppStatusSchema>;
+
+export const appStatusCommand = defineCommand({
+  name: "app.status",
+  group: "app",
+  method: "GET",
+  path: "/api/app/status",
+  summary: "Whether the app's dev server is running or stopped (it exited, or nothing answers), and whether inspa may restart it.",
+  request: NoRequestSchema,
+  response: AppStatusSchema,
+});
+
 /** The app commands, for `COMMANDS`. */
-export const appViewportsCommands = [appViewportsCommand];
+export const appViewportsCommands = [appViewportsCommand, appStatusCommand];
