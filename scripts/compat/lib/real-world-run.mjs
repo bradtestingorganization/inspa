@@ -10,6 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { cleanEnv, registerGroup, unregisterGroup } from "./prepare.mjs";
+import { makeRealCell } from "./real-world-make-real.mjs";
 import { promptCell } from "./real-world-prompt.mjs";
 
 export const INSTALL_STAMP = ".compat-install.json";
@@ -257,11 +258,17 @@ export function failureKind(r) {
   if (r.dev && !r.dev.ok) return { kind: "infra", stage: "dev" };
   if (r.canvas && !r.canvas.ok) return { kind: "product", stage: "canvas" };
   if (r.prompts && !r.prompts.ok) return { kind: "product", stage: "prompt" };
+  if (r.makeReal && !r.makeReal.ok) return { kind: r.makeReal.infra ? "infra" : "product", stage: "make-real" };
   return { kind: "product", stage: "routes" };
 }
 
 /** The lane that owns a failure: the canvas, its direct edit and the prompts are the engine's, the rest the harness's. */
-export const owningLane = (failure) => (failure?.stage === "canvas" || failure?.stage === "prompt" ? "engine" : "platform");
+export const owningLane = (failure) =>
+  failure?.stage === "make-real" && failure.kind === "product"
+    ? "drafts"
+    : failure?.stage === "canvas" || failure?.stage === "prompt"
+      ? "engine"
+      : "platform";
 
 const cell = (s) =>
   String(s ?? "")
@@ -270,8 +277,8 @@ const cell = (s) =>
     .slice(0, 160);
 
 const TABLE_HEAD = [
-  "| App | Framework | Pinned | Install | Dev ready | Routes | Canvas | Prompts | Outcome |",
-  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| App | Framework | Pinned | Install | Dev ready | Routes | Canvas | Prompts | Make it real | Outcome |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 ];
 
 /** One app's row of the table. */
@@ -281,13 +288,14 @@ export function reportRow(r) {
   const exact = r.canvas?.sources ? ` (${r.canvas.sources.exact ?? 0}/${r.canvas.sources.total ?? 0} exact)` : "";
   const canvas = !r.canvas ? "-" : `${r.canvas.ok ? "pass" : "failed"}${exact}`;
   const prompts = r.prompts ? cell(promptCell(r.prompts)) : "-";
+  const makeReal = r.makeReal ? cell(`${makeRealCell(r.makeReal)}${r.makeReal.ms ? ` (${secs(r.makeReal.ms)})` : ""}`) : "-";
   const routes = r.routes?.length ? r.routes.map((p) => `${p.route} ${p.ok ? "ok" : (p.status ?? "x")}`).join(", ") : "-";
   const first = r.retried ? `${r.retried.stage}: ${cell(r.retried.error)}` : "";
   const failure = failureKind(r);
   const outcome = r.ok
     ? `pass${first ? ` after a retry (first attempt: ${first})` : ""}`
     : `**fail** (${failure.kind}, ${failure.stage}): ${cell(r.error)}${first ? `; retried once (first attempt: ${first})` : ""}`;
-  return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${canvas} | ${prompts} | ${outcome} |`;
+  return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${canvas} | ${prompts} | ${makeReal} | ${outcome} |`;
 }
 
 /** One table for the run: what `--real-world` prints and writes to real-world/report.md. */
@@ -296,6 +304,10 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
   const noCanvas = results.filter((r) => !r.canvas).map((r) => r.name);
   const prompted = results.filter((r) => r.prompts);
   const promptsPassed = prompted.reduce((n, r) => n + (r.prompts.selected?.ok ? 1 : 0) + (r.prompts.open?.ok ? 1 : 0), 0);
+  const madeReal = results.filter((r) => r.makeReal);
+  const madeRealPassed = madeReal.filter((r) => r.makeReal.ok && !r.makeReal.na).length;
+  const madeRealNa = madeReal.filter((r) => r.makeReal.na).length;
+  const madeRealMs = madeReal.reduce((n, r) => n + (r.makeReal.ms ?? 0), 0);
   const withSources = results.filter((r) => r.canvas?.sources);
   const exact = withSources.reduce((n, r) => n + (r.canvas.sources.exact ?? 0), 0);
   const total = withSources.reduce((n, r) => n + (r.canvas.sources.total ?? 0), 0);
@@ -309,6 +321,12 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
           "",
         ]
       : []),
+    ...(madeReal.length
+      ? [
+          `Make it real: ${madeRealPassed}/${madeReal.length - madeRealNa} app(s) with a wireable router made a drawn screen a routed page${madeRealNa ? ` (${madeRealNa} n/a: no router)` : ""}, in ${secs(madeRealMs)} in all.`,
+          "",
+        ]
+      : []),
     ...(withSources.length
       ? [`Exact selection: ${exact}/${total} elements across ${withSources.length} app(s) selected with their exact source (the engine owns misses).`, ""]
       : []),
@@ -318,8 +336,9 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
     ...(missing.length ? ["", `No app yet for: ${missing.join(", ")}`] : []),
     ...(noCanvas.length ? ["", `Canvas not run (no canvas entry yet, or the run stopped before it): ${noCanvas.join(", ")}.`] : []),
     "",
-    "A failure is `infra` (checkout, install, setup, the dev server's start: retried once) or `product` (a route, the canvas, the direct edit, a prompt: never retried).",
+    "A failure is `infra` (checkout, install, setup, the dev server's start, Inspa not starting for Make it real: retried once) or `product` (a route, the canvas, the direct edit, a prompt, Make it real: never retried).",
     "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and Send to dev are not checked on the canvas yet (#229).",
+    "Make it real (CP-6) runs on every app whose routes rendered: a one-heading draft made real at a new route must add one page, change the router file by one entry only, render the heading, and come back off with one undo. `n/a (no router)` is never red; a red files a drafts bug.",
     "The prompts (fake agent) then send one prompt with that element selected (it must land in the element's file, show in the frame and undo with ⌘Z) and one with nothing selected and the screen focused (it must land in the screen's page, not the shell).",
   ].join("\n");
 }

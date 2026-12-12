@@ -197,6 +197,8 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
       file,
       env: { INSPA_COMPAT_CACHE: fresh() },
       handleSignals: false,
+      // Make it real (CP-6): the product's no-router answer, so these rows stay about their own stage.
+      makeReal: async () => ({ ok: true, na: true, infra: false, error: null, seen: { noRouter: true }, ms: 0 }),
       checkout: (a) => ({ repoDir: `/cache/${a.name}`, appDir: `/cache/${a.name}`, cached: true, durationMs: 0 }),
       install: () => ({ ok: true, cached: true, ms: 1, steps: [], error: null }),
       port: async () => 4321,
@@ -270,12 +272,12 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     expect(readFileSync(join(out, "real-world", "drawn", "inspa.log"), "utf8")).toBe("inspa drawn");
     const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
     expect(report).toContain("Real-world apps: 2/3 passed");
-    expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | - | pass |");
+    expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | - | n/a (no router) | pass |");
     expect(report).toContain(
-      "| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | selected pass; nothing selected pass | pass |",
+      "| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | selected pass; nothing selected pass | n/a (no router) | pass |",
     );
     expect(report).toContain(
-      "| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed (1/2 exact) | - | **fail** (product, canvas): canvas: the edit also changed src/App.tsx",
+      "| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed (1/2 exact) | - | - | **fail** (product, canvas): canvas: the edit also changed src/App.tsx",
     );
     expect(report).toContain("Exact selection: 2/4 elements across 2 app(s)");
     // A canvas or edit failure is never retried, and its bug goes to the engine lane.

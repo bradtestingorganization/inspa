@@ -792,6 +792,7 @@ describe("matrix.mjs", () => {
       start: true,
       canvas: true,
       prompts: true,
+      makeReal: true,
     });
     expect(
       parseArgs([
@@ -825,6 +826,7 @@ describe("matrix.mjs", () => {
       start: true,
       canvas: true,
       prompts: true,
+      makeReal: true,
     });
     for (const bad of [
       ["--fixtures", "a b"],
