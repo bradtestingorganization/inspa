@@ -61,8 +61,16 @@ const fakeShots: Screenshotter = async (requests) => {
 
 function changeDesign() {
   const tokens = path.join(project, "styles", "tokens.css");
-  writeFileSync(tokens, readFileSync(tokens, "utf8").replace("--color-accent: #0f6e66;", "--color-accent: #5b3df5;").replace("--radius-lg: 12px;", "--radius-lg: 12px;\n  --radius-xl: 20px;"));
-  writeFileSync(path.join(project, "pricing.html"), readFileSync(path.join(project, "pricing.html"), "utf8").replace("One plan to start with.", "Three plans."));
+  writeFileSync(
+    tokens,
+    readFileSync(tokens, "utf8")
+      .replace("--color-accent: #0f6e66;", "--color-accent: #5b3df5;")
+      .replace("--radius-lg: 12px;", "--radius-lg: 12px;\n  --radius-xl: 20px;"),
+  );
+  writeFileSync(
+    path.join(project, "pricing.html"),
+    readFileSync(path.join(project, "pricing.html"), "utf8").replace("One plan to start with.", "Three plans."),
+  );
 }
 
 describe("tokens", () => {
@@ -151,7 +159,13 @@ describe("the component inventory", () => {
   it("names each partial, lists its props and the pages that use it", () => {
     const inventory = componentInventory(project);
     const card = inventory.find((c) => c.file === "components/feature-card.html")!;
-    expect(card).toEqual({ file: "components/feature-card.html", name: "FeatureCard", description: "a titled card with one short paragraph.", props: ["title", "body"], usedIn: ["index.html", "pricing.html"] });
+    expect(card).toEqual({
+      file: "components/feature-card.html",
+      name: "FeatureCard",
+      description: "a titled card with one short paragraph.",
+      props: ["title", "body"],
+      usedIn: ["index.html", "pricing.html"],
+    });
     expect(inventory.map((c) => c.name)).toEqual(["Button", "FeatureCard", "SiteFooter", "SiteHeader"]);
   });
 });
@@ -161,11 +175,30 @@ describe("sendToEngineers", () => {
     git(["remote", "add", "origin", "https://github.com/designer/acme-design.git"]);
     changeDesign();
     const { run, calls } = recorder({ "issue create": "https://github.com/acme/web/issues/7" });
-    const result = await sendToEngineers(project, { title: "New pricing", notes: "Three plans now.", pageNotes: { "pricing.html": "The table is new." }, to: "acme/web", date: "2026-11-23", run, screenshot: fakeShots });
+    const result = await sendToEngineers(project, {
+      title: "New pricing",
+      notes: "Three plans now.",
+      pageNotes: { "pricing.html": "The table is new." },
+      to: "acme/web",
+      date: "2026-11-23",
+      run,
+      screenshot: fakeShots,
+    });
 
     const pkg = path.join(project, "handoffs", "2026-11-23-new-pricing");
     expect(result.pkg.dir).toBe(pkg);
-    for (const f of ["HANDOFF.md", "tokens.json", "tailwind.tokens.js", "components.json", "site/index.html", "site/styles/tokens.css", "site/components/button.html", "screenshots/index-after.png", "screenshots/pricing-before.png", "screenshots/pricing-after.png"]) {
+    for (const f of [
+      "HANDOFF.md",
+      "tokens.json",
+      "tailwind.tokens.js",
+      "components.json",
+      "site/index.html",
+      "site/styles/tokens.css",
+      "site/components/button.html",
+      "screenshots/index-after.png",
+      "screenshots/pricing-before.png",
+      "screenshots/pricing-after.png",
+    ]) {
       expect(existsSync(path.join(pkg, f)), f).toBe(true);
     }
     expect(existsSync(path.join(pkg, "site", ".git"))).toBe(false);
@@ -190,7 +223,9 @@ describe("sendToEngineers", () => {
     expect(issue.args.slice(0, 6)).toEqual(["issue", "create", "--repo", "acme/web", "--title", "Design hand-off: New pricing"]);
     expect(issue.args[6]).toBe("--body-file");
     expect(issue.body).toContain(`https://github.com/designer/acme-design/commit/${result.commit}`);
-    expect(issue.body).toContain(`https://github.com/designer/acme-design/blob/${result.commit}/handoffs/2026-11-23-new-pricing/screenshots/pricing-after.png?raw=true`);
+    expect(issue.body).toContain(
+      `https://github.com/designer/acme-design/blob/${result.commit}/handoffs/2026-11-23-new-pricing/screenshots/pricing-after.png?raw=true`,
+    );
     expect(issue.body).toContain("| `--color-accent` |");
     expect(result.url).toBe("https://github.com/acme/web/issues/7");
     // The repository is remembered.
@@ -217,9 +252,16 @@ describe("sendToEngineers", () => {
     const { run, calls } = recorder({ "api user": "designer", "pr create": "https://github.com/acme/web/pull/12" });
     const result = await sendToEngineers(project, { title: "New pricing", to: "acme/web", mode: "draft-pr", date: "2026-11-23", run, screenshot: null });
     const gh = calls.filter((c) => c.cmd === "gh").map((c) => c.args.slice(0, 4).join(" "));
-    expect(gh).toEqual(["api user --jq .login", "repo fork acme/web --clone=false", expect.stringMatching(/^repo clone designer\/web /), "pr create --repo acme/web"]);
+    expect(gh).toEqual([
+      "api user --jq .login",
+      "repo fork acme/web --clone=false",
+      expect.stringMatching(/^repo clone designer\/web /),
+      "pr create --repo acme/web",
+    ]);
     const pr = calls.find((c) => c.cmd === "gh" && c.args[0] === "pr")!;
-    expect(pr.args).toEqual(ghDraftPrArgs("acme/web", "designer", "inspa/handoff-2026-11-23-new-pricing", "Design hand-off: New pricing", pr.args[pr.args.length - 1]!));
+    expect(pr.args).toEqual(
+      ghDraftPrArgs("acme/web", "designer", "inspa/handoff-2026-11-23-new-pricing", "Design hand-off: New pricing", pr.args[pr.args.length - 1]!),
+    );
     expect(pr.body).toContain("adds `design/handoffs/2026-11-23-new-pricing/` only");
     const add = calls.find((c) => c.cmd === "git" && c.args[0] === "add" && c.args.includes("--"))!;
     expect(add.args).toEqual(["add", "--", "design/handoffs/2026-11-23-new-pricing"]);
@@ -253,7 +295,12 @@ describe("inspa handoff", () => {
     git(["remote", "add", "origin", "https://github.com/designer/acme-design.git"]);
     const { run, calls } = recorder();
     const out: string[] = [];
-    const code = await runHandoff(["Hello", "--to", "acme/web", "--dry-run", "--no-screenshots"], { out: (t) => out.push(t), err: (t) => out.push(t) }, project, { run, date: "2026-11-23" });
+    const code = await runHandoff(
+      ["Hello", "--to", "acme/web", "--dry-run", "--no-screenshots"],
+      { out: (t) => out.push(t), err: (t) => out.push(t) },
+      project,
+      { run, date: "2026-11-23" },
+    );
     expect(code).toBe(0);
     expect(out.join("")).toMatch(/Would run: gh issue create --repo acme\/web --title Design hand-off: Hello --body-file/);
     expect(calls.filter((c) => c.cmd === "gh" || c.args[0] === "push")).toEqual([]);

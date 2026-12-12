@@ -218,7 +218,17 @@ export function scanJsonTokens(text: string): JsonTokenScan {
     const css = dtcgObjectToCss(propRef ? resolveDtcgRefs(raw, parsedDoc()) : raw, type);
     if (css === undefined) return undefined;
     const readOnly = propRef ? "Part of this value points at another token ($ref), which inspa reads but doesn't write yet; edit it in the file" : undefined;
-    return { name: nameOf(node), path: node, mode, value: css, start: o.open, end: o.close + 1, line: lineOf(text, o.open), object: { type, valuePath }, ...(readOnly ? { readOnly } : {}) };
+    return {
+      name: nameOf(node),
+      path: node,
+      mode,
+      value: css,
+      start: o.open,
+      end: o.close + 1,
+      line: lineOf(text, o.open),
+      object: { type, valuePath },
+      ...(readOnly ? { readOnly } : {}),
+    };
   };
   // Token nodes first: `$value` wins over `value`, as in parseJsonTokens.
   for (const obj of objects.values()) {
@@ -233,7 +243,16 @@ export function scanJsonTokens(text: string): JsonTokenScan {
     if ([...tokenNodes].some((t) => key(obj.path).startsWith(`${t}\u0000`))) continue;
     tokenNodes.add(key(obj.path));
     if (od) declarations.push(od);
-    else declarations.push({ name: nameOf(obj.path), path: obj.path, mode: BASE_MODE, value: v!.value, start: v!.start, end: v!.end, line: lineOf(text, v!.start) });
+    else
+      declarations.push({
+        name: nameOf(obj.path),
+        path: obj.path,
+        mode: BASE_MODE,
+        value: v!.value,
+        start: v!.start,
+        end: v!.end,
+        line: lineOf(text, v!.start),
+      });
     // Object-valued modes (string ones are leaves, below), as parseJsonTokens reads them.
     for (const mk of ["mode", "modes"]) {
       const modes = objects.get(key([...obj.path, "$extensions", mk]));
@@ -327,7 +346,7 @@ export function setJsonTokenValue(text: string, name: string, value: string, mod
 }
 
 /** Decimal places of a number as written (`0.502` → 3). */
-const decimalsOf = (n: string) => (/\.(\d+)/.exec(n)?.[1]?.length ?? 0);
+const decimalsOf = (n: string) => /\.(\d+)/.exec(n)?.[1]?.length ?? 0;
 
 /**
  * `value` as the JSON text of a DTCG object in the shape of `like` (its colour space, and `hex`
@@ -370,7 +389,12 @@ function setDtcgObject(text: string, scan: JsonTokenScan, target: JsonTokenDecla
   if (dtcgRefAlias(raw)) {
     const ref = dtcgAliasRef(value);
     if (ref) put(leaf("$ref"), JSON.stringify(ref));
-    else edits.push({ start: target.start, end: target.end, text: dtcgObjectText(value, { ...target, object: { ...target.object!, type: target.object!.type } }, text) });
+    else
+      edits.push({
+        start: target.start,
+        end: target.end,
+        text: dtcgObjectText(value, { ...target, object: { ...target.object!, type: target.object!.type } }, text),
+      });
   } else if (target.object!.type === "color") {
     const space = String(raw.colorSpace);
     const comps = (raw.components as unknown[]).map(String);

@@ -49,7 +49,8 @@ describe("DTCG 2025.10 values: reading", () => {
   });
 
   it("the token model (values, aliases, resolved, modes) is the same shape as tokens-json's", () => {
-    const shape = (root: string) => readTokenModel(root).map((t) => ({ name: t.name, values: t.values, aliases: t.aliases, resolved: t.resolved, modes: t.definitions.map((d) => d.mode) }));
+    const shape = (root: string) =>
+      readTokenModel(root).map((t) => ({ name: t.name, values: t.values, aliases: t.aliases, resolved: t.resolved, modes: t.definitions.map((d) => d.mode) }));
     const legacy = shape(project(LEGACY));
     expect(legacy.length).toBeGreaterThan(8);
     expect(shape(project(DTCG))).toEqual(legacy);
@@ -105,9 +106,7 @@ describe("DTCG 2025.10 values: writing", () => {
     const out = setJsonTokenValue(text, "--color-neutral-100", "#123456", "dark");
     const changes = changedLines(text, out);
     expect(changes).toHaveLength(1);
-    expect(changes[0]![1]).toBe(
-      changes[0]![0].replace("[0.1451, 0.149, 0.1686]", "[0.0706, 0.2039, 0.3373]").replace('"#25262b"', '"#123456"'),
-    );
+    expect(changes[0]![1]).toBe(changes[0]![0].replace("[0.1451, 0.149, 0.1686]", "[0.0706, 0.2039, 0.3373]").replace('"#25262b"', '"#123456"'));
     expect(parseJsonTokens(JSON.parse(out)).find((t) => t.name === "--color-neutral-100")!.themes).toEqual({ dark: "#123456" });
   });
 
@@ -115,7 +114,7 @@ describe("DTCG 2025.10 values: writing", () => {
     const text = `{\n  "c": {\n    "$type": "color",\n    "$value": {\n      "colorSpace": "srgb",\n      "components": [1, 0, 0],\n      "hex": "#FF0000"\n    }\n  }\n}\n`;
     const out = setJsonTokenValue(text, "--c", "#ff8000");
     expect(changedLines(text, out)).toEqual([
-      ["      \"components\": [1, 0, 0],", "      \"components\": [1, 0.502, 0],"],
+      ['      "components": [1, 0, 0],', '      "components": [1, 0.502, 0],'],
       ['      "hex": "#FF0000"', '      "hex": "#FF8000"'],
     ]);
     const withAlpha = setJsonTokenValue(text, "--c", "#ff000080");
@@ -124,7 +123,9 @@ describe("DTCG 2025.10 values: writing", () => {
 
   it("writes oklch colours in oklch, converting other notations", () => {
     const text = `{ "c": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.5, 0.1, 200] } } }`;
-    expect(setJsonTokenValue(text, "--c", "oklch(0.7 0.12 250)")).toBe(`{ "c": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.7, 0.12, 250] } } }`);
+    expect(setJsonTokenValue(text, "--c", "oklch(0.7 0.12 250)")).toBe(
+      `{ "c": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.7, 0.12, 250] } } }`,
+    );
     const white = setJsonTokenValue(text, "--c", "#ffffff");
     expect(JSON.parse(white).c.$value.components[0]).toBeCloseTo(1, 3);
   });
@@ -132,7 +133,9 @@ describe("DTCG 2025.10 values: writing", () => {
   it("a dimension edit changes only value and unit", () => {
     const text = read(DTCG);
     const out = setJsonTokenValue(text, "--space-gutter", "24px");
-    expect(changedLines(text, out)).toEqual([['    "gutter": { "$value": { "value": 1.5, "unit": "rem" } }', '    "gutter": { "$value": { "value": 24, "unit": "px" } }']]);
+    expect(changedLines(text, out)).toEqual([
+      ['    "gutter": { "$value": { "value": 1.5, "unit": "rem" } }', '    "gutter": { "$value": { "value": 24, "unit": "px" } }'],
+    ]);
     expect(() => setJsonTokenValue(text, "--space-gutter", "50%")).toThrow(JsonTokenError);
   });
 
