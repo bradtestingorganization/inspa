@@ -19,8 +19,9 @@ import { parseNewToken, TokenWriteError } from "../tokens-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { BASE_MODE, scanCssTokenDeclarations, type TokenBlock, type TokenDeclaration } from "../token-themes.js";
 import { JsonTokenError, scanJsonTokens, setJsonTokenValue } from "./token-json.js";
+import { generatedRefusal, tokenSourcePlan, writeTokenToSource } from "./token-source.js";
 
-export type TokenValueReason = "invalid" | "not-found" | "not-css" | "no-mode";
+export type TokenValueReason = "invalid" | "not-found" | "not-css" | "no-mode" | "generated";
 
 export class TokenValueError extends Error {
   constructor(
@@ -179,6 +180,10 @@ export interface TokenValueResult extends TokenValueEdit {
   tokensFile: string;
   /** With a `mode`: every file that changed (`all` can change a light file and a dark file). */
   files?: string[];
+  /** TK-4 (#1693): the edit went to the source (`tokensFile`); these built files were spliced to match. */
+  generated?: string[];
+  /** TK-4: shown once, e.g. "Saved to tokens/tokens.json. src/tokens.css is generated; run your token build to regenerate it." */
+  notice?: string;
 }
 
 /** The root-relative CSS tokens file that declares `name`. Throws TokenValueError. */
@@ -395,6 +400,19 @@ async function setTokenModeValue(root: string, edit: TokenValueEdit & { mode: st
  * {@link setTokenModeValueInCss}.
  */
 export async function setTokenValue(root: string, edit: TokenValueEdit): Promise<TokenValueResult> {
+  // TK-4 (#1693): a token declared in generated CSS is edited in its JSON source (and the built file spliced to match).
+  const plan = tokenSourcePlan(root, edit.name);
+  if (plan?.kind === "refuse") throw new TokenValueError(generatedRefusal(edit.name, plan), "generated");
+  if (plan) {
+    try {
+      const r = await writeTokenToSource(root, plan, edit);
+      return { ...edit, previous: r.previous, tokensFile: r.source, files: r.files, generated: r.generated, notice: r.notice };
+    } catch (e) {
+      if (e instanceof JsonTokenError)
+        throw new TokenValueError(e.message, e.reason === "no-mode" ? "no-mode" : e.reason === "not-found" ? "not-found" : "invalid");
+      throw e;
+    }
+  }
   const json = jsonTokenFile(root, edit.name);
   if (json) return setJsonFileTokenValue(root, json, edit);
   if (edit.mode) return setTokenModeValue(root, { ...edit, mode: edit.mode });

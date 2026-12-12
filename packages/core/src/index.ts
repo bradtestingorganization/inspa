@@ -90,6 +90,8 @@ export * from "./edit/text.js";
 export * from "./edit/timing.js";
 export * from "./edit/token-json.js";
 export * from "./edit/token-value.js";
+export * from "./edit/token-source.js";
+export * from "./token-generated.js";
 export * from "./edit/unwrap.js";
 export * from "./edit/wrap.js";
 export * from "./explore-drafts.js";
