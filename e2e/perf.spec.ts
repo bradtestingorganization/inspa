@@ -265,6 +265,7 @@ const longTasksStart = (doc: Doc) =>
         max: number;
         ownedMax: number;
         take: (e: PerformanceEntry) => void;
+        settle: () => void;
         top: () => Rec | undefined;
         kept: Rec[];
       };
@@ -324,6 +325,8 @@ const longTasksStart = (doc: Doc) =>
     // `ownedTop` is the entry `ownedMax` came from, kept even when `keep` longer ones push it out of `kept`, so T-MO-08's
     // reading can always name its entry.
     let ownedTop: Rec | undefined;
+    // Every entry over 50 ms, for `settle` (`kept` holds only the `keep` longest, which can leave a longtask's frame out).
+    const all: Rec[] = [];
     const state = {
       max: 0,
       ownedMax: 0,
@@ -332,13 +335,35 @@ const longTasksStart = (doc: Doc) =>
         state.max = Math.max(state.max, e.duration);
         if (e.duration <= 50) return;
         const r = rec(e);
-        if ((r.owned as number) > state.ownedMax) {
-          state.ownedMax = r.owned as number;
-          ownedTop = r;
-        }
+        all.push(r);
         state.kept.push(r);
         state.kept.sort((p, q) => q.duration - p.duration);
         state.kept.length = Math.min(state.kept.length, keep);
+      },
+      // `ownedAll` in e2e/long-task-attribution.mjs (#1599), which can't be imported here: a longtask that ran inside a
+      // long animation frame of this document owns what that frame owns (its scripts and render), not its whole
+      // duration; one with no frame around it keeps its duration. Then `ownedMax` is the longest owned time of all.
+      settle: () => {
+        const at = (r: Rec) => r.startTime as number;
+        for (const r of all) {
+          if (r.entryType === "long-animation-frame") continue;
+          // Only a task of this document itself: one attributed to an iframe keeps its duration.
+          const c = (r.container as { type?: string } | undefined)?.type;
+          if (c && c !== "window") continue;
+          const f = all.find((x) => x.entryType === "long-animation-frame" && at(x) <= at(r) + 1 && at(x) + x.duration >= at(r) + r.duration - 1);
+          if (f) {
+            r.owned = f.owned;
+            r.paired = true;
+          }
+        }
+        state.ownedMax = 0;
+        ownedTop = undefined;
+        // A paired longtask ties with its frame: the frame is the top, as it names the scripts (#416).
+        for (const r of all)
+          if (!r.paired && (r.owned as number) > state.ownedMax) {
+            state.ownedMax = r.owned as number;
+            ownedTop = r;
+          }
       },
       top: () => ownedTop,
       obs: new PerformanceObserver((list) => {
@@ -363,20 +388,37 @@ const longTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).max;
 /**
  * T-MO-08's `longTasksStop` (#1135): the longest time the page owned in one task or frame, ms (`owned` in
  * e2e/long-task-attribution.mjs), not the frame's whole duration. The reading's entry is in `longTaskRecords`.
+ * It lets the gesture's last frame end first (`frameEnd`, #1599): a long animation frame is reported only once its
+ * render is done, after the `longtask` that ran in it, so without that wait `settle` can't pair a longtask with its
+ * frame. On #1719's CI run a 62 ms longtask was read raw although it sat in a 162.1 ms frame owning 2.9 ms: the frame
+ * arrived after the round's `takeRecords`, in the next round's observer.
  */
-const motionTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).owned;
-const longTasksEnd = async (doc: Doc) => {
+const motionTasksStop = async (doc: Doc) => (await longTasksEnd(doc, true)).owned;
+const longTasksEnd = async (doc: Doc, frameEnd = false) => {
   const {
     max,
     owned: ownedMax,
     kept,
-  } = await doc.evaluate(() => {
+  } = await doc.evaluate(async (frameEnd) => {
+    // Two animation frames: the frame the gesture ended in has rendered, so its long-animation-frame entry is queued
+    // for `takeRecords`. A hidden page runs no animation frames, hence the 1 s cap.
+    if (frameEnd)
+      await new Promise<void>((done) => {
+        const cap = setTimeout(done, 1000);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            clearTimeout(cap);
+            done();
+          }),
+        );
+      });
     const w = window as unknown as {
       __lt?: {
         obs: PerformanceObserver;
         max: number;
         ownedMax: number;
         take: (e: PerformanceEntry) => void;
+        settle: () => void;
         top: () => unknown;
         kept: unknown[];
       };
@@ -385,10 +427,11 @@ const longTasksEnd = async (doc: Doc) => {
     if (!state) throw new Error("no long-task observer in this document");
     for (const e of state.obs.takeRecords()) state.take(e);
     state.obs.disconnect();
+    state.settle();
     delete w.__lt;
     const top = state.top();
     return { max: state.max, owned: state.ownedMax, kept: top && !state.kept.includes(top) ? [...state.kept, top] : state.kept };
-  });
+  }, frameEnd);
   longTaskRecords.push(...(kept as LongTaskEntry[]));
   return { max, owned: ownedMax };
 };
