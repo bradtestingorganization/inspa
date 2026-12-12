@@ -239,7 +239,10 @@ export function readSpacingScale(win: Window): SpacingToken[] {
 /** `(min-width: …)`, `(max-width: …)` or a range `(width >= …)` in a media query: a size breakpoint. */
 const WIDTH_MEDIA = /\(\s*(?:(?:min|max)-)?width\s*[:<>=]|[<>=]\s*width\s*\)/i;
 /** A theme scope in a selector: `.dark` / `.light`, or a theme attribute (`[data-theme=dark]`, …). */
-const THEME_SCOPE = new RegExp(`\\.(?:dark|light)(?![\\w-])|\\[\\s*(?:${THEME_ATTRIBUTES.join("|")})(?:\\s*[~|^$*]?=\\s*(?:"[^"]*"|'[^']*'|[^\\s\\]]+))?\\s*(?:[is]\\s*)?\\]`, "gi");
+const THEME_SCOPE = new RegExp(
+  `\\.(?:dark|light)(?![\\w-])|\\[\\s*(?:${THEME_ATTRIBUTES.join("|")})(?:\\s*[~|^$*]?=\\s*(?:"[^"]*"|'[^']*'|[^\\s\\]]+))?\\s*(?:[is]\\s*)?\\]`,
+  "gi",
+);
 /** Tailwind size variants: `sm:` … `2xl:`, `max-md:`, `min-[900px]:`, `max-[…]:`. */
 const TW_SIZE_VARIANT = /^(?:sm|md|lg|xl|2xl|max-(?:sm|md|lg|xl|2xl)|min-\[[^\]]+\]|max-\[[^\]]+\])$/;
 

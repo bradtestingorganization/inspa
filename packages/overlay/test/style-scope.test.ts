@@ -57,8 +57,17 @@ describe("readStyleScope (#1800): whether the selection's own styles differ acro
 
   it("undefined only when no sheet can be read; an unreadable sheet beside readable ones is skipped", () => {
     const el = pill(".pill { color: red; }");
-    const blocked = { get cssRules(): never { throw new Error("SecurityError"); } };
-    const fake = (extra: object[]) => ({ classList: el.classList, matches: (s: string) => el.matches(s), ownerDocument: { styleSheets: [...Array.from(document.styleSheets), ...extra] } }) as unknown as Element;
+    const blocked = {
+      get cssRules(): never {
+        throw new Error("SecurityError");
+      },
+    };
+    const fake = (extra: object[]) =>
+      ({
+        classList: el.classList,
+        matches: (s: string) => el.matches(s),
+        ownerDocument: { styleSheets: [...Array.from(document.styleSheets), ...extra] },
+      }) as unknown as Element;
     expect(readStyleScope(fake([blocked]))).toEqual({ size: false, theme: false });
     const only = { classList: el.classList, matches: (s: string) => el.matches(s), ownerDocument: { styleSheets: [blocked] } } as unknown as Element;
     expect(readStyleScope(only)).toBeUndefined();
