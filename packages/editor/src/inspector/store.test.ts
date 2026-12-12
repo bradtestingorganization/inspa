@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
 import { cameraShiftProgress } from "../camera.js";
-import { clearShift, elementRect, frameRect, GLIDE_MS, panelRect, RAIL_EDGE } from "./glide.js";
+import { clearShift, clearShiftAll, elementRect, frameRect, GLIDE_MS, panelRect, RAIL_EDGE } from "./glide.js";
 import { chosenScope, createInspectorStore, INSPECTOR_MAX, INSPECTOR_MIN, INSPECTOR_WIDTH } from "./store.js";
 
 describe("inspector store", () => {
@@ -94,6 +94,25 @@ describe("camera geometry (E02: the selection never under chrome)", () => {
     expect(clearShift({ x: 40, y: 100, width: 1280, height: 700 }, panel, RAIL_EDGE)).toBe(0);
     // Room to move: only until its left edge meets the rail's edge.
     expect(clearShift({ x: 200, y: 100, width: 1280, height: 700 }, panel, RAIL_EDGE)).toBe(-(200 - RAIL_EDGE));
+  });
+
+  it("several selected frames: the one furthest under the panel sets the shift; one above or below it never moves it (#1157)", () => {
+    const covered = { x: 1000, y: 300, width: 200, height: 200 };
+    const deeper = { x: 1100, y: 500, width: 200, height: 200 };
+    const clear = { x: 300, y: 300, width: 200, height: 200 };
+    const above = { x: 1300, y: 0, width: 100, height: 40 };
+    // Both covered: the deeper one's shift clears the other too.
+    expect(clearShiftAll([covered, deeper, clear], panel, RAIL_EDGE)).toBe(clearShift(deeper, panel, RAIL_EDGE));
+    // The first selected frame clear, a later one covered: still moves (Inspector measured only the first before).
+    expect(clearShift(clear, panel, RAIL_EDGE)).toBe(0);
+    expect(clearShiftAll([clear, covered], panel, RAIL_EDGE)).toBe(clearShift(covered, panel, RAIL_EDGE));
+    // Nothing covered (one clear, one above the panel's rows): no move.
+    expect(clearShiftAll([clear, above], panel, RAIL_EDGE)).toBe(0);
+    expect(clearShiftAll([], panel, RAIL_EDGE)).toBe(0);
+    // The leftmost frame's edge never passes the rail's edge: a covered frame with one near the rail moves only that far.
+    const nearRail = { x: RAIL_EDGE + 30, y: 300, width: 100, height: 100 };
+    expect(clearShiftAll([nearRail, deeper], panel, RAIL_EDGE)).toBe(-30);
+    expect(clearShiftAll([{ ...nearRail, x: RAIL_EDGE }, deeper], panel, RAIL_EDGE)).toBe(0);
   });
 
   it("frames and elements on screen under the camera", () => {
