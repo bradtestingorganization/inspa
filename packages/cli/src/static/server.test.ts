@@ -133,6 +133,26 @@ describe("the static server", () => {
     expect(resolveStaticPath(path.resolve(dir), "/../x")).toBeNull();
   });
 
+  it("serves a page with an explore copy's HTML take in place of its section, and no other dotted file (DX-14)", async () => {
+    writeFileSync(path.join(dir, "about.html"), `<!doctype html>\n<html>\n<body>\n<html-include src="components/card.html" data-title="Tea"></html-include>\n</body>\n</html>\n`);
+    const copy = ".inspa/explore/s1--card-b--0123456789ab";
+    mkdirSync(path.join(dir, copy), { recursive: true });
+    writeFileSync(path.join(dir, copy, "B.html"), `<article class="bold">{{title}}</article>\n`);
+    server = await startStaticServer({ root: dir });
+    const q = (take: string, of = "components/card.html") => `?${new URLSearchParams({ "inspa-take": take, "inspa-take-of": of })}`;
+    const res = await fetch(`${server.url}about.html${q(`${copy}/B.html`)}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const html = await res.text();
+    expect(html).toContain(`<div data-inspa-take="card" style="display: contents"><article class="bold">Tea</article></div>`);
+    expect(html).toContain(EVENTS_PATH);
+    // A page that doesn't show the section, a take outside an explore copy, a dotted target: not found.
+    expect((await fetch(`${server.url}index.html${q(`${copy}/B.html`)}`)).status).toBe(404);
+    expect((await fetch(`${server.url}about.html${q(".git/config")}`)).status).toBe(404);
+    expect((await fetch(`${server.url}about.html${q(`${copy}/B.html`, ".git/config")}`)).status).toBe(404);
+    expect((await fetch(`${server.url}${copy}/B.html`)).status).toBe(404);
+  });
+
   it("can serve without live reload (for screenshots)", async () => {
     server = await startStaticServer({ root: dir, liveReload: false });
     expect(await (await fetch(server.url)).text()).not.toContain(EVENTS_PATH);

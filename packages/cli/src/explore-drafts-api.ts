@@ -73,6 +73,9 @@ import {
   pickMetricNote,
   checkpoint,
   handEditedFiles,
+  HTML_TAKE_FILE,
+  htmlTakePageUrl,
+  htmlTakeTarget,
   readExploreDraft,
   reconcileMadeReal,
   restoreExploreDraft,
@@ -325,11 +328,20 @@ export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck
     if (state) query[FRAME_STATE_PARAM] = state;
     pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams(query)}`;
   }
+  // DX-14 (#1601): an HTML take renders as the page it was asked from (a section's take on a page that includes it),
+  // served by the project's static server with the take in place, from the copy.
+  const htmlTakes = copy.files.flatMap((f) => HTML_TAKE_FILE.exec(f)?.[1] ?? []);
+  const parent = copy.record.parent;
+  const target = htmlTakes.length && parent?.file ? htmlTakeTarget(root, parent.file) : undefined;
+  for (const take of target ? htmlTakes : []) {
+    const page = htmlTakePageUrl(copy.dir, take, target!, parent?.route);
+    if (page) pages[take] = page;
+  }
   return {
     ok: true as const,
     draft: copy.record,
     fidelity: copy.record.fidelity,
-    takes: copy.takes,
+    takes: [...copy.takes, ...htmlTakes].sort(),
     pages,
     files: copy.files,
     folder: copy.dir,
