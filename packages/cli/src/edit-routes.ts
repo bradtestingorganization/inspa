@@ -9,6 +9,7 @@ import { createRevertElementApi } from "./revert-element-api.js";
 import { createSelectionColoursApi } from "./selection-colours-api.js";
 import { createTokenRenameApi } from "./token-rename-api.js";
 import { createStyleEditApi } from "./style-edit-api.js";
+import { createMotionApi } from "./motion-api.js";
 import { createTailwindApi } from "./tailwind-api.js";
 import { createNewTokenApi } from "./token-new-api.js";
 import { createIconsApi } from "./icons-api.js";
@@ -73,6 +74,7 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createTokenRenameApi, // Rename a token (#454)
   createTailwindApi, // Tailwind class edits (#732)
   createStyleEditApi, // Direct write into the element's own CSS rule (#1373)
+  createMotionApi, // Motion in source: GET/POST /api/motion (MO-2, #1533)
   createNewTokenApi, // New token from the Tokens tab (#494)
   createIconsApi, // Icon picker (#473)
   createSetAttrApi, // Add label (#505)

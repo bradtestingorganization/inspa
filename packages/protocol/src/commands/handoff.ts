@@ -23,6 +23,14 @@ export const HandoffResultSchema = z.looseObject({
   manualSteps: z.string().optional(),
   manualReason: z.string().optional(),
   warning: z.string().optional(),
+  /** Pushed with git when `gh` couldn't open the PR, or by a push-only hand-off: the host's "new pull request" page. */
+  compareUrl: z.string().optional(),
+  prTitle: z.string().optional(),
+  prBody: z.string().optional(),
+  /** The changes went onto this open pull request's branch. */
+  addedToPr: z.string().optional(),
+  /** A push-only hand-off (`push: true`) pushed the branch and opened no PR. */
+  pushed: z.literal(true).optional(),
 });
 
 /** A session handoff's result (core `SessionHandoffResult`). Each `steps` entry is core's `SessionStep`. */
@@ -50,7 +58,7 @@ export const handOffSessionCommand = defineCommand({
   group: "handoff",
   method: "POST",
   path: "/api/session/handoff",
-  summary: "Build one branch and draft PR from the session's ticked steps; the files and the session never change.",
+  summary: "Build one branch and draft PR (or, with push, only push the branch) from the session's ticked steps; the files and the session never change.",
   request: z.object({
     /** Unticked steps. */
     exclude: z.array(z.number().int().positive()).nullish(),
@@ -59,6 +67,8 @@ export const handOffSessionCommand = defineCommand({
     excludeNotes: z.array(z.string()).optional(),
     /** One commit per step instead of one for the session. */
     commitPerStep: z.boolean().optional(),
+    /** Push the branch and open no PR ("I ship code" Push); a branch with an open PR is added to. */
+    push: z.boolean().optional(),
     flowReports: z.array(HandoffFlowReportSchema).nullish(),
     /** Prototype screens to promote to real pages. */
     prototypes: z.array(z.object({ slug: z.string(), file: z.string(), route: z.string() })).optional(),
