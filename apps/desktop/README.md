@@ -107,6 +107,7 @@ The Mac disk image comes from `scripts/package-macos.mjs`, which signs the app b
 ad-hoc without a certificate; with one, every file in `macho.txt` and then the app with the hardened runtime and `src-tauri/entitlements.plist`, then the image; with an App Store Connect key, the image is notarized and stapled.
 On Windows, a certificate makes the workflow write `src-tauri/tauri.sign.json` (its thumbprint), which `build-windows.mjs --config tauri.sign.json` hands to Tauri to sign the app and the installer.
 Each switches on only when its secrets exist; the list is at the top of `release.yml`. Without them the run warns and still releases unsigned builds.
+Cloud works the same way from the Actions **variable** (not a secret: it is a public key) `VITE_INSPA_CLOUD_PUBLIC_KEY`, base64 SPKI of the ECDSA P-256 key the private Cloud repo signs its UI bundle with: the build inlines it into the editor, and the "Cloud bundle key" step (`scripts/check-cloud-key.mjs`, tests: `npx vitest run apps/desktop/test/check-cloud-key.test.ts`) fails the run if it is set but not an importable P-256 key or not in the built `packages/ui/dist`. Without it the job summary says Cloud is off in this release, and the app never mounts the Cloud bundle.
 
 ## Auto-update
 

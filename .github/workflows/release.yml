@@ -20,6 +20,14 @@
 # With them the apps carry the public key and check for updates, each update bundle (the signed .app as .tar.gz, the
 # Windows installer) gets a .sig, and the release gets latest.json. Without them the apps never check for updates and
 # the job summary says the updater was skipped.
+#
+# Cloud (#1541) switches on when the repository (or `release` environment) has the Actions VARIABLE, not a secret (it
+# is a public key):
+#   Cloud bundle key     VITE_INSPA_CLOUD_PUBLIC_KEY (base64 SPKI, ECDSA P-256: the public half of the key the private
+#                        Cloud repo signs its UI bundle with)
+# The build inlines it into the editor, which mounts the Cloud bundle only when its signature checks against it (master
+# doc › E15 SY-8). After the build, a step fails the run if the variable is set but the key is not in the built app;
+# without the variable the job summary says Cloud is off in this release.
 name: release
 run-name: "release ${{ inputs.version || github.ref_name }}"
 
@@ -63,6 +71,8 @@ jobs:
       MAC_NOTARIZE: ${{ secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
       WIN_SIGN: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
       UPDATER: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.TAURI_UPDATER_PUBKEY != '' }}
+      # Job-wide, so `npm run build` and anything Tauri's bundling builds again both see it. Empty when unset.
+      VITE_INSPA_CLOUD_PUBLIC_KEY: ${{ vars.VITE_INSPA_CLOUD_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
       - name: Version
@@ -87,6 +97,10 @@ jobs:
         run: cargo tauri --version 2>/dev/null | grep -q "$TAURI_CLI_VERSION" || cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      # ---- Cloud bundle key (#1541) -----------------------------------------------------------------------------
+      # Fails if VITE_INSPA_CLOUD_PUBLIC_KEY is set but not a P-256 key or not in the built UI; a notice when unset.
+      - name: Cloud bundle key
+        run: node apps/desktop/scripts/check-cloud-key.mjs packages/ui/dist
       - run: mkdir out
         shell: bash
 
