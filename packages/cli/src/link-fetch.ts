@@ -146,7 +146,11 @@ type PinnedLookup = (
 /** A `lookup` for `net.connect` that answers only the addresses already checked, never the resolver. */
 function pinnedLookup(addrs: readonly Resolved[]): PinnedLookup {
   return (_hostname, options, cb) => {
-    if (options?.all) cb(null, addrs.map((a) => ({ address: a.address, family: a.family })));
+    if (options?.all)
+      cb(
+        null,
+        addrs.map((a) => ({ address: a.address, family: a.family })),
+      );
     else cb(null, addrs[0]!.address, addrs[0]!.family);
   };
 }
@@ -173,7 +177,9 @@ function requestPinned(u: URL, addrs: readonly Resolved[], signal: AbortSignal):
 
 /** Reads at most `max` bytes of the body (decoded if the server compressed it anyway), then drops the connection. */
 async function readCapped(res: IncomingMessage, max: number): Promise<string> {
-  const enc = String(res.headers["content-encoding"] ?? "").toLowerCase().trim();
+  const enc = String(res.headers["content-encoding"] ?? "")
+    .toLowerCase()
+    .trim();
   const body: Readable =
     enc === "gzip" || enc === "x-gzip"
       ? res.pipe(createGunzip())

@@ -34,7 +34,16 @@ const EMBEDDED_PRIVATE = [
 
 const OTHER_PRIVATE = ["::", "::1", "0:0:0:0:0:0:0:1", "fc00::1", "fd12:3456::1", "fe80::1", "fe80::1%eth0", "febf::1", "fec0::1", "ff02::1", "100::1"];
 
-const PUBLIC = ["2606:4700:4700::1111", "2001:4860:4860::8888", "::ffff:93.184.216.34", "::ffff:5db8:d822", "64:ff9b::808:808", "2002:808:808::1", "93.184.216.34", "1.1.1.1"];
+const PUBLIC = [
+  "2606:4700:4700::1111",
+  "2001:4860:4860::8888",
+  "::ffff:93.184.216.34",
+  "::ffff:5db8:d822",
+  "64:ff9b::808:808",
+  "2002:808:808::1",
+  "93.184.216.34",
+  "1.1.1.1",
+];
 
 describe("isPrivateAddress (#1750)", () => {
   it("is true for a private or loopback v4 address in every IPv6 embedding, literal and URL-normalised", () => {
@@ -135,7 +144,10 @@ describe("fetchLinkPage pins the connection to the checked address (#1750)", () 
       const look = stubLookup(["::ffff:127.0.0.1"]);
       const page = await fetchLinkPage(`http://${start}/go?to=${encodeURIComponent(to)}`, { allowHosts: [start], lookup: look });
       expect(page, to).toEqual({ ok: false, reason: "blocked" });
-      expect(hits.map((h) => h.url.split("?")[0]), to).toEqual(["/go"]);
+      expect(
+        hits.map((h) => h.url.split("?")[0]),
+        to,
+      ).toEqual(["/go"]);
     }
   });
 });
