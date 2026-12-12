@@ -63,12 +63,19 @@ function workspace(prefix: string, apps: string[], top: "none" | "app" | "server
   // React 19.1: a supported stack, so the open goes straight to the editor (19.0 stops on the stack note, #1617).
   else write("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.1.0" }));
   for (const app of apps) {
-    write(`apps/${app}/package.json`, JSON.stringify({ name: `@acme/${app}`, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { react: "^19.0.0" } }));
+    write(
+      `apps/${app}/package.json`,
+      JSON.stringify({ name: `@acme/${app}`, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { react: "^19.0.0" } }),
+    );
     write(`apps/${app}/vite.config.js`, "export default {};\n");
     write(`apps/${app}/dev.mjs`, DEV(app));
     if (fresh) write(`apps/${app}/.env.example`, "# Where the API lives\nAPI_URL=\n");
   }
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "baseline", "--no-gpg-sign"]]) {
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["add", "-A"],
+    ["commit", "-q", "-m", "baseline", "--no-gpg-sign"],
+  ]) {
     const r = spawnSync("git", args, { cwd: root, encoding: "utf8", env: { ...process.env, ...launcher!.gitEnv } });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
   }
@@ -305,7 +312,9 @@ test("an editor that fails to start leaves nothing running, and the page says th
   test.setTimeout(300_000);
   // This folder can start a dev server but is no app, so its editor cannot start (it would have to ask which app).
   // The page never sends such a folder on by itself: here the look that would show the list is answered "nothing to choose".
-  await page.route("**/api/launcher/apps", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { chooseApp: null, root: null } }) : route.continue()));
+  await page.route("**/api/launcher/apps", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ json: { chooseApp: null, root: null } }) : route.continue(),
+  );
   await page.goto(url);
   await openFolder(page, broken);
   await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible();
@@ -316,7 +325,14 @@ test("an editor that fails to start leaves nothing running, and the page says th
   // The app did start (it wrote the port it listened on); nothing answers there now, and the launcher lists no app for the folder.
   const port = Number(readFileSync(join(broken, "port.txt"), "utf8"));
   expect(port).toBeGreaterThan(0);
-  await expect.poll(async () => fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)).toBe(false);
+  await expect
+    .poll(async () =>
+      fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000) }).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(false);
   expect((await servers()).filter((s) => s.path.startsWith(broken))).toEqual([]);
   if (process.platform !== "win32") expect(spawnSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8" }).stdout.trim()).toBe("");
   // The home shows no card for it either.

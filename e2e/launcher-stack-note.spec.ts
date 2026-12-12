@@ -74,8 +74,14 @@ test.beforeAll(async () => {
     join(react190, "vite.config.js"),
     'import { defineConfig } from "vite";\nimport react from "@vitejs/plugin-react";\n\nexport default defineConfig({\n  plugins: [react()],\n});\n',
   );
-  writeFileSync(join(react190, "index.html"), '<!doctype html><title>React 19.0 app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script>');
-  writeFileSync(join(react190, "src", "main.jsx"), 'import { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")).render(<h1>React 19.0 app</h1>);\n');
+  writeFileSync(
+    join(react190, "index.html"),
+    '<!doctype html><title>React 19.0 app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script>',
+  );
+  writeFileSync(
+    join(react190, "src", "main.jsx"),
+    'import { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")).render(<h1>React 19.0 app</h1>);\n',
+  );
   writeFileSync(join(react190, "dev.mjs"), DEV("React 19.0 app"));
   stubPackages(react190);
 

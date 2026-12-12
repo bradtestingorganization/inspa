@@ -188,7 +188,13 @@ for (const s of STACKS) {
       at.open = Date.now();
       // A stack the support matrix has a note for (Next 16 on Turbopack) shows it once before the editor (#1617, ON-2):
       // go on past it the way a person does. Other stacks go straight to the editor, and the click is dropped.
-      await Promise.race([onEditor, page.getByRole("button", { name: "Open the project" }).click({ timeout: 240_000 }).catch(() => {})]);
+      await Promise.race([
+        onEditor,
+        page
+          .getByRole("button", { name: "Open the project" })
+          .click({ timeout: 240_000 })
+          .catch(() => {}),
+      ]);
       await onEditor;
       at.dev = Date.now();
       await page.waitForFunction(() => (window as unknown as { __readyAt?: number }).__readyAt !== undefined, null, { timeout: 180_000 });
