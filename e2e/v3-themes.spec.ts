@@ -396,6 +396,15 @@ test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light
 }, info) => {
   test.setTimeout(180_000);
   const dir = process.env.INSPA_POLISH_DIR;
+  // Each open() is an editor at rest, with no rail panel: the open panel survives a reload (Rail.tsx,
+  // `inspa:open-panel`), so the Screens panel the 1440 Axe pass opens would come back over the frame headers at 1024.
+  await page.addInitScript(() => {
+    try {
+      localStorage.removeItem("inspa:open-panel");
+    } catch {
+      // Storage blocked: the rail starts closed anyway.
+    }
+  });
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const size of [
