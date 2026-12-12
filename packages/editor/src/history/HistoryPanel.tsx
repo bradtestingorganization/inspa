@@ -1123,16 +1123,9 @@ function ChangeOpened({
 const SHOT_POLL_MS = 1500;
 const SHOT_POLL_TRIES = 12;
 
-/**
- * #1711 (T-MO-08): a step's settled pictures (no longer pending), kept per host function like `diffCache`, so reopening a
- * long History draws each card's pictures in its first render instead of asking the daemon for every turn again and
- * re-rendering each card as its answer lands.
- */
-const shotsCache = new WeakMap<(n: number) => Promise<StepShotsView>, Map<number, StepShotsView>>();
-
 function useStepShots(n: number): StepShotsView | null {
   const { loadStepShots } = useCommands();
-  const [shots, setShots] = useState<StepShotsView | null>(() => (loadStepShots ? (shotsCache.get(loadStepShots)?.get(n) ?? null) : null));
+  const [shots, setShots] = useState<StepShotsView | null>(null);
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1140,21 +1133,11 @@ function useStepShots(n: number): StepShotsView | null {
       setShots({ why: "No picture for this change" });
       return;
     }
-    let settled = shotsCache.get(loadStepShots);
-    const known = settled?.get(n);
-    if (known) {
-      setShots(known);
-      return;
-    }
     const ask = (tries: number) =>
       loadStepShots(n).then(
         (r) => {
           if (!live) return;
           setShots(r);
-          if (!r.pending) {
-            if (!settled) shotsCache.set(loadStepShots, (settled = new Map()));
-            settled.set(n, r);
-          }
           if (r.pending && tries > 0) timer = setTimeout(() => void ask(tries - 1), SHOT_POLL_MS);
         },
         () => live && setShots({ why: "No picture for this change" }),
