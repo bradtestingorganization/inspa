@@ -1359,7 +1359,8 @@ export async function pickSummaryForHandoff(
       }
       if (t.criteria.length) lines.push(`- **Criteria:** ${t.criteria.map((c) => text(c, 120)).join(", ")}`);
       lines.push(`- **Picked ${t.option}:** ${t.why ? text(t.why) : "_no reason given_"}`);
-      for (const l of t.losers) lines.push(`- **${l.option} not picked:** ${l.reasons.length ? l.reasons.map((r) => text(r)).join("; ") : "_no reason given_"}`);
+      for (const l of t.losers)
+        lines.push(`- **${l.option} not picked:** ${l.reasons.length ? l.reasons.map((r) => text(r)).join("; ") : "_no reason given_"}`);
       const won = metric.get(t.winner);
       if (won) {
         const others = options.filter((o) => o.id !== t.winner && metric.has(o.id)).map((o) => `${o.option} ${pickMetricNote(metric.get(o.id)!)}`);
