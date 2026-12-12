@@ -384,14 +384,30 @@ const longTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).max;
 /**
  * T-MO-08's `longTasksStop` (#1135): the longest time the page owned in one task or frame, ms (`owned` in
  * e2e/long-task-attribution.mjs), not the frame's whole duration. The reading's entry is in `longTaskRecords`.
+ * It lets the gesture's last frame end first (`frameEnd`, #1599): a long animation frame is reported only once its
+ * render is done, after the `longtask` that ran in it, so without that wait `settle` can't pair a longtask with its
+ * frame. On #1719's CI run a 62 ms longtask was read raw although it sat in a 162.1 ms frame owning 2.9 ms: the frame
+ * arrived after the round's `takeRecords`, in the next round's observer.
  */
-const motionTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).owned;
-const longTasksEnd = async (doc: Doc) => {
+const motionTasksStop = async (doc: Doc) => (await longTasksEnd(doc, true)).owned;
+const longTasksEnd = async (doc: Doc, frameEnd = false) => {
   const {
     max,
     owned: ownedMax,
     kept,
-  } = await doc.evaluate(() => {
+  } = await doc.evaluate(async (frameEnd) => {
+    // Two animation frames: the frame the gesture ended in has rendered, so its long-animation-frame entry is queued
+    // for `takeRecords`. A hidden page runs no animation frames, hence the 1 s cap.
+    if (frameEnd)
+      await new Promise<void>((done) => {
+        const cap = setTimeout(done, 1000);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            clearTimeout(cap);
+            done();
+          }),
+        );
+      });
     const w = window as unknown as {
       __lt?: {
         obs: PerformanceObserver;
@@ -411,7 +427,7 @@ const longTasksEnd = async (doc: Doc) => {
     delete w.__lt;
     const top = state.top();
     return { max: state.max, owned: state.ownedMax, kept: top && !state.kept.includes(top) ? [...state.kept, top] : state.kept };
-  });
+  }, frameEnd);
   longTaskRecords.push(...(kept as LongTaskEntry[]));
   return { max, owned: ownedMax };
 };
