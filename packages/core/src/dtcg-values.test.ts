@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseJsonTokens } from "./context.js";
 import { cssToDtcgColor, cssToDtcgDimension, dtcgColorToCss, dtcgDimensionToCss } from "./dtcg-values.js";
+import { renameToken } from "./edit/rename-token.js";
 import { JsonTokenError, scanJsonTokens, setJsonTokenValue } from "./edit/token-json.js";
+import { setTokenValue } from "./edit/token-value.js";
 import { readTokenModel } from "./token-model.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -149,6 +151,13 @@ describe("DTCG 2025.10 values: writing", () => {
     expect(parseJsonTokens(JSON.parse(out))[0]!.themes).toEqual({ dark: "#000000" });
   });
 
+  it("a string base value with an object-valued mode reads and writes that mode in place", () => {
+    const text = `{ "c": { "$type": "color", "$value": "#ffffff", "$extensions": { "mode": { "dark": { "colorSpace": "srgb", "components": [0, 0, 0], "hex": "#000000" } } } } }`;
+    expect(parseJsonTokens(JSON.parse(text))[0]!.themes).toEqual({ dark: "#000000" });
+    const out = setJsonTokenValue(text, "--c", "#ffffff", "dark");
+    expect(JSON.parse(out).c.$extensions.mode.dark).toEqual({ colorSpace: "srgb", components: [1, 1, 1], hex: "#ffffff" });
+  });
+
   it("property-level $ref and $extends are read-only with a reason", () => {
     const text = JSON.stringify({
       color: {
@@ -164,6 +173,44 @@ describe("DTCG 2025.10 values: writing", () => {
     expect(decls.find((d) => d.name === "--color-brand")!.readOnly).toBeUndefined();
     expect(() => setJsonTokenValue(text, "--color-mixed", "#ffffff")).toThrow(/\$ref/);
     expect(() => setJsonTokenValue(text, "--ext-x", "#ffffff")).toThrow(/\$extends/);
+  });
+});
+
+describe("DTCG 2025.10 values through the engine's token writes", () => {
+  it("setTokenValue: every definition written back (and a colour in another notation) changes no bytes", async () => {
+    const root = project(DTCG);
+    const before = read(root);
+    let writes = 0;
+    for (const t of readTokenModel(root)) {
+      for (const d of t.definitions) {
+        await setTokenValue(root, { name: t.name, value: d.value, mode: d.mode });
+        writes++;
+      }
+    }
+    expect(writes).toBeGreaterThan(10);
+    // Same colour, other notation: the splice runs and finds nothing to change.
+    await setTokenValue(root, { name: "--color-brand-500", value: "rgb(59 91 219)" });
+    expect(read(root)).toBe(before);
+  });
+
+  it("a dark-mode edit through setTokenValue is a one-line diff in tokens.json", async () => {
+    const root = project(DTCG);
+    const before = read(root);
+    const r = await setTokenValue(root, { name: "--color-neutral-100", value: "#123456", mode: "dark" });
+    expect(r.tokensFile).toBe("tokens.json");
+    expect(changedLines(before, read(root))).toHaveLength(1);
+    expect(readTokenModel(root).find((e) => e.name === "--color-neutral-100")!.values).toEqual({ base: "#f1f3f5", dark: "#123456" });
+  });
+
+  it("an alias by $ref keeps pointing after its target is edited or renamed", async () => {
+    const root = project(DTCG);
+    await setTokenValue(root, { name: "--color-brand-600", value: "#ff3366" });
+    expect(readTokenModel(root).find((e) => e.name === "--color-accent")!.resolved.base).toBe("#ff3366");
+    await renameToken(root, { from: "--color-brand-600", to: "--color-brand-650" });
+    expect(read(root)).toContain('"accent": { "$value": { "$ref": "#/color/brand/650/$value" } }');
+    const accent = readTokenModel(root).find((e) => e.name === "--color-accent")!;
+    expect(accent.aliases.base![0]).toBe("--color-brand-650");
+    expect(accent.resolved.base).toBe("#ff3366");
   });
 });
 

@@ -232,16 +232,16 @@ export function scanJsonTokens(text: string): JsonTokenScan {
     // A token node inside another token node is not read (parseJsonTokens stops at the outer one).
     if ([...tokenNodes].some((t) => key(obj.path).startsWith(`${t}\u0000`))) continue;
     tokenNodes.add(key(obj.path));
-    if (od) {
-      declarations.push(od);
-      for (const mk of ["mode", "modes"]) {
-        const modes = objects.get(key([...obj.path, "$extensions", mk]));
-        for (const m of modes?.members ?? []) {
-          const md = objectDecl(obj.path, m.key, [...obj.path, "$extensions", mk, m.key]);
-          if (md) declarations.push(md);
-        }
+    if (od) declarations.push(od);
+    else declarations.push({ name: nameOf(obj.path), path: obj.path, mode: BASE_MODE, value: v!.value, start: v!.start, end: v!.end, line: lineOf(text, v!.start) });
+    // Object-valued modes (string ones are leaves, below), as parseJsonTokens reads them.
+    for (const mk of ["mode", "modes"]) {
+      const modes = objects.get(key([...obj.path, "$extensions", mk]));
+      for (const m of modes?.members ?? []) {
+        const md = objectDecl(obj.path, m.key, [...obj.path, "$extensions", mk, m.key]);
+        if (md) declarations.push(md);
       }
-    } else declarations.push({ name: nameOf(obj.path), path: obj.path, mode: BASE_MODE, value: v!.value, start: v!.start, end: v!.end, line: lineOf(text, v!.start) });
+    }
   }
   for (const l of leaves) {
     const owner = [...tokenNodes].find((t) => key(l.path).startsWith(`${t}\u0000`));
@@ -452,6 +452,12 @@ export function renameJsonTokenInText(text: string, from: string, to: string): s
       const prefix = `--${group.join("-")}${group.length ? "-" : ""}`;
       if (!to.startsWith(prefix) || to.length === prefix.length) continue;
       next = [...group, to.slice(prefix.length)].join(".");
+    }
+    // A whole-token DTCG `$ref` (#1694): rewrite its pointer.
+    const ref = d.object ? scan.leaves.find((l) => key(l.path) === key([...d.object!.valuePath, "$ref"])) : undefined;
+    if (ref) {
+      edits.push({ start: ref.start, end: ref.end, text: JSON.stringify(dtcgAliasRef(`{${next}}`)) });
+      continue;
     }
     const raw = text.slice(d.start, d.end);
     edits.push({ start: d.start, end: d.end, text: raw.replace(`{${dotted}}`, `{${next}}`) });
