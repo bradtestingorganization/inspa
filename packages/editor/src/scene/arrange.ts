@@ -10,13 +10,7 @@
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
 import { absOrigin, newLayerId, type Rect } from "./draw.js";
 
-export type AlignEdge =
-  | "left"
-  | "hcenter"
-  | "right"
-  | "top"
-  | "vcenter"
-  | "bottom";
+export type AlignEdge = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
 export type Axis = "h" | "v";
 export type ZMove = "front" | "forward" | "backward" | "back";
 
@@ -24,8 +18,7 @@ export type ZMove = "front" | "forward" | "backward" | "back";
 export const GROUP_NAME = "Group";
 
 /** The ids that are still in the scene, in the order given, without duplicates. */
-const live = (scene: Scene, ids: readonly string[]) =>
-  [...new Set(ids)].filter((id) => scene.layers[id]);
+const live = (scene: Scene, ids: readonly string[]) => [...new Set(ids)].filter((id) => scene.layers[id]);
 
 /** A layer's box on the canvas. */
 export function canvasBox(scene: Scene, id: string): Rect {
@@ -67,11 +60,7 @@ const moveBy = (l: Layer, dx: number, dy: number): SceneOp[] =>
  * Align the picked layers to one edge or centre of the box around them. A single layer aligns to its frame (the canvas
  * has no edge, so a top-level layer alone does nothing). Locked layers stay put.
  */
-export function alignOps(
-  scene: Scene,
-  ids: readonly string[],
-  edge: AlignEdge,
-): SceneOp[] {
+export function alignOps(scene: Scene, ids: readonly string[], edge: AlignEdge): SceneOp[] {
   const picked = live(scene, ids);
   if (!picked.length) return [];
   let target: Rect;
@@ -105,18 +94,12 @@ export function alignOps(
  * Distribute three or more picked layers so the gaps between them are equal along `axis`; the first and last (by
  * position) stay where they are. Locked layers keep their place but still count.
  */
-export function distributeOps(
-  scene: Scene,
-  ids: readonly string[],
-  axis: Axis,
-): SceneOp[] {
+export function distributeOps(scene: Scene, ids: readonly string[], axis: Axis): SceneOp[] {
   const picked = live(scene, ids);
   if (picked.length < 3) return [];
   const at = (r: Rect) => (axis === "h" ? r.x : r.y);
   const size = (r: Rect) => (axis === "h" ? r.w : r.h);
-  const items = picked
-    .map((id) => ({ id, r: canvasBox(scene, id) }))
-    .sort((a, b) => at(a.r) - at(b.r) || a.id.localeCompare(b.id));
+  const items = picked.map((id) => ({ id, r: canvasBox(scene, id) })).sort((a, b) => at(a.r) - at(b.r) || a.id.localeCompare(b.id));
   const first = items[0]!.r;
   const last = items[items.length - 1]!.r;
   const span = at(last) + size(last) - at(first);
@@ -139,11 +122,7 @@ export function distributeOps(
  * Move the picked layers in z-order among their siblings: to the front or back, or one step forward or backward
  * (past the next sibling that isn't picked). Picked layers keep their order among themselves.
  */
-export function zOrderOps(
-  scene: Scene,
-  ids: readonly string[],
-  move: ZMove,
-): SceneOp[] {
+export function zOrderOps(scene: Scene, ids: readonly string[], move: ZMove): SceneOp[] {
   const picked = new Set(live(scene, ids));
   const byParent = new Map<string, string[]>();
   for (const id of picked) {
@@ -154,21 +133,12 @@ export function zOrderOps(
   for (const [parent] of byParent) {
     const before = scene.children[parent] ?? [];
     let after: string[];
-    if (move === "front")
-      after = [
-        ...before.filter((id) => !picked.has(id)),
-        ...before.filter((id) => picked.has(id)),
-      ];
-    else if (move === "back")
-      after = [
-        ...before.filter((id) => picked.has(id)),
-        ...before.filter((id) => !picked.has(id)),
-      ];
+    if (move === "front") after = [...before.filter((id) => !picked.has(id)), ...before.filter((id) => picked.has(id))];
+    else if (move === "back") after = [...before.filter((id) => picked.has(id)), ...before.filter((id) => !picked.has(id))];
     else {
       after = [...before];
       const step = move === "forward" ? 1 : -1;
-      const order =
-        move === "forward" ? [...after.keys()].reverse() : [...after.keys()];
+      const order = move === "forward" ? [...after.keys()].reverse() : [...after.keys()];
       for (const i of order) {
         const id = after[i]!;
         if (!picked.has(id)) continue;
@@ -184,10 +154,7 @@ export function zOrderOps(
 }
 
 /** Reorder ops that turn `before` into `after` (same ids), touching only the ids whose place changed. */
-function reorderTo(
-  before: readonly string[],
-  after: readonly string[],
-): SceneOp[] {
+function reorderTo(before: readonly string[], after: readonly string[]): SceneOp[] {
   const ops: SceneOp[] = [];
   const cur = [...before];
   after.forEach((id, i) => {
@@ -200,21 +167,14 @@ function reorderTo(
 }
 
 /** True for a layer `ungroupOps` takes apart. */
-export const isGroup = (l: Layer | undefined): boolean =>
-  !!l && l.kind === "frame" && l.name === GROUP_NAME;
+export const isGroup = (l: Layer | undefined): boolean => !!l && l.kind === "frame" && l.name === GROUP_NAME;
 
 /**
  * Group the picked layers: a new group frame in their parent, around them, at the topmost one's place, and each moved
  * in keeping its place on the canvas and its order. They must share a parent; notes never join a group.
  */
-export function groupOps(
-  scene: Scene,
-  ids: readonly string[],
-  id: string = newLayerId(),
-): SceneOp[] {
-  const picked = live(scene, ids).filter(
-    (i) => scene.layers[i]!.kind !== "note",
-  );
+export function groupOps(scene: Scene, ids: readonly string[], id: string = newLayerId()): SceneOp[] {
+  const picked = live(scene, ids).filter((i) => scene.layers[i]!.kind !== "note");
   if (!picked.length) return [];
   const parent = scene.layers[picked[0]!]!.parent;
   if (picked.some((i) => scene.layers[i]!.parent !== parent)) return [];
@@ -289,36 +249,19 @@ export interface Duplicated {
  * Duplicate the picked layers (with everything inside them), each right above its original, offset by `offset` px, so
  * the copy is seen. Pass `{ x: 0, y: 0 }` for a copy in place (⌥-drag moves it after).
  */
-export function duplicateOps(
-  scene: Scene,
-  ids: readonly string[],
-  offset = { x: 10, y: 10 },
-  makeId: () => string = newLayerId,
-): Duplicated {
+export function duplicateOps(scene: Scene, ids: readonly string[], offset = { x: 10, y: 10 }, makeId: () => string = newLayerId): Duplicated {
   const picked = live(scene, ids);
   // A layer inside another picked one is copied with it, not twice.
   const covered = (id: string) => {
-    for (
-      let p = scene.layers[id]!.parent;
-      p;
-      p = scene.layers[p]?.parent ?? null
-    )
-      if (picked.includes(p)) return true;
+    for (let p = scene.layers[id]!.parent; p; p = scene.layers[p]?.parent ?? null) if (picked.includes(p)) return true;
     return false;
   };
   const roots = picked.filter((id) => !covered(id));
   const ops: SceneOp[] = [];
-  const copy = (
-    id: string,
-    parent: string | null,
-    top: boolean,
-    index?: number,
-  ): string => {
+  const copy = (id: string, parent: string | null, top: boolean, index?: number): string => {
     const l = scene.layers[id]!;
     const nid = makeId();
-    const box = top
-      ? { ...l.box, x: l.box.x + offset.x, y: l.box.y + offset.y }
-      : l.box;
+    const box = top ? { ...l.box, x: l.box.x + offset.x, y: l.box.y + offset.y } : l.box;
     ops.push({
       op: "create",
       layer: { ...l, id: nid, parent, box } as Layer,
@@ -329,8 +272,7 @@ export function duplicateOps(
   };
   // Back to front within each parent, so each copy lands right above its original: the copies made before it in the same
   // parent sit below it and push it up one place each.
-  const place = (id: string) =>
-    (scene.children[scene.layers[id]!.parent ?? ""] ?? []).indexOf(id);
+  const place = (id: string) => (scene.children[scene.layers[id]!.parent ?? ""] ?? []).indexOf(id);
   const made = new Map<string, string>();
   const done = new Map<string, number>();
   for (const id of [...roots].sort((a, b) => place(a) - place(b))) {
@@ -352,12 +294,7 @@ export type TreeDrop = "above" | "below" | "inside";
  * canvas. The panel lists topmost first, so "above" a row is the next place up in its parent's children. A note stays on
  * the canvas (DR-13); a layer never goes under itself. Empty when nothing would change.
  */
-export function treeDropOps(
-  scene: Scene,
-  id: string,
-  target: string,
-  where: TreeDrop,
-): SceneOp[] {
+export function treeDropOps(scene: Scene, id: string, target: string, where: TreeDrop): SceneOp[] {
   const l = scene.layers[id];
   const t = scene.layers[target];
   if (!l || !t || id === target) return [];
@@ -369,26 +306,17 @@ export function treeDropOps(
     index = undefined; // the top of the frame
   } else {
     parent = t.parent ?? null;
-    const siblings = (scene.children[parent ?? ""] ?? []).filter(
-      (c) => c !== id,
-    );
+    const siblings = (scene.children[parent ?? ""] ?? []).filter((c) => c !== id);
     const at = siblings.indexOf(target);
     index = where === "above" ? at + 1 : at;
   }
   if (l.kind === "note") parent = null;
   // A frame can't go into itself or anything under it.
-  for (let up = parent; up; up = scene.layers[up]?.parent ?? null)
-    if (up === id) return [];
+  for (let up = parent; up; up = scene.layers[up]?.parent ?? null) if (up === id) return [];
   const from = l.parent ?? null;
   const now = (scene.children[from ?? ""] ?? []).indexOf(id);
-  if (
-    parent === from &&
-    (index ?? (scene.children[from ?? ""] ?? []).length - 1) === now
-  )
-    return [];
-  const ops: SceneOp[] = [
-    { op: "move", id, parent, ...(index !== undefined ? { index } : {}) },
-  ];
+  if (parent === from && (index ?? (scene.children[from ?? ""] ?? []).length - 1) === now) return [];
+  const ops: SceneOp[] = [{ op: "move", id, parent, ...(index !== undefined ? { index } : {}) }];
   if (parent !== from) {
     const abs = absOrigin(scene, id);
     const base = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
@@ -408,19 +336,11 @@ export function treeDropOps(
 }
 
 /** The ops of hiding or locking the layers `ids` (⇧⌘H, ⇧⌘L, the Layers row's eye and lock): all on if any is off, else all off. */
-export function toggleFlagOps(
-  scene: Scene,
-  ids: readonly string[],
-  flag: "hidden" | "locked",
-): SceneOp[] {
+export function toggleFlagOps(scene: Scene, ids: readonly string[], flag: "hidden" | "locked"): SceneOp[] {
   const ls = live(scene, ids).map((id) => scene.layers[id]!);
   if (!ls.length) return [];
   const on = ls.some((l) => !l[flag]);
-  return ls.map((l) =>
-    on
-      ? { op: "update", id: l.id, patch: { [flag]: true } }
-      : { op: "update", id: l.id, patch: {}, unset: [flag] },
-  );
+  return ls.map((l) => (on ? { op: "update", id: l.id, patch: { [flag]: true } } : { op: "update", id: l.id, patch: {}, unset: [flag] }));
 }
 
 /** The op of renaming a layer; an empty name goes back to its kind. */
@@ -429,11 +349,7 @@ export function renameOps(scene: Scene, id: string, name: string): SceneOp[] {
   if (!l) return [];
   const n = name.trim();
   if ((l.name ?? "") === n) return [];
-  return [
-    n
-      ? { op: "update", id, patch: { name: n } }
-      : { op: "update", id, patch: {}, unset: ["name"] },
-  ];
+  return [n ? { op: "update", id, patch: { name: n } } : { op: "update", id, patch: {}, unset: ["name"] }];
 }
 
 /** What ⌘C holds: the scene as it was at the copy and the picked layers (a layer inside another picked one goes with it). */
@@ -445,12 +361,7 @@ export interface Clip {
 export function copyClip(scene: Scene, ids: readonly string[]): Clip | null {
   const picked = live(scene, ids);
   const covered = (id: string) => {
-    for (
-      let p = scene.layers[id]!.parent;
-      p;
-      p = scene.layers[p]?.parent ?? null
-    )
-      if (picked.includes(p)) return true;
+    for (let p = scene.layers[id]!.parent; p; p = scene.layers[p]?.parent ?? null) if (picked.includes(p)) return true;
     return false;
   };
   const roots = picked.filter((id) => !covered(id));
@@ -463,41 +374,28 @@ export function copyClip(scene: Scene, ids: readonly string[]): Clip | null {
  * Between frames a layer keeps its place in the frame; onto the canvas it keeps its place on the canvas; from the canvas
  * into a frame it keeps its canvas place, pulled inside the frame. A note never goes into a frame (DR-13).
  */
-export function pasteOps(
-  scene: Scene,
-  clip: Clip,
-  into: string | null | undefined,
-  makeId: () => string = newLayerId,
-): Duplicated {
+export function pasteOps(scene: Scene, clip: Clip, into: string | null | undefined, makeId: () => string = newLayerId): Duplicated {
   const src = clip.scene;
   const ops: SceneOp[] = [];
   const ids: string[] = [];
-  const copy = (
-    id: string,
-    parent: string | null,
-    box: Layer["box"],
-  ): string => {
+  const copy = (id: string, parent: string | null, box: Layer["box"]): string => {
     const l = src.layers[id]!;
     const nid = makeId();
     ops.push({ op: "create", layer: { ...l, id: nid, parent, box } as Layer });
-    for (const kid of src.children[id] ?? [])
-      copy(kid, nid, src.layers[kid]!.box);
+    for (const kid of src.children[id] ?? []) copy(kid, nid, src.layers[kid]!.box);
     return nid;
   };
-  const frame = (id: string | null | undefined) =>
-    id && scene.layers[id]?.kind === "frame" ? id : null;
+  const frame = (id: string | null | undefined) => (id && scene.layers[id]?.kind === "frame" ? id : null);
   for (const id of clip.ids) {
     const l = src.layers[id];
     if (!l) continue;
-    const parent =
-      l.kind === "note" ? null : frame(into === undefined ? l.parent : into);
+    const parent = l.kind === "note" ? null : frame(into === undefined ? l.parent : into);
     let box = l.box;
     if (parent === null) box = { ...l.box, ...absOrigin(src, id) };
     else if (l.parent === null) {
       const o = absOrigin(scene, parent);
       const f = scene.layers[parent]!.box;
-      const clamp = (v: number, size: number, room: number) =>
-        Math.max(0, Math.min(v, Math.max(0, room - size)));
+      const clamp = (v: number, size: number, room: number) => Math.max(0, Math.min(v, Math.max(0, room - size)));
       box = {
         ...l.box,
         x: clamp(l.box.x - o.x, l.box.w, f.w),

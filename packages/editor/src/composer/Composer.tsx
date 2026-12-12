@@ -30,11 +30,7 @@ import "./composer.css";
 import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
-import {
-  driftOf,
-  OverlayContext,
-  type ElementRef,
-} from "../overlay/selection.js";
+import { driftOf, OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { runView, type RunView } from "../runs/checkView.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
@@ -42,19 +38,8 @@ import { drawnContext } from "../scene/draw.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import type { EditorCommands } from "../stores.js";
-import {
-  commandList,
-  onCommandsChange,
-  type ComposerCommand,
-} from "./commands.js";
-import {
-  attachmentProblem,
-  createComposerStore,
-  PERMISSION_LABEL,
-  promptAgent,
-  type ComposerStore,
-  type PermissionMode,
-} from "./store.js";
+import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
+import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
@@ -65,22 +50,8 @@ import { decideBridge } from "./deciding.js";
 import { DecideStrip } from "./DecideStrip.js";
 import { toast } from "../surfaces/toasts.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
-import {
-  agentName,
-  dropQuery,
-  mentionables,
-  mentionQuery,
-  mentionRows,
-  type Mention,
-} from "./mentions.js";
-import {
-  AgentMenu,
-  MentionChip,
-  MentionMenu,
-  ModeMenu,
-  PlusMenu,
-  type PlusItem,
-} from "./menus.js";
+import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
+import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
 import { ComposerTools } from "./tools.js";
 import { useDictation } from "./dictation.js";
 import { can } from "../people/roles.js";
@@ -89,17 +60,10 @@ import { useThreads } from "../people/threads.js";
 import { useRole, useYou } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
 import { focusCanvas, pulseSelection } from "../regions.js";
-import {
-  proposes,
-  REVIEWER_PLACEHOLDER,
-  reviewerHint,
-  reviewerNotes,
-  reviewerSendLabel,
-} from "./review.js";
+import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
 /** The editor's root (`.ed`), which the composer is placed in: its parent is the default chrome's `display: contents` wrapper (#1192), which has no box. */
-const editorRoot = (el: HTMLElement | null | undefined): HTMLElement | null =>
-  el?.closest<HTMLElement>(".ed") ?? el?.parentElement ?? null;
+const editorRoot = (el: HTMLElement | null | undefined): HTMLElement | null => el?.closest<HTMLElement>(".ed") ?? el?.parentElement ?? null;
 export { registerCommand, type ComposerCommand } from "./commands.js";
 export { useComposerAnchor, type ComposerRect } from "./anchor.js";
 export type { Mention, MentionKind } from "./mentions.js";
@@ -211,12 +175,7 @@ function useCommandList(): readonly ComposerCommand[] {
  * Selecting an element selects its frame too, so the elements replace their frames rather than add to them. With
  * `screens`, the element chip was taken off (⌫): the prompt goes to the screens the elements are on.
  */
-export function targetsFor(
-  selection: readonly string[],
-  frames: readonly Frame[],
-  elements: readonly ElementRef[] = [],
-  screens = false,
-): PromptTarget[] {
+export function targetsFor(selection: readonly string[], frames: readonly Frame[], elements: readonly ElementRef[] = [], screens = false): PromptTarget[] {
   const live = elements.filter((e) => frames.some((f) => f.id === e.frameId));
   if (live.length && !screens) {
     return live.map((e) => ({
@@ -232,9 +191,7 @@ export function targetsFor(
       },
     }));
   }
-  const ids = live.length
-    ? [...new Set(live.map((e) => e.frameId))]
-    : selection;
+  const ids = live.length ? [...new Set(live.map((e) => e.frameId))] : selection;
   return ids.flatMap((id) => {
     const f = frames.find((x) => x.id === id);
     return f ? [{ frameId: f.id, name: f.name }] : [];
@@ -254,8 +211,7 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
  * marks are its Make this).
  */
 /** A prompt's `view` field, left out when there is none. */
-const withView = (view: RunView | undefined): { view?: RunView } =>
-  view ? { view } : {};
+const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
 
 /** Nothing selected (#1134): the prompt still sends, and the agent finds what to change. */
 export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
@@ -264,11 +220,7 @@ export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
 export const SECTION_PLACEHOLDER = "Describe a change to every page";
 
 /** State 1 and 2: the placeholder names what will change. */
-export function placeholderFor(
-  targets: readonly PromptTarget[],
-  canPrompt: boolean,
-  reviewer = false,
-): string {
+export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
   if (reviewer) return REVIEWER_PLACEHOLDER;
   if (!canPrompt) return "Go to a screen, or type / for commands";
   // V3-08 CM-4: the chip names the target, so the placeholder never repeats it (it said "App").
@@ -285,20 +237,14 @@ const noSubscribe = () => () => {};
 /** CM-4: the overlay's selected elements, without re-rendering on hover. None when no overlay store is above. */
 function useElementSelection(): readonly ElementRef[] {
   const overlay = useContext(OverlayContext);
-  return useSyncExternalStore(
-    overlay ? overlay.subscribe : noSubscribe,
-    () => overlay?.getState().selection ?? NO_ELEMENTS,
-  );
+  return useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().selection ?? NO_ELEMENTS);
 }
 
 /**
  * `snapshots` is where the Go to rows' thumbnails come from (CM-11, "places with thumbnails"): the same snapshot tiles
  * the canvas draws its frames with (SH-3). None, the rows show the kit's loading fill.
  */
-export function Composer({
-  store: storeProp,
-  snapshots = NO_SNAPSHOTS,
-}: { store?: ComposerStore; snapshots?: SnapshotSource } = {}) {
+export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store?: ComposerStore; snapshots?: SnapshotSource } = {}) {
   const [own] = useState(() => storeProp ?? createComposerStore());
   const store = storeProp ?? own;
   const s = useStore(store);
@@ -368,22 +314,11 @@ export function Composer({
     setComposeTarget(null);
     const gone = indexes.map((i) => targets[i]!).filter(Boolean);
     const keepEls = elements.filter(
-      (e) =>
-        !gone.some(
-          (t) =>
-            t.frameId === e.frameId &&
-            (!t.element ||
-              (t.element.src === e.src && t.element.name === e.name)),
-        ),
+      (e) => !gone.some((t) => t.frameId === e.frameId && (!t.element || (t.element.src === e.src && t.element.name === e.name))),
     );
     overlay?.getState().setSelection(keepEls);
     // A screen stays selected only while an element of it does, or when it was not the chip taken off.
-    const keepFrames = [
-      ...new Set([
-        ...selection.filter((id) => !gone.some((t) => t.frameId === id)),
-        ...keepEls.map((e) => e.frameId),
-      ]),
-    ];
+    const keepFrames = [...new Set([...selection.filter((id) => !gone.some((t) => t.frameId === id)), ...keepEls.map((e) => e.frameId)])];
     view.setState({
       selection: keepFrames,
       selected: keepFrames[0] ?? null,
@@ -404,40 +339,25 @@ export function Composer({
     if (!listing || !onHostMentions) return;
     const off = onHostMentions(() => setHostRev((n) => n + 1));
     // They may have landed between the render that read them and this subscription.
-    if (hostMentions && hostMentions() !== hostRead.current)
-      setHostRev((n) => n + 1);
+    if (hostMentions && hostMentions() !== hostRead.current) setHostRev((n) => n + 1);
     return off;
   }, [listing, onHostMentions, hostMentions]);
   const mention = useMemo(
-    () =>
-      mq
-        ? mentionRows(
-            mentionables(frames, (hostRead.current = hostMentions?.() ?? [])),
-            mq.query,
-            s.mentions,
-          )
-        : null,
+    () => (mq ? mentionRows(mentionables(frames, (hostRead.current = hostMentions?.() ?? [])), mq.query, s.mentions) : null),
     // hostRev: hostMentions() has returned more since the last read.
     [mq?.query, mq?.start, frames, hostMentions, s.mentions, hostRev],
   );
   const menu = mention ? "mention" : s.menu === "mention" ? null : s.menu;
   const rows = useMemo(
-    () =>
-      s.open && !mention && !menu
-        ? suggestions({ text: s.text, goTo: s.goTo, commands: list, frames })
-        : [],
+    () => (s.open && !mention && !menu ? suggestions({ text: s.text, goTo: s.goTo, commands: list, frames }) : []),
     [s.open, s.text, s.goTo, list, frames, mention, menu],
   );
   const active = activeIndex(rows, s.active, s.goTo);
-  const mentionActive = mention
-    ? Math.min(Math.max(s.active, 0), Math.max(mention.rows.length - 1, 0))
-    : -1;
+  const mentionActive = mention ? Math.min(Math.max(s.active, 0), Math.max(mention.rows.length - 1, 0)) : -1;
 
   // A new selection brings its chip back.
   // Keyed on which elements, not the array: a hot reload finding the same ones again keeps the chip off.
-  const elementKey = elements
-    .map((e) => `${e.frameId} ${e.src} ${e.nth}`)
-    .join("\n");
+  const elementKey = elements.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join("\n");
   useEffect(() => {
     store.getState().setTargetCleared(false);
     if (elements.length || selection.length) setComposeTarget(null);
@@ -481,9 +401,7 @@ export function Composer({
       onCompose((r) => {
         const st = store.getState();
         st.setText(r.text);
-        for (const m of r.mentions ?? [])
-          if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id))
-            st.addMention(m);
+        for (const m of r.mentions ?? []) if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id)) st.addMention(m);
         setComposeTarget(r.target ?? null);
         st.setOpen(true);
         requestAnimationFrame(() => inputRef.current?.focus());
@@ -491,10 +409,7 @@ export function Composer({
     [store],
   );
   // ⌘K and ⌘P leave a modal sheet (SF-1) alone: focus never goes to the composer under it.
-  const isHidden = useCallback(
-    () => view.getState().chromeHidden || view.getState().sheet !== null,
-    [view],
-  );
+  const isHidden = useCallback(() => view.getState().chromeHidden || view.getState().sheet !== null, [view]);
   useComposerKeys(store, focus, isHidden);
   // Text attached from the canvas (a note's Turn into a prompt, FR-16) lands after what is typed, caret at its end.
   useEffect(
@@ -503,9 +418,7 @@ export function Composer({
         const next = withAttached(store.getState().text, text);
         store.getState().setText(next);
         focus();
-        requestAnimationFrame(() =>
-          inputRef.current?.setSelectionRange(next.length, next.length),
-        );
+        requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.length, next.length));
       }),
     [store, focus],
   );
@@ -520,9 +433,7 @@ export function Composer({
       const w = host?.clientWidth || window.innerWidth;
       const h = host?.clientHeight || window.innerHeight;
       view.getState().select(f.id);
-      createPanelCamera(view, () => ({ w, h })).fly(
-        flyTarget(view.getState().camera, f, w, h, null),
-      );
+      createPanelCamera(view, () => ({ w, h })).fly(flyTarget(view.getState().camera, f, w, h, null));
     },
     [view],
   );
@@ -556,9 +467,7 @@ export function Composer({
           const next = await peopleApi.addNote({ ...n, author: you });
           useThreads.getState().set(next);
           if (!proposes(text, mentions) || !can(role, "propose")) continue;
-          const pinned = [...next]
-            .reverse()
-            .find((x) => x.src === n.src && x.text === n.text);
+          const pinned = [...next].reverse().find((x) => x.src === n.src && x.text === n.text);
           await peopleApi.ask({
             from: you,
             role: "Reviewer",
@@ -569,9 +478,7 @@ export function Composer({
         store.getState().sent(text);
         await useThreads.getState().load();
       } catch (e) {
-        setReviewNote(
-          e instanceof Error ? e.message : "That didn't go through",
-        );
+        setReviewNote(e instanceof Error ? e.message : "That didn't go through");
       } finally {
         setBusy((n) => n - 1);
       }
@@ -588,13 +495,9 @@ export function Composer({
     (words: DOMRect | null, target: PromptTarget) => {
       const st = store.getState();
       st.shapeEvent("send");
-      const canvasEl =
-        editorRoot(wrapRef.current)?.querySelector<HTMLElement>(".ed-canvas") ??
-        null;
+      const canvasEl = editorRoot(wrapRef.current)?.querySelector<HTMLElement>(".ed-canvas") ?? null;
       const host = editorRoot(wrapRef.current);
-      const frame = target.frameId
-        ? frames.find((f) => f.id === target.frameId)
-        : undefined;
+      const frame = target.frameId ? frames.find((f) => f.id === target.frameId) : undefined;
       const targetBox = () => {
         const c = canvasEl?.getBoundingClientRect();
         const f = frame;
@@ -615,9 +518,7 @@ export function Composer({
       };
       const canvasBox = () => {
         const c = canvasEl?.getBoundingClientRect();
-        return c
-          ? { left: c.left, top: c.top, width: c.width, height: c.height }
-          : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+        return c ? { left: c.left, top: c.top, width: c.width, height: c.height } : { left: 0, top: 0, width: innerWidth, height: innerHeight };
       };
       const reduced = view.getState().reducedMotion;
       if (!words || !host || reduced || !targetBox()) {
@@ -649,9 +550,7 @@ export function Composer({
       const said = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       // E16: the drawn layers selected ride with the prompt, as an element selected would.
       const text = said + drawnContext(view.getState().drawSelection);
-      const to: PromptTarget[] = targets.length
-        ? targets
-        : [{ frameId: null, name: "" }];
+      const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({
         text,
@@ -661,14 +560,7 @@ export function Composer({
         agent: promptAgent(st),
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
-        ...withView(
-          runView(
-            frames,
-            target.frameId,
-            target.element?.src,
-            overlay?.getState().srcs,
-          ),
-        ),
+        ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         ...(target.frameId && !target.element && overlay
           ? {
               pageSrcs: overlay.getState().srcs,
@@ -677,9 +569,7 @@ export function Composer({
           : {}),
         ...landedOf(target.frameId, frames, overlay?.getState().landed),
         images: st.attachments.flatMap((a) =>
-          a.status === "attached" && a.data && a.mediaType
-            ? [{ mediaType: a.mediaType, data: a.data, name: a.name }]
-            : [],
+          a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
       }));
       // MO-CM-10: where the words are on screen when they leave (the drop starts there).
@@ -695,18 +585,7 @@ export function Composer({
       launch(words, to[0]!);
       await run(ps);
     },
-    [
-      store,
-      commands,
-      targets,
-      run,
-      overlay,
-      frames,
-      reviewer,
-      comment,
-      viewingAt,
-      launch,
-    ],
+    [store, commands, targets, run, overlay, frames, reviewer, comment, viewingAt, launch],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
@@ -744,9 +623,7 @@ export function Composer({
       if (at) {
         st.setText(dropQuery(st.text, at.start, caret));
         setCaret(at.start);
-        requestAnimationFrame(() =>
-          inputRef.current?.setSelectionRange(at.start, at.start),
-        );
+        requestAnimationFrame(() => inputRef.current?.setSelectionRange(at.start, at.start));
       }
       inputRef.current?.focus();
     },
@@ -762,9 +639,7 @@ export function Composer({
     setCaret(next.length);
     setDismissed(-1);
     inputRef.current?.focus();
-    requestAnimationFrame(() =>
-      inputRef.current?.setSelectionRange(next.length, next.length),
-    );
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.length, next.length));
   }, [store]);
 
   // Settings › Connections (Decisions 29 Nov, Settings and agents): the host's command, else the editor's own sheet.
@@ -773,10 +648,7 @@ export function Composer({
     else view.getState().openSheet("settings", "connections");
   }, [commands, view]);
   // ON-4: "Sign in to Claude" opens Settings › Agents with its Sign in row focused (C10).
-  const openSignIn = useCallback(
-    () => view.getState().openSheet("settings", "agents", "signin"),
-    [view],
-  );
+  const openSignIn = useCallback(() => view.getState().openSheet("settings", "agents", "signin"), [view]);
 
   // CM-6: images from +, ⌘U, paste or drop are read here; a host `attach` (other kinds of file) can still take over.
   const fileRef = useRef<HTMLInputElement>(null);
@@ -786,10 +658,7 @@ export function Composer({
         const st = store.getState();
         const id = `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const name = file.name || "image";
-        const problem = attachmentProblem(
-          file,
-          st.attachments.filter((a) => a.status !== "failed").length,
-        );
+        const problem = attachmentProblem(file, st.attachments.filter((a) => a.status !== "failed").length);
         if (problem) {
           st.addAttachment({ id, name, status: "failed", error: problem });
           continue;
@@ -806,12 +675,7 @@ export function Composer({
           const data = /^data:[^;,]+;base64,(.*)$/.exec(src)?.[1];
           store
             .getState()
-            .patchAttachment(
-              id,
-              data
-                ? { status: "attached", src, data, mediaType: file.type }
-                : { status: "failed", error: "Couldn't read that image." },
-            );
+            .patchAttachment(id, data ? { status: "attached", src, data, mediaType: file.type } : { status: "failed", error: "Couldn't read that image." });
         };
         r.readAsDataURL(file);
       }
@@ -868,10 +732,7 @@ export function Composer({
       run: closeThen(() => {
         const t = targets[0]!;
         void commands.screenshot!(t).then(
-          (blob) =>
-            attachFiles([
-              new File([blob], "screenshot.png", { type: "image/png" }),
-            ]),
+          (blob) => attachFiles([new File([blob], "screenshot.png", { type: "image/png" })]),
           (err: unknown) =>
             store.getState().addAttachment({
               id: `att-${Date.now()}`,
@@ -898,22 +759,10 @@ export function Composer({
       commands.pasteReference();
       return;
     }
-    const k = inputKey(
-      e,
-      s.text,
-      el.selectionStart === 0 && el.selectionEnd === 0,
-    );
+    const k = inputKey(e, s.text, el.selectionStart === 0 && el.selectionEnd === 0);
     if (!k || k === "newline") return;
     const st = store.getState();
-    if (
-      mention &&
-      mq &&
-      (k === "up" ||
-        k === "down" ||
-        k === "send" ||
-        k === "accept" ||
-        k === "leave")
-    ) {
+    if (mention && mq && (k === "up" || k === "down" || k === "send" || k === "accept" || k === "leave")) {
       const n = mention.rows.length;
       if (k === "leave") {
         // Esc closes the @ list only; the @word stays as text.
@@ -966,9 +815,7 @@ export function Composer({
       case "down":
         if (!rows.length) return;
         e.preventDefault();
-        st.setActive(
-          (active + (k === "up" ? rows.length - 1 : 1)) % rows.length,
-        );
+        st.setActive((active + (k === "up" ? rows.length - 1 : 1)) % rows.length);
         return;
       case "leave":
         e.preventDefault();
@@ -1038,8 +885,7 @@ export function Composer({
   const dropProps = canPrompt
     ? {
         onDragOver: (e: React.DragEvent) => {
-          if (!Array.from(e.dataTransfer?.types ?? []).includes("Files"))
-            return;
+          if (!Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
           e.preventDefault();
           store.getState().setDropping(true);
         },
@@ -1072,23 +918,17 @@ export function Composer({
   const deciding = s.shape === "deciding" && !!offer;
   const hasText = s.text.trim().length > 0;
   const runsWith = promptAgent(s);
-  const agent =
-    runsWith === "claude" && commands.agentName
-      ? commands.agentName
-      : agentName(runsWith);
+  const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
   const dictation = useDictation(
     useCallback(
       (words: string) => {
         const t = store.getState().text;
-        store
-          .getState()
-          .setText(t && !/\s$/.test(t) ? `${t} ${words}` : t + words);
+        store.getState().setText(t && !/\s$/.test(t) ? `${t} ${words}` : t + words);
       },
       [store],
     ),
   );
-  const toggleMenu = (m: "plus" | "agent") =>
-    store.getState().setMenu(menu === m ? null : m);
+  const toggleMenu = (m: "plus" | "agent") => store.getState().setMenu(menu === m ? null : m);
   // No agent connected: the picker lists every agent as not connected; each opens Connections (CM-8, "none").
   const connected = canPrompt ? (commands.connectedAgents ?? null) : [];
   const plusButton = (
@@ -1102,13 +942,7 @@ export function Composer({
       onClick={() => toggleMenu("plus")}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M8 3.5v9M3.5 8h9"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
+        <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     </button>
   );
@@ -1141,8 +975,7 @@ export function Composer({
         // V3-04 › Esc rung 1: a menu opened from the composer's own buttons (+, the agent, the mode) closes first, focus
         // staying on the button that opened it; the composer, its draft and the selection are kept. (In the input,
         // the input's own keys do this.)
-        if (e.key !== "Escape" || e.target === inputRef.current || deciding)
-          return;
+        if (e.key !== "Escape" || e.target === inputRef.current || deciding) return;
         if (menu && menu !== "mention") {
           e.preventDefault();
           e.stopPropagation();
@@ -1161,27 +994,9 @@ export function Composer({
       {/* V3-08: one island. The tools are the first segment of the composer itself (below), not an island beside it. */}
       {/* V3-04 › Regions: the last F6 region, the composer's own column (its glow fits the composer); it holds the
           suggestions and menus too, so focus there is still the composer's. */}
-      <div
-        className="ed-ccol"
-        role="region"
-        aria-label="Composer"
-        data-region="composer"
-      >
-        {open && mention && (
-          <MentionMenu
-            rows={mention.rows}
-            kind={mention.kind}
-            active={mentionActive}
-            onPick={pickMention}
-          />
-        )}
-        {open && menu === "plus" && (
-          <PlusMenu
-            items={plusItems}
-            tools={commands.mcpTools ?? []}
-            onConnect={closeThen(openConnections)}
-          />
-        )}
+      <div className="ed-ccol" role="region" aria-label="Composer" data-region="composer">
+        {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
+        {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
         {open && menu === "mode" && !draftFile && (
           <ModeMenu
             mode={s.mode}
@@ -1206,22 +1021,12 @@ export function Composer({
           />
         )}
         {open && rows.length > 0 && (
-          <div
-            className="v-sugg ed-sugg"
-            role="listbox"
-            id="composer-sugg"
-            aria-label="Suggestions"
-            data-testid="composer-sugg"
-          >
+          <div className="v-sugg ed-sugg" role="listbox" id="composer-sugg" aria-label="Suggestions" data-testid="composer-sugg">
             <ThumbsContext.Provider value={snapshots}>
               {rows.map((row, i) => (
                 <Fragment key={rowKey(row)}>
                   {groupOf(row) && groupOf(row) !== groupOf(rows[i - 1]) && (
-                    <div
-                      className="v-gh"
-                      role="presentation"
-                      data-testid="composer-group"
-                    >
+                    <div className="v-gh" role="presentation" data-testid="composer-group">
                       {groupOf(row)}
                     </div>
                   )}
@@ -1230,9 +1035,7 @@ export function Composer({
                     row={row}
                     on={i === active}
                     canPrompt={canPrompt}
-                    reviewer={
-                      reviewer ? reviewerSendLabel(s.text, s.mentions) : null
-                    }
+                    reviewer={reviewer ? reviewerSendLabel(s.text, s.mentions) : null}
                     agent={agent}
                     onPick={() => pick(row)}
                   />
@@ -1269,12 +1072,7 @@ export function Composer({
           )}
           {/* CM-2: the tools segment, divided from the input by a hairline; it steps aside inside the card. */}
           <ComposerTools hidden={open} />
-          <div
-            ref={boxRef}
-            className={open ? "v-cbox" : "v-in"}
-            style={{ minWidth: open ? undefined : MIN_INPUT }}
-            data-testid="composer-box"
-          >
+          <div ref={boxRef} className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }} data-testid="composer-box">
             <div className={open ? "v-ctext" : "ed-cline"} data-counter="">
               {s.goTo && (
                 <span className="v-chip2" data-testid="composer-goto">
@@ -1304,11 +1102,7 @@ export function Composer({
                       className="v-chip2 v-chip2--sel ed-tchip ed-xfade"
                       data-testid="composer-target"
                       data-kind={kind}
-                      title={
-                        indexes.length > 1
-                          ? targets.map((t) => t.name).join(", ")
-                          : chip
-                      }
+                      title={indexes.length > 1 ? targets.map((t) => t.name).join(", ") : chip}
                     >
                       {chip}
                       <button
@@ -1323,14 +1117,7 @@ export function Composer({
                         }}
                         onClick={() => removeTargets(i < 0 ? indexes : [i])}
                       >
-                        <svg
-                          viewBox="0 0 16 16"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          aria-hidden="true"
-                        >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                           <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
                         </svg>
                       </button>
@@ -1338,12 +1125,7 @@ export function Composer({
                   ))}
               {!s.goTo &&
                 drawn.map((d) => (
-                  <span
-                    key={d.id}
-                    className="v-chip2 v-chip2--sel"
-                    data-testid="composer-draw-chip"
-                    title={d.name}
-                  >
+                  <span key={d.id} className="v-chip2 v-chip2--sel" data-testid="composer-draw-chip" title={d.name}>
                     {d.name}
                     <button
                       type="button"
@@ -1355,20 +1137,9 @@ export function Composer({
                         e.preventDefault();
                         e.stopPropagation();
                       }}
-                      onClick={() =>
-                        view
-                          .getState()
-                          .setDrawSelection(drawn.filter((x) => x.id !== d.id))
-                      }
+                      onClick={() => view.getState().setDrawSelection(drawn.filter((x) => x.id !== d.id))}
                     >
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        aria-hidden="true"
-                      >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                         <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
                       </svg>
                     </button>
@@ -1381,19 +1152,10 @@ export function Composer({
                   /{s.skill}
                 </span>
               )}
-              {!s.goTo &&
-                s.mentions.map((m) => (
-                  <MentionChip key={`${m.kind}:${m.id}`} m={m} />
-                ))}
+              {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
               {!s.goTo &&
                 s.attachments.map((a) => (
-                  <span
-                    key={a.id}
-                    className="v-mention"
-                    data-testid="composer-attachment"
-                    data-status={a.status}
-                    title={a.error ?? a.name}
-                  >
+                  <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>
                     {a.src && (
                       <img
                         src={a.src}
@@ -1407,17 +1169,8 @@ export function Composer({
                         }}
                       />
                     )}
-                    {a.status === "uploading"
-                      ? "Reading…"
-                      : a.status === "failed"
-                        ? `${a.name}: ${a.error}`
-                        : a.name}
-                    <button
-                      type="button"
-                      className="v-cib"
-                      aria-label={`Remove ${a.name}`}
-                      onClick={() => store.getState().removeAttachment(a.id)}
-                    >
+                    {a.status === "uploading" ? "Reading…" : a.status === "failed" ? `${a.name}: ${a.error}` : a.name}
+                    <button type="button" className="v-cib" aria-label={`Remove ${a.name}`} onClick={() => store.getState().removeAttachment(a.id)}>
                       ×
                     </button>
                   </span>
@@ -1428,35 +1181,22 @@ export function Composer({
                 value={s.text}
                 aria-label="Composer"
                 aria-controls={rows.length ? "composer-sugg" : undefined}
-                aria-activedescendant={
-                  rows.length && active >= 0
-                    ? `composer-row-${active}`
-                    : undefined
-                }
-                placeholder={
-                  s.goTo
-                    ? "A screen"
-                    : viewingAt && !reviewer
-                      ? viewingPlaceholder(viewingAt)
-                      : placeholderFor(targets, canPrompt, reviewer)
-                }
+                aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
+                placeholder={s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer)}
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
                 onChange={(e) => {
                   const at = e.target.selectionStart ?? e.target.value.length;
                   setCaret(at);
                   // A freshly typed @ opens the list again, even where Esc closed it.
-                  if (mentionQuery(e.target.value, at)?.query === "")
-                    setDismissed(-1);
+                  if (mentionQuery(e.target.value, at)?.query === "") setDismissed(-1);
                   store.getState().setText(e.target.value);
                   // V3-08: typing at rest (focus stayed in the input after a send) rises into the card again.
                   store.getState().shapeEvent("type");
                 }}
                 onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
                 onPaste={(e) => {
-                  const imgs = Array.from(e.clipboardData?.files ?? []).filter(
-                    (f) => f.type.startsWith("image/"),
-                  );
+                  const imgs = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
                   if (!imgs.length || !canPrompt) return;
                   e.preventDefault();
                   attachFiles(imgs);
@@ -1484,11 +1224,7 @@ export function Composer({
             </div>
             {open && reviewer && (
               <div className="v-cctl ed-review" data-testid="composer-review">
-                <span
-                  className="v-chint"
-                  data-testid="composer-review-hint"
-                  role="status"
-                >
+                <span className="v-chint" data-testid="composer-review-hint" role="status">
                   {reviewNote ?? reviewerHint(targets, s.text, s.mentions)}
                 </span>
                 <span className="v-csp" />
@@ -1504,14 +1240,7 @@ export function Composer({
                   onClick={() => void comment(s.text.trim())}
                 >
                   <svg viewBox="0 0 14 14" aria-hidden="true">
-                    <path
-                      d="M7 11.5V2.5M3 6.5l4-4 4 4"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
+                    <path d="M7 11.5V2.5M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </button>
               </div>
@@ -1521,26 +1250,15 @@ export function Composer({
                 {plusButton}
                 {agentButton}
                 <span className="v-chint" data-testid="composer-signin-fix">
-                  {commands.signInFix ??
-                    "Commands and search work. To prompt, connect an agent."}
+                  {commands.signInFix ?? "Commands and search work. To prompt, connect an agent."}
                 </span>
                 <span className="v-csp" />
                 {commands.recheckAgent && (
-                  <button
-                    type="button"
-                    className="v-mod v-mod--agent"
-                    data-testid="composer-recheck"
-                    onClick={commands.recheckAgent}
-                  >
+                  <button type="button" className="v-mod v-mod--agent" data-testid="composer-recheck" onClick={commands.recheckAgent}>
                     <b>Check again</b>
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="v-mod v-mod--agent"
-                  data-testid="composer-signin"
-                  onClick={openSignIn}
-                >
+                <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openSignIn}>
                   <b>Sign in to Claude</b>
                 </button>
               </div>
@@ -1557,9 +1275,7 @@ export function Composer({
                     aria-haspopup="menu"
                     aria-expanded={menu === "mode"}
                     {...tip("Permission mode", "⇧Tab")}
-                    onClick={() =>
-                      store.getState().setMenu(menu === "mode" ? null : "mode")
-                    }
+                    onClick={() => store.getState().setMenu(menu === "mode" ? null : "mode")}
                   >
                     {PERMISSION_LABEL[s.mode]}
                   </button>
@@ -1580,9 +1296,7 @@ export function Composer({
                   className={`v-mod${s.plan ? " v-mod--on" : ""}`}
                   aria-pressed={s.plan}
                   data-testid="composer-plan"
-                  {...tip(
-                    "Plan first: the agent shows a plan and asks before it edits",
-                  )}
+                  {...tip("Plan first: the agent shows a plan and asks before it edits")}
                   onClick={() => store.getState().togglePlan()}
                 >
                   Plan
@@ -1594,33 +1308,18 @@ export function Composer({
                     aria-label={dictation.on ? "Stop dictation" : "Dictate"}
                     aria-pressed={dictation.on}
                     data-testid="composer-mic"
-                    {...tip(
-                      dictation.on
-                        ? "Stop dictation"
-                        : "Dictate, it never sends",
-                    )}
+                    {...tip(dictation.on ? "Stop dictation" : "Dictate, it never sends")}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={dictation.toggle}
                   >
-                    <svg
-                      viewBox="0 0 16 16"
-                      aria-hidden="true"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                    >
+                    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
                       <rect x="6" y="2" width="4" height="7" rx="2" />
                       <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" />
                     </svg>
                   </button>
                 )}
                 {dictation.heard && (
-                  <span
-                    className="ed-heard"
-                    data-testid="composer-heard"
-                    aria-live="polite"
-                  >
+                  <span className="ed-heard" data-testid="composer-heard" aria-live="polite">
                     {dictation.heard}
                   </span>
                 )}
@@ -1631,22 +1330,14 @@ export function Composer({
                   </span>
                 )}
                 <span className="v-chint" data-testid="composer-hint">
-                  {busy > 0 && !s.text.trim()
-                    ? "Running"
-                    : viewingAt
-                      ? "Back to now to send"
-                      : s.x3
-                        ? "↵ 3 options"
-                        : "↵ send"}
+                  {busy > 0 && !s.text.trim() ? "Running" : viewingAt ? "Back to now to send" : s.x3 ? "↵ 3 options" : "↵ send"}
                 </span>
                 <button
                   type="button"
                   className={`v-send${hasText && !viewingAt ? "" : " v-send--off"}`}
                   aria-label="Send"
                   aria-disabled={!hasText || !!viewingAt}
-                  {...(viewingAt
-                    ? tip(viewingPlaceholder(viewingAt))
-                    : tip("Send · new line ⇧↵ · three options ⌘↵", "↵"))}
+                  {...(viewingAt ? tip(viewingPlaceholder(viewingAt)) : tip("Send · new line ⇧↵ · three options ⌘↵", "↵"))}
                   data-testid="composer-send"
                   onClick={() => void send(false)}
                 >
@@ -1654,14 +1345,7 @@ export function Composer({
                     "Go"
                   ) : (
                     <svg viewBox="0 0 14 14" aria-hidden="true">
-                      <path
-                        d="M7 11.5V2.5M3 6.5l4-4 4 4"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
+                      <path d="M7 11.5V2.5M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   )}
                 </button>
@@ -1681,22 +1365,12 @@ export function offlineNote(offline: boolean, queued: number): string {
 }
 
 function rowKey(row: Suggestion): string {
-  return row.kind === "command"
-    ? `c:${row.command.name}`
-    : row.kind === "place"
-      ? `p:${row.frame.id}`
-      : "prompt";
+  return row.kind === "command" ? `c:${row.command.name}` : row.kind === "place" ? `p:${row.frame.id}` : "prompt";
 }
 
 /** The heading a suggestion sits under (CM-3b): Commands, Skills, Go to; the prompt row has none. */
 const groupOf = (row: Suggestion | undefined) =>
-  !row || row.kind === "prompt"
-    ? null
-    : row.kind === "place"
-      ? "Go to"
-      : row.command.skill
-        ? "Skills"
-        : "Commands";
+  !row || row.kind === "prompt" ? null : row.kind === "place" ? "Go to" : row.command.skill ? "Skills" : "Commands";
 
 function SuggestionRow({
   id,
@@ -1729,11 +1403,7 @@ function SuggestionRow({
       <div
         {...props}
         data-testid={`composer-row-command-${row.command.name}`}
-        title={
-          row.command.key
-            ? `${row.command.description} (${row.command.key})`
-            : undefined
-        }
+        title={row.command.key ? `${row.command.description} (${row.command.key})` : undefined}
       >
         <span>/{row.command.name}</span>
         <span className="ed-sdesc">{row.command.description}</span>
@@ -1759,17 +1429,9 @@ function SuggestionRow({
     );
   }
   return (
-    <div
-      {...props}
-      data-testid="composer-row-prompt"
-      aria-disabled={!canPrompt}
-    >
-      <span className="ed-sprompt">
-        {canPrompt ? row.text : "Connect an agent to send this"}
-      </span>
-      <span className="r">
-        {canPrompt ? `Ask ${agent} ↵` : "Settings › Connections"}
-      </span>
+    <div {...props} data-testid="composer-row-prompt" aria-disabled={!canPrompt}>
+      <span className="ed-sprompt">{canPrompt ? row.text : "Connect an agent to send this"}</span>
+      <span className="r">{canPrompt ? `Ask ${agent} ↵` : "Settings › Connections"}</span>
     </div>
   );
 }
@@ -1781,31 +1443,12 @@ function SuggestionRow({
 function PlaceThumb({ frame }: { frame: Frame }) {
   const tile = useThumb(frame.id);
   const src = frame.draft ? null : tile;
-  if (src)
-    return (
-      <img
-        className="v-tn"
-        src={src}
-        alt=""
-        data-testid="composer-place-thumb"
-      />
-    );
-  return (
-    <span
-      className="v-tn v-tn--loading"
-      aria-hidden="true"
-      data-testid="composer-place-thumb"
-    />
-  );
+  if (src) return <img className="v-tn" src={src} alt="" data-testid="composer-place-thumb" />;
+  return <span className="v-tn v-tn--loading" aria-hidden="true" data-testid="composer-place-thumb" />;
 }
 
 /** CM-1: centred on the canvas area between the open panels, never under them, the navigator or the minimap. */
-function usePlacement(
-  ref: React.RefObject<HTMLDivElement | null>,
-  setLeft: (n: number) => void,
-  setRight: (n: number) => void,
-  minimap: boolean,
-) {
+function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: number) => void, setRight: (n: number) => void, minimap: boolean) {
   useLayoutEffect(() => {
     const wrap = ref.current;
     const host = editorRoot(wrap);
@@ -1814,16 +1457,10 @@ function usePlacement(
       const hr = host.getBoundingClientRect();
       // V3-08: centred in the free canvas, between the left island's right edge (the rail, with its panel when one is
       // open) and the inspector's left edge (V3-07: the sheet is only there while it is open).
-      const insp = host.querySelector<HTMLElement>(
-        ".ed-insp:not([data-hidden])",
-      );
-      const rightEdge = insp
-        ? Math.round(insp.getBoundingClientRect().left - hr.left)
-        : hr.width;
+      const insp = host.querySelector<HTMLElement>(".ed-insp:not([data-hidden])");
+      const rightEdge = insp ? Math.round(insp.getBoundingClientRect().left - hr.left) : hr.width;
       const rail = host.querySelector<HTMLElement>(".ed-rail");
-      const leftEdge = rail
-        ? Math.max(0, Math.round(rail.getBoundingClientRect().right - hr.left))
-        : 0;
+      const leftEdge = rail ? Math.max(0, Math.round(rail.getBoundingClientRect().right - hr.left)) : 0;
       const place = placeComposer({ width: hr.width, leftEdge, rightEdge });
       setLeft(place.left);
       setRight(place.right);
@@ -1841,10 +1478,8 @@ function usePlacement(
     const kids = new MutationObserver(measure);
     kids.observe(host, { childList: true });
     // The inspector mounts in the default chrome's wrapper, the composer's own parent (#1192), not in the root.
-    if (wrap.parentElement && wrap.parentElement !== host)
-      kids.observe(wrap.parentElement, { childList: true });
-    const ro =
-      typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    if (wrap.parentElement && wrap.parentElement !== host) kids.observe(wrap.parentElement, { childList: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     const rail = host.querySelector(".ed-rail");
     if (ro && rail) ro.observe(rail);
     for (const el of host.querySelectorAll(".ed-br")) ro?.observe(el);
@@ -1864,10 +1499,7 @@ function usePlacement(
  * change of mind mid-flight starts from where the box is on screen. Declared after the placement and anchor effects so
  * the box is already where it lands when morph measures it. liquid owns data-state (open: the card, closed: the field).
  */
-function useCardMorph(
-  ref: React.RefObject<HTMLDivElement | null>,
-  open: boolean,
-) {
+function useCardMorph(ref: React.RefObject<HTMLDivElement | null>, open: boolean) {
   const before = useRef<DOMRect | null>(null);
   const was = useRef(open);
   const follow = useRef(0);
@@ -1902,29 +1534,19 @@ function useCardMorph(
     } else if (!el.dataset.state) {
       // First paint (or back from hidden chrome): it is simply where it is, no motion.
       el.dataset.state = open ? "open" : "closed";
-      el.dataset.motion = window.matchMedia?.(
-        "(prefers-reduced-motion: reduce)",
-      ).matches
-        ? "fade"
-        : "glide";
+      el.dataset.motion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "fade" : "glide";
     }
     was.current = open;
   });
   // The box's rect as it is on screen, read in the render that flips `open`, while the DOM still shows the old shape
   // (mid-flight that is the morph's current pose). Only then: reading it after every commit forced a synchronous
   // layout in every render of the composer, about 12 ms of each selection change (T-MO-08's ring glide went over 50).
-  if (open !== was.current && ref.current)
-    before.current = ref.current.getBoundingClientRect();
+  if (open !== was.current && ref.current) before.current = ref.current.getBoundingClientRect();
   useLayoutEffect(() => () => cancelAnimationFrame(follow.current), []);
 }
 
 /** CM-1: publishes the capsule's rect for the runs pill (RN-1, `useComposerAnchor()`). */
-function useAnchor(
-  ref: React.RefObject<HTMLDivElement | null>,
-  hidden: boolean,
-  left: number,
-  right: number,
-) {
+function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean, left: number, right: number) {
   useLayoutEffect(() => {
     const comp = ref.current?.querySelector<HTMLElement>(".ed-comp");
     const host = editorRoot(ref.current);
@@ -1942,8 +1564,7 @@ function useAnchor(
       });
     };
     write();
-    const ro =
-      typeof ResizeObserver === "function" ? new ResizeObserver(write) : null;
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(write) : null;
     ro?.observe(comp);
     ro?.observe(host);
     window.addEventListener("resize", write);
@@ -1957,11 +1578,7 @@ function useAnchor(
 }
 
 /** SR-3: `{ landed }` when the target's frame shows a page other than its screen's route. */
-function landedOf(
-  frameId: string | null,
-  frames: readonly Frame[],
-  landed: Readonly<Record<string, string>> | undefined,
-): { landed?: string } {
+function landedOf(frameId: string | null, frames: readonly Frame[], landed: Readonly<Record<string, string>> | undefined): { landed?: string } {
   const f = frameId ? frames.find((x) => x.id === frameId) : undefined;
   const drift = f && !f.draft ? driftOf(f.route, landed?.[f.id]) : null;
   return drift ? { landed: drift } : {};
@@ -1973,10 +1590,7 @@ const NO_OVERLAY = {
 };
 
 /** SR-3: the page frame `id` landed on when it drifted from its route (for the focused screen's chip). */
-function useLandedOf(
-  id: string | null,
-  frames: readonly Frame[],
-): string | undefined {
+function useLandedOf(id: string | null, frames: readonly Frame[]): string | undefined {
   const store = useContext(OverlayContext) ?? NO_OVERLAY;
   const at = useSyncExternalStore(
     (cb) => store.subscribe(cb),
