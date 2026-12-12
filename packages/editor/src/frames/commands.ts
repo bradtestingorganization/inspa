@@ -82,6 +82,8 @@ export interface FrameCommands {
   setDataSlow?: (id: string, on: boolean) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
+  /** DX-9: bring back an option that lost a pick: a candidate again, one History step ("Brought back B"), one undo. */
+  bringBack?: (id: string) => void;
   /**
    * P0-12 (PF-Explore "Sketch to lo-fi draft", E16 OV-12): Make this on a drawing. One lo-fi explore draft built from the
    * project's components (the starter kit when it has none), beside `over` (the frame the drawing sits on, or null);

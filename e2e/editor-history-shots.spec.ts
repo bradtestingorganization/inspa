@@ -52,13 +52,40 @@ async function edit(page: Page, i: number) {
   expect(res.status(), await res.text()).toBe(200);
 }
 
-/** Requests for the shots list itself: not `/api/session/shots/warm` and not the pictures under `/api/session/shots/<id>/`. */
-function countShotsLists(page: Page): { n: number } {
-  const seen = { n: 0 };
+type Lists = { n: number; pending: number };
+
+/** Requests for the shots list itself: not `/api/session/shots/warm` and not the pictures under `/api/session/shots/<id>/`.
+ * `n` counts them; `pending` is how many are still in flight. */
+function countShotsLists(page: Page): Lists {
+  const seen = { n: 0, pending: 0 };
+  const isList = (r: { url(): string }) => new URL(r.url()).pathname === "/api/session/shots";
   page.on("request", (r) => {
-    if (new URL(r.url()).pathname === "/api/session/shots") seen.n++;
+    if (!isList(r)) return;
+    seen.n++;
+    seen.pending++;
   });
+  const done = (r: { url(): string }) => {
+    if (isList(r)) seen.pending--;
+  };
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
   return seen;
+}
+
+/** Let any late card ask before counting, waiting on the requests themselves, not a fixed sleep (e2e/clock.ts: a
+ * request lands in real time, so the page clock cannot stand in): no shots list in flight, and none new asked across
+ * two animation frames (a card that asks from an effect after it mounts has asked by then). */
+async function listsSettled(page: Page, lists: Lists) {
+  await expect
+    .poll(
+      async () => {
+        const before = lists.n;
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+        return lists.pending === 0 && lists.n === before;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 }
 
 /** Shift+H, then wait for every turn to be mounted (they land over a few frames, #1178) and its cards to have asked. */
@@ -97,8 +124,7 @@ test("a 170-turn History asks for the shots list once per open, and again only a
   lists.n = 0;
 
   await openHistory(page, HISTORY_TURNS);
-  // Let any late card ask before counting.
-  await page.waitForTimeout(1000);
+  await listsSettled(page, lists);
   expect(lists.n, "one shots list for the whole History").toBe(1);
 
   // Closed and opened again with no new step: at most one more request (none while the open's list is under 5 s old,
@@ -106,7 +132,7 @@ test("a 170-turn History asks for the shots list once per open, and again only a
   await closeHistory(page);
   lists.n = 0;
   await openHistory(page, HISTORY_TURNS);
-  await page.waitForTimeout(1000);
+  await listsSettled(page, lists);
   expect(lists.n, "opened again: at most the one list").toBeLessThanOrEqual(1);
   await closeHistory(page);
 
@@ -116,6 +142,6 @@ test("a 170-turn History asks for the shots list once per open, and again only a
   await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", new RegExp(`\\b${HISTORY_TURNS + 1} steps`), { timeout: 15_000 });
   lists.n = 0;
   await openHistory(page, HISTORY_TURNS + 1, HISTORY_TURNS);
-  await page.waitForTimeout(1000);
+  await listsSettled(page, lists);
   expect(lists.n, "a new step asks again, once").toBe(1);
 });

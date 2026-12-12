@@ -634,6 +634,55 @@ class CheckVerdict(unittest.TestCase):
         self.assertEqual(lines[-1], "PENDING")
         self.assertEqual(self.pr_wait(with_run(base, "e2e (1)", "completed", "failure"))[-1], "RED")
 
+    def test_a_red_check_that_stopped_the_run_is_red_on_check(self):
+        # #1606: ci.yml cancels the rest of a pull_request run when check fails. The shards and perf read cancelled
+        # (or still in_progress while the cancel lands): RED on check, never PENDING or a newer push's cancel.
+        stopped = with_run(all_green_runs(), "check", "completed", "failure")
+        for name in ("perf", "e2e (1)", "e2e (2)", "e2e (3)"):
+            stopped = with_run(stopped, name, "completed", "cancelled")
+        stopped = with_run(stopped, "e2e (4)", "in_progress")
+        lines = self.pr_wait(stopped)
+        self.assertEqual(lines[-1], "RED")
+        self.assertEqual(lines[-2], "failing job: check; check failed: shards stopped to free runners "
+                                    "(e2e (1), e2e (2), e2e (3), perf cancelled)")
+        out, merged = self.pr_merge(stopped)
+        self.assertIn("RED: {'check': 'failure',", out)
+        self.assertIn("(failing job: check; check failed: shards stopped to free runners", out)
+        self.assertEqual(merged, [])
+
+    def test_a_stopped_run_whose_check_reads_cancelled_is_red_on_its_failed_step(self):
+        # As on #1612: the cancel reaches check too, so every job reads cancelled; check's lint step still failed.
+        runs = all_green_runs()
+        for name in ("check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)"):
+            runs = with_run(runs, name, "completed", "cancelled")
+        check_id = max(r["id"] for r in runs if r["name"] == "check")
+        gh = self.board_with(runs)
+
+        def gh_jobs(method, path, body=None, ok404=False):
+            if path.endswith(f"/actions/jobs/{check_id}"):
+                return {"steps": [{"name": "npm run build", "conclusion": "success"},
+                                  {"name": "npm run lint", "conclusion": "failure"},
+                                  {"name": "stop the run (check failed)", "conclusion": "success"}]}
+            return gh(method, path, body, ok404)
+        self.board_with = lambda runs: gh_jobs
+        lines = self.pr_wait(runs)
+        self.assertEqual(lines[-1], "RED")
+        self.assertEqual(lines[-2], "failing job: check (step `npm run lint` failed); check failed: shards stopped to "
+                                    "free runners (e2e (1), e2e (2), e2e (3), e2e (4), perf cancelled)")
+
+    def test_red_reason_names_the_failing_jobs(self):
+        self.assertEqual(board.red_reason({"e2e (4)": "failure", "e2e (2)": "queued"}), "failing job: e2e (4)")
+        self.assertEqual(board.red_reason({"perf": "skipped"}), "failing job: perf")
+        # A cancel with check green (a person, a runner lost) is not check's stop.
+        self.assertEqual(board.red_reason({"e2e (1)": "cancelled"}), "failing job: e2e (1)")
+        # One green e2e shard: since #1687 a head needs at least one e2e check run, or it reads e2e=missing.
+        with mock.patch.object(board, "checks_of", lambda sha: {**{k: "success" for k in board.REQUIRED_CHECKS},
+                                                               "e2e (1)": "success",
+                                                               "check": "failure", "perf": "cancelled"}):
+            line = board.summarize({"number": 7, "head": {"sha": "s", "ref": "b"}, "labels": [], "title": "t"})
+        self.assertIn("ci=RED (check=failure, perf=cancelled) [failing job: check; check failed: shards stopped "
+                      "to free runners (perf cancelled)]", line)
+
     def test_the_newest_run_of_a_name_wins(self):
         # A rerun of a failed shard is a newer run: queued until it finishes, then its own conclusion.
         failed = with_run(all_green_runs(), "e2e (4)", "completed", "failure")
@@ -1425,6 +1474,28 @@ class MergeCheckWorkflow(unittest.TestCase):
         mine = self.read("merge-check.yml")
         for cmd in runs:
             self.assertIn(f"- run: {cmd}\n", mine, f"ci.yml's check runs `{cmd}`: run it in merge-check.yml too")
+
+    def test_a_red_check_stops_only_its_pull_request_run(self):
+        """#1606: check's last step cancels its own run on failure, pull requests only, with `actions: write` on the
+        check job alone; merge-check.yml (main plus a PR) never stops itself."""
+        ci = self.read("ci.yml")
+        job = re.search(r"\n  check:\n(.*?)(?=\n  [a-z][\w-]*:\n|\Z)", ci, re.S).group(1)
+        steps = re.split(r"\n      - ", job)
+        last = steps[-1]
+        self.assertIn("if: failure() && github.event_name == 'pull_request'", last)
+        self.assertIn('actions/runs/$GITHUB_RUN_ID/cancel', last)
+        self.assertIn("check failed: shards stopped to free runners", last)
+        self.assertIn("GITHUB_STEP_SUMMARY", last)
+        self.assertIn("    permissions:\n      contents: read\n      actions: write\n", job)
+        top = ci.split("\njobs:\n")[0]
+        self.assertNotIn("actions: write", top)  # never the whole workflow's token
+        code = [line for line in ci.splitlines() if not line.lstrip().startswith("#")]
+        # check (this step and #1737's merge-group stop) and perf (#1737's stop): no other job.
+        self.assertEqual(sum("actions: write" in line for line in code), 2)
+        perf = re.search(r"\n  perf:\n(.*?)(?=\n  [a-z][\w-]*:\n|\Z)", ci, re.S).group(1)
+        self.assertIn("actions: write", perf)
+        self.assertIn("stop if the merge group is gone", perf)
+        self.assertNotIn("/cancel", self.read("merge-check.yml"))
 
     def test_its_run_name_is_what_board_looks_for(self):
         mine = self.read("merge-check.yml")
