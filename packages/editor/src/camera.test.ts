@@ -1,8 +1,10 @@
 import { springs } from "@inspa/kit/motion";
 import { describe, expect, it } from "vitest";
+import { clearShift, panelRect, RAIL_EDGE } from "./inspector/glide.js";
 import {
   boundCamera,
   boxesInMarquee,
+  clearOfChrome,
   CAMERA_MAX_ZOOM,
   createCameraSpring,
   fitFrames,
@@ -607,6 +609,41 @@ describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1
     expect(keepInSafe({ ...c, x: 1132 + 1 - 500 }, [sel, other], closed, open, VW, VH, [sel])).toBeNull();
     // At lg and md the chrome is drawn narrower than it tests against: no band, the strict gate (no race).
     expect(keepInSafe(c, [sel, other], closed, open, VW, VH, [sel], false)).toBeNull();
+  });
+
+  it("a selection above or below the inspector's rows, though over it on x: the canvas keeps the others clear (#1157 part 4)", () => {
+    // The selection (its box with the header lane) is over the inspector on x but ends above the sheet's top (64): the
+    // inspector's MO-INS-1 shift doesn't move it (clearShift 0), so the canvas makes the room, and the screen below,
+    // whole before, no longer ends under the inspector.
+    const rows = { left: { top: 64, bottom: VH - 12 }, right: { top: 64, bottom: VH - 64 } };
+    const sheet = panelRect(VW, VH, 296);
+    const sel = { x: 0, y: 0, w: 1000, h: 400 };
+    const other = { x: 0, y: 600, w: 1300, h: 400 };
+    const c = { zoom: 0.5, x: 1132 + 50 - 500, y: -150 };
+    const open = { ...closed, right: 332 };
+    const rect = (k: { x: number; y: number; zoom: number }) => ({ x: k.x, y: k.y, width: sel.w * k.zoom, height: sel.h * k.zoom });
+    expect(clearShift(rect(c), sheet, RAIL_EDGE)).toBe(0);
+    // x alone (no rows), as before: the canvas yields to a chrome shift that never comes.
+    expect(keepInSafe(c, [sel, other], closed, open, VW, VH, [sel])).toBeNull();
+    const next = keepInSafe(c, [sel, other], closed, open, VW, VH, [sel], true, rows);
+    expect(next).not.toBeNull();
+    expect(next!.zoom).toBe(c.zoom);
+    expect(next!.y).toBe(c.y);
+    expect(onScreen(next!, other).right).toBeLessThanOrEqual(VW - 332 + 0.5);
+    expect(onScreen(next!, other).left).toBeGreaterThanOrEqual(closed.left - 0.5);
+    // Below the sheet's bottom too.
+    const below = { ...c, y: VH - 64 + 1 };
+    expect(clearOfChrome(below, [sel], open, VW, true, rows)).toBe(true);
+    // Across the sheet's rows by a few px: the inspector shifts it (MO-INS-1), so the canvas stays out of the way.
+    const across = { ...c, y: -100 };
+    expect(clearShift(rect(across), sheet, RAIL_EDGE)).not.toBe(0);
+    expect(keepInSafe(across, [sel, other], closed, open, VW, VH, [sel], true, rows)).toBeNull();
+    // The 1 px between them: neither moves, so they never race.
+    expect(clearOfChrome({ ...c, y: 64 - 200 }, [sel], open, VW, true, rows)).toBe(false);
+    // The left panel's rows run to 12 px from the bottom: a box over it on x but below that is clear of it.
+    const leftOpen = { ...closed, left: 329 };
+    expect(clearOfChrome({ zoom: 0.5, x: 100, y: VH - 12 + 1 }, [sel], leftOpen, VW, true, rows)).toBe(true);
+    expect(clearOfChrome({ zoom: 0.5, x: 100, y: VH - 64 + 1 }, [sel], leftOpen, VW, true, rows)).toBe(false);
   });
 
   it("a close is the same move the other way, and no change is no move", () => {
