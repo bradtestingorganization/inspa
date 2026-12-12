@@ -18,13 +18,15 @@ const FIXTURES = ["react-router-app", "no-router-app", "next-app-routes", "next-
 /**
  * Known errors per fixture, each with its open bug ticket (#1674: allowed only while the ticket is open; remove the
  * entry when it closes). A Vite app opened with no inspa plugin still gets Library previews at /__inspa/component,
- * which nothing serves: each preview 404s (#1887).
+ * which nothing serves: each preview 404s (#1887). On the Next Pages Router fixture, Request error throws in the
+ * overlay (#1898).
  */
 const HARNESS_404: KnownError = { ticket: 1887, match: /\/__inspa\/component\?/ };
 const KNOWN: Record<string, KnownError[]> = {
   "react-router-app": [HARNESS_404],
   "no-router-app": [HARNESS_404],
   "tanstack-router-routes": [HARNESS_404],
+  "next-pages-routes": [{ ticket: 1898, match: /matchers\.some is not a function/ }],
 };
 
 for (const name of FIXTURES) {
