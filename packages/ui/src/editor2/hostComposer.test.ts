@@ -275,7 +275,13 @@ describe("screen targets send the page", () => {
       runs: cardsStore(cards) as never,
       dispatch: (d) => sent.push(d),
     });
-    const going = send({ text: "Overdue rows louder ", target: { frameId: "s2", name: "Invoices" }, mentions: [], pageSrcs: {}, pageSrcsNow: () => now } as never);
+    const going = send({
+      text: "Overdue rows louder ",
+      target: { frameId: "s2", name: "Invoices" },
+      mentions: [],
+      pageSrcs: {},
+      pageSrcsNow: () => now,
+    } as never);
     // Before the frame has said what it draws: a queued card, and nothing sent yet.
     expect(cards).toEqual([expect.objectContaining({ prompt: "Overdue rows louder", state: "queued", route: "/invoices" })]);
     expect(sent).toEqual([]);
@@ -293,7 +299,11 @@ describe("screen targets send the page", () => {
     const sent: PromptDetail[] = [];
     const cards: unknown[] = [];
     let now: Record<string, string[]> = {};
-    const going = host([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }], sent, cards as never)({
+    const going = host(
+      [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }],
+      sent,
+      cards as never,
+    )({
       text: "Overdue rows louder",
       target: { frameId: "s2", name: "Invoices" },
       mentions: [],
