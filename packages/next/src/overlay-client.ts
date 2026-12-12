@@ -25,6 +25,7 @@
  * `exports is not defined` (#1613). `test/package-paths.test.ts` guards the published paths.
  */
 // No `react` import, on purpose: see `InspaScript` below.
+import { fireHotUpdateOnFastRefresh } from "./fast-refresh.js";
 
 /** Metadata the overlay reads from `window.__INSPA__` (the Vite plugin's client module sets the same). */
 export interface InspaMeta {
@@ -73,6 +74,8 @@ export function loadInspaOverlay(options: LoadOverlayOptions = {}): Promise<bool
   loading = importOverlay().then(
     (mod) => {
       mod.installOverlay();
+      // FR-8 (#950): a Fast Refresh is a hot update, so the overlay posts a crash the new code throws again.
+      fireHotUpdateOnFastRefresh(window);
       return true;
     },
     (err: unknown) => {

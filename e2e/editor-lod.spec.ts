@@ -88,6 +88,11 @@ async function zoomInto(page: Page, lo: number, hi: number) {
 }
 
 const bodies = (page: Page) => page.getByTestId("editor-frame-body");
+/**
+ * The frames' live iframes. The Checks panel's background reader (#1225, panels/screenReader.ts) may hold one more,
+ * hidden, transparent iframe (`data-inspa-reader`) on the body while it reads a snapshot screen: not a frame, so not live.
+ */
+const liveFrames = (page: Page) => bodies(page).locator("iframe");
 
 async function details(page: Page): Promise<string[]> {
   return bodies(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.detail ?? ""));
@@ -186,7 +191,7 @@ test("below 15%: every frame is a white block with its screen's name, no header,
   await open(page);
   await zoomInto(page, 0.08, 0.13);
   await expect.poll(async () => (await details(page)).every((d) => d === "block")).toBe(true);
-  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(liveFrames(page)).toHaveCount(0);
   await expect(page.getByTestId("editor-snapshot")).toHaveCount(0);
   const names = await page.getByTestId("editor-frame-block").allTextContents();
   expect(names).toEqual(WORKSPACE.screens.map((s) => s.label));
@@ -204,16 +209,15 @@ test("15 to 40%: every frame is its snapshot tile, nothing live", async ({ page 
   await zoomInto(page, 0.2, 0.3);
   await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
   await expect(page.getByTestId("editor-snapshot")).toHaveCount(COLS * ROWS);
-  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(liveFrames(page)).toHaveCount(0);
   await expect(page.getByTestId("editor-frame-header").first()).toBeVisible();
 });
 
 test("from 40%: the frames in reach are live iframes, never more than 8", async ({ page }) => {
   await open(page);
   await zoomInto(page, 0.45, 0.6);
-  // Counts the frames' apps (.ed-app), not every iframe: the host's hidden link-scan frame (hostPages.ts scanLinks) is no frame.
-  await expect.poll(() => page.locator("iframe.ed-app").count()).toBeGreaterThan(0);
-  const live = await page.locator("iframe.ed-app").count();
+  await expect.poll(() => liveFrames(page).count()).toBeGreaterThan(0);
+  const live = await liveFrames(page).count();
   expect(live).toBeLessThanOrEqual(8);
   // Far more than 8 frames are in the camera plus a screen of margin here: the budget is what holds it.
   const inView = await bodies(page).evaluateAll(
@@ -234,7 +238,7 @@ test("from 40%: the frames in reach are live iframes, never more than 8", async 
   // A pan keeps the budget (the frames that left are kept only in what the new ones leave of it).
   await page.mouse.wheel(600, 300);
   await page.waitForTimeout(200);
-  expect(await page.locator("iframe.ed-app").count()).toBeLessThanOrEqual(8);
+  expect(await liveFrames(page).count()).toBeLessThanOrEqual(8);
 });
 
 test("snapshot to live is a 120 ms crossfade over the snapshot, never a white flash", async ({ page }) => {
@@ -258,7 +262,7 @@ test("with the daemon's shots (the default source): from 15% a frame off the bud
   await expect(page.getByTestId("editor-frame-header").first()).toBeVisible();
   await expect(page.getByTestId("editor-frame-block")).toHaveCount(0);
   await zoomInto(page, 0.45, 0.6);
-  await expect.poll(() => page.locator("iframe").count()).toBe(8);
+  await expect.poll(() => liveFrames(page).count()).toBe(8);
   // The frames off the budget keep their headers too.
   const hidden = await page.getByTestId("editor-frame-header").evaluateAll((els) => els.filter((el) => getComputedStyle(el).visibility !== "visible").length);
   expect(hidden).toBe(0);

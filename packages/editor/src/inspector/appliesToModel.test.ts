@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { appliesCounts, appliesOptions, appliesTarget, defaultAppliesTo, NO_CALL_SITE, validAppliesTo } from "./appliesToModel.js";
 
 describe("IN-4 Applies to", () => {
-  it("defaults to This one when a prop or className can carry the edit, else Component", () => {
-    expect(defaultAppliesTo(true)).toBe("one");
+  it("defaults to Like this (V3-07 at rest) when a prop or className can carry the edit, else Component", () => {
+    expect(defaultAppliesTo(true)).toBe("like");
     expect(defaultAppliesTo(false)).toBe("component");
   });
 
@@ -30,7 +30,7 @@ describe("IN-4 Applies to", () => {
 
   it("keeps a choice it can honour and falls back to the default otherwise", () => {
     expect(validAppliesTo("like", { canCarry: true })).toBe("like");
-    expect(validAppliesTo(null, { canCarry: true })).toBe("one");
+    expect(validAppliesTo(null, { canCarry: true })).toBe("like");
     expect(validAppliesTo("one", { canCarry: false })).toBe("component");
     expect(validAppliesTo(null, { canCarry: false })).toBe("component");
   });
@@ -69,6 +69,11 @@ describe("IN-4 Applies to", () => {
     it("counts Like this from the layers tree (same source and call site) and Component from the uses", () => {
       expect(appliesCounts({ nodes, truncated: false }, { src: PILL, nth: 1 }, 11)).toEqual({ likeThis: 2, uses: 11 });
       expect(appliesCounts({ nodes, truncated: false }, { src: PILL, nth: 2 }, 11)).toEqual({ likeThis: 1, uses: 11 });
+    });
+
+    it("Everywhere is never less than Like this (AU-6): a uses count of call sites is raised to the instances on the screen", () => {
+      // StatusPill is called from one place in code (uses 1) but renders three times on this screen.
+      expect(appliesCounts({ nodes, truncated: false }, { src: PILL, nth: 0 }, 1)).toEqual({ likeThis: 2, uses: 3 });
     });
 
     it("leaves a count out when it isn't known, never a 0 or a guess", () => {

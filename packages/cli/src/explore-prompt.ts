@@ -45,6 +45,7 @@ import {
   seedDefaultExportLine,
   parseCssTokens,
   readExploreDraft,
+  stateBranchOf,
   toEditContext,
 } from "@inspa/core";
 import type { CheckFinding, ExploreDraftRecord, ExploreParent, Fidelity } from "@inspa/protocol";
@@ -151,6 +152,53 @@ export function exploreRevisePrompt(file: string, description: string, hasKit: b
 }
 
 /**
+ * DX-11 (#1539): the `file:line:col` of the first element the page draws in frame state `state` (the first JSX tag
+ * in its branch, core `stateBranchOf`), or undefined when nothing in the page draws that state by name.
+ */
+export function stateBranchSrc(file: string, source: string, state: string): string | undefined {
+  const branch = stateBranchOf(source, state);
+  if (!branch) return undefined;
+  const rel = source.slice(branch.start, branch.end).search(/<[A-Za-z]/);
+  if (rel < 0) return undefined;
+  const before = source.slice(0, branch.start + rel).split("\n");
+  return `${file}:${before.length}:${before[before.length - 1]!.length + 1}`;
+}
+
+/** Most characters of a state's fixture data a state ask quotes. */
+const MAX_STATE_FIXTURE = 4000;
+
+/**
+ * A state's recorded fixture data (`inspa/fixtures/<state>.json`, E04 FR-3), cut to MAX_STATE_FIXTURE characters, or
+ * undefined when the project has none for it (a state the app declares itself, as Ledgerly's `?state=empty`, or one
+ * derived from the live data: `empty`, `error`, `loading`).
+ */
+export function stateFixture(dir: string, state: string): string | undefined {
+  const file = path.join(dir, "inspa", "fixtures", `${state}.json`);
+  try {
+    const text = readFileSync(file, "utf8");
+    return text.length > MAX_STATE_FIXTURE ? `${text.slice(0, MAX_STATE_FIXTURE)}\n…` : text;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * DX-11 (#1539): the ask for a take of a screen pinned to a frame state. The take explores what the page draws in
+ * that state (its empty, error or loading branch) and leaves every other state's code as it is, so Make it real
+ * changes only that branch. The state's fixture data, when the project has it, rides with the ask.
+ */
+export function withStateAsk(ask: string, state: string, fixture?: string): string {
+  return [
+    ask,
+    ``,
+    `The designer is exploring the screen's "${state}" state, not its default one:`,
+    `- Change only what the page draws in the "${state}" state (its ${state} branch). Leave the code of every other state exactly as it is.`,
+    `- If nothing in the file draws the "${state}" state (it is data only), say so and change nothing.`,
+    ...(fixture ? [``, `The "${state}" state's data (inspa/fixtures/${state}.json):`, "```json", fixture, "```"] : []),
+  ].join("\n");
+}
+
+/**
  * The check pass's view of a take's folder (RN-11), the same as core's `checkExploreDraft`: the take's own files
  * against the project's tokens plus any its `kit/` stylesheets carry. The kit is the draft's system, not its take.
  */
@@ -217,9 +265,15 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       const parentText = parentFile ? readFileSync(path.join(abs, ...parentFile.split("/")), "utf8") : undefined;
       const parentSrc = parentText !== undefined ? seedRootSrc(file, parentText) : undefined;
       if (parentFile && parentText !== undefined && parentSrc) {
-        writeFileSync(path.join(cwd, file), withDefaultExport(rewriteRelativeImports(parentText, parentFile, file)));
-        const context = toEditContext(buildContext({ root: cwd, src: parentSrc, prompt }));
-        task = { prompt: exploreRevisePrompt(file, prompt, false), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
+        const seeded = withDefaultExport(rewriteRelativeImports(parentText, parentFile, file));
+        writeFileSync(path.join(cwd, file), seeded);
+        // DX-11: pinned to a state, the take starts at what the page draws in that state (its branch), not the page's root.
+        const stateSrc = input.parent?.state ? stateBranchSrc(file, seeded, input.parent.state) : undefined;
+        const context = toEditContext(buildContext({ root: cwd, src: stateSrc ?? parentSrc, prompt }));
+        // DX-11 (#1539): a screen pinned to a state explores that state, with its fixture data, not the default.
+        const revise = exploreRevisePrompt(file, prompt, false);
+        const asked = input.parent?.state ? withStateAsk(revise, input.parent.state, stateFixture(abs, input.parent.state)) : revise;
+        task = { prompt: asked, context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
       } else if (seedFiles) {
         for (const [f, text] of Object.entries(seedFiles)) {
           mkdirSync(path.dirname(path.join(dir, ...f.split("/"))), { recursive: true });

@@ -733,6 +733,8 @@ export class FakeAgent implements AgentAdapter {
         if (attempt.mode === "scoped" && task.prompt.includes(FAKE_WIDER_HINT)) {
           return { changedFiles: [], summary: `${WIDER_MARKER}: a file outside the plan (${FAKE_WIDER_HINT} in the prompt)`, usage: { ...FAKE_USAGE } };
         }
+        // OP-5 (#1448): held (and delayed) like any other edit, after its plan and before it writes.
+        await this.wait(opts);
         return fakeOpenEdit(task, opts, { ...FAKE_USAGE });
       }
       const stuck = fakeStuckFiles(task.prompt).includes(task.context.target.file);
@@ -743,6 +745,30 @@ export class FakeAgent implements AgentAdapter {
       }
       return this.edit(fakeScreenTask(task, opts.cwd), opts);
     });
+  }
+
+  /**
+   * The delay (`INSPA_FAKE_DELAY_MS`) and the hold (`INSPA_FAKE_HOLD_FILE`) every edit waits through before it writes,
+   * an open run's included (OP-5, #1448). Stop (#256) ends either at once.
+   */
+  private async wait(opts: RunOptions): Promise<void> {
+    if (this.options.delayMs) {
+      await new Promise<void>((r) => {
+        const t = setTimeout(done, this.options.delayMs);
+        function done() {
+          clearTimeout(t);
+          opts.signal?.removeEventListener("abort", done);
+          r();
+        }
+        opts.signal?.addEventListener("abort", done, { once: true });
+      });
+      throwIfAborted(opts.signal);
+    }
+    if (this.options.holdFile) {
+      // Held until the test creates the file.
+      await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
+      throwIfAborted(opts.signal);
+    }
   }
 
   private async edit(task: EditTask, opts: RunOptions): Promise<EditResult> {
@@ -773,7 +799,11 @@ export class FakeAgent implements AgentAdapter {
     emit({ type: "status", message: `FakeAgent: editing ${target.file}:${target.line}` });
     // RN-6: a prompt with `ask: <question>` makes the agent call ask_designer and wait before it edits anything.
     const asked = /\bask:\s*([^\n]+)/i.exec(task.prompt)?.[1]?.trim();
-    if (asked && opts.ask) {
+    // #1201: a question the designer already answered in this run (a check-pass retry, a one fix) is not asked again.
+    const known = asked ? task.answers?.find((a) => a.question === asked) : undefined;
+    if (known) {
+      emit({ type: "status", message: `FakeAgent: already answered "${known.answer}", not asking again` });
+    } else if (asked && opts.ask) {
       const answer = await opts.ask({ text: asked, quickAnswers: ["Yes", "No"], target: `${target.file}:${target.line}` });
       emit({ type: "status", message: `FakeAgent: the designer answered "${answer}"` });
       throwIfAborted(opts.signal);
@@ -785,24 +815,7 @@ export class FakeAgent implements AgentAdapter {
     if (task.images?.length) {
       emit({ type: "status", message: `FakeAgent: received ${task.images.length} image${task.images.length === 1 ? "" : "s"}` });
     }
-    if (this.options.delayMs) {
-      // Stop (#256) ends the wait at once.
-      await new Promise<void>((r) => {
-        const t = setTimeout(done, this.options.delayMs);
-        function done() {
-          clearTimeout(t);
-          opts.signal?.removeEventListener("abort", done);
-          r();
-        }
-        opts.signal?.addEventListener("abort", done, { once: true });
-      });
-      throwIfAborted(opts.signal);
-    }
-    if (this.options.holdFile) {
-      // Held until the test creates the file; Stop (#256) ends the hold at once, like the delay.
-      await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
-      throwIfAborted(opts.signal);
-    }
+    await this.wait(opts);
     sendMark(opts, { type: "first-output" }); // after the delay and the hold: they stand in for the model's first answer
     if (this.options.failFile) {
       const mode = await readFailMode(this.options.failFile);

@@ -143,7 +143,9 @@ export const TUCK_PX = 26;
 /**
  * OV-3: where the chip goes. Above the box (its bottom `gap` px over the box's top); below the box when there is no
  * room above inside the canvas (`top` is the canvas's top edge in the same coordinates). With `frameTop` (the frame's
- * top on screen), a box within TUCK_PX of it takes the chip inside, 4 px down, so the header lane stays clear.
+ * top on screen), a box within TUCK_PX of it takes the chip inside, 4 px down, so the header lane stays clear. With
+ * `typing` (OV-9) the chip never goes inside: where it would, or where there is no room above, it goes below the box and
+ * below the selection bar, so it never covers the text being typed.
  */
 export function chipPlacement(
   box: { y: number; height: number },
@@ -151,13 +153,27 @@ export function chipPlacement(
   top = 0,
   gap = 4,
   frameTop?: number,
+  typing?: TypingChip,
 ): { y: number; below: boolean; inside?: boolean } {
   // V3-02 / V3-03: the frame's header lane is never covered. A selection whose top is within TUCK_PX of its frame's top
   // wears the tab inside its ring instead of above it, in the header lane.
-  if (frameTop !== undefined && box.y - frameTop < TUCK_PX) return { y: box.y + 4, below: false, inside: true };
+  const tuck = frameTop !== undefined && box.y - frameTop < TUCK_PX;
   const above = box.y - gap - chipHeight;
-  if (above >= top) return { y: above, below: false };
+  if (!tuck && above >= top) return { y: above, below: false };
+  // OV-9: while its text is typed into, the chip never sits on the box (that would hide the words being typed): with no
+  // room above it goes below, under the selection bar when the bar is below the box too.
+  if (typing) return { y: box.y + box.height + (typing.barBelow ? BAR_GAP + typing.barHeight : 0) + gap, below: true };
+  if (tuck) return { y: box.y + 4, below: false, inside: true };
   return { y: box.y + box.height + gap, below: true };
+}
+
+/** The selection bar's gap under the box (V3-03: "Bar 8 px BELOW"; GAP in selectionBar/barModel.ts). */
+export const BAR_GAP = 8;
+
+/** OV-9: the chip is placed for typing; the selection bar, while typing, is `barHeight` tall and below the box or not. */
+export interface TypingChip {
+  barBelow: boolean;
+  barHeight: number;
 }
 
 /** Node `i` of `frameId`'s tree as a selectable element: its source, which of the elements written there it is, its box and name. */
