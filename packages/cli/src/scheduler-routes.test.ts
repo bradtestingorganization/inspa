@@ -20,6 +20,7 @@ import {
   DaemonEventSchema,
   enqueueRunsCommand,
   reorderRunsCommand,
+  runInLaneCommand,
   stopAllRunsCommand,
   type DaemonEvent,
 } from "@inspa/protocol";
@@ -94,12 +95,13 @@ const until = async (check: () => boolean, ms = 5000) => {
 const queueEvents = () => events.filter((e): e is Extract<DaemonEvent, { type: "runs.queue" }> => e.type === "runs.queue").map((e) => e.queued);
 
 describe("the daemon's run scheduler (#556)", () => {
-  it("serves the seven commands at the paths the protocol names, all in COMMANDS", () => {
+  it("serves the eight commands at the paths the protocol names, all in COMMANDS", () => {
     expect(SCHEDULER_ROUTE_PATHS).toEqual({
       enqueue: enqueueRunsCommand.path,
       cancel: cancelRunCommand.path,
       stopAll: stopAllRunsCommand.path,
       reorder: reorderRunsCommand.path,
+      runInLane: runInLaneCommand.path,
       answer: answerQuestionCommand.path,
       coordinationCall: coordinationCallCommand.path,
       coordinationTouch: coordinationTouchCommand.path,
@@ -109,6 +111,7 @@ describe("the daemon's run scheduler (#556)", () => {
       cancelRunCommand,
       stopAllRunsCommand,
       reorderRunsCommand,
+      runInLaneCommand,
       answerQuestionCommand,
       coordinationCallCommand,
       coordinationTouchCommand,
@@ -252,8 +255,8 @@ describe("the daemon's run scheduler (#556)", () => {
       expect(await send({ prompt: "bolder", targets: ["src/Nope.tsx:2"] })).toMatchObject([400, { reason: "bad-target" }]);
       expect(runs.scheduler.list()).toEqual([]);
     } finally {
-      runs.close();
-      throwing.close();
+      await runs.close();
+      await throwing.close();
     }
   });
 

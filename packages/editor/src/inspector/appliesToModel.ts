@@ -3,7 +3,7 @@
  * instance. This one, Like this (the same component and props, here and in total) and Component (the file, every use).
  * Pure; unit-tested in appliesToModel.test.ts.
  *
- * - The default is This one when a prop or className can carry the edit (an instance write at its call site), and
+ * - The default is Like this (V3-07, AU-6) when a prop or className can carry the edit (an instance write at its call site), and
  *   Component otherwise (E09 "Every part, specified").
  * - Today every Design write goes to the element's own source line, which for an instance is inside the component's
  *   file: it changes every use. So until the host can write at a call site (`canCarry`), This one and Like this are
@@ -16,7 +16,7 @@
  *   `component`, so its test id is still editor-applies-component.
  */
 import type { LayerNode } from "@inspa/protocol";
-import { likeThisCount } from "../layers/matchingCount.js";
+import { likeThisCount, matchingCount } from "../layers/matchingCount.js";
 import { nodeOfRef } from "../layers/tree.js";
 import type { BlastTarget } from "../usedOn.js";
 import { parseSrcLocation } from "../usedOn.js";
@@ -60,13 +60,23 @@ export function appliesCounts(
   const node = tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
   // The one like-this count (layers/matchingCount.ts likeThisCount), the number the selection bar shows too (#1191).
   const like = node && node.kind === "component" && node.component ? likeThisCount(tree, el) : null;
-  if (like !== null) out.likeThis = like;
+  if (like !== null) {
+    out.likeThis = like;
+    // Everywhere counts what an edit changes, like Like this: every instance, never fewer than this screen holds (AU-6:
+    // the uses count is call sites, so StatusPill read "Everywhere 1" beside "Like this 12"). Everywhere ≥ Like this.
+    const c = matchingCount(tree!.nodes, node!.id, { truncated: tree!.truncated });
+    if (uses !== undefined) out.uses = Math.max(uses, c?.component ?? 0, like);
+  }
   return out;
 }
 
-/** IN-4's default: This one when a prop or className can carry the edit, else Component. */
+/**
+ * The default: Like this when a prop or className can carry the edit at the call site, else Component. V3-07 state 1
+ * ("At rest") draws Like this checked; never Everywhere when an instance edit can be made, so a first edit doesn't
+ * change every use (AU-6, #1255).
+ */
 export function defaultAppliesTo(canCarry: boolean): AppliesTo {
-  return canCarry ? "one" : "component";
+  return canCarry ? "like" : "component";
 }
 
 /** The segments, in the board's order. */

@@ -2,7 +2,8 @@
  * The Screens panel (master doc › E08 Panels, PN-3; ⌘1), from the doc store's frames: every screen in flow order,
  * then the drafts (screens.ts). Flows are their own tab (⌘2, FlowsPanel.tsx), not a section here (PN-3, founder,
  * 30 Nov); a flow picked there narrows this list to its steps, numbered. Each row shows a thumbnail, the name, and the route, or the problem in danger.
- * "Find a screen" filters the rows and marks the hits; the filters are All, States, Drafts and Problems.
+ * "Find a screen" filters the rows and marks the hits; the filters are All, States, Drafts and Problems. Explore also
+ * lists the sets made in an earlier session under "Earlier explorations" (DX-12, drafts/EarlierExplorations.tsx).
  *
  * A row's click flies the camera to its frame and selects it; a double-click focuses it, as F does. The rows are a
  * listbox (SY-2): one tab stop, ↑ ↓ Home End move between rows, Enter flies to the row. Simple calls it Pages and
@@ -28,6 +29,7 @@ import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { registerMenu } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
 import { screenRowItems } from "./screens.js";
+import { EarlierExplorations } from "../drafts/EarlierExplorations.js";
 import {
   CHANGED_FILTER,
   filterCounts,
@@ -71,7 +73,7 @@ export function ScreensPanel({
   panels?: PanelStore;
 }) {
   const view = useViewApi();
-  const { addPreviewUrl, pointAtRoute } = useCommands();
+  const { addPreviewUrl, pointAtRoute, bringBackExploration } = useCommands();
   // V3-06 › Empty: "Add a screen" adds one by hand (a route), else points inspa at a URL.
   const addScreen = pointAtRoute ?? addPreviewUrl;
   const frames = useDoc((s) => s.frames);
@@ -275,6 +277,7 @@ export function ScreensPanel({
       ) : !shown.length ? (
         <div className="v-list" id={`${uid}-list`}>
           <NoRows filter={filter} query={query} simple={simple} />
+          {filter === "explore" && <EarlierExplorations bringBack={bringBackExploration} query={query} />}
         </div>
       ) : (
         <div ref={list} className="v-list" role="listbox" aria-label={title} id={`${uid}-list`} data-testid="screens-list" onKeyDown={onListKey}>
@@ -311,6 +314,8 @@ export function ScreensPanel({
                 </div>
               ),
           )}
+          {/* DX-12: sets from an earlier session, brought back in one click. */}
+          {filter === "explore" && <EarlierExplorations bringBack={bringBackExploration} query={query} />}
         </div>
       )}
     </>

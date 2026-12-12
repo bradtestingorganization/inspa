@@ -46,7 +46,11 @@ function project(launcher: Launcher, name: string, devScript: string): string {
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name, private: true, type: "module", scripts: { dev: "node dev.mjs" } }));
   writeFileSync(join(dir, "dev.mjs"), `import { writeFileSync as pidFile } from "node:fs";\npidFile("dev.pid", String(process.pid));\n${devScript}`);
   // Git as the launcher sees it: the helper's fixed name and email, nothing from this machine.
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "baseline", "--no-gpg-sign"]]) {
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["add", "-A"],
+    ["commit", "-q", "-m", "baseline", "--no-gpg-sign"],
+  ]) {
     const r = spawnSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, ...GIT_DATES, ...launcher.gitEnv } });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
   }
@@ -120,7 +124,23 @@ interface View {
 
 const servers = async (l: Launcher) => ((await (await fetch(new URL("/api/launcher/devserver", l.url))).json()) as { servers: View[] }).servers;
 const post = (l: Launcher, route: string, dir: string) =>
-  fetch(new URL(route, l.url), { method: "POST", headers: { "content-type": "application/json", "x-inspa-token": l.token }, body: JSON.stringify({ path: dir }) });
+  fetch(new URL(route, l.url), {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-inspa-token": l.token },
+    body: JSON.stringify({ path: dir }),
+  });
+
+/**
+ * The home's next look at what runs (its `GET /api/launcher/devserver`, every 2 s while it shows), answered: the paths
+ * it was told about. A signal instead of a wall-time wait: each call is one more of the home's own polls.
+ */
+async function homePoll(page: Page): Promise<string[]> {
+  const res = await page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return r.request().method() === "GET" && url.pathname === "/api/launcher/devserver" && url.search === "";
+  });
+  return ((await res.json()) as { servers: View[] }).servers.map((s) => s.path);
+}
 
 async function openFolder(page: Page, folder: string): Promise<void> {
   const field = page.getByLabel("Folder path");
@@ -163,11 +183,11 @@ test("Cancel while the app is starting stops the dev server it started, and the 
     await expect.poll(() => processesOf(tree), { message: `after Cancel, ${name}`, timeout: 10_000 }).toEqual([]);
     expect(listeners(port)).toBe("");
     await expect.poll(async () => (await servers(launcher)).map((s) => s.path), { timeout: 10_000 }).not.toContain(dir);
-    // The home, across a few of its polls: no card for the project, no "Starting your app…".
+    // The home, across a few of its polls: never told about the project, no card for it, no "Starting your app…".
     for (let i = 0; i < 3; i++) {
+      expect(await homePoll(page)).not.toContain(dir);
       await expect(page.locator(`[data-path="${dir}"]`)).toHaveCount(0);
       await expect(page.getByTestId("launcher-home")).not.toContainText("Starting your app…");
-      await page.waitForTimeout(1500);
     }
     expect(alive(launcher.pid)).toBe(true);
   }
@@ -183,6 +203,12 @@ test("Cancel leaves an app the step did not start", async ({ page }) => {
   const child = await pidFrom(dir, "child.pid");
   const port = await pidFrom(dir, "listening");
 
+  // Every stop the page asks for: a Cancel that stopped this app would send one (the step's cancel, or a stop).
+  const stops: string[] = [];
+  page.on("request", (r) => {
+    const route = new URL(r.url()).pathname;
+    if (r.method() === "POST" && /^\/api\/launcher\/devserver\/(cancel|stop|restart)$/.test(route)) stops.push(`${route} ${r.postData() ?? ""}`);
+  });
   await page.goto(launcher.url);
   await openFolder(page, dir);
   await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible();
@@ -190,8 +216,10 @@ test("Cancel leaves an app the step did not start", async ({ page }) => {
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("launcher-home")).toBeVisible();
 
-  // Still there well after a stop would have landed, and the home says so.
-  await page.waitForTimeout(2500);
+  // Still there two of the home's polls after Cancel (a cancel's stop is sent as the step closes, before the home's
+  // first one), no stop was asked for, and the home says so.
+  for (let i = 0; i < 2; i++) expect(await homePoll(page)).toContain(dir);
+  expect(stops).toEqual([]);
   expect(processesOf([dev, child])).toEqual([dev, child]);
   expect(listeners(port)).toBe(String(dev));
   await expect(page.locator(`[data-path="${dir}"]`).getByTestId("devserver-status")).toHaveText("Starting your app…");

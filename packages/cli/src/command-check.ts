@@ -25,8 +25,16 @@ import {
   AnswerRunRequestSchema,
   AskRunRequestSchema,
   approveRunCommand,
+  dataGenerateCommand,
+  dataRegenerateCommand,
   findCommand,
+  frameStatePinCommand,
+  frameStateShowCommand,
+  frameStateUnpinCommand,
   rejectRunCommand,
+  setFixturesModeCommand,
+  startFixturesRecordCommand,
+  stopFixturesRecordCommand,
   ResolveRunRequestSchema,
   type Command,
   type HttpMethod,
@@ -274,6 +282,20 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // route's (prototypes.ts `pickTakeRefusal`, which judges them against the drafts on disk). The route judged the body
   // before its 409 busy, so no order changes (#12).
   "edit.pickPrototypeTake",
+  // Show, pin or unpin a frame's state (frame-states-api.ts), the proxy's fixtures mode and recording (fixtures-api.ts)
+  // and making or remaking sample data (data-api.ts) (#12). Each route reads with http.ts `readJsonBody` (64 KiB, 4 KiB
+  // and 64 KiB; data reads an empty body as `{}`) and parses with this same schema, so a refusal is the route's own,
+  // through ROUTE_REFUSALS (SAME_SCHEMA_REFUSALS below): the same 400 `{ ok: false, reason: "invalid-request", error:
+  // "<command>: <issues>" }`. Each route judged the body before anything else (its 404s and 409s come after), so no
+  // order changes.
+  frameStateShowCommand.name,
+  frameStatePinCommand.name,
+  frameStateUnpinCommand.name,
+  setFixturesModeCommand.name,
+  startFixturesRecordCommand.name,
+  stopFixturesRecordCommand.name,
+  dataGenerateCommand.name,
+  dataRegenerateCommand.name,
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -317,6 +339,51 @@ export const RUN_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ["runs.ask", runsRouteRefusal(AskRunRequestSchema)],
 ]);
 
+/** What a {@link sameSchemaRefusal}'s `prepare` returns for a body the route reads in a way the check can't know. */
+const HAND_ON = Symbol("hand on");
+
+/**
+ * A route that parses its body with its command's own schema and refuses with 400 `{ ok: false, reason:
+ * "invalid-request", error: "<command>: <issues>" }` (frame-states-api.ts, fixtures-api.ts, data-api.ts). `prepare` is
+ * what the route does to the body before it parses it.
+ */
+function sameSchemaRefusal(command: Command, prepare: (body: unknown) => unknown = (body) => body): RouteRefusal {
+  return (body) => {
+    const value = prepare(body);
+    if (value === HAND_ON) return undefined;
+    const parsed = command.request.safeParse(value);
+    if (parsed.success) return undefined;
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        reason: "invalid-request",
+        error: `${command.name}: ${describeIssues(parsed.error)}`,
+      },
+    };
+  };
+}
+
+/**
+ * fixtures-api.ts parses `body ?? {}`, and gives a body without a `name` the file this run opened, which only it knows
+ * (an array body gets one too), so an array is the route's to judge.
+ */
+const fixturesBody = (body: unknown): unknown => (Array.isArray(body) ? HAND_ON : (body ?? {}));
+
+/**
+ * The checked writes whose route parses with the same schema ({@link sameSchemaRefusal}): a frame's states, the proxy's
+ * fixtures, sample data. Kept here, not in their route modules, because those import this module (describeIssues) and
+ * ROUTE_REFUSALS is built on load.
+ */
+export const SAME_SCHEMA_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
+  ...[frameStateShowCommand, frameStatePinCommand, frameStateUnpinCommand, dataGenerateCommand, dataRegenerateCommand].map(
+    (command) => [command.name, sameSchemaRefusal(command)] as const,
+  ),
+  ...[setFixturesModeCommand, startFixturesRecordCommand, stopFixturesRecordCommand].map(
+    (command) => [command.name, sameSchemaRefusal(command, fixturesBody)] as const,
+  ),
+]);
+
 /**
  * A route's own refusal of a body its command's schema refused: the reply to give, or `undefined` when the route
  * answers that body itself (the check then hands it on like a valid one). For the routes that already refuse in their
@@ -344,7 +411,9 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * and an explore pick or restore (explore-drafts-api.ts `EXPLORE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
  * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
  * and the agent edit (edit-routes/request.ts `EDIT_RUN_REFUSALS`: the same 400, in the route's `parseEditBody` words)
- * and picking a screen draft's take (pick-take-body.ts `PICK_TAKE_REFUSALS`: the same 400, in the route's words).
+ * and picking a screen draft's take (pick-take-body.ts `PICK_TAKE_REFUSALS`: the same 400, in the route's words)
+ * and a frame's states, the proxy's fixtures and sample data ({@link SAME_SCHEMA_REFUSALS}: 400 `{ ok: false, reason:
+ * "invalid-request", error: "<command>: <issues>" }`, the words of the routes, which parse with the same schemas).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -364,6 +433,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...INSERT_REFUSALS,
   ...EDIT_RUN_REFUSALS,
   ...PICK_TAKE_REFUSALS,
+  ...SAME_SCHEMA_REFUSALS,
 ]);
 
 /**
@@ -404,6 +474,9 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "handoff.session",
   // explore-drafts-api.ts reads an empty restore body as nothing, which its reader refuses as it refuses `{}`.
   "canvas.restoreExploreDrafts",
+  // data-api.ts reads with `readJsonBody(…, { empty: {} })`.
+  dataGenerateCommand.name,
+  dataRegenerateCommand.name,
 ]);
 
 /**
