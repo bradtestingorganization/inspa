@@ -576,18 +576,57 @@ type RingSample = {
   rings: number;
 };
 
-/** Selects the first StatusPill on the Invoices frame (s2) from a click, as a person does. */
+/**
+ * Resolves once the element `selector` finds in the editor page has kept the same screen rect for 5 animation frames
+ * in a row (or after 10 s), so a camera fit or the inspector's pan has finished moving it. Frames, not wall time: a
+ * loaded runner draws fewer of them but the count still means "nothing moved" (#1699).
+ */
+function rectSettled(page: Page, selector: string) {
+  return page.evaluate(
+    (sel) =>
+      new Promise<void>((resolve) => {
+        let same = 0;
+        let last = "";
+        const t0 = performance.now();
+        const tick = () => {
+          const el = document.querySelector(sel);
+          const r = el?.getBoundingClientRect();
+          const now = r ? `${r.x},${r.y},${r.width},${r.height}` : "";
+          same = now && now === last ? same + 1 : 0;
+          last = now;
+          if (same >= 5 || performance.now() - t0 > 10_000) return resolve();
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    selector,
+  );
+}
+
+/**
+ * Selects the first StatusPill on the Invoices frame (s2) from a click, as a person does. The pill is measured once the
+ * frame has stopped moving, and the selection must be the pill itself (the ring names it); a click
+ * that lands on its cell or row while the camera still moves is retried from a fresh measure (#1699: T-INS-15 read a
+ * raw fill because the selection was the row, not the token-coloured pill).
+ */
 async function selectPill(page: Page) {
   const pill = page.frameLocator('[data-frame="s2"] iframe.ed-app').locator(".pill").first();
+  const sel = page.getByTestId("editor-sel");
   await expect(pill).toBeVisible({ timeout: 30_000 });
-  const b = (await pill.boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await expect(page.getByTestId("editor-hover")).toBeVisible();
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  // The inspector's camera move (if any) settles before the walk.
-  await page.waitForTimeout(700);
+  await expect(async () => {
+    // A click that already landed on the pill is never clicked again (a second click would go into the pill).
+    if ((await sel.count()) === 1 && /StatusPill|span/.test((await sel.getAttribute("data-name")) ?? "")) return;
+    await rectSettled(page, '[data-frame="s2"] iframe.ed-app');
+    const b = (await pill.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(page.getByTestId("editor-hover")).toBeVisible();
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(sel).toHaveAttribute("data-name", /StatusPill|span/, { timeout: 5000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(sel).toHaveCount(1);
+  // The inspector's camera move (if any) settles before the walk: the ring stops moving with the canvas under it.
+  await rectSettled(page, '[data-testid="editor-sel"]');
 }
 
 /** Samples the ring on every animation frame for `ms`: its inline transform, data-motion and CSS animations. */
