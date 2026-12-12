@@ -113,8 +113,7 @@ export function StateChip({ frame }: { frame: Frame }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}
       >
-        {text.label}{" "}
-        {/* FR-3 (#1450): no position until the app's states are known, so "1 of 3" never turns into "1 of 5". */}
+        {text.label} {/* FR-3 (#1450): no position until the app's states are known, so "1 of 3" never turns into "1 of 5". */}
         {!facts.statesPending && (
           <span className="c">
             · {text.index} of {text.count}

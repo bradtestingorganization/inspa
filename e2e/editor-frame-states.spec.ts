@@ -108,7 +108,7 @@ test("the chip's count never jumps while the app loads: no count until its state
     const seen: string[] = [];
     (window as unknown as { __chipCounts: string[] }).__chipCounts = seen;
     const look = () => {
-      for (const el of document.querySelectorAll('[data-frame="s2"] [data-testid="editor-frame-state"]')) {
+      for (const el of Array.from(document.querySelectorAll('[data-frame="s2"] [data-testid="editor-frame-state"]'))) {
         const t = el.querySelector(".c")?.textContent?.trim() ?? "(none)";
         if (seen.at(-1) !== t) seen.push(t);
       }
