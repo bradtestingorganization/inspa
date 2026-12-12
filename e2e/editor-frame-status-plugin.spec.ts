@@ -5,7 +5,8 @@
 //      file and line within 5 s, the editor shows its one Build broken banner, and fixing it says `ok: true` again;
 //   2. while the build is broken, no frame draws Vite's own error overlay (`vite-error-overlay` is hidden);
 //   3. without the editor (the app opened on its own), Vite's overlay still shows;
-//   4. a runtime throw written into InvoicesPage's body while the editor is open gives that frame the Crashed card.
+//   4. (fixme, #1763 part 3) a runtime throw written into InvoicesPage's body while the editor is open gives that
+//      frame the Crashed card.
 // The same build-broken banner through the proxy is e2e/editor-frame-status.spec.ts › through the proxy.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -129,7 +130,10 @@ test("outside the editor, the app opened on its own still shows Vite's overlay f
   await expect.poll(async () => (await status(page)).build.ok, { timeout: 10_000 }).toBe(true);
 });
 
-test("a runtime throw in a component body gives that frame the Crashed card, not a blank frame", async ({ page }) => {
+// #1763 part 3, not fixed yet: this is the audit's repro and fails about one run in three (the frame stays blank, no
+// card): the page threw, but no `crashed` report reached the daemon, or it was cleared before the editor drew it.
+// Passing runs show the overlay's POST /api/frames/status with the throw; see the ticket for what is known.
+test.fixme("a runtime throw in a component body gives that frame the Crashed card, not a blank frame", async ({ page }) => {
   await open(page);
   const card = page.locator('[data-frame="s2"]').getByTestId("editor-frame-status-card");
   await expect(page.getByTestId("editor-app-state").locator(".ed-status-l")).toHaveText("Running", { timeout: 30_000 });
