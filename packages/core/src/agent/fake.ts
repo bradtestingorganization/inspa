@@ -296,12 +296,7 @@ export function applyFakeEdit(
   variant = 0,
   styles: Array<[string, string]> = [],
   attempt = 1,
-): {
-  source: string;
-  tag: string;
-  edit: FakeEdit;
-  entries: Array<[string, string]>;
-} {
+): { source: string; tag: string; edit: FakeEdit; entries: Array<[string, string]> } {
   const edit = fakeEditFor(variant, attempt);
   const lineStart = offsetOf(source, target.line, target.column);
   const lineEnd = source.indexOf("\n", lineStart);
@@ -427,13 +422,7 @@ export function fakeHeadline(task: EditTask, base: string): string {
  * The fixed small usage every FakeAgent run reports (#995), so tests and e2e can assert on it.
  * A copy per run, so callers can't change it for the next one.
  */
-export const FAKE_USAGE: Readonly<AgentUsage> = Object.freeze({
-  provider: "fake",
-  model: "fake",
-  inputTokens: 100,
-  outputTokens: 20,
-  costUsd: 0.001,
-});
+export const FAKE_USAGE: Readonly<AgentUsage> = Object.freeze({ provider: "fake", model: "fake", inputTokens: 100, outputTokens: 20, costUsd: 0.001 });
 
 /** How often a held FakeAgent looks for its hold file. */
 const FAKE_HOLD_POLL_MS = 50;
@@ -522,13 +511,7 @@ export function fakeScreenTask(task: EditTask, cwd: string): EditTask {
   for (let i = Math.max(0, target.line - 1); i < lines.length; i++) {
     if (/<[A-Za-z_$][\w$.:-]*/.test(lines[i]!)) {
       if (i === target.line - 1) return task;
-      return {
-        ...task,
-        context: {
-          ...task.context,
-          target: { file: target.file, line: i + 1 },
-        },
-      };
+      return { ...task, context: { ...task.context, target: { file: target.file, line: i + 1 } } };
     }
   }
   return task;
@@ -631,12 +614,7 @@ export function fakeConduct(
 ): Required<Pick<FakeAgentOptions, "locate" | "stale" | "silent" | "blind">> {
   const has = (word: string) => new RegExp(`(^|[^\\w:])fake:${word}(?![\\w-])`).test(prompt);
   const locate: FakeLocate = has("by-line") ? "line" : has("child") ? "child" : has("elsewhere") ? "elsewhere" : (options.locate ?? "snippet");
-  return {
-    locate,
-    stale: has("stale") || !!options.stale,
-    silent: has("silent") || !!options.silent,
-    blind: has("blind") || !!options.blind,
-  };
+  return { locate, stale: has("stale") || !!options.stale, silent: has("silent") || !!options.silent, blind: has("blind") || !!options.blind };
 }
 
 /**
@@ -774,12 +752,7 @@ export class FakeAgent implements AgentAdapter {
     const brief = parseFixturesBrief(task.prompt);
     if (brief) {
       const changedFiles = writeFakeFixtures(brief, opts.cwd, (f) => opts.beforeWrite?.(f));
-      for (const file of changedFiles)
-        opts.onEvent?.({
-          type: "file-changed",
-          message: `Wrote ${file}`,
-          file,
-        });
+      for (const file of changedFiles) opts.onEvent?.({ type: "file-changed", message: `Wrote ${file}`, file });
       return {
         changedFiles: changedFiles.sort(),
         summary: `FakeAgent wrote ${changedFiles.length} fixture files (pass ${brief.pass})`,
@@ -790,10 +763,7 @@ export class FakeAgent implements AgentAdapter {
     }
     const result = await this.runModes(task, opts);
     // #1592: every write was announced first, unless this run plays an adapter that cannot.
-    return {
-      ...result,
-      announced: !fakeConduct(task.prompt, this.options).silent,
-    };
+    return { ...result, announced: !fakeConduct(task.prompt, this.options).silent };
   }
 
   private runModes(task: EditTask, opts: RunOptions): Promise<EditResult> {
@@ -801,11 +771,7 @@ export class FakeAgent implements AgentAdapter {
       // Open run (#1133): planned first (`planOpen`), then scoped to the plan; FAKE_WIDER_HINT asks to write outside it.
       if (task.openRun) {
         if (attempt.mode === "scoped" && task.prompt.includes(FAKE_WIDER_HINT)) {
-          return {
-            changedFiles: [],
-            summary: `${WIDER_MARKER}: a file outside the plan (${FAKE_WIDER_HINT} in the prompt)`,
-            usage: { ...FAKE_USAGE },
-          };
+          return { changedFiles: [], summary: `${WIDER_MARKER}: a file outside the plan (${FAKE_WIDER_HINT} in the prompt)`, usage: { ...FAKE_USAGE } };
         }
         // OP-5 (#1448): held (and delayed) like any other edit, after its plan and before it writes.
         await this.wait(opts);
@@ -813,16 +779,9 @@ export class FakeAgent implements AgentAdapter {
       }
       const stuck = fakeStuckFiles(task.prompt).includes(task.context.target.file);
       if (attempt.mode === "scoped" && (stuck || task.prompt.includes(FAKE_WIDER_HINT))) {
-        (opts.onEvent ?? (() => {}))({
-          type: "status",
-          message: `FakeAgent: scoped to ${attempt.files?.join(", ")}, asking for a wider search`,
-        });
+        (opts.onEvent ?? (() => {}))({ type: "status", message: `FakeAgent: scoped to ${attempt.files?.join(", ")}, asking for a wider search` });
         const hint = stuck ? `${FAKE_STUCK_HINT}${task.context.target.file}` : FAKE_WIDER_HINT;
-        return {
-          changedFiles: [],
-          summary: `${WIDER_MARKER}: another file (${hint} in the prompt)`,
-          usage: { ...FAKE_USAGE },
-        };
+        return { changedFiles: [], summary: `${WIDER_MARKER}: another file (${hint} in the prompt)`, usage: { ...FAKE_USAGE } };
       }
       return this.edit(fakeScreenTask(task, opts.cwd), opts);
     });
@@ -877,37 +836,20 @@ export class FakeAgent implements AgentAdapter {
         if (!early.has(abs)) early.set(abs, await readFile(abs, "utf8"));
       }
     }
-    emit({
-      type: "status",
-      message: `FakeAgent: editing ${target.file}:${target.line}`,
-    });
+    emit({ type: "status", message: `FakeAgent: editing ${target.file}:${target.line}` });
     // RN-6: a prompt with `ask: <question>` makes the agent call ask_designer and wait before it edits anything.
     const asked = /\bask:\s*([^\n]+)/i.exec(task.prompt)?.[1]?.trim();
     if (asked && opts.ask) {
-      const answer = await opts.ask({
-        text: asked,
-        quickAnswers: ["Yes", "No"],
-        target: `${target.file}:${target.line}`,
-      });
-      emit({
-        type: "status",
-        message: `FakeAgent: the designer answered "${answer}"`,
-      });
+      const answer = await opts.ask({ text: asked, quickAnswers: ["Yes", "No"], target: `${target.file}:${target.line}` });
+      emit({ type: "status", message: `FakeAgent: the designer answered "${answer}"` });
       throwIfAborted(opts.signal);
     }
     // #1701: the marks of a run's start, so the timings table and the measurement harness can be tried without a real agent.
     sendMark(opts, { type: "prompt", chars: task.prompt.length });
     sendMark(opts, { type: "ready" }); // no session and no turn: there is no process to keep alive
-    if (this.options.model)
-      emit({
-        type: "status",
-        message: `FakeAgent: asked for model ${this.options.model} (ignored)`,
-      });
+    if (this.options.model) emit({ type: "status", message: `FakeAgent: asked for model ${this.options.model} (ignored)` });
     if (task.images?.length) {
-      emit({
-        type: "status",
-        message: `FakeAgent: received ${task.images.length} image${task.images.length === 1 ? "" : "s"}`,
-      });
+      emit({ type: "status", message: `FakeAgent: received ${task.images.length} image${task.images.length === 1 ? "" : "s"}` });
     }
     await this.wait(opts);
     sendMark(opts, { type: "first-output" }); // after the delay and the hold: they stand in for the model's first answer
@@ -929,11 +871,7 @@ export class FakeAgent implements AgentAdapter {
       const label = path ? `${tool} ${path}` : tool;
       const decision = checkToolUse(tool, fakeToolInput(tool, path), opts.cwd, undefined, undefined, task.sandbox);
       if (decision.behavior === "deny") {
-        emit({
-          type: "tool",
-          tool,
-          message: `${label}: refused. ${decision.message}`,
-        });
+        emit({ type: "tool", tool, message: `${label}: refused. ${decision.message}` });
         tried.push(`refused ${label}`);
         continue;
       }
@@ -993,12 +931,7 @@ export class FakeAgent implements AgentAdapter {
       const base = stateEdits.length
         ? `New ${stateEdits.map((e) => e.state).join(" and ")} style`
         : `Restyled the selected element at ${mediaEdits.map((e) => e.query).join(" and ")}`;
-      return {
-        changedFiles: [...changed].sort(),
-        summary,
-        headline: fakeHeadline(task, base),
-        usage: { ...FAKE_USAGE },
-      };
+      return { changedFiles: [...changed].sort(), summary, headline: fakeHeadline(task, base), usage: { ...FAKE_USAGE } };
     }
     // #403: when every target has its own block, each gets its own lines (the page audit's Snap all).
     const blocks = parseFakeBlocks(task.prompt);
@@ -1012,13 +945,7 @@ export class FakeAgent implements AgentAdapter {
     let first: { tag: string; edit: FakeEdit } | undefined;
     // What each target was shown as (#1592): the source around it, from its context.
     const shownOf = new Map<unknown, { source?: string | undefined; startLine?: number | undefined }>([
-      [
-        target,
-        {
-          source: task.context.surroundingSource,
-          startLine: task.context.surroundingStartLine,
-        },
-      ],
+      [target, { source: task.context.surroundingSource, startLine: task.context.surroundingStartLine }],
       ...(task.context.also ?? []).map((a): [unknown, { source?: string | undefined; startLine?: number | undefined }] => [
         a.target,
         { source: a.surroundingSource, startLine: a.surroundingStartLine },
@@ -1032,31 +959,19 @@ export class FakeAgent implements AgentAdapter {
         const shown = shownOf.get(t);
         const line = conduct.locate === "line" ? t.line : locateShown(source, t.line, shown?.source, shown?.startLine);
         const self = line === t.line ? t : { ...t, line };
-        return {
-          t,
-          at: conduct.locate === "child" ? { ...self, ...(firstChild(source, self) ?? {}) } : self,
-        };
+        return { t, at: conduct.locate === "child" ? { ...self, ...(firstChild(source, self) ?? {}) } : self };
       });
       // Bottom-up, so an earlier edit never moves a later target's column.
       for (const { t, at } of placed.sort((a, b) => b.at.line - a.at.line || (b.at.column ?? 0) - (a.at.column ?? 0))) {
         if (conduct.locate === "elsewhere") {
           if (!source.includes(FAKE_ELSEWHERE_LINE)) source = `${source}${source.endsWith("\n") ? "" : "\n"}${FAKE_ELSEWHERE_LINE}\n`;
-          if (t === target)
-            first = {
-              tag: "nothing",
-              edit: fakeEditFor(task.variant ?? 0, task.attempt ?? 1),
-            };
+          if (t === target) first = { tag: "nothing", edit: fakeEditFor(task.variant ?? 0, task.attempt ?? 1) };
           done.push(`${rel}:${t.line}`);
           continue;
         }
         // An HTML file (an HTML take, DX-14) gets HTML attributes, never JSX.
-        const r = (/\.html?$/i.test(rel) ? applyFakeHtmlEdit : applyFakeEdit)(
-          source,
-          at,
-          task.variant ?? 0,
-          own ? blocks.get(`${t.file}:${t.line}`)! : styles,
-          task.attempt ?? 1,
-        );
+        const apply = /\.html?$/i.test(rel) ? applyFakeHtmlEdit : applyFakeEdit;
+        const r = apply(source, at, task.variant ?? 0, own ? blocks.get(`${t.file}:${t.line}`)! : styles, task.attempt ?? 1);
         source = r.source;
         if (t === target && task.asset) source = setFakeAttr(source, at, "data-inspa-asset", task.asset.path);
         if (t === target) first = { tag: r.tag, edit: r.edit };
@@ -1177,30 +1092,21 @@ export class FakeAgent implements AgentAdapter {
   /** Answers with `fakePlanFor(n)` as JSON (wrapped in a sentence, like a real agent might). */
   async plan(req: PlanRequest, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
-    opts.onEvent?.({
-      type: "status",
-      message: `FakeAgent: planning ${req.n} directions`,
-    });
+    opts.onEvent?.({ type: "status", message: `FakeAgent: planning ${req.n} directions` });
     return `Here is the plan:\n${JSON.stringify({ directions: fakePlanFor(req.n) })}`;
   }
 
   /** Plan first (#736): answers with `fakeEditPlanFor(req)` as JSON, wrapped in a sentence. */
   async planEdit(req: EditPlanRequest, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
-    opts.onEvent?.({
-      type: "status",
-      message: "FakeAgent: planning the change",
-    });
+    opts.onEvent?.({ type: "status", message: "FakeAgent: planning the change" });
     return `Here's my plan before I edit anything:\n${JSON.stringify(fakeEditPlanFor(req))}`;
   }
 
   /** Open run (#1133): `fakeOpenPlan`'s plan as `PLAN:` lines (nothing at all when it finds no file). */
   async planOpen(task: EditTask, _prompt: string, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
-    opts.onEvent?.({
-      type: "status",
-      message: "FakeAgent: finding what to change",
-    });
+    opts.onEvent?.({ type: "status", message: "FakeAgent: finding what to change" });
     const plan = fakeOpenPlan(task);
     return plan ? `Here's what I'll change:\n${formatOpenPlan(plan)}` : "I couldn't tell what to change.";
   }
