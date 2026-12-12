@@ -53,14 +53,18 @@ describe("@inspa/next published paths", () => {
   });
 
   it("the browser entry imports nothing but the overlay, so a linked install cannot resolve a second React (#1613)", () => {
-    const code = readFileSync(`${pkgDir}/src/overlay-client.ts`, "utf8");
-    const specifiers = [...code.matchAll(/^\s*import\s[^;]*?from\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)|\brequire\(\s*["']([^"']+)["']\s*\)/gm)].map(
-      (m) => m[1] ?? m[2] ?? m[3] ?? m[4],
-    );
-    expect(specifiers).toEqual(["@inspa/vite-plugin/overlay"]);
+    const specifiersOf = (file: string) =>
+      [
+        ...readFileSync(`${pkgDir}/src/${file}`, "utf8").matchAll(
+          /^\s*import\s[^;]*?from\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)|\brequire\(\s*["']([^"']+)["']\s*\)/gm,
+        ),
+      ].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]);
+    // Its own modules beside it are fine as long as they import nothing either (./fast-refresh.ts, #950).
+    expect(specifiersOf("overlay-client.ts")).toEqual(["./fast-refresh.js", "@inspa/vite-plugin/overlay"]);
+    expect(specifiersOf("fast-refresh.ts")).toEqual([]);
   });
 
-  it("the built browser entry stays an ES module with its \"use client\" directive (when built)", () => {
+  it('the built browser entry stays an ES module with its "use client" directive (when built)', () => {
     const file = `${pkgDir}/dist/overlay-client.js`;
     if (!existsSync(file)) return;
     const code = readFileSync(file, "utf8");
