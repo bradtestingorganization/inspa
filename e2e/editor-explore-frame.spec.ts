@@ -7,7 +7,7 @@
 //   3. The frame shows the draft's own markup and no editor inside it.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { type APIRequestContext, expect, test, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, type Request, test, type Page } from "@playwright/test";
 import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -89,6 +89,22 @@ test.describe("Make this on a drawing", () => {
   const layers = (page: Page) => page.locator("[data-layer]");
   const makeThis = (page: Page) => page.getByTestId("editor-selbar-make-this");
   const makeThisX3 = (page: Page) => page.getByTestId("editor-selbar-make-this-x3");
+  // The camera has come to rest after a pan: the frame's box is the same on two reads in a row (the poll's own spacing).
+  async function resting(frame: ReturnType<Page["locator"]>) {
+    let last = "";
+    await expect
+      .poll(
+        async () => {
+          const b = await frame.boundingBox();
+          const now = JSON.stringify(b && [Math.round(b.x), Math.round(b.y), Math.round(b.width)]);
+          const still = now === last;
+          last = now;
+          return still;
+        },
+        { message: "the camera comes to rest", timeout: 10_000 },
+      )
+      .toBe(true);
+  }
 
   async function drag(page: Page, a: [number, number], b: [number, number]) {
     await page.mouse.move(a[0], a[1]);
@@ -122,12 +138,41 @@ test.describe("Make this on a drawing", () => {
     expect(cleared.ok(), await cleared.text()).toBe(true);
   }
 
-  // A drawing is saved a moment after it is made: let the last test's land, then clear the scene so each starts empty.
+  // A drawing is saved a moment after it is made (`PUT /api/draft-scene`). A save still on its way when the next test
+  // clears the scene landed after the clear and put the last test's shapes back (#1254: 7 layers, not 3); a fixed wait
+  // before the clear lost that race on a loaded runner (#1700). So each page is let go only once the daemon holds what
+  // it draws, with no save in flight, and is closed so no later save can follow.
+  const saves = new WeakMap<Page, Set<Request>>();
+  const isSave = (r: Request) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/draft-scene";
+  function trackSaves(page: Page) {
+    const inFlight = new Set<Request>();
+    saves.set(page, inFlight);
+    page.on("request", (r) => isSave(r) && inFlight.add(r));
+    page.on("requestfinished", (r) => inFlight.delete(r));
+    page.on("requestfailed", (r) => inFlight.delete(r));
+  }
+  const savedLayers = async (request: APIRequestContext): Promise<number> =>
+    ((await (await request.get(new URL("/api/draft-scene", baseUrl).toString())).json()) as { scene?: { layers?: unknown[] } | null }).scene?.layers?.length ??
+    0;
+  async function letGo(page: Page, request: APIRequestContext) {
+    if (page.isClosed()) return;
+    const drawn = await layers(page).count();
+    await expect
+      .poll(async () => (saves.get(page)?.size ? "saving" : await savedLayers(request)), {
+        message: "the daemon holds the page's drawing, with no save in flight",
+        timeout: 15_000,
+      })
+      .toBe(drawn);
+    await page.close();
+  }
+
+  // Each test starts on an empty scene.
   test.beforeEach(async ({ page, request }) => {
-    await page.waitForTimeout(1500);
     await clearScene(request);
+    trackSaves(page);
     await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
   });
+  test.afterEach(async ({ page, request }) => letGo(page, request));
 
   test("polish: Make this in light and dark, with reduced motion, on video, with no long task from the click to the frame", async ({
     browser,
@@ -148,6 +193,7 @@ test.describe("Make this on a drawing", () => {
         ...(video ? { recordVideo: { dir: info.outputPath("video"), size: { width: 1440, height: 900 } } } : {}),
       });
       const page = await ctx.newPage();
+      trackSaves(page);
       await page.addInitScript(() => {
         localStorage.removeItem("inspa:canvas-scene");
         (window as unknown as { __long: number[] }).__long = [];
@@ -182,6 +228,7 @@ test.describe("Make this on a drawing", () => {
       if (long.some((d) => d > 50)) console.warn(`long tasks on Make this (${scheme}, ${reducedMotion}${video ? ", video" : ""}):`, long.map(Math.round));
       await page.waitForTimeout(600);
       await page.screenshot({ path: info.outputPath(`made-${scheme}-${reducedMotion}${video ? "-video" : ""}.png`) });
+      await letGo(page, request);
       await ctx.close();
       // The next pass starts on an empty scene.
       await clearScene(request);
@@ -270,7 +317,7 @@ test.describe("Make this on a drawing", () => {
     await page.mouse.move(fit.x + fit.width / 2, fit.y + fit.height / 2);
     await page.mouse.wheel(400, 0);
     await expect.poll(async () => (await page.locator('[data-frame="s1"]').boundingBox())!.x).toBeLessThan(fit.x - 300);
-    await page.waitForTimeout(300);
+    await resting(page.locator('[data-frame="s1"]'));
     const s1b = (await page.locator('[data-frame="s1"]').boundingBox())!;
     const x0 = s1b.x + s1b.width + 40;
     const y0 = s1b.y + 200;
@@ -329,7 +376,7 @@ test.describe("Make this on a drawing", () => {
       if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
       await page.mouse.move(720, 450);
       await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
-      await page.waitForTimeout(200);
+      await resting(frame("b"));
     }
     // Header chips show on hover (V3-02 › Header chips).
     const bb = (await frame("b").boundingBox())!;
