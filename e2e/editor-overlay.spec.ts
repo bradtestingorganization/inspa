@@ -688,7 +688,7 @@ test("OV-9 (#1622): while a slow text lookup runs the chip says Finding the text
   await bringToMiddle(page, "h1");
   const before = source();
   await slowTextLookup(page, 1500);
-  const chip = page.getByTestId("editor-selchip");
+  const chip = page.getByTestId("editor-selbar-tag");
   const app2 = page.frameLocator("iframe.ed-app");
   await doubleClickText(page, "PageHeader", "h1");
   // The lookup is still running: the selection shows it is working, and nothing is editable yet.
@@ -710,7 +710,7 @@ test("OV-9 (#1622): a slow lookup that is refused clears Finding the text… and
   await bringToMiddle(page, "h1");
   const before = source();
   await slowTextLookup(page, 1500);
-  const chip = page.getByTestId("editor-selchip");
+  const chip = page.getByTestId("editor-selbar-tag");
   await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
   await expect(chip).toHaveText("Finding the text…", { timeout: 1400 });
   await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
