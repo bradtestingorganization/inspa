@@ -1160,7 +1160,13 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 aria-label="Composer"
                 aria-controls={rows.length ? "composer-sugg" : undefined}
                 aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
-                placeholder={s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer, drawn.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill)}
+                placeholder={
+                  s.goTo
+                    ? "A screen"
+                    : viewingAt && !reviewer
+                      ? viewingPlaceholder(viewingAt)
+                      : placeholderFor(targets, canPrompt, reviewer, drawn.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill)
+                }
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
                 onChange={(e) => {

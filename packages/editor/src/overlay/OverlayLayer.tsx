@@ -544,7 +544,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
         // OV-9: while typing, the chip never covers the text: with no room above it goes below the box and the bar.
         // #1793: near the frame's top, the tab keeps off the element's own text (its first line) and off the bar.
-        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined, sel.length === 1 && (r.y - 4 - chipH < 0 || (frameTop !== undefined && r.y - frameTop < TUCK_PX)) ? chipAvoid(sel[0]!, r, chipW) : undefined);
+        const p = chipPlacement(
+          r,
+          chipH,
+          0,
+          4,
+          frameTop,
+          typingNow ? typingBar() : undefined,
+          sel.length === 1 && (r.y - 4 - chipH < 0 || (frameTop !== undefined && r.y - frameTop < TUCK_PX)) ? chipAvoid(sel[0]!, r, chipW) : undefined,
+        );
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").

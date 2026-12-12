@@ -125,7 +125,7 @@ test.describe("reduced motion", () => {
     await expect(page.getByTestId("editor-selbar")).toHaveAttribute("role", "toolbar");
   });
 
-  test("#1793: PageHeader selected in light and dark: its tab never covers \"Invoices\" or the header; the placeholder fits", async ({ page }, info) => {
+  test('#1793: PageHeader selected in light and dark: its tab never covers "Invoices" or the header; the placeholder fits', async ({ page }, info) => {
     await open(page);
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
@@ -134,7 +134,9 @@ test.describe("reduced motion", () => {
       await expect(tagEl).toBeVisible();
       await expect(tagEl).toContainText("PageHeader");
       await expect
-        .poll(async () => meets(await rectOf(page, "editor-selbar-tag"), await inApp(page, ".page-header__title")), { message: `${theme}: tab over "Invoices"` })
+        .poll(async () => meets(await rectOf(page, "editor-selbar-tag"), await inApp(page, ".page-header__title")), {
+          message: `${theme}: tab over "Invoices"`,
+        })
         .toBe(false);
       const tab = await rectOf(page, "editor-selbar-tag");
       expect(meets(tab, await inApp(page, ".page-header__actions")), `${theme}: tab over "New invoice"`).toBe(false);

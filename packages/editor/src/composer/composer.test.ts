@@ -8,7 +8,16 @@ import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
 import { composerRect, setComposerRect } from "./anchor.js";
-import { chipLabel, NO_TARGET_PLACEHOLDER, offlineNote, placeholderFor, SECTION_PLACEHOLDER, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
+import {
+  chipLabel,
+  NO_TARGET_PLACEHOLDER,
+  offlineNote,
+  placeholderFor,
+  SECTION_PLACEHOLDER,
+  targetsFor,
+  type ComposerPrompt,
+  type PromptTarget,
+} from "./Composer.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { activeTool, TOOLS } from "./tools.js";

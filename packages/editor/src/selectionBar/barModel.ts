@@ -140,12 +140,16 @@ export const TAB_TUCK = 26;
  * the ring's top is within TAB_TUCK of its frame's top (`frameTop`, on screen), so the frame's header lane stays clear.
  */
 export function tagPlacement(anchor: Rect, tag: { h: number; w?: number }, frameTop?: number, avoid?: TagAvoid): { x: number; y: number; inside: boolean } {
-  const p = placeTag(anchor, { w: tag.w ?? 0, h: tag.h }, {
-    ...avoid,
-    ...(frameTop !== undefined ? { frameTop } : {}),
-    gap: 0,
-    top: Number.NEGATIVE_INFINITY,
-  });
+  const p = placeTag(
+    anchor,
+    { w: tag.w ?? 0, h: tag.h },
+    {
+      ...avoid,
+      ...(frameTop !== undefined ? { frameTop } : {}),
+      gap: 0,
+      top: Number.NEGATIVE_INFINITY,
+    },
+  );
   return { x: p.x, y: p.y, inside: p.side === "inside" || p.side === "inside-right" };
 }
 
