@@ -284,7 +284,10 @@ export function describeAgentConformance(name: string, makeAgent: MakeConformanc
       expect(result.summary).toContain("Needed a wider search");
       expect(result.summary).not.toContain(WIDER_MARKER);
       expect(result.changedFiles).toContain("src/App.tsx");
-      expect(statuses.some((s) => /wider search/i.test(s)), "progress says why it runs again").toBe(true);
+      expect(
+        statuses.some((s) => /wider search/i.test(s)),
+        "progress says why it runs again",
+      ).toBe(true);
       expect(isWellFormedUsage(result.usage), JSON.stringify(result.usage)).toBe(true);
       if (h.prompts) {
         expect(h.prompts, "one scoped run, then one open run").toHaveLength(2);
