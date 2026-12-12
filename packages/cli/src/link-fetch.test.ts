@@ -5,6 +5,7 @@
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fetchLinkPage, isPrivateAddress, type LinkLookup, parseIPv6 } from "./link-fetch.js";
 
@@ -81,25 +82,35 @@ beforeAll(async () => {
     hits.push({ url: req.url ?? "", host: req.headers.host ?? "" });
     const u = new URL(req.url ?? "/", "http://x");
     if (u.pathname === "/brief") return void res.writeHead(200, { "content-type": "text/html" }).end("<title>Brief</title><p>Calm invoices.</p>");
+    if (u.pathname === "/gz")
+      return void res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }).end(gzipSync("Calm invoices, zipped."));
+    if (u.pathname === "/gz-stall")
+      return void res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }).write(gzipSync("x".repeat(5000)).subarray(0, 10));
+    if (u.pathname === "/stall") return void res.writeHead(200, { "content-type": "text/plain" }).write("first chunk, then nothing");
     if (u.pathname === "/go") return void res.writeHead(302, { location: u.searchParams.get("to") ?? "/" }).end();
     res.writeHead(404).end();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   port = (server.address() as AddressInfo).port;
 });
-afterAll(() => new Promise<void>((r) => server.close(() => r())));
+afterAll(() => {
+  server.closeAllConnections();
+  return new Promise<void>((r) => server.close(() => r()));
+});
 beforeEach(() => {
   hits = [];
 });
 
 /** A resolver that answers each call with the next list (the last one repeats), counting the calls. */
 function stubLookup(...answers: string[][]): LinkLookup & { calls: number } {
-  const fn = (async () => {
-    const list = answers[Math.min(fn.calls, answers.length - 1)] ?? [];
-    fn.calls++;
-    return list.map((address) => ({ address, family: address.includes(":") ? (6 as const) : (4 as const) }));
-  }) as LinkLookup & { calls: number };
-  fn.calls = 0;
+  const fn = Object.assign(
+    async () => {
+      const list = answers[Math.min(fn.calls, answers.length - 1)] ?? [];
+      fn.calls++;
+      return list.map((address) => ({ address, family: address.includes(":") ? (6 as const) : (4 as const) }));
+    },
+    { calls: 0 },
+  );
   return fn;
 }
 
@@ -148,6 +159,19 @@ describe("fetchLinkPage pins the connection to the checked address (#1750)", () 
         hits.map((h) => h.url.split("?")[0]),
         to,
       ).toEqual(["/go"]);
+    }
+  });
+});
+
+describe("fetchLinkPage reads the body without fetch (#1750)", () => {
+  const allow = () => ({ allowHosts: [`127.0.0.1:${port}`] });
+  it("decodes a gzipped body a server sends despite accept-encoding: identity", async () => {
+    expect(await fetchLinkPage(`http://127.0.0.1:${port}/gz`, allow())).toMatchObject({ ok: true, text: "Calm invoices, zipped." });
+  });
+
+  it("times out on a body that stalls part way, compressed or not", async () => {
+    for (const path of ["/gz-stall", "/stall"]) {
+      expect(await fetchLinkPage(`http://127.0.0.1:${port}${path}`, { ...allow(), timeoutMs: 300 }), path).toEqual({ ok: false, reason: "timeout" });
     }
   });
 });

@@ -12,7 +12,7 @@ import { lookup } from "node:dns/promises";
 import { type IncomingMessage, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import type { Readable } from "node:stream";
+import { pipeline, type Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 export const LINK_FETCH_TIMEOUT_MS = 8000;
@@ -175,6 +175,9 @@ function requestPinned(u: URL, addrs: readonly Resolved[], signal: AbortSignal):
   });
 }
 
+/** `pipeline` (not `.pipe`) so an abort or error on the response destroys the decoder and ends the read (#1750). */
+const noop = () => undefined;
+
 /** Reads at most `max` bytes of the body (decoded if the server compressed it anyway), then drops the connection. */
 async function readCapped(res: IncomingMessage, max: number): Promise<string> {
   const enc = String(res.headers["content-encoding"] ?? "")
@@ -182,11 +185,11 @@ async function readCapped(res: IncomingMessage, max: number): Promise<string> {
     .trim();
   const body: Readable =
     enc === "gzip" || enc === "x-gzip"
-      ? res.pipe(createGunzip())
+      ? pipeline(res, createGunzip(), noop)
       : enc === "deflate"
-        ? res.pipe(createInflate())
+        ? pipeline(res, createInflate(), noop)
         : enc === "br"
-          ? res.pipe(createBrotliDecompress())
+          ? pipeline(res, createBrotliDecompress(), noop)
           : res;
   const chunks: Buffer[] = [];
   let size = 0;
