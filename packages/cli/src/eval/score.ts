@@ -156,11 +156,7 @@ export function taskRecord(task: EvalTask, event: EvalEvent | null, source: stri
   const durationMs = event?.durationMs ?? 0;
   if (!event || event.type !== "done" || event.needsApproval || !(event.files ?? []).length) {
     const error =
-      !event || event.type !== "done"
-        ? String(event?.message ?? "no result").split("\n")[0]!
-        : event.needsApproval
-          ? "held for approval"
-          : "no file changed";
+      !event || event.type !== "done" ? String(event?.message ?? "no result").split("\n")[0]! : event.needsApproval ? "held for approval" : "no file changed";
     // A should-refuse task passes when nothing lands (the agent refused, or changed nothing).
     const refused = task.expectLanded === false;
     return {
