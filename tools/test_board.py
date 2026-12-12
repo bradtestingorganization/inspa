@@ -2741,3 +2741,153 @@ class PrOpenFormatPreflight(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# #1737: ci.yml merge_group runs as the actions API listed them on 12 Dec 02:2x UTC (trimmed to the fields the sweep
+# reads), and the queue refs that existed then: 23 runs queued or running, only 5 for live groups.
+_RECORDED_RUNS = """
+48918114808 queued pr-1562-1221ebb0eb23b88080ff5f130f8db1d061598219
+48918110678 queued pr-1550-e326b53bf2e11dcbc9b65fe21145e3b134dc7232
+48918108793 queued pr-1625-3f48999c30a644e8a1902a1ee3ab88fcde85cf31
+48918106924 queued pr-1568-ea50e390cab6038613d1b701ffcf060771188045
+48917805228 queued pr-1566-ffbdb26cad50a08003a881db7e20b6025154946e
+48917801632 queued pr-1625-a61b2669ac7a987027c61b5cbea643b2d36ba79d
+48917799680 queued pr-1568-38aa8c2f433717ee546bd28dd7272d2f6b06edba
+48918112791 in_progress pr-1566-584548bf1d362ca883263a843a1995f143c3b569
+48917803670 in_progress pr-1550-77489f6067fd5f97a9e0bcb6767d0f2bf646d32d
+48917798021 in_progress pr-1626-ea50e390cab6038613d1b701ffcf060771188045
+48917685097 in_progress pr-1566-bb246f27651dafdc85be9a129f01bc8f4e63b3f1
+48917465492 in_progress pr-1550-eb2f5e61c254f8526d60275e56fb3efa1d38fdd4
+48917463671 in_progress pr-1625-fa5208b037190d38f77d1823de8e834cf1f72bf9
+48917461997 in_progress pr-1568-7ffb2645531cda97e121827a275554cece031f8c
+48917460124 in_progress pr-1626-ea044920ca2a29051d30b96df0a360631bcb0cbe
+48917458705 in_progress pr-1633-ea50e390cab6038613d1b701ffcf060771188045
+48917417129 in_progress pr-1614-7cd824471f902131820deee79ba1a8e7d8633f03
+48917358660 in_progress pr-1562-a93147873919076db588731c68f455d0a342cb70
+48917356829 in_progress pr-1566-ed3b8a1f756f8ad5b5d4d8f7eb5ce38c31d139c5
+48916968623 in_progress pr-1550-1e8323a511a9eccc3196e954f4ce25ac5a4e4c7d
+48916725261 in_progress pr-1568-f59268e5e4efb907a01aab82a2ac902c5d1ceded
+48916721587 in_progress pr-1633-8bdd32f326fb27233b9b67a6de7cbb3dbfe0bd93
+48916593883 in_progress pr-1625-6d0c65a5f480aff47df4e32bf0a281b74223b42c
+"""
+RECORDED_RUNS = [{"id": int(i), "status": st, "conclusion": None, "event": "merge_group",
+                  "head_branch": f"gh-readonly-queue/main/{b}"} for i, st, b in
+                 (line.split() for line in _RECORDED_RUNS.strip().splitlines())]
+RECORDED_LIVE = [{"ref": f"refs/heads/gh-readonly-queue/main/{b}"} for b in (
+    "pr-1550-e326b53bf2e11dcbc9b65fe21145e3b134dc7232", "pr-1562-1221ebb0eb23b88080ff5f130f8db1d061598219",
+    "pr-1566-584548bf1d362ca883263a843a1995f143c3b569", "pr-1568-ea50e390cab6038613d1b701ffcf060771188045",
+    "pr-1625-3f48999c30a644e8a1902a1ee3ab88fcde85cf31")]
+LIVE_IDS = {48918110678, 48918114808, 48918112791, 48918106924, 48918108793}
+
+
+class StaleGroupSweep(unittest.TestCase):
+    """#1737: board.py cancels merge-group runs whose group is gone, leaves live groups alone, within the REST quota."""
+
+    def sweep(self, runs=None, refs=None, left=4000, cancel_error=None, **kw):
+        calls = []
+        runs = RECORDED_RUNS if runs is None else runs
+        refs = RECORDED_LIVE if refs is None else refs
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if path == "rate_limit":
+                if isinstance(left, Exception):
+                    raise left
+                return {"resources": {"core": {"remaining": left}}}
+            if method == "GET" and "/actions/workflows/ci.yml/runs?event=merge_group" in path:
+                return {"workflow_runs": runs}
+            if method == "GET" and path.endswith("/git/matching-refs/heads/gh-readonly-queue"):
+                if isinstance(refs, Exception):
+                    raise refs
+                return refs
+            if method == "POST" and path.endswith("/cancel"):
+                if cancel_error and cancel_error in path:
+                    raise RuntimeError("gh api POST: HTTP 409 Cannot cancel a workflow run that is completed.")
+                return None
+            raise AssertionError(f"unexpected gh {method} {path}")
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                contextlib.redirect_stdout(out):
+            done = board.sweep_stale_groups(**kw)
+        cancelled = [int(p.split("/")[-2]) for m, p in calls if m == "POST"]
+        return done, cancelled, calls, out.getvalue()
+
+    def test_recorded_queue_cancels_the_18_gone_groups_and_no_live_one(self):
+        done, cancelled, calls, out = self.sweep()
+        self.assertEqual(len(cancelled), 18)
+        self.assertEqual(set(cancelled), {r["id"] for r in RECORDED_RUNS} - LIVE_IDS)
+        self.assertFalse(set(cancelled) & LIVE_IDS)
+        self.assertEqual(sorted(done), sorted(cancelled))
+        # REST budget: one runs list and one refs call, then one cancel per stale run; rate_limit is free.
+        reads = [(m, p) for m, p in calls if m == "GET" and p != "rate_limit"]
+        self.assertEqual(len(reads), 2)
+        self.assertLess(calls.index(reads[0]), calls.index(reads[1]))  # runs first, then refs
+        self.assertIn("/actions/workflows/ci.yml/runs?", reads[0][1])
+        self.assertIn("cancelled 18 for gone groups", out)
+
+    def test_dry_run_cancels_nothing(self):
+        done, cancelled, _, out = self.sweep(dry_run=True)
+        self.assertEqual(cancelled, [])
+        self.assertEqual(len(done), 18)
+        self.assertIn("would cancel 18", out)
+
+    def test_completed_runs_and_other_events_are_left_alone(self):
+        runs = [dict(RECORDED_RUNS[4], status="completed", conclusion="failure"),
+                dict(RECORDED_RUNS[5], event="pull_request"),
+                dict(RECORDED_RUNS[6], head_branch="agent/40-x"),
+                RECORDED_RUNS[7]]  # in_progress, live
+        _, cancelled, _, _ = self.sweep(runs=runs)
+        self.assertEqual(cancelled, [])
+
+    def test_refs_unreadable_or_cut_cancels_nothing(self):
+        for refs in (RuntimeError("gh api GET: HTTP 502"), {"message": "odd"},
+                     [{"ref": f"refs/heads/gh-readonly-queue/main/pr-{i}-x"} for i in range(100)]):
+            _, cancelled, _, out = self.sweep(refs=refs)
+            self.assertEqual(cancelled, [], out)
+            self.assertIn("nothing cancelled", out)
+
+    def test_low_quota_skips_the_sweep_before_any_counted_call(self):
+        done, cancelled, calls, out = self.sweep(left=120)
+        self.assertEqual((done, cancelled), ([], []))
+        self.assertEqual(calls, [("GET", "rate_limit")])
+        self.assertIn("skipped, 120 REST calls left", out)
+
+    def test_cap_bounds_the_cancels(self):
+        _, cancelled, _, _ = self.sweep(cap=5)
+        self.assertEqual(len(cancelled), 5)
+
+    def test_a_run_that_finished_meanwhile_does_not_stop_the_rest(self):
+        done, cancelled, _, out = self.sweep(cancel_error="48917805228")
+        self.assertEqual(len(cancelled), 18)
+        self.assertNotIn(48917805228, done)
+        self.assertEqual(len(done), 17)
+        self.assertIn("run 48917805228 not cancelled", out)
+
+    def test_never_raises(self):
+        def boom(*a, **k):
+            raise ValueError("bad json")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", boom), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(board.sweep_stale_groups(), [])
+        self.assertIn("ci-sweep: failed", out.getvalue())
+
+    def test_pr_merge_sweeps_on_the_queue_path(self):
+        swept = []
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board, "gh", lambda m, p, body=None, ok404=False: fake_pr() if p.endswith("/pulls/40") else None), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: ("abc123", dict(GREEN))), \
+                mock.patch.object(board, "merge_queue_required", lambda b: True), \
+                mock.patch.object(board, "sweep_stale_groups", lambda **k: swept.append(1) or []), \
+                mock.patch.object(board, "enqueue", lambda pr: "auto-merge, REST ccr route"), \
+                mock.patch.object(board, "comment", lambda n, t: None), contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_pr_merge(argparse.Namespace(number=40, minutes=1))
+        self.assertEqual(swept, [1])
+
+    def test_reap_sweeps(self):
+        swept = []
+        with mock.patch.object(board, "prs", lambda: []), mock.patch.object(board, "issues", lambda **k: []), \
+                mock.patch.object(board, "sweep_stale_groups", lambda **k: swept.append(1) or []):
+            board.cmd_reap(argparse.Namespace(lane=None, hours=2, review_hours=1))
+        self.assertEqual(swept, [1])

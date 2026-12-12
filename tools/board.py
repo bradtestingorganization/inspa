@@ -686,6 +686,7 @@ def cmd_pr_merge(a):
         print(f"{state}: {bad}")
         return
     if merge_queue_required(base):
+        sweep_stale_groups()  # #1737: runs of dropped groups give their runners back before this PR's group queues
         how = enqueue(pr)
         if how:
             print(f"path: merge queue on {base} ({how})")
@@ -1668,6 +1669,84 @@ def merge_queue_required(branch: str) -> bool:
     return any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
 
 
+QUEUE_PREFIX = "gh-readonly-queue/"  # a merge group's branch: gh-readonly-queue/<base>/pr-<n>-<sha>
+ACTIVE_RUN = {"queued", "in_progress", "waiting", "pending", "requested"}
+SWEEP_QUOTA_FLOOR = 300  # REST calls left this hour below which the sweep does nothing (#1605: the quota is shared)
+SWEEP_MAX_CANCELS = 40  # cancels in one sweep at most
+
+
+def rest_left() -> int | None:
+    """REST core calls left this hour, or None when unknown. GET /rate_limit does not count against the quota."""
+    try:
+        return int(((gh("GET", "rate_limit") or {}).get("resources") or {}).get("core", {}).get("remaining"))
+    except (RuntimeError, TypeError, ValueError):
+        return None
+
+
+def stale_group_runs(runs: list[dict], live: set[str]) -> list[dict]:
+    """The merge-group runs in `runs` still queued or running whose branch is not in `live` (live queue branch names,
+    without refs/heads/): the queue dropped their group, so their result can never be used (#1737)."""
+    return [r for r in runs if r.get("event") == "merge_group" and r.get("status") in ACTIVE_RUN
+            and (r.get("head_branch") or "").startswith(QUEUE_PREFIX) and r["head_branch"] not in live]
+
+
+def live_queue_branches() -> set[str] | None:
+    """The merge-queue branches that exist now, from one matching-refs call; None when the answer can't be trusted
+    (an error, or a full page that may be cut)."""
+    try:
+        refs = gh("GET", R("git/matching-refs/heads/" + QUEUE_PREFIX.rstrip("/")))
+    except RuntimeError as e:
+        print(f"ci-sweep: queue refs unreadable, nothing cancelled: {str(e)[:200]}")
+        return None
+    if not isinstance(refs, list) or len(refs) >= 100:
+        print("ci-sweep: queue refs answer was not a full list, nothing cancelled")
+        return None
+    return {r["ref"].removeprefix("refs/heads/") for r in refs if isinstance(r, dict) and r.get("ref")}
+
+
+def sweep_stale_groups(dry_run: bool = False, floor: int = SWEEP_QUOTA_FLOOR, cap: int = SWEEP_MAX_CANCELS) -> list[int]:
+    """#1737: cancel ci.yml merge-group runs that are queued or running for a merge group the queue already dropped
+    (ci.yml keys merge groups on their own ref, so nothing else cancels them; a queued one never reaches its own
+    self-cancel step). Two REST calls (the newest 100 merge-group runs, then the live queue refs, in that order, so
+    a ref missing after the list really is gone) plus one cancel per stale run, at most `cap`; nothing at all when
+    fewer than `floor` calls are left this hour. Never raises: pr-merge and reap call it on their way. Returns the
+    run ids cancelled (or, with dry_run, that would be)."""
+    try:
+        left = rest_left()
+        if left is not None and left < floor:
+            print(f"ci-sweep: skipped, {left} REST calls left this hour (floor {floor})")
+            return []
+        got = gh("GET", R("actions/workflows/ci.yml/runs?event=merge_group&per_page=100")) or {}
+        runs = [r for r in got.get("workflow_runs", []) if r.get("status") in ACTIVE_RUN]
+        if not runs:
+            return []
+        live = live_queue_branches()
+        if live is None:
+            return []
+        stale = stale_group_runs(runs, live)[:cap]
+        done = []
+        for r in stale:
+            if dry_run:
+                done.append(r["id"])
+                continue
+            try:
+                gh("POST", R(f"actions/runs/{r['id']}/cancel"))
+                done.append(r["id"])
+            except RuntimeError as e:  # 409: it finished meanwhile
+                print(f"ci-sweep: run {r['id']} not cancelled: {str(e)[:160]}")
+        verb = "would cancel" if dry_run else "cancelled"
+        print(f"ci-sweep: {len(runs)} merge-group runs queued or running, {len(live)} live groups; {verb} "
+              f"{len(done)} for gone groups" + (f": {', '.join(map(str, done))}" if done else ""))
+        return done
+    except Exception as e:  # noqa: BLE001 (the sweep must never break the command it rides on)
+        print(f"ci-sweep: failed, nothing more cancelled: {str(e)[:200]}")
+        return []
+
+
+def cmd_ci_sweep(a):
+    sweep_stale_groups(dry_run=a.dry_run)
+
+
 def graphql(query: str, **variables) -> dict:
     args = ["gh", "api", "graphql", "-f", f"query={query}"]
     for k, v in variables.items():
@@ -1860,6 +1939,8 @@ def cmd_reap(a):
                        "(its PR merged as a part, or closed); back to todo.")
             set_labels(n, add=["todo"], remove=["in-review", "in-progress"])
             print(f"reaped #{n} (in-review, no open PR)")
+    # #1737: every orchestrator reaps at the start of its run, so stale merge-group runs are swept at least that often.
+    sweep_stale_groups()
 
 
 def cmd_status_get(a):
@@ -1985,6 +2066,7 @@ def main():
     s = sub.add_parser("unlabel"); s.add_argument("number", type=int); s.add_argument("label"); s.set_defaults(f=cmd_unlabel)
     s = sub.add_parser("merged"); s.add_argument("--hours", type=float, default=24); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_merged)
     s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.add_argument("--recount", action="store_true", help="read-only: would the #675 rule have placed each hold"); s.set_defaults(f=cmd_held)
+    s = sub.add_parser("ci-sweep", help="cancel merge-group runs whose group is gone (#1737)"); s.add_argument("--dry-run", action="store_true"); s.set_defaults(f=cmd_ci_sweep)
     s = sub.add_parser("ci-log"); s.add_argument("target", help="a PR number, or main"); s.add_argument("--lines", type=int, default=80); s.set_defaults(f=cmd_ci_log)
     a = p.parse_args()
     a.f(a)
