@@ -13,6 +13,10 @@
 //
 // Refresh the durations from a green full-suite run (all 4 shards did work):
 //   python3 tools/ci_metrics.py --spec-durations <run id> > e2e/durations.json
+// The file drifts as specs are added (9 of 127 had none five hours after it landed), so shard 1 notes on stderr which
+// planned specs have no duration, as a CI ::warning:: once STALE_AT or more do (stdout stays the file filters only).
+// No workflow refreshes it on its own: a PR opened with a workflow's token starts no `check` run, so it never goes
+// green (compat-real-world-bump.yml); the platform lane refreshes it with the command above.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,6 +71,23 @@ export function plannedSpecs(projects, all = specProjects()) {
 /** A Playwright file filter that matches this one spec file only (positional args are regular expressions). */
 export const fileFilter = (spec) => `/(?:^|\\/)${spec.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$/`;
 
+/** The planned specs with no recorded duration (each weighs the mean), sorted. */
+export function unrecorded(specs, durations) {
+  return [...new Set(specs)].filter((s) => !Object.hasOwn(durations, s)).sort();
+}
+
+/** At this many unrecorded specs the balance can drift visibly, so the note becomes a CI warning. */
+export const STALE_AT = 5;
+
+/** The stderr note for unrecorded specs: "" for none, a plain line below STALE_AT, a `::warning::` from it. */
+export function stalenessNote(missing) {
+  if (!missing.length) return "";
+  const msg =
+    `${missing.length} planned spec(s) have no duration in e2e/durations.json, so each counts as the mean: ` +
+    `${missing.join(", ")}. Refresh: python3 tools/ci_metrics.py --spec-durations <green full-suite run id> > e2e/durations.json`;
+  return missing.length >= STALE_AT ? `::warning::${msg}` : msg;
+}
+
 /** Shard `shard` of `shards` (1-based): its spec files. */
 export function shardSpecs(shard, shards, projects = [], { durations = loadDurations(), all } = {}) {
   if (!Number.isInteger(shard) || shard < 1 || shard > shards) throw new Error(`shard ${shard} is not in 1..${shards}`);
@@ -80,6 +101,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (!m) throw new Error(`unexpected argument ${a}`);
     return m[1];
   });
-  const specs = shardSpecs(Number(shard), Number(shards), projects);
+  const durations = loadDurations();
+  const specs = shardSpecs(Number(shard), Number(shards), projects, { durations });
+  const note = Number(shard) === 1 ? stalenessNote(unrecorded(plannedSpecs(projects), durations)) : "";
+  if (note) console.error(note);
   if (specs.length) console.log(specs.map(fileFilter).join("\n"));
 }

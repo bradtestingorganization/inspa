@@ -1,12 +1,15 @@
 // Duration-balanced e2e shards (#1522): every planned spec runs on exactly one shard, and the bins are even.
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CI_SHARDS, CI_SKIP } from "./affected.mjs";
 import { specProjects } from "./projects.mjs";
-import { balance, fileFilter, loadDurations, plannedSpecs, shardSpecs } from "./shards.mjs";
+import { balance, fileFilter, loadDurations, plannedSpecs, shardSpecs, STALE_AT, stalenessNote, unrecorded } from "./shards.mjs";
 
+const SHARDS = join(dirname(fileURLToPath(import.meta.url)), "shards.mjs");
 const ALL = specProjects();
 const RUNNABLE = ALL.filter((p) => !CI_SKIP.includes(p.name)).map((p) => p.spec);
 
@@ -68,9 +71,38 @@ describe("shardSpecs", () => {
     expect(Math.max(...seconds) / mean).toBeLessThan(1.2);
   });
 
-  it("records a duration for most runnable specs", () => {
+  it("records a duration for most runnable specs (a sanity floor: new specs warn in CI, they don't fail here)", () => {
     const durations = loadDurations();
-    expect(RUNNABLE.filter((s) => s in durations).length / RUNNABLE.length).toBeGreaterThan(0.9);
+    expect(RUNNABLE.filter((s) => s in durations).length / RUNNABLE.length).toBeGreaterThan(0.5);
+  });
+});
+
+describe("staleness", () => {
+  it("lists the planned specs with no recorded duration, once and sorted", () => {
+    const d = { "e2e/a.spec.ts": 3, "e2e/z.spec.ts": 0 };
+    expect(unrecorded(["e2e/c.spec.ts", "e2e/a.spec.ts", "e2e/b.spec.ts", "e2e/c.spec.ts", "e2e/z.spec.ts"], d)).toEqual(["e2e/b.spec.ts", "e2e/c.spec.ts"]);
+    expect(unrecorded(["e2e/a.spec.ts"], d)).toEqual([]);
+    expect(unrecorded(["constructor", "toString"], {})).toEqual(["constructor", "toString"]);
+  });
+
+  it("is silent with none, a plain note below STALE_AT and a CI warning from it", () => {
+    expect(stalenessNote([])).toBe("");
+    const few = Array.from({ length: STALE_AT - 1 }, (_, i) => `e2e/s${i}.spec.ts`);
+    expect(stalenessNote(few)).not.toMatch(/^::warning::/);
+    expect(stalenessNote(few)).toContain("e2e/s0.spec.ts");
+    const many = [...few, "e2e/new.spec.ts"];
+    expect(stalenessNote(many)).toMatch(/^::warning::5 planned spec\(s\) have no duration/);
+    expect(stalenessNote(many)).toContain("--spec-durations");
+  });
+
+  it("keeps the note off stdout, so ci.yml's spec list stays file filters only", () => {
+    const out = execFileSync(process.execPath, [SHARDS, "1", "4"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const lines = out.trim().split("\n");
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line.startsWith("/(?:^|\\/)e2e\\/")).toBe(true);
+      expect(line.endsWith("$/")).toBe(true);
+    }
   });
 });
 
