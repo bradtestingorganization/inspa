@@ -533,14 +533,17 @@ class RunnerMinutes(unittest.TestCase):
                         steps=[{"name": "run"}] if steps else [])
         pr = {"id": 1, "name": "ci", "event": "pull_request"}
         stress = [{"id": 10 + i, "name": "e2e-stress", "event": "workflow_dispatch"} for i in range(3)]
-        cron = {"id": 20, "name": "main-e2e", "event": "schedule"}
+        # Grouped by workflow file: merge-check-like run names that change per run still land in one row.
+        cron = {"id": 20, "name": "main e2e on abc123", "path": ".github/workflows/main-e2e.yml", "event": "schedule"}
         all_jobs = {
             # PR: check queued 2 min, e2e queued 40 min (behind the stress runs); a skipped shard never held a runner.
             1: [held("check", T(0), T(2), T(10)), held("e2e (1)", T(0), T(40), T(50)),
                 held("e2e (2)", T(0), T(0), T(0), steps=False)],
             # Three stress runs, all at once from 10:00 to 10:30, no wait.
             **{r["id"]: [held("stress", T(0), T(0), T(30))] for r in stress},
-            20: [held("shard", T(20), T(25), T(35))],
+            20: [held("shard", T(20), T(25), T(35)),
+                 # Skipped before a runner, ending a second before its start: 0 runner-minutes, not negative.
+                 dict(job("skip", "skipped", "2026-12-10T10:20:01Z", T(20)), steps=[])],
         }
         m = cm.runner_minutes([pr], {1: all_jobs[1]}, [pr, *stress, cron], all_jobs)
         self.assertEqual(list(m["workflows"]), ["e2e-stress (workflow_dispatch)", "ci (pull_request)",

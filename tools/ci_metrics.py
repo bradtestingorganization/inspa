@@ -362,7 +362,8 @@ def spec_durations(logs: list[str]) -> dict[str, float]:
 
 def job_minutes(js: list[dict]) -> float:
     """The runner-minutes of one run: every job's started_at -> completed_at (a skipped shard counts its seconds)."""
-    return sum(m for m in (minutes(j.get("started_at"), j.get("completed_at")) for j in js) if m is not None)
+    # A job skipped before a runner can end a second before it "started": never below 0.
+    return sum(max(0.0, m) for m in (minutes(j.get("started_at"), j.get("completed_at")) for j in js) if m is not None)
 
 
 def shard_balance(js: list[dict]) -> dict | None:
@@ -416,7 +417,9 @@ def runner_minutes(pr_runs: list[dict], pr_jobs: dict[int, list[dict]], all_runs
         if r["id"] in all_jobs:
             js = all_jobs[r["id"]]
             read += js
-            key = r.get("name") or r.get("path") or "?"
+            # The workflow file, not the run's name: merge-check and compat name each run after its inputs.
+            path = r.get("path") or ""
+            key = os.path.basename(path).rsplit(".", 1)[0] if path else (r.get("name") or "?")
             key = f"{key} ({r['event']})" if r.get("event") else key
             wf.setdefault(key, []).append(job_minutes(js))
             waits.setdefault(key, []).extend(w for w in map(queue_minutes, js) if w is not None)
