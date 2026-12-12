@@ -29,6 +29,44 @@ export interface SessionContrastFinding extends ContrastFinding {
  */
 export type SessionCheck = { findings: SessionCheckFinding[]; contrast?: SessionContrastFinding[] } | { error: string };
 
+/** DX-15 (#1602): one explore pick the ticked changes make real, as the Send to dev sheet says it. */
+export interface SessionExplored {
+  name: string;
+  picked: string;
+  takes: string[];
+  by?: string;
+  criteria: string[];
+  why?: string;
+  notPicked: Array<{ option: string; reasons: string[] }>;
+  metric?: string;
+}
+
+/** Keep only well-formed explore picks from untrusted JSON (`GET /api/session/check`'s `explored`). */
+export function parseExplored(v: unknown): SessionExplored[] {
+  if (!Array.isArray(v)) return [];
+  const strs = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+  const out: SessionExplored[] = [];
+  for (const raw of v) {
+    if (!raw || typeof raw !== "object") continue;
+    const o = raw as Record<string, unknown>;
+    if (typeof o.name !== "string" || typeof o.picked !== "string") continue;
+    out.push({
+      name: o.name,
+      picked: o.picked,
+      takes: strs(o.takes),
+      ...(typeof o.by === "string" && o.by ? { by: o.by } : {}),
+      criteria: strs(o.criteria),
+      ...(typeof o.why === "string" && o.why ? { why: o.why } : {}),
+      notPicked: (Array.isArray(o.notPicked) ? o.notPicked : []).flatMap((n: unknown) => {
+        const r = n as Record<string, unknown> | null;
+        return r && typeof r.option === "string" ? [{ option: r.option, reasons: strs(r.reasons) }] : [];
+      }),
+      ...(typeof o.metric === "string" && o.metric ? { metric: o.metric } : {}),
+    });
+  }
+  return out;
+}
+
 /** Keep only well-formed contrast findings from untrusted JSON. */
 export function parseContrastFindings(v: unknown): SessionContrastFinding[] {
   if (!Array.isArray(v)) return [];
@@ -435,9 +473,10 @@ export interface SessionApi {
   sessionSkipped?(): Promise<SkippedChange[]>;
   /**
    * Hand off sheet design check (#452): `GET /api/session/check?exclude=…`, the design-system
-   * check the PR body will carry for the ticked steps. Rejects with an ApiError (`reason: "conflict"`).
+   * check the PR body will carry for the ticked steps, and (DX-15) the explore picks they make real. Rejects with an
+   * ApiError (`reason: "conflict"`).
    */
-  sessionCheck?(exclude: number[]): Promise<SessionCheck>;
+  sessionCheck?(exclude: number[]): Promise<SessionCheck & { explored?: SessionExplored[] }>;
   /**
    * Visual compare (#214): the design session's before/after screenshots (`GET /api/session/shots`).
    * `wait: false` (#1369) answers at once: steps still being shot are marked `pending`.
@@ -528,7 +567,8 @@ export function sessionApi({ base, fetchImpl, call }: Http): SessionApi {
         const files = Array.isArray(body.files) ? strings(body.files) : undefined;
         throw new ApiError(msg, res.ok ? 500 : res.status, typeof body.reason === "string" ? body.reason : undefined, files);
       }
-      return check;
+      const explored = parseExplored(body.explored);
+      return explored.length ? { ...check, explored } : check;
     },
     async warmShots(req) {
       await call("/api/session/shots/warm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });

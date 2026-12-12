@@ -48,12 +48,14 @@ export function handoffCommands(api: InspaApi, store: SessionStore): Pick<Editor
       ? {
           loadHandoffCheck: async (exclude: number[]) => {
             const c = await api.sessionCheck!(exclude);
-            if ("error" in c) return { lines: [], error: c.error };
+            // DX-15: the explore picks these changes make real, said as the PR body says them.
+            const explored = c.explored?.length ? { explored: c.explored } : {};
+            if ("error" in c) return { lines: [], error: c.error, ...explored };
             const lines = [
               ...c.findings.map((f) => `${f.file}:${f.line} ${f.kind} ${f.value}${f.suggestion ? ` → use ${f.suggestion}` : ""}`),
               ...(c.contrast ?? []).map((f) => contrastFindingText(f)),
             ];
-            return { lines };
+            return { lines, ...explored };
           },
         }
       : {}),
