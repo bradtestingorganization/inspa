@@ -11,6 +11,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { buildReviewPacket, pickShareSession, REVIEW_PACKET_WARN_BYTES, ShareError, type Session } from "@inspa/core";
 import { buildPacketUpload, writePacketUpload } from "./share-packet.js";
+import { inspaHere } from "./inspa-command.js";
 
 export const SHARE_HELP = `Usage: inspa share [--session <id>] [--out <file>] [--dry-run]
 
@@ -18,10 +19,10 @@ Write ONE self-contained, read-only HTML file that shows a design session to a
 reviewer: every step's prompt, element, result and notes, with the before/after
 screenshots inlined. No source code or diffs. It makes no network requests and opens
 from disk in any browser, so you can email it or drop it in chat. Run it from your
-app's folder (where you run \`npx inspa\`).
+app's folder (where you run \`inspa\`).
 
 Options:
-      --session <id>  Share this session (default: the current one, as \`npx inspa\` picks it)
+      --session <id>  Share this session (default: the current one, as \`inspa\` picks it)
       --out <file>    Where to write the file (default: inspa-review.html)
       --dry-run       Don't write the HTML file: write what an Inspa Cloud upload would
                       send (manifest.json, the screenshots, upload.json) to a folder
@@ -109,7 +110,7 @@ export async function runShare(argv: readonly string[], io: { out: (t: string) =
     if (packet.steps === 0) io.out("This session has no steps yet, so the file only has its name.\n");
     else if (packet.shots === 0) {
       io.out(
-        "This session has no screenshots (they need a screenshot browser: `npx inspa doctor --deep` gets one), " +
+        `This session has no screenshots (they need a screenshot browser: \`${inspaHere("doctor --deep")}\` gets one), ` +
           "so the file lists the steps and notes without pictures.\n",
       );
     }

@@ -32,6 +32,7 @@ import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js"
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { FirstEditHint } from "./FirstEditHint.js";
 import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
@@ -45,6 +46,7 @@ import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import { cameraNudge, frameBox, RAIL_BOTTOM, RAIL_TOP } from "./panels/geometry.js";
 import { BOTTOM as SHEET_BOTTOM, TOP as SHEET_TOP } from "./inspector/glide.js";
+import type { CameraRequest } from "./cameraRequest.js";
 import type { ViewStore } from "./view.js";
 import {
   boundCamera,
@@ -147,13 +149,17 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
   const lastFit = useRef<CamState | null>(null);
   // First open (and the pages' own fit): the camera starts at the fit, no motion.
-  const fit = useCallback(() => {
-    const el = root.current;
-    if (!el) return;
-    const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
-    lastFit.current = next;
-    view.getState().setCamera(next);
-  }, [frames, view, safe]);
+  // `kind` (CS-1): "open" for the first open and its refit while untouched, "fit" when the person asked (⇧1).
+  const fit = useCallback(
+    (kind: CameraRequest = "open") => {
+      const el = root.current;
+      if (!el) return;
+      const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
+      lastFit.current = next;
+      view.getState().setCamera(next, kind);
+    },
+    [frames, view, safe],
+  );
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
   // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
   const refit = useRef(() => {});
@@ -280,6 +286,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <FlowRecorder />
       <BuildBanner />
       <EmptyCanvas />
+      <FirstEditHint />
       <PagesBar />
       <PinDialog />
       <ChromeNotice />
@@ -434,7 +441,7 @@ function useSafeAreaCamera(
           const fl = f.x * v.camera.zoom + v.camera.x;
           const fr = (f.x + f.w) * v.camera.zoom + v.camera.x;
           const dx = cameraNudge({ left: fl, right: fr }, { left: s.left, right: w - s.right });
-          if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera");
+          if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera", "chrome");
         }
         return;
       }
@@ -612,14 +619,12 @@ function FrameAura({ frame: f }: { frame: Frame }) {
       {aura.state === "open" && aura.tags.length > 0 && (
         <div className="ed-agenttags">
           {aura.tags.map((t) => {
-            const parts: string[] = t.who ? [t.who] : [];
+            // V3-09 agent tag: "Claude Code · step 2 of 4". A teammate's run names them; your own says nothing more.
+            const parts: string[] = t.who && t.who !== "You" ? [t.who] : [];
             if (t.simple) {
               const label = t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
               parts.push(`Working on ${label}`);
-            } else {
-              if (t.target) parts.push(t.target);
-              if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
-            }
+            } else if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
             const rest = parts.join(" · ");
             return (
               <button
@@ -827,7 +832,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     const cam = () => view.getState().camera;
     const set = (c: Camera) => {
       touched.current = true;
-      view.getState().setCamera(c);
+      view.getState().setCamera(c, "user");
     };
     const local = (e: { clientX: number; clientY: number }) => {
       const r = el.getBoundingClientRect();
