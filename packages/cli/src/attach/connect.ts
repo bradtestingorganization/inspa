@@ -371,7 +371,8 @@ export function planDevServer(opts: ConnectOptions): DevServerPlan {
       out(`Starting your dev server (${run.label}, in ${run.cwd})...\n`);
     }
     // A CRA with no port of its own gets a free one (see step 4 in the header, #1690), and only that port is watched.
-    const ownPort = !run && project.framework === "cra" && project.portSource === "default" && !process.env.PORT ? await (opts.freePort ?? getFreePort)() : null;
+    const ownPort =
+      !run && project.framework === "cra" && project.portSource === "default" && !process.env.PORT ? await (opts.freePort ?? getFreePort)() : null;
     let started: StartedDevServer;
     try {
       started = await (opts.start ?? startDevServer)(project, {

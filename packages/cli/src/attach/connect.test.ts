@@ -157,7 +157,11 @@ describe("planDevServer", () => {
     expect(runs).toEqual(Array(2).fill({ command: "/repo/node_modules/.bin/nx", args: ["run", "shop:serve"], cwd: "/repo" }));
     expect(lines[0]).toBe("Starting your dev server (nx run shop:serve, in /repo)...\n");
     // A project that has its own dev script keeps using it.
-    const own = planDevServer({ cwd: DIR, out, ...deps({ run, find: async () => nothing, start: async (_p, o) => (expect(o?.run).toBeUndefined(), started("http://localhost:5173")) }) });
+    const own = planDevServer({
+      cwd: DIR,
+      out,
+      ...deps({ run, find: async () => nothing, start: async (_p, o) => (expect(o?.run).toBeUndefined(), started("http://localhost:5173")) }),
+    });
     await own.connect();
   });
 
@@ -166,8 +170,14 @@ describe("planDevServer", () => {
     const noScript = () => project({ devScript: null });
     const plan = planDevServer({ cwd: DIR, out: () => undefined, ...deps({ cannotStart, detect: noScript, find: async () => nothing }) });
     await expect(plan.connect()).rejects.toThrow(cannotStart); // `start` throws "must not be called" if reached
-    expect(() => planDevServer({ cwd: DIR, out: () => undefined, ...deps({ cannotStart, detect: () => project({ devScript: null, framework: "unknown" }) }) })).toThrow(cannotStart);
-    const running = planDevServer({ cwd: DIR, out: () => undefined, ...deps({ cannotStart, detect: noScript, find: async () => ({ server: attached("http://localhost:5173"), reason: "", checked: [] }) }) });
+    expect(() =>
+      planDevServer({ cwd: DIR, out: () => undefined, ...deps({ cannotStart, detect: () => project({ devScript: null, framework: "unknown" }) }) }),
+    ).toThrow(cannotStart);
+    const running = planDevServer({
+      cwd: DIR,
+      out: () => undefined,
+      ...deps({ cannotStart, detect: noScript, find: async () => ({ server: attached("http://localhost:5173"), reason: "", checked: [] }) }),
+    });
     expect(await running.connect()).toMatchObject({ how: "attached" });
     const byUrl = planDevServer({ cwd: DIR, url: "http://localhost:9999", out: () => undefined, ...deps({ cannotStart, detect: noScript }) });
     expect(await byUrl.connect()).toMatchObject({ how: "url" });
@@ -197,7 +207,15 @@ describe("planDevServer", () => {
 
   describe("a Create React App with no port of its own (#1690)", () => {
     const cra = (over: Partial<DetectedProject> = {}) =>
-      project({ framework: "cra", vite: null, packageManager: "npm", devScript: { name: "start", command: "react-scripts start" }, port: 3000, portSource: "default", ...over });
+      project({
+        framework: "cra",
+        vite: null,
+        packageManager: "npm",
+        devScript: { name: "start", command: "react-scripts start" },
+        port: 3000,
+        portSource: "default",
+        ...over,
+      });
     const startWith = async (detected: DetectedProject, env: string | undefined = undefined) => {
       const seen: (Parameters<NonNullable<ConnectDeps["start"]>>[1] | undefined)[] = [];
       const saved = process.env.PORT;
@@ -298,7 +316,9 @@ describe("planDevServer", () => {
     });
     await expect(crash.connect()).rejects.toThrow(ConnectError);
     // The headline, then what / why / fix, then the output as evidence (#1447; more in ./failure.test.ts).
-    await expect(crash.connect()).rejects.toThrow(/exited \(code 1\) before its dev server was ready\.\nWhat happened: [^\n]+\nWhy: [^\n]+\nFix: [^\n]+\n\n[^\n]+\n {2}boom$/);
+    await expect(crash.connect()).rejects.toThrow(
+      /exited \(code 1\) before its dev server was ready\.\nWhat happened: [^\n]+\nWhy: [^\n]+\nFix: [^\n]+\n\n[^\n]+\n {2}boom$/,
+    );
 
     const noScript = planDevServer({
       cwd: DIR,
@@ -333,7 +353,14 @@ describe("a server started from the repo root (findServerStartedAbove)", () => {
     ...over,
   });
   const found = (c: ServerCheck): FindResult => ({ server: null, reason: "", checked: [c] });
-  const res = (body: string, contentType = "text/html", status = 200) => ({ status, contentType, location: null, body, remoteAddress: "127.0.0.1", remoteFamily: 4 as const });
+  const res = (body: string, contentType = "text/html", status = 200) => ({
+    status,
+    contentType,
+    location: null,
+    body,
+    remoteAddress: "127.0.0.1",
+    remoteFamily: 4 as const,
+  });
   /** A Vite dev server whose root is a folder with the given package name. */
   const vite =
     (name: string | null): Probe =>
@@ -467,7 +494,14 @@ describe("planDevServer: a dev server of the project that is still starting (#15
       const plan = planDevServer({
         cwd: DIR,
         out,
-        ...deps({ find: async () => nothing, starting: async () => [young], alive, pollMs: 5, startingWaitMs: 50, start: async () => started("http://localhost:5174") }),
+        ...deps({
+          find: async () => nothing,
+          starting: async () => [young],
+          alive,
+          pollMs: 5,
+          startingWaitMs: 50,
+          start: async () => started("http://localhost:5174"),
+        }),
       });
       const dev = await plan.connect();
       expect(dev.how).toBe("started");
