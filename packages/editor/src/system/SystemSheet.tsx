@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "../panels/commands.js";
-import { filterComponents, filterTokens, groupByFolder, groupTokens, KIND_LABELS, resolveValue, swatches, tokenLabel, variantLine } from "../panels/library.js";
+import { filterComponents, filterTokens, groupByFolder, groupTokens, KIND_LABELS, resolveValue, swatches, tokenKind, tokenLabel, variantLine } from "../panels/library.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands } from "../stores.js";
 import type { SystemFix, SystemFixPlan } from "./commands.js";
@@ -23,6 +23,7 @@ import {
   heat,
   KIND_WORDS,
   modesOf,
+  pickerHex,
   rawGroups,
   snapFix,
   unusedTokens,
@@ -31,6 +32,7 @@ import {
   variantRows,
   type RawGroup,
 } from "./model.js";
+import { useLiveTokenPreview } from "./livePreview.js";
 import "./system.css";
 
 type Tab = "tokens" | "components" | "health";
@@ -193,6 +195,18 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
   const [error, setError] = useState<string | null>(null);
   const [refs, setRefs] = useState<Load<{ refs: LibTokenRef[]; truncated: boolean }>>({ s: "loading" });
   const dirty = modes.filter((m) => draft[m.mode] !== undefined && draft[m.mode] !== m.value);
+  const colour = tokenKind(token) === "color";
+  // TK-2 instant preview: every live frame shows the value as it is typed, before anything is written.
+  const preview = useLiveTokenPreview();
+  const edit = (mode: string, value: string, was: string) => {
+    setDraft((d) => ({ ...d, [mode]: value }));
+    preview(token.name, value.trim() && value !== was ? value.trim() : null);
+  };
+  const revert = () => {
+    setDraft({});
+    setError(null);
+    preview(token.name, null);
+  };
 
   useEffect(() => {
     let live = true;
@@ -214,7 +228,11 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
       for (const m of dirty) await panels.setTokenValue(token.name, draft[m.mode]!.trim(), m.mode);
       setDraft({});
       onChanged();
+      // The source has the value now; Hot reload brings it in, then the preview steps aside.
+      setTimeout(() => preview(token.name, null), 800);
     } catch (e) {
+      // Refused or failed: the frames show their real value again, and the sheet says why.
+      preview(token.name, null);
       setError(why(e));
     } finally {
       setBusy(false);
@@ -245,8 +263,19 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
               spellCheck={false}
               disabled={!panels?.setTokenValue || busy}
               aria-label={`${token.name} ${m.label}`}
-              onChange={(e) => setDraft({ ...draft, [m.mode]: e.target.value })}
+              onChange={(e) => edit(m.mode, e.target.value, m.value)}
             />
+            {colour ? (
+              <input
+                type="color"
+                className="ed-sys-pick"
+                value={pickerHex(resolveValue(v, all) ?? v) ?? "#000000"}
+                disabled={!panels?.setTokenValue || busy}
+                aria-label={`Pick ${token.name} ${m.label}`}
+                data-testid="system-token-pick"
+                onChange={(e) => edit(m.mode, e.target.value, m.value)}
+              />
+            ) : null}
           </label>
         );
       })}
@@ -265,7 +294,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
         >
           {busy ? "Writing…" : "Keep"}
         </button>
-        <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!dirty.length || busy} onClick={() => setDraft({})}>
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!dirty.length || busy} onClick={revert}>
           Revert
         </button>
         {!panels?.setTokenValue ? <span className="ed-sys-meta">Editing isn't available here.</span> : null}

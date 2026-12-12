@@ -13,6 +13,15 @@ export function modesOf(t: LibToken): Array<{ mode: string; label: string; value
   return [{ mode: "base", label: themes.length ? "Light" : "Value", value: t.value }, ...themes];
 }
 
+/** The `#rrggbb` a native colour picker takes for a value, or null when it is not a hex colour (oklch, rgb… keep the text field). */
+export function pickerHex(value: string): string | null {
+  const v = value.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+  if (/^#[0-9a-f]{8}$/.test(v)) return v.slice(0, 7);
+  return null;
+}
+
 /** A token's uses in code, or null when the audit has not been read (or does not know the name). */
 export const usesOf = (audit: SystemAuditLite | null, name: string): number | null => audit?.uses[name]?.n ?? null;
 
