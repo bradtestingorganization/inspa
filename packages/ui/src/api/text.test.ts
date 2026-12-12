@@ -6,13 +6,15 @@ import { textApi } from "./text.js";
 const answering = (body: Record<string, unknown>): Http => ({
   base: "",
   fetchImpl: fetch,
-  call: async <T,>() => body as T,
-  postJson: async <T,>() => ({}) as T,
+  call: async <T>() => body as T,
+  postJson: async <T>() => ({}) as T,
 });
 
 describe("readText", () => {
   it("keeps locale text with its file and key (OV-9, #1005)", async () => {
-    const api = textApi(answering({ editable: true, text: "Invoices", src: "Page.tsx:3:5", kind: "locale", file: "src/locales/en.json", via: "invoices.title" }));
+    const api = textApi(
+      answering({ editable: true, text: "Invoices", src: "Page.tsx:3:5", kind: "locale", file: "src/locales/en.json", via: "invoices.title" }),
+    );
     expect(await api.readText!("Page.tsx:3:5")).toEqual({
       editable: true,
       text: "Invoices",

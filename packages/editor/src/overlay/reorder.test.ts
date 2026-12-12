@@ -52,7 +52,15 @@ describe("reorderDrop", () => {
 // OV-8 "neighbours make room" (#906): the message the drag posts to the frame, counted the way the overlay's
 // `inspa:boxes` counts (`nth` = the nodes before with the same src).
 describe("roomMessage", () => {
-  const b = (src: string, x: number, y: number, w: number, h: number, usage?: string) => ({ src, tag: "button", x, y, width: w, height: h, ...(usage ? { usage } : {}) });
+  const b = (src: string, x: number, y: number, w: number, h: number, usage?: string) => ({
+    src,
+    tag: "button",
+    x,
+    y,
+    width: w,
+    height: h,
+    ...(usage ? { usage } : {}),
+  });
   // A row with three tabs: two from one repeated src, one stamped with a call site.
   const tree = buildTree([
     b("Tabs.tsx:4:1", 0, 0, 300, 40),

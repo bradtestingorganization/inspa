@@ -69,12 +69,7 @@ export function nthOf(tree: BoxTree, i: number): number {
  * The `inspa:reorder-room` message for dragging node `node` of `tree`: with `target` (a node index and side) the
  * frame makes room there; without one the neighbours slide back, or with `landed` the new order stays drawn. Pure.
  */
-export function roomMessage(
-  tree: BoxTree,
-  node: number,
-  target: { node: number; where: "before" | "after" } | null,
-  landed = false,
-): ReorderRoomMessage {
+export function roomMessage(tree: BoxTree, node: number, target: { node: number; where: "before" | "after" } | null, landed = false): ReorderRoomMessage {
   const ref = (i: number) => {
     const b = tree.nodes[i]!.box;
     return { src: b.src, ...(b.usage ? { usage: b.usage } : {}), nth: nthOf(tree, i) };
