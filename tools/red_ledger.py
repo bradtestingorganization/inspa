@@ -56,6 +56,14 @@ def ticket_lane(t: dict) -> str:
     return t.get("lane") if t.get("lane") in board.LANES else TRIAGE_LANE
 
 
+def shown_lane(t: dict) -> str:
+    """The lane the ledger names: the lane of the ticket that covers the test (file_reds sets it), else its owning
+    lane, else platform's triage (a spec neither docs/ownership.md nor e2e/affected.mjs places, never `feature`)."""
+    if t.get("home_lane"):
+        return t["home_lane"]
+    return t["lane"] if t.get("lane") in board.LANES else f"{TRIAGE_LANE} (triage)"
+
+
 def cell(s) -> str:
     return str(s).replace("|", "\\|").replace("\n", " ")
 
@@ -73,7 +81,7 @@ def render_ledger(reds: dict, window: str, filed: dict[str, str] | None = None) 
     for t in reds["tests"]:
         names = ", ".join(t["branch_names"][:5]) + (" …" if len(t["branch_names"]) > 5 else "")
         mark = " **file**" if t["to_file"] else ""
-        lines.append(f"| `{cell(t['test'])}`{mark} | {cell(t.get('lane') or '?')} | {t['branches']} ({cell(names)}) | "
+        lines.append(f"| `{cell(t['test'])}`{mark} | {cell(shown_lane(t))} | {t['branches']} ({cell(names)}) | "
                      f"{t['main_fails']} | {t['jobs']} | {t['first'][:16]} | {t['last'][:16]} | "
                      f"{filed.get(t['test'], '')} |")
     return "\n".join(lines) + "\n"
@@ -82,7 +90,7 @@ def render_ledger(reds: dict, window: str, filed: dict[str, str] | None = None) 
 def row_text(t: dict) -> str:
     return (f"`{t['test']}` failed on {t['branches']} branches ({', '.join(t['branch_names'][:8]) or '-'}) and "
             f"{t['main_fails']} times on main in {t['jobs']} PR shards; first seen {t['first'][:16]}, last "
-            f"{t['last'][:16]}; lane {t.get('lane') or '?'}.")
+            f"{t['last'][:16]}; lane {shown_lane(t)}.")
 
 
 # A test's ID from the master doc's boards, as specs name them: T-CV-06, SF-8, RN-4, MO-HI-9, T-PAR-03, V3-10.
@@ -103,11 +111,16 @@ SPEC_GLOB = re.compile(r"(?<![\w*/-])(?:e2e/)?([a-z0-9][a-z0-9-]*-[a-z0-9-]*\*)(
 
 def covers(i: dict, file: str) -> bool:
     """Whether e2e ticket `i` (its title says e2e, flake, red or fails) claims spec `file` by a family glob in its
-    body. Only a glob with a hyphen counts, so Markdown bold (`**editor**`) never reads as one."""
+    body, or by the spec's own name (#1701 lists `check-pass, blast-radius, first-change` beside its globs). Only a
+    glob or a name with a hyphen counts, so Markdown bold (`**editor**`) or a word like `prod` never reads as one."""
     if not FLAKY_TITLE.search(i.get("title") or ""):
         return False
-    base = os.path.basename(file)
-    return any(base.startswith(g[:-1]) for g in SPEC_GLOB.findall(i.get("body") or ""))
+    base, body = os.path.basename(file), i.get("body") or ""
+    if any(base.startswith(g[:-1]) for g in SPEC_GLOB.findall(body)):
+        return True
+    stem = base.removesuffix(".spec.ts")
+    return "-" in stem and re.search(
+        rf"(?:^|[\s(,`:]|e2e/){re.escape(stem)}(?:\.spec\.ts)?(?=$|[\s),.`;:])", body) is not None
 
 
 def find_ticket(t: dict, open_issues: list[dict]) -> dict | None:
@@ -150,11 +163,14 @@ def file_reds(reds: dict, open_issues: list[dict], day: str, dry_run: bool = Fal
     cause, usually) never make several tickets. Returns test -> "#N (new|commented|already today)"."""
     out: dict[str, str] = {}
     since = dt.datetime.fromisoformat(day + "T00:00:00+00:00")
-    todo = [t for t in reds["tests"] if t["to_file"]]
     found: dict[int, list[dict]] = {}
     fresh: dict[str, list[dict]] = {}
-    for t in todo:
+    for t in reds["tests"]:
         home = find_ticket(t, open_issues)
+        if home:
+            t["home_lane"] = board.lane_of(home)
+        if not t["to_file"]:
+            continue
         if home:
             found.setdefault(home["number"], []).append(t)
         else:
@@ -213,7 +229,7 @@ def summary(day_m: dict, week_m: dict, reds: dict, filed: dict[str, str], prev: 
     rate = day_m["first_pass_green_rate"]
     trend = "-" if rate is None or prev is None else f"{100 * (rate - prev):+.0f} pts"
     decided = day_m["outcomes"]["success"] + day_m["outcomes"]["failure"]
-    top = "; ".join(f"`{t['test']}` ({t['branches']} br, {t['main_fails']} main, {t.get('lane') or '?'})"
+    top = "; ".join(f"`{t['test']}` ({t['branches']} br, {t['main_fails']} main, {shown_lane(t)})"
                     for t in reds["tests"][:5]) or "none"
     acted = ", ".join(sorted({v.split(' ')[0] for v in filed.values() if v.startswith('#')})) or "none"
     rate_mark = "none" if rate is None else f"{rate:.3f}"
