@@ -203,7 +203,11 @@ describe("project file watcher (file.changed, #12)", () => {
         await until(() => (heard(rel) > after ? true : undefined));
       }
     }
-    expect(changes().flatMap((e) => (e.type === "file.changed" ? e.files : [])).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    expect(
+      changes()
+        .flatMap((e) => (e.type === "file.changed" ? e.files : []))
+        .filter((f) => f.endsWith(".tmp")),
+    ).toEqual([]);
   });
 
   it("hears files in nested folders made after it started, but not a nested node_modules", async () => {
