@@ -2629,6 +2629,15 @@ class SlotSpread(unittest.TestCase):
         self.assertEqual(order(2, 4, three), [2, 0, 1])
         self.assertEqual(board.spread([], 1, 4), [])
 
+    def test_spread_keeps_p1_before_p2_for_every_slot(self):
+        # 12 Dec 22:25, platform with slots 1-3 running: two P1s, then P2s. Slot 3 must not take a P2 over a P1.
+        p1 = [issue(n, labels=("todo", "P1")) for n in (1749, 1777)]
+        p2 = [issue(n, labels=("todo", "P2")) for n in (1479, 1525, 1648, 1670, 1674)]
+        order = lambda r: [i["number"] for i in board.spread(p1 + p2, r, 3)]  # noqa: E731
+        self.assertEqual(order(0), [1749, 1777, 1479, 1670, 1525, 1648, 1674])
+        self.assertEqual(order(1), [1777, 1749, 1525, 1674, 1479, 1648, 1670])
+        self.assertEqual(order(2), [1749, 1777, 1648, 1479, 1525, 1670, 1674])  # 2 P1s, 3 slots: wraps to the first
+
     def test_slot_comes_from_the_flag_else_the_agent_id(self):
         cases = {"platform-s3-20261212T2208-eng-6": 3, "editor-s2-20261211T0106": 2,
                  "editor-s1-20261211T0106-fix-1228": 1, "ops-20261211T0100": None, "agent-123": None, "": None}

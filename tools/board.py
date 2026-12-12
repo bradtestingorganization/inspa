@@ -15,8 +15,8 @@ Label it `drain` to stop new claims: open PRs still land.
                                                       # if #12 is gone (#1734). --slot <n> (default: read from
                                                       # AGENT_ID `<lane>-s<n>-...`) spreads the lane's running
                                                       # slots over the queue: of k slots holding a lane lock, the
-                                                      # r-th tries items r, r+k, r+2k, ... first, then the rest in
-                                                      # priority order; a lost race moves on to the next one
+                                                      # r-th tries each priority's items r, r+k, r+2k, ... first,
+                                                      # then its rest (P1 before P2 always); a lost race moves on
   python3 tools/board.py comment 12 "took items 1-2"
   python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format check first (#1135)
   python3 tools/board.py pr-list --lane engine
@@ -607,17 +607,24 @@ def running_slots(lane: str, mine: int) -> list[int]:
 
 
 def spread(cands: list, rank: int, k: int) -> list:
-    """#1734: the claim order for the `rank`-th (from 0) of `k` simultaneous slots: its own picks cands[rank],
-    cands[rank+k], ... first, then the rest, each in priority order. Four slots over eight tickets start on four
-    different ones; one slot (k=1) keeps the plain priority order. More slots than tickets wrap round."""
+    """#1734: the claim order for the `rank`-th (from 0) of `k` simultaneous slots. Within each priority, its own picks
+    (the priority's items rank, rank+k, ...) come first, then that priority's rest; P1 always before P2, so a slot
+    never skips a P1 for a P2 that is its pick. Four slots over eight tickets of one priority start on four different
+    ones; one slot (k=1) keeps the plain order. A priority with fewer tickets than slots wraps round."""
     if k <= 1 or not cands:
         return list(cands)
-    off = rank % k
-    if off >= len(cands):
-        off %= len(cands)
-    mine = cands[off::k]
-    taken = {i["number"] for i in mine}
-    return mine + [i for i in cands if i["number"] not in taken]
+    out, groups = [], {}
+    for i in cands:  # claimable() sorts by priority, then number; keep that order inside each priority
+        groups.setdefault(prio_of(i), []).append(i)
+    for prio in sorted(groups):
+        group = groups[prio]
+        off = rank % k
+        if off >= len(group):
+            off %= len(group)
+        mine = group[off::k]
+        taken = {i["number"] for i in mine}
+        out += mine + [i for i in group if i["number"] not in taken]
+    return out
 
 
 def lane_order(lane: str | None, slot: int | None) -> list:
