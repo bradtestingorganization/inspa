@@ -6,6 +6,11 @@
  *   POST /api/frames/states/show  { frameId, stateId }        →  the report, `current` = that state
  *   POST /api/frames/states/pin   { frameId, name, kind, recipe }  →  the report with the new pin; `frames.states.changed`
  *   POST /api/frames/states/unpin { frameId, stateId }        →  the report without it; `frames.states.changed`
+ *   GET  /api/frames/<frameId>/states/<stateId>/thumb.png      →  image/png, the state's thumbnail (#1456)
+ *
+ * Thumbnails (#1456, with `thumbs`, `frame-state-thumbs.ts`): each state in a report carries `thumbnail`, the URL of
+ * its 264 × 180 picture, once that picture is rendered; until then it has none, and asking starts the render. When a
+ * frame's renders finish its report is sent again as `frames.states.changed`, now with the thumbnails.
  *
  * A report is `frameStatesFromFixtures` (core) over the project's fixtures files (`inspa/fixtures/*.json`, #263) and
  * the screen's pins (`screens[].pinned` in the canvas workspace, core `frame-pins.ts`). Its `states.length` is the
@@ -38,8 +43,17 @@ import {
   type WorkspacePin,
   type WorkspaceScreen,
 } from "@inspa/core";
-import { type DaemonEvent, FRAME_STATE_COMMANDS, type FrameState, type FrameStates, type RestoreFailure } from "@inspa/protocol";
+import {
+  type DaemonEvent,
+  FRAME_STATE_COMMANDS,
+  FrameIdSchema,
+  type FrameState,
+  FrameStateIdSchema,
+  type FrameStates,
+  type RestoreFailure,
+} from "@inspa/protocol";
 import type { ReplayOutcome } from "./canvas-shot-api.js";
+import type { StateThumbs } from "./frame-state-thumbs.js";
 import { describeIssues } from "./command-check.js";
 import type { EventBus } from "./event-bus.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
@@ -56,6 +70,8 @@ export interface FrameStatesApiOptions {
   /** The project's folder: its `inspa/fixtures/` and its canvas workspace. */
   root: string;
   events: Pick<EventBus, "publish">;
+  /** State thumbnails (#1456); without them reports carry no `thumbnail`. */
+  thumbs?: StateThumbs;
 }
 
 export interface FrameStatesApi {
@@ -64,7 +80,11 @@ export interface FrameStatesApi {
   pin(id: string): Promise<{ screen: WorkspaceScreen; pin: WorkspacePin } | undefined>;
   /** A pin's replay worked or failed (the shot API's `onReplay`): its report says "Couldn't reach this state" or not. */
   replayed(id: string, outcome: ReplayOutcome): Promise<void>;
+  /** A frame's thumbnails were rendered (`StateThumbs` `onReady`): its report is sent again as `frames.states.changed`. */
+  thumbsReady(frameId: string): Promise<void>;
 }
+
+const THUMB_RE = /^\/api\/frames\/([^/]+)\/states\/([^/]+)\/thumb\.png$/;
 
 /** The project's fixtures files, by name, as `frameStatesFromFixtures` reads them. Unreadable files are skipped. */
 async function readFixturesFiles(root: string) {
@@ -103,14 +123,26 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     return next;
   };
 
-  const report = async (screen: WorkspaceScreen): Promise<FrameStates> =>
-    frameStatesFromFixtures({
+  const report = async (screen: WorkspaceScreen): Promise<FrameStates> => {
+    const r = frameStatesFromFixtures({
       frameId: screen.id,
       route: screen.route,
       files: await readFixturesFiles(opts.root),
       pinned: (screen.pinned ?? []).map(pinState),
       ...(current.has(screen.id) ? { current: current.get(screen.id) } : {}),
     });
+    const thumbs = opts.thumbs;
+    if (!thumbs) return r;
+    // A state whose picture isn't rendered yet has no thumbnail (asking starts it); an unreachable pin never gets one.
+    const states = await Promise.all(
+      r.states.map(async (s) => {
+        if (s.reachable === false) return s;
+        const thumbnail = await thumbs.url(screen, s.id).catch(() => undefined);
+        return thumbnail ? { ...s, thumbnail } : s;
+      }),
+    );
+    return { ...r, states };
+  };
 
   const screenOf = async (frameId: string) => (await loadWorkspace(opts.root)).workspace.screens.find((s) => s.id === frameId);
 
@@ -124,6 +156,38 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     return true;
   };
 
+  /** `GET /api/frames/<frameId>/states/<stateId>/thumb.png` (#1456): the state's picture, rendered now if need be. */
+  const serveThumb = async (req: IncomingMessage, res: ServerResponse, frameId: string, stateId: string): Promise<boolean> => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405, { "content-type": "application/json; charset=utf-8", allow: "GET, HEAD" });
+      res.end(JSON.stringify({ error: "method not allowed" }));
+      return true;
+    }
+    const thumbs = opts.thumbs;
+    if (!thumbs) return refuse(res, 404, "unknown-state", "This daemon renders no state thumbnails.");
+    if (!FrameIdSchema.safeParse(frameId).success || !FrameStateIdSchema.safeParse(stateId).success)
+      return refuse(res, 400, "invalid-request", "frames.state.thumb: not a frame or state id");
+    const screen = await screenOf(frameId);
+    if (!screen) return refuse(res, 404, "unknown-frame", "No screen on the canvas has that id.");
+    const states = frameStatesFromFixtures({
+      frameId: screen.id,
+      route: screen.route,
+      files: await readFixturesFiles(opts.root),
+      pinned: (screen.pinned ?? []).map(pinState),
+    }).states;
+    if (!states.some((s) => s.id === stateId)) return refuse(res, 404, "unknown-state", "The frame has no state with that id.");
+    let png: Buffer | null;
+    try {
+      png = await thumbs.png(screen, stateId);
+    } catch (e) {
+      return refuse(res, 502, "render-failed", e instanceof Error ? e.message : String(e));
+    }
+    if (!png) return refuse(res, 503, "not-ready", "The app isn't running, so the state can't be pictured yet.");
+    res.writeHead(200, { "content-type": "image/png", "content-length": png.length, "cache-control": "private, no-cache" });
+    res.end(req.method === "HEAD" ? undefined : png);
+    return true;
+  };
+
   const api = (async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     let url: URL;
     let p: string;
@@ -133,6 +197,8 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     } catch {
       return false;
     }
+    const thumb = THUMB_RE.exec(p);
+    if (thumb) return serveThumb(req, res, thumb[1] as string, thumb[2] as string);
     if (p !== STATES_PATH && p !== SHOW_PATH && p !== PIN_PATH && p !== UNPIN_PATH) return false;
     const get = p === STATES_PATH;
     if (get ? req.method !== "GET" && req.method !== "HEAD" : req.method !== "POST") {
@@ -214,6 +280,11 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     if (JSON.stringify(before) === JSON.stringify(failed.get(id))) return;
     const found = await api.pin(id);
     if (found) publish(found.screen.id, await report(found.screen));
+  };
+
+  api.thumbsReady = async (frameId) => {
+    const screen = await screenOf(frameId);
+    if (screen) publish(frameId, await report(screen));
   };
 
   api.pin = async (id: string) => {

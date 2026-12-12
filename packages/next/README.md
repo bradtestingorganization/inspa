@@ -18,7 +18,7 @@ import withInspa from "@inspa/next";
 export default withInspa({ /* your existing Next config */ });
 ```
 
-Or run `npx inspa init` in the app folder to make that edit, and the one in step 2, for you (the [CLI reference](https://inspa.app/docs/cli.html) docs page).
+Or run `inspa init` in the app folder to make that edit, and the one in step 2, for you (the [CLI reference](https://inspa.app/docs/cli.html) docs page).
 CommonJS configs: `const { withInspa } = require("@inspa/next")` (Node 20.19+).
 
 Function configs work too: `export default withInspa((phase, ctx) => ({ ... }))`.
@@ -65,7 +65,7 @@ import { loadInspaOverlay } from "@inspa/next/client";
 loadInspaOverlay();
 ```
 
-`npx inspa init` makes both edits (the config and the layout or custom App) from the file's syntax tree, shows them as one diff and asks first (the [CLI reference](https://inspa.app/docs/cli.html) docs page).
+`inspa init` makes both edits (the config and the layout or custom App) from the file's syntax tree, shows them as one diff and asks first (the [CLI reference](https://inspa.app/docs/cli.html) docs page).
 
 ### Installing
 
