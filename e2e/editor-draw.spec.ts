@@ -606,12 +606,10 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
   await page.keyboard.press("Tab");
   await expect(rows.nth(1)).toBeFocused();
   const ring = () =>
-    rows
-      .nth(1)
-      .evaluate((e) => ({
-        visible: e.matches(":focus-visible"),
-        ring: getComputedStyle(e).boxShadow !== "none" || getComputedStyle(e).outlineStyle !== "none",
-      }));
+    rows.nth(1).evaluate((e) => ({
+      visible: e.matches(":focus-visible"),
+      ring: getComputedStyle(e).boxShadow !== "none" || getComputedStyle(e).outlineStyle !== "none",
+    }));
   await expect.poll(ring).toEqual({ visible: true, ring: true });
   await page.keyboard.press("Enter");
   await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
