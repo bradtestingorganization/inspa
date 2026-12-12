@@ -7,7 +7,7 @@ import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
 import { editState } from "./edit-routes/shared.js";
-import { createRoutes } from "./routes/index.js";
+import { createRoutes, createTokenCommands } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
 import { createDaemonListener } from "./router.js";
 import { createProjectCommands } from "./command-routes.js";
@@ -267,7 +267,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     });
     createReadStream(file).pipe(res);
   };
-  // The commands the router serves as Hono handlers given the body (command-routes.ts, #12): the project's settings, controls, rules, workspace and agent provider.
+  // The commands the router serves as Hono handlers given the body (command-routes.ts, #12): the project's settings, controls, rules, workspace and agent provider, and the token reads.
   // #556: one run scheduler and scope coordinator for the project, once there is a design session to land runs on.
   const editSession = editOpts?.session;
   // runs.enqueue runs the same agent as POST /api/edit, read per enqueue (#524: settings + env).
@@ -282,7 +282,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
           lanes: { max: () => readSettings(editOpts.root).lanes ?? 0, startDevServer: opts.laneDevServer ?? laneDevServer() },
         })
       : undefined;
-  const commands = [...createProjectCommands({ ...(projectRoot ? { projectRoot } : {}) }), ...(daemonRuns?.routes ?? [])];
+  const atProject = projectRoot ? { projectRoot } : {};
+  const commands = [...createProjectCommands(atProject), ...createTokenCommands(atProject), ...(daemonRuns?.routes ?? [])];
   const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
   // Keep local HTTP/1.1 sockets open longer than Node's 5 s default so bursty client requests don't hit close races.
   server.keepAliveTimeout = 60_000;
