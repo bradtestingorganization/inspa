@@ -75,6 +75,12 @@ const NOT_MOUNTED: ReadonlySet<string> = new Set(["canvas.frame-status.report", 
 const HANDLER_DEFAULT: ReadonlySet<string> = new Set(["canvas.makeExploreDraftReal"]);
 
 /**
+ * Checked writes whose handler answers the path before it reads the body: an explore pick's `:id` here is no draft's
+ * name, so explore-drafts-api.ts answers 404 before it reads the (empty) body.
+ */
+const PATH_FIRST: ReadonlySet<string> = new Set(["canvas.pickExploreDraft"]);
+
+/**
  * The session writes: index.ts's daemon mounts session-state.ts through `api`, which this server leaves out, so an
  * empty body the check passes as `{}` ends at 404 here. command-check-session.test.ts covers them on a server that
  * mounts them.
@@ -113,7 +119,7 @@ describe("an empty body on a checked write is judged as what its handler reads i
       else expect(r.status).toBe(notMountedSession(name) || NOT_MOUNTED_API.has(name) ? 404 : 200);
     } else if (NOT_MOUNTED.has(name)) {
       expect(r.status).toBe(404);
-    } else if (HANDLER_DEFAULT.has(name)) {
+    } else if (HANDLER_DEFAULT.has(name) || PATH_FIRST.has(name)) {
       expect(r.status).toBe(404);
       expect(JSON.parse(r.body)).toMatchObject({
         ok: false,

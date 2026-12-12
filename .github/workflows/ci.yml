@@ -198,11 +198,24 @@ jobs:
         run: bash .github/scripts/playwright-install.sh chromium
       # $E2E_PROJECTS is split into words unquoted on purpose (ciPlanOutput allows only [A-Za-z0-9_.-] names). It is
       # empty for the whole suite (one shared project, oneProjectRun in e2e/projects.mjs).
+      # Duration-balanced shards (#1522): e2e/shards.mjs gives this shard its spec files (the planned specs put into
+      # $E2E_SHARDS bins by e2e/durations.json, each spec in exactly one), instead of `--shard`, which splits by test
+      # count. If it fails, every shard fails the same way (same inputs) and falls back to `--shard` together.
       - if: steps.plan.outputs.run == 'true'
         env:
+          SHARD: ${{ matrix.shard }}
           E2E_SHARDS: ${{ steps.plan.outputs.shards }}
           E2E_PROJECTS: ${{ steps.plan.outputs.projects }}
-        run: npx playwright test --shard=${{ matrix.shard }}/$E2E_SHARDS $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+        run: |
+          if node e2e/shards.mjs "$SHARD" "$E2E_SHARDS" $E2E_PROJECTS > "$RUNNER_TEMP/specs.txt"; then
+            mapfile -t specs < "$RUNNER_TEMP/specs.txt"
+            if [ "${#specs[@]}" -eq 0 ]; then echo "No spec on shard $SHARD of $E2E_SHARDS."; exit 0; fi
+            printf 'Shard %s of %s runs %s spec files.\n' "$SHARD" "$E2E_SHARDS" "${#specs[@]}"
+            npx playwright test "${specs[@]}" $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+          else
+            echo "::warning::e2e/shards.mjs failed; splitting by test count (--shard)"
+            npx playwright test --shard="$SHARD/$E2E_SHARDS" $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+          fi
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
       - uses: actions/upload-artifact@v4
         if: always() && steps.plan.outputs.run == 'true'
