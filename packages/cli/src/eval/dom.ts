@@ -10,7 +10,7 @@
  * and Chromium from the repo's Playwright. When either is missing, or the app has neither config, the task gets no
  * snapshot and the run says why on stderr; check.mjs then fails its dom checks as "no DOM snapshot".
  */
-import { existsSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -60,7 +60,7 @@ interface Started {
 }
 interface Browser {
   newPage(): Promise<{
-    goto(url: string, o: { waitUntil: string; timeout: number }): Promise<unknown>;
+    goto(url: string, o: { waitUntil: string; timeout: number }): Promise<{ status(): number } | null>;
     content(): Promise<string>;
   }>;
   close(): Promise<void>;
@@ -88,14 +88,27 @@ async function importFrom<T>(dir: string, pkg: string): Promise<T> {
   return (await import(pathToFileURL(createRequire(join(dir, "package.json")).resolve(pkg)).href)) as T;
 }
 
-async function startVite(dir: string, configFile: string): Promise<Started> {
+/**
+ * Gives the copy at `dir` the app's install: its own `node_modules` folder holding one link per package of `modules`.
+ * Not one link to the whole folder: dev tools write into `node_modules` (Nitro's `.nitro/` dev worker, Vite's `.vite/`
+ * cache) and work out paths from there, which a linked folder breaks (and would write into the app's own install).
+ */
+export function linkInstall(modules: string, dir: string): void {
+  const into = join(dir, "node_modules");
+  if (existsSync(into)) return;
+  mkdirSync(into);
+  for (const entry of readdirSync(modules)) if (!entry.startsWith(".") || entry === ".bin") symlinkSync(join(modules, entry), join(into, entry), "dir");
+}
+
+async function startVite(dir: string, configFile: string, allow: string[]): Promise<Started> {
   const vite = await importFrom<{ createServer(o: object): Promise<ViteServer> }>(dir, "vite");
   const server = await vite.createServer({
     root: dir,
     configFile,
     logLevel: "silent",
     clearScreen: false,
-    server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false },
+    // The linked packages resolve to the app's install, outside the copy: let the dev server serve files from it.
+    server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false, fs: { allow } },
   });
   const close = () => server.close().catch(() => {});
   try {
@@ -109,7 +122,7 @@ async function startVite(dir: string, configFile: string): Promise<Started> {
   }
 }
 
-async function startAstro(dir: string): Promise<Started> {
+async function startAstro(dir: string, allow: string[]): Promise<Started> {
   const astro = await importFrom<{ dev(o: object): Promise<AstroDevServer> }>(dir, "astro");
   // No telemetry from an eval run; Astro reads this when dev() starts.
   process.env["ASTRO_TELEMETRY_DISABLED"] ??= "1";
@@ -118,6 +131,7 @@ async function startAstro(dir: string): Promise<Started> {
     logLevel: "silent",
     devToolbar: { enabled: false },
     server: { host: "127.0.0.1", port: 0 },
+    vite: { server: { fs: { allow } } },
   });
   return { port: server.address.port, close: () => server.stop().catch(() => {}) };
 }
@@ -130,19 +144,22 @@ export const renderRoutes: DomRenderer = async (dir, appDir, routes) => {
   const modules = nodeModulesWith(appDir, found.kind);
   if (!modules) throw new Error(`no ${label} installed for ${appDir} (npm install in it first)`);
   // The copy has no install of its own: borrow the app's. Taken after the run's changed files are read, so the
-  // link never shows as a change; the copy (and the link, not what it points to) is removed after.
-  if (!existsSync(join(dir, "node_modules"))) symlinkSync(modules, join(dir, "node_modules"), "dir");
-  const server = found.kind === "astro" ? await startAstro(dir) : await startVite(dir, found.configFile);
+  // links never show as a change; the copy (and the links, not what they point to) is removed after.
+  linkInstall(modules, dir);
+  const allow = [dir, realpathSync(modules)];
+  const server = found.kind === "astro" ? await startAstro(dir, allow) : await startVite(dir, found.configFile, allow);
   let browser: Browser | null = null;
   try {
     browser = await (await chromium()).launch({ headless: true });
     const page = await browser.newPage();
     const dom: Record<string, string> = {};
     for (const route of routes) {
-      await page.goto(`http://127.0.0.1:${server.port}${route}`, {
+      const res = await page.goto(`http://127.0.0.1:${server.port}${route}`, {
         waitUntil: "networkidle",
         timeout: 30_000,
       });
+      // An error page is no snapshot of the app: say so, rather than let check.mjs read it as missing content.
+      if (res && res.status() >= 400) throw new Error(`${route} answered ${res.status()}`);
       dom[route] = await page.content();
     }
     return dom;

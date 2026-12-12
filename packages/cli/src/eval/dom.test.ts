@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { devServerFor, nodeModulesWith, nodeModulesWithVite, renderRoutes } from "./dom.js";
+import { devServerFor, linkInstall, nodeModulesWith, nodeModulesWithVite, renderRoutes } from "./dom.js";
 
 let dir: string;
 beforeEach(() => {
@@ -35,6 +35,21 @@ describe("nodeModulesWith", () => {
     mkdirSync(join(dir, "node_modules", "astro"), { recursive: true });
     writeFileSync(join(dir, "node_modules", "astro", "package.json"), "{}");
     expect(nodeModulesWith(app, "astro")).toBe(join(dir, "node_modules"));
+  });
+});
+
+describe("linkInstall", () => {
+  it("gives the copy its own node_modules folder with one link per package, leaving out the install's dot folders", () => {
+    const modules = join(dir, "app", "node_modules");
+    for (const p of ["vite", "@scope", ".bin", ".nitro", ".vite"]) mkdirSync(join(modules, p), { recursive: true });
+    const copy = join(dir, "copy");
+    mkdirSync(copy);
+    linkInstall(modules, copy);
+    // A real folder, so a dev tool writing node_modules/.nitro writes into the copy, not the app's install.
+    expect(lstatSync(join(copy, "node_modules")).isSymbolicLink()).toBe(false);
+    for (const p of ["vite", "@scope", ".bin"]) expect(readlinkSync(join(copy, "node_modules", p))).toBe(join(modules, p));
+    expect(existsSync(join(copy, "node_modules", ".nitro"))).toBe(false);
+    expect(existsSync(join(copy, "node_modules", ".vite"))).toBe(false);
   });
 });
 
