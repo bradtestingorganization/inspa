@@ -117,8 +117,10 @@ jobs:
           path: core-map.json
           retention-days: 30
 
-  # Commits the new map to core-map-refresh and opens a PR, when all 4 parts merged and the mapped projects changed
-  # (the `generated` time and sha alone do not count). Runs only on main; a failure here leaves the old map in use.
+  # Commits the new map to core-map-refresh and opens a PR when the mapped sets changed (the `generated` time and sha
+  # alone do not count). A part that uploaded nothing leaves its projects out of the map, and `select` treats a project
+  # missing from the map as reaching every cli/core file, so a partial map only runs more. Runs only on main; a
+  # failure here leaves the old map in use.
   pr:
     needs: merge
     if: ${{ !cancelled() && needs.merge.result == 'success' && github.ref == 'refs/heads/main' }}
