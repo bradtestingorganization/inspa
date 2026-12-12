@@ -76,7 +76,7 @@ import {
   type PartRun,
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
-import { planOpenRun, planScreens, type OpenRunContext } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, type OpenRunContext } from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
@@ -1425,11 +1425,10 @@ async function execute(
       };
       if (task.openRun) {
         // Open run (#1133): the plan first, as the run's first step; the edit is then scoped to its files.
+        // A guest's run is sandboxed (#240); its planning turn is not yet, so a guest selects what to change (OP-5).
+        if (task.sandbox) throw new EditFailure("invalid-request", OPEN_RUN_GUEST_REFUSAL);
         const planOpen = opts.agent.planOpen?.bind(opts.agent);
-        if (!planOpen)
-          throw new EditFailure("invalid-request", `The ${opts.agent.name} agent can't take a prompt with nothing selected yet. Select what to change first.`);
-        // A guest's run is sandboxed (#240); its planning turn is not yet, so a guest selects what to change.
-        if (task.sandbox) throw new EditFailure("invalid-request", "A guest's prompt needs something selected. Select what to change first.");
+        if (!planOpen) throw new EditFailure("invalid-request", openRunUnsupported(opts.agent.name));
         const planning = task;
         try {
           task = await withAbort(

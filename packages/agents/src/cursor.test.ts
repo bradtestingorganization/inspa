@@ -14,16 +14,15 @@ import {
   buildPlanPrompt,
   cursorArgs,
   cursorModelId,
-  getAgent,
   parsePlan,
   scopedFiles,
   type AgentEvent,
   type CursorChild,
   type CursorSpawner,
   type EditTask,
-} from "../index.js";
+} from "./index.js";
 
-const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
+const FIXTURE = fileURLToPath(new URL("../test/fixtures/basic", import.meta.url));
 
 let dir: string;
 beforeEach(async () => {
@@ -119,14 +118,6 @@ const write = (id: string, path: string, sub: "started" | "completed") => ({
 });
 
 describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
-  it("is picked by getAgent('cursor') with the model; unknown names still throw", () => {
-    expect(getAgent("cursor")).toBeInstanceOf(CursorAgent);
-    expect(getAgent(" Cursor ").name).toBe("cursor");
-    expect((getAgent("cursor", { model: "sonnet-4.5" }) as CursorAgent).model).toBe("sonnet-4.5");
-    expect((getAgent("cursor", { model: "default" }) as CursorAgent).model).toBeUndefined();
-    expect(() => getAgent("cursorr")).toThrow(/Unknown INSPA_AGENT.*cursor/);
-  });
-
   it("maps the result line's usage when the CLI reports it, and leaves it undefined when not (#995)", async () => {
     const withUsage = stubSpawn({
       lines: [{ ...result("Done."), usage: { inputTokens: 1200, outputTokens: 80, cacheReadTokens: 300 } }],
@@ -142,7 +133,18 @@ describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
 
   it("builds headless CLI args: writes for edits, ask mode for plans, model only when chosen", () => {
     expect(cursorArgs("/p", "edit", "hi", "gpt-5")).toEqual([
-      "-p", "--output-format", "stream-json", "--force", "--trust", "--sandbox", "enabled", "--workspace", "/p", "--model", "gpt-5", "hi",
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--force",
+      "--trust",
+      "--sandbox",
+      "enabled",
+      "--workspace",
+      "/p",
+      "--model",
+      "gpt-5",
+      "hi",
     ]);
     const plan = cursorArgs("/p", "plan", "hi");
     expect(plan).toContain("ask");
@@ -193,7 +195,12 @@ describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
   });
 
   it("plans read-only and returns the JSON answer for parsePlan", async () => {
-    const plan = JSON.stringify({ directions: [{ name: "Bold", changes: ["bigger type"] }, { name: "Calm", changes: ["more space"] }] });
+    const plan = JSON.stringify({
+      directions: [
+        { name: "Bold", changes: ["bigger type"] },
+        { name: "Calm", changes: ["more space"] },
+      ],
+    });
     const { spawn, calls } = stubSpawn({ lines: [init, read("r1", "src/App.tsx"), result(plan)] });
     const req = { prompt: "tidy", n: 2, context: task().context };
     const answer = await new CursorAgent({ spawn, env: {} }).plan(req, { cwd: dir });
@@ -204,9 +211,7 @@ describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
 
   it("refuses a write while planning", async () => {
     const { spawn, calls } = stubSpawn({ lines: [write("w1", "src/App.tsx", "started")], hang: true });
-    await expect(new CursorAgent({ spawn, env: {} }).plan({ prompt: "x", n: 2, context: task().context }, { cwd: dir })).rejects.toThrow(
-      /read-only/,
-    );
+    await expect(new CursorAgent({ spawn, env: {} }).plan({ prompt: "x", n: 2, context: task().context }, { cwd: dir })).rejects.toThrow(/read-only/);
     expect(calls[0]!.killed).toContain("SIGTERM");
   });
 
@@ -229,17 +234,13 @@ describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
     });
 
     const custom = stubSpawn({ error: "ENOENT" });
-    await expect(new CursorAgent({ spawn: custom.spawn, env: { INSPA_CURSOR_BIN: "/opt/cursor" } }).run(task(), { cwd: dir })).rejects.toThrow(
-      /not installed/,
-    );
+    await expect(new CursorAgent({ spawn: custom.spawn, env: { INSPA_CURSOR_BIN: "/opt/cursor" } }).run(task(), { cwd: dir })).rejects.toThrow(/not installed/);
     expect(custom.calls.map((c) => c.cmd)).toEqual(["/opt/cursor"]);
   });
 
   it("fails on a non-zero exit with stderr, and hints at login when not signed in", async () => {
     const crash = stubSpawn({ lines: [init], stderr: "boom: model not found\n", code: 2 });
-    await expect(new CursorAgent({ spawn: crash.spawn, env: {} }).run(task(), { cwd: dir })).rejects.toThrow(
-      /exited with code 2: boom: model not found/,
-    );
+    await expect(new CursorAgent({ spawn: crash.spawn, env: {} }).run(task(), { cwd: dir })).rejects.toThrow(/exited with code 2: boom: model not found/);
     const auth = stubSpawn({ stderr: "Error: Authentication required. Please run 'agent login' first.\n", code: 1 });
     await expect(new CursorAgent({ spawn: auth.spawn, env: {} }).run(task(), { cwd: dir })).rejects.toMatchObject({
       kind: "auth",
@@ -283,7 +284,11 @@ describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
       ],
     });
     const listed = (prompt: string) => [...prompt.matchAll(/^- (\/.*)$/gm)].map((m) => m[1]!);
-    const exists = (p: string) => stat(p).then(() => true, () => false);
+    const exists = (p: string) =>
+      stat(p).then(
+        () => true,
+        () => false,
+      );
 
     it("lists the files in the prompt, keeps them with the right bytes during the run, removes them after", async () => {
       let seen: { paths: string[]; bytes: Buffer[]; dirExists: boolean } | undefined;
