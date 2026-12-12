@@ -144,12 +144,15 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
   const lastFit = useRef<CamState | null>(null);
+  // The screens the last fit showed: a refit for chrome never takes in screens found since (#1230, CS-1).
+  const fitShowed = useRef("");
   // First open (and the pages' own fit): the camera starts at the fit, no motion.
   const fit = useCallback(() => {
     const el = root.current;
     if (!el) return;
     const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
     lastFit.current = next;
+    fitShowed.current = frames.map((f) => f.id).join(" ");
     view.getState().setCamera(next);
   }, [frames, view, safe]);
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
@@ -157,6 +160,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const refit = useRef(() => {});
   refit.current = () => {
     if (touched.current) return;
+    // Screens found since the fit (the scan's, a run's new pages) are discovery, and discovery never moves the camera.
+    if (framesRef.current.map((f) => f.id).join(" ") !== fitShowed.current) return;
     const cur = view.getState().camera;
     const prev = lastFit.current;
     if (prev && (Math.abs(cur.x - prev.x) > 0.5 || Math.abs(cur.y - prev.y) > 0.5 || Math.abs(cur.zoom - prev.zoom) > 1e-4)) return;
