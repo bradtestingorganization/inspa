@@ -28,7 +28,7 @@ import { useLeaving } from "./useLeaving.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
 import { BUILD_SIMPLE_TEXT, buildLine, fixBuildText, pickBanner, sessionSignals } from "./banners.js";
 import { useBuildFact } from "../frames/facts.js";
-import { attachToComposer } from "../composer/attach.js";
+import { attachToComposer, useComposerListening } from "../composer/attach.js";
 import { bannerMove } from "./bannerMorph.js";
 import { filterItems, menuItems, stepIndex, submenuItems, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
@@ -270,6 +270,8 @@ const useBuildDetailOpen = () =>
  */
 function BuildActions({ build, depth }: { build: ReturnType<typeof useBuildFact>; depth: "draft" | "repo" }) {
   const open = useBuildDetailOpen();
+  // Fix it puts text into the composer: with none mounted (a viewer) it would do nothing, so it isn't offered.
+  const canFix = useComposerListening();
   // A new error (or the build fixed and broken again) starts closed.
   const message = build.ok ? "" : build.message;
   useEffect(() => () => setBuildDetail(false), [message]);
@@ -280,17 +282,19 @@ function BuildActions({ build, depth }: { build: ReturnType<typeof useBuildFact>
           {open ? "Hide" : "Show"}
         </button>
       )}
-      <button
-        type="button"
-        className="p"
-        onClick={() => {
-          setBuildDetail(false);
-          attachToComposer(fixBuildText(build, depth));
-        }}
-        data-testid="editor-build-fix"
-      >
-        Fix it
-      </button>
+      {canFix && (
+        <button
+          type="button"
+          className="p"
+          onClick={() => {
+            setBuildDetail(false);
+            attachToComposer(fixBuildText(build, depth));
+          }}
+          data-testid="editor-build-fix"
+        >
+          Fix it
+        </button>
+      )}
     </>
   );
 }
