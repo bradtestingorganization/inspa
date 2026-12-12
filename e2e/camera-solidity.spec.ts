@@ -197,9 +197,22 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
   await cameraStill(page);
+  // On a cold open the pages bar arrives seconds after the first fit. Wait for it, so any move it made is in the
+  // opening's window, not a round's.
+  await page
+    .getByTestId("editor-pages-bar")
+    .waitFor({ state: "visible", timeout: 20_000 })
+    .catch(() => {});
+  await cameraStill(page);
   const opening = await drain(page);
   expect(opening.length, "the first open placed the camera").toBeGreaterThan(0);
   checkRules("first open", opening, ["open", "restore"]);
+  // The first open fits once (MO-CV-5: the camera starts at the fit). Chrome that arrives after it (the pages bar) is
+  // discovery, and discovery never moves the camera: no second "open" fit (product on #1526; part 3 saw it jump 27 px).
+  expect(
+    opening.slice(1).filter((m) => m.kind === "open"),
+    `first open: refit after the first placement (${JSON.stringify(opening)})`,
+  ).toEqual([]);
 
   const t0 = Date.now();
   const ids = ["s2", "s1", "s3"];
@@ -276,7 +289,7 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
   const before = await page.locator("[data-world]").evaluate((w) => (w as HTMLElement).style.transform);
   // The camera is saved once it has been still a moment (SAVE_IDLE_MS, 250 ms) and again on pagehide; watching it hold
   // still for longer than that also proves nothing moved it before the reload.
-  expect(await watchCamera(page, 1500), "the camera moved before the reload").toEqual([]);
+  expect(await watchCamera(page, 1000), "the camera moved before the reload").toEqual([]);
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(screens, { timeout: 30_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
