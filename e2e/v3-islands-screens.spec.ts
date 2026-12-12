@@ -39,11 +39,9 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-v3-isl-scr-");
   // A design's branch, as V3-05 › 11 draws it.
   execFileSync("git", ["checkout", "-q", "-b", BRANCH], { cwd: app });
-  // Ledgerly is all on-token since #1464 (an auto margin is no longer a finding), so test 3's Checks badge needs one
-  // real off-token value to count, as checks-first-open.spec.ts gives it. Committed, so the tree stays clean.
-  appendFileSync(join(app, "src/layout/Sidebar.css"), "\n.sidebar__help {\n  margin-bottom: 13px;\n}\n");
-  execFileSync("git", ["commit", "-q", "-am", "an off-token value for Checks", "--no-gpg-sign"], { cwd: app });
   seedWorkspace(app, WORKSPACE);
+  // Ledgerly is all on-token (#1464), so the copy gets one off-token value for test 3's Checks count to show.
+  appendFileSync(join(app, "src/layout/Sidebar.css"), "\n.sidebar__help {\n  margin-bottom: 13px;\n}\n");
   const started = await startInspa(app, { INSPA_AGENT: "fake" });
   inspa = started.child;
   baseUrl = started.url;
@@ -149,6 +147,8 @@ test("2: a Screens row's click fits its frame with at least 64 px clear inside t
 });
 
 test("3: the rail buttons expose aria-pressed; the Checks icon stays visible beside its count", async ({ page }, info) => {
+  // The count waits for every screen's background audit (up to 45 s below), longer than the default 30 s test.
+  test.setTimeout(90_000);
   await open(page);
   const buttons = page.getByTestId("editor-rail").locator('button[data-testid^="rail-"]');
   expect(await buttons.count()).toBeGreaterThanOrEqual(6);

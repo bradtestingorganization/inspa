@@ -3,8 +3,8 @@
  * then the drafts (screens.ts). Flows are their own tab (⌘2, FlowsPanel.tsx), not a section here (PN-3, founder,
  * 30 Nov); a flow picked there narrows this list to its steps, numbered. Each row shows a thumbnail, the name, and the route, or the problem in danger.
  * "Find a screen" filters the rows and marks the hits; the filters are V3-06's All, Changed, Drafts and Problems, and
- * the rows sit under "In flow order · n" and "Drafts · n".
- * Drafts also lists the sets made in an earlier session under "Earlier explorations" (DX-12, drafts/EarlierExplorations.tsx).
+ * the rows sit under "In flow order · n" and "Drafts · n". Drafts also lists the sets made in an earlier session
+ * under "Earlier explorations" (DX-12, drafts/EarlierExplorations.tsx).
  *
  * A row's click selects its frame and fits it in the canvas's safe area with 64 px clear on every side (V3-06 MO-LS-16),
  * then its ring pulses once; a double-click focuses it, as F does. The rows are a
@@ -368,7 +368,7 @@ export function ScreensPanel({
               ))}
             </div>
           )}
-          {/* DX-12: sets from an earlier session, brought back in one click (explore drafts are drafts, V3-06). */}
+          {/* DX-12: sets from an earlier session, brought back in one click. */}
           {filter === "drafts" && <EarlierExplorations bringBack={bringBackExploration} query={query} />}
         </div>
       )}

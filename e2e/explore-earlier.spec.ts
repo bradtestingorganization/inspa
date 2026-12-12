@@ -2,7 +2,7 @@
 // session (#1598; master doc › PF-Explore "It remembers", FR-19; PM-Specs-DX › DX-12), in the new editor over the real
 // daemon's explore-draft routes on a demo copy, INSPA_AGENT=fake:
 //   1. Explore ×3 (plans-a, plans-b, plans-c), then start a new session (what Send to dev does) and reopen: the set is
-//      off the canvas and listed under Screens › Drafts › Earlier explorations (V3-06 has no Explore filter, #1256).
+//      off the canvas and listed under Screens › Drafts › Earlier explorations.
 //   2. Bring back puts the three takes back on the canvas; a reload keeps them there.
 //   3. Make it real on B from its frame menu lands it in inspa/drafts/plans-b from the earlier session's own ref; no
 //      step before it touched the working tree, the index or a branch.
@@ -105,7 +105,7 @@ test("an earlier session's set is listed, brought back and made real", async ({ 
   await expect(frame(page, "plans-b")).toHaveCount(1, { timeout: 30_000 });
 
   // Make it real on B, from its frame menu: it lands in the project's drafts, taken off the earlier session's ref.
-  // Screens › Explore's row flies to B and selects it; ⇧2 zooms to it so its header clears the composer.
+  // Screens › Drafts' row flies to B and selects it; ⇧2 zooms to it so its header clears the composer.
   await exploreFilter(page);
   await panel(page).locator('[data-testid="screens-row"][data-frame-id="explore:plans-b"]').click();
   await page.getByTestId("rail-screens").click();
