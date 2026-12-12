@@ -45,6 +45,7 @@ import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, ty
 import { throwIfAborted } from "./adapter.js";
 import { codexUsage } from "./usage.js";
 import { assertKnownSandbox, guestEnv, guestWriteRefusal, isSecretPath, SandboxUnavailable, secretPathRefusal, type RunSandbox } from "./guest-sandbox.js";
+import { OPEN_PLAN_GUEST_UNAVAILABLE } from "./open-run.js";
 import type { AgentAdapter, AgentEvent, EditResult, EditTask, RunOptions } from "./adapter.js";
 import type { AgentUsage } from "./types.js";
 
@@ -484,13 +485,32 @@ export class OpenAIAgent implements AgentAdapter {
     return withAgentErrors("openai", () => this.runPlan(req, opts));
   }
 
-  private async runPlan(req: PlanRequest, opts: RunOptions): Promise<string> {
+  private runPlan(req: PlanRequest, opts: RunOptions): Promise<string> {
+    return this.ask(buildPlanPrompt(req), `planning ${req.n} directions`, opts);
+  }
+
+  /**
+   * Open run (#1133, OP-5 #1448): the same read-only planning turn, answering open-run.ts's `buildOpenPlanPrompt`
+   * with the plan's `PLAN:` lines; `planOpenRun` reads them. Codex may read the whole project but changes nothing
+   * (`read-only` sandbox, and a reported file change fails the turn). A guest's prompt is refused before it starts:
+   * planning does not run in a guest's sandbox yet.
+   */
+  planOpen(task: EditTask, prompt: string, opts: RunOptions): Promise<string> {
+    return withAgentErrors("openai", async () => {
+      assertKnownSandbox("OpenAI Codex", task.sandbox);
+      if (task.sandbox === "guest") throw new SandboxUnavailable("OpenAI Codex", "guest", OPEN_PLAN_GUEST_UNAVAILABLE);
+      return this.ask(prompt, "finding what to change", opts);
+    });
+  }
+
+  /** One read-only Codex turn in `cwd` (at most 8 steps); returns its final answer. */
+  private async ask(prompt: string, what: string, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
     const emit = opts.onEvent ?? (() => {});
     const codex = await this.client();
     const thread = codex.startThread(codexThreadOptions(opts.cwd, "plan", this.model));
-    emit({ type: "status", message: `OpenAI Codex: planning ${req.n} directions` });
-    const { answer } = await runTurn(thread, buildPlanPrompt(req), opts, 8, "planning");
+    emit({ type: "status", message: `OpenAI Codex: ${what}` });
+    const { answer } = await runTurn(thread, prompt, opts, 8, "planning");
     return answer;
   }
 }
