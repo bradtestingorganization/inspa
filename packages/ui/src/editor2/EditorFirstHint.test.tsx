@@ -58,9 +58,9 @@ describe("first-edit hint", () => {
     const { view, session } = mount("ledgerly", [FRAME], 0.24);
     const hint = screen.getByTestId(HINT);
     expect(hint.getAttribute("data-step")).toBe("step-in");
-    expect(hint.textContent).toContain("Double-click a screen to go in, or select it and press F.");
+    expect(hint.textContent).toContain("Click a screen, then press F to go in.");
     expect(hint.textContent).not.toContain("inspector");
-    // Double-click or F focuses the screen: the same card now says how to edit.
+    // F focuses the screen: the same card now says how to edit.
     act(() => view.getState().focusFrame(FRAME.id));
     expect(screen.getByTestId(HINT)).toBe(hint);
     expect(hint.getAttribute("data-step")).toBe("edit");

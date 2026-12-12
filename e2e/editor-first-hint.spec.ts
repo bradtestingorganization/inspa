@@ -5,8 +5,8 @@
 //   2. Click → edit the selection's text in place → the source file changed → the hint is gone; reopen: no hint.
 //   3. Got it dismisses it for good.
 //   4. An inspector edit (spacing X on a status pill) is a first landed edit too: the hint goes.
-//   5. While the frames are pictures (zoomed out under 40%) the hint first says how to go into a screen; a
-//      double-click on the screen goes in, and the same hint then says how to edit (audit #1727).
+//   5. While the frames are pictures (zoomed out under 40%) the hint first says how to go into a screen; click the
+//      screen and F goes in, and the same hint then says how to edit (audit #1727).
 import { type ChildProcess, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ const WORKSPACE = {
   flows: [],
 };
 const HINT = "Click anything in your app, then change it in the inspector.";
-const STEP_IN = "Double-click a screen to go in, or select it and press F.";
+const STEP_IN = "Click a screen, then press F to go in.";
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -155,7 +155,7 @@ test("an inspector edit is a first landed edit too: click a pill → spacing X �
   await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(0);
 });
 
-test("zoomed out to pictures, the hint first says how to go in; double-click the screen → it says how to edit", async ({ page }) => {
+test("zoomed out to pictures, the hint first says how to go in; click the screen, F → it says how to edit", async ({ page }) => {
   await open(page);
   const hint = page.getByTestId("editor-first-edit-hint");
   await expect(hint).toHaveAttribute("data-step", "edit");
@@ -172,11 +172,22 @@ test("zoomed out to pictures, the hint first says how to go in; double-click the
   await expect(hint).not.toContainText(HINT);
   await page.screenshot({ path: test.info().outputPath("hint-step-in.png") });
 
-  // Double-click the screen: the camera flies in, and the same hint (not a second one) now says how to edit.
-  const frame = page.locator("[data-frame]").first();
-  const box = await frame.boundingBox();
+  // Click the screen, then F: the camera flies in, and the same hint (not a second one) now says how to edit.
+  // Measured once the ⌘− glide has settled: the same box twice running.
+  const frame = page.locator('[data-testid="editor-frame"][data-frame="s2"]');
+  let box = await frame.boundingBox();
+  await expect
+    .poll(async () => {
+      const prev = box;
+      box = await frame.boundingBox();
+      return !!prev && !!box && prev.x === box.x && prev.y === box.y && prev.width === box.width;
+    })
+    .toBe(true);
   if (!box) throw new Error("no frame on the canvas");
-  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(frame).toHaveAttribute("data-selected", "");
+  await page.keyboard.press("f");
+  await expect(frame).toHaveAttribute("data-focused", "", { timeout: 10_000 });
   await expect(hint).toHaveAttribute("data-step", "edit", { timeout: 10_000 });
   await expect(hint).toContainText(HINT);
   await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(1);
