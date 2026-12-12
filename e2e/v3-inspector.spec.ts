@@ -203,6 +203,9 @@ test("T-INS-07: Like this rings every match on the canvas and the thumb glides o
     );
   expect(visible).toBeGreaterThan(1);
   expect(visible).toBeLessThanOrEqual(n);
+  // The sheet opens on Like this (V3-07 at rest, AU-6): step off it and back so the pick announces and the thumb glides.
+  await page.getByTestId("editor-applies-one").click();
+  await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
   await like.click();
   await expect(like).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(visible);
@@ -385,6 +388,70 @@ test("T-INS-14: the sheet and the picker in light and dark, and axe finds nothin
     await shot("folded");
     await page.getByTestId("editor-inspector-tab-code").click();
     await shot("code");
+  }
+});
+
+test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope changes, summaries end on a whole token", async ({ page }) => {
+  test.setTimeout(120_000);
+  const dir = process.env.INSPA_POLISH_DIR;
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page);
+    const insp = await selectPill(page);
+    // AC1: at rest Applies to is on Like this, never Everywhere; Everywhere ≥ Like this ≥ 1.
+    const like = page.getByTestId("editor-applies-like");
+    await expect(like).toHaveAttribute("aria-checked", "true", {
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId("editor-applies-component")).toHaveAttribute("aria-checked", "false");
+    await expect(like.locator(".c")).toHaveText(/^\d+$/, { timeout: 15_000 });
+    const n = Number(await like.locator(".c").textContent());
+    expect(n).toBeGreaterThanOrEqual(1);
+    const every = page.getByTestId("editor-applies-component").locator(".c");
+    if (await every.count()) expect(Number(await every.textContent())).toBeGreaterThanOrEqual(n);
+    // At rest the canvas keeps V3-03's one ring: only a pick blooms the Like this rings (MO-INS-5).
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
+    // AC3: the source line names the screen, not its route.
+    await expect(page.getByTestId("editor-inspector-src")).toHaveText(/StatusPill\.tsx:\d+ · on Invoices$/);
+    // AC2: Used on shows the screens and a sentence that follows Applies to.
+    const usedOn = page.getByTestId("editor-inspector-usedon");
+    await expect(usedOn.getByTestId("editor-usedon-screen").first()).toBeVisible({ timeout: 15_000 });
+    const sentence = page.getByTestId("editor-usedon-sentence");
+    await expect(sentence).toHaveText(`Like this changes the ${n} StatusPills like this one on Invoices only.`);
+    if (dir) await insp.screenshot({ path: join(dir, `au6-rest-like-${scheme}.png`) });
+    await page.getByTestId("editor-applies-one").click();
+    await expect(sentence).toHaveText("This one changes only this StatusPill on Invoices.");
+    await page.getByTestId("editor-applies-component").click();
+    await expect(sentence).toHaveText(/^Everywhere changes (all \d+ StatusPills|every StatusPill) on Invoices\.$/);
+    if (dir)
+      await usedOn.screenshot({
+        path: join(dir, `au6-usedon-everywhere-${scheme}.png`),
+      });
+    await page.getByTestId("editor-applies-like").click();
+    await expect(sentence).toHaveText(`Like this changes the ${n} StatusPills like this one on Invoices only.`);
+    // AC4: at 296 px every folded summary ends on a whole token or "+n", and none overflows its header.
+    expect(Math.round((await insp.boundingBox())!.width)).toBeLessThanOrEqual(296);
+    const sums = insp.getByTestId("editor-fold-summary");
+    await expect(sums.first()).toBeVisible({ timeout: 15_000 });
+    const all = await sums.evaluateAll((els) =>
+      els.map((e) => ({
+        text: e.textContent ?? "",
+        fits: e.scrollWidth <= e.clientWidth + 0.5,
+        full: e.getAttribute("title"),
+      })),
+    );
+    expect(all.length).toBeGreaterThan(0);
+    for (const s of all) {
+      expect(s.fits, `"${s.text}" fits its header`).toBe(true);
+      const parts = s.text.split(" · ");
+      // Each part is a whole token of the full summary, or the "+n" at the end.
+      const full = (s.full ?? s.text).split(" · ");
+      parts.forEach((p, i) => (i === parts.length - 1 && /^\+\d+$/.test(p) ? null : expect(full).toContain(p)));
+    }
+    // Layout's summary reads its keys ("W 51 · H 24"), never bare numbers.
+    const layout = page.getByTestId("editor-design-layout-head").getByTestId("editor-fold-summary");
+    if (await layout.count()) await expect(layout).not.toHaveText(/^\d/);
+    if (dir) await insp.screenshot({ path: join(dir, `au6-folded-${scheme}.png`) });
   }
 });
 
