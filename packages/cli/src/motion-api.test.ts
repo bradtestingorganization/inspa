@@ -117,3 +117,47 @@ describe("/api/motion (MO-2, #1533)", () => {
     expect(await css()).toBe(sidebarCss);
   });
 });
+
+describe("/api/motion enter and exit (MO-3, #1753)", () => {
+  const DIALOG_CSS = `.invoice-dialog {\n  padding: 24px;\n  border: 0;\n}\n`;
+  const dialogCss = () => readFile(path.join(dir, "src/InvoiceDialog.css"), "utf8");
+  const SEL = "src/InvoiceDialog.tsx:3:3";
+
+  beforeEach(async () => {
+    await writeFile(path.join(dir, "src/InvoiceDialog.tsx"), `import "./InvoiceDialog.css";\nexport const InvoiceDialog = () => (\n  <dialog className="invoice-dialog">Invoice</dialog>\n);\n`);
+    await writeFile(path.join(dir, "src/InvoiceDialog.css"), DIALOG_CSS);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "dialog");
+  });
+
+  it("Enter = rise, 220 ms, ease-out lands as @starting-style in one step named for the element; one undo restores the file byte for byte", async () => {
+    const before = (await (await get(SEL)).json()) as Record<string, unknown>;
+    expect(before).toMatchObject({ ok: true, enter: { preset: "none", writable: true }, exit: { supported: true } });
+
+    const res = await post({ sel: SEL, patch: { enter: { preset: "rise", duration: 220, easing: "ease-out" } }, route: "/" });
+    const body = (await res.json()) as { ok: boolean; message: string; step: number; motion: { enter: unknown } };
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, step: 1, message: "Changed enter animation on <dialog>" });
+    expect(body.motion.enter).toMatchObject({ preset: "rise", duration: 220, easing: "ease-out" });
+    expect(await dialogCss()).toContain("@starting-style {\n  .invoice-dialog {\n    opacity: 0;\n    transform: translateY(8px);\n  }\n}");
+    expect(session.current()!.checkpoints[1]).toMatchObject({ kind: "inspector", summary: "Changed enter animation on <dialog>" });
+
+    const undo = await fetch(base + "/api/session/undo", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect(undo.status).toBe(200);
+    expect(await dialogCss()).toBe(DIALOG_CSS);
+  });
+
+  it("Exit writes allow-discrete; an element React unmounts gets 422 unsupported with why", async () => {
+    const res = await post({ sel: SEL, patch: { exit: { preset: "fade", duration: 160, easing: "ease-in" } } });
+    expect(res.status).toBe(200);
+    expect(await dialogCss()).toContain("display 160ms ease-in allow-discrete, overlay 160ms ease-in allow-discrete");
+
+    await writeFile(path.join(dir, "src/Toast.tsx"), `import "./InvoiceDialog.css";\nexport const T = ({ on }: { on: boolean }) => <>{on && <div className="invoice-dialog">x</div>}</>;\n`);
+    const sel = "src/Toast.tsx:2:56";
+    const read = (await (await get(sel)).json()) as { exit: { supported: boolean; reason: string } };
+    expect(read.exit).toMatchObject({ supported: false, reason: expect.stringMatching(/removed by React/) });
+    const refused = await post({ sel, patch: { exit: { preset: "fade", duration: 160, easing: "ease-in" } } });
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ ok: false, reason: "unsupported", agent: true });
+  });
+});
