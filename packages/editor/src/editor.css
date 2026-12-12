@@ -515,6 +515,14 @@
    show yet (no snapshot, off the live budget) is plain white under its header. */
 .ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
 .ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
+/* SH-3, SH-6 (#1419): the first tile of a frame, while the engine is still rendering it, leaves the paper (never the
+   app's white); from 300 ms the skeleton holds the frame and the tile is held back (data-pending), then crossfades in
+   over the skeleton in 120 ms, linear, when it loads. Opacity only, so it stays with reduced motion (SY-2). A tile that
+   loads within 300 ms shows at once. */
+.ed-frame[data-detail="snapshot"]:has(> .ed-snap--tile[data-pending]),
+.ed-frame[data-detail="snapshot"]:has(> .ed-skel) { background: var(--paper); }
+.ed-snap--tile { transition: opacity 120ms linear; }
+.ed-snap--tile[data-pending] { opacity: 0; }
 /* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on paper. */
 .ed-skel { position: absolute; inset: 0; background: var(--paper); animation: k-fade var(--dur-fade) linear both; }
 .ed-skel > .k-skel { position: absolute; }

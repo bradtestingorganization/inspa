@@ -195,6 +195,18 @@ span.ed-dec-chip { color: var(--muted); }
 }
 @media (prefers-reduced-motion: reduce) { .ed-fr[data-pulse]::after { animation: none; opacity: 0; } }
 
+/* Screens › Shared sections (#1413, C07): a shared section's diamond, in the thumb's slot, ink, as blue only means selected. */
+.ed-sec-dia {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 5px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--ink-2);
+  border-radius: 1.5px;
+}
+.ed-sec-row[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+
 /* V3-06 › Rail: counts are 14 px ink badges top-right. Lifted 3 px up and out over the rail's padding so the badge sits
    on the button's corner and leaves its glyph clear (#1225: the Checks count hid the check icon). */
 .ed-side .v-railcol > .v-ib > .v-count {
