@@ -21,7 +21,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diffNames, listMcpTools } from "./mcp-stdio.mjs";
 
@@ -152,28 +152,14 @@ export function checkPluginShape(files) {
   return problems;
 }
 
-/**
- * Run the built CLI's `init --agent claude` in an empty project and return what it wrote.
- *
- * The plugin runs on other machines, so its `.mcp.json` and hooks must name the published command
- * (`inspa mcp`), never this machine's Node and checkout. init writes `inspa` only when `inspa` is on
- * PATH (ON-7, `@inspa/core` resolveInspaLauncher; `node_modules/.bin` doesn't count), so init runs
- * with a temp folder holding an `inspa` link to this checkout's CLI at the front of PATH.
- */
+/** Run the built CLI's `init --agent claude` in an empty project and return what it wrote. */
 export function runInit(project) {
   if (!existsSync(join(REPO, "packages", "cli", "dist"))) throw new Error("packages/cli isn't built: run `npm run build` first");
-  const bin = mkdtempSync(join(tmpdir(), "inspa-plugin-bin-"));
-  try {
-    if (process.platform === "win32") writeFileSync(join(bin, "inspa.cmd"), `@"${process.execPath}" "${CLI_BIN}" %*\r\n`);
-    else symlinkSync(CLI_BIN, join(bin, "inspa"));
-    execFileSync(process.execPath, [CLI_BIN, "init", "--agent", "claude", "--yes"], {
-      cwd: project,
-      env: { ...process.env, INSPA_AGENT: "fake", PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
-      stdio: "pipe",
-    });
-  } finally {
-    rmSync(bin, { recursive: true, force: true });
-  }
+  execFileSync(process.execPath, [CLI_BIN, "init", "--agent", "claude", "--yes"], {
+    cwd: project,
+    env: { ...process.env, INSPA_AGENT: "fake" },
+    stdio: "pipe",
+  });
   return readTree(project);
 }
 
@@ -220,9 +206,7 @@ export async function check({ pluginDir, files }) {
   } else console.log("skip: claude plugin validate (Claude CLI not on PATH; the shape check above stands in)");
 
   const project = makeProjectWithLocalInspa();
-  // `inspa` resolves to this checkout's CLI through the project's node_modules/.bin, as an installed inspa would be on PATH.
-  const PATH = `${join(project, "node_modules", ".bin")}${delimiter}${process.env.PATH ?? ""}`;
-  const env = { ...process.env, PATH, INSPA_AGENT: "fake", npm_config_yes: "false", npm_config_offline: "true" };
+  const env = { ...process.env, INSPA_AGENT: "fake", npm_config_yes: "false", npm_config_offline: "true" };
   try {
     const server = JSON.parse(files[".mcp.json"]).mcpServers.inspa;
     const viaPlugin = await listMcpTools(server.command, server.args, { cwd: project, env });
