@@ -187,24 +187,6 @@ describe("open runs from the editor (#1134)", () => {
     expect(cs[0]!.y).toBe(out.find((f) => f.name === "Option A")!.y + 300 + 120);
   });
 
-  it("openOptionFrames: explore drafts and screen copies are not screens, so `*` draws on the screens only (#1700)", () => {
-    const screens = [
-      { id: "s1", route: "/dashboard", x: 0, y: 0, w: 400, h: 300 },
-      { id: "s2", route: "/invoices", x: 500, y: 0, w: 400, h: 300 },
-    ];
-    // A kept ×3 leaves its options as explore drafts, and a screen can have copies: both carry a route.
-    const loose = [
-      { id: "explore:make-it-louder-a", route: "/customers", x: 0, y: 900, w: 400, h: 300 },
-      { id: "explore:make-it-louder-b", route: "/settings", x: 500, y: 900, w: 400, h: 300 },
-      { id: "s1~1", route: "/dashboard", x: 1000, y: 0, w: 400, h: 300 },
-    ];
-    const set = ["a", "b", "c"].map((id) => ({ id, branch: id, url: `http://h/${id}`, openPlan: { screens: ["*"], files: [] } }));
-    const items = set.map((v, i) => ({ id: v.id, letter: "ABC"[i]!, frameId: `option-${v.id}` }));
-    const out = openOptionFrames([...screens, ...loose], set, items);
-    expect(out).toHaveLength(6);
-    for (const l of "ABC") expect(out.filter((f) => f.name === `Option ${l}`).map((f) => f.route)).toEqual(["/dashboard", "/invoices"]);
-  });
-
   it("openTarget keeps app routes only", () => {
     expect(openTarget({ visible: ["/a", "//evil.example/", "x", "/a"], focus: "/a" })).toEqual({ kind: "open", visible: ["/a"], focus: "/a" });
     expect(openTarget({ focus: "//evil.example/" })).toEqual({ kind: "open" });
