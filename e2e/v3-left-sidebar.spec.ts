@@ -522,7 +522,9 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
       : route.fallback(),
   );
   await page.reload();
-  await page.getByTestId("rail-screens").click();
+  // The open panel survives the reload (Rail.tsx, `inspa:open-panel`): Screens comes back open on its own, and a click
+  // here would race the restore and close it.
+  await expect(page.getByTestId("rail-screens")).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
   const empty = page.getByTestId("screens-empty");
   await expect(empty).toBeVisible({ timeout: 30_000 });
   await expect(empty.getByRole("button", { name: "Add a screen" })).toBeVisible();

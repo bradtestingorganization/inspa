@@ -645,8 +645,9 @@ function meets(a: { x: number; y: number; width: number; height: number }, b: ty
 test("OV-9: at 80% (⇧2) and 50% the Editing text chip stays off the title near the frame's top, and off the bar (#1502)", async ({ page }) => {
   await open(page);
   // The audit's steps: select the frame by its name, ⇧2 (fit selection): 80% in a 1440 × 900 window (a point or two
-  // either way with the panels the canvas restores).
-  await page.getByTestId("editor-frame-header").first().click();
+  // either way with the panels the canvas restores). The name is at the header's left end: the first open fits once and
+  // the pages bar never refits it (CS-1, #1665), so at that fit the "Add N more" bar sits over the header's middle.
+  await page.getByTestId("editor-frame-header").first().click({ position: { x: 24, y: 12 } });
   await page.keyboard.press("Shift+@");
   await expect(page.getByTestId("editor-zoom-pct")).toHaveText(/^(7[6-9]|8[0-4])%$/);
   const zoom = Number((await page.getByTestId("editor-zoom-pct").textContent())!.replace("%", "")) / 100;
