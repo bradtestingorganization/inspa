@@ -167,7 +167,9 @@ test("the menu shows the daemon's picture of the live data within 3 s; states it
   const data = menu.locator('[data-item=""] img.v-tn');
   await expect(data).toHaveAttribute("src", /^\/api\/frames\/s2\/states\/live\/thumb\.png\?v=/, { timeout: 3_000 });
   // A real 264 × 180 PNG (2× of the 132 × 90 box), loaded.
-  await expect.poll(() => data.evaluate((el) => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]), { timeout: 3_000 }).toEqual([264, 180]);
+  await expect
+    .poll(() => data.evaluate((el) => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]), { timeout: 3_000 })
+    .toEqual([264, 180]);
   console.log(`state thumbnail: Data pictured ${Date.now() - opened} ms after the menu opened`);
   // The daemon doesn't picture Ledgerly's declared or held states yet (engine #1456): no picture is made up for them.
   for (const id of ["empty", "error", "loading", "request-error"]) {
@@ -420,7 +422,10 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     // Its picture is the daemon's (#1456): the loading fill until the pin is pictured, then that picture. Never another's.
     const pinRow = page.getByTestId("editor-frame-state-menu").locator(`[data-item="${pinId}"]`);
     await expect(pinRow.locator(".v-tn")).toHaveCount(1);
-    const pinPic = await pinRow.locator("img.v-tn").getAttribute("src", { timeout: 100 }).catch(() => null);
+    const pinPic = await pinRow
+      .locator("img.v-tn")
+      .getAttribute("src", { timeout: 100 })
+      .catch(() => null);
     if (pinPic) expect(pinPic).toMatch(new RegExp(`^/api/frames/s2/states/${pinId}/thumb\\.png\\?v=`));
     if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-menu-pinned.png") });
 
