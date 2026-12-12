@@ -112,10 +112,10 @@ export interface SessionHandoffRequest {
 export interface SessionHandoffResponse {
   handoff: HandoffInfo &
     Partial<Pick<Infer<typeof SessionHandoffResultSchema>, "excluded">> & {
-    steps?: Array<{ n: number; text: string; files: string[] }>;
-    /** Prototype screens promoted to real pages (#437). */
-    promoted?: Array<{ slug: string; file: string; route: string }>;
-  };
+      steps?: Array<{ n: number; text: string; files: string[] }>;
+      /** Prototype screens promoted to real pages (#437). */
+      promoted?: Array<{ slug: string; file: string; route: string }>;
+    };
   kept: string;
 }
 
