@@ -184,7 +184,7 @@ async function main(argv) {
     return 0;
   }
   console.log(`stop:servers: ${dryRun ? "would stop" : "stopping"} ${found.length} process(es) from ${root}`);
-  for (const p of found) console.log(`  ${String(p.pid).padStart(7)}  [${p.why}]  ${p.cmd.slice(0, 160)}`);
+  for (const p of found) console.log(`  ${String(p.pid).padStart(7)}  [${p.why}]  ${p.cmd.replace(/\s+/g, " ").slice(0, 160)}`);
   if (dryRun) return 0;
   for (const p of found) {
     try {
