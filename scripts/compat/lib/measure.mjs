@@ -80,9 +80,7 @@ export async function openScreen(page, route, { deadline }) {
     const n = Number.parseFloat(text ?? "");
     return Number.isFinite(n) ? n : null;
   };
-  const viewportNow = async () =>
-    page.viewportSize() ??
-    (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => null));
+  const viewportNow = async () => page.viewportSize() ?? (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => null));
   // Live now but below live zoom (SH-3: from 40%): the frame only lingers (KEEP_ALIVE_MS, 10 s) and then goes, so it
   // is opened like a snapshot (#1007: next-pages-react19 after the link scan's refit to 39%). Live but off the
   // viewport (#1764): opened the same way (needsFlight).
