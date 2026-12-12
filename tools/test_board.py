@@ -2796,7 +2796,7 @@ class StaleGroupSweep(unittest.TestCase):
                 return {"resources": {"core": {"remaining": left}}}
             if method == "GET" and "/actions/workflows/ci.yml/runs?event=merge_group" in path:
                 return {"workflow_runs": runs}
-            if method == "GET" and path.endswith("/git/matching-refs/heads/gh-readonly-queue"):
+            if method == "GET" and path.endswith("/git/matching-refs/heads/gh-readonly-queue?per_page=100"):
                 if isinstance(refs, Exception):
                     raise refs
                 return refs

@@ -1694,7 +1694,7 @@ def live_queue_branches() -> set[str] | None:
     """The merge-queue branches that exist now, from one matching-refs call; None when the answer can't be trusted
     (an error, or a full page that may be cut)."""
     try:
-        refs = gh("GET", R("git/matching-refs/heads/" + QUEUE_PREFIX.rstrip("/")))
+        refs = gh("GET", R("git/matching-refs/heads/" + QUEUE_PREFIX.rstrip("/") + "?per_page=100"))
     except RuntimeError as e:
         print(f"ci-sweep: queue refs unreadable, nothing cancelled: {str(e)[:200]}")
         return None
