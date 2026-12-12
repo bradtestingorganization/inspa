@@ -256,7 +256,7 @@ function Explored({ picks }: { picks: HandoffExplored[] }) {
     <div className="ed-col" data-testid="handoff-explored" role="group" aria-label="Explored">
       <b>Explored</b>
       {picks.map((p) => (
-        <div key={p.name} className="ed-col" data-testid="handoff-explored-pick">
+        <div key={p.name} style={{ display: "flex", flexDirection: "column", gap: 2 }} data-testid="handoff-explored-pick">
           {picks.length > 1 && <span>{p.name}</span>}
           <span className="ed-quiet">
             {p.takes.length === 1 ? "1 take" : `${p.takes.length} takes`} explored; {p.picked} was picked{p.by ? ` by ${p.by}` : ""} and made real.
