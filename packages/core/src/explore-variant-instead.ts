@@ -98,6 +98,20 @@ function takeOf(id: string): { name: string; letter: string } | undefined {
 }
 
 /**
+ * True when explore draft `id` is an option of a composer ×3 pick in this design (its pick's intent record names a
+ * `variant` step of session `s`), so its Pick it instead swaps the code ({@link planVariantPickInstead}) rather than
+ * re-running an explore pick. Reads only.
+ */
+export async function isVariantPickOption(s: Session, id: string): Promise<boolean> {
+  const take = takeOf(id);
+  if (!take) return false;
+  const intent = await readPickIntent(path.resolve(s.root), s.id, take.name).catch(() => undefined);
+  const k = intent?.pickedStep;
+  if (!intent || k === undefined || (intent.pickedSession && intent.pickedSession !== s.id)) return false;
+  return s.checkpoints[k]?.kind === "variant";
+}
+
+/**
  * Plan picking explore draft `id` instead of the option a ×3 variant pick landed (DX-9). `id` must be a candidate
  * (brought back) loser of pick `name`, whose intent record names the `variant` step that is still in the files.
  * Throws `ExploreDraftError("not-found")` when `id` is not such an option, so callers can try other kinds of pick.
