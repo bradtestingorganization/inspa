@@ -4,10 +4,10 @@
  * committed baseline. `./run.ts` does the running; everything here is tested on its own (`score.test.ts`).
  */
 
-import type { EditEvent } from "@inspa/protocol";
+import type { EditDoneEvent, EditErrorEvent } from "@inspa/protocol";
 
 /** runEdit's terminal event, as the eval reads it: the protocol's own `done` or `error` event (#1771), not a copy. */
-export type EvalEvent = Extract<EditEvent, { type: "done" | "error" }>;
+export type EvalEvent = EditDoneEvent | EditErrorEvent;
 
 /**
  * One task as the eval runs it: the prompt, and the element it is aimed at (`file:line:column` of its opening tag), or

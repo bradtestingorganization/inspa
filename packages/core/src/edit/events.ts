@@ -6,7 +6,7 @@
 import type { EditContext } from "../agent/types.js";
 import type { AskFirstReason } from "../guardrails/ask-first.js";
 import type { EditTiming } from "./timing.js";
-import type { EditEvent as ProtocolEditEvent } from "@inspa/protocol";
+import type { EditDoneEvent, EditErrorEvent, EditEvent as ProtocolEditEvent } from "@inspa/protocol";
 
 /**
  * The selected element, in the overlay's shape. It mirrors the Vite plugin's
@@ -86,7 +86,7 @@ export type EditScope = "instance" | "component";
  * `cancelled` (the signal fired or `job.cancel()`), `invalid-request` (bad `src`, file outside root, empty prompt),
  * `context-failed`, `agent-failed` (the agent threw), `git-failed` (no git work tree, or git failed).
  */
-export type EditErrorReason = Extract<ProtocolEditEvent, { type: "error" }>["reason"];
+export type EditErrorReason = EditErrorEvent["reason"];
 
 /**
  * One event of an edit job, as `runEdit` yields it: inferred from `@inspa/protocol`'s `EditEventSchema` (#1771), so the
@@ -100,15 +100,15 @@ export type EditEvent = WithCoreShapes<ProtocolEditEvent>;
  */
 type WithCoreShapes<E> = E extends { type: "context" }
   ? Omit<E, "context"> & { context: EditContext }
-  : E extends { type: "done" }
+  : E extends EditDoneEvent
     ? Omit<E, "timing"> & { timing?: EditTiming }
     : E;
 
 /** RN-10: a failed step held back (protocol `RunFailureSchema`, on the `error` event). */
-export type EditFailureCard = NonNullable<Extract<ProtocolEditEvent, { type: "error" }>["failure"]>;
+export type EditFailureCard = NonNullable<EditErrorEvent["failure"]>;
 
 /** What one call of a parallel multi-select did (#1367; protocol `EditGroupResultSchema`, on the `done` event). */
-export type EditGroupResult = NonNullable<Extract<ProtocolEditEvent, { type: "done" }>["groups"]>[number];
+export type EditGroupResult = NonNullable<EditDoneEvent["groups"]>[number];
 
 export type EditEventType = EditEvent["type"];
 
@@ -128,6 +128,6 @@ export interface NeedsApproval {
 }
 
 /** True for the last event of a job (`done` or `error`). */
-export function isTerminalEvent(e: EditEvent): e is Extract<EditEvent, { type: "done" | "error" }> {
+export function isTerminalEvent(e: EditEvent): e is Extract<EditEvent, { type: (EditDoneEvent | EditErrorEvent)["type"] }> {
   return e.type === "done" || e.type === "error";
 }

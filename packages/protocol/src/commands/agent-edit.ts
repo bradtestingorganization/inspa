@@ -326,6 +326,10 @@ export const EditEventSchema = z.discriminatedUnion("type", [...EditEventSchemas
 
 /** One event of an edit job (core `EditEvent` is this type: one schema, no hand-kept copy, #1771). */
 export type EditEvent = z.infer<typeof EditEventSchema>;
+/** The last event of an edit that ran to the end. */
+export type EditDoneEvent = Extract<EditEvent, { type: "done" }>;
+/** The last event of an edit that failed. */
+export type EditErrorEvent = z.infer<typeof ErrorEventSchema>;
 
 /** One line of the NDJSON answer: the thread entry's id first, then a new screen's prototype, then the edit's events. */
 export const EditStreamLineSchema = z.discriminatedUnion("type", [
