@@ -98,4 +98,13 @@ describe("blank draft commands", () => {
     expect(response.safeParse({ ...answer, router: "hand-rolled" }).success).toBe(false);
     expect(response.safeParse({ ...answer, file: "" }).success).toBe(false);
   });
+
+  it("check Make it a page on a declared route (#1462): existing needs the route", () => {
+    const { request } = cmd("POST", "/api/drafts/make-page");
+    expect(request.safeParse({ name: "Settings", route: "/settings", existing: true }).success).toBe(true);
+    expect(request.safeParse({ route: "/settings", existing: true }).success).toBe(true);
+    expect(request.safeParse({ name: "Settings", existing: true }).success).toBe(false);
+    expect(request.safeParse({ name: "Settings", route: "/settings", existing: "yes" }).success).toBe(false);
+    expect(request.safeParse({ name: "Settings", existing: false }).success).toBe(true);
+  });
 });

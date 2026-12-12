@@ -112,7 +112,7 @@ export function Minimap({
       if (!drag || !pending) return;
       const { dx, dy } = pending;
       pending = null;
-      view.getState().setCamera(panByMap(drag.cam, dx, dy, fit));
+      view.getState().setCamera(panByMap(drag.cam, dx, dy, fit), "user");
     };
     const local = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
@@ -121,7 +121,7 @@ export function Minimap({
     const jumpTo = (p: { x: number; y: number }) => {
       const at = fromMap(p.x, p.y, fit);
       const cam = centreOn(view.getState().camera, at.x, at.y, root.clientWidth, root.clientHeight);
-      view.getState().setCamera(cam);
+      view.getState().setCamera(cam, "user");
       return cam;
     };
     const onDown = (e: PointerEvent) => {

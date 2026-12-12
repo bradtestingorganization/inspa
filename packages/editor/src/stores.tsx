@@ -24,6 +24,11 @@ export interface EditorCommands {
    */
   showRejected?: (on: boolean) => void;
   /**
+   * DX-12: bring an explore set from an earlier session back onto the canvas (`key` is `<session>/<set>`, from
+   * `setEarlierExplorations`). Its drafts stay on that session's own ref; nothing in the project changes.
+   */
+  bringBackExploration?: (key: string) => void;
+  /**
    * E12 SF-9: a native notification while inspa is in the background (a run landed or needs you). The host shows it
    * through its shell and calls `onClick` when it is clicked, after bringing the window forward. Without it a browser
    * host uses the web Notification API.
@@ -138,6 +143,8 @@ export interface EditorCommands {
   listContext?: () => Promise<ContextItem[]>;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
   addPages?: (paths: readonly string[]) => void;
+  /** SH-6 (#1543): close the no-routes card over a first open's one screen, for good (the layout is saved). */
+  dismissNoRoutes?: () => void;
   /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
   loadConnections?: () => Promise<ConnectionsInfo>;
   /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
@@ -440,9 +447,25 @@ export interface SnapshotFrame {
   height?: number;
 }
 
+/**
+ * One draft frame of a snapshot (DX-3, #1197): a screen draft or an explore draft has no route in the built app, so
+ * the host takes a picture of its harness page (`route`, on the app) and the link shows it at a lo-fi look.
+ */
+export interface SnapshotDraft {
+  /** Letters, digits, `-` and `_`: the picture's file name. */
+  id: string;
+  name: string;
+  /** The harness page, root-absolute: `/__inspa/component?name=...` or `/__inspa/proto/<slug>`. */
+  route: string;
+  width?: number;
+  height?: number;
+}
+
 export interface SnapshotRequest {
   title: string;
   frames: SnapshotFrame[];
+  /** Draft frames, shown side by side as lo-fi pictures. */
+  drafts?: SnapshotDraft[];
   /** The designer accepted the public notice just now. */
   acceptNotice?: boolean;
 }

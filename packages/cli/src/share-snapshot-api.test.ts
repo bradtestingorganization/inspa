@@ -26,6 +26,7 @@ import {
   type OptionShotSpec,
   optionShotSpec,
   SHARE_STATE_FILE,
+  shootDrafts,
   type ShareSnapshotApiOptions,
   snapshotGitEnv,
 } from "./share-snapshot-api.js";
@@ -425,6 +426,128 @@ describe("options in a snapshot (#633)", () => {
     const viewer = git(bare, "show", `inspa-pages:s/${body.id}/index.html`);
     expect(viewer).toContain('<img src="options/dense-a.png"');
     expect(viewer).toContain("Option A · Denser rows");
+  });
+});
+
+describe("draft frames in a snapshot (DX-3, #1197)", () => {
+  const ok: PublishSnapshotResult = {
+    ok: true,
+    id: "abcdabcdabcdabcdabcd",
+    url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/",
+    files: 4,
+    bytes: 10,
+    ms: 5,
+    commit: "c0ffee",
+    branch: "inspa-pages",
+    pruned: [],
+    siteBytes: 10,
+  };
+  const png = (n: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, n]);
+  const exploreSet = ["a", "b", "c"].map((t) => ({
+    id: `explore-dense-${t}`,
+    name: `Option ${t.toUpperCase()}`,
+    route: `/__inspa/component?name=Dense${t.toUpperCase()}&file=x&single=1`,
+    width: 640,
+    height: 480,
+  }));
+
+  async function publishWith(body: Record<string, unknown>, shootDraft?: (shot: OptionShotSpec) => Promise<Buffer>) {
+    acknowledge();
+    let seen: PublishSnapshotOptions | undefined;
+    const shot: OptionShotSpec[] = [];
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      ...(shootDraft ? { shootDraft: (spec: OptionShotSpec) => (shot.push(spec), shootDraft(spec)) } : {}),
+      publish: async (o) => ((seen = o), ok),
+    });
+    const res = await share({ title: "Crit", frames: [], ...body });
+    return { res, seen, shot };
+  }
+
+  it("an explore set of three alone: each draft is shot at its own harness page and size, in order", async () => {
+    const { res, seen, shot } = await publishWith({ drafts: exploreSet }, async (s) => png(s.route.length));
+    const body = shareSnapshotPublishCommand.response.parse(await res.json());
+    expect(body).toMatchObject({ ok: true, drafts: 3, draftsLeftOut: 0 });
+    expect(shot).toEqual(exploreSet.map((d) => ({ route: d.route, width: 640, height: 480 })));
+    expect(seen!.frames).toEqual([]);
+    expect(seen!.drafts).toEqual(exploreSet.map((d) => ({ id: d.id, name: d.name, png: png(d.route.length), width: 640, height: 480 })));
+  });
+
+  it("a draft whose shot fails is left out and counted; routed frames still publish when every draft fails", async () => {
+    const one = await publishWith({ drafts: exploreSet }, async (s) => {
+      if (s.route.includes("DenseB")) throw new Error("404");
+      return png(1);
+    });
+    expect(shareSnapshotPublishCommand.response.parse(await one.res.json())).toMatchObject({ ok: true, drafts: 2, draftsLeftOut: 1 });
+    expect(one.seen!.drafts!.map((d) => d.id)).toEqual(["explore-dense-a", "explore-dense-c"]);
+  });
+
+  it("drafts alone with no picture at all are refused before anything is built", async () => {
+    const { res, seen } = await publishWith({ drafts: exploreSet }, async () => {
+      throw new Error("app down");
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { reason: string; error: string };
+    expect(body.reason).toBe("refused");
+    expect(body.error).not.toMatch(/GitHub|Pages|branch|commit|repo|push/i);
+    expect(seen).toBeUndefined();
+  });
+
+  it("the schema takes only a draft's harness page on the app, and a draft id that can't leave its folder", async () => {
+    for (const bad of [
+      { ...exploreSet[0], route: "/invoices" },
+      { ...exploreSet[0], route: "//evil.example/__inspa/proto/x" },
+      { ...exploreSet[0], route: "/__inspa/proto/../../etc" },
+      { ...exploreSet[0], id: "explore:a" },
+    ]) {
+      const { res, seen } = await publishWith({ drafts: [bad] }, async () => png(1));
+      expect(res.status).toBe(400);
+      expect(seen).toBeUndefined();
+    }
+    const none = await publishWith({}, async () => png(1));
+    expect(none.res.status).toBe(400);
+  });
+
+  it("shootDrafts with no shooter leaves every draft out, counted", async () => {
+    expect(await shootDrafts(exploreSet, undefined)).toEqual({ shots: [], leftOut: 3 });
+  });
+
+  it("end to end with core: an explore set lands on inspa-pages as lo-fi pictures side by side", { timeout: 60_000 }, async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
+      }).trim();
+    const bare = path.join(tmp("inspa-share-remote-"), "ledgerly.git");
+    git(root, "init", "-q", "-b", "main");
+    writeFileSync(path.join(root, "README.md"), "ledgerly\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
+    git(root, "init", "-q", "--bare", bare);
+    git(root, "remote", "add", "origin", bare);
+    const build = async (outDir: string) => {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(path.join(outDir, "index.html"), "<!doctype html><html><head></head><body></body></html>");
+    };
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      shootDraft: async (s) => png(s.width % 255),
+      publish: (o) => publishSnapshot({ ...o, build, env: new Map() }),
+    });
+    const res = await share({ title: "Crit", frames: [], drafts: exploreSet, publicAcknowledged: true });
+    const body = shareSnapshotPublishCommand.response.parse(await res.json());
+    if (!body.ok) throw new Error(body.message);
+    const files = git(bare, "ls-tree", "-r", "--name-only", "inspa-pages").split("\n");
+    expect(files).toEqual(expect.arrayContaining(exploreSet.map((d) => `s/${body.id}/drafts/${d.id}.png`)));
+    const viewer = git(bare, "show", `inspa-pages:s/${body.id}/index.html`);
+    expect(viewer.match(/<figure class="lofi"/g)).toHaveLength(3);
+    expect(viewer).toContain('<img src="drafts/explore-dense-b.png"');
+    // Only the remembered notice is written; the branch is untouched.
+    expect(git(root, "status", "--porcelain")).toBe("?? .inspa/");
+    expect(git(root, "branch", "--list")).toBe("* main");
   });
 });
 

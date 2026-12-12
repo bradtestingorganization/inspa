@@ -6,6 +6,8 @@
  *   POST creates one; PATCH renames one or files an item; DELETE removes one (its items go back to Unfiled).
  * - `/api/home/drafts`: the drafts on this computer (#1182). GET lists them and Recently thrown away; PATCH renames
  *   one or restores one; POST duplicates one; DELETE throws one away for 30 days (#1258).
+ * - `/api/home/recents`: the launcher's recent projects (its `recents.json`, #1296), read-only, for the project
+ *   popover's Switch to (SH-9) and Home's Projects. The launcher records every open; this route never writes.
  * - `/api/context`: context of the open project, or of a draft with `draft`. GET lists it; POST adds a file, link,
  *   transcript or doc; DELETE removes one by name. Context never belongs to a folder: a `folder` field is refused.
  *
@@ -178,6 +180,29 @@ export const throwAwayHomeDraftCommand = defineCommand({
   response: HomeDraftsListingSchema.extend({ ok: z.literal(true) }),
 });
 
+/**
+ * One of the launcher's recent projects as the project daemon serves it (#1296): the folder, its name, what the app is
+ * (the launcher's gate: vite, next, html, ...), the last open, and `missing` when the folder is no longer there.
+ */
+const HomeRecentProjectSchema = z.object({
+  path: z.string().min(1),
+  name: z.string().min(1),
+  framework: z.string(),
+  lastOpened: z.string(),
+  missing: z.boolean(),
+});
+
+export const listHomeRecentsCommand = defineCommand({
+  name: "project.listHomeRecents",
+  group: "project",
+  method: "GET",
+  path: "/api/home/recents",
+  summary:
+    "The launcher's recent projects on this computer, newest first, for Switch to and Home's Projects. `missing`: the folder is gone. Read-only: the launcher records opens.",
+  request: NoRequestSchema,
+  response: z.object({ projects: z.array(HomeRecentProjectSchema) }),
+});
+
 export const listContextCommand = defineCommand({
   name: "project.listContext",
   group: "project",
@@ -235,6 +260,7 @@ export const homeCommands = [
   updateHomeDraftCommand,
   duplicateHomeDraftCommand,
   throwAwayHomeDraftCommand,
+  listHomeRecentsCommand,
   createHomeFolderCommand,
   updateHomeFolderCommand,
   deleteHomeFolderCommand,
