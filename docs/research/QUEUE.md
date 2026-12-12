@@ -7,7 +7,7 @@ The research role (`.claude/skills/research/SKILL.md`) takes the first unchecked
 - [x] An MCP strategy that makes designing in inspa feel like Claude's artifact design canvas → `mcp-strategy.md`
 - [x] Figma-like wireframes on the canvas that turn into real code screens and back → `wireframes.md`
 - [x] First-run onboarding: from install to the first accepted design change in under 5 minutes; what blocks a new user today on Next, Vite and plain React apps → `onboarding.md`
-- [ ] Design tokens round trip: reading tokens from Tailwind v4, CSS variables, and design-token JSON, editing them on the canvas, and writing them back without churn
+- [x] Design tokens round trip: reading tokens from Tailwind v4, CSS variables, and design-token JSON, editing them on the canvas, and writing them back without churn → `tokens-round-trip.md`
 - [ ] Responsive design on the canvas: breakpoints per screen, how Framer and Webflow present them, and how edits map to media and container queries
 - [ ] Undo and history across the agent and direct edits: one timeline the user trusts; what Figma, Cursor and v0 do
 - [ ] Speed: time from a canvas edit to a visible change (HMR paths for Vite and Next), and how to stay under the 100 ms budget on big apps

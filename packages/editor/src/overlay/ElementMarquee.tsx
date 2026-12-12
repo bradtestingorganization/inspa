@@ -3,7 +3,9 @@
  * inside a frame draws a box and selects the elements it holds (the outermost ones, not their insides). A plain drag
  * replaces the selection; ⇧-drag adds to what was selected before the press. A drag that starts on the one selected
  * element stays that element's drag (ReorderDrag.tsx); a click with no movement is the canvas's (SR-4). The result is
- * one multi-selection on that frame; the drag ends on release, Esc drops it.
+ * one multi-selection on that frame; the drag ends on release, Esc drops it. Rings appear on release only (MO-SEL-10):
+ * a press this marquee may grow from is `onArm`ed, and the overlay holds that press's own select until `onRelease`
+ * says the pointer never moved (a click).
  */
 import { useEffect, useRef } from "react";
 import { useDoc, useViewApi } from "../stores.js";
@@ -12,7 +14,8 @@ import type { MarqueePreview } from "./LikeRings.js";
 import { textEditingOf } from "./text-editing.js";
 import { elementKey, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
 
-const THRESHOLD = 5;
+/** How far (px) the pointer moves before a press becomes a marquee drag. */
+export const THRESHOLD = 5;
 
 /** The elements of `tree` that lie wholly inside the rectangle (frame px), outermost first, none inside another. */
 export function boxesInside(tree: BoxTree, x1: number, y1: number, x2: number, y2: number): number[] {
@@ -48,12 +51,18 @@ export function ElementMarquee({
   refOf,
   onPreview,
   onCommitRect,
+  onArm,
+  onRelease,
 }: {
   store: OverlayStore;
   treeOf: (frameId: string) => BoxTree | undefined;
   refOf: (frameId: string, tree: BoxTree, i: number) => ElementRef;
   onPreview?: (p: MarqueePreview | null) => void;
   onCommitRect?: (r: { x: number; y: number; width: number; height: number } | null) => void;
+  /** Every primary press, before the overlay's own: whether this press may grow into a marquee. */
+  onArm?: (armed: boolean) => void;
+  /** An armed press ended: `moved` false is a click (release with no drag), true a drag or an Esc. */
+  onRelease?: (moved: boolean) => void;
 }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
@@ -65,6 +74,10 @@ export function ElementMarquee({
   previewRef.current = onPreview;
   const commitRectRef = useRef(onCommitRect);
   commitRectRef.current = onCommitRect;
+  const armRef = useRef(onArm);
+  armRef.current = onArm;
+  const releaseRef = useRef(onRelease);
+  releaseRef.current = onRelease;
 
   useEffect(() => {
     const root = box.current?.closest(".ed-ov")?.parentElement;
@@ -87,6 +100,7 @@ export function ElementMarquee({
     // pointer: the selection as it was is what a ⇧-drag adds to, and what decides whether this drag is the element's.
     const onDown = (e: PointerEvent) => {
       drag = null;
+      armRef.current?.(false);
       const t = e.target as Element | null;
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || !t || !root.contains(t) || !t.closest?.(".ed-frame")) return;
       // A press on the overlay's own handles (resize, padding, gap) or while Space pans is theirs, not a marquee.
@@ -105,6 +119,7 @@ export function ElementMarquee({
         if (tree && onSelected(tree, before[0]!, wx - f.x, wy - f.y)) return;
       }
       drag = { frameId: f.id, wx: wx - f.x, wy: wy - f.y, sx: e.clientX, sy: e.clientY, moved: false, add: e.shiftKey, before };
+      armRef.current?.(true);
     };
     const hitsFor = (d: NonNullable<typeof drag>, clientX: number, clientY: number) => {
       const tree = treeOf(d.frameId);
@@ -149,6 +164,7 @@ export function ElementMarquee({
       }
       const els = d?.moved ? hitsFor(d, e.clientX, e.clientY) : [];
       hide();
+      if (d) releaseRef.current?.(d.moved);
       if (!d?.moved || !els.length) return;
       commitRectRef.current?.(marqRect);
       store.getState().setSelection(marqueeResult(d.before, els, d.add));
@@ -158,6 +174,7 @@ export function ElementMarquee({
       e.stopPropagation();
       drag = null;
       hide();
+      releaseRef.current?.(true);
     };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("pointermove", onMove);

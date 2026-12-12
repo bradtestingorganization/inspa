@@ -18,6 +18,7 @@ import type {
   AgentEvent,
   AgentMark,
   AlsoTarget,
+  DesignerAnswer,
   DrawnMark,
   EditContext,
   EditHistoryStep,
@@ -76,7 +77,7 @@ import {
   type PartRun,
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
-import { planOpenRun, planScreens, type OpenRunContext } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, type OpenRunContext } from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
@@ -1333,12 +1334,27 @@ async function execute(
         ...(opts.mode === "open" || opts.seed ? { mode: "open" as const } : {}),
         ...(opts.openRun ? { openRun: opts.openRun } : {}),
       };
+      /**
+       * RN-6 (#1201): what the designer answered during this run, in the order asked. The check pass's retry and the one
+       * fix are fresh agent calls, so they are given these (`task.answers`) and are not to ask the same question again.
+       */
+      const answers: DesignerAnswer[] = [];
+      const ask = opts.ask ? parked(root, jobId, opts.ask) : undefined;
+      const recordedAsk: RunEditOptions["ask"] = ask
+        ? async (q) => {
+            const answer = await ask(q);
+            answers.push({ question: q.text, answer });
+            return answer;
+          }
+        : undefined;
+      /** The task again for a fresh call later in this run: with the designer's answers so far (#1201). */
+      const withAnswers = (t: EditTask): EditTask => (answers.length ? { ...t, answers: [...answers] } : t);
       /** How one agent call is run: its landing guard, and the set its writes go into. */
       const runOptions = (guard: LandingGuard, into: Set<string>) => ({
         cwd: root,
         signal,
         runId: jobId,
-        ...(opts.ask ? { ask: parked(root, jobId, opts.ask) } : {}),
+        ...(recordedAsk ? { ask: recordedAsk } : {}),
         beforeWrite: guard.beforeWrite,
         afterWrite: guard.afterWrite,
         onMark,
@@ -1414,7 +1430,7 @@ async function execute(
         for (const f of await changedSoFar()) {
           if (wrote.has(f) || agentWrote.has(f)) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
         }
-        const fixTask: EditTask = { ...task, prompt: `${agentPrompt}\n\n${oneFixNote(error)}`, context: fixContext };
+        const fixTask: EditTask = withAnswers({ ...task, prompt: `${agentPrompt}\n\n${oneFixNote(error)}`, context: fixContext });
         const fixRun = opts.agent.run(fixTask, runOptions(guard, wrote));
         try {
           return { result: await withAbort(fixRun, signal), guard };
@@ -1431,11 +1447,10 @@ async function execute(
       };
       if (task.openRun) {
         // Open run (#1133): the plan first, as the run's first step; the edit is then scoped to its files.
+        // A guest's run is sandboxed (#240); its planning turn is not yet, so a guest selects what to change (OP-5).
+        if (task.sandbox) throw new EditFailure("invalid-request", OPEN_RUN_GUEST_REFUSAL);
         const planOpen = opts.agent.planOpen?.bind(opts.agent);
-        if (!planOpen)
-          throw new EditFailure("invalid-request", `The ${opts.agent.name} agent can't take a prompt with nothing selected yet. Select what to change first.`);
-        // A guest's run is sandboxed (#240); its planning turn is not yet, so a guest selects what to change.
-        if (task.sandbox) throw new EditFailure("invalid-request", "A guest's prompt needs something selected. Select what to change first.");
+        if (!planOpen) throw new EditFailure("invalid-request", openRunUnsupported(opts.agent.name));
         const planning = task;
         try {
           task = await withAbort(
@@ -1542,12 +1557,12 @@ async function execute(
               firstTexts.set(f, text);
             }
             const rewrote = new Set<string>();
-            const retryTask: EditTask = {
+            const retryTask: EditTask = withAnswers({
               ...task,
               prompt: `${agentPrompt}\n\n${retryNote(looked)}`,
               context: retryContext,
               check: { attempt: 2, findings: looked.findings.filter((f) => f.blocking), ...(looked.shots ? { shots: looked.shots } : {}) },
-            };
+            });
             const retryRun = opts.agent.run(retryTask, runOptions(guard, rewrote));
             try {
               const again = await withAbort(retryRun, signal);

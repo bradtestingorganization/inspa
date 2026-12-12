@@ -174,3 +174,11 @@
 .ed-opt-sections { display: flex; flex-basis: 100%; flex-direction: column; width: 100%; margin: var(--space-4) 0 0; padding: 0 0 0 var(--space-16); list-style: none; }
 .ed-opt-sections label { display: block; overflow: hidden; line-height: 24px; font-family: var(--mono); color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
 .ed-opt-clash { color: var(--muted); }
+/* V3-09 C: the expanded deck says why lines stay past their 4 s (held while you look). */
+.ed-stack-kept {
+  margin: 0;
+  padding: 0 14px;
+  font: var(--fs-label) / 16px var(--sans);
+  color: var(--muted);
+  text-align: center;
+}

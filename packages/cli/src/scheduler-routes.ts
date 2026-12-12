@@ -23,7 +23,15 @@
  *   POST /api/runs/cancel { id }      → { ok, id }; 404 `not-found`; 409 `not-cancellable` (ended, or landing)
  *   POST /api/runs/stop-all           → { ok, stopped: [ids] } (runs landing finish landing)
  *   POST /api/runs/reorder { ids }    → { ok, queued: [ids] }; 409 `not-queued` when one is not queued (nothing moves)
+ *   POST /api/runs/run-in-lane { id } → { ok, run }: a queued run waiting on another run's files starts now in its own
+ *                                       worktree lane (RN-3 Waiting card); 404 `not-found`; 409 `no-lane` (not waiting
+ *                                       on a run, lanes off in Settings, or every lane in use)
  *   POST /api/questions/answer { questionId, answer } → { ok, questionId }; 404 `not-found`
+ *   POST /api/coordination/call { client?, tool, args? } → { ok, result }: `inspa mcp`'s bridge (protocol
+ *                                       `coordinationCommands`): one coordination tool (`claim_scope`, `release_scope`,
+ *                                       `report_progress`, `post_comment`, `list_runs`) run on this coordinator as MCP
+ *                                       client `client`; `result` is the tool's MCP result (an error result too)
+ *   POST /api/coordination/touch { client? } → { ok }: the client's leases renewed (any other tool call it made)
  *
  * A bad body is 400 `invalid-request` with the first rule it broke, never the value sent.
  *
@@ -34,8 +42,15 @@
  * a lock after the agent wrote, so a lock is checked before: a target whose file holds any element locked from agents
  * (`.inspa/controls.json`, read per enqueue) is refused, the target itself or not. It over-refuses, never under.
  *
- * Not yet here (#556): the HTTP bridge that gives the stdio `inspa mcp` this coordinator, `/api/edit` runs going
- * through this scheduler, and lanes (the Settings toggle and the lane dev server).
+ * The stdio `inspa mcp` reaches this coordinator through `/api/coordination/*` (mcp/coordination-bridge.ts), so an
+ * agent in the user's own terminal holds its leases on this scheduler, beside inspa's own runs. Its `ask_designer`
+ * stays the runs desk's (`/api/runs/ask`) until the editor renders `question.asked`.
+ *
+ * Lanes (#144): with {@link DaemonRunsOptions.lanes} (the daemon passes Settings' `lanes`, read each time a run may
+ * take one, and a dev server per lane from the dev-server manager), a run whose files another run holds works in
+ * `.inspa/worktrees/<id>` and lands after. Lanes a crash left behind are removed when the daemon starts.
+ *
+ * Not yet here (#556): `/api/edit` runs going through this scheduler.
  */
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -58,8 +73,11 @@ import {
 import {
   answerQuestionCommand,
   cancelRunCommand,
+  coordinationCallCommand,
+  coordinationTouchCommand,
   enqueueRunsCommand,
   reorderRunsCommand,
+  runInLaneCommand,
   stopAllRunsCommand,
   type DaemonEvent,
   type SourceLocation,
@@ -67,6 +85,7 @@ import {
 import { commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
 import type { EventBus } from "./event-bus.js";
 import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
+import { coordinationTools } from "./mcp/coordination-tools.js";
 
 /** The routes' paths, as the commands name them (spelled here so the CLI's route table lists them). */
 export const SCHEDULER_ROUTE_PATHS = {
@@ -74,7 +93,10 @@ export const SCHEDULER_ROUTE_PATHS = {
   cancel: "/api/runs/cancel",
   stopAll: "/api/runs/stop-all",
   reorder: "/api/runs/reorder",
+  runInLane: "/api/runs/run-in-lane",
   answer: "/api/questions/answer",
+  coordinationCall: "/api/coordination/call",
+  coordinationTouch: "/api/coordination/touch",
 } as const;
 
 export interface DaemonRunsOptions {
@@ -101,11 +123,16 @@ export interface DaemonRuns {
   coordinator: ScopeCoordinator;
   /** The commands above, for the router. */
   routes: CommandRoute[];
-  /** Stop every run and the lease sweep; nothing is published after. */
-  close(): void;
+  /**
+   * Stop every run and the lease sweep; nothing is published after. Resolves once the stopped runs' ends are done
+   * (a lane's worktree and dev server gone), or after `waitMs` (default {@link CLOSE_WAIT_MS}), whichever is first.
+   */
+  close(waitMs?: number): Promise<void>;
 }
 
 const BODY = { body: { maxBytes: 100_000, empty: {} } } as const;
+/** How long closing the daemon waits for stopped runs' ends (lane worktrees, dev servers) before it goes on. */
+export const CLOSE_WAIT_MS = 5_000;
 /** `runs.enqueue` carries up to 100 targets and drawn marks: a larger body than the other commands. */
 const ENQUEUE_BODY = { body: { maxBytes: 1_000_000 } } as const;
 
@@ -226,6 +253,8 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
   const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
 
   const work = opts.work ?? agentRunWork;
+  // `inspa mcp`'s bridge runs the same tools an in-process MCP server would serve on this coordinator.
+  const bridged = new Map(coordinationTools(coordinator).map((t) => [t.name, t]));
   const routes: CommandRoute[] = [
     commandRoute(enqueueRunsCommand, ENQUEUE_BODY, (body) => {
       const parsed = enqueueRunsCommand.request.safeParse(body);
@@ -281,9 +310,39 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
       if (!scheduler.reorder(parsed.data.ids)) return [409, { error: "Only queued runs can be moved in the queue.", reason: "not-queued" }];
       return [200, { ok: true, queued: scheduler.queued() }];
     }),
+    commandRoute(runInLaneCommand, BODY, (body) => {
+      const parsed = runInLaneCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      const { id } = parsed.data;
+      if (!scheduler.get(id)) return [404, { error: `No run ${id}.`, reason: "not-found" }];
+      if (!scheduler.runInLane(id)) {
+        return [
+          409,
+          { error: "That run can't take a lane now: it isn't waiting on another run, lanes are off in Settings, or every lane is in use.", reason: "no-lane" },
+        ];
+      }
+      return [200, { ok: true, run: scheduler.get(id)! }];
+    }),
     commandRoute(answerQuestionCommand, BODY, (body) => {
       const { status, body: reply } = answerQuestionCommandHandler(coordinator, body);
       return [status, reply];
+    }),
+    commandRoute(coordinationCallCommand, BODY, async (body) => {
+      const parsed = coordinationCallCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      const { client, tool, args } = parsed.data;
+      const run = bridged.get(tool);
+      if (!run) return [400, { error: `${tool} is not a coordination tool.`, reason: "invalid-request" }];
+      // Any call is a sign of life from this client, as in `inspa mcp`'s own callTool.
+      coordinator.touch(client);
+      const result = await run.run(args ?? {}, { root: opts.root, ...(client ? { client } : {}) });
+      return [200, { ok: true, result }];
+    }),
+    commandRoute(coordinationTouchCommand, BODY, (body) => {
+      const parsed = coordinationTouchCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      coordinator.touch(parsed.data.client);
+      return [200, { ok: true }];
     }),
   ];
 
@@ -291,11 +350,14 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
     scheduler,
     coordinator,
     routes,
-    close() {
+    async close(waitMs = CLOSE_WAIT_MS) {
       if (closed) return;
       scheduler.close();
       closed = true;
       unsubscribeQueue();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([scheduler.settled(), new Promise((ok) => (timer = setTimeout(ok, waitMs)))]);
+      clearTimeout(timer);
     },
   };
 }
