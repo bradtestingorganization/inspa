@@ -688,7 +688,7 @@ test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it b
   await card.dragTo(page.locator('[data-frame="s2"]'), { targetPosition: { x: frame.width / 2, y: 40 } });
   await expect.poll(diff, { timeout: 30_000 }).not.toBe(before);
   expect(execFileSync("git", ["diff"], { cwd: app, encoding: "utf8" })).toContain("<Button");
-  await expect(page.getByTestId("editor-selchip").first()).toContainText("Button", { timeout: 30_000 });
+  await expect(page.getByTestId("editor-selbar-tag").first()).toContainText("Button", { timeout: 30_000 });
 });
 
 test("V3-06 Keys: Enter on a Library card places it with the keyboard: arrows pick the slot, Esc cancels, Enter drops and says where", async ({ page }) => {
