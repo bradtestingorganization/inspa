@@ -1,4 +1,5 @@
 // First-run status and the app URL: `GET /api/setup`, `GET /api/config`.
+import { AgentSignInResultSchema, type AgentSignInResult, type SetupInfo as ProtocolSetupInfo } from "@inspa/protocol";
 import { ApiError, type Http } from "./http.js";
 
 export interface InspaConfig {
@@ -15,16 +16,11 @@ export interface InspaConfig {
   styling?: string;
 }
 
-/** `GET /api/setup` (#184): first-run status, read fresh on every request (#1453). Mirrors the CLI's SetupInfo. */
-export interface SetupInfo {
-  agent: string;
-  signIn: { signedIn: boolean; message: string; fix?: string } | null;
-  browser:
-    | { state: "unknown" | "checking" }
-    | { state: "downloading"; message: string }
-    | { state: "ready"; browser: string }
-    | { state: "unavailable"; reason: string };
-}
+/**
+ * `GET /api/setup` (#184): first-run status, read fresh on every request (#1453). The fields the UI reads of
+ * `SetupInfo` in @inspa/protocol (the CLI's `SetupInfo`); `install` is the agent-install flow's, not the banner's.
+ */
+export type SetupInfo = Pick<ProtocolSetupInfo, "agent" | "signIn" | "browser">;
 
 /**
  * Banner lines for a setup status: what the designer must know now. Empty when all is well.
@@ -47,7 +43,7 @@ export interface SetupApi {
    * Sign the agent in (#1442, `POST /api/agents/:agent/sign-in`): the daemon runs the agent's own login, or hands it
    * `apiKey` to store; resolves with the sign-in status once the login ended. Never keep the key after this call.
    */
-  signInAgent?(agent: string, apiKey?: string): Promise<{ signedIn: boolean; message: string; fix?: string }>;
+  signInAgent?(agent: string, apiKey?: string): Promise<AgentSignInResult>;
   getConfig(): Promise<InspaConfig>;
 }
 
@@ -58,6 +54,9 @@ export function setupApi({ call, postJson }: Http): SetupApi {
         `/api/agents/${encodeURIComponent(agent)}/sign-in`,
         apiKey ? { apiKey } : {},
       );
+      const parsed = AgentSignInResultSchema.safeParse(body);
+      if (parsed.success) return parsed.data;
+      // An older or odd server: read what is there, as before the schema, rather than fail the sign-in.
       return {
         signedIn: body.signedIn === true,
         message: typeof body.message === "string" ? body.message : "",

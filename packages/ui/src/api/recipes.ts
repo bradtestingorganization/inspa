@@ -1,29 +1,18 @@
 // Prompt recipes (`/api/recipes`).
+import type { ListedRecipeSchema, RecipeCheckSchema, RecipeScopeSchema } from "@inspa/protocol";
 import type { Http } from "./http.js";
+import type { Infer } from "./infer.js";
 
-/** What a recipe expects to act on (#1381). Mirrors core's `RECIPE_SCOPES`. */
-export const RECIPE_SCOPES = ["element", "screen", "session"] as const;
-export type RecipeScope = (typeof RECIPE_SCOPES)[number];
+/** What a recipe expects to act on (#1381): `RecipeScopeSchema` in @inspa/protocol (core's `RECIPE_SCOPES`). */
+export type RecipeScope = Infer<typeof RecipeScopeSchema>;
+export const RECIPE_SCOPES = ["element", "screen", "session"] as const satisfies readonly RecipeScope[];
 
-/** Checks a recipe asks for after its change (#1381). Mirrors core's `RECIPE_CHECKS`. */
-export const RECIPE_CHECKS = ["design", "accessibility"] as const;
-export type RecipeCheck = (typeof RECIPE_CHECKS)[number];
+/** Checks a recipe asks for after its change (#1381): `RecipeCheckSchema` in @inspa/protocol (core's `RECIPE_CHECKS`). */
+export type RecipeCheck = Infer<typeof RecipeCheckSchema>;
+export const RECIPE_CHECKS = ["design", "accessibility"] as const satisfies readonly RecipeCheck[];
 
-/** A saved prompt (#295) with its optional scope and checks (#1381). Mirrors core's `ListedRecipe`. */
-export interface Recipe {
-  name: string;
-  prompt: string;
-  /** What it expects to act on; absent means whatever is selected. */
-  scope?: RecipeScope;
-  /** Checks to run after its change. */
-  checks?: RecipeCheck[];
-  /** True for a recipe that ships with Inspa (not in `inspa.config.json`). */
-  builtIn?: boolean;
-  /** True when it asks the agent to report without changing files. */
-  readOnly?: boolean;
-  /** What picking it puts in the prompt (the prompt plus its checks line); absent means `prompt`. */
-  text?: string;
-}
+/** A saved prompt (#295) with its optional scope and checks (#1381): `ListedRecipeSchema` in @inspa/protocol. */
+export type Recipe = Infer<typeof ListedRecipeSchema>;
 
 /** The text picking a recipe puts in the prompt. */
 export const recipeText = (r: Recipe): string => r.text ?? r.prompt;

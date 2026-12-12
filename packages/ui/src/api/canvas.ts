@@ -1,8 +1,10 @@
 // Canvas home view: workspace layout, screenshots, routes, compare with main.
+import type { AppRouteSchema } from "@inspa/protocol";
 import { withoutScreenGroups } from "../canvasAutoLayout.js";
 import { parseDoc, type WorkspaceDoc } from "../canvasModel.js";
 import { canvasShotPath, type CanvasShotQuery } from "../CanvasShot.js";
 import { ApiError, type Http } from "./http.js";
+import type { Infer } from "./infer.js";
 import { readSections, SECTIONS_API_PATH, type SharedSectionInfo } from "../modes/sharedSections.js";
 
 /** The base app for Compare with main (#303). */
@@ -27,20 +29,8 @@ export function parseCompareMain(v: unknown): CompareMainInfo {
   };
 }
 
-/** One page of the app (#264). Mirrors core's `AppRoute`. */
-export interface AppRoute {
-  path: string;
-  label: string;
-  /** Has `:param` / `*` segments: it needs a value before it can be opened. */
-  dynamic: boolean;
-  source: "router" | "file" | "link";
-  file: string;
-  line: number;
-  /** The component that draws the route (SR-1): its file and line, when discovery could resolve it statically. */
-  page?: { file: string; line: number; component?: string };
-  /** Layout files that wrap the page, shared with sibling routes (SR-1): the shell until frames report theirs (SR-4). */
-  layouts?: string[];
-}
+/** One page of the app (#264): `AppRouteSchema` in @inspa/protocol (core's `AppRoute`). */
+export type AppRoute = Infer<typeof AppRouteSchema>;
 
 export interface RouteList {
   router: "react-router" | "file-routes" | "links" | "none";
