@@ -22,19 +22,31 @@ const git = (...args) =>
     maxBuffer: 64 * 1024 * 1024,
   });
 
-/** The first-parent commits of `ref` in the window, oldest first: [{ sha, subject, files }]. */
+/**
+ * The first-parent commits of `ref` in the window, oldest first: [{ sha, subject, files }]. A commit whose parent is
+ * not in a shallow clone can't be diffed: it is left out and counted in `skipped` (deepen with `git fetch --deepen`).
+ */
 export function commits(since, until, ref = "origin/main") {
   const range = ["log", "--first-parent", "--format=%H%x09%s", `--since=${since}`, ...(until ? [`--until=${until}`] : []), ref];
-  return git(...range)
+  const out = [];
+  let skipped = 0;
+  for (const line of git(...range)
     .trim()
     .split("\n")
     .filter(Boolean)
-    .reverse()
-    .map((line) => {
-      const [sha, subject] = line.split("\t");
-      const files = git("diff", "--no-renames", "--name-only", `${sha}^`, sha).split("\n").filter(Boolean);
-      return { sha, subject, files };
-    });
+    .reverse()) {
+    const [sha, subject] = line.split("\t");
+    try {
+      git("rev-parse", "--verify", "--quiet", `${sha}^`);
+    } catch {
+      skipped++;
+      continue;
+    }
+    const files = git("diff", "--no-renames", "--name-only", `${sha}^`, sha).split("\n").filter(Boolean);
+    out.push({ sha, subject, files });
+  }
+  out.skipped = skipped;
+  return out;
 }
 
 /**
@@ -93,6 +105,7 @@ function main(argv) {
   } else {
     for (const row of r.rows) console.log(`${row.sha} ${row.before}->${row.after} shards  ${row.summary}`);
     console.log(`\nmap: ${mapFile} (sha ${coreMap.sha ?? "?"}, generated ${coreMap.generated ?? "?"})`);
+    if (pushes.skipped) console.log(`skipped ${pushes.skipped} commits whose parent is not fetched (git fetch --deepen)`);
     console.log(`pushes: ${r.pushes}; all ${CI_SHARDS} shards without the map: ${r.fullBefore}; with it: ${r.fullAfter}`);
     const top = Object.entries(r.causes)
       .sort((x, y) => y[1] - x[1])
