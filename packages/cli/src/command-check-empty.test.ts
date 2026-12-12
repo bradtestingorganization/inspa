@@ -13,6 +13,10 @@ import { fileURLToPath } from "node:url";
 import { COMMANDS } from "@inspa/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHECKED_WRITES, EMPTY_AS_OBJECT, ROUTE_REFUSALS } from "./command-check.js";
+import { createDataApi } from "./data-api.js";
+import { createEventBus } from "./event-bus.js";
+import { createFixturesApi } from "./fixtures-api.js";
+import { createFrameStatesApi } from "./frame-states-api.js";
 import { BAD_JSON_MESSAGE } from "./http.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
@@ -22,6 +26,9 @@ let server: InspaServer;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "inspa-empty-body-"));
+  const states = createFrameStatesApi({ root: dir, events: createEventBus() });
+  const fixtures = createFixturesApi({ root: dir, control: () => null });
+  const data = createDataApi({ root: dir, agent: () => null });
   writeFileSync(join(dir, "tokens.css"), ":root { --brand: #123456; }\n");
   server = await startInspaServer({
     uiDir: fakeUi,
@@ -29,6 +36,8 @@ beforeAll(async () => {
     port: 0,
     projectRoot: dir,
     edit: { root: dir },
+    // A frame's states, the proxy's fixtures and sample data, as index.ts mounts them (no proxy, no agent).
+    api: async (req, res) => (await states(req, res)) || (await data(req, res)) || (await fixtures(req, res)),
   });
 });
 

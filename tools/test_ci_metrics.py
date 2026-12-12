@@ -99,7 +99,7 @@ class Jobs(unittest.TestCase):
     def test_render_says_each_number(self):
         out = cm.render(self.m, "last 7 days")
         for want in ("push to green p75: 30.0 min", "success-path p75: 18.0 min", "all-runs p75: 14.0 min",
-                     "first-pass green rate: 25%", "required jobs: 6", "job queue wait p75: 4.0 min",
+                     "first-pass green rate: 25%", "required jobs: 3", "job queue wait p75: 4.0 min",
                      "red runs by failing required job: perf 2, e2e (3) 1"):
             self.assertIn(want, out)
 

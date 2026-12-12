@@ -115,6 +115,40 @@ export const planOptionsCommand = defineCommand({
   response: z.object({ directions: z.array(OptionDirectionSchema), planned: z.boolean(), note: z.string().optional() }),
 });
 
+/**
+ * ×3 with nothing selected (#1309, OP-3): each option kept as an explore draft set on `refs/inspa/explore/<session>`
+ * (core `OptionSet`), so the decide strip can preview an option across the screens it changed.
+ */
+export const OptionSetSchema = z.object({
+  name: z.string(),
+  prompt: z.string(),
+  createdAt: z.string(),
+  criteria: z.array(z.string()).optional(),
+  options: z.array(
+    z.object({
+      /** `A`. */
+      label: z.string(),
+      /** The explore draft holding its files; absent when it changed nothing to keep. */
+      draft: z.string().optional(),
+      /** One take per changed screen, keyed by route (`*`: a file every screen shows). */
+      screens: z.array(z.object({ route: z.string(), files: z.array(z.string()) })),
+      files: z.array(z.string()),
+      plan: z.object({ screens: z.array(z.string()), files: z.array(z.string()) }),
+      summary: z.string().optional(),
+      metrics: OptionMetricsSchema.optional(),
+      verdict: z.enum(["picked", "rejected", "kept"]).optional(),
+      reasons: z.array(z.string()).optional(),
+    }),
+  ),
+  decided: z
+    .object({ picked: z.string().optional(), keptAll: z.boolean().optional(), why: z.string().optional(), at: z.string(), step: z.number().optional() })
+    .optional(),
+});
+export type OptionSet = z.infer<typeof OptionSetSchema>;
+
+/** With nothing selected (#1309): the live set's explore draft sets, or why they couldn't be kept. */
+const OptionSetShape = { optionSet: OptionSetSchema.optional(), optionSetError: z.string().optional() };
+
 export const listOptionsCommand = defineCommand({
   name: "variants.list",
   group: "variants",
@@ -122,7 +156,7 @@ export const listOptionsCommand = defineCommand({
   path: "/api/variants",
   summary: "The live set of options, empty when there is none.",
   request: NoRequestSchema,
-  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema.optional(), ...UncommittedShape }),
+  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema.optional(), ...UncommittedShape, ...OptionSetShape }),
 });
 
 export const createOptionsCommand = defineCommand({
@@ -143,7 +177,7 @@ export const createOptionsCommand = defineCommand({
       criteria: PickCriteriaSchema.optional(),
     })
     .refine(hasTarget, "a selection, a context, or target kind open"),
-  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, ...UncommittedShape }),
+  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, ...UncommittedShape, ...OptionSetShape }),
 });
 
 export const regenerateOptionCommand = defineCommand({
@@ -161,6 +195,7 @@ export const regenerateOptionCommand = defineCommand({
     /** Options that couldn't be replaced (they stay), as `<id>: <reason>`. */
     failures: z.array(z.string()),
     plan: SetPlanSchema.optional(),
+    ...OptionSetShape,
   }),
 });
 
@@ -179,6 +214,7 @@ export const combineOptionsCommand = defineCommand({
     /** The new option's id. */
     combined: z.string(),
     plan: SetPlanSchema.optional(),
+    ...OptionSetShape,
   }),
 });
 
@@ -239,6 +275,17 @@ export const continueWithOptionCommand = defineCommand({
   ]),
 });
 
+export const keepAllOptionsCommand = defineCommand({
+  name: "variants.keepAll",
+  group: "variants",
+  method: "POST",
+  path: "/api/variants/keep-all",
+  summary:
+    "Keep all (#1309, OP-3): with nothing selected, every option of the live set stays an explore draft set, none is picked, and the options are removed. The working tree is untouched. 404 when there is no live set made with nothing selected.",
+  request: z.object({}),
+  response: z.object({ ok: z.literal(true), optionSet: OptionSetSchema }),
+});
+
 export const variantsCommands = [
   planOptionsCommand,
   listOptionsCommand,
@@ -246,4 +293,5 @@ export const variantsCommands = [
   regenerateOptionCommand,
   combineOptionsCommand,
   continueWithOptionCommand,
+  keepAllOptionsCommand,
 ] as const;

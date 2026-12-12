@@ -356,20 +356,25 @@ async function buildRuntime(opts, t, version, expected, work) {
   return out;
 }
 
+/**
+ * Every workspace package the app installs, in build order: @inspa/core depends on @inspa/protocol and @inspa/agents
+ * at runtime, @inspa/data on core and protocol, @inspa/vite-plugin on @inspa/overlay (which needs protocol), and the
+ * CLI on core, data, protocol and ui. Without their tarballs here (and in `overrides`), the install below would look
+ * them up on the npm registry instead (a 404: they are private). A test keeps this list closed over their deps.
+ */
+export const PACKAGES = [
+  ["@inspa/protocol", "packages/protocol"],
+  ["@inspa/agents", "packages/agents"],
+  ["@inspa/overlay", "packages/overlay"],
+  ["@inspa/core", "packages/core"],
+  ["@inspa/data", "packages/data"],
+  ["@inspa/vite-plugin", "packages/vite-plugin"],
+  ["@inspa/ui", "packages/ui"],
+  ["inspa", "packages/cli"],
+];
+
 /** Step 2: the workspace packages' production install in `<out>/app.partial`. */
 function buildApp(opts, t, runtime, work) {
-  // Every workspace package the app installs, in build order: @inspa/core depends on @inspa/protocol and
-  // @inspa/agents at runtime, @inspa/vite-plugin on @inspa/overlay (which needs protocol). Without their tarballs
-  // here (and in `overrides`), the install below would look them up on the npm registry instead.
-  const PACKAGES = [
-    ["@inspa/protocol", "packages/protocol"],
-    ["@inspa/agents", "packages/agents"],
-    ["@inspa/overlay", "packages/overlay"],
-    ["@inspa/core", "packages/core"],
-    ["@inspa/vite-plugin", "packages/vite-plugin"],
-    ["@inspa/ui", "packages/ui"],
-    ["inspa", "packages/cli"],
-  ];
   if (opts.build) {
     for (const [n] of PACKAGES) {
       const r = hostNpm(["run", "build", "-w", n], { cwd: PRODUCT, stdio: "inherit" });
