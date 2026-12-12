@@ -87,9 +87,18 @@ jobs:
       - name: install the desktop bundle into the profile
         if: runner.os != 'Linux'
         timeout-minutes: 20
+        # Built under an ASCII path, as release.yml builds it, then installed (copied) into the profile, as a user's
+        # installer does: on Windows the build itself died silently (exit 127, no message) with TEMP and --out
+        # under the non-ASCII profile (#1645). What the specs run still lives under the non-ASCII path.
         run: |
           if [ "$RUNNER_OS" = Windows ]; then dest="$LOCALAPPDATA/inspa/resources"; else dest="$INSPA_E2E_PROFILE/Applications/inspa/resources"; fi
-          node apps/desktop/scripts/bundle-runtime.mjs --no-build --out "$dest"
+          build="$RUNNER_TEMP/inspa-bundle"
+          rm -rf "$build" && mkdir -p "$build/tmp"
+          TMPDIR="$build/tmp" TEMP="$build/tmp" TMP="$build/tmp" \
+            node apps/desktop/scripts/bundle-runtime.mjs --no-build --out "$build/resources"
+          mkdir -p "$(dirname "$dest")" && rm -rf "$dest"
+          cp -R "$build/resources" "$dest"
+          rm -rf "$build"
           echo "INSPA_E2E_DESKTOP_RESOURCES=$dest" >> "$GITHUB_ENV"
       - name: install to first change
         id: pw

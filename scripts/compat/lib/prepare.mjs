@@ -202,7 +202,8 @@ export function prepareLockfileFixture(fixtureDir, name, { root = cacheRoot(), l
   if (!installCached) {
     log(`installing ${name} (npm ci) in ${workDir}`);
     const t0 = Date.now();
-    const r = spawnSync(npm, ["ci", "--no-audit", "--no-fund"], { cwd: workDir, env: cleanEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    // npm.cmd starts only through a shell on Windows (Node refuses .cmd/.bat without one: EINVAL); the args have no spaces.
+    const r = spawnSync(npm, ["ci", "--no-audit", "--no-fund"], { cwd: workDir, env: cleanEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
     installMs = Date.now() - t0;
     if (r.status !== 0) throw new Error(`npm ci failed in ${workDir} (exit ${r.status}):\n${`${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-2000)}`);
     mkdirSync(join(workDir, "node_modules"), { recursive: true }); // a fixture with no dependencies gets none from npm

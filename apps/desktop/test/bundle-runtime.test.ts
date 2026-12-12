@@ -310,6 +310,23 @@ describe("bundle-runtime.mjs, QA of #1656", () => {
   });
 });
 
+describe("bundle-runtime.mjs, the packages the app installs", () => {
+  it("packs every workspace package a packed package depends on, after it (else npm asks the registry: #1645)", () => {
+    const product = fileURLToPath(new URL("../../../", import.meta.url));
+    const list: [string, string][] = bundle.PACKAGES;
+    const names = list.map(([n]) => n);
+    const workspace = (d: string) => d === "inspa" || d.startsWith("@inspa/");
+    for (const [name, dir] of list) {
+      const pkg = JSON.parse(readFileSync(join(product, dir, "package.json"), "utf8"));
+      expect(pkg.name).toBe(name);
+      for (const dep of Object.keys(pkg.dependencies ?? {}).filter(workspace)) {
+        expect(names, `${name} depends on ${dep}`).toContain(dep);
+        expect(names.indexOf(dep), `${dep} builds before ${name}`).toBeLessThan(names.indexOf(name));
+      }
+    }
+  });
+});
+
 describe("update-runtime.mjs", () => {
   it("reads SHASUMS256.txt and writes every target's sum", () => {
     const sums = update.parseShasums(
