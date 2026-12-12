@@ -7,7 +7,7 @@
  *
  * The POST is the editor relaying what a frame's page did: `crashed` (the overlay's `inspa:frame-error`) or `live`
  * (it loaded again). A body the schema refuses answers 400 `{ ok: false, reason: "invalid-request", error }`, a frame
- * that is not one of the canvas's screens 404, a body over {@link MAX_BODY} 413; no reply quotes the body (#1572).
+ * that is neither one of the canvas's screens nor a frame the editor made from one (`<screen>~state-…`, #951) 404, a body over {@link MAX_BODY} 413; no reply quotes the body (#1572).
  * Writes pass guard.ts first (same origin or the session token), like every route.
  *
  * Mounted through `startInspaServer`'s `api` option (index.ts), ahead of the variants API, so server.ts is unchanged.

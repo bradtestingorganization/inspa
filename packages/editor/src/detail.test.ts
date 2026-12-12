@@ -89,13 +89,13 @@ describe("createDetailStore", () => {
     detail.subscribe("f0", f0);
     detail.subscribe("f15", f15);
     // A run of wheel events inside one frame: one plan, and a pan that changes no tier tells nobody.
-    for (let i = 1; i <= 5; i++) view.getState().setCamera(at(0.5, 700 + i, 200));
+    for (let i = 1; i <= 5; i++) view.getState().setCamera(at(0.5, 700 + i, 200), "user");
     expect(pendingFrames()).toBe(1);
     tick();
     expect(f0).not.toHaveBeenCalled();
     expect(f15).not.toHaveBeenCalled();
     // Zooming out past 15% turns every frame into a block: each hears of it once.
-    view.getState().setCamera(at(0.1, 700, 200));
+    view.getState().setCamera(at(0.1, 700, 200), "user");
     tick();
     expect(detail.get("f0")).toBe("block");
     expect(f0).toHaveBeenCalledTimes(1);
@@ -105,7 +105,7 @@ describe("createDetailStore", () => {
   it("a live frame that leaves the camera stays live 10 s, then drops back by itself", () => {
     const { view, detail, tick, advance } = setup();
     expect(detail.get("f0")).toBe("live");
-    view.getState().setCamera(at(0.5, 30000, 30000));
+    view.getState().setCamera(at(0.5, 30000, 30000), "user");
     tick();
     expect(detail.get("f0")).toBe("live");
     advance(KEEP_ALIVE_MS - 1);
@@ -119,7 +119,7 @@ describe("createDetailStore", () => {
   it("focus (F) makes the focused screen live with its linked screens warm, anywhere on the canvas", () => {
     const { view, doc, detail, tick, advance } = setup();
     doc.getState().mirror({ arrows: [{ from: "f9", to: "f10" }] });
-    view.getState().setCamera(at(0.1, 30000, 30000));
+    view.getState().setCamera(at(0.1, 30000, 30000), "user");
     tick();
     expect(detail.get("f9")).toBe("block");
     advance(STILL_MS);
@@ -137,7 +137,7 @@ describe("createDetailStore", () => {
     const { view, detail, tick, advance, pendingTimers } = setup();
     expect(detail.get("f0")).toBe("live");
     // Fly from far left of the canvas to f9 (second row), writing the camera every 16 ms like runFlight.
-    view.getState().setCamera(at(0.5, 30000, 30000));
+    view.getState().setCamera(at(0.5, 30000, 30000), "user");
     tick();
     advance(KEEP_ALIVE_MS);
     tick();
@@ -146,7 +146,7 @@ describe("createDetailStore", () => {
     detail.subscribe("f9", f9);
     for (let i = 1; i <= 20; i++) {
       advance(16);
-      view.getState().setCamera(at(0.5, 30000 - i * 1450, 30000 - i * 1478));
+      view.getState().setCamera(at(0.5, 30000 - i * 1450, 30000 - i * 1478), "user");
       tick();
       expect(detail.get("f9")).not.toBe("live");
     }
@@ -165,11 +165,11 @@ describe("createDetailStore", () => {
   it("frames already live stay live while the camera moves, and a held frame with no tile stays a block", () => {
     const { view, detail, tick, advance } = setup({ snapshots: NO_SNAPSHOTS });
     expect(detail.get("f0")).toBe("live");
-    view.getState().setCamera(at(0.5, 701, 200));
+    view.getState().setCamera(at(0.5, 701, 200), "user");
     tick();
     expect(detail.get("f0")).toBe("live");
     // Far away at 50%: f12 (no tile) would go live, but the camera just moved.
-    view.getState().setCamera(at(0.5, 3200, 760));
+    view.getState().setCamera(at(0.5, 3200, 760), "user");
     tick();
     expect(detail.get("f12")).toBe("block");
     advance(STILL_MS);
@@ -179,11 +179,11 @@ describe("createDetailStore", () => {
 
   it("a flight's slow frame (longer than STILL_MS, under load) still counts as moving: motion is seen when the plan runs", () => {
     const { view, detail, tick, advance } = setup({ snapshots: NO_SNAPSHOTS });
-    view.getState().setCamera(at(0.5, 2000, 700));
+    view.getState().setCamera(at(0.5, 2000, 700), "user");
     advance(STILL_MS * 2);
     tick();
     expect(detail.get("f12")).toBe("block");
-    view.getState().setCamera(at(0.5, 3200, 760));
+    view.getState().setCamera(at(0.5, 3200, 760), "user");
     advance(STILL_MS * 2);
     tick();
     expect(detail.get("f12")).toBe("block");
@@ -194,7 +194,7 @@ describe("createDetailStore", () => {
 
   it("a new selection waits for the camera too: its flight starts on the next frame, so it never mounts before it", () => {
     const { view, detail, tick, advance } = setup();
-    view.getState().setCamera(at(0.2, 700, 200));
+    view.getState().setCamera(at(0.2, 700, 200), "user");
     tick();
     advance(STILL_MS);
     tick();
@@ -210,7 +210,7 @@ describe("createDetailStore", () => {
 
   it("follows the window's size: a smaller window has fewer frames in reach", () => {
     const { view, detail, tick, advance } = setup({ n: 40 });
-    view.getState().setCamera({ x: 0, y: 0, zoom: 1 });
+    view.getState().setCamera({ x: 0, y: 0, zoom: 1 }, "user");
     tick();
     expect(detail.get("f2")).toBe("live");
     detail.resize(400, 300);
@@ -225,7 +225,7 @@ describe("createDetailStore", () => {
   it("with no snapshots, frames off the budget are blocks; a first tile lifts one to its snapshot", () => {
     const snaps = createFakeSnapshotSource({ paint: false });
     const { view, detail, tick } = setup({ snapshots: snaps });
-    view.getState().setCamera(at(0.25, 700, 200));
+    view.getState().setCamera(at(0.25, 700, 200), "user");
     tick();
     expect(detail.get("f3")).toBe("block");
     snaps.set("f3", fakeTile("f3"));
@@ -235,12 +235,12 @@ describe("createDetailStore", () => {
 
   it("stops following everything when disconnected, timers included, and can connect again", () => {
     const { view, detail, stop, tick, pendingFrames, pendingTimers } = setup();
-    view.getState().setCamera(at(0.5, 30000, 30000));
+    view.getState().setCamera(at(0.5, 30000, 30000), "user");
     tick();
     expect(pendingTimers()).toBe(1);
     stop();
     expect(pendingTimers()).toBe(0);
-    view.getState().setCamera(at(0.1, 700, 200));
+    view.getState().setCamera(at(0.1, 700, 200), "user");
     expect(pendingFrames()).toBe(0);
     expect(detail.get("f0")).toBe("live");
     // Connecting again plans at once from where things are now.

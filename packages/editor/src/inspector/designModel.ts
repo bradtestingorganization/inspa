@@ -160,6 +160,20 @@ export function defaultOpen(kind: SectionKind, lastEdited?: SectionId | null): S
   return open;
 }
 
+/** How a folded summary joins its tokens; a token never contains it. */
+export const SUMMARY_SEP = " · ";
+
+/**
+ * A folded summary that fits (AU-6, #1255): the first `keep` tokens, then "+n" for the ones left out, so it always
+ * ends on a whole token or "+n", never mid-word. `keep` 0 is "+n" alone.
+ */
+export function fitSummary(tokens: readonly string[], keep: number): string {
+  const k = Math.max(0, Math.min(keep, tokens.length));
+  const shown = tokens.slice(0, k);
+  if (k < tokens.length) shown.push(`+${tokens.length - k}`);
+  return shown.join(SUMMARY_SEP);
+}
+
 /** A folded header's summary of its values (V3-07 › Sections): up to three, joined with " · " ("space-2 · space-0"). */
 export function foldSummary(parts: readonly string[]): string {
   return parts

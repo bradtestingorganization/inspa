@@ -515,6 +515,14 @@
    show yet (no snapshot, off the live budget) is plain white under its header. */
 .ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
 .ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
+/* SH-3, SH-6 (#1419): the first tile of a frame, while the engine is still rendering it, leaves the paper (never the
+   app's white); from 300 ms the skeleton holds the frame and the tile is held back (data-pending), then crossfades in
+   over the skeleton in 120 ms, linear, when it loads. Opacity only, so it stays with reduced motion (SY-2). A tile that
+   loads within 300 ms shows at once. */
+.ed-frame[data-detail="snapshot"]:has(> .ed-snap--tile[data-pending]),
+.ed-frame[data-detail="snapshot"]:has(> .ed-skel) { background: var(--paper); }
+.ed-snap--tile { transition: opacity 120ms linear; }
+.ed-snap--tile[data-pending] { opacity: 0; }
 /* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on paper. */
 .ed-skel { position: absolute; inset: 0; background: var(--paper); animation: k-fade var(--dur-fade) linear both; }
 .ed-skel > .k-skel { position: absolute; }
@@ -835,7 +843,50 @@
   color: var(--ink-2);
 }
 .ed-empty-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
+/* The no-routes card over a first open's one screen (#1543): its title row carries Close. */
+.ed-empty-h { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.ed-empty-h > .ed-empty-t { flex: 1; min-width: 0; }
+.ed-empty-x { width: 24px; height: 24px; margin: -4px -6px -4px 0; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
+.ed-empty-x:hover { color: var(--ink); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* The first-edit hint (ON-5, FirstEditHint.tsx): one quiet line near the top of the canvas on a project's first open,
+   under the banners; it enters on soft (liquid.enter) and leaves after the first edit lands or Got it. Only Got it
+   takes the pointer: a click on its words reaches the app under it, so the hint never stands in the way of the edit
+   it suggests. Centred by its insets and auto margins, not a transform: liquid writes the element's transform while it
+   enters, so a translateX(-50%) here was dropped for the whole enter and the card jumped left when it settled. */
+.ed-first-hint {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 60px;
+  width: fit-content;
+  margin-inline: auto;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+  z-index: 3;
+  pointer-events: none;
+}
+.ed-first-hint button { pointer-events: auto; }
+/* Its line turns from "go in" to "edit" when a screen is entered: the new words fade in on --dur-1, linear, like a
+   chip label's crossfade (POL-Motion); the card's width changes at once, never squashing text. */
+.ed-first-hint-t { animation: ed-first-hint-t var(--dur-1) linear; }
+@keyframes ed-first-hint-t { from { opacity: 0; } }
+/* First run's "Add N more" bar (72 px from the top) steps down under the hint rather than being covered by it (a click
+   on the hint's words would reach the hidden button); it glides back up when the hint leaves. translate, not top, so
+   only a transform moves. */
+.ed-pages-bar { transition: translate var(--dur-3) var(--ease-out); }
+.ed-canvas:has(> .ed-first-hint) > .ed-pages-bar { translate: 0 36px; }
+@media (prefers-reduced-motion: reduce) { .ed-pages-bar { transition: none; } }
 
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
    rises 12 px (on screen) and fades in on soft, 40 ms after the one before; a camera move lets the rest go at once.
@@ -977,7 +1028,7 @@
 .ed-home-chip[aria-pressed="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
 .ed-home-form { display: flex; gap: 6px; }
 .ed-home-form--doc { flex-direction: column; align-items: flex-start; }
-.ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
+.ed-home-form input, .ed-home-form textarea, .ed-home-form select { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
 /* A draft's card menu, inline rename and Recently thrown away (#1258). The ⋯ sits in the card's corner, shown on hover or focus. */
 .ed-home-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .ed-home-item > .ed-home-card { flex: 1; }

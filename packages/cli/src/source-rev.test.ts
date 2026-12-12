@@ -9,7 +9,17 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createVariantsApi } from "./api.js";
 import { createEditRoutes, EDIT_ROUTES } from "./edit-routes.js";
 import { startProxy, type ProxyHandle } from "./proxy/index.js";
-import { fileRev, hashSource, headerTokens, makeSelectionToken, noteRuntimeSession, readProjectFile, SELECTION_TOKENS_HEADER, SELECTION_UPDATE_HEADER, takeTokens } from "./source-rev.js";
+import {
+  fileRev,
+  hashSource,
+  headerTokens,
+  makeSelectionToken,
+  noteRuntimeSession,
+  readProjectFile,
+  SELECTION_TOKENS_HEADER,
+  SELECTION_UPDATE_HEADER,
+  takeTokens,
+} from "./source-rev.js";
 
 let root: string;
 let outside: string;
@@ -104,11 +114,20 @@ interface Answer {
   update: Record<string, string> | null;
 }
 const post = async (route: string, body: unknown): Promise<Answer> => {
-  const res = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(4000) }).catch((error: Error) => {
+  const res = await fetch(base + route, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(4000),
+  }).catch((error: Error) => {
     throw new Error(`POST ${route}: ${error.message}`);
   });
   const header = res.headers.get(SELECTION_UPDATE_HEADER);
-  return { status: res.status, body: (await res.json().catch(() => ({}))) as Answer["body"], update: header ? (JSON.parse(decodeURIComponent(header)) as Record<string, string>) : null };
+  return {
+    status: res.status,
+    body: (await res.json().catch(() => ({}))) as Answer["body"],
+    update: header ? (JSON.parse(decodeURIComponent(header)) as Record<string, string>) : null,
+  };
 };
 const refused = (answer: Answer) => [answer.status, answer.body.reason, answer.body.why];
 
@@ -118,7 +137,11 @@ describe("the transport", () => {
     const clashes = new Set<string>();
     const a = tokenIn(PAIR_TEXT, `${PAIR}:9:7`);
     const b = tokenIn(TWINS_TEXT, `${TWINS}:5:7`);
-    expect(takeTokens({ src: a, deep: { list: [{ any: b }, "plain", 3, null] }, text: "10:30:00 #abc" }, tokens, clashes)).toEqual({ src: `${PAIR}:9:7`, deep: { list: [{ any: `${TWINS}:5:7` }, "plain", 3, null] }, text: "10:30:00 #abc" });
+    expect(takeTokens({ src: a, deep: { list: [{ any: b }, "plain", 3, null] }, text: "10:30:00 #abc" }, tokens, clashes)).toEqual({
+      src: `${PAIR}:9:7`,
+      deep: { list: [{ any: `${TWINS}:5:7` }, "plain", 3, null] },
+      text: "10:30:00 #abc",
+    });
     expect(Object.fromEntries(tokens)).toEqual({ [`${PAIR}:9:7`]: a, [`${TWINS}:5:7`]: b });
     expect(clashes.size).toBe(0);
     // Two tokens for one location string cannot both be meant.
@@ -147,11 +170,27 @@ describe("through the real edit routes, in a runtime session", () => {
     runtimeSession();
     write(PAIR, withLine(PAIR_TEXT)); // the page holds "plain b" at 9:7; line 9 is "plain a" now
     const before = read(PAIR);
-    const spellings = [plainB, `./${plainB}`, `${path.join(root, PAIR)}:9:7`, `${PAIR}:9`, `${plainB} `, ` ${plainB}`, `${plainB}\n`, "src/qa/../qa/MemoPair.tsx:9:7", "src//qa/MemoPair.tsx:9:7", "src\\qa\\MemoPair.tsx:9:7"];
+    const spellings = [
+      plainB,
+      `./${plainB}`,
+      `${path.join(root, PAIR)}:9:7`,
+      `${PAIR}:9`,
+      `${plainB} `,
+      ` ${plainB}`,
+      `${plainB}\n`,
+      "src/qa/../qa/MemoPair.tsx:9:7",
+      "src//qa/MemoPair.tsx:9:7",
+      "src\\qa\\MemoPair.tsx:9:7",
+    ];
     for (const src of spellings) {
       expect([src, ...refused(await post("/api/text-edit", { src, text: "CHANGED" }))]).toEqual([src, 409, "stale-source", "no-token"]);
       expect([src, ...refused(await post("/api/structure", { op: "delete", srcs: [src] }))]).toEqual([src, 409, "stale-source", "no-token"]);
-      expect([src, ...refused(await post("/api/prop-edit", { src, name: "className", value: { kind: "string", value: "x" } }))]).toEqual([src, 409, "stale-source", "no-token"]);
+      expect([src, ...refused(await post("/api/prop-edit", { src, name: "className", value: { kind: "string", value: "x" } }))]).toEqual([
+        src,
+        409,
+        "stale-source",
+        "no-token",
+      ]);
     }
     expect(read(PAIR)).toBe(before);
     // The held token (read in the text from before the line was added) is refused too.
@@ -199,7 +238,10 @@ describe("through the real edit routes, in a runtime session", () => {
 
   it("two edits from the same text at the same time (two tabs): one is applied, the other refused, and nothing is lost", async () => {
     runtimeSession();
-    const answers = await Promise.all([post("/api/text-edit", { src: tokenIn(PAIR_TEXT, `${PAIR}:8:7`), text: "FROM TAB ONE" }), post("/api/text-edit", { src: tokenIn(PAIR_TEXT, plainB), text: "FROM TAB TWO" })]);
+    const answers = await Promise.all([
+      post("/api/text-edit", { src: tokenIn(PAIR_TEXT, `${PAIR}:8:7`), text: "FROM TAB ONE" }),
+      post("/api/text-edit", { src: tokenIn(PAIR_TEXT, plainB), text: "FROM TAB TWO" }),
+    ]);
     const applied = answers.filter((a) => a.status === 200);
     expect(applied).toHaveLength(1);
     expect(answers.filter((a) => a.status === 409)).toHaveLength(1);
@@ -213,7 +255,10 @@ describe("through the real edit routes, in a runtime session", () => {
     const plain = await post("/api/edit", { selection: { src: plainB }, prompt: "make it blue" });
     expect(refused(plain)).toEqual([409, "stale-source", "no-token"]);
     write(PAIR, withLine(PAIR_TEXT));
-    const stale = await post("/api/edit", { selection: { src: `${TWINS}:4:7#${hashSource(TWINS_TEXT)}.0000000000000000`, also: [{ src: tokenIn(PAIR_TEXT, plainB) }] }, prompt: "make it blue" });
+    const stale = await post("/api/edit", {
+      selection: { src: `${TWINS}:4:7#${hashSource(TWINS_TEXT)}.0000000000000000`, also: [{ src: tokenIn(PAIR_TEXT, plainB) }] },
+      prompt: "make it blue",
+    });
     expect(stale.status).toBe(409);
     expect(stale.body.reason).toBe("stale-source");
   });
@@ -242,7 +287,11 @@ describe("a session with the plugin, or opened directly", () => {
       signal: AbortSignal.timeout(4000),
     });
     const header = res.headers.get(SELECTION_UPDATE_HEADER);
-    return { status: res.status, body: (await res.json().catch(() => ({}))) as Answer["body"], update: header ? (JSON.parse(decodeURIComponent(header)) as Record<string, string>) : null };
+    return {
+      status: res.status,
+      body: (await res.json().catch(() => ({}))) as Answer["body"],
+      update: header ? (JSON.parse(decodeURIComponent(header)) as Record<string, string>) : null,
+    };
   };
 
   it("#1754: the ticket's repro. A save the page could not apply (two lines above), the designer selects plain b in the stale page: the edit is refused, nothing lands on the element now at 9:7", async () => {
@@ -328,7 +377,12 @@ describe("QA round 4: the routes that send an agent to an element", () => {
     await new Promise<void>((resolve) => api.close(() => resolve()));
   });
   const send = async (route: string, body: unknown) => {
-    const res = await fetch(url + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(url + route, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
     return { status: res.status, body: (await res.json().catch(() => ({}))) as { reason?: string; why?: string; error?: string } };
   };
   const state = () => [git("status", "--porcelain").toString(), git("branch", "--list").toString(), git("worktree", "list").toString()].join("\n---\n");
@@ -345,7 +399,12 @@ describe("QA round 4: the routes that send an agent to an element", () => {
     asked.length = 0;
     const selection = (src: string) => ({ src, component: "MemoPair", tag: "p", text: "plain b" });
     for (const route of ROUTES) {
-      for (const [what, src, why] of [["the plain location", plainB, "no-token"], ["the held token", held, "rev"], ["./ in front", `./${plainB}`, "no-token"], ["no column", `${PAIR}:9`, "no-token"]] as const) {
+      for (const [what, src, why] of [
+        ["the plain location", plainB, "no-token"],
+        ["the held token", held, "rev"],
+        ["./ in front", `./${plainB}`, "no-token"],
+        ["no column", `${PAIR}:9`, "no-token"],
+      ] as const) {
         const answer = await send(route, { prompt: "make this text red", selection: selection(src), n: 1 });
         expect([route, what, answer.status, answer.body.reason, answer.body.why]).toEqual([route, what, 409, "stale-source", why]);
       }
@@ -364,13 +423,27 @@ describe("QA round 4: the routes that send an agent to an element", () => {
     const staleTwin = tokenIn(withLine(TWINS_TEXT), `${TWINS}:6:7`); // of a text the file does not have
     const before = state();
     asked.length = 0;
-    for (const extra of [{ usage: `${TWINS}:5:7` }, { usage: staleTwin }, { definition: staleTwin }, { also: [{ src: staleTwin }] }, { also: [{ src: tokenIn(TWINS_TEXT, `${TWINS}:5:7`), usage: `${PAIR}:7:7` }] }]) {
+    for (const extra of [
+      { usage: `${TWINS}:5:7` },
+      { usage: staleTwin },
+      { definition: staleTwin },
+      { also: [{ src: staleTwin }] },
+      { also: [{ src: tokenIn(TWINS_TEXT, `${TWINS}:5:7`), usage: `${PAIR}:7:7` }] },
+    ]) {
       for (const route of ROUTES) {
         const answer = await send(route, { prompt: "x", selection: { src: good, component: "MemoPair", ...extra }, n: 1 });
-        expect([route, JSON.stringify(extra).slice(0, 40), answer.status, answer.body.reason]).toEqual([route, JSON.stringify(extra).slice(0, 40), 409, "stale-source"]);
+        expect([route, JSON.stringify(extra).slice(0, 40), answer.status, answer.body.reason]).toEqual([
+          route,
+          JSON.stringify(extra).slice(0, 40),
+          409,
+          "stale-source",
+        ]);
       }
       // POST /api/edit, in the other registry, says the same.
-      expect([JSON.stringify(extra).slice(0, 40), ...refused(await post("/api/edit", { selection: { src: good, ...extra }, prompt: "x" })).slice(0, 2)]).toEqual([JSON.stringify(extra).slice(0, 40), 409, "stale-source"]);
+      expect([
+        JSON.stringify(extra).slice(0, 40),
+        ...refused(await post("/api/edit", { selection: { src: good, ...extra }, prompt: "x" })).slice(0, 2),
+      ]).toEqual([JSON.stringify(extra).slice(0, 40), 409, "stale-source"]);
     }
     expect(asked).toEqual([]);
     expect(state()).toBe(before);
@@ -379,7 +452,11 @@ describe("QA round 4: the routes that send an agent to an element", () => {
   it("with a token that holds, the agent is told the proven place and shown the text of that one read", async () => {
     runtimeSession();
     asked.length = 0;
-    const answer = await send("/api/variants/plan", { prompt: "make this text red", selection: { src: tokenIn(PAIR_TEXT, plainB), component: "MemoPair" }, n: 1 });
+    const answer = await send("/api/variants/plan", {
+      prompt: "make this text red",
+      selection: { src: tokenIn(PAIR_TEXT, plainB), component: "MemoPair" },
+      n: 1,
+    });
     expect(answer.status).not.toBe(409); // not refused (the spy then fails the plan, which is this test's doing)
     const told = JSON.stringify(asked);
     expect(told).toContain(PAIR);
@@ -392,7 +469,11 @@ describe("QA round 4: the routes that send an agent to an element", () => {
     write(PAIR, withLine(PAIR_TEXT)); // saved, not committed: HEAD still has the old text
     const before = state();
     asked.length = 0;
-    const answer = await send("/api/variants", { prompt: "make this text red", selection: { src: tokenIn(read(PAIR), `${PAIR}:10:7`), component: "MemoPair" }, n: 1 });
+    const answer = await send("/api/variants", {
+      prompt: "make this text red",
+      selection: { src: tokenIn(read(PAIR), `${PAIR}:10:7`), component: "MemoPair" },
+      n: 1,
+    });
     expect([answer.status, answer.body.reason, answer.body.why]).toEqual([409, "stale-source", "changed"]);
     expect(asked).toEqual([]);
     expect(state()).toBe(before);
@@ -437,7 +518,20 @@ describe("every route of both registries", () => {
     }
     expect(schema.size).toBeGreaterThan(30);
     /** Names that hold words, numbers or choices in every route: given a harmless value, so the body gets as far as its locations. */
-    const SCALARS: Record<string, unknown> = { prompt: "make this text red", n: 1, op: "delete", where: "before", name: "title", text: "CHANGED", value: { kind: "string", value: "X" }, description: undefined, method: undefined, url: undefined, headers: undefined };
+    const SCALARS: Record<string, unknown> = {
+      prompt: "make this text red",
+      n: 1,
+      mode: "visual",
+      op: "delete",
+      where: "before",
+      name: "title",
+      text: "CHANGED",
+      value: { kind: "string", value: "X" },
+      description: undefined,
+      method: undefined,
+      url: undefined,
+      headers: undefined,
+    };
 
     const edit = createEditRoutes({ root, agent: spy as never });
     const variants = createVariantsApi({ root, beforeUrl: "http://127.0.0.1:1", agent: () => spy as never });
@@ -458,7 +552,8 @@ describe("every route of both registries", () => {
     git("-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "a line above", "--no-gpg-sign");
     // What must not change: the project's own files, its branches and its worktrees. (A route that takes no
     // location, like "new screen", may add a file of its own; it is told nothing about the stale place, see below.)
-    const state = () => [git("diff", "--stat").toString(), git("branch", "--list").toString(), git("worktree", "list").toString(), read(PAIR), read(TWINS)].join("\n---\n");
+    const state = () =>
+      [git("diff", "--stat").toString(), git("branch", "--list").toString(), git("worktree", "list").toString(), read(PAIR), read(TWINS)].join("\n---\n");
     const before = state();
     const refusedBy = new Set<string>();
     const told = () => {
@@ -478,14 +573,24 @@ describe("every route of both registries", () => {
             items: [{ src: stale, changes: [] }],
             srcs: [stale],
           });
-          const res = await fetch(at + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) }).catch(() => null);
+          const res = await fetch(at + route, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(15_000),
+          }).catch(() => null);
           const answer = res ? ((await res.json().catch(() => ({}))) as { reason?: string; error?: string }) : {};
           if (res?.status === 404 && (answer.error === "no route" || answer.error === "not found")) continue;
           if (res?.status === 409 && answer.reason === "stale-source") refusedBy.add(route);
           // Never a success for what it was sent: a route may only answer 2xx if it takes no location at all,
           // which shows in its giving the same answer to an empty request.
           if (res && res.status < 300) {
-            const bare = await fetch(at + route, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(15_000) });
+            const bare = await fetch(at + route, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: "{}",
+              signal: AbortSignal.timeout(15_000),
+            });
             expect([route, "answers an empty request the same", bare.status]).toEqual([route, "answers an empty request the same", res.status]);
           }
           expect([route, res ? "answered" : "no answer in time"]).toEqual([route, "answered"]);
@@ -505,7 +610,18 @@ describe("every route of both registries", () => {
     const routes = [...refusedBy];
     expect(EDIT_ROUTES.length).toBeGreaterThan(15);
     expect(routes.length, routes.join(" ")).toBeGreaterThanOrEqual(12);
-    expect(routes, routes.join(" ")).toEqual(expect.arrayContaining(["/api/text-edit", "/api/prop-edit", "/api/structure", "/api/move", "/api/variants", "/api/variants/plan", "/api/edit-plan", "/api/component-preview"]));
+    expect(routes, routes.join(" ")).toEqual(
+      expect.arrayContaining([
+        "/api/text-edit",
+        "/api/prop-edit",
+        "/api/structure",
+        "/api/move",
+        "/api/variants",
+        "/api/variants/plan",
+        "/api/edit-plan",
+        "/api/component-preview",
+      ]),
+    );
   });
 });
 
@@ -541,18 +657,42 @@ describe("project files and the proxy's GET /__inspa/rev", () => {
       linked = false;
     }
     expect(fileRev(root, PAIR)).toBe(hashSource(read(PAIR)));
-    for (const file of ["", "src", "src/qa", "src/nope.tsx", `../${path.basename(outside)}/secret.txt`, "src/../../x", "/etc/hosts", "C:/x.tsx", "src//qa/MemoPair.tsx", "./src/qa/MemoPair.tsx", "node_modules/lib/index.js", `${PAIR}\0`, ...(linked ? ["src/qa/link.txt", "src/out/secret.txt"] : [])]) {
+    for (const file of [
+      "",
+      "src",
+      "src/qa",
+      "src/nope.tsx",
+      `../${path.basename(outside)}/secret.txt`,
+      "src/../../x",
+      "/etc/hosts",
+      "C:/x.tsx",
+      "src//qa/MemoPair.tsx",
+      "./src/qa/MemoPair.tsx",
+      "node_modules/lib/index.js",
+      `${PAIR}\0`,
+      ...(linked ? ["src/qa/link.txt", "src/out/secret.txt"] : []),
+    ]) {
       expect([file, readProjectFile(root, file), fileRev(root, file)]).toEqual([file, null, null]);
     }
   });
 
   it("answers the hash of each file asked for, null for what is not a project file, and never asks the dev server", async () => {
     asked = 0;
-    const res = await fetch(`${proxy.url}/__inspa/rev?f=${encodeURIComponent(PAIR)}&f=src%2Fgone.tsx&f=..%2F${path.basename(outside)}%2Fsecret.txt&f=node_modules%2Flib%2Findex.js&f=src%2Fqa%2Flink.txt`);
+    const res = await fetch(
+      `${proxy.url}/__inspa/rev?f=${encodeURIComponent(PAIR)}&f=src%2Fgone.tsx&f=..%2F${path.basename(outside)}%2Fsecret.txt&f=node_modules%2Flib%2Findex.js&f=src%2Fqa%2Flink.txt`,
+    );
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
-    expect(await res.json()).toEqual({ revs: { [PAIR]: hashSource(read(PAIR)), "src/gone.tsx": null, [`../${path.basename(outside)}/secret.txt`]: null, "node_modules/lib/index.js": null, "src/qa/link.txt": null } });
+    expect(await res.json()).toEqual({
+      revs: {
+        [PAIR]: hashSource(read(PAIR)),
+        "src/gone.tsx": null,
+        [`../${path.basename(outside)}/secret.txt`]: null,
+        "node_modules/lib/index.js": null,
+        "src/qa/link.txt": null,
+      },
+    });
     expect((await fetch(`${proxy.url}/__inspa/rev?f=x`, { method: "POST" })).status).toBe(405);
     expect(asked).toBe(0);
   });
