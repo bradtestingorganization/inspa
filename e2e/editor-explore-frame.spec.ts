@@ -376,7 +376,9 @@ test.describe("Make this on a drawing", () => {
       if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
       await page.mouse.move(720, 450);
       await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
-      await resting(frame("b"));
+      // The loop measures again, so a pan still easing out only costs another turn: no need to wait for it to rest
+      // (the explore row also reflows while the set's frames load, so "rest" can take longer than the whole pan).
+      await page.waitForTimeout(200);
     }
     // Header chips show on hover (V3-02 › Header chips).
     const bb = (await frame("b").boundingBox())!;
