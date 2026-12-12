@@ -24,7 +24,7 @@
  * designer, `failed` when it could not do its work, `running` when it is at work again.
  */
 import type { LauncherStep } from "./steps/index.js";
-import type { LauncherApi } from "./api.js";
+import { openNoteOf, type LauncherApi, type OpenNote } from "./api.js";
 
 /** What a step that is on screen can say about itself. */
 export type StepReport = "running" | "needs-you" | "failed";
@@ -49,7 +49,8 @@ export interface OpenProgress {
 }
 
 export type OpenResult =
-  | { kind: "opened"; editorUrl: string }
+  /** `note` (#1617): what the support matrix says about the app's stack, from the open answer, when it says anything. */
+  | { kind: "opened"; editorUrl: string; note?: OpenNote }
   /**
    * `message` is a sentence for the designer. `afterSteps`: at least one step ran before it failed. `askUrl`
    * (#1423): Inspa can't place the app in the folder; the same open with the address it runs on opens it.
@@ -64,7 +65,7 @@ export interface OpenProjectDeps {
   /** Draw `step` and resolve when it calls `onDone()`. `report` is what the step says about itself meanwhile. */
   show(step: LauncherStep, report: (state: StepReport) => void): Promise<void>;
   /** Start (or find) the project's session. */
-  open(): Promise<{ editorUrl: string }>;
+  open(): Promise<{ editorUrl: string; note?: unknown }>;
   /** Every change of what the designer should see. */
   emit(progress: OpenProgress): void;
   /** False once this open was cancelled or replaced. */
@@ -126,8 +127,10 @@ export async function openProject(path: string, deps: OpenProjectDeps): Promise<
 
   emit("opening", null);
   try {
-    const { editorUrl } = await deps.open();
-    return live() ? { kind: "opened", editorUrl } : { kind: "cancelled" };
+    const { editorUrl, note } = await deps.open();
+    if (!live()) return { kind: "cancelled" };
+    const said = openNoteOf(note);
+    return said ? { kind: "opened", editorUrl, note: said } : { kind: "opened", editorUrl };
   } catch (e) {
     if (!live()) return { kind: "cancelled" };
     const askUrl = (e as { askUrl?: unknown } | null)?.askUrl === true;

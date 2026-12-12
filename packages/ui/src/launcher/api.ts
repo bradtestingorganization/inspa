@@ -69,6 +69,36 @@ export class AskUrlError extends LauncherApiError {
   }
 }
 
+/**
+ * What the support matrix says about the app's stack, from the open answer (#1532, #1617; master doc › PM-Specs-ON: ON-2).
+ * Sent only when the stack is not plain "supported" (Next 16 on Turbopack, React 19.0 without a build plugin).
+ */
+export interface OpenNote {
+  /** One sentence: the stack, the mode and the verdict. Shown as is. */
+  text: string;
+  /** What fixes it, when something does (React 19.0 without the plugin). */
+  fix?: string;
+  /** The change `inspa init` would make (a unified diff), when it has one to make. */
+  init?: string;
+}
+
+/** `value` as an {@link OpenNote} when it is one, else null: a note with no sentence is not shown. */
+export function openNoteOf(value: unknown): OpenNote | null {
+  const v = value as Partial<OpenNote> | null | undefined;
+  if (!v || typeof v !== "object" || typeof v.text !== "string" || !v.text.trim()) return null;
+  const text = (x: unknown): x is string => typeof x === "string" && x.trim().length > 0;
+  return { text: v.text, ...(text(v.fix) ? { fix: v.fix } : {}), ...(text(v.init) ? { init: v.init } : {}) };
+}
+
+/** What `POST /api/launcher/open` answers. */
+export interface OpenAnswer {
+  editorUrl: string;
+  /** The app's folder, when it is not the path that was opened. */
+  root?: string;
+  /** What the support matrix says about the app's stack (#1532); left out for a supported stack. */
+  note?: OpenNote;
+}
+
 export interface LauncherApi {
   get<T = unknown>(path: string): Promise<T>;
   /** POST a JSON body (default `{}`). */
@@ -77,8 +107,9 @@ export interface LauncherApi {
    * `POST /api/launcher/open`: start (or find) the project's session. `url` attaches to a dev server that is already running.
    * `app` names one app of a workspace (a name, or a folder from the list). Without it, a folder that holds several apps
    * opens nothing and throws a {@link ChooseAppError}. A folder Inspa can't place throws an {@link AskUrlError}: send it again with `url`. `root` in the answer is the app's folder when it is not `path`.
+   * `note` (#1532) is what the support matrix says about the app's stack, when it is not plain "supported".
    */
-  open(path: string, url?: string, app?: string): Promise<{ editorUrl: string; root?: string }>;
+  open(path: string, url?: string, app?: string): Promise<OpenAnswer>;
 }
 
 /** `value` as an {@link AppChoice} when it is one with at least one well-formed app, else null. */

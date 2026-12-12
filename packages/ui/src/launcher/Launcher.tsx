@@ -8,11 +8,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "../Wordmark.js";
-import { createLauncherApi, type LauncherApi } from "./api.js";
+import { createLauncherApi, type LauncherApi, type OpenNote } from "./api.js";
 import { AskUrl } from "./AskUrl.js";
 import { FAILURE_ID, LauncherContext, type LauncherContextValue, type LauncherFailure } from "./context.js";
 import { COUNT_ID, OpenProgress } from "./OpenProgress.js";
 import { openProject, stepCount, type OpenProgress as Progress, type StepReport } from "./open-project.js";
+import { noteSeen, rememberNote, StackNote } from "./StackNote.js";
 import { launcherIntent, nativeFolderPicker } from "../shell/launcherLink.js";
 import { withFirstDrafts } from "../modes/promptDrafts.js";
 import { screens as foundScreens, type LauncherScreen } from "./screens/index.js";
@@ -98,6 +99,8 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
   // Cancel was pressed: the home is back, and what the step started is still being stopped.
   const [stopping, setStopping] = useState(false);
   const [failure, setFailure] = useState<LauncherFailure | null>(null);
+  // The project opened and its stack has a note not yet shown for it (#1617): the editor waits for Open the project.
+  const [noted, setNoted] = useState<{ note: OpenNote; go: () => void } | null>(null);
   // Each open() gets a number; an older one that is still waiting sees it has been replaced and stops.
   const run = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -128,6 +131,7 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
     const id = ++run.current;
     const stepLeft = onScreen.current;
     setShown(null);
+    setNoted(null);
     setOpening(null);
     setProgress(null);
     // The home is back at once; `stopping` says what the step started is not gone yet. The newest cancel or open
@@ -144,6 +148,7 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
       if (document.activeElement instanceof HTMLElement && home.current?.contains(document.activeElement)) opener.current = document.activeElement;
       setFailure(null);
       setShown(null);
+      setNoted(null);
       setProgress({ phase: "checking", items: [], current: null });
       setOpening(path);
       void (async () => {
@@ -168,10 +173,18 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
           // `app`: the app of a workspace that was chosen (#1608, steps/choose-app). Sent only when there is one.
           open: () => (opts?.app ? api.open(path, opts.url, opts.app) : api.open(path, opts?.url)),
         });
-        if (result.kind === "opened")
-          (navigate ?? ((url: string) => window.location.assign(url)))(
-            opts?.drafts ? withFirstDrafts(result.editorUrl, opts.drafts) : opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl,
-          );
+        if (result.kind === "opened") {
+          const go = () =>
+            (navigate ?? ((url: string) => window.location.assign(url)))(
+              opts?.drafts ? withFirstDrafts(result.editorUrl, opts.drafts) : opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl,
+            );
+          // What the support matrix says about this stack (#1617), once per project: shown here, then the editor.
+          if (!result.note || noteSeen(path, result.note)) return go();
+          const note = result.note;
+          rememberNote(path, note);
+          setNoted({ note, go: () => live() && go() });
+          return;
+        }
         if (result.kind !== "failed") return;
         // #1423: a folder Inspa can't place asks for the address its app runs on; an address that did not open asks again.
         const askUrl = result.askUrl === true || !!opts?.url;
@@ -210,10 +223,10 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
     }, 0);
   }, [open]);
 
-  const phase = progress?.phase ?? "checking";
+  const phase = noted ? "noted" : (progress?.phase ?? "checking");
   const inSetup = opening !== null;
   const titled = progress && (phase === "step" || phase === "between") ? progress.items.find((i) => i.id === progress.current) : undefined;
-  const title = titled?.title ?? (opening ? `Opening ${folderName(opening)}` : "");
+  const title = noted && opening ? `Before you open ${folderName(opening)}` : (titled?.title ?? (opening ? `Opening ${folderName(opening)}` : ""));
   // Move focus to the view's heading when what it names changes, so a keyboard or screen reader user lands in it.
   // Between two steps the heading still names the step that was there: focus is not moved again.
   const focusKey = !inSetup ? null : phase === "step" || phase === "between" ? `step:${progress?.current ?? ""}` : phase;
@@ -287,13 +300,15 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
                 {title}
               </h2>
               <p className="ipl-setup-path">{opening}</p>
-              {progress ? <OpenProgress progress={progress} /> : null}
-              {shown && phase === "step" ? (
+              {progress && !noted ? <OpenProgress progress={progress} /> : null}
+              {noted ? (
+                <StackNote note={noted.note} onContinue={noted.go} />
+              ) : shown && phase === "step" ? (
                 <div className="ipl-step" data-step={shown.step.id}>
                   <shown.step.Component key={shown.step.id} path={opening} onDone={shown.done} report={shown.report} />
                 </div>
               ) : (
-                <Waiting key={`wait:${phase}`} text={WAITING[phase === "step" ? "between" : phase]} />
+                <Waiting key={`wait:${phase}`} text={WAITING[phase === "step" || phase === "noted" ? "between" : phase]} />
               )}
               <div className="ipl-setup-actions">
                 <button type="button" className="ip-cancel" onClick={cancel}>
