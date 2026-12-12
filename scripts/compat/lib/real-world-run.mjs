@@ -304,7 +304,10 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
     `Real-world apps: ${passed}/${results.length} passed (started, rendered every route, and the canvas and prompts where the app has a canvas entry)`,
     "",
     ...(prompted.length
-      ? [`Prompts: ${promptsPassed}/${prompted.length * 2} landed in the expected file across ${prompted.length} app(s) (one with a selection, one with nothing selected).`, ""]
+      ? [
+          `Prompts: ${promptsPassed}/${prompted.length * 2} landed in the expected file across ${prompted.length} app(s) (one with a selection, one with nothing selected).`,
+          "",
+        ]
       : []),
     ...(withSources.length
       ? [`Exact selection: ${exact}/${total} elements across ${withSources.length} app(s) selected with their exact source (the engine owns misses).`, ""]

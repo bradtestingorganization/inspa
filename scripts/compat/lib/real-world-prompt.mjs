@@ -21,23 +21,11 @@
 //
 // Like the canvas stage, every file the prompts changed is put back byte for byte when the stage ends, pass or fail:
 // the checkout is cached and reused by the next run.
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { INSPA_OWN } from "./real-world-canvas.mjs";
 import { COPY_SKIP } from "./prepare.mjs";
-import {
-  loadPlaywright,
-  openScreen,
-  startInspa,
-  stopInspa,
-} from "./measure.mjs";
+import { loadPlaywright, openScreen, startInspa, stopInspa } from "./measure.mjs";
 
 /** The two prompts, as a designer types them. The fake agent's edits do not depend on the words. */
 export const SELECTED_PROMPT = "Make this stand out";
@@ -47,8 +35,7 @@ export const FAKE_OPEN_LINE = "// FakeAgent open run: ";
 /** The attribute the fake agent's selected-run edit writes on the target element. */
 export const FAKE_EDIT_ATTR = "data-inspa-edit";
 
-const SOURCE_FILE =
-  /\.(?:[cm]?[jt]sx?|astro|vue|svelte|html|css|mdx?|json|pug)$/;
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|astro|vue|svelte|html|css|mdx?|json|pug)$/;
 
 /** The files the two prompts must land in, from the app's `canvas` entry. */
 export function promptTargets(app) {
@@ -70,8 +57,7 @@ export function snapshotSources(dir) {
       if (COPY_SKIP.has(entry.name)) continue;
       const full = join(d, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (SOURCE_FILE.test(entry.name) && statSync(full).size < 1_000_000)
-        out.set(relative(dir, full).split("\\").join("/"), readFileSync(full));
+      else if (SOURCE_FILE.test(entry.name) && statSync(full).size < 1_000_000) out.set(relative(dir, full).split("\\").join("/"), readFileSync(full));
     }
   };
   walk(dir);
@@ -81,13 +67,10 @@ export function snapshotSources(dir) {
 /** App files whose bytes differ between two snapshots (changed, new or gone), Inspa's own files aside. */
 export function changedSources(before, after) {
   const all = new Set([...before.keys(), ...after.keys()]);
-  return [...all]
-    .filter((f) => !INSPA_OWN(f) && !sameBytes(before.get(f), after.get(f)))
-    .sort();
+  return [...all].filter((f) => !INSPA_OWN(f) && !sameBytes(before.get(f), after.get(f))).sort();
 }
 
-const sameBytes = (a, b) =>
-  a === undefined || b === undefined ? a === b : Buffer.compare(a, b) === 0;
+const sameBytes = (a, b) => (a === undefined || b === undefined ? a === b : Buffer.compare(a, b) === 0);
 
 /** Put every file that differs from `before` back as it was (a new file is removed). */
 export function restoreSources(dir, before) {
@@ -111,20 +94,14 @@ export function judgePrompts(seen, targets) {
     if (!s) return "did not run";
     if (s.error) return s.error;
     const changed = s.changedFiles ?? [];
-    if (!changed.includes(file))
-      return changed.length
-        ? `landed in ${changed.join(", ")}, not ${file}`
-        : "changed no file";
+    if (!changed.includes(file)) return changed.length ? `landed in ${changed.join(", ")}, not ${file}` : "changed no file";
     const stray = changed.filter((f) => f !== file);
-    if (stray.length)
-      return `also changed ${stray.join(", ")} (expected only ${file})`;
+    if (stray.length) return `also changed ${stray.join(", ")} (expected only ${file})`;
     return extra(s);
   };
   const selected = one(seen.selected, targets.selectedFile, (s) => {
-    if (!s.shownInFrame)
-      return `the frame does not show the edit (no ${FAKE_EDIT_ATTR} on the element)`;
-    if (s.undoneFiles?.length)
-      return `⌘Z left ${s.undoneFiles.join(", ")} changed`;
+    if (!s.shownInFrame) return `the frame does not show the edit (no ${FAKE_EDIT_ATTR} on the element)`;
+    if (s.undoneFiles?.length) return `⌘Z left ${s.undoneFiles.join(", ")} changed`;
     return null;
   });
   const open = one(seen.open, targets.openFile, () => null);
@@ -138,8 +115,7 @@ export function judgePrompts(seen, targets) {
 /** The report cell for one app: "pass" or what failed, per prompt. */
 export function promptCell(verdict) {
   if (!verdict) return "–";
-  const part = (name, v) =>
-    v.ok ? `${name} pass` : `${name} **fail**: ${v.error}`;
+  const part = (name, v) => (v.ok ? `${name} pass` : `${name} **fail**: ${v.error}`);
   return `${part("selected", verdict.selected)}; ${part("nothing selected", verdict.open)}`;
 }
 
@@ -148,11 +124,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The runs stack's landed and failed counts (`data-landed`, `data-failed` on runs-stack). */
 async function runCounts(page) {
   const stack = page.locator('[data-testid="runs-stack"]').first();
-  const read = async (attr) =>
-    Number(
-      (await stack.getAttribute(attr, { timeout: 1000 }).catch(() => null)) ??
-        0,
-    ) || 0;
+  const read = async (attr) => Number((await stack.getAttribute(attr, { timeout: 1000 }).catch(() => null)) ?? 0) || 0;
   return {
     landed: await read("data-landed"),
     failed: await read("data-failed"),
@@ -238,16 +210,7 @@ async function until(fn, deadline, every = 250) {
  * Drive both prompts in the editor at `url` (already open on the app). Never throws for what the app or Inspa did:
  * returns `{ selected, open }` as `judgePrompts` reads them.
  */
-export async function drivePrompts({
-  url,
-  appDir,
-  targets,
-  timeoutMs = 240_000,
-  log = () => {},
-  browserName = "chromium",
-  headless = true,
-  diagDir = null,
-}) {
+export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, log = () => {}, browserName = "chromium", headless = true, diagDir = null }) {
   const seen = { selected: null, open: null };
   const deadline = Date.now() + timeoutMs;
   const browser = await loadPlaywright()[browserName].launch({ headless });
@@ -256,19 +219,13 @@ export async function drivePrompts({
       viewport: { width: 1440, height: 900 },
     });
     // Past the first run: its welcome toast would sit over the composer.
-    await page.addInitScript(() =>
-      localStorage.setItem("inspa.editor.welcomed", "1"),
-    );
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
     await page.goto(new URL("/?view=editor", url).toString(), {
       waitUntil: "domcontentloaded",
     });
     const screen = await openScreen(page, targets.route, { deadline });
     const app = page.frameLocator(screen.selector).first();
-    const shot = async (name) =>
-      diagDir &&
-      (await page
-        .screenshot({ path: join(diagDir, `prompt-${name}.png`) })
-        .catch(() => {}));
+    const shot = async (name) => diagDir && (await page.screenshot({ path: join(diagDir, `prompt-${name}.png`) }).catch(() => {}));
 
     // 1. Selected: click the element until the selection chip shows, prompt from the composer, wait for it to land.
     const s = (seen.selected = {
@@ -280,17 +237,11 @@ export async function drivePrompts({
     try {
       const before = snapshotSources(appDir);
       const selected = await until(
-        () =>
-          selectInFrame(page, screen.selector, targets.selector).catch(
-            () => false,
-          ),
+        () => selectInFrame(page, screen.selector, targets.selector).catch(() => false),
         Math.min(deadline, Date.now() + 60_000),
         700,
       );
-      if (!selected)
-        throw new Error(
-          `the element (${targets.selector}) could not be selected`,
-        );
+      if (!selected) throw new Error(`the element (${targets.selector}) could not be selected`);
       const base = await runCounts(page);
       await page.locator('[data-testid="composer-input"]').first().click();
       await page.keyboard.type(SELECTED_PROMPT);
@@ -298,11 +249,7 @@ export async function drivePrompts({
       const failed = await waitLanded(page, base, deadline);
       await shot("selected-landed");
       if (failed) throw new Error(failed);
-      await until(
-        async () => changedSources(before, snapshotSources(appDir)).length > 0,
-        Math.min(deadline, Date.now() + 15_000),
-        500,
-      );
+      await until(async () => changedSources(before, snapshotSources(appDir)).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
       s.changedFiles = changedSources(before, snapshotSources(appDir));
       s.shownInFrame = await until(
         async () =>
@@ -313,9 +260,7 @@ export async function drivePrompts({
         Math.min(deadline, Date.now() + 30_000),
         500,
       );
-      log(
-        `selected prompt changed ${s.changedFiles.join(", ") || "nothing"}${s.shownInFrame ? ", shown in the frame" : ""}`,
-      );
+      log(`selected prompt changed ${s.changedFiles.join(", ") || "nothing"}${s.shownInFrame ? ", shown in the frame" : ""}`);
       // ⌘Z, from the editor (not the app frame, which has the keyboard after the click).
       await page.keyboard.press("Escape");
       await page
@@ -323,12 +268,7 @@ export async function drivePrompts({
         .click({ position: { x: 4, y: 4 } })
         .catch(() => {});
       await page.keyboard.press("ControlOrMeta+z");
-      await until(
-        async () =>
-          changedSources(before, snapshotSources(appDir)).length === 0,
-        Math.min(deadline, Date.now() + 15_000),
-        500,
-      );
+      await until(async () => changedSources(before, snapshotSources(appDir)).length === 0, Math.min(deadline, Date.now() + 15_000), 500);
       s.undoneFiles = changedSources(before, snapshotSources(appDir));
       // Whatever ⌘Z did, the open prompt starts from the checkout as it was.
       restoreSources(appDir, before);
@@ -347,13 +287,8 @@ export async function drivePrompts({
     try {
       for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
       // Focus the first screen (its header selects it, F focuses it: SR-3), so the open run is about that screen.
-      const frame = page
-        .locator(screen.selector.replace(/ iframe\.ed-app$/, ""))
-        .first();
-      const focused = () =>
-        frame
-          .evaluate((el) => el.hasAttribute("data-focused"))
-          .catch(() => false);
+      const frame = page.locator(screen.selector.replace(/ iframe\.ed-app$/, "")).first();
+      const focused = () => frame.evaluate((el) => el.hasAttribute("data-focused")).catch(() => false);
       for (let i = 0; i < 3 && !(await focused()); i++) {
         await frame
           .locator('[data-testid="editor-frame-header"]')
@@ -364,10 +299,7 @@ export async function drivePrompts({
         await until(focused, Math.min(deadline, Date.now() + 3000), 200);
       }
       o.focused = await focused();
-      if (!o.focused)
-        throw new Error(
-          "the first screen could not be focused (its header, then F)",
-        );
+      if (!o.focused) throw new Error("the first screen could not be focused (its header, then F)");
       const before = snapshotSources(appDir);
       const base = await runCounts(page);
       await page.keyboard.press("ControlOrMeta+k");
@@ -376,11 +308,7 @@ export async function drivePrompts({
       const failed = await waitLanded(page, base, deadline);
       await shot("open-landed");
       if (failed) throw new Error(failed);
-      await until(
-        async () => changedSources(before, snapshotSources(appDir)).length > 0,
-        Math.min(deadline, Date.now() + 15_000),
-        500,
-      );
+      await until(async () => changedSources(before, snapshotSources(appDir)).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
       o.changedFiles = changedSources(before, snapshotSources(appDir));
       const file = join(appDir, targets.openFile);
       // When the run was an open one, the fake's line (for the log; the verdict is on the files).
@@ -413,15 +341,7 @@ export async function runPrompts(
   app,
   appDir,
   devUrl,
-  {
-    log = () => {},
-    timeoutMs = 240_000,
-    start = startInspa,
-    stop = stopInspa,
-    drive = drivePrompts,
-    env = {},
-    diagDir = null,
-  } = {},
+  { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = drivePrompts, env = {}, diagDir = null } = {},
 ) {
   const targets = promptTargets(app);
   const before = snapshotSources(appDir);
@@ -450,8 +370,6 @@ export async function runPrompts(
     restoreSources(appDir, before);
   }
   const verdict = judgePrompts(seen, targets);
-  log(
-    `${app.name}: prompts ${verdict.ok ? "passed" : `FAILED (${promptCell(verdict)})`}`,
-  );
+  log(`${app.name}: prompts ${verdict.ok ? "passed" : `FAILED (${promptCell(verdict)})`}`);
   return { ...verdict, seen };
 }

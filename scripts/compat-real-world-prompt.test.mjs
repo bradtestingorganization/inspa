@@ -1,22 +1,11 @@
 // Unit tests of the real-world apps' prompt stage (#1610): lib/real-world-prompt.mjs. No browser, no inspa and no
 // network: the process and the browser driver are faked; the checkout is a temp folder.
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { validateCanvas } from "./compat/lib/real-world-canvas.mjs";
-import {
-  failureKind,
-  realWorldBugs,
-  renderRealWorldReport,
-} from "./compat/lib/real-world-run.mjs";
+import { failureKind, realWorldBugs, renderRealWorldReport } from "./compat/lib/real-world-run.mjs";
 import {
   changedSources,
   FAKE_OPEN_LINE,
@@ -56,8 +45,7 @@ const canvas = (over = {}) => ({
 });
 const app = (over = {}) => ({ name: "demo", canvas: canvas(), ...over });
 const FILES = {
-  "src/components/Counter.tsx":
-    "export function Counter() { return <button>+</button>; }\n",
+  "src/components/Counter.tsx": "export function Counter() { return <button>+</button>; }\n",
   "src/pages/index.astro": "---\n---\n<h1>Hi</h1>\n",
   "src/layouts/Layout.astro": "<slot />\n",
   "node_modules/x/index.js": "module.exports = 1;\n",
@@ -88,27 +76,14 @@ describe("promptTargets", () => {
     });
   });
   it("uses canvas.prompt.page for the open prompt when the entry names the screen's page", () => {
-    expect(
-      promptTargets(
-        app({ canvas: canvas({ prompt: { page: "src/pages/index.astro" } }) }),
-      ).openFile,
-    ).toBe("src/pages/index.astro");
+    expect(promptTargets(app({ canvas: canvas({ prompt: { page: "src/pages/index.astro" } }) })).openFile).toBe("src/pages/index.astro");
   });
   it("validateCanvas accepts prompt.page and refuses a bad one", () => {
-    expect(
-      validateCanvas(
-        canvas({ prompt: { page: "src/pages/index.astro" } }),
-        'apps["demo"]',
-      ),
-    ).toEqual([]);
-    expect(
-      validateCanvas(canvas({ prompt: { page: "../x.tsx" } }), 'apps["demo"]'),
-    ).toEqual([
+    expect(validateCanvas(canvas({ prompt: { page: "src/pages/index.astro" } }), 'apps["demo"]')).toEqual([]);
+    expect(validateCanvas(canvas({ prompt: { page: "../x.tsx" } }), 'apps["demo"]')).toEqual([
       `apps["demo"].canvas.prompt.page must be the screen's page file in the app's folder`,
     ]);
-    expect(
-      validateCanvas(canvas({ prompt: { file: "a.tsx" } }), 'apps["demo"]')[0],
-    ).toMatch(/prompt: unknown key "file"/);
+    expect(validateCanvas(canvas({ prompt: { file: "a.tsx" } }), 'apps["demo"]')[0]).toMatch(/prompt: unknown key "file"/);
   });
 });
 
@@ -133,25 +108,17 @@ describe("judgePrompts", () => {
   it("an open run that landed in the shell, not the screen's page, is red", () => {
     const seen = good();
     seen.open.changedFiles = ["src/layouts/Layout.tsx"];
-    expect(judgePrompts(seen, TARGETS).open.error).toBe(
-      "landed in src/layouts/Layout.tsx, not src/Page.tsx",
-    );
+    expect(judgePrompts(seen, TARGETS).open.error).toBe("landed in src/layouts/Layout.tsx, not src/Page.tsx");
     seen.open.changedFiles = ["src/Page.tsx", "src/layouts/Layout.tsx"];
-    expect(judgePrompts(seen, TARGETS).open.error).toBe(
-      "also changed src/layouts/Layout.tsx (expected only src/Page.tsx)",
-    );
+    expect(judgePrompts(seen, TARGETS).open.error).toBe("also changed src/layouts/Layout.tsx (expected only src/Page.tsx)");
   });
   it("is red when the frame does not show the edit or ⌘Z did not revert", () => {
     let seen = good();
     seen.selected.shownInFrame = false;
-    expect(judgePrompts(seen, TARGETS).selected.error).toMatch(
-      /frame does not show the edit/,
-    );
+    expect(judgePrompts(seen, TARGETS).selected.error).toMatch(/frame does not show the edit/);
     seen = good();
     seen.selected.undoneFiles = ["src/Page.tsx"];
-    expect(judgePrompts(seen, TARGETS).selected.error).toBe(
-      "⌘Z left src/Page.tsx changed",
-    );
+    expect(judgePrompts(seen, TARGETS).selected.error).toBe("⌘Z left src/Page.tsx changed");
   });
   it("is red with the driver's error, when no file changed, or when a prompt never ran", () => {
     const seen = good();
@@ -195,9 +162,7 @@ describe("a red prompt in the nightly report and bugs", () => {
       stage: "prompt",
       title: "compat real-world: demo failing on main",
     });
-    expect(bugs[0].row).toContain(
-      "selected **fail**: landed in src/App.tsx, not src/Page.tsx; nothing selected pass",
-    );
+    expect(bugs[0].row).toContain("selected **fail**: landed in src/App.tsx, not src/Page.tsx; nothing selected pass");
   });
   it("files one bug per app however many stages failed, under the title a still-red app is found by", () => {
     const seen = good();
@@ -220,9 +185,7 @@ describe("a red prompt in the nightly report and bugs", () => {
     expect(report).toContain("| Routes | Canvas | Prompts | Outcome |");
     expect(report).toContain("Prompts: 3/4 landed in the expected file across 2 app(s)");
     expect(report).toContain("| pass (1/1 exact) | selected pass; nothing selected pass | pass |");
-    expect(report).toContain(
-      "| selected pass; nothing selected **fail**: landed in src/layouts/Layout.tsx, not src/Page.tsx | **fail** (product, prompt):",
-    );
+    expect(report).toContain("| selected pass; nothing selected **fail**: landed in src/layouts/Layout.tsx, not src/Page.tsx | **fail** (product, prompt):");
     expect(report).toMatch(/\| no-canvas \|.*\| - \| - \| pass \|/);
   });
 });
@@ -231,30 +194,17 @@ describe("snapshots", () => {
   it("sees changed, new and removed app files (astro included), skips node_modules and Inspa's own files, and restores them", () => {
     const dir = fresh(FILES);
     const before = snapshotSources(dir);
-    expect([...before.keys()].sort()).toEqual([
-      "src/components/Counter.tsx",
-      "src/layouts/Layout.astro",
-      "src/pages/index.astro",
-    ]);
-    writeFileSync(
-      join(dir, "src/pages/index.astro"),
-      FILES["src/pages/index.astro"] + FAKE_OPEN_LINE + OPEN_PROMPT + "\n",
-    );
+    expect([...before.keys()].sort()).toEqual(["src/components/Counter.tsx", "src/layouts/Layout.astro", "src/pages/index.astro"]);
+    writeFileSync(join(dir, "src/pages/index.astro"), FILES["src/pages/index.astro"] + FAKE_OPEN_LINE + OPEN_PROMPT + "\n");
     writeFileSync(join(dir, "src/New.tsx"), "x\n");
     rmSync(join(dir, "src/layouts/Layout.astro"));
     mkdirSync(join(dir, ".inspa"), { recursive: true });
     writeFileSync(join(dir, ".inspa/state.json"), "{}");
-    expect(changedSources(before, snapshotSources(dir))).toEqual([
-      "src/New.tsx",
-      "src/layouts/Layout.astro",
-      "src/pages/index.astro",
-    ]);
+    expect(changedSources(before, snapshotSources(dir))).toEqual(["src/New.tsx", "src/layouts/Layout.astro", "src/pages/index.astro"]);
     restoreSources(dir, before);
     expect(changedSources(before, snapshotSources(dir))).toEqual([]);
     expect(existsSync(join(dir, "src/New.tsx"))).toBe(false);
-    expect(readFileSync(join(dir, "src/layouts/Layout.astro"), "utf8")).toBe(
-      FILES["src/layouts/Layout.astro"],
-    );
+    expect(readFileSync(join(dir, "src/layouts/Layout.astro"), "utf8")).toBe(FILES["src/layouts/Layout.astro"]);
   });
 });
 
@@ -270,10 +220,7 @@ describe("runPrompts", () => {
     const stop = vi.fn(async () => {});
     const drive = vi.fn(async ({ appDir }) => {
       // What the fake agent does: the selected edit lands (and is undone), the open run's line lands in the page.
-      writeFileSync(
-        join(appDir, "src/pages/index.astro"),
-        FILES["src/pages/index.astro"] + FAKE_OPEN_LINE + OPEN_PROMPT + "\n",
-      );
+      writeFileSync(join(appDir, "src/pages/index.astro"), FILES["src/pages/index.astro"] + FAKE_OPEN_LINE + OPEN_PROMPT + "\n");
       return {
         selected: {
           error: null,
@@ -302,18 +249,13 @@ describe("runPrompts", () => {
     expect(stop).toHaveBeenCalledWith(child);
     expect(r.ok).toBe(true);
     // The checkout is put back for the next run.
-    expect(readFileSync(join(dir, "src/pages/index.astro"), "utf8")).toBe(
-      FILES["src/pages/index.astro"],
-    );
+    expect(readFileSync(join(dir, "src/pages/index.astro"), "utf8")).toBe(FILES["src/pages/index.astro"]);
   });
 
   it("a planted wrong-file open run turns the app red, and the checkout is still restored", async () => {
     const dir = fresh(FILES);
     const drive = async ({ appDir }) => {
-      writeFileSync(
-        join(appDir, "src/layouts/Layout.astro"),
-        "<slot />\n" + FAKE_OPEN_LINE + OPEN_PROMPT + "\n",
-      );
+      writeFileSync(join(appDir, "src/layouts/Layout.astro"), "<slot />\n" + FAKE_OPEN_LINE + OPEN_PROMPT + "\n");
       return {
         selected: {
           error: null,
@@ -330,12 +272,8 @@ describe("runPrompts", () => {
       drive,
     });
     expect(r.ok).toBe(false);
-    expect(r.open.error).toBe(
-      "landed in src/layouts/Layout.astro, not src/pages/index.astro",
-    );
-    expect(readFileSync(join(dir, "src/layouts/Layout.astro"), "utf8")).toBe(
-      FILES["src/layouts/Layout.astro"],
-    );
+    expect(r.open.error).toBe("landed in src/layouts/Layout.astro, not src/pages/index.astro");
+    expect(readFileSync(join(dir, "src/layouts/Layout.astro"), "utf8")).toBe(FILES["src/layouts/Layout.astro"]);
   });
 
   it("never throws: inspa failing to start or the driver throwing is a red row, and the checkout is restored", async () => {
@@ -365,8 +303,6 @@ describe("runPrompts", () => {
       drive: boom,
     });
     expect(r.open.error).toBe("inspa: browser crashed");
-    expect(readFileSync(join(dir, "src/components/Counter.tsx"), "utf8")).toBe(
-      FILES["src/components/Counter.tsx"],
-    );
+    expect(readFileSync(join(dir, "src/components/Counter.tsx"), "utf8")).toBe(FILES["src/components/Counter.tsx"]);
   });
 });
