@@ -113,8 +113,7 @@ export async function setUpAndFetch({ node, sampleDir, to, env, modules, preferO
     .filter(Boolean)
     .map((l) => JSON.parse(l));
   const last = lines.at(-1);
-  if (r.status !== 0 || last?.step !== "done")
-    throw new Error(`sample setup failed (exit ${r.status}, signal ${r.signal}): ${last?.error ?? r.error?.message ?? (r.stderr || r.stdout)}`);
+  if (r.status !== 0 || last?.step !== "done") throw new Error(`sample setup failed: ${last?.error ?? r.error?.message ?? r.stderr}`);
   const port = await freePort();
   const started = Date.now();
   const child = spawn(node, [join(to, "node_modules", "vite", "bin", "vite.js"), "--port", String(port), "--strictPort", "--host", "127.0.0.1"], {
