@@ -9,15 +9,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  git,
-  killTree,
-  makeDemoCopy,
-  product,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { git, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const TEMPLATE = path.join(product, "templates", "html-css");
 const SECTION = "components/site-header.html";
@@ -40,10 +32,7 @@ test.beforeAll(async ({ request }) => {
   app = makeDemoCopy(".e2e-explore-html-section-", TEMPLATE);
   // A third page that includes the shared header, as C07's Juniper Tea has index, shop and story.
   const pricing = readFileSync(path.join(app, "pricing.html"), "utf8");
-  writeFileSync(
-    path.join(app, "story.html"),
-    pricing.replace(/<h1([^>]*)>[^<]*<\/h1>/, "<h1$1>Story</h1>"),
-  );
+  writeFileSync(path.join(app, "story.html"), pricing.replace(/<h1([^>]*)>[^<]*<\/h1>/, "<h1$1>Story</h1>"));
   execFileSync("git", ["add", "story.html"], { cwd: app });
   execFileSync("git", ["commit", "-qm", "story page", "--no-gpg-sign"], {
     cwd: app,
@@ -64,28 +53,19 @@ test.beforeAll(async ({ request }) => {
   inspa = started.child;
   baseUrl = started.url;
   const headers = { origin: new URL(baseUrl).origin };
-  const made = await request.post(
-    new URL("/api/explore-drafts", baseUrl).toString(),
-    {
-      headers,
-      data: {
-        prompt: "A bolder header",
-        takes: 3,
-        name: "header",
-        parent: { route: "/", file: SECTION },
-      },
-      timeout: 150_000,
+  const made = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
+    headers,
+    data: {
+      prompt: "A bolder header",
+      takes: 3,
+      name: "header",
+      parent: { route: "/", file: SECTION },
     },
-  );
+    timeout: 150_000,
+  });
   expect(made.status(), await made.text()).toBe(200);
-  const explore = (
-    (await made.json()) as { explore: Array<{ id: string; files?: string[] }> }
-  ).explore;
-  expect(explore.map((e) => e.id)).toEqual([
-    "header-a",
-    "header-b",
-    "header-c",
-  ]);
+  const explore = ((await made.json()) as { explore: Array<{ id: string; files?: string[] }> }).explore;
+  expect(explore.map((e) => e.id)).toEqual(["header-a", "header-b", "header-c"]);
 });
 
 test.afterAll(async () => {
@@ -95,9 +75,7 @@ test.afterAll(async () => {
 
 const api = (p: string) => new URL(p, baseUrl).toString();
 
-test("×3 on <site-header> makes three HTML takes on the project's tokens", async ({
-  request,
-}) => {
+test("×3 on <site-header> makes three HTML takes on the project's tokens", async ({ request }) => {
   const headers = { origin: new URL(baseUrl).origin };
   const takes: string[] = [];
   for (const id of ["header-a", "header-b", "header-c"]) {
@@ -110,9 +88,7 @@ test("×3 on <site-header> makes three HTML takes on the project's tokens", asyn
       draft?: { files?: Record<string, string> };
     };
     const files = draft.files ?? draft.draft?.files ?? {};
-    expect(
-      Object.keys(files).filter((f) => /^[A-Z]\.(tsx|html)$/.test(f)),
-    ).toEqual(["A.html"]);
+    expect(Object.keys(files).filter((f) => /^[A-Z]\.(tsx|html)$/.test(f))).toEqual(["A.html"]);
     const html = files["A.html"]!;
     // Still the section: plain HTML, its placeholder kept, no JSX.
     expect(html).toContain('class="site-header"');
@@ -151,31 +127,19 @@ async function open(page: Page) {
 async function live(page: Page, id: string) {
   const frame = page.locator(`[data-frame="${id}"]`);
   // Fit every frame (⇧1) so this one's header is on screen, out of any text field.
-  await page.evaluate(() =>
-    (document.activeElement as HTMLElement | null)?.blur(),
-  );
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+!");
-  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute(
-    "data-flying",
-    "",
-  );
-  await frame
-    .getByTestId("editor-frame-header")
-    .click({ position: { x: 24, y: 10 } });
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
   await page.keyboard.press("Shift+@");
-  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute(
-    "data-flying",
-    "",
-  );
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", {
     timeout: 60_000,
   });
   return frame.locator("iframe").contentFrame();
 }
 
-test("pick B, Make it real: the section file is B, every page shows it, ⌘Z restores it", async ({
-  page,
-}, info) => {
+test("pick B, Make it real: the section file is B, every page shows it, ⌘Z restores it", async ({ page }, info) => {
   test.setTimeout(180_000);
   const headers = { origin: new URL(baseUrl).origin };
   const before = git(app, "status", "--porcelain", "-uall");
@@ -186,54 +150,34 @@ test("pick B, Make it real: the section file is B, every page shows it, ⌘Z res
     await expect(page.locator(`[data-frame="explore:${id}"]`)).toHaveCount(1, {
       timeout: 30_000,
     });
-  await page.evaluate(() =>
-    (document.activeElement as HTMLElement | null)?.blur(),
-  );
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+!");
-  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute(
-    "data-flying",
-    "",
-  );
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await page.screenshot({ path: info.outputPath("set.png") });
-  const pick = await page.request.post(
-    api("/api/explore-drafts/header-b/pick"),
-    { headers, data: { losers: ["header-a", "header-c"] } },
-  );
+  const pick = await page.request.post(api("/api/explore-drafts/header-b/pick"), { headers, data: { losers: ["header-a", "header-c"] } });
   expect(pick.status(), await pick.text()).toBe(200);
-  const real = await page.request.post(
-    api("/api/explore-drafts/header-b/make-real"),
-    { headers, data: { to: "route" } },
-  );
+  const real = await page.request.post(api("/api/explore-drafts/header-b/make-real"), { headers, data: { to: "route" } });
   expect(real.status(), await real.text()).toBe(200);
   const made = ((await real.json()) as { made: { files: string[] } }).made;
   expect(made.files).toEqual([SECTION]);
 
   // Only the section's file changed, to B's take.
   const after = git(app, "status", "--porcelain", "-uall");
-  const added = after
-    .split("\n")
-    .filter((l) => l && !before.split("\n").includes(l));
+  const added = after.split("\n").filter((l) => l && !before.split("\n").includes(l));
   expect(added.map((l) => l.trim().split(/\s+/).pop())).toEqual([SECTION]);
   expect(readFileSync(path.join(app, SECTION), "utf8")).toBe(takeB);
 
   // All three pages show B's header in their live frames.
   for (const p of PAGES) {
     const doc = await live(page, p.id);
-    await expect(
-      doc.locator('header.site-header[data-inspa-edit="b"]'),
-    ).toHaveCount(1, { timeout: 30_000 });
+    await expect(doc.locator('header.site-header[data-inspa-edit="b"]')).toHaveCount(1, { timeout: 30_000 });
     // Drawn from B's take as written: its style is the project's token.
-    await expect(doc.locator("header.site-header")).toHaveAttribute(
-      "style",
-      /var\(--color-/,
-    );
+    await expect(doc.locator("header.site-header")).toHaveAttribute("style", /var\(--color-/);
   }
   await page.screenshot({ path: info.outputPath("made-real.png") });
 
   // ⌘Z: one undo step puts the section back byte-for-byte.
-  await page.evaluate(() =>
-    (document.activeElement as HTMLElement | null)?.blur(),
-  );
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("ControlOrMeta+z");
   await expect
     .poll(() => readFileSync(path.join(app, SECTION)).equals(original), {
@@ -246,9 +190,7 @@ test("pick B, Make it real: the section file is B, every page shows it, ⌘Z res
     await expect(doc.locator("header.site-header")).toHaveCount(1, {
       timeout: 30_000,
     });
-    await expect(
-      doc.locator('header.site-header[data-inspa-edit="b"]'),
-    ).toHaveCount(0, { timeout: 30_000 });
+    await expect(doc.locator('header.site-header[data-inspa-edit="b"]')).toHaveCount(0, { timeout: 30_000 });
   }
   await page.screenshot({ path: info.outputPath("undone.png") });
 });
