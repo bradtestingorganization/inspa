@@ -9,13 +9,7 @@ import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -54,42 +48,28 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-const source = () =>
-  readFileSync(join(app, "src", "billing", "InvoicesPage.tsx"), "utf8");
+const source = () => readFileSync(join(app, "src", "billing", "InvoicesPage.tsx"), "utf8");
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator("iframe.ed-app")).toHaveAttribute(
-    "data-loaded",
-    "",
-    { timeout: 60_000 },
-  );
+  await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator("iframe.ed-app").locator("h1")).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute(
-    "data-boxes",
-    /[1-9]/,
-    { timeout: 30_000 },
-  );
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
 /** The middle of `selector`'s first match inside the frame, on screen. */
 async function middle(page: Page, selector: string) {
-  const f = await page
-    .locator("iframe.ed-app")
-    .evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
   const r = await page
     .frameLocator("iframe.ed-app")
     .locator(selector)
@@ -104,9 +84,7 @@ async function middle(page: Page, selector: string) {
   };
 }
 
-test("first open shows the hint; click → edit in place → source changed → hint gone, and it never returns", async ({
-  page,
-}) => {
+test("first open shows the hint; click → edit in place → source changed → hint gone, and it never returns", async ({ page }) => {
   await open(page);
   const hint = page.getByTestId("editor-first-edit-hint");
   await expect(hint).toBeVisible();
@@ -131,11 +109,7 @@ test("first open shows the hint; click → edit in place → source changed → 
   });
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Bills");
-  const typed = page.waitForResponse(
-    (r) =>
-      r.request().method() === "POST" &&
-      new URL(r.url()).pathname === "/api/text-edit",
-  );
+  const typed = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/text-edit");
   await page.keyboard.press("Enter");
   expect((await typed).status()).toBe(200);
   await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
@@ -159,17 +133,14 @@ test("Got it dismisses the hint for good", async ({ page }) => {
   await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(0);
 });
 
-test("an inspector edit is a first landed edit too: click a pill → spacing X ↑ ↵ → source changed → hint gone", async ({
-  page,
-}) => {
+test("an inspector edit is a first landed edit too: click a pill → spacing X ↑ ↵ → source changed → hint gone", async ({ page }) => {
   // A fresh browser context: the hint shows again here (seen is per machine, in localStorage).
   await open(page);
   const hint = page.getByTestId("editor-first-edit-hint");
   await expect(hint).toBeVisible();
   // The app's source as git sees it (the first test's edit is already in it): the write lands in StatusPill's CSS or
   // at its call site.
-  const changed = () =>
-    execFileSync("git", ["diff", "--", "src"], { cwd: app, encoding: "utf8" });
+  const changed = () => execFileSync("git", ["diff", "--", "src"], { cwd: app, encoding: "utf8" });
   const before = changed();
 
   // Click a status pill (hovered until the overlay names it StatusPill: its boxes may still be the loading screen's).
@@ -177,25 +148,16 @@ test("an inspector edit is a first landed edit too: click a pill → spacing X �
     const m = await middle(page, ".invoice-table .pill");
     await page.mouse.move(5, 450);
     await page.mouse.move(m.x, m.y);
-    await expect(page.getByTestId("editor-hover")).toHaveAttribute(
-      "data-name",
-      "StatusPill",
-      { timeout: 1000 },
-    );
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill", { timeout: 1000 });
   }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByTestId("editor-inspector")).toHaveAttribute(
-    "data-state",
-    "open",
-    { timeout: 15_000 },
-  );
+  await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open", { timeout: 15_000 });
 
   // The inspector's Design tab: spacing X one step up, written on ↵ (V3-07).
   const spacing = page.getByTestId("editor-design-spacing-head");
   await expect(spacing).toBeVisible({ timeout: 15_000 });
-  if ((await spacing.getAttribute("aria-expanded")) !== "true")
-    await spacing.click();
+  if ((await spacing.getAttribute("aria-expanded")) !== "true") await spacing.click();
   const padX = page.getByTestId("editor-field-pad-x").locator("input");
   await padX.focus();
   await page.keyboard.press("ArrowUp");
