@@ -12,7 +12,8 @@
  * exactly that JSX text with core's `editJsxText` and records it as a `text` session step,
  * so it shows in History, undoes like any step, and goes into the session handoff.
  * With `text` (what the element shows), text from an expression is traced to its source
- * literal (#337: a prop at a call site, a constant or label map, seed data) and that literal
+ * literal (#337: a prop at a call site, a constant or label map, seed data; #1005: a `t("key")`
+ * string in a locale JSON file, `kind: "locale"` with the key as `via`) and that literal
  * is rewritten; `at` pins the literal the designer was shown. No single literal answers
  * `untraced` / `ambiguous` with `agent: true` and the UI hands the change to the agent.
  * Refusals answer 422 `{ ok: false, reason, expr?, error }` (`expression`, `mixed`, `empty`,
@@ -98,29 +99,54 @@ export function createTextEditApi(opts: EditApiOptions) {
   const st = editState(opts);
   const { history } = st;
 
-  async function handleTextEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function handleTextEdit(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
     const queuedAt = Date.now();
-    let body: { src: string; usage?: string; text: string; expect?: string; at?: string };
+    let body: {
+      src: string;
+      usage?: string;
+      text: string;
+      expect?: string;
+      at?: string;
+    };
     let route: string | undefined;
     try {
       const raw = JSON.parse(await readBody(req)) as Record<string, unknown>;
-      if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
-      if (typeof raw.src !== "string" || !raw.src.trim()) throw new BadRequest("src is required");
-      if (typeof raw.text !== "string") throw new BadRequest("text is required");
+      if (!raw || typeof raw !== "object")
+        throw new BadRequest("Body must be a JSON object");
+      if (typeof raw.src !== "string" || !raw.src.trim())
+        throw new BadRequest("src is required");
+      if (typeof raw.text !== "string")
+        throw new BadRequest("text is required");
       route = parseRoute(raw.route);
       body = {
         src: raw.src,
         text: raw.text,
-        ...(typeof raw.usage === "string" && raw.usage ? { usage: raw.usage } : {}),
+        ...(typeof raw.usage === "string" && raw.usage
+          ? { usage: raw.usage }
+          : {}),
         ...(typeof raw.expect === "string" ? { expect: raw.expect } : {}),
         ...(typeof raw.at === "string" && raw.at ? { at: raw.at } : {}),
       };
     } catch (e) {
-      const error = e instanceof BadRequest ? e.message : "Body must be JSON: { src, text }";
-      return sendJson(res, 400, { ok: false, error, reason: "invalid-request" });
+      const error =
+        e instanceof BadRequest
+          ? e.message
+          : "Body must be JSON: { src, text }";
+      return sendJson(res, 400, {
+        ok: false,
+        error,
+        reason: "invalid-request",
+      });
     }
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
-      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
+      return sendJson(res, 409, {
+        ok: false,
+        error: "Another edit is still running. Wait for it to finish.",
+        reason: "busy",
+      });
     }
     st.busy = true;
     try {
@@ -128,26 +154,38 @@ export function createTextEditApi(opts: EditApiOptions) {
       if (session) {
         try {
           if ((await handEditedFiles(session)).length) {
-            await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+            await checkpoint(session, {
+              kind: "manual",
+              summary: "Edits made outside Inspa",
+            });
           }
         } catch {
           /* best effort */
         }
       }
-      const snap = session ? undefined : await snapshot(opts.root).catch(() => undefined);
+      const snap = session
+        ? undefined
+        : await snapshot(opts.root).catch(() => undefined);
       let result;
       try {
         result = await editJsxText(opts.root, body);
       } catch (e) {
         if (e instanceof TextEditError) {
-          return sendJson(res, 422, { ok: false, error: e.message, reason: e.reason, ...(e.expr !== undefined ? { expr: e.expr } : {}) });
+          return sendJson(res, 422, {
+            ok: false,
+            error: e.message,
+            reason: e.reason,
+            ...(e.expr !== undefined ? { expr: e.expr } : {}),
+          });
         }
         throw e;
       }
       const wroteAt = Date.now();
       const prompt = textStepPrompt(result.oldText, result.text);
       const diffs = [result.diff];
-      history.add(historyStep({ prompt, src: result.src, files: [result.file], diffs }));
+      history.add(
+        historyStep({ prompt, src: result.src, files: [result.file], diffs }),
+      );
       let step: number | undefined;
       if (session) {
         try {
@@ -155,7 +193,13 @@ export function createTextEditApi(opts: EditApiOptions) {
           await checkpointDirect(
             st.timings,
             session,
-            { kind: "text", prompt, src: result.src, summary: `Changed the text in ${result.file}`, ...(route ? { route } : {}) },
+            {
+              kind: "text",
+              prompt,
+              src: result.src,
+              summary: `Changed the text in ${result.file}`,
+              ...(route ? { route } : {}),
+            },
             queuedAt,
             wroteAt,
           );
@@ -180,10 +224,17 @@ export function createTextEditApi(opts: EditApiOptions) {
     }
   }
 
-  return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+  return function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string,
+  ): boolean {
     if (path === "/api/text") {
       if (req.method !== "GET") {
-        res.writeHead(405, { allow: "GET", "content-type": "application/json" });
+        res.writeHead(405, {
+          allow: "GET",
+          "content-type": "application/json",
+        });
         res.end(JSON.stringify({ error: "Use GET" }));
         return true;
       }
@@ -195,21 +246,44 @@ export function createTextEditApi(opts: EditApiOptions) {
       }
       const shown = q.get("text");
       const started = performance.now();
-      const timed = () => res.setHeader("server-timing", textServerTiming(performance.now() - started, takeLoopMax()));
-      inspectText(opts.root, src, q.get("usage") || undefined, shown === null ? undefined : shown).then(
+      const timed = () =>
+        res.setHeader(
+          "server-timing",
+          textServerTiming(performance.now() - started, takeLoopMax()),
+        );
+      inspectText(
+        opts.root,
+        src,
+        q.get("usage") || undefined,
+        shown === null ? undefined : shown,
+      ).then(
         (info) => (timed(), sendJson(res, 200, info)),
-        (e: unknown) => (timed(), sendJson(res, 500, { error: (e as Error).message })),
+        (e: unknown) => (
+          timed(),
+          sendJson(res, 500, { error: (e as Error).message })
+        ),
       );
       return true;
     }
     if (path === "/api/text-edit") {
       if (req.method !== "POST") {
-        res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+        res.writeHead(405, {
+          allow: "POST",
+          "content-type": "application/json",
+        });
         res.end(JSON.stringify({ error: "Use POST" }));
         return true;
       }
       handleTextEdit(req, res).catch((e: unknown) => {
-        if (!res.headersSent) sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "text-edit-failed" }));
+        if (!res.headersSent)
+          sendJson(
+            res,
+            ...failure(e, {
+              ok: false,
+              error: (e as Error).message,
+              reason: "text-edit-failed",
+            }),
+          );
       });
       return true;
     }

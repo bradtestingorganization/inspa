@@ -3,7 +3,9 @@
  * (@inspa/kit/surfaces.css, menu.css):
  *
  * - **Banner** (SF-6): the one banner that is true right now, top centre between the islands, from the session's
- *   `banners` signals by priority (banners.ts).
+ *   `banners` signals by priority (banners.ts). V3-11 SF-8 (#1432): the app stopped ("! The app stopped responding on
+ *   /invoices · Restart app") and inspa gone (Disconnected) are errors: a 1.5 px danger ring, a "!" mark and words,
+ *   never colour alone, and `role="alert"` (a warn or quiet banner keeps `role="status"`).
  * - **Toasts** (SF-4): bottom left, newest last, three at most; the pointer on the stack pauses every timer.
  * - **Context menu** (SF-3): opened by `openMenu` at the pointer with a registered target's items; type to filter,
  *   arrows walk, ↵ runs, Esc closes it alone (it stops there, so an open island popover stays) and focus goes back.
@@ -19,7 +21,7 @@ import "@inspa/kit/menu.css";
 import "./surfaces.css";
 import { liquid } from "@inspa/kit/motion";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { useSession, useView, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { useLiquid } from "../useLiquid.js";
 import { useGlidePill } from "./useGlidePill.js";
 import { useLeaving } from "./useLeaving.js";
@@ -77,9 +79,33 @@ export function Surfaces() {
  */
 const VIEWING_ENTER = { spring: "glide", origin: "50% 0%", y: -12 } as const;
 
+/** V3-11 MO-SF-14: the SF-8 banners (the app stopped, inspa gone) enter the same way: from above, on glide. */
+const GLIDES_IN = new Set(["viewing", "app", "disconnected"]);
+
+/** The screen the SF-8 banner names: the focused frame, else the selected one, else the first live screen. */
+function useStoppedRoute(): string | null {
+  const focused = useView((s) => s.focusedFrame);
+  const selected = useView((s) => s.selected);
+  return useDoc((s) => {
+    const live = s.frames.filter((f) => !f.draft && f.route);
+    const pick = live.find((f) => f.id === focused) ?? live.find((f) => f.id === selected) ?? live[0];
+    return pick?.route ?? null;
+  });
+}
+
 function BannerSlot() {
   const signals = useSession((s) => s.banners);
-  const appState = useSession((s) => s.app.state);
+  const app = useSession((s) => s.app.state);
+  const managed = useSession((s) => s.app.managed);
+  const route = useStoppedRoute();
+  const commands = useCommands();
+  // SF-8: Restart app turns the island to Starting at once, but the banner stays (its button says Restarting) until the
+  // app answers again; it leaves when the status says running.
+  const stoppedBefore = useRef(false);
+  if (app === "stopped") stoppedBefore.current = true;
+  else if (app !== "starting") stoppedBefore.current = false;
+  const restarting = app === "starting" && stoppedBefore.current;
+  const appState = restarting ? "stopped" : app;
   const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
   // Viewing a History step (V3-10 / SF-10): "Viewing 1 turn ago · read-only" (or "Viewing 13:30").
   const viewingObj = useView((s) => s.historyViewing);
@@ -92,7 +118,7 @@ function BannerSlot() {
     : null;
   const view = useViewApi();
   const banner = pickBanner({
-    ...sessionSignals({ banners: signals, app: { state: appState } }, following),
+    ...sessionSignals({ banners: signals, app: { state: appState, managed } }, following, route),
     ...(viewingLabel ? { viewing: viewingLabel } : {}),
   });
   // Esc while viewing (SF-6): Back to now, only while the Viewing banner is the one showing (a build broken or Following
@@ -158,14 +184,30 @@ function BannerSlot() {
         <Soft
           key={b.kind}
           closing={closing}
-          {...(b.kind === "viewing" ? VIEWING_ENTER : {})}
+          {...(GLIDES_IN.has(b.kind) ? VIEWING_ENTER : {})}
           className={`v-banner v-banner--${b.tone}`}
-          role={closing ? undefined : "status"}
+          role={closing ? undefined : b.tone === "err" ? "alert" : "status"}
           data-testid={closing ? "editor-banner-leaving" : "editor-banner"}
           data-surface="banner"
           data-kind={b.kind}
         >
+          {b.kind === "app" || b.kind === "disconnected" ? (
+            <i className="ed-banner-mark" aria-hidden="true">
+              !
+            </i>
+          ) : null}
           {b.kind === "viewing" ? <BannerText text={b.text} testId={closing ? undefined : "history-viewing"} /> : b.text}
+          {b.action === "restart-app" && (
+            <button
+              type="button"
+              className="p"
+              disabled={restarting || closing}
+              onClick={() => void commands.restartApp?.()}
+              data-testid={closing ? undefined : "editor-banner-restart"}
+            >
+              {restarting ? "Restarting" : "Restart app"}
+            </button>
+          )}
           {b.kind === "viewing" && (
             <button
               type="button"

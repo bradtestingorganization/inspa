@@ -58,6 +58,22 @@ class FakeApp {
         res.on("close", () => this.streams.delete(res));
         return;
       }
+      // An identity provider on another origin, and other origins that are no sign-in.
+      if (req.url === "/settings?sso=1" && !this.signedIn) {
+        res.writeHead(302, { Location: "https://accounts.example.com/oauth/authorize?client_id=ledgerly&redirect_uri=%2Fsettings" });
+        res.end();
+        return;
+      }
+      if (req.url === "/settings?away=1") {
+        res.writeHead(302, { Location: "https://example.com/pricing" });
+        res.end();
+        return;
+      }
+      if (req.url === "/settings?ftp=1") {
+        res.writeHead(302, { Location: "ftp://accounts.example.com/login" });
+        res.end();
+        return;
+      }
       if (req.url === "/elsewhere") {
         res.writeHead(302, { Location: "https://id.example.com/login" });
         res.end();
@@ -225,7 +241,57 @@ describe("sign-in (FR-8, #442)", () => {
     ]);
   });
 
-  it("leaves out a script's fetch, a redirect to another origin, and a route no frame shows", async () => {
+  it("a 302 to another origin's /oauth/authorize sets sign-in with the provider, and back to live once signed in (#951)", async () => {
+    const res = await navigate(proxy, "/settings?sso=1");
+    expect(res.status).toBe(302);
+    await until(() => frameEvents().length > 0, "a frame status");
+    await tracker.idle();
+    expect(frameEvents()).toEqual([
+      {
+        type: "frames.status.changed",
+        frameId: "settings",
+        status: {
+          kind: "sign-in",
+          from: "/settings?sso=1",
+          to: "/oauth/authorize?client_id=ledgerly&redirect_uri=%2Fsettings",
+          provider: "https://accounts.example.com",
+        },
+      },
+    ]);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+    app.signedIn = true;
+    await navigate(proxy, "/settings");
+    await until(() => frameEvents().length > 1, "live again");
+    expect(frameEvents()[1]).toEqual({ type: "frames.status.changed", frameId: "settings", status: { kind: "live" } });
+  });
+
+  it("keeps a provider's path alone when its query is longer than a route can be (#951)", async () => {
+    tracker.signal({
+      kind: "redirect",
+      from: "/settings",
+      to: null,
+      status: 302,
+      provider: "https://accounts.example.com",
+      offsite: `/oauth/authorize?state=${"x".repeat(2100)}`,
+    });
+    await tracker.idle();
+    expect(frameEvents()).toEqual([
+      {
+        type: "frames.status.changed",
+        frameId: "settings",
+        status: { kind: "sign-in", from: "/settings", to: "/oauth/authorize", provider: "https://accounts.example.com" },
+      },
+    ]);
+  });
+
+  it("leaves out another origin's page that is no sign-in, and a redirect to a scheme other than http or https (#951)", async () => {
+    await navigate(proxy, "/settings?away=1");
+    await navigate(proxy, "/settings?ftp=1");
+    await tracker.idle();
+    expect(frameEvents()).toEqual([]);
+  });
+
+  it("leaves out a script's fetch, a route no frame shows, and a provider's sign-in for a route no frame shows", async () => {
     await navigate(proxy, "/settings", "empty");
     await navigate(proxy, "/elsewhere");
     await navigate(proxy, "/invoices");
@@ -342,6 +408,19 @@ describe("crashed (FR-8, #442)", () => {
     ]);
     for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
     expect(tracker.all().map((e) => e.frameId)).toEqual(["invoices", "settings"]);
+  });
+
+  it("takes reports for the editor's state frames of a screen (spread states, sizes, themes, pins), not for other ids (#951)", async () => {
+    for (const id of ["invoices~state-empty", "invoices~size-768", "invoices~theme-dark", "invoices~pin-modal", "invoices~state-empty~size-768"]) {
+      expect(await tracker.report({ frameId: id, status: crash() })).toEqual(crash());
+      expect(tracker.status(id)).toEqual(crash());
+      expect(await tracker.report({ frameId: id, status: { kind: "live" } })).toEqual({ kind: "live" });
+    }
+    expect(tracker.status("invoices")).toBeUndefined();
+    for (const id of ["invoices~", "invoices~other-x", "invoices-copy", "main-invoices~state-empty", "nope~state-empty"]) {
+      expect(await tracker.report({ frameId: id, status: crash() })).toBeNull();
+    }
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
   });
 
   it("a live report never clears a sign-in or a snapshot, and a frame on a snapshot keeps it when its page throws", async () => {
@@ -555,6 +634,75 @@ describe("webpack rebuilds (FR-8, #950)", () => {
     await until(() => received.join("").includes('"c3"'), "the relayed events");
     expect(received.join("")).toContain("data: \uD83D\uDC93\n\n");
     ctrl.abort();
+  });
+
+  it("Next with Turbopack: connect clears nothing, a broken build keeps the crash, an update clears it and its built clears nothing", async () => {
+    await tracker.report({ frameId: "invoices", status: crash });
+    const ws = await socketAt("/_next/webpack-hmr");
+    await until(() => app.hmr.size === 1, "the socket");
+    // What hot-reloader-turbopack.js (Next 15.5) says on connect: turbopack-connected, then sync with hash "".
+    app.broadcast({ action: "turbopack-connected", data: { sessionId: 7 } });
+    app.broadcast({ action: "sync", errors: [], warnings: [], hash: "", versionInfo: {}, debug: {}, devIndicator: {} });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
+    // A compile that broke: Turbopack holds the updates back and says built with formatIssue's text.
+    const issue = { message: "./src/InvoiceTable.tsx:3:1\nModule not found: Can't resolve './Missing'\n" };
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "built", hash: "1", errors: [issue], warnings: [] });
+    await until(() => !tracker.build().ok, "the broken build");
+    expect(tracker.build()).toMatchObject({ ok: false, source: { file: "src/InvoiceTable.tsx", line: 3, column: 1 } });
+    expect(tracker.status("invoices")).toEqual(crash);
+    // A compile that changed nothing in the page (a server-only change): building then built, no update.
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "built", hash: "2", errors: [], warnings: [] });
+    await until(() => tracker.build().ok, "the fixed build");
+    expect(tracker.status("invoices")).toEqual(crash);
+    // The fix reaches the page as a turbopack-message: that clears the crash.
+    app.broadcast({ action: "building" });
+    app.broadcast({ action: "turbopack-message", data: [{ resource: { path: "src/InvoiceTable.tsx", headers: {} }, type: "partial", instruction: {} }] });
+    await until(() => tracker.status("invoices") === undefined, "the crash cleared");
+    // The page throws again and the overlay posts it: the built that follows the update must not clear it.
+    await tracker.report({ frameId: "invoices", status: crash });
+    app.broadcast({ action: "built", hash: "3", errors: [], warnings: [] });
+    await settle();
+    expect(tracker.status("invoices")).toEqual(crash);
+    ws.close();
+  });
+
+  it("Next webpack: a rebuild whose hash did not move clears nothing", () => {
+    void tracker.report({ frameId: "invoices", status: crash });
+    return tracker
+      .idle()
+      .then(() => {
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "sync", hash: "a1", errors: [] } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "a1", errors: [] } });
+        expect(tracker.status("invoices")).toEqual(crash);
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "b2", errors: [] } });
+        expect(tracker.status("invoices")).toBeUndefined();
+        return tracker.report({ frameId: "invoices", status: crash });
+      })
+      .then(() => {
+        // A broken edit, then its revert: the page never ran the broken hash, so the revert to b2 runs nothing.
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "x9", errors: ["./src/InvoiceTable.tsx:1:1\nboom"] } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "b2", errors: [] } });
+        expect(tracker.status("invoices")).toEqual(crash);
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 5, message: { action: "built", hash: "d4", errors: [] } });
+        expect(tracker.status("invoices")).toBeUndefined();
+        // A socket that closed forgets it was Turbopack's: a new socket with that number is read as webpack again.
+        tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "turbopack-connected", data: {} } });
+        tracker.signal({ kind: "relay-lost", via: "next", socket: 6 });
+        return tracker.report({ frameId: "invoices", status: crash });
+      })
+      .then(() => {
+        tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "building" } });
+        tracker.signal({ kind: "hmr", via: "next", socket: 6, message: { action: "built", hash: "c3", errors: [] } });
+        expect(tracker.status("invoices")).toBeUndefined();
+      });
   });
 
   it("reads a rebuild per socket: a build started on one socket and ended on another is no rebuild, and a lost socket forgets its start", () => {

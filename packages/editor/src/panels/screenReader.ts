@@ -4,9 +4,15 @@
  * screen this loads its page in a hidden iframe at the frame's size (in the viewport but transparent, inert and
  * hidden from assistive tech, so the browser doesn't throttle it), asks it `inspa:get-audit` once it says ready, and
  * removes it. One screen at a time; an answer is kept for a short while so the panel and the rail's sweep share it.
+ *
+ * The hidden page is a real app running, so it counts in the live-frame budget (master doc › E03 SH-3: "how many real
+ * apps can run at once is the budget", 8 at most, #1518): it starts only while the canvas runs fewer than MAX_LIVE live
+ * frames, and it gives its slot back the moment the canvas fills the budget (it is removed before the next task, with
+ * no answer kept), so the canvas plus the reader never run more than MAX_LIVE apps. The next sweep tries again.
  */
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
+import { MAX_LIVE } from "../lod.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
 
 /** How long a hidden page may take to load and answer. */
@@ -19,7 +25,19 @@ const FRESH_MS = 15_000;
 const cache = new Map<string, { at: number; elements: unknown[] }>();
 let queue: Promise<unknown> = Promise.resolve();
 
+/** The canvas's live frames: the apps it runs now. */
+function canvasLive(): number {
+  return document.querySelectorAll("[data-frame] iframe").length;
+}
+
+/** Whether a hidden page fits in the live-frame budget next to `live` live frames. */
+export function hiddenFits(live: number): boolean {
+  return live + 1 <= MAX_LIVE;
+}
+
 function load(f: Frame & { src: string }, origin: string): Promise<unknown[] | null> {
+  // No slot left: the canvas's live frames have the whole budget.
+  if (!hiddenFits(canvasLive())) return Promise.resolve(null);
   return new Promise((resolve) => {
     const iframe = document.createElement("iframe");
     iframe.src = f.src;
@@ -42,6 +60,7 @@ function load(f: Frame & { src: string }, origin: string): Promise<unknown[] | n
     const bridge = createBridge(window, () => iframe.contentWindow, origin);
     let asking: ReturnType<typeof setInterval> | undefined;
     const done = (els: unknown[] | null) => {
+      full.disconnect();
       clearTimeout(timer);
       clearTimeout(settle);
       clearInterval(asking);
@@ -70,6 +89,12 @@ function load(f: Frame & { src: string }, origin: string): Promise<unknown[] | n
       if (latest === null) asking = setInterval(ask, 1000);
     });
     const timer = setTimeout(() => done(latest), READ_MS);
+    // The canvas wants the slot back (a zoom in, a pan, a selection mounted another live frame): leave now, with no
+    // answer, before the page runs one more task over the budget.
+    const full = new MutationObserver(() => {
+      if (!hiddenFits(canvasLive())) done(null);
+    });
+    full.observe(document.body, { childList: true, subtree: true });
     document.body.appendChild(iframe);
   });
 }
