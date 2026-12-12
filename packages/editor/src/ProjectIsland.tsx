@@ -142,7 +142,7 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
 }
 
 /** The chip's accessible name: what it says, as a sentence (V3-05 › Keys and accessibility › Status). */
-const SPOKEN = { running: "App running", starting: "App starting", stopped: "App stopped, show why" } as const;
+const SPOKEN = { running: "App running", starting: "App starting", stopped: "App stopped, show why", disconnected: "Disconnected: inspa stopped" } as const;
 
 /**
  * SH-10 / V3-05: the app status chip. Running (--ok-soft, a live dot), Starting (--warn-soft, a turning quarter

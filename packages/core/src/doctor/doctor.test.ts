@@ -299,7 +299,8 @@ describe("checkAgent", () => {
     const r = checkAgent("/a", fakeDeps({ env: { INSPA_AGENT: " Claude " } }).deps);
     expect(r).toMatchObject({ ok: false, severity: "error" });
     expect(r.message).toContain("ships with Inspa");
-    expect(r.fix).toContain("npm ci");
+    expect(r.fix).toContain("Reinstall Inspa");
+    expect(r.fix).not.toMatch(/npm ci/); // #1390
   });
 
   it("passes for the fake agent without looking for the SDK", () => {
@@ -453,8 +454,7 @@ describe("claudeSignInStatus / checkSignIn (#184)", () => {
 
 describe("openaiSignInStatus / checkSignIn for openai (#530)", () => {
   const home = "/home/d";
-  const deps = (env: Record<string, string>, files: Record<string, string> = {}) =>
-    fakeDeps({ env: { INSPA_AGENT: "openai", ...env }, files }).deps;
+  const deps = (env: Record<string, string>, files: Record<string, string> = {}) => fakeDeps({ env: { INSPA_AGENT: "openai", ...env }, files }).deps;
 
   it("accepts OPENAI_API_KEY / CODEX_API_KEY", () => {
     expect(openaiSignInStatus(deps({ OPENAI_API_KEY: "sk" }))).toEqual({ signedIn: true, via: "OPENAI_API_KEY" });

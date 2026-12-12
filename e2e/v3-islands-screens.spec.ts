@@ -11,7 +11,8 @@
 // 6. First open, Library included, logs no TypeError from a Library preview; "Needs data" reads at ≥ 4.5:1 in light and dark.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -38,6 +39,10 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-v3-isl-scr-");
   // A design's branch, as V3-05 › 11 draws it.
   execFileSync("git", ["checkout", "-q", "-b", BRANCH], { cwd: app });
+  // Ledgerly is all on-token since #1464 (an auto margin is no longer a finding), so test 3's Checks badge needs one
+  // real off-token value to count, as checks-first-open.spec.ts gives it. Committed, so the tree stays clean.
+  appendFileSync(join(app, "src/layout/Sidebar.css"), "\n.sidebar__help {\n  margin-bottom: 13px;\n}\n");
+  execFileSync("git", ["commit", "-q", "-am", "an off-token value for Checks", "--no-gpg-sign"], { cwd: app });
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app, { INSPA_AGENT: "fake" });
   inspa = started.child;

@@ -29,9 +29,10 @@ import { PICKED_MIX, pickedTake, readIntent, type IntentRecord, type IntentTake 
 import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
 import { discoverRoutes } from "./routes.js";
-import { addRouteDeclaration, checkRoutePath, RouteWireError, type RouteWireReason } from "./route-wire.js";
+import { addRouteDeclaration, checkRoutePath, repointRouteDeclaration, RouteWireError, type RouteWireReason } from "./route-wire.js";
 import { screenScope } from "./screen-scope.js";
 import { clipText, safeText } from "./pr-body.js";
+import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
 export const PROTO_ROUTE = "/__inspa/proto";
@@ -587,6 +588,11 @@ export interface DraftPageInput {
   route?: string;
   /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder page without one. */
   draft?: string;
+  /**
+   * Make it a page (#1462; SR-3's "no page of its own yet" card): the route is declared already but draws no page of
+   * its own, so its declaration is pointed at the new page instead of a route being added. Needs `route`.
+   */
+  existing?: boolean;
 }
 
 export interface DraftPage {
@@ -625,11 +631,14 @@ export function draftPageSource(component: string, title: string): string {
  * or neither: when the route can't be added (no router config inspa can read, a duplicate, several router files),
  * the page file and any folder made for it are removed again and the refusal is thrown as a {@link DraftPageError}
  * with the route-wire reason. The caller records the writes as one session step, so one Undo takes back both.
+ * With `existing` (Make it a page, #1462) the route is one the app declares already with no page of its own: its
+ * declaration is pointed at the new page (`repointRouteDeclaration`) instead, refusing `not-found` / `has-page`.
  */
 export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   const name = String(input.name ?? "").trim();
   const route = input.route?.trim() || proposedRoute(name);
   if (!route) throw new DraftPageError("Name the screen first: its route comes from its name", "invalid");
+  if (input.existing && !input.route?.trim()) throw new DraftPageError("Say which route gets the page, e.g. /settings", "invalid");
   try {
     checkRoutePath(route);
   } catch (e) {
@@ -664,7 +673,7 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, code);
   try {
-    const wired = addRouteDeclaration(root, route, file, component);
+    const wired = (input.existing ? repointRouteDeclaration : addRouteDeclaration)(root, route, file, component);
     return {
       route,
       file,
@@ -685,6 +694,77 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
 function titleOfSlug(slug: string): string {
   const words = slug.replace(/-+/g, " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Page";
+}
+
+// ---- A state's branch of a page (DX-11, #1539) ----------------------------------------------------------------------
+
+/**
+ * Where a page draws frame state `state` (E04 FR-3): the arm of the conditional that tests it, as `[start, end)`
+ * offsets into `source`, or undefined when nothing in the page tests that state by name (a data-only state). The
+ * tests read are `<x> === "state"` (or `'state'`, `==`) followed by `?` or `&&`; the arm runs from just after the `?`
+ * or `&&` to the ternary's `:`, or to where the enclosing bracket closes, at the same depth. Strings, template
+ * literals and comments are skipped while scanning. Of several tests of the state (a subtitle's text, then the
+ * card's body), the first whose arm draws JSX wins; else the first. `subject` is the plain name tested
+ * (`state` in `state === "empty"`), a page prop a render can set.
+ */
+export function stateBranchOf(source: string, state: string): { start: number; end: number; subject?: string } | undefined {
+  const esc = state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tests = new RegExp(`([A-Za-z_$][\\w$]*)?\\s*([!=])==?\\s*(["'])${esc}\\3\\s*(\\?|&&)`, "g");
+  let first: { start: number; end: number; subject?: string } | undefined;
+  for (const test of source.matchAll(tests)) {
+    if (test[2] === "!") continue;
+    const start = test.index + test[0].length;
+    const end = armEnd(source, start);
+    if (end === undefined) continue;
+    const subject = test[1] && source[test.index - 1] !== "." ? test[1] : undefined;
+    const arm = { start, end, ...(subject ? { subject } : {}) };
+    if (/<[A-Za-z]/.test(source.slice(start, end))) return arm;
+    first ??= arm;
+  }
+  return first;
+}
+
+/** Where a conditional's arm that starts at `start` ends: the ternary's `:`, or the enclosing bracket's close. */
+function armEnd(source: string, start: number): number | undefined {
+  let depth = 0;
+  for (let i = start; i < source.length; i++) {
+    const c = source[i]!;
+    // A quote in JSX text ("Don't") is not a string: only one that follows an operator or bracket opens one.
+    if ((c === '"' || c === "'" || c === "`") && (c === '"' || /[=(,:?[{+&|!]\s*$/.test(source.slice(Math.max(0, i - 40), i)))) {
+      const close = source.indexOf(c, i + 1);
+      if (close < 0) return undefined;
+      i = close;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "/") {
+      const nl = source.indexOf("\n", i);
+      i = nl < 0 ? source.length : nl;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "*") {
+      const close = source.indexOf("*/", i + 2);
+      if (close < 0) return undefined;
+      i = close + 1;
+      continue;
+    }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return i;
+      depth--;
+    } else if (c === ":" && depth === 0) return i;
+  }
+  return undefined;
+}
+
+/**
+ * DX-11 (#1539): `page` with only its `state` branch taken from `take` (a take explored from the page pinned to that
+ * state). Every other byte of `page` stays as it is. Undefined when either file has no branch for the state.
+ */
+export function withStateBranch(page: string, take: string, state: string): string | undefined {
+  const mine = stateBranchOf(page, state);
+  const theirs = stateBranchOf(take, state);
+  if (!mine || !theirs) return undefined;
+  return page.slice(0, mine.start) + take.slice(theirs.start, theirs.end) + page.slice(mine.end);
 }
 
 /**
@@ -871,6 +951,8 @@ export interface HtmlPageInput extends DraftPageInput {
  * segment (`/pricing` and `/pricing.html` both give `pricing.html`). Nothing else on any page changes.
  */
 export function makeHtmlPage(root: string, input: HtmlPageInput): DraftPage {
+  // Make it a page (#1462) repoints a router's declaration; an HTML/CSS project's pages are its files, with no router.
+  if (input.existing) throw new DraftPageError("This project has no router to point at a new page: each page here is its own file", "no-router");
   const name = String(input.name ?? "").trim();
   const asked = input.route?.trim() || proposedRoute(name);
   if (!asked) throw new DraftPageError("Name the screen first: its page comes from its name", "invalid");
@@ -893,4 +975,130 @@ export function makeHtmlPage(root: string, input: HtmlPageInput): DraftPage {
     router: "file-routes",
     files: [target.file, ...menu],
   };
+}
+
+// ---- HTML takes (DX-14, C07, #1601) ---------------------------------------
+
+/** A take of an HTML page or shared section in an explore draft: `A.html`, `B.html` ... beside its record. */
+export const HTML_TAKE_FILE = /^([A-Z])\.html$/;
+
+/** What an HTML take replaces on Make it real: a whole page, or a shared section's partial and the pages that include it. */
+export interface HtmlTakeTarget {
+  kind: "page" | "section";
+  /** The root-relative file a picked take is written over: `index.html`, `components/site-header.html`. */
+  file: string;
+  /** The page's file or the section's tag name (`site-header`). */
+  name: string;
+  /** The pages the take shows on: the page itself, or every page that includes the section. */
+  pages: string[];
+}
+
+const safeHtmlFile = (file: unknown): file is string =>
+  typeof file === "string" &&
+  /\.html?$/i.test(file) &&
+  !file.includes("\\") &&
+  !file.includes("\0") &&
+  !file.startsWith("/") &&
+  path.posix.normalize(file) === file &&
+  file.split("/").every((s) => s && s !== "." && s !== ".." && !s.startsWith("."));
+
+/** The `<html-include src>` files a page pulls in, resolved from the page's folder, root-relative. */
+function htmlIncludes(root: string, page: string): string[] {
+  let html: string;
+  try {
+    html = readFileSync(path.join(root, page), "utf8");
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const re = /<html-include\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const src = m[1]!.replace(/^\.\//, "");
+    if (/^[a-z]+:|^\/\//i.test(src)) continue;
+    out.push(src.startsWith("/") ? src.slice(1) : path.posix.join(path.posix.dirname(page), src));
+  }
+  return out;
+}
+
+/**
+ * Where an HTML take lands (DX-14): `file` is a page (`index.html`) or a shared section's partial
+ * (`components/site-header.html`, wherever the project keeps them; C07 draws `sections/`). A section's `pages` are the
+ * pages that include it, so its take previews on all of them ("3 pages"). Undefined for a file that isn't a project
+ * HTML file.
+ */
+export function htmlTakeTarget(root: string, file: string): HtmlTakeTarget | undefined {
+  if (!safeHtmlFile(file) || !existsSync(path.join(root, file))) return undefined;
+  const pages = htmlPages(root);
+  if (pages.includes(file)) return { kind: "page", file, name: file, pages: [file] };
+  const using = pages.filter((p) => htmlIncludes(root, p).includes(file));
+  return { kind: "section", file, name: path.posix.basename(file).replace(/\.html?$/i, ""), pages: using };
+}
+
+/**
+ * The CSS an HTML take writes, as one stylesheet the token check reads: its `<style>` blocks, then each inline
+ * `style="…"` as a rule of its own line. Line numbers are the stylesheet's, not the take's.
+ */
+export function htmlTakeCss(html: string): string {
+  const parts: string[] = [];
+  const blocks = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  for (let m = blocks.exec(html); m; m = blocks.exec(html)) parts.push(m[1]!.trim());
+  const attrs = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  for (let m = attrs.exec(html); m; m = attrs.exec(html)) {
+    const decl = (m[1] ?? m[2] ?? "")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .trim();
+    if (decl) parts.push(`.inline { ${decl.endsWith(";") ? decl : `${decl};`} }`);
+  }
+  return parts.join("\n");
+}
+
+/**
+ * The off-token values an HTML take adds (DX-14, as for TSX takes): its CSS ({@link htmlTakeCss}) checked against the
+ * project's tokens (every `:root` variable in its stylesheets), only what the file it replaces didn't already have.
+ */
+export function htmlTakeOffToken(root: string, take: string, before?: string): Finding[] {
+  const tokens = discoverTokens(root, loadConfig(root)).tokens;
+  return checkDiff({
+    before: before === undefined ? {} : { "take.css": htmlTakeCss(before) },
+    after: { "take.css": htmlTakeCss(take) },
+    tokens,
+  });
+}
+
+/**
+ * Page `page` as it looks with HTML take `take` in place of `target` (DX-14), for previewing a take where it shows:
+ * a page take is the page itself; a section take is put inline where the page includes the section (each
+ * `<html-include>` of its partial), its `{{name}}` placeholders filled from that include's `data-name` the way the
+ * project's `include.js` fills them (text only, escaped; a missing one is empty). Undefined when the page doesn't
+ * show the target.
+ */
+export function htmlTakePreview(root: string, page: string, target: HtmlTakeTarget, take: string): string | undefined {
+  if (!target.pages.includes(page)) return undefined;
+  if (target.kind === "page") return take;
+  let html: string;
+  try {
+    html = readFileSync(path.join(root, page), "utf8");
+  } catch {
+    return undefined;
+  }
+  const dir = path.posix.dirname(page);
+  const re = /<html-include\b([^>]*)>\s*<\/html-include>/gi;
+  return html.replace(re, (whole, attrs: string) => {
+    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]?.replace(/^\.\//, "");
+    if (!src) return whole;
+    const file = src.startsWith("/") ? src.slice(1) : path.posix.join(dir, src);
+    if (file !== target.file) return whole;
+    const values = new Map<string, string>();
+    for (const m of attrs.matchAll(/\sdata-([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi))
+      values.set(
+        m[1]!,
+        (m[2] ?? m[3] ?? "")
+          // The attribute's value as the browser reads it, then escaped as include.js does.
+          .replace(/&(lt|gt|quot|#39|amp);/g, (_e, n: string) => ({ lt: "<", gt: ">", quot: '"', "#39": "'", amp: "&" })[n]!)
+          .replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!),
+      );
+    const filled = take.trim().replace(/\{\{\s*([\w-]+)\s*\}\}/g, (_m, key: string) => values.get(key) ?? "");
+    return `<div data-inspa-take="${target.name}" style="display: contents">${filled}</div>`;
+  });
 }
