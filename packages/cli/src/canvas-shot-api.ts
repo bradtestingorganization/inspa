@@ -28,8 +28,9 @@
  *   (#1631) has no shot kept, so the first `eagerMisses` misses of this project's app (default 4) are shot at once and
  *   answered when the shot is done (a 404 if it fails): a new user's first tiles do not wait for the canvas's boot
  *   window. At most `concurrency` requests are held at a time, so they never take the editor's connections.
- * - `warm` (#1631): as the API starts, the screenshot browser opens and loads the app's `/` once, so the dev server's
- *   first-load work (a cold Vite's dependency bundling and transforms) is done before the first tile is asked for.
+ * - `warm` (#1631): as the API starts, the screenshot browser opens and shoots the app's `/` once, so the dev server's
+ *   first-load work (a cold Vite's dependency bundling and transforms) is done before the first tile is asked for, and
+ *   the editor's first tile of `/` is already in the cache (or being taken) when it is asked for.
  *
  * Load perf: shots are kept on disk (`<root>/.inspa/cache/shots/`, when the API has a project root), keyed by the
  * request and a fingerprint of the project's source files (`sourceFingerprint`: every file's path, size and mtime), so
@@ -124,7 +125,7 @@ export interface CanvasShotApiOptions {
   backgroundIdleMs?: number;
   /** How many `cache=only` misses of this project's app are shot at once and held until done (default 4, #1631). */
   eagerMisses?: number;
-  /** Load the app's `/` in the screenshot browser as the API starts (#1631); off by default and with an injected `shoot`. */
+  /** Shoot the app's `/` as the API starts, under the key of the editor's first tile of it (#1631); off by default. */
   warm?: boolean;
 }
 
@@ -186,8 +187,13 @@ export function thumbViewport(width: number): { width: number; height: number } 
 }
 
 export const MIN_SHOT_SIDE = 100;
-/** The viewport the warm-up loads the app in (#1631): only the page load matters, not the picture. */
+/**
+ * The tile the warm-up takes (#1631): the editor's first tile of `/` on a first open is `w=1280&h=800&v=s-0` (a new
+ * canvas's frame size; the editor's `SHOT_BOOT` "s" and reload count 0, packages/ui/src/CanvasShot.tsx), with no theme
+ * or scheme for a light viewer. Another size or a dark viewer just misses, as before.
+ */
 const WARM_SIZE = { width: 1280, height: 800 };
+const WARM_V = "s-0";
 export const MAX_SHOT_SIDE = 4000;
 const THEME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** A variant id: `dense-pill-a` (core `slugify` plus a letter). */
@@ -541,11 +547,18 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     },
   };
 
-  // Warm-up (#1631): load the app once in the screenshot browser, so a cold dev server's first load is done early.
-  // close() closes the browser, which ends a warm-up still loading; nothing waits on its picture.
-  if (opts.warm && !opts.shoot) {
+  // Warm-up (#1631): shoot the app's `/` once in the screenshot browser as the API starts, so a cold dev server's first
+  // load is done early. It is taken under the key of the editor's first tile of `/` (the canvas's default frame size,
+  // no theme or scheme, `v=s-0`), so that tile's first `cache=only` request finds it in the cache or joins the shot
+  // still being taken, instead of shooting it again. close() closes the browser, which ends a warm-up still loading.
+  if (opts.warm) {
     const req = frameRequest({ route: "/", width: WARM_SIZE.width, height: WARM_SIZE.height, theme: null, scheme: null });
-    void limit(() => (closed ? Promise.resolve(null) : shoot(req))).catch(() => undefined);
+    void (async () => {
+      const source = await fingerprint();
+      if (closed) return;
+      const { key, etag } = keyOf(req.url, req.width, req.height, null, null, WARM_V, source);
+      await get(key, etag, req);
+    })().catch(() => undefined);
   }
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
