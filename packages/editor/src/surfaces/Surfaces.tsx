@@ -268,7 +268,7 @@ const useBuildDetailOpen = () =>
  * the whole error under the banner (a project-level error has no frame to open a file from); Fix it puts the error and
  * its file and line into the composer for the person to send (the crashed card's seam, AU-4). Simple: Fix it only.
  */
-function BuildActions({ build, depth }: { build: ReturnType<typeof useBuildFact>; depth: "draft" | "repo" }) {
+export function BuildActions({ build, depth }: { build: ReturnType<typeof useBuildFact>; depth: "draft" | "repo" }) {
   const open = useBuildDetailOpen();
   // Fix it puts text into the composer: with none mounted (a viewer) it would do nothing, so it isn't offered.
   const canFix = useComposerListening();
