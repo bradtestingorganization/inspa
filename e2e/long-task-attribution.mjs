@@ -55,6 +55,17 @@ export function owned(entry) {
   return r1(Math.min(entry.duration, s.script + s.render));
 }
 
+/**
+ * Whether a `longtask` ran in the observing document itself, so a long animation frame of that document can account for
+ * it: its culprit `name` is "self" (or not recorded) and its container is the window. A task in a live frame that is
+ * cross-origin to the editor (the app on localhost under an editor on 127.0.0.1) comes as "cross-origin-descendant" with
+ * container type "window" and no src, so the container alone does not tell it apart (perf's 80 ms check, #1599).
+ */
+export function ownTask(task) {
+  if (task.name && task.name !== "self") return false;
+  return !task.container?.type || task.container.type === "window";
+}
+
 /** The long animation frame of the same document that a `longtask` ran in (±1 ms), as `attributed` pairs them. */
 export function frameOf(entries, task) {
   return entries.find(
@@ -74,8 +85,7 @@ export function frameOf(entries, task) {
 export function ownedAll(entries) {
   return entries.map((e) => {
     if (e.entryType === LOAF) return owned(e);
-    // Only a task of the observing document itself: one attributed to an iframe keeps its duration.
-    const frame = !e.container?.type || e.container.type === "window" ? frameOf(entries, e) : undefined;
+    const frame = ownTask(e) ? frameOf(entries, e) : undefined;
     return frame ? owned(frame) : e.duration;
   });
 }
