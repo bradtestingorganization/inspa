@@ -243,7 +243,9 @@ export function compareRuns(runsA: string, runsB: string, bands: Bands = DEFAULT
     const scores = SCORE_NAMES.map((s) => diffScore(s, a.scores, b.scores, bands));
     const verdicts = scores.map((s) => s.verdict);
     const verdict: Verdict = verdicts.includes("worse") ? "worse" : verdicts.includes("better") ? "better" : "same";
-    const gating = scores.filter((s) => (s.score === "landed" || s.score === "typecheck") && s.verdict === "worse").map((s) => (s.score === "landed" ? `${s.a} → ${s.b}` : `${LABEL[s.score]} ${s.a} → ${s.b}`));
+    const gating = scores
+      .filter((s) => (s.score === "landed" || s.score === "typecheck") && s.verdict === "worse")
+      .map((s) => (s.score === "landed" ? `${s.a} → ${s.b}` : `${LABEL[s.score]} ${s.a} → ${s.b}`));
     rows.push({ ...base, task: a.task || name, status: "compared", verdict, scores, gating });
   }
   const counts = {
@@ -283,7 +285,10 @@ export function renderCompare(r: CompareResult): string {
     `| --- | --- | ${SCORE_NAMES.map(() => "---").join(" | ")} |`,
   ];
   for (const row of r.rows) {
-    if (row.status === "compared") lines.push(`| \`${cell(row.task)}\` | ${row.verdict === "same" ? "same" : `**${row.verdict}**`} | ${row.scores.map((s) => cell(scoreCell(s))).join(" | ")} |`);
+    if (row.status === "compared")
+      lines.push(
+        `| \`${cell(row.task)}\` | ${row.verdict === "same" ? "same" : `**${row.verdict}**`} | ${row.scores.map((s) => cell(scoreCell(s))).join(" | ")} |`,
+      );
   }
   const onlyA = r.rows.filter((x) => x.status === "only-a").map((x) => `\`${x.task}\``);
   const onlyB = r.rows.filter((x) => x.status === "only-b").map((x) => `\`${x.task}\``);
@@ -291,8 +296,7 @@ export function renderCompare(r: CompareResult): string {
   if (onlyA.length || onlyB.length || unreadable.length) lines.push("");
   if (onlyA.length) lines.push(`Only in A (${onlyA.length}): ${onlyA.join(", ")}.`);
   if (onlyB.length) lines.push(`Only in B (${onlyB.length}): ${onlyB.join(", ")}.`);
-  for (const x of unreadable)
-    lines.push(`Unreadable: \`${x.task}\`: ${x.unreadable.map((u) => `${u.side} ${u.path} (${u.why})`).join("; ")}.`);
+  for (const x of unreadable) lines.push(`Unreadable: \`${x.task}\`: ${x.unreadable.map((u) => `${u.side} ${u.path} (${u.why})`).join("; ")}.`);
   lines.push("", r.summary, "");
   return lines.join("\n");
 }

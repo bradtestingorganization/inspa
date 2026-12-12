@@ -90,7 +90,12 @@ describe("noise bands", () => {
 
   it("a wider band turns a worse on-system and time into same", () => {
     const r = compareRuns(join(FIXTURES, "runA"), join(FIXTURES, "runB"), { ...DEFAULT_BANDS, onSystem: 0.3, time: 0.5 }, FIXTURES);
-    expect(r.rows.find((x) => x.task === "t04-on-system-worse")!.scores.filter((s) => s.verdict === "worse").map((s) => s.score)).toEqual(["checkPass"]);
+    expect(
+      r.rows
+        .find((x) => x.task === "t04-on-system-worse")!
+        .scores.filter((s) => s.verdict === "worse")
+        .map((s) => s.score),
+    ).toEqual(["checkPass"]);
   });
 
   it("small changes stay inside the default bands", () => {
@@ -135,7 +140,9 @@ describe("noise bands", () => {
     const dir = copy();
     writeFileSync(join(dir, "runA", "t01-same", "result.json"), JSON.stringify({ schemaVersion: 1, landed: "yes", ms: 1 }));
     const r = compareRuns(join(dir, "runA"), join(dir, "runB"), DEFAULT_BANDS, dir);
-    expect(r.rows.find((x) => x.task === "t01-same")!.unreadable).toEqual([{ side: "A", path: join("runA", "t01-same", "result.json"), why: "landed must be a boolean" }]);
+    expect(r.rows.find((x) => x.task === "t01-same")!.unreadable).toEqual([
+      { side: "A", path: join("runA", "t01-same", "result.json"), why: "landed must be a boolean" },
+    ]);
     expect(renderCompare(r)).toContain("Unreadable: `t01-same`: A runA/t01-same/result.json (landed must be a boolean).");
   });
 
