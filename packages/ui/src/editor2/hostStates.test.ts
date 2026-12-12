@@ -35,6 +35,22 @@ describe("hostStates (FR-3)", () => {
     expect(withStates(out, { query: "state", values: ["empty", "error"] }).s1).toBe(out.s1);
   });
 
+  it("marks the states pending until the app's declaration is known, so the chip's count never jumps (#1450)", () => {
+    const frames = { s1: facts("route"), d1: facts("draft") };
+    const early = withStates(frames, null, {}, [], true);
+    expect(early.s1!.states.map((s) => s.id)).toEqual(["", "loading", "request-error"]);
+    expect(early.s1!.statesPending).toBe(true);
+    expect(early.d1).toBe(frames.d1);
+    expect(withStates(early, null, {}, [], true).s1).toBe(early.s1);
+    // Known: the full list, and the mark is gone (not `false`), even when the list didn't change (an app with none).
+    const ready = withStates(early, { query: "state", values: ["empty", "error"] });
+    expect(ready.s1!.states).toHaveLength(5);
+    expect("statesPending" in ready.s1!).toBe(false);
+    const none = withStates(early, null);
+    expect(none.s1).not.toBe(early.s1);
+    expect("statesPending" in none.s1!).toBe(false);
+  });
+
   it("lists a screen's pinned states after its fixtures, from its pinned frames (FR-3, FR-10)", () => {
     const recipe = { version: 1, steps: [] };
     const doc = [

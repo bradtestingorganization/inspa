@@ -102,7 +102,7 @@ export function StateChip({ frame }: { frame: Frame }) {
         ref={chip}
         type="button"
         className="v-chip ed-chipbtn ed-statechip"
-        aria-label={`${simple ? "Looks like" : "State"}: ${chipLine(text)}`}
+        aria-label={`${simple ? "Looks like" : "State"}: ${facts.statesPending ? text.label : chipLine(text)}`}
         aria-haspopup="menu"
         aria-expanded={at ? true : undefined}
         data-open={at ? "" : undefined}
@@ -114,9 +114,12 @@ export function StateChip({ frame }: { frame: Frame }) {
         onClick={toggle}
       >
         {text.label}{" "}
-        <span className="c">
-          · {text.index} of {text.count}
-        </span>
+        {/* FR-3 (#1450): no position until the app's states are known, so "1 of 3" never turns into "1 of 5". */}
+        {!facts.statesPending && (
+          <span className="c">
+            · {text.index} of {text.count}
+          </span>
+        )}
         <Chevron />
       </button>
       {at && (

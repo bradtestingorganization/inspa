@@ -4,7 +4,8 @@
  *
  * - The states are the app's fixture states: what its overlay declares in `inspa:ready` (`dataStates`, #291: a query
  *   parameter and its values, Ledgerly's `?state=empty|error`), then the held request states Loading and Request error
- *   (#307), after the live data. Until a frame says `inspa:ready` only the held ones and the live data are listed.
+ *   (#307), after the live data. Until a frame says `inspa:ready` only the held ones and the live data are listed, marked
+ *   `statesPending` so the chip shows no count that would jump (#1450; at most STATES_WAIT_MS).
  *   Then the screen's pinned states (FR-10), from its pinned frames. Per-state thumbnails (engine #440) are not fed yet.
  * - Picking a pinned state restores its recipe in this frame only (the frame's `recipe`, which FrameBody replays when
  *   the app is ready) and is not saved; picking a fixture state again drops the recipe.
@@ -65,13 +66,15 @@ export function pinsOf(frames: readonly Pick<Frame, "id" | "name" | "route" | "s
 /**
  * Each route frame's facts with its states listed: the app's fixture states, then the screen's pinned states (FR-3:
  * "From fixtures", then "Pinned"). A pinned row has no thumbnail until engine #440, so the menu shows it loading.
- * Unchanged frames keep their object.
+ * `pending`: the app's declaration isn't known yet, so the list may still grow (`statesPending`, #1450). Unchanged
+ * frames keep their object.
  */
 export function withStates(
   frames: Readonly<Record<string, FrameFacts>>,
   decl: DataStates | null,
   pins: Readonly<Record<string, readonly PinRow[]>> = {},
   extra: readonly { id: string; label: string }[] = [],
+  pending = false,
 ): Record<string, FrameFacts> {
   const fixtures = fixtureStates(decl, extra);
   const out: Record<string, FrameFacts> = {};
@@ -82,7 +85,12 @@ export function withStates(
     }
     const pinned: FrameFacts["states"][number][] = (pins[id] ?? []).map((p) => ({ id: p.id, label: p.label, kind: "pinned", count: 0 }));
     const states = pinned.length ? [...fixtures, ...pinned] : fixtures;
-    out[id] = JSON.stringify(f.states) !== JSON.stringify(states) ? { ...f, states } : f;
+    if (JSON.stringify(f.states) === JSON.stringify(states) && !!f.statesPending === pending) {
+      out[id] = f;
+      continue;
+    }
+    const { statesPending: _was, ...rest } = f;
+    out[id] = pending ? { ...rest, states, statesPending: true } : { ...rest, states };
   }
   return out;
 }
@@ -142,15 +150,23 @@ export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, 
 }
 
 /** `frames` with the states listed on every route frame and `switchState` merged in. */
+/**
+ * How long the chip waits for a frame's `inspa:ready` before it shows the count of the states it has (#1450): a frame
+ * that never says ready (it crashed, or its overlay didn't load) still gets its "· 1 of 3".
+ */
+export const STATES_WAIT_MS = 4000;
+
 export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore): FramesProp {
   const decl = useRef<DataStates | null>(null);
+  // Whether the app's declaration is known: a frame said `inspa:ready`, or STATES_WAIT_MS went by without one.
+  const known = useRef(false);
   // DA-7: the project's fixture states beyond the app's own (Signed out, saved states), from `GET /api/data/states`.
   const extra = useRef<readonly { id: string; label: string }[]>([]);
   useEffect(() => {
     const store = frames.store;
     const sync = () => {
       const cur = store.getState().frames;
-      const next = withStates(cur, decl.current, pinsOf(doc.getState().frames), extra.current);
+      const next = withStates(cur, decl.current, pinsOf(doc.getState().frames), extra.current, !known.current);
       if (Object.entries(next).some(([id, f]) => f !== cur[id])) store.getState().mirror({ frames: next });
     };
     /** Frames saved in a declared state load their plain route until the declaration is known: point them now. */
@@ -176,7 +192,8 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       const fromFrame = [...document.querySelectorAll<HTMLIFrameElement>("[data-frame] iframe")].some((el) => el.contentWindow === e.source);
       if (!fromFrame) return;
       const next = parseDataStates(m.dataStates);
-      if (JSON.stringify(next) === JSON.stringify(decl.current)) return;
+      if (known.current && JSON.stringify(next) === JSON.stringify(decl.current)) return;
+      known.current = true;
       decl.current = next;
       sync();
       repoint();
@@ -193,6 +210,11 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
         .catch(() => undefined);
     window.addEventListener("message", onMessage);
     window.addEventListener(STATES_CHANGED, readExtra);
+    const wait = window.setTimeout(() => {
+      if (known.current) return;
+      known.current = true;
+      sync();
+    }, STATES_WAIT_MS);
     readExtra();
     sync();
     repoint();
@@ -208,6 +230,7 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       repoint();
     });
     return () => {
+      window.clearTimeout(wait);
       window.removeEventListener("message", onMessage);
       window.removeEventListener(STATES_CHANGED, readExtra);
       off();
