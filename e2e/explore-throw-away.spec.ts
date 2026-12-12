@@ -118,9 +118,11 @@ async function open(page: Page, id: string) {
   await expect(frame(page, id)).toHaveCount(1, { timeout: 30_000 });
 }
 
-/** Zoom to the frame (⇧2) so its header is wide enough to take the menu, then right-click it. */
+/** Select the frame and zoom to it (⇧2) so its header is wide enough to take the menu, then right-click it. */
 async function openMenu(page: Page, id: string) {
-  await frame(page, id).scrollIntoViewIfNeeded();
+  // The canvas opens on the first screen, so the takes below it can be off screen: fit everything (⇧1) first.
+  await page.keyboard.press("Shift+!");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await frame(page, id)
     .getByTestId("editor-frame-header")
     .click({ position: { x: 24, y: 10 } });
