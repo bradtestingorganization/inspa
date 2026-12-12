@@ -1,13 +1,7 @@
 // Unit tests of the real-world apps' Make it real stage (CP-6, #1735): lib/real-world-make-real.mjs and its wiring in
 // matrix.mjs / real-world-run.mjs. No browser, no inspa and no network: the process, the HTTP API and the render are
 // faked; the checkout is a temp folder.
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -22,12 +16,7 @@ import {
   makeRealCell,
   runMakeReal,
 } from "./compat/lib/real-world-make-real.mjs";
-import {
-  failureKind,
-  owningLane,
-  realWorldBugs,
-  renderRealWorldReport,
-} from "./compat/lib/real-world-run.mjs";
+import { failureKind, owningLane, realWorldBugs, renderRealWorldReport } from "./compat/lib/real-world-run.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "compat-real-world-make-real-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -42,8 +31,7 @@ const fresh = (files = {}) => {
   return dir;
 };
 
-const ROUTER =
-  'import { Route } from "react-router-dom";\nexport const routes = [\n  { path: "/", element: <Home /> },\n];\n';
+const ROUTER = 'import { Route } from "react-router-dom";\nexport const routes = [\n  { path: "/", element: <Home /> },\n];\n';
 const FILES = {
   "src/routes.tsx": ROUTER,
   "src/Home.tsx": "export default function Home() { return <h1>Home</h1>; }\n",
@@ -57,22 +45,12 @@ function fakeApi(dir, { makeReal } = {}) {
   const fetchFn = async (url, init) => {
     const path = new URL(url).pathname;
     calls.push(`${init.method} ${path}`);
-    if (path === "/api/explore-drafts")
-      return json(200, { ok: true, draft: { id: "nightly" } });
+    if (path === "/api/explore-drafts") return json(200, { ok: true, draft: { id: "nightly" } });
     if (path.endsWith("/make-real")) {
       if (makeReal) return makeReal(dir);
       mkdirSync(join(dir, "src/pages"), { recursive: true });
-      writeFileSync(
-        join(dir, `src/pages/${seg}.tsx`),
-        `export default function P() { return <h1>${MAKE_REAL_HEADING}</h1>; }\n`,
-      );
-      writeFileSync(
-        join(dir, "src/routes.tsx"),
-        ROUTER.replace(
-          "];",
-          `  { path: "${MAKE_REAL_ROUTE}", element: <Nightly /> },\n];`,
-        ),
-      );
+      writeFileSync(join(dir, `src/pages/${seg}.tsx`), `export default function P() { return <h1>${MAKE_REAL_HEADING}</h1>; }\n`);
+      writeFileSync(join(dir, "src/routes.tsx"), ROUTER.replace("];", `  { path: "${MAKE_REAL_ROUTE}", element: <Nightly /> },\n];`));
       return json(200, { ok: true, made: { id: "nightly", to: "route" } });
     }
     if (path === "/api/undo") {
@@ -117,16 +95,11 @@ describe("judgeMakeReal", () => {
     expect(makeRealCell(v)).toBe("n/a (no router)");
   });
   it("fails (a) no page, (b) a rewrite or a stray file, (c) no heading, (d) undo left files", () => {
-    expect(judgeMakeReal({ ...good(), newFiles: [] }).error).toBe(
-      "(a) no page file was made",
-    );
+    expect(judgeMakeReal({ ...good(), newFiles: [] }).error).toBe("(a) no page file was made");
     expect(
       judgeMakeReal({
         ...good(),
-        changed: [
-          ...good().changed,
-          { file: "src/App.tsx", added: ["x"], removed: [] },
-        ],
+        changed: [...good().changed, { file: "src/App.tsx", added: ["x"], removed: [] }],
       }).error,
     ).toMatch(/^\(b\) changed src\/routes.tsx, src\/App.tsx/);
     expect(
@@ -147,29 +120,18 @@ describe("judgeMakeReal", () => {
         changed: [{ file: "src/routes.tsx", added: ["x"], removed: [] }],
       }).error,
     ).toMatch(/names no/);
-    expect(judgeMakeReal({ ...good(), rendered: false }).error).toMatch(
-      /^\(c\)/,
-    );
-    expect(
-      judgeMakeReal({ ...good(), undoneFiles: ["src/routes.tsx"] }).error,
-    ).toBe("(d) one undo left src/routes.tsx changed");
+    expect(judgeMakeReal({ ...good(), rendered: false }).error).toMatch(/^\(c\)/);
+    expect(judgeMakeReal({ ...good(), undoneFiles: ["src/routes.tsx"] }).error).toBe("(d) one undo left src/routes.tsx changed");
   });
   it("keeps infra apart from product reds in the cell", () => {
-    expect(
-      makeRealCell(
-        judgeMakeReal({ error: "inspa did not start: boom", infra: true }),
-      ),
-    ).toBe("infra: inspa did not start: boom");
-    expect(makeRealCell(judgeMakeReal({ ...good(), rendered: false }))).toMatch(
-      /^\*\*fail\*\*: \(c\)/,
-    );
+    expect(makeRealCell(judgeMakeReal({ error: "inspa did not start: boom", infra: true }))).toBe("infra: inspa did not start: boom");
+    expect(makeRealCell(judgeMakeReal({ ...good(), rendered: false }))).toMatch(/^\*\*fail\*\*: \(c\)/);
   });
   it("reads the product's no-router refusal by reason or by sentence", () => {
     expect(isNoRouter(422, { reason: "no-router" })).toBe(true);
     expect(
       isNoRouter(409, {
-        error:
-          "This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made",
+        error: "This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made",
       }),
     ).toBe(true);
     expect(isNoRouter(500, { error: "Something went wrong" })).toBe(false);
@@ -199,11 +161,7 @@ describe("driveMakeReal", () => {
       fetchFn,
       render: async (u) => (rendered.push(u), true),
     });
-    expect(calls).toEqual([
-      "POST /api/explore-drafts",
-      "POST /api/explore-drafts/nightly/make-real",
-      "POST /api/undo",
-    ]);
+    expect(calls).toEqual(["POST /api/explore-drafts", "POST /api/explore-drafts/nightly/make-real", "POST /api/undo"]);
     expect(rendered).toEqual([`http://127.0.0.1:2${MAKE_REAL_ROUTE}`]);
     expect(seen.newFiles).toEqual([`src/pages/${seg}.tsx`]);
     expect(seen.changed).toEqual([
@@ -287,22 +245,14 @@ describe("runMakeReal", () => {
   it("starts Inspa on the dev server, always stops it and puts the checkout back, even when undo did not", async () => {
     const dir = fresh(FILES);
     const stop = vi.fn();
-    const r = await runMakeReal(
-      { name: "demo" },
-      dir,
-      "http://127.0.0.1:5173",
-      {
-        start: async (cwd, { args }) => (
-          expect(args).toEqual(["--url", "http://127.0.0.1:5173", "--proxy"]),
-          { url: "http://127.0.0.1:9/", child: { pid: 1 } }
-        ),
-        stop,
-        drive: async ({ appDir }) => {
-          writeFileSync(join(appDir, "src/routes.tsx"), "broken\n");
-          return { ...good(), undoneFiles: ["src/routes.tsx"] };
-        },
+    const r = await runMakeReal({ name: "demo" }, dir, "http://127.0.0.1:5173", {
+      start: async (cwd, { args }) => (expect(args).toEqual(["--url", "http://127.0.0.1:5173", "--proxy"]), { url: "http://127.0.0.1:9/", child: { pid: 1 } }),
+      stop,
+      drive: async ({ appDir }) => {
+        writeFileSync(join(appDir, "src/routes.tsx"), "broken\n");
+        return { ...good(), undoneFiles: ["src/routes.tsx"] };
       },
-    );
+    });
     expect(r).toMatchObject({
       ok: false,
       error: "(d) one undo left src/routes.tsx changed",
@@ -347,9 +297,7 @@ describe("report and bugs", () => {
     const red = record(judgeMakeReal({ ...good(), rendered: false }));
     expect(failureKind(red)).toEqual({ kind: "product", stage: "make-real" });
     expect(owningLane(failureKind(red))).toBe("drafts");
-    const infra = record(
-      judgeMakeReal({ error: "inspa did not start: x", infra: true }),
-    );
+    const infra = record(judgeMakeReal({ error: "inspa did not start: x", infra: true }));
     expect(failureKind(infra)).toEqual({ kind: "infra", stage: "make-real" });
     expect(owningLane(failureKind(infra))).toBe("platform");
     const bugs = realWorldBugs([red]);
@@ -368,16 +316,10 @@ describe("report and bugs", () => {
       record(judgeMakeReal({ ...good(), newFiles: [] }), { name: "red" }),
     ]);
     expect(report).toContain("| Canvas | Prompts | Make it real | Outcome |");
-    expect(report).toContain(
-      "Make it real: 1/2 app(s) with a wireable router made a drawn screen a routed page (1 n/a: no router), in 36s in all.",
-    );
+    expect(report).toContain("Make it real: 1/2 app(s) with a wireable router made a drawn screen a routed page (1 n/a: no router), in 36s in all.");
     expect(report).toMatch(/\| demo \|.*\| pass \(12s\) \| pass \|/);
-    expect(report).toMatch(
-      /\| excalidraw \|.*\| n\/a \(no router\) \(12s\) \| pass \|/,
-    );
-    expect(report).toMatch(
-      /\| red \|.*\| \*\*fail\*\*: \(a\) no page file was made \(12s\) \| \*\*fail\*\* \(product, make-real\)/,
-    );
+    expect(report).toMatch(/\| excalidraw \|.*\| n\/a \(no router\) \(12s\) \| pass \|/);
+    expect(report).toMatch(/\| red \|.*\| \*\*fail\*\*: \(a\) no page file was made \(12s\) \| \*\*fail\*\* \(product, make-real\)/);
   });
 });
 
@@ -432,19 +374,12 @@ describe("matrix wiring", () => {
     ...extra,
   });
   const run = async (args, d) => {
-    const stdout = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation(() => true);
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const out = fresh();
-    const code = await realWorldMain(
-      parseArgs(["--real-world", "all", "--out", out, ...args]),
-      d,
-    ).finally(() => stdout.mockRestore());
+    const code = await realWorldMain(parseArgs(["--real-world", "all", "--out", out, ...args]), d).finally(() => stdout.mockRestore());
     return {
       code,
-      result: JSON.parse(
-        readFileSync(join(out, "real-world", "plain", "result.json"), "utf8"),
-      ),
+      result: JSON.parse(readFileSync(join(out, "real-world", "plain", "result.json"), "utf8")),
     };
   };
   it("runs on an app with no canvas entry once its routes rendered, and n/a keeps it green", async () => {

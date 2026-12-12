@@ -185,7 +185,9 @@ describe("a red prompt in the nightly report and bugs", () => {
     expect(report).toContain("| Routes | Canvas | Prompts | Make it real | Outcome |");
     expect(report).toContain("Prompts: 3/4 landed in the expected file across 2 app(s)");
     expect(report).toContain("| pass (1/1 exact) | selected pass; nothing selected pass | - | pass |");
-    expect(report).toContain("| selected pass; nothing selected **fail**: landed in src/layouts/Layout.tsx, not src/Page.tsx | - | **fail** (product, prompt):");
+    expect(report).toContain(
+      "| selected pass; nothing selected **fail**: landed in src/layouts/Layout.tsx, not src/Page.tsx | - | **fail** (product, prompt):",
+    );
     expect(report).toMatch(/\| no-canvas \|.*\| - \| - \| - \| pass \|/);
   });
 });

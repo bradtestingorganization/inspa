@@ -20,11 +20,7 @@
 // infra); anything after Inspa answered is the product's (drafts lane), never retried. Every file the stage changed is
 // put back when it ends, pass or fail: the checkout is cached and reused by the next run.
 import { loadPlaywright, startInspa, stopInspa } from "./measure.mjs";
-import {
-  changedSources,
-  restoreSources,
-  snapshotSources,
-} from "./real-world-prompt.mjs";
+import { changedSources, restoreSources, snapshotSources } from "./real-world-prompt.mjs";
 
 /** The route the draft is made real at, and the heading it carries. */
 export const MAKE_REAL_ROUTE = "/inspa-nightly-cp6";
@@ -38,15 +34,12 @@ export const RECORDED_DRAFT = {
 };
 
 const GENERATED = /(?:^|\/)routeTree\.gen\.[cm]?[jt]sx?$/;
-const NO_ROUTER =
-  /no router config inspa can read|routes aren't in a file inspa can edit/i;
+const NO_ROUTER = /no router config inspa can read|routes aren't in a file inspa can edit/i;
 
 /** True when a make-real refusal says the app has no router inspa can wire. */
 export function isNoRouter(status, body) {
   if (status < 400 || !body || typeof body !== "object") return false;
-  return (
-    body.reason === "no-router" || NO_ROUTER.test(String(body.error ?? ""))
-  );
+  return body.reason === "no-router" || NO_ROUTER.test(String(body.error ?? ""));
 }
 
 /** Lines added and removed between two texts (a multiset diff: enough to tell "one entry" from a rewrite). */
@@ -64,8 +57,7 @@ export function lineDelta(before, after) {
   const added = [];
   const removed = [];
   for (const [k, n] of b) for (let i = a.get(k) ?? 0; i < n; i++) added.push(k);
-  for (const [k, n] of a)
-    for (let i = b.get(k) ?? 0; i < n; i++) removed.push(k);
+  for (const [k, n] of a) for (let i = b.get(k) ?? 0; i < n; i++) removed.push(k);
   return { added, removed };
 }
 
@@ -77,8 +69,7 @@ export function lineDelta(before, after) {
  * another than the one asked for.
  */
 export function judgeMakeReal(seen, { route: asked = MAKE_REAL_ROUTE } = {}) {
-  if (!seen)
-    return { ok: false, na: false, infra: false, error: "did not run" };
+  if (!seen) return { ok: false, na: false, infra: false, error: "did not run" };
   // The route the product says it made (`made.page.route`), else the one asked for.
   const route = seen?.route ?? asked;
   if (seen.noRouter) return { ok: true, na: true, infra: false, error: null };
@@ -91,28 +82,17 @@ export function judgeMakeReal(seen, { route: asked = MAKE_REAL_ROUTE } = {}) {
   if (seen.error) return fail(seen.error);
   const pages = seen.newFiles ?? [];
   if (!pages.length) return fail("(a) no page file was made");
-  if (pages.length > 1)
-    return fail(
-      `(a) made ${pages.length} new files (${pages.join(", ")}), expected one page`,
-    );
+  if (pages.length > 1) return fail(`(a) made ${pages.length} new files (${pages.join(", ")}), expected one page`);
   const changed = seen.changed ?? [];
-  if (changed.length > 1)
-    return fail(
-      `(b) changed ${changed.map((c) => c.file).join(", ")}, expected the router file only`,
-    );
+  if (changed.length > 1) return fail(`(b) changed ${changed.map((c) => c.file).join(", ")}, expected the router file only`);
   if (changed.length === 1) {
     const r = changed[0];
     const seg = route.replace(/^\//, "");
-    if (!r.added.some((l) => l.includes(seg)))
-      return fail(`(b) ${r.file} changed but names no ${route} entry`);
-    if (r.removed.length > 1)
-      return fail(
-        `(b) ${r.file} changed by more than one entry (${r.removed.length} lines removed)`,
-      );
+    if (!r.added.some((l) => l.includes(seg))) return fail(`(b) ${r.file} changed but names no ${route} entry`);
+    if (r.removed.length > 1) return fail(`(b) ${r.file} changed by more than one entry (${r.removed.length} lines removed)`);
   }
   if (!seen.rendered) return fail(`(c) ${route} does not render the heading`);
-  if (seen.undoneFiles?.length)
-    return fail(`(d) one undo left ${seen.undoneFiles.join(", ")} changed`);
+  if (seen.undoneFiles?.length) return fail(`(d) one undo left ${seen.undoneFiles.join(", ")} changed`);
   return { ok: true, na: false, infra: false, error: null };
 }
 
@@ -145,9 +125,7 @@ async function rendersHeading(url, { timeoutMs = 60_000 } = {}) {
     const page = await browser.newPage();
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      await page
-        .goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 })
-        .catch(() => {});
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
       const shown = await page
         .getByText(MAKE_REAL_HEADING)
         .first()
@@ -166,15 +144,7 @@ async function rendersHeading(url, { timeoutMs = 60_000 } = {}) {
  * Drive Make it real against the Inspa at `url`. Never throws for what the app or Inspa did: returns `seen` as
  * `judgeMakeReal` reads it.
  */
-export async function driveMakeReal({
-  url,
-  devUrl,
-  appDir,
-  route = MAKE_REAL_ROUTE,
-  fetchFn = fetch,
-  render = rendersHeading,
-  log = () => {},
-}) {
+export async function driveMakeReal({ url, devUrl, appDir, route = MAKE_REAL_ROUTE, fetchFn = fetch, render = rendersHeading, log = () => {} }) {
   const seen = {
     error: null,
     newFiles: [],
@@ -184,33 +154,15 @@ export async function driveMakeReal({
   };
   try {
     const before = snapshotSources(appDir);
-    const kept = await api(
-      url,
-      "POST",
-      "/api/explore-drafts",
-      RECORDED_DRAFT,
-      fetchFn,
-    );
-    if (kept.status !== 200 || !kept.body?.draft?.id)
-      throw new Error(
-        `keeping the draft answered ${kept.status}: ${kept.body?.error ?? "no draft"}`,
-      );
-    const made = await api(
-      url,
-      "POST",
-      `/api/explore-drafts/${encodeURIComponent(kept.body.draft.id)}/make-real`,
-      { to: "route", route },
-      fetchFn,
-    );
+    const kept = await api(url, "POST", "/api/explore-drafts", RECORDED_DRAFT, fetchFn);
+    if (kept.status !== 200 || !kept.body?.draft?.id) throw new Error(`keeping the draft answered ${kept.status}: ${kept.body?.error ?? "no draft"}`);
+    const made = await api(url, "POST", `/api/explore-drafts/${encodeURIComponent(kept.body.draft.id)}/make-real`, { to: "route", route }, fetchFn);
     if (isNoRouter(made.status, made.body)) {
       seen.noRouter = true;
       log(`make it real: n/a (${made.body?.error ?? "no router"})`);
       return seen;
     }
-    if (made.status !== 200)
-      throw new Error(
-        `make-real answered ${made.status}: ${made.body?.error ?? "no body"}`,
-      );
+    if (made.status !== 200) throw new Error(`make-real answered ${made.status}: ${made.body?.error ?? "no body"}`);
     // The page's route as the product made it (the router decides; it may not be the one asked for).
     const page = made.body?.made?.page;
     if (page?.route && page.route !== route) seen.route = page.route;
@@ -222,10 +174,7 @@ export async function driveMakeReal({
       else if (after.has(file))
         seen.changed.push({
           file,
-          ...lineDelta(
-            before.get(file).toString("utf8"),
-            after.get(file).toString("utf8"),
-          ),
+          ...lineDelta(before.get(file).toString("utf8"), after.get(file).toString("utf8")),
         });
       else
         seen.changed.push({
@@ -239,22 +188,9 @@ export async function driveMakeReal({
     );
     seen.rendered = await render(new URL(at, devUrl).toString());
     const undo = await api(url, "POST", "/api/undo", undefined, fetchFn);
-    if (undo.status !== 200)
-      throw new Error(
-        `undo answered ${undo.status}: ${undo.body?.error ?? "no body"}`,
-      );
-    for (
-      let i = 0;
-      i < 20 &&
-      changedSources(before, snapshotSources(appDir)).some(
-        (f) => !GENERATED.test(f),
-      );
-      i++
-    )
-      await sleep(500);
-    seen.undoneFiles = changedSources(before, snapshotSources(appDir)).filter(
-      (f) => !GENERATED.test(f),
-    );
+    if (undo.status !== 200) throw new Error(`undo answered ${undo.status}: ${undo.body?.error ?? "no body"}`);
+    for (let i = 0; i < 20 && changedSources(before, snapshotSources(appDir)).some((f) => !GENERATED.test(f)); i++) await sleep(500);
+    seen.undoneFiles = changedSources(before, snapshotSources(appDir)).filter((f) => !GENERATED.test(f));
   } catch (err) {
     seen.error = String(err.message ?? err).split("\n")[0];
   }
@@ -269,14 +205,7 @@ export async function runMakeReal(
   app,
   appDir,
   devUrl,
-  {
-    log = () => {},
-    timeoutMs = 240_000,
-    start = startInspa,
-    stop = stopInspa,
-    drive = driveMakeReal,
-    env = {},
-  } = {},
+  { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = driveMakeReal, env = {} } = {},
 ) {
   const before = snapshotSources(appDir);
   let inspa = null;
@@ -308,8 +237,6 @@ export async function runMakeReal(
     restoreSources(appDir, before);
   }
   const verdict = judgeMakeReal(seen);
-  log(
-    `${app.name}: make it real ${makeRealCell(verdict)} in ${((Date.now() - t0) / 1000).toFixed(1)}s`,
-  );
+  log(`${app.name}: make it real ${makeRealCell(verdict)} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   return { ...verdict, seen, ms: Date.now() - t0 };
 }

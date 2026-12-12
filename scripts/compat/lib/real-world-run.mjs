@@ -264,11 +264,7 @@ export function failureKind(r) {
 
 /** The lane that owns a failure: the canvas, its direct edit and the prompts are the engine's, the rest the harness's. */
 export const owningLane = (failure) =>
-  failure?.stage === "make-real" && failure.kind === "product"
-    ? "drafts"
-    : failure?.stage === "canvas" || failure?.stage === "prompt"
-      ? "engine"
-      : "platform";
+  failure?.stage === "make-real" && failure.kind === "product" ? "drafts" : failure?.stage === "canvas" || failure?.stage === "prompt" ? "engine" : "platform";
 
 const cell = (s) =>
   String(s ?? "")
