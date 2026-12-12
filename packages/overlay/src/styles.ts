@@ -293,7 +293,8 @@ export interface StyleScope {
  *    `[data-theme=dark] .pill`) or sits in `@media (prefers-color-scheme)`, or `el` has a `dark:` class.
  * A token that swaps per theme (`:root[data-theme=dark] { --x }`) is no difference: that rule styles the
  * root, not `el`, and `el`'s own rule names the same token in both themes.
- * Undefined when it can't be told: no stylesheets API, or a sheet couldn't be read and nothing was found.
+ * Undefined when it can't be told: no stylesheets API, or no sheet could be read at all and no class says
+ * so. Unreadable sheets beside readable ones are skipped (a font CDN's), as `readAuthoredSizes` does.
  */
 export function readStyleScope(el: Element): StyleScope | undefined {
   const sheets = el.ownerDocument?.styleSheets;
@@ -306,6 +307,7 @@ export function readStyleScope(el: Element): StyleScope | undefined {
     }
   }
   let unreadable = false;
+  let readableAny = false;
   const visit = (rules: readonly RuleLike[], inSize: boolean, inScheme: boolean) => {
     for (const r of rules) {
       if (out.size && out.theme) return;
@@ -337,13 +339,15 @@ export function readStyleScope(el: Element): StyleScope | undefined {
   };
   const readable = (sheet: SheetLike): RuleLike[] => {
     try {
-      return sheet.cssRules ? Array.from(sheet.cssRules) : [];
+      const rules = sheet.cssRules ? Array.from(sheet.cssRules) : [];
+      readableAny = true;
+      return rules;
     } catch {
-      unreadable = true; // a cross-origin stylesheet: it could hold a scoped rule
+      unreadable = true; // a cross-origin stylesheet (a font CDN's, usually): skipped, as readAuthoredSizes does
       return [];
     }
   };
   for (const sheet of Array.from(sheets)) visit(readable(sheet as unknown as SheetLike), false, false);
-  if (unreadable && !out.size && !out.theme) return undefined;
+  if (unreadable && !readableAny && !out.size && !out.theme) return undefined;
   return out;
 }
