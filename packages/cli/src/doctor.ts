@@ -167,16 +167,25 @@ export async function doctorTimings(io: CliIO, cwd: string = process.cwd()): Pro
 function lateCommands(lines: CheckResult[], runner: BoundedRunner, env: Record<string, string | undefined>): DoctorLine[] {
   const late = new Set(runner.timedOut());
   const cursor = cursorBins(env).find((bin) => late.has(basename(bin)));
-  const said = (what: string, cmd: string) => `${what} did not answer in ${runner.seconds} s, so doctor could not check it. Run \`${cmd}\` yourself to see what it waits for.`;
+  const said = (what: string, cmd: string) =>
+    `${what} did not answer in ${runner.seconds} s, so doctor could not check it. Run \`${cmd}\` yourself to see what it waits for.`;
   return lines.map((l): DoctorLine => {
-    if (l.id === "gh" && late.has("gh")) return { id: "gh", ok: false, severity: "warning", message: said("GitHub CLI (gh)", "gh auth status"), fix: "If gh keeps hanging, reinstall it from https://cli.github.com." };
+    if (l.id === "gh" && late.has("gh"))
+      return {
+        id: "gh",
+        ok: false,
+        severity: "warning",
+        message: said("GitHub CLI (gh)", "gh auth status"),
+        fix: "If gh keeps hanging, reinstall it from https://cli.github.com.",
+      };
     if (!cursor) return l;
     const msg = said(`The Cursor CLI (\`${cursor}\`)`, `${cursor} status`);
     if (l.id === "agents") {
       const message = l.message.replace(/Cursor CLI not (signed in|found)/, "Cursor CLI did not answer");
       return { ...l, ok: false, severity: "warning", message: `${message} ${msg}`, fix: CURSOR_SIGN_IN_FIX };
     }
-    if ((l.id === "agent" || l.id === "signin") && selectedAgent(env) === "cursor") return { id: l.id, ok: false, severity: "warning", message: msg, fix: CURSOR_SIGN_IN_FIX };
+    if ((l.id === "agent" || l.id === "signin") && selectedAgent(env) === "cursor")
+      return { id: l.id, ok: false, severity: "warning", message: msg, fix: CURSOR_SIGN_IN_FIX };
     return l;
   });
 }
@@ -189,8 +198,7 @@ export function checkInspaCommand(deps: WhereDeps): DoctorLine {
   const reach = whereInspa(deps);
   if (reach.how === "shim") return { id: "command", ok: true, message: `The inspa command is on PATH (${reach.path}).` };
   const now = commandFor(reach);
-  const message =
-    reach.how === "npx" ? "The inspa command isn't on PATH; it runs through npx in this project only." : "The inspa command isn't on PATH.";
+  const message = reach.how === "npx" ? "The inspa command isn't on PATH; it runs through npx in this project only." : "The inspa command isn't on PATH.";
   return { id: "command", ok: false, severity: "warning", message, fix: `${INSTALL_HINT} Until then, run it as \`${now}\`.` };
 }
 
@@ -251,7 +259,9 @@ async function checkAndReport(io: CliIO, options: DoctorOptions, { cwd, deps, ru
   }
   await asked;
   const dir = project?.dir ?? cwd;
-  lines.push(...lateCommands([checkGh(dir, deps), checkAgent(dir, deps, moduleDirs), checkSignIn(deps, dir), checkAgents(dir, deps, moduleDirs)], runner, deps.env));
+  lines.push(
+    ...lateCommands([checkGh(dir, deps), checkAgent(dir, deps, moduleDirs), checkSignIn(deps, dir), checkAgents(dir, deps, moduleDirs)], runner, deps.env),
+  );
   if (options.command !== false) lines.push(checkInspaCommand({ ...nodeWhereDeps(dir, deps.env), ...options.command }));
   if (deep) {
     const browser = await (options.findBrowser ?? defaultFindBrowser)((line) => progress(`${line}\n`));

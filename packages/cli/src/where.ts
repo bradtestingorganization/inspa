@@ -15,10 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CliIO } from "./index.js";
 
-export type InspaReach =
-  | { how: "shim"; path: string; target: string }
-  | { how: "npx"; path: string; target: string }
-  | { how: "none" };
+export type InspaReach = { how: "shim"; path: string; target: string } | { how: "npx"; path: string; target: string } | { how: "none" };
 
 export interface WhereDeps {
   env: Record<string, string | undefined>;

@@ -100,7 +100,10 @@ describe("inspa doctor", () => {
   it("--json and text never print a secret-named path or an agent binary's private folder (#1444)", async () => {
     const token = ["tk", "e3c9a1f05b7d2468"].join("");
     const bin = `/keys/${token}/cursor-agent`;
-    const d = deps({ env: { INSPA_AGENT: "cursor", INSPA_CURSOR_BIN: bin, DEPLOY_KEY_PATH: `/keys/${token}` }, commands: { [`${bin} --version`]: { code: 0, stdout: "1.0", stderr: "" }, [`${bin} status`]: { code: 0, stdout: "Logged in as dee", stderr: "" } } });
+    const d = deps({
+      env: { INSPA_AGENT: "cursor", INSPA_CURSOR_BIN: bin, DEPLOY_KEY_PATH: `/keys/${token}` },
+      commands: { [`${bin} --version`]: { code: 0, stdout: "1.0", stderr: "" }, [`${bin} status`]: { code: 0, stdout: "Logged in as dee", stderr: "" } },
+    });
     for (const argv of [[], ["--json"]]) {
       const r = await doctor(d, false, argv);
       expect(r.out).not.toContain(token);
@@ -129,7 +132,8 @@ describe("inspa doctor", () => {
     const code = await run(["doctor", "--deep"], io, "/app", {
       doctor: {
         deps: d,
-        project: false, command: false,
+        project: false,
+        command: false,
         devServer: false,
         findBrowser: async (onProgress) => {
           onProgress("Downloading the screenshot browser, one time, ~100 MB...");
@@ -186,13 +190,17 @@ describe("inspa doctor on a real project folder (#1444)", () => {
       const before = readdirSync(dir).sort();
       let out = "";
       const started = Date.now();
-      const code = await runDoctor({ out: (t) => (out += t), err: () => {} }, { cwd: dir, json: true, deps: { ...real, exec, env: { ...real.env, INSPA_AGENT: "fake" } } });
+      const code = await runDoctor(
+        { out: (t) => (out += t), err: () => {} },
+        { cwd: dir, json: true, deps: { ...real, exec, env: { ...real.env, INSPA_AGENT: "fake" } } },
+      );
       const elapsed = Date.now() - started;
       const report = JSON.parse(out) as DoctorReport;
       expect(elapsed).toBeLessThan(DOCTOR_BUDGET_MS);
       expect(report.project).toMatchObject({ framework: "vite", variant: "babel", devCommand: "npm run dev", port: 5173 });
       const ids = report.checks.map((c) => c.id);
-      for (const id of ["node", "package-manager", "dependencies", "framework", "source", "dev-script", "dev-port", "framing", "git", "gh", "agents"]) expect(ids).toContain(id);
+      for (const id of ["node", "package-manager", "dependencies", "framework", "source", "dev-script", "dev-port", "framing", "git", "gh", "agents"])
+        expect(ids).toContain(id);
       // A copy with nothing installed: that is the problem, and the fix is the install.
       expect(report.checks.find((c) => c.id === "dependencies")).toMatchObject({ status: "problem", fix: expect.stringContaining("npm install") });
       expect(code).toBe(1);
@@ -211,7 +219,13 @@ describe("parseArgs: doctor command", () => {
   });
 
   it("takes --app, --json, --deep and --fail-on, and only with doctor (#1444)", () => {
-    expect(parseArgs(["doctor", "--app", "web", "--json", "--deep", "--fail-on", "warn"])).toMatchObject({ command: "doctor", app: "web", json: true, deep: true, failOn: "warn" });
+    expect(parseArgs(["doctor", "--app", "web", "--json", "--deep", "--fail-on", "warn"])).toMatchObject({
+      command: "doctor",
+      app: "web",
+      json: true,
+      deep: true,
+      failOn: "warn",
+    });
     expect(() => parseArgs(["doctor", "--fail-on", "sometimes"])).toThrow(UsageError);
     expect(() => parseArgs(["--json"])).toThrow(UsageError);
     expect(() => parseArgs(["init", "--deep"])).toThrow(UsageError);
@@ -248,7 +262,13 @@ describe("inspa doctor: the dev server check (#1447)", () => {
     let out = "";
     const io = { out: (t: string) => (out += t), err: () => {} };
     const code = await run(["doctor", "--deep"], io, "/app", {
-      doctor: { deps: deps(), project: false, command: false, findBrowser: async () => ({ state: "ready", browser: "Microsoft Edge" }), devServer: { detect: () => project, repo: () => null, ...devServer } },
+      doctor: {
+        deps: deps(),
+        project: false,
+        command: false,
+        findBrowser: async () => ({ state: "ready", browser: "Microsoft Edge" }),
+        devServer: { detect: () => project, repo: () => null, ...devServer },
+      },
     });
     return { code, out };
   }
@@ -257,7 +277,17 @@ describe("inspa doctor: the dev server check (#1447)", () => {
     let starts = 0;
     const r = await check({
       find: async () => ({
-        server: { kind: "attached", owned: false, url: "http://localhost:5173", host: "localhost", port: 5173, pid: 41, verifiedBy: "cwd", reason: "", stop: () => Promise.resolve() },
+        server: {
+          kind: "attached",
+          owned: false,
+          url: "http://localhost:5173",
+          host: "localhost",
+          port: 5173,
+          pid: 41,
+          verifiedBy: "cwd",
+          reason: "",
+          stop: () => Promise.resolve(),
+        },
         reason: "",
         checked: [],
       }),
@@ -301,7 +331,13 @@ describe("inspa doctor: the dev server check (#1447)", () => {
       find: async () => nothing,
       files: memoryProjectFiles({ "package.json": JSON.stringify({ name: "shop", devDependencies: { vite: "^7" } }), "pnpm-lock.yaml": "" }),
       start: async () => {
-        throw new DevServerStartError("`pnpm run dev` exited (code 127) before its dev server was ready.\nsh: vite: command not found", "exited", "pnpm run dev", "> shop dev\n> vite\n\nsh: vite: command not found\n", 127);
+        throw new DevServerStartError(
+          "`pnpm run dev` exited (code 127) before its dev server was ready.\nsh: vite: command not found",
+          "exited",
+          "pnpm run dev",
+          "> shop dev\n> vite\n\nsh: vite: command not found\n",
+          127,
+        );
       },
     });
     expect(r.code).toBe(1);
@@ -313,7 +349,8 @@ describe("inspa doctor: the dev server check (#1447)", () => {
   });
 
   it("a warning that reads like a cause is not stated: the real error is shown", async () => {
-    const output = "warn: environment variable SENTRY_DSN is not set, error reporting disabled\nTypeError: Cannot read properties of undefined (reading 'map')\n";
+    const output =
+      "warn: environment variable SENTRY_DSN is not set, error reporting disabled\nTypeError: Cannot read properties of undefined (reading 'map')\n";
     const r = await check({
       find: async () => nothing,
       files: memoryProjectFiles({ "package.json": "{}", "node_modules/vite/package.json": "{}" }),
@@ -328,7 +365,8 @@ describe("inspa doctor: the dev server check (#1447)", () => {
   });
 
   it("a recognised cause shows the last error under its evidence", async () => {
-    const output = "You are using Node.js 18.20.8. Vite requires Node.js version 20.19+ or 22.12+. Please upgrade your Node.js version.\nTypeError: crypto.hash is not a function\n";
+    const output =
+      "You are using Node.js 18.20.8. Vite requires Node.js version 20.19+ or 22.12+. Please upgrade your Node.js version.\nTypeError: crypto.hash is not a function\n";
     const r = await check({
       find: async () => nothing,
       files: memoryProjectFiles({ "package.json": "{}" }),

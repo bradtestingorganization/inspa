@@ -83,7 +83,9 @@ describe("inspa where (ON-7b, #1671)", () => {
   });
 
   it("commandFor quotes a Node or bin path with spaces", () => {
-    expect(commandFor({ how: "none" }, "mcp", "/Applications/inspa app/bin/inspa.js", "/usr/bin/node")).toBe('/usr/bin/node "/Applications/inspa app/bin/inspa.js" mcp');
+    expect(commandFor({ how: "none" }, "mcp", "/Applications/inspa app/bin/inspa.js", "/usr/bin/node")).toBe(
+      '/usr/bin/node "/Applications/inspa app/bin/inspa.js" mcp',
+    );
     expect(commandFor({ how: "shim", path: "/x/inspa", target: "/x/inspa" }, "mcp")).toBe("inspa mcp");
   });
 });
