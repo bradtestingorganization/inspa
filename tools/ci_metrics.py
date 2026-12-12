@@ -120,6 +120,8 @@ TEST_LINE = re.compile(r"^\S+Z\s+[✓✘]\s+\d+ \[[^\]]+\] › (e2e/[\w.-]+\.spe
 TEST_UNIT = {"ms": 0.001, "s": 1.0, "m": 60.0}
 E2E_SHARDS = [f"{board.E2E} ({i})" for i in range(1, 5)]  # ci.yml's 4 shards (#1687: only planned ones start)
 CI_JOBS = [*board.REQUIRED_CHECKS, *E2E_SHARDS]  # ci.yml's jobs on a PR (#1687: the shards are no longer required by name)
+STEP_JOBS = ("check", "perf")  # with --jobs, each green one's steps in minutes (#1872: where the 7-min budget goes)
+STEP_TOP = 6  # the slowest steps listed per job; the rest are summed into one line
 
 
 def ts(s: str | None) -> dt.datetime | None:
@@ -228,6 +230,13 @@ def push_to_green_parts(heads: dict[str, list[dict]], jobs: dict[int, list[dict]
     return out
 
 
+def green_steps(steps: dict[str, list[float]]) -> list[dict]:
+    """One job's green step minutes (step name -> one value per green run) as rows, slowest p75 first (#1872). A step
+    a run skipped reads 0 there; a step missing from a run (another version of the workflow) is left out of it."""
+    rows = [{"step": k, "p50": pct(v, 50), "p75": pct(v, 75), "runs": len(v)} for k, v in steps.items()]
+    return sorted(rows, key=lambda r: (-(r["p75"] or 0), r["step"]))
+
+
 def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> dict:
     """The metrics for `runs` (workflow-run records, latest attempt each) and optional `jobs` (run id -> job records
     of that run's latest attempt)."""
@@ -262,7 +271,7 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
         "push_to_green_parts": push_to_green_parts(heads, jobs),
     }
     if jobs is not None:
-        worked, per_job, waits, red = [], {}, [], {}
+        worked, per_job, waits, red, per_step = [], {}, [], {}, {}
         by_id = {r["id"]: r for r in runs}
         for rid, js in jobs.items():
             run = by_id.get(rid, {})
@@ -287,11 +296,17 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
                     n += 1
                     if j.get("conclusion") == "success":
                         per_job.setdefault(j["name"], []).append(m)
+                        if j["name"] in STEP_JOBS:
+                            for st in j.get("steps") or []:
+                                sm = minutes(st.get("started_at"), st.get("completed_at"))
+                                if sm is not None and st.get("name"):
+                                    per_step.setdefault(j["name"], {}).setdefault(st["name"], []).append(sm)
             if any(j.get("name") in CI_JOBS for j in js):
                 worked.append(n)
         out["required_jobs_that_worked_avg"] = sum(worked) / len(worked) if worked else None
         out["green_job_p75"] = {k: pct(v, 75) for k, v in sorted(per_job.items())}
         out["green_job_runs"] = {k: len(v) for k, v in sorted(per_job.items())}
+        out["green_step_minutes"] = {k: green_steps(v) for k, v in sorted(per_step.items())}
         waits = [w for w in waits if w is not None]
         out["job_queue_p50"], out["job_queue_p75"] = pct(waits, 50), pct(waits, 75)
         out["red_runs_by_job"] = dict(sorted(red.items(), key=lambda kv: (-kv[1], kv[0])))
@@ -466,6 +481,12 @@ def render(m: dict, window: str) -> str:
                      f"{fmt(m['required_jobs_that_worked_avg'], '')}")
         for k, v in m["green_job_p75"].items():
             lines.append(f"  {k}: green p75 {fmt(v)} over {m['green_job_runs'][k]} runs")
+            rows = m.get("green_step_minutes", {}).get(k) or []
+            for r in rows[:STEP_TOP]:
+                lines.append(f"    step {r['step']}: p75 {fmt(r['p75'])} (p50 {fmt(r['p50'])}, {r['runs']} runs)")
+            if rows[STEP_TOP:]:
+                rest = sum(r["p75"] or 0 for r in rows[STEP_TOP:])
+                lines.append(f"    {len(rows) - STEP_TOP} other steps: p75 {fmt(rest)} together")
         lines.append(f"job queue wait p75: {fmt(m['job_queue_p75'])} (p50 {fmt(m['job_queue_p50'])}; "
                      "run start to the last required job's start)")
         lines.append("red runs by failing required job: "

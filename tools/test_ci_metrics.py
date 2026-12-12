@@ -104,6 +104,47 @@ class Jobs(unittest.TestCase):
             self.assertIn(want, out)
 
 
+class GreenSteps(unittest.TestCase):
+    """#1872: with --jobs, each green check and perf job's steps in minutes, slowest first, so a platform run sees
+    which step holds the 7-min budget."""
+
+    def setUp(self):
+        def steps(*pairs):
+            return [{"name": n, "started_at": a, "completed_at": b} for n, a, b in pairs]
+        c1 = job("check", "success", T(0), T(8))
+        c1["steps"] = steps(("npm ci", T(0), T(1)), ("vitest", T(1), T(6)), ("tools tests", T(6), T(8)))
+        c5 = job("check", "success", T(0), T(6))
+        c5["steps"] = steps(("npm ci", T(0), T(1)), ("vitest", T(1), T(5)), ("tools tests", T(5), T(5)))
+        p5 = job("perf", "success", T(0), T(12))
+        p5["steps"] = steps(("playwright", T(1), T(12)), ("unfinished", T(0), None))
+        red = job("perf", "failure", T(0), T(9))
+        red["steps"] = steps(("playwright", T(0), T(9)))
+        e2e = job("e2e (1)", "success", T(0), T(8))
+        e2e["steps"] = steps(("playwright", T(0), T(8)))
+        self.m = cm.summarize(RUNS, {1: [c1, red, e2e], 5: [c5, p5]})
+
+    def test_green_check_and_perf_steps_slowest_first(self):
+        check = self.m["green_step_minutes"]["check"]
+        self.assertEqual([r["step"] for r in check], ["vitest", "tools tests", "npm ci"])
+        self.assertEqual((check[0]["p50"], check[0]["p75"], check[0]["runs"]), (4.0, 5.0, 2))
+        # perf: the green run's steps only (the red one's 9 min is not a green time); an unfinished step has none.
+        self.assertEqual(self.m["green_step_minutes"]["perf"], [{"step": "playwright", "p50": 11.0, "p75": 11.0, "runs": 1}])
+        self.assertNotIn("e2e (1)", self.m["green_step_minutes"])  # only check and perf
+
+    def test_render_lists_the_steps_under_their_job(self):
+        out = cm.render(self.m, "last 7 days")
+        self.assertIn("  check: green p75 8.0 min over 2 runs\n    step vitest: p75 5.0 min (p50 4.0 min, 2 runs)", out)
+        self.assertIn("    step playwright: p75 11.0 min (p50 11.0 min, 1 runs)", out)
+
+    def test_more_steps_than_listed_are_summed(self):
+        many = {f"s{i}": [float(i)] for i in range(cm.STEP_TOP + 2)}
+        rows = cm.green_steps(many)
+        self.assertEqual(rows[0]["step"], f"s{cm.STEP_TOP + 1}")
+        m = {**self.m, "green_job_p75": {"check": 8.0}, "green_job_runs": {"check": 1},
+             "green_step_minutes": {"check": rows}}
+        self.assertIn("    2 other steps: p75 1.0 min together", cm.render(m, "w"))
+
+
 class PushToGreenParts(unittest.TestCase):
     """#1135: where each green head's push-to-green minutes went, so a platform run knows which lever is the limit."""
 
