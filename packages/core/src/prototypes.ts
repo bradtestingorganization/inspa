@@ -880,8 +880,7 @@ export interface HtmlPageInput extends DraftPageInput {
  */
 export function makeHtmlPage(root: string, input: HtmlPageInput): DraftPage {
   // Make it a page (#1462) repoints a router's declaration; an HTML/CSS project's pages are its files, with no router.
-  if (input.existing)
-    throw new DraftPageError("This project has no router to point at a new page: each page here is its own file", "no-router");
+  if (input.existing) throw new DraftPageError("This project has no router to point at a new page: each page here is its own file", "no-router");
   const name = String(input.name ?? "").trim();
   const asked = input.route?.trim() || proposedRoute(name);
   if (!asked) throw new DraftPageError("Name the screen first: its page comes from its name", "invalid");
