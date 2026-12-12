@@ -120,5 +120,47 @@ for (const f of FIXTURES) {
       info.annotations.push({ type: "preview-ms", description: String(previewMs) });
       console.log(`${f.name}: typed → frame colour in ${previewMs} ms (includes Playwright's poll)`);
     });
+
+    if (f.name !== "tokens-cssvars") return;
+
+    test(`${f.name}: add a token as an alias, and point an existing token at another`, async ({ page }, info) => {
+      test.setTimeout(180_000);
+      git("checkout", "--", ".");
+      await page.goto(baseUrl);
+      const { doc, save } = await openSettings(page);
+      await expect(save).toHaveCSS("background-color", LIGHT, { timeout: 20_000 });
+      await page.getByTestId("editor-mark").click();
+      await page.getByTestId("editor-menu-system").click();
+      const sheet = page.getByTestId("system-sheet");
+
+      // + New token: --color-brand-700, an alias of --color-brand-600.
+      await sheet.getByTestId("system-token-new").click();
+      const form = sheet.getByTestId("system-token-new-form");
+      await form.getByLabel("New token name").fill("color-brand-700");
+      await form.getByLabel("New token alias of").selectOption("--color-brand-600");
+      await expect(form.getByLabel("New token value")).toHaveValue("var(--color-brand-600)");
+      await form.getByTestId("system-token-add").click();
+      await expect.poll(() => git("diff", "--numstat").trim(), { timeout: 20_000 }).toBe(`1\t0\t${f.file}`);
+      expect(git("diff", "-U0", "--", f.file)).toMatch(/^\+\s+--color-brand-700: var\(--color-brand-600\);$/m);
+      await expect(sheet.getByTestId("system-token-detail")).toContainText("--color-brand-700", { timeout: 20_000 });
+      git("checkout", "--", ".");
+
+      // Alias: point --color-accent's light value at --color-brand-500; the frame previews it, Keep writes one line.
+      await expect(sheet.getByTestId("system-token").filter({ has: page.locator(".ed-sys-name", { hasText: /^brand-700$/ }) })).toHaveCount(0, { timeout: 20_000 }).catch(() => undefined);
+      await sheet.getByTestId("system-token").filter({ has: page.locator(".ed-sys-name", { hasText: /^accent$/ }) }).click();
+      const detail = sheet.getByTestId("system-token-detail");
+      await expect(detail).toContainText("--color-accent");
+      await detail.getByTestId("system-token-alias").selectOption("--color-brand-500");
+      await expect(save).toHaveCSS("background-color", "rgb(59, 91, 219)", { timeout: 2_000 });
+      await page.screenshot({ path: info.outputPath(`${f.name}-alias.png`) });
+      await sheet.getByTestId("system-token-keep").click();
+      await expect.poll(() => git("diff", "--numstat").trim(), { timeout: 20_000 }).toBe(`1\t1\t${f.file}`);
+      const lines = git("diff", "-U0", "--", f.file)
+        .split("\n")
+        .filter((l) => /^[+-]\s/.test(l))
+        .map((l) => l.replace(/\s+/g, " "));
+      expect(lines).toEqual(["- --color-accent: var(--color-brand-600);", "+ --color-accent: var(--color-brand-500);"]);
+      await expect(save).toHaveCSS("background-color", "rgb(59, 91, 219)", { timeout: 20_000 });
+    });
   });
 }

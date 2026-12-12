@@ -60,3 +60,7 @@
 /* TK-2: the native colour picker beside a colour token's value; the text field stays for oklch and aliases. */
 .ed-sys-pick { inline-size: 28px; block-size: 24px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-2, 6px); background: transparent; cursor: pointer; }
 .ed-sys-pick:disabled { cursor: default; opacity: 0.5; }
+/* TK-2: New token (name, value or alias) above the list; Alias row in a token's detail. */
+.ed-sys-new { align-self: flex-start; margin-top: 8px; }
+.ed-sys-newform { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-3); }
+.ed-sys-alias select { grid-column: 3 / -1; }

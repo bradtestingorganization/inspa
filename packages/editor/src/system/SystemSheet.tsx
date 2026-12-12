@@ -22,7 +22,9 @@ import {
   healthLabel,
   heat,
   KIND_WORDS,
+  aliasOf,
   modesOf,
+  newTokenName,
   PICKER_FALLBACK,
   pickerHex,
   rawGroups,
@@ -137,6 +139,7 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <NewToken all={data.tokens} onAdded={(n) => (onChanged(), setName(n))} />
         {!shown.length ? <p className="ed-empty">{query ? `No tokens match “${query}”.` : "No tokens in this project yet."}</p> : null}
         {shown.map((g) => (
           <section key={g.kind} aria-label={KIND_LABELS[g.kind]}>
@@ -188,6 +191,107 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
   );
 }
 
+/** Options for "Alias of": every other token, by name. */
+function AliasOptions({ all, except }: { all: readonly LibToken[]; except?: string }) {
+  return (
+    <>
+      {all
+        .filter((t) => t.name !== except)
+        .map((t) => (
+          <option key={t.name} value={t.name}>
+            {t.name}
+          </option>
+        ))}
+    </>
+  );
+}
+
+/** TK-2 Add a token: a name and a value, or an alias of another token (`var(--other)`). One `tokens` step. */
+function NewToken({ all, onAdded }: { all: readonly LibToken[]; onAdded: (name: string) => void }) {
+  const { panels } = useCommands();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!panels?.addToken) return null;
+  const full = newTokenName(name);
+  const taken = !!full && all.some((t) => t.name === full);
+  const add = async () => {
+    if (!full || !value.trim() || taken) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await panels.addToken!({ name: full, value: value.trim() });
+      setOpen(false);
+      setName("");
+      setValue("");
+      onAdded(full);
+    } catch (e) {
+      setError(why(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <button type="button" className="ip-kit-btn ip-kit-btn--sm ed-sys-new" data-testid="system-token-new" onClick={() => setOpen(true)}>
+        + New token
+      </button>
+    );
+  return (
+    <form
+      className="ed-sys-newform"
+      data-testid="system-token-new-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void add();
+      }}
+    >
+      <input
+        className="ip-kit-input"
+        placeholder="--color-brand-700"
+        aria-label="New token name"
+        spellCheck={false}
+        value={name}
+        autoFocus
+        onChange={(e) => setName(e.target.value)}
+      />
+      <input
+        className="ip-kit-input"
+        placeholder="Value"
+        aria-label="New token value"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <select
+        className="ip-kit-input"
+        aria-label="New token alias of"
+        value={aliasOf(value) ?? ""}
+        onChange={(e) => setValue(e.target.value ? `var(${e.target.value})` : "")}
+      >
+        <option value="">Alias of…</option>
+        <AliasOptions all={all} />
+      </select>
+      {taken ? <p className="ed-sys-err">{full} already exists.</p> : null}
+      {error ? (
+        <p className="ed-sys-err" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="ed-sys-actions">
+        <button type="submit" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary" disabled={!full || !value.trim() || taken || busy} data-testid="system-token-add">
+          {busy ? "Adding…" : "Add"}
+        </button>
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={() => (setOpen(false), setError(null))}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: readonly LibToken[]; audit: SystemAuditLite | null; onChanged: () => void }) {
   const { panels } = useCommands();
   const modes = modesOf(token);
@@ -203,6 +307,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
     setDraft((d) => ({ ...d, [mode]: value }));
     preview(token.name, value.trim() && value !== was ? value.trim() : null);
   };
+  const [aliasMode, setAliasMode] = useState(modes[0]!.mode);
   const revert = () => {
     setDraft({});
     setError(null);
@@ -264,6 +369,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
               spellCheck={false}
               disabled={!panels?.setTokenValue || busy}
               aria-label={`${token.name} ${m.label}`}
+              onFocus={() => setAliasMode(m.mode)}
               onChange={(e) => edit(m.mode, e.target.value, m.value)}
             />
             {colour ? (
@@ -280,6 +386,26 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
           </label>
         );
       })}
+      {panels?.setTokenValue ? (
+        <label className="ed-sys-mode ed-sys-alias">
+          <span>Alias</span>
+          <i aria-hidden="true" />
+          <select
+            className="ip-kit-input"
+            aria-label={`${token.name} alias of`}
+            data-testid="system-token-alias"
+            disabled={busy}
+            value={aliasOf(draft[aliasMode] ?? modes.find((m) => m.mode === aliasMode)?.value ?? "") ?? ""}
+            onChange={(e) => {
+              const was = modes.find((m) => m.mode === aliasMode)!.value;
+              if (e.target.value) edit(aliasMode, `var(${e.target.value})`, was);
+            }}
+          >
+            <option value="">{modes.length > 1 ? `Point ${modes.find((m) => m.mode === aliasMode)!.label} at…` : "Point at…"}</option>
+            <AliasOptions all={all} except={token.name} />
+          </select>
+        </label>
+      ) : null}
       {error ? (
         <p className="ed-sys-err" role="alert">
           {error}

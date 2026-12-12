@@ -26,6 +26,18 @@ export function pickerHex(value: string): string | null {
 // allow-raw-hex: the native colour input needs some #rrggbb when the value is oklch or an alias; data, not a style
 export const PICKER_FALLBACK = "#000000";
 
+/** The token a value points at when it is exactly `var(--name)`, else null. */
+export function aliasOf(value: string): string | null {
+  const m = /^var\(\s*(--[A-Za-z0-9_-]+)\s*\)$/.exec(value.trim());
+  return m ? m[1]! : null;
+}
+
+/** A new token's custom property from what was typed (`brand-700` or `--brand-700`), or null when it can't be one. */
+export function newTokenName(typed: string): string | null {
+  const t = typed.trim().replace(/^-*/, "");
+  return /^[A-Za-z][A-Za-z0-9_-]{0,62}$/.test(t) ? `--${t}` : null;
+}
+
 /** A token's uses in code, or null when the audit has not been read (or does not know the name). */
 export const usesOf = (audit: SystemAuditLite | null, name: string): number | null => audit?.uses[name]?.n ?? null;
 
