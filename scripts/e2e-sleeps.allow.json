@@ -17,6 +17,5 @@
   "e2e/editor-token-picker.spec.ts": 2,
   "e2e/explore-pile.spec.ts": 1,
   "e2e/explore-throw-away.spec.ts": 1,
-  "e2e/launcher-open-pipeline.spec.ts": 3,
   "e2e/v3-themes.spec.ts": 1
 }
