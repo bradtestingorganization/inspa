@@ -44,6 +44,12 @@ test("a first open of ledgerly has zero failed requests to inspa's own routes an
       else fullShots++;
     }
   });
+  // A request the browser itself gave up on is a failure too, except ERR_ABORTED: an <img> whose src moved on (a hot
+  // reload bumps the shot's cache key) cancels its old load, which nobody sees and the console doesn't log.
+  page.on("requestfailed", (r) => {
+    const why = r.failure()?.errorText ?? "";
+    if (ours(r.url()) && !why.includes("ERR_ABORTED")) failed.push(`${why} ${r.method()} ${r.url()}`);
+  });
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const where = m.location().url ?? "";
@@ -60,7 +66,7 @@ test("a first open of ledgerly has zero failed requests to inspa's own routes an
   // The canvas did ask for shots it didn't have yet: the misses are the case this guards.
   expect(cacheOnly.length, "the canvas should ask for kept shots while it boots").toBeGreaterThan(0);
   expect(cacheOnly.filter((s) => s === 204).length, "a fresh copy has no kept shots: the misses are 204s").toBeGreaterThan(0);
-  expect(failed, "no 4xx/5xx from inspa's own routes on a first open").toEqual([]);
+  expect(failed, "no 4xx/5xx or failed request to inspa's own routes on a first open").toEqual([]);
   expect(consoleErrors, "no console error from inspa's own routes on a first open").toEqual([]);
 
   // A tile whose shot missed hides itself rather than drawing a broken image.
