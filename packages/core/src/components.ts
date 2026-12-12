@@ -162,10 +162,7 @@ function rendersJsx(node: ts.Node): boolean {
 type FnLike = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 
 /** The function and props type behind `const X = …` (arrow, function, forwardRef/memo wrapper). */
-function unwrap(
-  init: ts.Expression,
-  sf: ts.SourceFile,
-): { fn: FnLike; propsType?: ts.TypeNode; wrapped: boolean } | undefined {
+function unwrap(init: ts.Expression, sf: ts.SourceFile): { fn: FnLike; propsType?: ts.TypeNode; wrapped: boolean } | undefined {
   let e: ts.Expression = init;
   while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
   if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return { fn: e, wrapped: false };
@@ -649,9 +646,7 @@ function scan(root: string, config: InspaConfig): Scan {
     }
   }
   cache.prune(seen);
-  components.sort(
-    (a, b) => Number(b.shared) - Number(a.shared) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name),
-  );
+  components.sort((a, b) => Number(b.shared) - Number(a.shared) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
   return { components, callSites };
 }
 

@@ -123,7 +123,11 @@ describe("component catalog cache (#958)", () => {
   it("drops deleted and renamed files, and picks up added ones", () => {
     const root = generateApp(5);
     clearComponentCache(root);
-    expect(componentCatalog(root).map((c) => c.name).sort()).toEqual(["Comp0", "Comp1", "Comp2", "Comp3", "Comp4"]);
+    expect(
+      componentCatalog(root)
+        .map((c) => c.name)
+        .sort(),
+    ).toEqual(["Comp0", "Comp1", "Comp2", "Comp3", "Comp4"]);
 
     rmSync(path.join(root, "src/components/ui/Comp3.tsx"));
     expect(componentCatalog(root).map((c) => c.name)).not.toContain("Comp3");
