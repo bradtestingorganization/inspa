@@ -50,7 +50,6 @@ async function run(source: string, Mod: Record<string, unknown>, Wrapper?: React
   expect(body).not.toMatch(/\bimport\b/);
   const forcedCss = () => ({ css: "" });
   const W = Wrapper ?? (({ children }: { children?: React.ReactNode }) => children);
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the module under test is generated code
   const fn = new Function("React", "createRoot", "forcedCss", "Mod", "Wrapper", body) as (...a: unknown[]) => void;
   await act(async () => {
     fn(React, createRoot, forcedCss, Mod, W);
