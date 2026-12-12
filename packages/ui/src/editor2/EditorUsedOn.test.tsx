@@ -67,6 +67,7 @@ function clickIn(id: string, x: number, y: number) {
   const f = FRAMES.find((g) => g.id === id)!;
   const body = document.querySelector(`[data-frame="${id}"] .ed-frame`)!;
   act(() => void body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: f.x + x, clientY: f.y + y })));
+  act(() => void body.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: f.x + x, clientY: f.y + y })));
 }
 
 describe("Used on, the blast radius (IN-11, P0-8)", () => {

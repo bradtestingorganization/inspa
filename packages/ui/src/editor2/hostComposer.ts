@@ -468,6 +468,18 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
       ...(skills.length ? { skills } : {}),
       ...(spend !== null ? { agentSpend: { today: spend } } : {}),
       ...(signInFix && recheck ? { recheckAgent: recheck } : {}),
+      // #1442: Sign in runs the agent's own login through the daemon, then reads the sign-in again.
+      ...(signInFix && setup?.agent && api.signInAgent
+        ? {
+            signIn: async (apiKey?: string) => {
+              try {
+                await api.signInAgent!(setup.agent!, apiKey);
+              } finally {
+                recheck?.();
+              }
+            },
+          }
+        : {}),
       mentionables: () => mentions.current,
       onMentionables: (changed: () => void) => {
         const set = mentionsLanded.current;
@@ -496,6 +508,6 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
           }
         : {}),
     }),
-    [prompt, agent, offline, signInFix, recheck, skills, spend, api, doc],
+    [prompt, agent, offline, signInFix, recheck, skills, spend, api, doc, setup?.agent],
   );
 }
