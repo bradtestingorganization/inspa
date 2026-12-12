@@ -516,13 +516,56 @@ class RunnerMinutes(unittest.TestCase):
         self.assertEqual(m["total"], 52.0)
         self.assertAlmostEqual(m["pr_share"], 42 / 52)
         self.assertEqual(list(m["workflows"]), ["ci", "merge-check"])
-        self.assertEqual(m["workflows"]["ci"], {"runs": 2, "minutes": 42.0, "per_run_p50": 2.0})
+        self.assertEqual({k: m["workflows"]["ci"][k] for k in ("runs", "minutes", "per_run_p50")},
+                         {"runs": 2, "minutes": 42.0, "per_run_p50": 2.0})
         self.assertEqual((m["full_suite_runs"], m["slowest_shard_max"]), (1, 12.0))
         self.assertAlmostEqual(m["shard_ratio_p50"], 12 / 9)
         text = cm.render_runner_minutes(m)
         self.assertIn("runner-minutes per ci.yml PR run: p50 2.0 min, p75 40.0 min over 2 runs (42.0 min, 81%", text)
         self.assertIn("slowest/mean shard p50 1.33x", text)
         self.assertIn("shards: 6.0, 8.0, 10.0, 12.0 min", text)
+
+    def test_queue_wait_per_hour_and_peak_by_workflow_and_event(self):
+        """#1801: each workflow and event's job queue wait (created -> started, jobs that got a runner), its
+        runner-minutes per hour of the span read, and the most jobs holding a runner at once."""
+        def held(name, created, started, completed, steps=True):
+            return dict(job(name, "success", started, completed), created_at=created,
+                        steps=[{"name": "run"}] if steps else [])
+        pr = {"id": 1, "name": "ci", "event": "pull_request"}
+        stress = [{"id": 10 + i, "name": "e2e-stress", "event": "workflow_dispatch"} for i in range(3)]
+        cron = {"id": 20, "name": "main-e2e", "event": "schedule"}
+        all_jobs = {
+            # PR: check queued 2 min, e2e queued 40 min (behind the stress runs); a skipped shard never held a runner.
+            1: [held("check", T(0), T(2), T(10)), held("e2e (1)", T(0), T(40), T(50)),
+                held("e2e (2)", T(0), T(0), T(0), steps=False)],
+            # Three stress runs, all at once from 10:00 to 10:30, no wait.
+            **{r["id"]: [held("stress", T(0), T(0), T(30))] for r in stress},
+            20: [held("shard", T(20), T(25), T(35))],
+        }
+        m = cm.runner_minutes([pr], {1: all_jobs[1]}, [pr, *stress, cron], all_jobs)
+        self.assertEqual(list(m["workflows"]), ["e2e-stress (workflow_dispatch)", "ci (pull_request)",
+                                                "main-e2e (schedule)"])
+        st, ci = m["workflows"]["e2e-stress (workflow_dispatch)"], m["workflows"]["ci (pull_request)"]
+        self.assertEqual((st["runs"], st["minutes"], st["queue_p75"]), (3, 90.0, 0.0))
+        self.assertEqual((ci["minutes"], ci["queue_p50"], ci["queue_p75"]), (18.0, 2.0, 40.0))
+        # Span read: 10:00 -> 10:50, 50 min; 118 runner-minutes in it.
+        self.assertEqual((m["hours"], m["total"], m["per_hour"]), (0.83, 118.0, 141.6))
+        self.assertEqual(st["per_hour"], 108.0)
+        # Peak: 3 stress + check from 10:02 (and again 3 stress + main-e2e's shard from 10:25) = 4 jobs; the skipped
+        # shard never counts.
+        self.assertEqual((m["peak_jobs"], m["peak_at"]), (4, T(2)))
+        self.assertEqual((m["queue_p50"], m["queue_p75"]), (0.0, 5.0))  # waits 0, 0, 0, 2, 5, 40
+        text = cm.render_runner_minutes(m)
+        self.assertIn("all workflows: 141.6 runner-minutes per hour over 0.8 h read; job queue wait p50 0.0 min, "
+                      "p75 5.0 min; peak 4 jobs at once (2026-12-10T10:02:00Z)", text)
+        self.assertIn("  ci (pull_request): 1 runs, 18.0 min, 21.6/h, p50 18.0 min per run, queue 2.0/40.0 min", text)
+
+    def test_peak_concurrency_frees_a_runner_before_the_next_starts(self):
+        def held(started, completed):
+            return dict(job("j", "success", started, completed), steps=[{"name": "run"}])
+        self.assertEqual(cm.peak_concurrency([held(T(0), T(5)), held(T(5), T(9))]), (1, T(0)))
+        self.assertEqual(cm.peak_concurrency([held(T(0), T(5)), held(T(4), T(9))]), (2, T(4)))
+        self.assertEqual(cm.peak_concurrency([]), (0, None))
 
     def test_spec_durations_sums_every_attempt_per_file(self):
         log = "\n".join([
