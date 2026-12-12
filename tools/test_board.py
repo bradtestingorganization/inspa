@@ -384,6 +384,22 @@ class SentBackLeavesQueue(unittest.TestCase):
         self.assertIn("still in the merge queue", back)
         self.assertIn("Remove from queue", back)
 
+    def test_auto_merge_off_that_took_the_entry_out_is_no_failure(self):
+        # Without GraphQL, turning auto-merge off is the only route; when GitHub then shows the entry removed, the
+        # send-back says it left the queue, not that it is stuck.
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False,
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:16:00Z"}])
+        gh = f.gh
+
+        def gh_drops(method, path, body=None, ok404=False):
+            if method == "DELETE" and path.endswith("/ccr/auto_merge"):
+                f.timeline.append({"event": "removed_from_merge_queue", "created_at": f.stamp()})
+            return gh(method, path, body, ok404)
+        f.gh = gh_drops
+        out = f.reject()
+        self.assertNotIn("DEQUEUE_FAILED", out)
+        self.assertIn("DEQUEUED #40: auto-merge turned off", out)
+
     def test_send_back_of_a_pr_in_no_queue_touches_nothing(self):
         f = FakeQueue(queue_pr(), self.AT, graphql_ok=True)
         out = f.reject()

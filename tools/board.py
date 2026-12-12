@@ -2351,17 +2351,22 @@ def leave_queue(pr: dict) -> str | None:
             done.append("auto-merge turned off")
         except RuntimeError as e:
             failed.append(f"auto-merge could not be turned off ({str(e)[:200]})")
-    last = {}
-    for e in queue_events(n):
-        last[e["event"]] = e
-    added, removed = last.get("added_to_merge_queue"), last.get("removed_from_merge_queue")
-    if added and not (removed and parse_time(removed["created_at"]) >= parse_time(added["created_at"])):
+    def queued() -> bool:  # an added_to_merge_queue with no removed_from_merge_queue after it
+        last = {}
+        for e in queue_events(n):
+            last[e["event"]] = e
+        added, removed = last.get("added_to_merge_queue"), last.get("removed_from_merge_queue")
+        return bool(added and not (removed and parse_time(removed["created_at"]) >= parse_time(added["created_at"])))
+    if queued():
         try:
             graphql("mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { position } } }",
                     id=pr["node_id"])
             done.append("removed from the merge queue")
         except RuntimeError as e:
-            failed.append(f"it is still in the merge queue: GraphQL dequeuePullRequest was refused ({str(e)[:200]})")
+            # Turning auto-merge off may have taken the entry out already: read the timeline once more first.
+            if not (done and not queued()):
+                failed.append(f"it is still in the merge queue: GraphQL dequeuePullRequest was refused "
+                              f"({str(e)[:200]})")
     if failed:
         print(f"DEQUEUE_FAILED #{n}: {'; '.join(failed)}")
         return (f"pr-merge could not take it out of the queue (#1777): {'; '.join(failed)}. Until someone removes it "
