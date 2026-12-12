@@ -13,6 +13,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "../atomic-write.js";
+import { formatColourLike } from "./colour-notation.js";
 import { discoverTokens, loadConfig } from "../context.js";
 import { parseNewToken, TokenWriteError } from "../tokens-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
@@ -161,13 +162,14 @@ export function tokenValueInCss(css: string, name: string): string | null {
 
 /**
  * `css` with the token's value replaced: exactly one declaration changes (its first one in
- * a `:root` block, else its first one anywhere). Throws TokenValueError("not-found").
+ * a `:root` block, else its first one anywhere). A colour keeps the declaration's notation and
+ * precision ({@link formatColourLike}, TK-5). Throws TokenValueError("not-found").
  */
 export function setTokenValueInCss(css: string, name: string, value: string): string {
   const ds = declarations(css, name);
   const d = ds.find((x) => x.inRoot) ?? ds[0];
   if (!d) throw new TokenValueError(`${name} isn't declared in this tokens file`, "not-found");
-  return css.slice(0, d.start) + value + css.slice(d.end);
+  return css.slice(0, d.start) + formatColourLike(d.value, value) + css.slice(d.end);
 }
 
 export interface TokenValueResult extends TokenValueEdit {
@@ -248,6 +250,8 @@ function insertIntoBlock(css: string, block: TokenBlock, decls: readonly TokenDe
  * with no declaration of the token gets one, appended to the first block of that mode in the
  * file; `light` with neither falls back to the base value. Throws TokenValueError("no-mode")
  * when the file has no place for that mode, and ("not-found") for `all` with no declaration.
+ * A colour keeps each declaration's own notation and precision ({@link formatColourLike}, TK-5);
+ * a new declaration is written like the token's base value.
  */
 export function setTokenModeValueInCss(css: string, name: string, value: string, mode: string): string {
   const scan = scanCssTokenDeclarations(css);
@@ -259,10 +263,11 @@ export function setTokenModeValueInCss(css: string, name: string, value: string,
     if (mode === ALL_MODES) throw new TokenValueError(`${name} isn't declared in this tokens file`, "not-found");
     const block = modeBlock(scan.blocks, mode) ?? (fb ? modeBlock(scan.blocks, fb) : undefined);
     if (!block) throw new TokenValueError(`This tokens file has no ${mode} block for ${name}; nothing was written`, "no-mode");
-    return insertIntoBlock(css, block, scan.declarations, name, value);
+    const base = modeTargets(decls, BASE_MODE)[0];
+    return insertIntoBlock(css, block, scan.declarations, name, base ? formatColourLike(base.value, value) : value);
   }
   let out = css;
-  for (const d of [...targets].sort((a, b) => b.start - a.start)) out = out.slice(0, d.start) + value + out.slice(d.end);
+  for (const d of [...targets].sort((a, b) => b.start - a.start)) out = out.slice(0, d.start) + formatColourLike(d.value, value) + out.slice(d.end);
   return out;
 }
 
@@ -372,7 +377,10 @@ async function setTokenModeValue(root: string, edit: TokenValueEdit & { mode: st
   if (abs.length) assertInDesignerScope(root, abs);
   for (const [f, next] of writes) if (next !== texts.get(f)) await writeFileAtomic(path.join(root, f), next, "utf8");
   const files_ = [...new Set(changes.map((c) => c.file))];
-  return { name: edit.name, value: edit.value, mode: edit.mode, previous: changes[0]!.previous, tokensFile: files_[0]!, files: files_ };
+  // The value as written (a colour in the previous value's notation), so History says what the file says.
+  const previous = changes[0]!.previous;
+  const value = previous ? formatColourLike(previous, edit.value) : edit.value;
+  return { name: edit.name, value, mode: edit.mode, previous, tokensFile: files_[0]!, files: files_ };
 }
 
 /**
@@ -389,7 +397,8 @@ export async function setTokenValue(root: string, edit: TokenValueEdit): Promise
   const next = setTokenValueInCss(css, edit.name, edit.value);
   if (next !== css) assertInDesignerScope(root, [abs]);
   if (next !== css) await writeFileAtomic(abs, next, "utf8");
-  return { ...edit, previous: previous ?? "", tokensFile };
+  // The value as written (a colour in the previous value's notation), so History says what the file says.
+  return { ...edit, value: previous ? formatColourLike(previous, edit.value) : edit.value, previous: previous ?? "", tokensFile };
 }
 
 /** History / handoff line: `Design system: --color-primary #2563eb → #ff3366`. */

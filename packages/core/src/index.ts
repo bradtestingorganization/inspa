@@ -85,6 +85,7 @@ export * from "./edit/tailwind.js";
 export * from "./edit/text-trace.js";
 export * from "./edit/text.js";
 export * from "./edit/timing.js";
+export * from "./edit/colour-notation.js";
 export * from "./edit/token-value.js";
 export * from "./edit/unwrap.js";
 export * from "./edit/wrap.js";
