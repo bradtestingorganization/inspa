@@ -582,6 +582,17 @@ test.describe("motion on", () => {
 test.describe("T-CV-11: the design stages, light and dark", () => {
   for (const scheme of ["light", "dark"] as const) {
     test(`${scheme}: rest, hover, selected and error; axe on the canvas`, async ({ page }) => {
+      // Four pictures, an error that may take 30 s to show and axe, on a loaded runner: more than the default 30 s
+      // harness timeout (locally under load the run ended inside axe, #1688). Not a budget: no step waits longer.
+      test.setTimeout(90_000);
+      // The frames' snapshot tiles (GET /api/canvas/shot, hostSnapshots.ts) are not under test here: they are masked
+      // like the apps. But whether a frame has one depends on the clock and on the tests before: for the first
+      // BOOT_MS only a shot this server already kept is asked for, then every frame asks for one. So the bodies were
+      // white blocks or masked tiles depending on how long the open took and on which tests ran first on this worker,
+      // and the pictures differed by whole frame bodies (CI: 1, 2 and 3 bodies, 0.13 / 0.25 / 0.37 of the page,
+      // #1688). Every shot answers "none" (the frame's tile hides itself and shows its block), as it does in the boot
+      // window the baselines were taken in, so each picture is the same whatever the timing.
+      await page.route("**/api/canvas/shot**", (route) => route.fulfill({ status: 404, body: "" }));
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await open(page);
       await cameraStill(page);
