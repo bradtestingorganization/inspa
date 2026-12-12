@@ -646,7 +646,7 @@ test("OV-9: at 80% (⇧2) and 50% the Editing text chip stays off the title near
   await open(page);
   // The audit's steps: select the frame by its name, ⇧2 (fit selection): 80% in a 1440 × 900 window (a point or two
   // either way with the panels the canvas restores).
-  await page.getByTestId("editor-frame-header").first().click();
+  await page.getByTestId("editor-frame-header").first().click({ position: { x: 24, y: 10 } });
   await page.keyboard.press("Shift+@");
   await expect(page.getByTestId("editor-zoom-pct")).toHaveText(/^(7[6-9]|8[0-4])%$/);
   const zoom = Number((await page.getByTestId("editor-zoom-pct").textContent())!.replace("%", "")) / 100;
