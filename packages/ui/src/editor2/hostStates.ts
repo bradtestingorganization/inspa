@@ -152,9 +152,10 @@ export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, 
 /** `frames` with the states listed on every route frame and `switchState` merged in. */
 /**
  * How long the chip waits for a frame's `inspa:ready` before it shows the count of the states it has (#1450): a frame
- * that never says ready (it crashed, or its overlay didn't load) still gets its "· 1 of 3".
+ * that never says ready (it crashed, or its overlay didn't load) still gets its "· 1 of 3". Counted from the editor's
+ * mount, so it is long enough for a cold dev-server compile of the app's first page (the e2e allow 30 s for ready).
  */
-export const STATES_WAIT_MS = 4000;
+export const STATES_WAIT_MS = 15_000;
 
 export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore): FramesProp {
   const decl = useRef<DataStates | null>(null);
