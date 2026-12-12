@@ -695,6 +695,77 @@ function titleOfSlug(slug: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Page";
 }
 
+// ---- A state's branch of a page (DX-11, #1539) ----------------------------------------------------------------------
+
+/**
+ * Where a page draws frame state `state` (E04 FR-3): the arm of the conditional that tests it, as `[start, end)`
+ * offsets into `source`, or undefined when nothing in the page tests that state by name (a data-only state). The
+ * tests read are `<x> === "state"` (or `'state'`, `==`) followed by `?` or `&&`; the arm runs from just after the `?`
+ * or `&&` to the ternary's `:`, or to where the enclosing bracket closes, at the same depth. Strings, template
+ * literals and comments are skipped while scanning. Of several tests of the state (a subtitle's text, then the
+ * card's body), the first whose arm draws JSX wins; else the first. `subject` is the plain name tested
+ * (`state` in `state === "empty"`), a page prop a render can set.
+ */
+export function stateBranchOf(source: string, state: string): { start: number; end: number; subject?: string } | undefined {
+  const esc = state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tests = new RegExp(`([A-Za-z_$][\\w$]*)?\\s*([!=])==?\\s*(["'])${esc}\\3\\s*(\\?|&&)`, "g");
+  let first: { start: number; end: number; subject?: string } | undefined;
+  for (const test of source.matchAll(tests)) {
+    if (test[2] === "!") continue;
+    const start = test.index + test[0].length;
+    const end = armEnd(source, start);
+    if (end === undefined) continue;
+    const subject = test[1] && source[test.index - 1] !== "." ? test[1] : undefined;
+    const arm = { start, end, ...(subject ? { subject } : {}) };
+    if (/<[A-Za-z]/.test(source.slice(start, end))) return arm;
+    first ??= arm;
+  }
+  return first;
+}
+
+/** Where a conditional's arm that starts at `start` ends: the ternary's `:`, or the enclosing bracket's close. */
+function armEnd(source: string, start: number): number | undefined {
+  let depth = 0;
+  for (let i = start; i < source.length; i++) {
+    const c = source[i]!;
+    // A quote in JSX text ("Don't") is not a string: only one that follows an operator or bracket opens one.
+    if ((c === '"' || c === "'" || c === "`") && (c === '"' || /[=(,:?[{+&|!]\s*$/.test(source.slice(Math.max(0, i - 40), i)))) {
+      const close = source.indexOf(c, i + 1);
+      if (close < 0) return undefined;
+      i = close;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "/") {
+      const nl = source.indexOf("\n", i);
+      i = nl < 0 ? source.length : nl;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "*") {
+      const close = source.indexOf("*/", i + 2);
+      if (close < 0) return undefined;
+      i = close + 1;
+      continue;
+    }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return i;
+      depth--;
+    } else if (c === ":" && depth === 0) return i;
+  }
+  return undefined;
+}
+
+/**
+ * DX-11 (#1539): `page` with only its `state` branch taken from `take` (a take explored from the page pinned to that
+ * state). Every other byte of `page` stays as it is. Undefined when either file has no branch for the state.
+ */
+export function withStateBranch(page: string, take: string, state: string): string | undefined {
+  const mine = stateBranchOf(page, state);
+  const theirs = stateBranchOf(take, state);
+  if (!mine || !theirs) return undefined;
+  return page.slice(0, mine.start) + take.slice(theirs.start, theirs.end) + page.slice(mine.end);
+}
+
 /**
  * C07 (#1452): Make it real in an HTML/CSS project, where pages are `.html` files next to each other (`index.html`,
  * `pricing.html`, or under `pages/`). The page folder is where the project's other pages live: `pages/` when the pages

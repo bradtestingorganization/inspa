@@ -69,6 +69,7 @@ import {
   reconcileMadeReal,
   restoreExploreDraft,
   restoreExploreDrafts,
+  stateBranchOf,
   writeExploreDraftFiles,
   type ExploreDraftInput,
   type MakeItRealTarget,
@@ -76,6 +77,7 @@ import {
   withOriginPage,
 } from "@inspa/core";
 import { FIDELITIES, type Fidelity, pickExploreDraftCommand, restoreExploreDraftsCommand } from "@inspa/protocol";
+import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import type { EditApiOptions } from "./edit-api.js";
 import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
@@ -269,9 +271,12 @@ async function body(req: IncomingMessage): Promise<unknown> {
 /** The app's isolated component page (the Vite plugin's harness, #211), which renders a take from its copy. */
 const COMPONENT_HARNESS = "/__inspa/component";
 
-/** The name of a module's `export default function Name`, which the component page renders by. */
+/**
+ * The name of a module's `export default function Name`, which the component page renders by; or of the component a
+ * take seeded from a screen with only named exports re-exports as its default (`export { InvoicesPage as default }`).
+ */
 export function defaultExportName(source: string): string | undefined {
-  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1];
+  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1] ?? /export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}/.exec(source)?.[1];
 }
 
 /**
@@ -284,10 +289,19 @@ export function defaultExportName(source: string): string | undefined {
  */
 export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck) {
   const pages: Record<string, string> = {};
+  const state = copy.record.parent?.state;
   for (const take of copy.takes) {
     const file = `${copy.dir}/${take}.tsx`;
-    const name = defaultExportName(readFileSync(path.join(root, file), "utf8"));
-    if (name) pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams({ name, file, single: "1" })}`;
+    const source = readFileSync(path.join(root, file), "utf8");
+    const name = defaultExportName(source);
+    if (!name) continue;
+    // DX-11 (#1539): a take of a screen pinned to a state renders in that state: the page prop its branch tests
+    // (`state === "empty"` → `props={"state":"empty"}`) and the frame state its data comes from (the proxy's fixtures).
+    const subject = state ? stateBranchOf(source, state)?.subject : undefined;
+    const query: Record<string, string> = { name, file, single: "1" };
+    if (subject && state) query.props = JSON.stringify({ [subject]: state });
+    if (state) query[FRAME_STATE_PARAM] = state;
+    pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams(query)}`;
   }
   return {
     ok: true as const,
