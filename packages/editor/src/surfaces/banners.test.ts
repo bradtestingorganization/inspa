@@ -90,7 +90,7 @@ describe("the build banner's line (E12 SF-6, #1728)", () => {
     expect(buildLine(vite, "draft")).toBe(true);
     expect(BUILD_SIMPLE_TEXT).not.toMatch(/build|compile|\.tsx|error/i);
   });
-  it("outranks every other banner", () => {
+  it("outranks every banner below SF-8's inspa gone and app stopped", () => {
     expect(pickBanner({ build: buildLine(vite), relayLost: true, following: "Maya", viewing: "13:30", updateReady: true })?.kind).toBe("build");
   });
   it("Fix it puts the error with its file and line into the composer; in Simple the problem only", () => {

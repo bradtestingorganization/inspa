@@ -119,7 +119,7 @@ function BannerSlot() {
       : viewingObj.at
     : null;
   const view = useViewApi();
-  // FR-8 / SF-6 (#1728): a broken build from the frames' facts is the build banner's line, first in priority.
+  // FR-8 / SF-6 (#1728): a broken build from the frames' facts is the build banner's line (after SF-8's inspa gone and app stopped).
   const build = useBuildFact();
   const depth = useView((s) => s.depth);
   const line = buildLine(build, depth);
