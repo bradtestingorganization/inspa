@@ -137,7 +137,7 @@ for (const f of FIXTURES) {
       test.setTimeout(180_000);
       git("checkout", "--", ".");
       await page.goto(baseUrl);
-      const { doc, save } = await openSettings(page);
+      const { save } = await openSettings(page);
       await expect(save).toHaveCSS("background-color", LIGHT, { timeout: 20_000 });
       await page.getByTestId("editor-mark").click();
       await page.getByTestId("editor-menu-system").click();
