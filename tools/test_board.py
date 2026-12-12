@@ -2541,6 +2541,151 @@ class OneWinner(unittest.TestCase):
         self.assertIn("AGENT_ID is unset", err.getvalue())
 
 
+class SlotSpread(unittest.TestCase):
+    """#1734: running slots of one lane start on different tickets, and a claim that loses its race takes the next."""
+
+    RUN = "editor-s{}-20261212T0006"
+
+    def tickets(self, n=8):
+        return {1000 + k: FakeTicket(n=1000 + k, labels=("todo", "lane:editor")) for k in range(n)}
+
+    def simultaneous(self, tickets, slots, running):
+        """Every slot's engineer reads the same listing, then each posts its claim before any of them reads back: the
+        first claimer's 3 s sleep runs the second claimer's whole claim, whose sleep runs the third's, and so on."""
+        listing = [{"number": n, "labels": [{"name": "todo"}]} for n in tickets]
+        ids = [self.RUN.format(s) + "-eng-1" for s in slots]
+        got, started = {}, []
+
+        def gh(method, path, body=None, ok404=False):
+            if path.startswith("repos/o/r/issues/comments/"):  # a lost claim rewritten: the ticket holding my claim
+                cid, me = int(path.rsplit("/", 1)[1]), os.environ["AGENT_ID"]
+                n = next(n for n, t in tickets.items()
+                         if any(c.get("id") == cid and f"agent={me} " in c["body"] for c in t.comments))
+            else:
+                n = int(path.split("issues/")[1].split("/")[0].split("?")[0])
+            return tickets[n].gh(method, path, body, ok404)
+
+        def claim(me):
+            started.append(me)
+            with mock.patch.dict(os.environ, {"AGENT_ID": me}):
+                board.cmd_claim(argparse.Namespace(number=None, lane="editor"))
+
+        def sleep(_):
+            nxt = next((me for me in ids if me not in started), None)
+            if nxt:
+                claim(nxt)
+
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board.time, "sleep", sleep), mock.patch.object(board, "draining", lambda: False), \
+                mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "claimable", lambda lane: list(listing)), \
+                mock.patch.object(board, "running_slots", lambda lane, mine: list(running)), \
+                mock.patch.object(board, "show_ticket", lambda i: got.setdefault(os.environ["AGENT_ID"], i["number"])), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            if running is None:  # no slot known: the plain priority order, as before #1734
+                with mock.patch.object(board, "slot_of", lambda given=None: None):
+                    claim(ids[0])
+            else:
+                claim(ids[0])
+        return got
+
+    @staticmethod
+    def lost(tickets):
+        return [n for n, t in tickets.items() for c in t.comments if "<!-- lost" in c["body"]]
+
+    def test_four_simultaneous_slots_over_eight_tickets_take_four_tickets_with_no_lost_claim(self):
+        tickets = self.tickets()
+        got = self.simultaneous(tickets, slots=[1, 2, 3, 4], running=[1, 2, 3, 4])
+        self.assertEqual(len(got), 4, got)
+        self.assertEqual(sorted(got.values()), [1000, 1001, 1002, 1003])  # the top four, one each
+        self.assertEqual(self.lost(tickets), [])
+        for n in got.values():
+            self.assertEqual(OneWinner.claims(tickets[n]), [next(me for me, m in got.items() if m == n)])
+
+    def test_without_spreading_the_same_four_lose_claims_and_still_end_up_distinct(self):
+        # The 12 Dec 00:06 editor case, as the board had it: one list, top-down. The walk-on (#1239) still hands out
+        # four tickets, at the cost of lost claims; the test above is what #1734 removes.
+        tickets = self.tickets()
+        got = self.simultaneous(tickets, slots=[1, 2, 3, 4], running=None)
+        self.assertEqual(len(set(got.values())), 4, got)
+        self.assertTrue(self.lost(tickets))
+
+    def test_two_running_slots_split_the_queue_and_skip_absent_ones(self):
+        # 12 Dec 22:08: platform s1 and s3 at once. s3 is the second slot running, not the third.
+        tickets = self.tickets(6)
+        got = self.simultaneous(tickets, slots=[1, 3], running=[1, 3])
+        self.assertEqual(got, {self.RUN.format(1) + "-eng-1": 1000, self.RUN.format(3) + "-eng-1": 1001})
+        self.assertEqual(self.lost(tickets), [])
+
+    def test_spread_order(self):
+        cands = [{"number": n} for n in range(8)]
+        order = lambda r, k, c=cands: [i["number"] for i in board.spread(c, r, k)]  # noqa: E731
+        self.assertEqual(order(0, 1), list(range(8)))
+        self.assertEqual(order(0, 4), [0, 4, 1, 2, 3, 5, 6, 7])
+        self.assertEqual(order(2, 4), [2, 6, 0, 1, 3, 4, 5, 7])
+        self.assertEqual(order(3, 4), [3, 7, 0, 1, 2, 4, 5, 6])
+        three = cands[:3]
+        self.assertEqual(order(3, 4, three), [0, 1, 2])  # more slots than tickets: wrap round
+        self.assertEqual(order(2, 4, three), [2, 0, 1])
+        self.assertEqual(board.spread([], 1, 4), [])
+
+    def test_slot_comes_from_the_flag_else_the_agent_id(self):
+        cases = {"platform-s3-20261212T2208-eng-6": 3, "editor-s2-20261211T0106": 2,
+                 "editor-s1-20261211T0106-fix-1228": 1, "ops-20261211T0100": None, "agent-123": None, "": None}
+        for aid, want in cases.items():
+            with self.subTest(aid), mock.patch.dict(os.environ, {"AGENT_ID": aid}):
+                self.assertEqual(board.slot_of(), want)
+                self.assertEqual(board.slot_of(2), 2)
+
+    def test_running_slots_reads_the_lane_locks(self):
+        t0 = dt.datetime(2026, 12, 12, 22, 30, tzinfo=dt.timezone.utc)
+        at = lambda m: (t0 - dt.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        cs = [{"body": "<!-- lock lane=editor slot=1 agent=editor-s1-x -->", "created_at": at(20)},
+              {"body": "<!-- lock lane=editor slot=2 agent=editor-s2-x -->", "created_at": at(50)},
+              {"body": "<!-- unlock lane=editor slot=2 -->\nRun finished", "created_at": at(10)},
+              {"body": "<!-- lock lane=editor slot=4 agent=editor-s4-x -->", "created_at": at(5)},
+              {"body": "<!-- lock lane=editor slot=12 agent=editor-s12-x -->", "created_at": at(5)},
+              {"body": "<!-- lock lane=engine slot=3 agent=engine-s3-x -->", "created_at": at(5)},
+              {"body": "<!-- lock lane=editor slot=5 agent=editor-s5-x -->", "created_at": at(90)}]
+        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+                mock.patch.object(board, "comments", lambda n, since=None: list(cs)), \
+                mock.patch.object(board, "now", lambda: t0):
+            self.assertEqual(board.running_slots("editor", 3), [1, 3, 4, 12])
+
+        def broken(n, since=None):
+            raise RuntimeError("gh api GET: HTTP 502")
+        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+                mock.patch.object(board, "comments", broken), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(board.running_slots("editor", 6), [1, 2, 3, 4, 6])
+
+    def by_number(self, number, lane, lost=(197,)):
+        tried, out = [], io.StringIO()
+        ticket, other = issue(197), issue(198)
+        gh = lambda method, path, body=None, ok404=False: {197: ticket, 198: other}[int(path.rsplit("/", 1)[1])]  # noqa: E731
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": "platform-s3-20261212T2208-eng-1"}), \
+                mock.patch.object(board, "gh", gh), mock.patch.object(board, "draining", lambda: False), \
+                mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "claimable", lambda lane: [ticket, other]), \
+                mock.patch.object(board, "running_slots", lambda lane, mine: [mine]), \
+                mock.patch.object(board, "try_claim", lambda i: tried.append(i["number"]) or i["number"] not in lost), \
+                mock.patch.object(board, "show_ticket", lambda i: print(f"#{i['number']}")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            board.cmd_claim(argparse.Namespace(number=number, lane=lane))
+        return out.getvalue().strip(), tried
+
+    def test_claim_by_number_with_a_lane_takes_the_lane_s_next_ticket_when_it_loses(self):
+        out, tried = self.by_number(197, "platform")
+        self.assertEqual((out, tried), ("#198", [197, 198]))  # #197 isn't tried twice
+
+    def test_claim_by_number_alone_never_takes_another_ticket(self):
+        out, tried = self.by_number(197, None)
+        self.assertEqual((out, tried), ("NOTHING_TO_CLAIM", [197]))
+
+    def test_claim_by_number_that_wins_takes_only_that_one(self):
+        out, tried = self.by_number(197, "platform", lost=())
+        self.assertEqual((out, tried), ("#197", [197]))
+
+
 class HeldPartArea(unittest.TestCase):
     """#1239: an area that went back to todo after a part PR and was claimed again stays with its new holder."""
 
