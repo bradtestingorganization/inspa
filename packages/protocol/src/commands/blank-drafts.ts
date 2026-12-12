@@ -18,6 +18,9 @@
  *   is one the app declares already with no page of its own, and its declaration is pointed at the new page (core
  *   `repointRouteDeclaration`) instead of a route being added; it needs `route`, and also refuses 404 `not-found` (no
  *   such route) and 409 `has-page` (the route has a page of its own).
+ *   In an HTML/CSS project (C07, #1452; core `makeHtmlPage`) the page is `<slug>.html` beside the
+ *   others, made from them (stylesheets, shared sections), its route the file (`/pricing.html`); `menu: true` also
+ *   links it from the shared menu, in the same step. It refuses only `invalid` and `taken`.
  *
  * Each write is one session step (`step` is its number when a session made it). Refusals are
  * {@link ErrorReplySchema} with `ok: false` and a `reason`: 400 `invalid-request`, `invalid-name`,
@@ -42,7 +45,9 @@ const MAX_PROP_TEXT = 2000;
 
 const PropsSchema = z
   .record(z.string().regex(/^[A-Za-z_$][\w$-]{0,63}$/), z.union([z.string().max(MAX_PROP_TEXT), z.number().finite(), z.boolean()]))
-  .refine((props) => Object.keys(props).length <= MAX_PROPS, { message: `at most ${MAX_PROPS} props` })
+  .refine((props) => Object.keys(props).length <= MAX_PROPS, {
+    message: `at most ${MAX_PROPS} props`,
+  })
   .nullable()
   .optional();
 
@@ -98,7 +103,13 @@ type LayoutNode =
       justify: "start";
       children: LayoutNode[];
     }
-  | { kind: "grid"; columns: number; gap: string | null; padding?: string; children: LayoutNode[] }
+  | {
+      kind: "grid";
+      columns: number;
+      gap: string | null;
+      padding?: string;
+      children: LayoutNode[];
+    }
   | { kind: "item"; placement: z.infer<typeof StoredPlacementSchema> };
 
 const LayoutNodeSchema: z.ZodType<LayoutNode> = z.lazy(() =>
@@ -124,7 +135,11 @@ const LayoutNodeSchema: z.ZodType<LayoutNode> = z.lazy(() =>
 );
 
 /** A space that had no spacing token to snap to (core `DraftOffToken`). */
-const OffTokenSchema = z.object({ path: z.array(z.number().int().min(0)), property: z.enum(["gap", "padding"]), px: z.number().finite() });
+const OffTokenSchema = z.object({
+  path: z.array(z.number().int().min(0)),
+  property: z.enum(["gap", "padding"]),
+  px: z.number().finite(),
+});
 
 /** The draft's take, root-relative: `inspa/drafts/<name>/A.tsx`. */
 const DraftFileSchema = z.string().regex(/^inspa\/drafts\/[a-z0-9-]+\/A\.tsx$/);
@@ -136,7 +151,9 @@ export const newBlankDraftCommand = defineCommand({
   path: "/api/drafts/blank",
   summary: "Make an empty blank-canvas draft (named `blank`, `blank-2`, ... when no name is given), as one session step.",
   /** An empty body is `{}`. */
-  request: z.object({ name: ExploreDraftIdSchema.or(z.literal("")).nullable().optional() }),
+  request: z.object({
+    name: ExploreDraftIdSchema.or(z.literal("")).nullable().optional(),
+  }),
   response: z.object({
     ok: z.literal(true),
     name: ExploreDraftIdSchema,
@@ -155,7 +172,10 @@ export const blankArrangementCommand = defineCommand({
   path: "/api/drafts/:name/arrangement",
   summary: "The placements stored for a blank draft.",
   request: NoRequestSchema,
-  response: z.object({ name: ExploreDraftIdSchema, placements: z.array(StoredPlacementSchema).max(MAX_BLANK_PLACEMENTS) }),
+  response: z.object({
+    name: ExploreDraftIdSchema,
+    placements: z.array(StoredPlacementSchema).max(MAX_BLANK_PLACEMENTS),
+  }),
 });
 
 export const arrangeBlankDraftCommand = defineCommand({
@@ -165,15 +185,23 @@ export const arrangeBlankDraftCommand = defineCommand({
   path: "/api/drafts/:name/arrangement",
   summary: "Store a blank draft's placements and rewrite its code from them (on-system layout), as one session step.",
   request: z.union([
-    z.object({ placements: z.array(BlankPlacementSchema).max(MAX_BLANK_PLACEMENTS) }),
-    z.object({ draft: z.string().optional(), items: z.array(BlankLayoutItemSchema).max(MAX_BLANK_PLACEMENTS) }),
+    z.object({
+      placements: z.array(BlankPlacementSchema).max(MAX_BLANK_PLACEMENTS),
+    }),
+    z.object({
+      draft: z.string().optional(),
+      items: z.array(BlankLayoutItemSchema).max(MAX_BLANK_PLACEMENTS),
+    }),
   ]),
   response: z.object({
     ok: z.literal(true),
     name: ExploreDraftIdSchema,
     file: DraftFileSchema,
     files: z.array(z.string()),
-    layout: z.object({ root: LayoutNodeSchema, offToken: z.array(OffTokenSchema) }),
+    layout: z.object({
+      root: LayoutNodeSchema,
+      offToken: z.array(OffTokenSchema),
+    }),
     offToken: z.array(OffTokenSchema),
     draftImports: DraftImportWarningSchema.optional(),
     step: z.number().int().min(0).optional(),
@@ -208,6 +236,8 @@ export const makeDraftPageCommand = defineCommand({
       draft: ExploreDraftIdSchema.or(z.literal("")).optional(),
       /** Make it a page (#1462): the route is declared already with no page of its own; point it at the new page. */
       existing: z.boolean().optional(),
+      /** An HTML/CSS project's "Add to the menu" (C07, #1452): also link the page from the menu its pages share, in the same step. */
+      menu: z.boolean().optional(),
     })
     .refine((o) => Boolean(o.name?.trim() || o.route?.trim()), { message: "name the screen, or give its route" })
     .refine((o) => !o.existing || Boolean(o.route?.trim()), { message: "Make it a page needs the route" }),
