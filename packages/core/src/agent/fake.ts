@@ -351,6 +351,46 @@ export function applyFakeEdit(
 }
 
 /**
+ * {@link applyFakeEdit} for a plain HTML file (an HTML take, DX-14 #1601): the same marker and background colour, as
+ * HTML attributes (`data-inspa-edit="B" style="…; background-color: var(--inspa-fake-B, …)"`), never JSX. `styles` are
+ * set as CSS declarations (`backgroundColor` → `background-color`). Re-applying replaces the previous fake edit.
+ */
+export function applyFakeHtmlEdit(
+  source: string,
+  target: { line: number; column?: number },
+  variant = 0,
+  styles: Array<[string, string]> = [],
+  attempt = 1,
+): { source: string; tag: string; edit: FakeEdit } {
+  const edit = fakeEditFor(variant, attempt);
+  const re = /<([A-Za-z][\w:-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>/g;
+  re.lastIndex = offsetOf(source, target.line, target.column);
+  const m = re.exec(source);
+  if (!m) throw new Error(`No HTML opening tag found from line ${target.line}`);
+  const tag = m[1]!;
+  let attrs = m[2] ?? "";
+  const css = (k: string) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  const ours = styles.length ? styles.map(([k, v]) => [css(k), v] as const) : ([["background-color", edit.backgroundColor]] as const);
+  const styleRe = /\sstyle\s*=\s*"([^"]*)"/i;
+  const old = styleRe.exec(attrs)?.[1] ?? "";
+  // Keep the element's own declarations, drop any the fake edit set before or sets now.
+  const keep = old
+    .split(";")
+    .map((d) => d.trim())
+    .filter((d) => d && !ours.some(([k]) => d.toLowerCase().startsWith(`${k}:`)) && !/var\(--inspa-fake-/.test(d));
+  const style = ` style="${[...keep, ...ours.map(([k, v]) => `${k}: ${v}`)].join("; ")}"`;
+  attrs = styleRe.test(attrs) ? attrs.replace(styleRe, style) : `${attrs}${style}`;
+  const marker = ` data-inspa-edit="${edit.marker}"`;
+  attrs = /\sdata-inspa-edit\s*=\s*"[^"]*"/.test(attrs) ? attrs.replace(/\sdata-inspa-edit\s*=\s*"[^"]*"/, marker) : `${marker}${attrs}`;
+  const open = `<${tag}${attrs}${m[3] ? " /" : ""}>`;
+  return {
+    source: source.slice(0, m.index) + open + source.slice(m.index + m[0].length),
+    tag,
+    edit,
+  };
+}
+
+/**
  * Set `name="value"` on the first JSX opening tag at or after `target` (#296: the
  * FakeAgent's stand-in for "use this asset here"), replacing an earlier value.
  */
@@ -933,7 +973,9 @@ export class FakeAgent implements AgentAdapter {
           done.push(`${rel}:${t.line}`);
           continue;
         }
-        const r = applyFakeEdit(source, at, task.variant ?? 0, own ? blocks.get(`${t.file}:${t.line}`)! : styles, task.attempt ?? 1);
+        // An HTML file (an HTML take, DX-14) gets HTML attributes, never JSX.
+        const apply = /\.html?$/i.test(rel) ? applyFakeHtmlEdit : applyFakeEdit;
+        const r = apply(source, at, task.variant ?? 0, own ? blocks.get(`${t.file}:${t.line}`)! : styles, task.attempt ?? 1);
         source = r.source;
         if (t === target && task.asset) source = setFakeAttr(source, at, "data-inspa-asset", task.asset.path);
         if (t === target) first = { tag: r.tag, edit: r.edit };
