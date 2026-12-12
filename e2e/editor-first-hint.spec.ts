@@ -5,7 +5,7 @@
 //   2. Click → edit the selection's text in place → the source file changed → the hint is gone; reopen: no hint.
 //   3. Got it dismisses it for good.
 //   4. An inspector edit (spacing X on a status pill) is a first landed edit too: the hint goes.
-import { execFileSync, type ChildProcess } from "node:child_process";
+import { type ChildProcess, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -13,18 +13,7 @@ import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./
 
 const WORKSPACE = {
   schemaVersion: 2,
-  screens: [
-    {
-      id: "s2",
-      route: "/invoices",
-      label: "Invoices",
-      viewport: "desktop",
-      x: 0,
-      y: 0,
-      w: 1280,
-      h: 800,
-    },
-  ],
+  screens: [{ id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
   sections: [],
   flows: [],
 };
@@ -58,9 +47,7 @@ async function open(page: Page) {
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  await expect(page.frameLocator("iframe.ed-app").locator("h1")).toBeVisible({
-    timeout: 60_000,
-  });
+  await expect(page.frameLocator("iframe.ed-app").locator("h1")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
@@ -78,10 +65,7 @@ async function middle(page: Page, selector: string) {
       const b = el.getBoundingClientRect();
       return { x: b.left, y: b.top, width: b.width, height: b.height };
     });
-  return {
-    x: f.x + (r.x + r.width / 2) * f.k,
-    y: f.y + (r.y + r.height / 2) * f.k,
-  };
+  return { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
 }
 
 test("first open shows the hint; click → edit in place → source changed → hint gone, and it never returns", async ({ page }) => {
@@ -104,9 +88,7 @@ test("first open shows the hint; click → edit in place → source changed → 
   m = await middle(page, "h1");
   await page.mouse.dblclick(m.x, m.y);
   const app2 = page.frameLocator("iframe.ed-app");
-  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, {
-    timeout: 10_000,
-  });
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Bills");
   const typed = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/text-edit");
