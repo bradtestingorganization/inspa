@@ -42,7 +42,14 @@ export function cleanEnv(extra = {}, base = process.env) {
   const env = { ...base, ...extra };
   for (const k of Object.keys(env)) {
     const l = k.toLowerCase();
-    if (l.startsWith("npm_package_") || l.startsWith("npm_lifecycle_") || l === "npm_config_local_prefix" || l.startsWith("npm_config_workspace") || l === "npm_config_include_workspace_root" || k === "INIT_CWD")
+    if (
+      l.startsWith("npm_package_") ||
+      l.startsWith("npm_lifecycle_") ||
+      l === "npm_config_local_prefix" ||
+      l.startsWith("npm_config_workspace") ||
+      l === "npm_config_include_workspace_root" ||
+      k === "INIT_CWD"
+    )
       delete env[k];
   }
   return env;
@@ -139,14 +146,16 @@ export function applyMode(workDir, modeSpec, packages = workspacePackages()) {
     mkdirSync(slot(name));
     cpSync(join(target, "package.json"), join(slot(name), "package.json"));
     for (const entry of include) {
-      if (!existsSync(join(target, entry))) throw new Error(`modes.${modeSpec.mode}.copy: "${name}" has no ${entry}/ (run \`npm run build\` in product/ first)`);
+      if (!existsSync(join(target, entry)))
+        throw new Error(`modes.${modeSpec.mode}.copy: "${name}" has no ${entry}/ (run \`npm run build\` in product/ first)`);
       cpSync(join(target, entry), join(slot(name), entry), { recursive: true, filter: (src) => !excluded(relative(target, src).split("\\").join("/")) });
     }
     for (const dep of Object.keys(pkg.dependencies ?? {})) {
       if (packages.has(dep)) copy(dep);
       else if (!existsSync(slot(dep))) {
         const installed = installedDependency(target, dep);
-        if (!installed) throw new Error(`modes.${modeSpec.mode}.copy: "${dep}", a dependency of "${name}", is not installed in this repo (run \`npm ci\` in product/)`);
+        if (!installed)
+          throw new Error(`modes.${modeSpec.mode}.copy: "${dep}", a dependency of "${name}", is not installed in this repo (run \`npm ci\` in product/)`);
         mkdirSync(dirname(slot(dep)), { recursive: true });
         symlinkSync(installed, slot(dep), "junction");
       }
@@ -186,12 +195,16 @@ export function unlinkMode(workDir, modeSpec, packages = workspacePackages()) {
 export function prepareLockfileFixture(fixtureDir, name, { root = cacheRoot(), log = () => {}, npm = process.platform === "win32" ? "npm.cmd" : "npm" } = {}) {
   const lockFile = join(fixtureDir, "package-lock.json");
   if (!existsSync(join(fixtureDir, "package.json")) || !existsSync(lockFile))
-    throw new Error(`${fixtureDir} needs its own package.json and package-lock.json (fixtures are not npm workspaces; run \`npm install --package-lock-only\` in it)`);
+    throw new Error(
+      `${fixtureDir} needs its own package.json and package-lock.json (fixtures are not npm workspaces; run \`npm install --package-lock-only\` in it)`,
+    );
   const key = cacheKey(name, readFileSync(lockFile, "utf8"));
   const workDir = join(root, key);
   mkdirSync(workDir, { recursive: true });
   // An older lockfile's install of the same fixture is dead weight on a small disk.
-  for (const entry of readdirSync(root)) if (entry !== key && entry.startsWith(`${name}-`) && /^[0-9a-f]{12}$/.test(entry.slice(name.length + 1))) rmSync(join(root, entry), { recursive: true, force: true });
+  for (const entry of readdirSync(root))
+    if (entry !== key && entry.startsWith(`${name}-`) && /^[0-9a-f]{12}$/.test(entry.slice(name.length + 1)))
+      rmSync(join(root, entry), { recursive: true, force: true });
   // Fresh sources every run (the last run edited them); node_modules and the stamp stay.
   for (const entry of readdirSync(workDir)) if (entry !== "node_modules" && entry !== STAMP) rmSync(join(workDir, entry), { recursive: true, force: true });
   cpSync(fixtureDir, workDir, { recursive: true, filter: (src) => !COPY_SKIP.has(basename(src)) || src === fixtureDir });
@@ -203,7 +216,13 @@ export function prepareLockfileFixture(fixtureDir, name, { root = cacheRoot(), l
     log(`installing ${name} (npm ci) in ${workDir}`);
     const t0 = Date.now();
     // npm.cmd starts only through a shell on Windows (Node refuses .cmd/.bat without one: EINVAL); the args have no spaces.
-    const r = spawnSync(npm, ["ci", "--no-audit", "--no-fund"], { cwd: workDir, env: cleanEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+    const r = spawnSync(npm, ["ci", "--no-audit", "--no-fund"], {
+      cwd: workDir,
+      env: cleanEnv(),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: process.platform === "win32",
+    });
     installMs = Date.now() - t0;
     if (r.status !== 0) throw new Error(`npm ci failed in ${workDir} (exit ${r.status}):\n${`${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-2000)}`);
     mkdirSync(join(workDir, "node_modules"), { recursive: true }); // a fixture with no dependencies gets none from npm
@@ -308,7 +327,10 @@ export async function acquireLock({ root = cacheRoot(), waitMs = 45 * 60_000, po
         }
       }
       const who = holder ?? `pid ${before[0]?.split("-")[1].replace(/^0+/, "")}, waiting before this one`;
-      if (Date.now() >= deadline) throw new Error(`another compat run (${Number.isInteger(holder) ? `pid ${holder}` : who}) still holds ${file} after ${Math.round(waitMs / 60_000)} min`);
+      if (Date.now() >= deadline)
+        throw new Error(
+          `another compat run (${Number.isInteger(holder) ? `pid ${holder}` : who}) still holds ${file} after ${Math.round(waitMs / 60_000)} min`,
+        );
       if (!told) log(`waiting for the compat run of ${Number.isInteger(holder) ? `pid ${holder}` : who} to finish (one fixture at a time)`);
       told = true;
       await new Promise((r) => setTimeout(r, pollMs));
