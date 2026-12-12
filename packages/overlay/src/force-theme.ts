@@ -4,7 +4,15 @@
  */
 import { OVERLAY_ATTRIBUTE } from "./constants.js";
 import type { MessageHandlers } from "./features.js";
-import { FORCED_STATES, FORCE_ATTRIBUTE, type ForcedState, type OverlayToUiMessage, PROTOCOL_VERSION, THEME_ATTRIBUTES, type ThemesMessage } from "./protocol.js";
+import {
+  FORCED_STATES,
+  FORCE_ATTRIBUTE,
+  type ForcedState,
+  type OverlayToUiMessage,
+  PROTOCOL_VERSION,
+  THEME_ATTRIBUTES,
+  type ThemesMessage,
+} from "./protocol.js";
 import { type ForceTarget, findForInspect } from "./selection-key.js";
 import { type AriaIndex, type ForcedSheet, type SheetLike, ariaIndex, canForce, forcedCss } from "./states.js";
 import { type ThemeDetection, ThemeForcer, currentTheme, detectThemes, readProperties } from "./theme.js";
