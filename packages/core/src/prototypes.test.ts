@@ -16,6 +16,9 @@ import {
   promotePrototypeSource,
   promotePrototypesInTree,
   promotionTarget,
+  fileRoutedPage,
+  withFileRoute,
+  PrototypePromotionError,
   withOriginPage,
   prototypePromotions,
   recordDraftsHandedOff,
@@ -50,6 +53,120 @@ describe("promotionTarget (#437)", () => {
   it("with no src/: pages/", () => {
     expect(promotionTarget(root, "a-b").file).toBe("pages/AB.tsx");
     expect(pascalCase("a-b-2")).toBe("AB2");
+  });
+});
+
+describe("promotionTarget on file-system routers (SR-10)", () => {
+  it("Next Pages: pages/<slug>.tsx, lower case, so Next serves /<slug>", () => {
+    touch("next.config.mjs");
+    touch("pages/_app.tsx");
+    touch("pages/index.tsx");
+    touch("pages/Reports.tsx");
+    expect(promotionTarget(root, "pricing")).toEqual({ slug: "pricing", file: "pages/pricing.tsx", route: "/pricing" });
+  });
+
+  it("Next Pages under src/: src/pages/<slug>.tsx; Next App wins when app/ has a page", () => {
+    touch("next.config.js");
+    touch("src/pages/_app.tsx");
+    expect(promotionTarget(root, "pricing").file).toBe("src/pages/pricing.tsx");
+    touch("app/page.tsx");
+    expect(promotionTarget(root, "pricing").file).toBe("app/pricing/page.tsx");
+  });
+
+  it("TanStack file routes: src/routes/<slug>.tsx, even with PascalCase routes beside __root", () => {
+    touch("src/routes/__root.tsx");
+    touch("src/routes/Invoices.tsx");
+    touch("src/routes/Reports.tsx");
+    expect(promotionTarget(root, "pricing").file).toBe("src/routes/pricing.tsx");
+  });
+});
+
+describe("withFileRoute (SR-10)", () => {
+  it("routes a default-exported function, keeping only the Route export", () => {
+    const out = withFileRoute(`import { Card } from "../components/Card";\n\nexport default function Pricing() {\n  return <Card />;\n}\n`, "/pricing");
+    expect(out).toBe(
+      `import { createFileRoute } from "@tanstack/react-router";\nimport { Card } from "../components/Card";\n\nfunction Pricing() {\n  return <Card />;\n}\n\nexport const Route = createFileRoute("/pricing")({ component: Pricing });\n`,
+    );
+  });
+
+  it("names an anonymous default, reuses a tanstack import, and handles `export { X as default }`", () => {
+    expect(withFileRoute(`export default function () {\n  return null;\n}\n`, "/a")).toContain(`function RoutePage() {`);
+    const out = withFileRoute(
+      `import { Link } from "@tanstack/react-router";\nfunction P() { return <Link to="/" />; }\nexport { P as default }; // inspa: seed\n`,
+      "/b",
+    );
+    expect(out).toContain(`import { createFileRoute, Link } from "@tanstack/react-router";`);
+    expect(out).not.toContain("as default");
+    expect(out).toContain(`export const Route = createFileRoute("/b")({ component: P });`);
+  });
+
+  it("leaves a route file alone and refuses a module with no default export", () => {
+    const routed = `export const Route = createFileRoute("/invoices")({ component: X });\n`;
+    expect(withFileRoute(routed, "/invoices")).toBe(routed);
+    expect(() => withFileRoute(`export function X() {}\n`, "/x")).toThrow(PrototypePromotionError);
+    expect(() => withFileRoute(`export function X() {}\n`, "/x")).toThrow(/no default export/);
+  });
+});
+
+describe("fileRoutedPage / routeTreeWithFile (SR-10)", () => {
+  const TREE = [
+    `import { Route as rootRouteImport } from "./routes/__root.js";`,
+    `import { Route as IndexRouteImport } from "./routes/index.js";`,
+    `import { Route as InvoicesRouteImport } from "./routes/invoices.js";`,
+    ``,
+    `const IndexRoute = IndexRouteImport.update({ id: "/", path: "/", getParentRoute: () => rootRouteImport } as never);`,
+    `const InvoicesRoute = InvoicesRouteImport.update({ id: "/invoices", path: "/invoices", getParentRoute: () => rootRouteImport } as never);`,
+    ``,
+    `export const routeTree = rootRouteImport._addFileChildren({ IndexRoute, InvoicesRoute });`,
+    ``,
+  ].join("\n");
+  const tanstackApp = () => {
+    touch("src/routes/__root.tsx");
+    touch("src/routes/index.tsx");
+    touch("src/routes/invoices.tsx");
+    writeFileSync(path.join(root, "src/routeTree.gen.ts"), TREE);
+  };
+
+  it("adds the new route to a hand-kept tree in its own shape", () => {
+    tanstackApp();
+    const r = fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function Pricing() { return null; }\n`);
+    expect(r.code).toContain(`export const Route = createFileRoute("/pricing")({ component: Pricing });`);
+    expect(r.also).toEqual([
+      {
+        file: "src/routeTree.gen.ts",
+        data: TREE.replace(`from "./routes/invoices.js";`, `from "./routes/invoices.js";\nimport { Route as PricingRouteImport } from "./routes/pricing.js";`)
+          .replace(
+            `"/invoices", getParentRoute: () => rootRouteImport } as never);`,
+            `"/invoices", getParentRoute: () => rootRouteImport } as never);\nconst PricingRoute = PricingRouteImport.update({ id: "/pricing", path: "/pricing", getParentRoute: () => rootRouteImport } as never);`,
+          )
+          .replace("{ IndexRoute, InvoicesRoute }", "{ IndexRoute, InvoicesRoute, PricingRoute }"),
+      },
+    ]);
+  });
+
+  it("leaves the tree to the router plugin, and to itself when the file is in it already", () => {
+    tanstackApp();
+    expect(fileRoutedPage(root, "src/routes/invoices.tsx", "/invoices", `export default function I() { return null; }\n`).also).toEqual([]);
+    writeFileSync(path.join(root, "vite.config.ts"), `import { tanstackRouter } from "@tanstack/router-plugin/vite";\n`);
+    expect(fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function P() { return null; }\n`).also).toEqual([]);
+  });
+
+  it("refuses in plain words when the tree is missing or in a shape it can't add to", () => {
+    touch("src/routes/__root.tsx");
+    expect(() => fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function P() { return null; }\n`)).toThrow(
+      /route tree \(src\/routeTree\.gen\.ts\) isn't there/,
+    );
+    writeFileSync(path.join(root, "src/routeTree.gen.ts"), `export const routeTree = makeTree();\n`);
+    expect(() => fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function P() { return null; }\n`)).toThrow(
+      /isn't in a shape inspa can add to/,
+    );
+  });
+
+  it("other routers get the code as it is", () => {
+    touch("next.config.mjs");
+    touch("pages/_app.tsx");
+    const code = `export default function P() { return null; }\n`;
+    expect(fileRoutedPage(root, "pages/pricing.tsx", "/pricing", code)).toEqual({ code, also: [] });
   });
 });
 

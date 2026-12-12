@@ -17,6 +17,10 @@
 // The hand-written map (`e2e/affected.json`) has:
 //   always   projects that run on every PR that changes product/ (check-pass: a real `inspa` lands a fake-agent edit)
 //   shared   globs that make every project run (main.tsx, helpers.ts, core, cli, the config, the lockfile ...)
+//            Not this file or affected.json (#1135): no spec, helper or playwright.config.ts loads them, so the suite
+//            can't break with them; they only choose what a PR runs, and their unit tests (affected.test.mjs, in
+//            `UNIT_ALL`: the whole unit suite) are what check them. e2e/projects.mjs stays shared: playwright.config.ts
+//            builds its projects from it.
 // `SHARED_CARVE_OUTS` and `SHARED_UNIT_TESTS` (below, #1135) take some cli/core files out of `shared`.
 //   unitAll  globs that make the whole unit suite run instead of `vitest related`
 //   manual   project -> globs for what the name rule can't see (e.g. a spec that exercises a file whose name
@@ -52,8 +56,6 @@ const DEFAULTS = {
     "examples/ledgerly/**",
     "e2e/helpers.ts",
     "e2e/tsconfig.json",
-    "e2e/affected.mjs",
-    "e2e/affected.json",
     "e2e/projects.mjs",
     "playwright.config.ts",
     "package.json",
@@ -377,16 +379,28 @@ export const CI_PER_SHARD = 20;
 export const CI_SKIP = ["perf", "draw-perf"];
 
 /**
+ * The .github/ paths a pull request's e2e shards and perf job run (#1135): ci.yml itself and what its steps call
+ * (.github/scripts/, any local .github/actions/). A change there can break any shard, so it runs everything. Every
+ * other workflow (main-e2e.yml, merge-check.yml, release.yml, compat*.yml, ...) runs on its own trigger and nothing
+ * in a PR's shards or perf job reads it, so it selects no e2e project and no perf run: like tools/, `select` drops
+ * it. Before this, a release.yml-only PR ran the whole suite on 4 shards plus perf (about 45 runner-minutes) while
+ * the 20 hosted runners were full. check's vitest still runs the whole suite for any .github/ change (unitPlan):
+ * scripts/ tests read the workflow files.
+ */
+export const CI_PR_PATHS = [".github/workflows/ci.yml", ".github/scripts/**", ".github/actions/**"];
+const ciPrChanged = (changed) => changed.filter((f) => matches(CI_PR_PATHS, f));
+
+/**
  * The pull request's e2e plan for .github/workflows/ci.yml (#322): which projects its e2e shards run, and on how
  * many of the 4. `files` are the PR's changed paths (`git diff --no-renames --name-only` of the merge commit, so a
  * rename lists its old and its new path). Returns { all, shards, projects, summary }:
- *   all       run the whole suite (no --project), on all 4 shards. When a .github/ file changed (the CI itself), a
- *             shared file changed, a changed source file maps to no project (`unmapped`: only the always-run loop
+ *   all       run the whole suite (no --project), on all 4 shards. When a CI_PR_PATHS file changed (ci.yml or
+ *             what it calls), a shared file changed, a changed source file maps to no project (`unmapped`: only the always-run loop
  *             would cover it, e.g. packages/overlay, packages/protocol), nothing was selected, or the
  *             selection is half the suite or more (one big project then beats 70 small ones, see oneProjectRun).
  *   shards    how many of the 4 shards run tests: 1 per CI_PER_SHARD selected projects; the others pass at once.
- *             0 when no product file changed (only tools/, .claude/ or a root *.md: `select` drops those, and no
- *             e2e spec can see them).
+ *             0 when no product file changed (only tools/, .claude/, another .github/ workflow or a root *.md:
+ *             `select` drops those, and no e2e spec can see them).
  *   projects  the selected project names, without CI_SKIP (`--project` arguments for the shards).
  * main still runs every spec every 2 hours (main-e2e.yml).
  */
@@ -395,7 +409,7 @@ export function ciPlan(files, map = loadMap()) {
   const total = Object.keys(map.projects).length;
   const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
   const full = (why) => ({ all: true, shards: CI_SHARDS, projects: [], summary: `e2e: all ${total} projects on ${CI_SHARDS} shards (${why})` });
-  const ci = changed.filter((f) => f.startsWith(".github/"));
+  const ci = ciPrChanged(changed);
   if (ci.length) return full(`CI changed: ${list(ci)}`);
   const sel = select(changed, map);
   if (sel.all) return full(`shared file changed: ${list(sel.because)}`);
@@ -422,7 +436,7 @@ export function ciPlanOutput(plan) {
 
 /**
  * Whether ci.yml's `perf` job runs on a pull request (#674), from the same changed paths and map as `ciPlan`.
- * Returns { run, summary }. perf runs when a .github/ file changed, a shared file changed, a changed source maps to no
+ * Returns { run, summary }. perf runs when a CI_PR_PATHS file changed, a shared file changed, a changed source maps to no
  * e2e project (`unmapped`), or a changed product file is one perf measures (`perfPaths` in affected.json, plus the
  * `perf` project's own globs) and not one it ignores (`perfIgnore`: unit tests, snapshots, Markdown, scripts/compat).
  * It skips only when no product file changed or none of them is one of those.
@@ -431,7 +445,7 @@ export function perfPlan(files, map = loadMap()) {
   const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
   const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
   const run = (why) => ({ run: true, summary: `perf: run (${why})` });
-  const ci = changed.filter((f) => f.startsWith(".github/"));
+  const ci = ciPrChanged(changed);
   if (ci.length) return run(`CI changed: ${list(ci)}`);
   const sel = select(changed, map);
   // A carved-out cli/core file (SHARED_CARVE_OUTS, unit tests) runs perf as every cli/core file did before #1135.
