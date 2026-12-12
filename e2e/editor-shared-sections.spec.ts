@@ -331,7 +331,7 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   await page.keyboard.press("Enter");
   // The partial is the only file written, and the token is in it.
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual(["components/site-header.html"]);
-  expect(siteFiles().get("components/site-header.html")).toContain("var(--space-1)");
+  await expect.poll(() => siteFiles().get("components/site-header.html"), { timeout: 30_000 }).toContain("var(--space-1)");
   // Both page frames show it: each page pulls the partial in, so the one write reaches every frame (Home is
   // brought on screen from Screens, so it is a live frame).
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 20_000 });
@@ -340,8 +340,19 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
   // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed.
+  // The inspector writes the value at once and the run that puts the token in finishes after it; until it has, the
+  // daemon refuses ⌘Z with a 409 ("An edit is still running") and changes nothing. Press again only on that refusal:
+  // exactly one undo is answered 200.
   await page.mouse.click(720, 700);
-  await page.keyboard.press("ControlOrMeta+z");
+  const undos: number[] = [];
+  await expect(async () => {
+    const undone = page.waitForResponse((r) => /\/api\/(session\/)?undo$/.test(new URL(r.url()).pathname), { timeout: 10_000 });
+    await page.keyboard.press("ControlOrMeta+z");
+    const status = (await undone).status();
+    undos.push(status);
+    expect(status).toBe(200);
+  }).toPass({ timeout: 45_000 });
+  expect(undos.filter((s) => s !== 409)).toEqual([200]);
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual([]);
 });
 
