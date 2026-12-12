@@ -1648,12 +1648,15 @@ export async function reconcileExploreSteps(s: Session): Promise<boolean> {
   if (!notes.length) return false;
   notes.sort((a, b) => a.made.localeCompare(b.made));
   // Each file as History says it should be: the last live step's after, unless an undone (or dropped) step came later.
-  const want = new Map<string, { text: string | null; known: Set<string | null> }>();
+  const want = new Map<string, { text: string | null; known: Set<string | null>; absent?: boolean }>();
   const undoneSeen = new Set<string>();
   for (const n of notes) {
     for (const [file, { before, after }] of Object.entries(n.files)) {
       const w = want.get(file) ?? { text: null, known: new Set<string | null>() };
       w.known.add(before).add(after);
+      // A step that added or removed the file (#1597: Pick it instead on a ×3 pick keeps the old winner as a draft and
+      // removes the one it picked) may add or remove it again on undo and redo; any other missing file is left alone.
+      if (before === null || after === null) w.absent = true;
       if (n.state === "live") w.text = after;
       else if (n.state === "gone") w.text = before;
       else if (!undoneSeen.has(file)) {
@@ -1668,7 +1671,7 @@ export async function reconcileExploreSteps(s: Session): Promise<boolean> {
     let any = false;
     for (const [file, w] of want) {
       const now = await blobAt(top, t, file);
-      if (now === w.text || !w.known.has(now) || now === null) continue;
+      if (now === w.text || !w.known.has(now) || (now === null && !w.absent)) continue;
       if (w.text === null) await git(top, ["update-index", "--force-remove", "--", file], { env });
       else await addBlob(top, env, file, w.text);
       any = true;
