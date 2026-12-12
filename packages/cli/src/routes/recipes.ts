@@ -1,8 +1,6 @@
-import type { IncomingMessage } from "node:http";
 import { listRecipes, loadConfig, saveRecipe, type Recipe } from "@inspa/core";
-import { saveRecipeCommand } from "@inspa/protocol";
-import { BodyTooLargeError, bodyErrorStatus, readJsonBody } from "../http.js";
-import { isRead, reply, replyWith, type RouteFactory } from "./types.js";
+import { getRecipesCommand, saveRecipeCommand } from "@inspa/protocol";
+import { commandRead, commandRoute, NO_PROJECT, otherMethods, type CommandReply, type CommandRoute } from "../command-routes.js";
 
 /** The route's refusal of a recipe without a name (also the router's, through {@link RECIPE_REFUSALS}). */
 export const RECIPE_NAME_REFUSAL = `"name" is required`;
@@ -29,44 +27,44 @@ export const RECIPE_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 4
   [saveRecipeCommand.name, missingField],
 ]);
 
-/**
- * `POST /api/recipes { name, prompt, scope?, checks? }` (#295, #1381): save a prompt recipe into
- * the project's `inspa.config.json` (other keys kept, 2-space JSON). It is an ordinary repo
- * edit, so it shows up in git and goes out with the designer's other changes.
- * → `{ recipes, file }`, the same list `GET` returns (the team's, then the built-in ones).
- */
-async function postRecipe(req: IncomingMessage, projectRoot: string): Promise<[number, unknown]> {
-  let body: unknown;
-  try {
-    body = await readJsonBody(req, { maxBytes: 100_000, empty: {} });
-  } catch (e) {
-    return [bodyErrorStatus(e), { error: e instanceof BodyTooLargeError ? "Request body too large" : "Body must be a JSON object" }];
-  }
-  const missing = missingField(body);
-  if (missing) return [missing.status, missing.body];
-  const { name, prompt, scope, checks } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-  // Scope and checks (#1381) are validated by saveRecipe; a bad value is the caller's mistake (400).
-  const recipe = { name, prompt, ...(scope !== undefined ? { scope } : {}), ...(checks !== undefined ? { checks } : {}) } as Recipe;
-  try {
-    return [200, { recipes: listRecipes(saveRecipe(projectRoot, recipe)), file: "inspa.config.json" }];
-  } catch (e) {
-    const message = (e as Error).message;
-    return [/^A recipe's "(scope|checks)"/.test(message) ? 400 : 500, { error: message }];
-  }
+/** What the recipe commands need from the server. */
+export interface RecipeCommandsContext {
+  /** The project root; without one, the list is the built-in recipes alone and saving answers 404. */
+  projectRoot?: string;
 }
 
 /**
- * `GET`/`POST /api/recipes` (prompt recipes, #295): the team's saved prompts, kept in
- * inspa.config.json, followed by the recipes that ship with Inspa (`builtIn: true`, #1381).
+ * `GET`/`POST /api/recipes` (prompt recipes, #295), as commands the router serves itself (command-routes.ts, #12),
+ * moved from the node route here with no change in what they answer:
+ *  - `GET /api/recipes` (`project.recipes`): the team's saved prompts, kept in inspa.config.json, followed by the
+ *    recipes that ship with Inspa (`builtIn: true`, #1381). Without a project, the built-in ones alone. HEAD as GET.
+ *  - `POST /api/recipes { name, prompt, scope?, checks? }` (`project.saveRecipe`, #295, #1381): save a prompt recipe
+ *    into the project's `inspa.config.json` (other keys kept, 2-space JSON). It is an ordinary repo edit, so it shows
+ *    up in git and goes out with the designer's other changes. → `{ recipes, file }`, the same list `GET` returns.
+ *    404 without a project (before the body is read); an empty body reads as `{}`, so it is refused for its name.
+ *  - Any other method: 405 "method not allowed", with or without a project, as the node route answered.
  */
-export const createRecipesRoutes: RouteFactory = (ctx) => (req, res, path) => {
-  if (path !== "/api/recipes") return false;
+export function createRecipeCommands(ctx: RecipeCommandsContext): CommandRoute[] {
   const root = ctx.projectRoot;
-  if (isRead(req)) return root ? replyWith(res, () => ({ recipes: listRecipes(loadConfig(root).recipes) })) : reply(res, { recipes: listRecipes() });
-  if (req.method === "POST") {
-    if (!root) return reply(res, { error: "no project root" }, 404);
-    void postRecipe(req, root).then(([status, body]) => reply(res, body, status));
-    return true;
-  }
-  return reply(res, { error: "method not allowed" }, 405);
-};
+  const served: CommandRoute[] = [
+    commandRead(getRecipesCommand, {}, () => ({ recipes: root ? listRecipes(loadConfig(root).recipes) : listRecipes() })),
+    commandRoute(
+      saveRecipeCommand,
+      { before: () => (root ? undefined : NO_PROJECT), body: { maxBytes: 100_000, empty: {} } },
+      (body): CommandReply => {
+        const missing = missingField(body);
+        if (missing) return [missing.status, missing.body];
+        const { name, prompt, scope, checks } = body as Record<string, unknown>;
+        // Scope and checks (#1381) are validated by saveRecipe; a bad value is the caller's mistake (400).
+        const recipe = { name, prompt, ...(scope !== undefined ? { scope } : {}), ...(checks !== undefined ? { checks } : {}) } as Recipe;
+        try {
+          return [200, { recipes: listRecipes(saveRecipe(root!, recipe)), file: "inspa.config.json" }];
+        } catch (e) {
+          const message = (e as Error).message;
+          return [/^A recipe's "(scope|checks)"/.test(message) ? 400 : 500, { error: message }];
+        }
+      },
+    ),
+  ];
+  return [...served, otherMethods(getRecipesCommand, served)];
+}

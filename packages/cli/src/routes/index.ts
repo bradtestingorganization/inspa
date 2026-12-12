@@ -13,7 +13,6 @@ import { createMetaRoutes } from "./meta.js";
 import { createAgentSignInRoutes } from "./agent-sign-in.js";
 import { createPresenceRoutes } from "./presence.js";
 import { createScratchImageRoutes } from "./scratch-images.js";
-import { createRecipesRoutes } from "./recipes.js";
 import { createStaticExportRoutes } from "./static-export.js";
 import { createStaticHandoffRoutes } from "./static-handoff.js";
 import { createTicketsRoutes } from "./tickets.js";
@@ -21,6 +20,7 @@ import { createBreakpointsRoutes } from "./tokens.js";
 import type { Route, RouteContext, RouteFactory } from "./types.js";
 
 export type { Route, RouteContext, RouteFactory } from "./types.js";
+export { createRecipeCommands } from "./recipes.js";
 export { createTokenCommands, readTokens, TAILWIND_TOKEN_FILE } from "./tokens.js";
 
 /**
@@ -37,7 +37,6 @@ export const ROUTES: readonly RouteFactory[] = [
   createMetaRoutes, // GET /api/health, /api/config, /api/setup (#184)
   createBreakpointsRoutes, // GET /api/breakpoints (#395)
   createComponentsRoutes, // GET /api/components[/:name] (#210)
-  createRecipesRoutes, // GET/POST /api/recipes (#295)
   createAppRoutesRoutes, // GET /api/routes (#264)
   createSharedSectionsRoutes, // GET /api/sections (#1413)
   createTicketsRoutes, // GET/POST /api/tickets, GET /api/tickets/open, POST /api/tickets/start (#1359)
