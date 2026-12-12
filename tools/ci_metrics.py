@@ -42,7 +42,8 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   e2e/shards.mjs balances by e2e/durations.json.
 - merge groups (with --merge-group, #1737): ci.yml's `merge_group` runs created in the window, any status (one list
   call per 100 runs): total, green, red, cancelled as stale (nothing but a gone group cancels a merge-group run: ci.yml's
-  self-cancel step, board.py's sweep, or a person), still queued or running; wall minutes (run start to end, queue
+  self-cancel step, board.py's sweep, or a person; a job past its timeout-minutes can also end a run cancelled),
+  still queued or running; wall minutes (run start to end, queue
   waits between jobs included) and, with --runner-minutes, the runner-minutes of the ones read; builds per PR (from
   the gh-readonly-queue/<base>/pr-<n>-<sha> branch) and the PRs built most.
 - spec durations (--spec-durations RUN_ID): each e2e spec file's seconds summed from the `list` reporter lines of that
