@@ -6,6 +6,7 @@
 import type { DocStore, NoticeOffer, OverlayCommands } from "@inspa/editor";
 import { useMemo } from "react";
 import type { InspaApi } from "../api.js";
+import type { TextInfo } from "../api/text.js";
 import { fillSampleData, openInCodeEditor } from "./hostFrameMenu.js";
 
 /**
@@ -68,6 +69,12 @@ export async function fixtureOffer(frameId: string, root: ParentNode): Promise<N
   };
 }
 
+/** OV-9 (#1005): translated text edits its string in the locale file; the notice names it ("src/locales/en.json · invoices.title"). */
+export function localeWhere(info: TextInfo): string | null {
+  if (!info.editable || info.kind !== "locale" || !info.file) return null;
+  return info.via ? `${info.file} · ${info.via}` : info.file;
+}
+
 export function useHostEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base: T): T {
   return useMemo(() => withEdits(api, doc, base), [api, doc, base]);
 }
@@ -81,7 +88,10 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
   if (api.readText && api.editText) {
     out.readText = async (frameId, src, usage, text) => {
       const info = await api.readText!(src, usage, text);
-      if (info.editable) return { editable: true, ...(info.at ? { at: info.at } : {}) };
+      if (info.editable) {
+        const where = localeWhere(info);
+        return { editable: true, ...(info.at ? { at: info.at } : {}), ...(where ? { where } : {}) };
+      }
       const offer = fromData(info) ? await fixtureOffer(frameId, document) : null;
       return { editable: false, message: textRefusal(info), ...(offer ? { offer } : {}) };
     };

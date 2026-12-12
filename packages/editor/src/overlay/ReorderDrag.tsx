@@ -3,9 +3,15 @@
  * kit's .k-insert) shows where it will land; on release the host writes the JSX in the new order (`reorder`, the
  * daemon's `/api/move`, no agent, one History step). Within one parent only; Esc cancels. ⌘↑ ⌘↓ (useDirectEdit.ts) move
  * one place. A press on an element that is not selected selects it, as always; only a selected one drags.
+ * While it drags, the frame's own elements make room (#906): every drop change posts `inspa:reorder-room` to the frame,
+ * which slides the neighbours (180 ms, transform only; they jump under reduced motion). Esc, a drop back in place or a
+ * failed move sends it without a target (they slide back); a landed move sends `landed`, so the new order stays drawn
+ * until hot reload re-renders the parent.
  */
 import "@inspa/kit/overlay.css";
+import { PROTOCOL_VERSION, type ReorderRoomMessage } from "@inspa/protocol";
 import { useEffect, useRef } from "react";
+import type { Bridge } from "./bridge.js";
 import { useDoc, useViewApi } from "../stores.js";
 import { useOverlayCommands } from "./commands.js";
 import { hitTest, type BoxTree } from "./hit.js";
@@ -51,16 +57,50 @@ export function reorderDrop(siblings: readonly Box[], from: number, px: number, 
   return { index, target, line };
 }
 
+/** The frame's count for `nth`: how many nodes before node `i` carry the same `src` (as the overlay's `inspa:boxes`). */
+export function nthOf(tree: BoxTree, i: number): number {
+  const src = tree.nodes[i]!.box.src;
+  let n = 0;
+  for (let k = 0; k < i; k++) if (tree.nodes[k]!.box.src === src) n++;
+  return n;
+}
+
+/**
+ * The `inspa:reorder-room` message for dragging node `node` of `tree`: with `target` (a node index and side) the
+ * frame makes room there; without one the neighbours slide back, or with `landed` the new order stays drawn. Pure.
+ */
+export function roomMessage(
+  tree: BoxTree,
+  node: number,
+  target: { node: number; where: "before" | "after" } | null,
+  landed = false,
+): ReorderRoomMessage {
+  const ref = (i: number) => {
+    const b = tree.nodes[i]!.box;
+    return { src: b.src, ...(b.usage ? { usage: b.usage } : {}), nth: nthOf(tree, i) };
+  };
+  return {
+    type: "inspa:reorder-room",
+    version: PROTOCOL_VERSION,
+    ...ref(node),
+    ...(target ? { target: { ...ref(target.node), where: target.where } } : {}),
+    ...(landed ? { landed: true } : {}),
+  };
+}
+
 const THRESHOLD = 5;
 const srcOf = (b: { usage?: string; src: string }) => b.usage ?? b.src;
 
 export function ReorderDrag({
   store,
   treeOf,
+  bridgeOf,
   notify,
 }: {
   store: OverlayStore;
   treeOf: (frameId: string) => BoxTree | undefined;
+  /** The frame's bridge, for the neighbours making room (OV-8, `inspa:reorder-room`). */
+  bridgeOf?: (frameId: string) => Bridge | undefined;
   notify: (text: string, failed?: boolean) => void;
 }) {
   const view = useViewApi();
@@ -76,8 +116,18 @@ export function ReorderDrag({
   useEffect(() => {
     const root = line.current?.closest(".ed-ov")?.parentElement;
     if (!root || !reorder || interact) return;
-    let cand: { ref: ElementRef; x: number; y: number; node: number; frame: string } | null = null;
+    // The box tree is kept from the press: while the frame makes room its elements are drawn offset, so a fresh
+    // `inspa:boxes` mid-drag would carry those offsets.
+    let cand: { ref: ElementRef; x: number; y: number; node: number; frame: string; tree: BoxTree } | null = null;
     let dragging: { drop: Drop | null; level: number[] } | null = null;
+    /** The drop the frame was last told about ("" = none), so it is posted only when it changes. */
+    let roomed = "";
+    const room = (c: { frame: string; node: number; tree: BoxTree }, target: { node: number; where: "before" | "after" } | null, landed = false) => {
+      const key = target ? `${target.node}:${target.where}` : "";
+      if (key === roomed && !landed) return;
+      roomed = key;
+      bridgeOf?.(c.frame)?.post(roomMessage(c.tree, c.node, target, landed));
+    };
     const hide = () => {
       if (line.current) line.current.hidden = true;
       if (ghost.current) ghost.current.hidden = true;
@@ -113,15 +163,15 @@ export function ReorderDrag({
       // The press must be on the selected element itself (or inside it), not on a neighbour.
       let inSel = false;
       for (let n = hit; n; n = n.parent === null ? null : tree.nodes[n.parent]!) if (n === node) inSel = true;
-      if (node && inSel) cand = { ref, x: e.clientX, y: e.clientY, node: node.i, frame: ref.frameId };
+      if (node && inSel) cand = { ref, x: e.clientX, y: e.clientY, node: node.i, frame: ref.frameId, tree };
     };
     const onMove = (e: PointerEvent) => {
       if (!cand) return;
       if (!dragging && Math.hypot(e.clientX - cand.x, e.clientY - cand.y) < THRESHOLD) return;
-      const tree = treeOf(cand.frame);
+      const tree = cand.tree;
       const p = toFrame(e, cand.frame);
-      const me = tree?.nodes[cand.node];
-      if (!tree || !p || !me) return;
+      const me = tree.nodes[cand.node];
+      if (!p || !me) return;
       const level = me.parent === null ? tree.roots : tree.nodes[me.parent]!.children;
       if (level.length < 2) return void (cand = null);
       const drop = reorderDrop(
@@ -131,6 +181,7 @@ export function ReorderDrag({
         p.py,
       );
       dragging = { drop, level };
+      room(cand, drop?.target ? { node: level[drop.target.i]!, where: drop.target.where } : null);
       root.dataset.reordering = "";
       const { x, y, zoom } = view.getState().camera;
       const l = line.current;
@@ -159,20 +210,32 @@ export function ReorderDrag({
       cand = null;
       dragging = null;
       hide();
-      if (!c || !d?.drop?.target) return;
-      const tree = treeOf(c.frame);
-      const me = tree?.nodes[c.node];
-      const to = tree?.nodes[d.level[d.drop.target.i]!];
-      if (!tree || !me || !to) return;
-      if (srcOf(me.box) === srcOf(to.box)) return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
+      if (!c || !d) return;
+      const back = () => room(c, null);
+      if (!d.drop?.target) return back();
+      const tree = c.tree;
+      const me = tree.nodes[c.node];
+      const to = tree.nodes[d.level[d.drop.target.i]!];
+      if (!me || !to) return back();
+      if (srcOf(me.box) === srcOf(to.box)) {
+        back();
+        return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
+      }
       void reorder(c.frame, srcOf(me.box), srcOf(to.box), d.drop.target.where).then(
-        (m) => notify(m || "Moved"),
-        (x) => notify(`Couldn't move: ${x instanceof Error ? x.message : String(x)}`, true),
+        (m) => {
+          room(c, null, true);
+          notify(m || "Moved");
+        },
+        (x) => {
+          back();
+          notify(`Couldn't move: ${x instanceof Error ? x.message : String(x)}`, true);
+        },
       );
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !dragging) return;
       e.stopPropagation();
+      if (cand) room(cand, null);
       cand = null;
       dragging = null;
       hide();
@@ -188,7 +251,7 @@ export function ReorderDrag({
       window.removeEventListener("keydown", onKey, true);
       hide();
     };
-  }, [view, store, treeOf, reorder, interact, notify]);
+  }, [view, store, treeOf, bridgeOf, reorder, interact, notify]);
 
   return (
     <>

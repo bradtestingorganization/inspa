@@ -42,8 +42,8 @@ export interface TextEditingState {
 
 export type TextEditingStore = StoreApi<TextEditingState>;
 
-/** The chip's words while typing. The frame's overlay commits on ↵ or a click outside (Esc cancels there today). */
-export const EDITING_TEXT_CHIP = "Editing text · ↵ keeps";
+/** The chip's words while typing. The frame's overlay commits on ↵, Esc or a click outside (Esc keeps, #906). */
+export const EDITING_TEXT_CHIP = "Editing text · Esc keeps";
 
 /** The chip's words while the host looks up where the text is written. */
 export const FINDING_TEXT_CHIP = "Finding the text…";

@@ -97,6 +97,8 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
             // OV-9: no handles while typing, and the chip says so (the layer reads this).
             text.getState().begin(frameId, src);
+            // A translation edits its string in the locale file: say which (OV-9, #1005).
+            if (info.where) notify(`Editing the translation: ${info.where}`);
             iframe(frameId)?.focus();
           },
           (e) => {

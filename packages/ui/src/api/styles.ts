@@ -22,6 +22,11 @@ export interface SelectionColourResponse {
 export interface StyleEditRequest {
   /** The element's JSX start (`file:line:col`). */
   src: string;
+  /**
+   * #995: the call site of the component instance `src` belongs to. When the element's className is computed
+   * (`Button`), the change is written for this instance only, at that call site; a static className ignores it.
+   */
+  usage?: string;
   /** `from`: the element's computed value before the change, which the server checks against the rule. */
   changes: Array<{ prop: string; value: string; token?: string; from: string }>;
   /** The text the designer typed: the step's headline, and what marks it "Direct write". */

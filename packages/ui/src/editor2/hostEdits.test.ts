@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fixtureOffer, fromData, textRefusal } from "./hostEdits.js";
+import { fixtureOffer, fromData, localeWhere, textRefusal } from "./hostEdits.js";
 
 describe("text refusals in the new editor (OV-9)", () => {
   it("says text rendered from data comes from data", () => {
@@ -22,6 +22,16 @@ describe("text refusals in the new editor (OV-9)", () => {
     expect(fromData({ reason: "untraced", expr: "r.id" })).toBe(true);
     expect(fromData({ reason: "untraced" })).toBe(true);
     expect(fromData({ reason: "ambiguous", expr: "r.id" })).toBe(false);
+  });
+});
+
+describe("translated text names its string (OV-9, #1005)", () => {
+  it("names the locale file and key for locale text, and nothing for other text", () => {
+    const base = { editable: true as const, text: "Invoices", src: "Page.tsx:3:5" };
+    expect(localeWhere({ ...base, kind: "locale", file: "src/locales/en.json", via: "invoices.title" })).toBe("src/locales/en.json · invoices.title");
+    expect(localeWhere({ ...base, kind: "locale", file: "src/locales/en.json" })).toBe("src/locales/en.json");
+    expect(localeWhere({ ...base, kind: "prop", file: "src/Page.tsx", via: "<PageHeader title>" })).toBeNull();
+    expect(localeWhere({ editable: false, reason: "untraced", message: "no" })).toBeNull();
   });
 });
 
