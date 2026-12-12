@@ -1,0 +1,4 @@
+# As create-next-app writes it: the dev server's build dir and generated types are never the app's source.
+/node_modules
+/.next/
+next-env.d.ts

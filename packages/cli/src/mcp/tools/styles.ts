@@ -11,6 +11,7 @@ import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { clip, quote, QUOTE_MAX } from "../quote.js";
 import { localUrl } from "./screenshot.js";
+import { inspaHere } from "../../inspa-command.js";
 
 /** The slice of a Playwright `Locator` this tool uses. */
 export interface StyleLocator {
@@ -71,7 +72,7 @@ export const DEFAULT_PROPERTIES = [
 
 export const MAX_PROPERTIES = 60;
 
-export const NOT_RUNNING = "Inspa isn't running here and no `url` was given: run `npx inspa`, or pass the dev server `url` (localhost only).";
+export const NOT_RUNNING = `Inspa isn't running here and no \`url\` was given: run \`${inspaHere()}\`, or pass the dev server \`url\` (localhost only).`;
 export const notFoundMessage = (src: string) =>
   `No element with data-inspa-src=${quote(src)} on that page; is the Inspa plugin enabled, and is it on this page?`;
 
