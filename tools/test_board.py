@@ -1318,9 +1318,10 @@ class MergeCheckWorkflow(unittest.TestCase):
 
 class BatchRepo:
     """#655: several open PRs (41, 42, 43; tickets 141..143) and main as a list of commits. Each PR was green in a
-    merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again."""
+    merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again.
+    `fresh` (#1642): no PR has had a merge-check yet; each is based on main00, so each needs its first one."""
 
-    def __init__(self, test, members=(41, 42, 43), log="noise\n"):
+    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False):
         self.test, self.log = test, log
         self.main_hist = [("main00", []), ("main01", ["packages/core/src/agent/leases.ts"])]
         self.prs = {n: {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
@@ -1330,7 +1331,7 @@ class BatchRepo:
         self.checks = []
         self.locks, self.lock_ids, self.lock_log = [], 1000, []  # #655: dispatch-lock comments on the status issue
         self.parts, self.tickets = set(), {}  # #787: PRs opened as parts (no Closes); ticket number -> labels
-        for n in members:  # each PR's own earlier run: green on main00
+        for n in () if fresh else members:  # each PR's own earlier run: green on main00
             self.comments[n].append((f"<!-- merge-check head=head{n} base=main00 -->\nRunning...", stamp(40)))
             self.checks.append(self.run(board.check_title(n, f"head{n}", "main00"), "completed", "success"))
 
@@ -1508,14 +1509,20 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual(len(r.dispatches), 1)  # one run for three PRs, however often pr-merge is called
         self.assertEqual(r.merged, [])
 
-    def test_a_pr_with_no_check_of_its_own_yet_or_not_behind_is_not_a_mate(self):
+    def test_a_pr_with_no_check_of_its_own_that_main_did_not_overlap_or_not_behind_is_not_a_mate(self):
         r = BatchRepo(self)
-        r.comments[43] = []  # never through pr-merge's check path: its own pr-merge judges it first
+        r.comments[43] = []  # no check yet (#1642), but main01 does not overlap it: it merges as is, no run needed
+        r.prs[43]["files"] = ["packages/kit/src/f43.ts"]
         r.comments[42][0] = ("<!-- merge-check head=head42 base=main01 -->\nRunning...", stamp(5))
         r.checks.append(r.run(board.check_title(42, "head42", "main01")))  # already on the current main
         out = r.pr_merge(41)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
+
+    def test_a_green_pr_with_no_check_of_its_own_yet_that_needs_one_is_a_mate(self):
+        r = BatchRepo(self)
+        r.comments[43] = []  # #1642: never checked, main01 overlaps it: its first check is this batch
+        self.batched(r)
 
     def test_a_green_batch_merges_all_three_in_order_with_no_second_dispatch(self):
         r = BatchRepo(self)
@@ -1751,13 +1758,15 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual(r.merged, [])
         self.assertIn("BATCH_STOPPED: #42: #41, checked before it in its batch, did not land", out)
         # 43 does not overlap other1, but its own pr-merge would stop at 41 too: one run for 42 and 43, not two.
-        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "other1",
-                                            "batch": "42:head42 43:head43", "batch_prs": "42,43"})
+        # 41's new head has no check of its own yet and main moved under it (#1642): it joins as its first check.
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41b", "base": "other1",
+                                            "batch": "41:head41b 42:head42 43:head43", "batch_prs": "41,42,43"})
         self.assertEqual(len(r.dispatches), 2)
 
     def test_a_member_its_own_pr_merge_will_land_from_the_batch_is_not_a_mate(self):
         r = BatchRepo(self, members=(41, 42, 43, 44))
-        r.comments[44] = []  # 44 has no check of its own yet, so it is not in the batch
+        r.comments[44] = []  # 44 has no check of its own yet and main01 does not overlap it: not in the batch
+        r.prs[44]["files"] = ["packages/kit/src/f44.ts"]
         r.pr_merge(41)
         self.assertEqual(r.dispatches[-1]["batch_prs"], "41,42,43")
         r.finish("success")
@@ -1853,6 +1862,109 @@ class PrMergeBatch(unittest.TestCase):
             board.dispatch_check(41, "head41", "main", "its batch went red", alone=True)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertEqual([k for k in r.lock_log if k[0] in ("take", "release")], [])
+
+
+class PrMergeFirstCheckBatch(unittest.TestCase):
+    """#1642: with one merge-check per head (MAX_CHECKS = 1, #1135), green PRs that each need their FIRST check on the
+    same main share one batch run (#655) instead of one run each; a red batch sends them to runs of their own."""
+
+    def setUp(self):
+        patcher = mock.patch.object(board, "MAX_CHECKS", 1)  # the default since #1135: the cap is not raised
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    BATCH = {"pr": "41", "head": "head41", "base": "main01", "batch": "41:head41 42:head42 43:head43",
+             "batch_prs": "41,42,43"}
+
+    def test_three_green_prs_needing_a_first_check_make_one_batch_dispatch_and_merge_with_it(self):
+        r = BatchRepo(self, fresh=True)
+        out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [self.BATCH])
+        self.assertIn("PENDING: check runs on main main01 plus #41, #42, #43 in one batch", out)
+        for n in (41, 42, 43):
+            self.assertIn("<!-- merge-check head=head%d base=main01 batch=41:head41,42:head42,43:head43 -->" % n,
+                          r.comments[n][-1][0])
+        for n in (42, 43):  # the mates' own pr-merge joins the batch: no run of their own
+            self.assertIn("PENDING: check on main main01 plus head", r.pr_merge(n))
+        self.assertEqual(len(r.dispatches), 1)
+        r.finish("success")
+        out = r.pr_merge(43)
+        self.assertEqual(r.merged, [41, 42, 43])
+        self.assertEqual(len(r.dispatches), 1)  # one merge-check run landed three PRs
+        for n in (41, 42, 43):
+            self.assertIn(f"MERGED #{n}", out)
+
+    def test_a_red_batch_of_first_checks_sends_no_one_back_and_each_gets_its_own_run(self):
+        r = BatchRepo(self, fresh=True, log="noise\nFAIL packages/core/test/x.test.ts\n")
+        r.pr_merge(41)
+        r.finish("failure")
+        for n in (41, 42, 43):
+            out = r.pr_merge(n)
+            self.assertIn("BATCH_RED", out)
+            self.assertNotIn("budget used", out)  # the batch was its one run, yet the fallback run is never blocked
+            self.assertEqual(r.dispatches[-1], {"pr": str(n), "head": f"head{n}", "base": "main01"})
+        self.assertEqual(len(r.dispatches), 4)
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+        self.assertEqual(r.merged, [])
+        for c in r.checks[-3:]:
+            c.update(status="completed", conclusion="success")
+        for n in (41, 42, 43):
+            r.pr_merge(n)
+        self.assertEqual(r.merged, [41, 42, 43])
+        self.assertEqual(len(r.dispatches), 4)
+
+    def test_a_red_batch_mate_is_not_taken_into_a_new_batch(self):
+        r = BatchRepo(self, fresh=True, log="noise\nFAIL packages/core/test/x.test.ts\n")
+        r.pr_merge(41)
+        r.finish("failure")
+        r.pr_merge(42)  # 42 saw the red batch: it runs alone
+        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "main01"})
+        r.pr_merge(41)  # 41 too, and 42's red-batch head is never its mate
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41", "base": "main01"})
+
+    def test_a_single_green_pr_needing_a_check_gets_its_own_run_as_today(self):
+        r = BatchRepo(self, members=(41,), fresh=True)
+        out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
+        r.finish("success")
+        r.pr_merge(41)
+        self.assertEqual(r.merged, [41])
+
+    def test_a_pr_whose_own_ci_is_not_green_is_not_a_mate(self):
+        r = BatchRepo(self, fresh=True)
+        gh = r.gh
+
+        def red_43(method, path, body=None, ok404=False):
+            if method == "GET" and "/commits/head43/check-runs" in path:
+                return {"check_runs": with_run(all_green_runs(), "check", "completed", "failure")}
+            return gh(method, path, body, ok404)
+        r.gh = red_43
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01", "batch": "41:head41 42:head42",
+                                         "batch_prs": "41,42"}])
+
+    def test_a_pr_that_is_draft_or_changes_requested_is_not_a_mate(self):
+        r = BatchRepo(self, fresh=True)
+        pull = r.pull
+
+        def pull_(n):
+            out = pull(n)
+            if n == 42:
+                out["draft"] = True
+            if n == 43:
+                out["labels"] = [{"name": "changes-requested"}]
+            return out
+        r.pull = pull_
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+
+    def test_a_pr_that_conflicts_with_main_is_not_a_mate(self):
+        r = BatchRepo(self, fresh=True)
+        pull = r.pull
+        r.pull = lambda n: {**pull(n), "mergeable": False} if n == 43 else pull(n)
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches[-1]["batch_prs"], "41,42")
 
 
 class CiLog(unittest.TestCase):
