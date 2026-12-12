@@ -13,23 +13,45 @@
  * of those (`visualOnly` on the controls). Reading the bytes twice (the check, then here) goes once the check hands
  * its parsed value on; that is a later slice of #12.
  *
- * This first area is the project writes (`project.saveSettings`, `project.saveControls`, `project.saveWorkspace`,
- * `project.saveAgentProvider`), moved here from routes/settings.ts, routes/controls.ts, routes/workspace.ts and
- * routes/agent-provider.ts with no change in what they answer. Their reads stay in those files for now.
+ * A read ({@link commandRead}) reads no body: its query was judged by the command check already, and it answers GET and
+ * HEAD.
+ *
+ * This first area is the project's settings, controls, House rules, workspace and agent provider, reads and writes
+ * (`project.settings`/`saveSettings`, `project.controls`/`saveControls`, `project.rules`/`saveRules`,
+ * `project.workspace`/`saveWorkspace`, `project.agentProvider`/`saveAgentProvider`), moved here from
+ * routes/settings.ts, routes/controls.ts, routes/workspace.ts and routes/agent-provider.ts with no change in what they
+ * answer, their 404 without a project and 405 for any other method included.
  */
 import {
+  HOUSE_RULES_FILE,
+  loadWorkspace,
   PROVIDER_CATALOG,
   ProviderConfigError,
   providerLabel,
+  readAgentControls,
   readAgentProvider,
+  readProjectHouseRules,
   readSettings,
   resolveAgentSettings,
   saveWorkspace,
   writeAgentControls,
   writeAgentProvider,
+  writeHouseRules,
   writeSettings,
 } from "@inspa/core";
-import { putAgentProviderCommand, putControlsCommand, putSettingsCommand, putWorkspaceCommand, type Command } from "@inspa/protocol";
+import {
+  getAgentProviderCommand,
+  getControlsCommand,
+  getRulesCommand,
+  getSettingsCommand,
+  getWorkspaceCommand,
+  putAgentProviderCommand,
+  putControlsCommand,
+  putRulesCommand,
+  putSettingsCommand,
+  putWorkspaceCommand,
+  type Command,
+} from "@inspa/protocol";
 import type { Context } from "hono";
 import type { NodeEnv } from "./guard.js";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody, type ReadJsonBodyOptions } from "./http.js";
@@ -83,8 +105,48 @@ export function commandRoute<C extends Command>(
   };
 }
 
-/** What the project writes need from the server. */
-export interface ProjectWritesContext {
+/**
+ * Serve the read `command` with `run`: no body is read (the command check has judged the query), and HEAD is answered
+ * as GET. A throw from `run` is a 500 with its message, as the read routes have always answered.
+ */
+export function commandRead(
+  command: Command,
+  opts: Pick<CommandRouteOptions, "before">,
+  run: (c: Context<NodeEnv>) => unknown,
+): CommandRoute {
+  return {
+    command,
+    methods: [command.method, ...(command.method === "GET" ? ["HEAD"] : [])],
+    handle: async (c) => {
+      const refused = opts.before?.();
+      if (refused) return refused;
+      try {
+        return [200, await run(c)];
+      } catch (e) {
+        return [500, { error: (e as Error).message }];
+      }
+    },
+  };
+}
+
+/** The methods a path served by commands refuses with 405 (any but the ones its commands answer). */
+const OTHER_METHODS = ["DELETE", "PATCH", "OPTIONS", "TRACE", "PUT", "POST", "GET", "HEAD"] as const;
+
+/**
+ * Answer every method on `command`'s path that `served` does not with 405 "method not allowed" (after `before`, so
+ * without a project it is still 404), as the path's node route did. Listed last, so the served methods win.
+ */
+export function otherMethods(command: Command, served: readonly CommandRoute[], before?: () => CommandReply | undefined): CommandRoute {
+  const taken = new Set(served.filter((r) => r.command.path === command.path).flatMap((r) => r.methods));
+  return {
+    command,
+    methods: OTHER_METHODS.filter((m) => !taken.has(m)),
+    handle: async () => before?.() ?? [405, { error: "method not allowed" }],
+  };
+}
+
+/** What the project's commands need from the server. */
+export interface ProjectCommandsContext {
   /** The project root; without one, the project's own writes answer 404. */
   projectRoot?: string;
 }
@@ -104,8 +166,17 @@ export function providerBody() {
     : { provider: null, label: null, problem: { message: s.error.message, fix: s.error.fix }, file: s.file };
 }
 
+/** The House rules as `GET /api/rules` answers them: the repo's own file, not a client workspace's rules (#1014). */
+export function rulesBody(root: string) {
+  const r = readProjectHouseRules(root);
+  return { file: HOUSE_RULES_FILE, text: r?.text ?? "", truncated: r?.truncated ?? false, allow: r?.allow ?? [] };
+}
+
 /**
- * The project writes as commands:
+ * The project's commands:
+ *  - `GET /api/settings`, `/api/controls`, `/api/rules`, `/api/workspace`, `/api/agent-provider`: what is saved (500
+ *    with the message when it can't be read). Each answers HEAD as GET, and any method it doesn't take with 405.
+ *  - `PUT /api/rules { text }` (Ink v8): replace the House rules in `.inspa/rules.md` → the rules as GET reads them.
  *  - `PUT /api/settings { provider?, model?, optionsModel?, planModel?, costCaps? }` (#524): merge and save; `""`/`null`
  *    resets a field. `costCaps` (#314, C10) merges per agent.
  *  - `PUT /api/controls { scope?, askFirst?, approval?, locks?, lock?, unlock? }` (Ink v8): scope, locks and ask-first.
@@ -113,11 +184,25 @@ export function providerBody() {
  *  - `PUT /api/agent-provider <provider>` (#241): check and save the provider; needs no project.
  * Settings, controls and workspace also take POST as PUT, as their routes always have, and read an empty body as `{}`.
  */
-export function createProjectWrites(ctx: ProjectWritesContext): CommandRoute[] {
+export function createProjectCommands(ctx: ProjectCommandsContext): CommandRoute[] {
   const root = ctx.projectRoot;
   const needsRoot = () => (root ? undefined : NO_PROJECT);
   const asPut = { aliases: ["POST"], before: needsRoot } as const;
-  return [
+  const atRoot = { before: needsRoot } as const;
+  const served: CommandRoute[] = [
+    commandRead(getSettingsCommand, atRoot, () => settingsBody(root!)),
+    commandRead(getControlsCommand, atRoot, () => readAgentControls(root!)),
+    commandRead(getRulesCommand, atRoot, () => rulesBody(root!)),
+    commandRead(getWorkspaceCommand, atRoot, () => loadWorkspace(root!)),
+    commandRead(getAgentProviderCommand, {}, () => providerBody()),
+    commandRoute(putRulesCommand, { ...asPut, body: { maxBytes: 100_000, empty: {} } }, (body) => {
+      try {
+        writeHouseRules(root!, (body as { text?: unknown }).text);
+        return [200, rulesBody(root!)];
+      } catch (e) {
+        return [400, { error: (e as Error).message }];
+      }
+    }),
     commandRoute(putSettingsCommand, { ...asPut, body: { maxBytes: 100_000, empty: {} } }, async (body) => {
       try {
         await writeSettings(root!, body);
@@ -150,5 +235,13 @@ export function createProjectWrites(ctx: ProjectWritesContext): CommandRoute[] {
         return [500, { error: "Could not save the agent provider" }];
       }
     }),
+  ];
+  return [
+    ...served,
+    otherMethods(getSettingsCommand, served, needsRoot),
+    otherMethods(getControlsCommand, served, needsRoot),
+    otherMethods(getRulesCommand, served, needsRoot),
+    otherMethods(getWorkspaceCommand, served, needsRoot),
+    otherMethods(getAgentProviderCommand, served),
   ];
 }
