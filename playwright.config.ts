@@ -6,7 +6,12 @@
 // `npm run e2e` builds the packages and the demo before Playwright starts the servers.
 import { createServer } from "node:net";
 import { defineConfig, devices } from "@playwright/test";
+import { installCpuThrottle } from "./e2e/cpu-throttle.mjs";
 import { oneProjectRun, playwrightProjects } from "./e2e/projects.mjs";
+
+// CPU throttle (#1738): with INSPA_E2E_CPU_THROTTLE=4 every page of every context runs 4x slower (CDP); unset, nothing
+// changes. The config is evaluated in every worker, which is where the pages are. See e2e/cpu-throttle.mjs.
+installCpuThrottle();
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
