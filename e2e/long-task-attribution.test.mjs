@@ -1,6 +1,6 @@
 // Which script ran in a long task (#416): the picker and the line the perf log prints.
 import { describe, expect, it } from "vitest";
-import { attributed, attributionLine, frameOf, owned, ownedAll, scriptLine, split } from "./long-task-attribution.mjs";
+import { attributed, attributionLine, frameOf, owned, ownedAll, ownTask, scriptLine, split } from "./long-task-attribution.mjs";
 
 const href = "http://127.0.0.1:4100/?editor=2";
 const script = (over) => ({
@@ -139,6 +139,11 @@ describe("e2e/long-task-attribution.mjs ownedAll (#1599, T-MO-08)", () => {
     expect(ownedAll([other, stallTask])).toEqual([4.7, 107]);
     const iframeTask = longtask({ startTime: 11802.9, duration: 107, container: { type: "iframe", src: "/app", name: "" } });
     expect(ownedAll([stallFrame, iframeTask])[1]).toBe(107);
+    // A live frame cross-origin to the editor: Chromium names the window as its container, with no src.
+    const crossOrigin = longtask({ startTime: 11802.9, duration: 80, name: "cross-origin-descendant" });
+    expect(ownTask(crossOrigin)).toBe(false);
+    expect(ownedAll([stallFrame, crossOrigin])[1]).toBe(80);
+    expect(ownTask(longtask({ name: "self" }))).toBe(true);
     const before = loaf({ startTime: 11700, duration: 60, renderStart: 11755, scripts: [] });
     expect(ownedAll([before, stallTask])[1]).toBe(107);
   });
