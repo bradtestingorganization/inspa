@@ -28,6 +28,9 @@ function show(next: readonly Guide[]) {
   listeners.forEach((l) => l());
 }
 
+/** Shows `guides` from a drag that is not a frame's (the drawn layers' move, WF-2); `[]` clears them. */
+export const showGuides = (guides: readonly Guide[]) => show(guides.length ? guides : NONE);
+
 const same = (a: Guide, b: Guide) => a.axis === b.axis && a.at === b.at && a.from === b.from && a.to === b.to && a.gap === b.gap;
 
 export interface FrameSnapper {
