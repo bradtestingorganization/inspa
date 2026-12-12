@@ -117,7 +117,7 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   const file = join(app, REL);
   // Saved as one write in place, the same length, so the dev server hears one change. A plain write is a truncate and
   // then a write, which a busy dev server can hear as two changes and send as two updates. (Not a temp file renamed
-  // over it: on Linux the project watcher stops hearing a file once it is replaced that way, an engine bug filed from #1701.)
+  // over it: on Linux the project watcher stops hearing a file once it is replaced that way, an engine bug, see #1701.)
   const save = (from: string, to: string) => {
     const next = Buffer.from(readFileSync(file, "utf8").replace(from, to));
     expect(next.length, "a same-length edit").toBe(statSync(file).size);
