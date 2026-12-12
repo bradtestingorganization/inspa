@@ -1647,11 +1647,15 @@ class BatchRepo:
             self.dispatches.append(dict(i))
             self.lock_log.append(("dispatch", tuple(c["id"] for c in self.locks)))
             batch = [(int(x.split(":")[0]), x.split(":")[1]) for x in i["batch"].split()] if i.get("batch") else None
-            if self.concurrency:  # one group, cancel-in-progress off: the newer dispatch replaces the waiting run
+            run = self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch))
+            if self.concurrency:  # one group, cancel-in-progress off: GitHub's holder (queued for a runner, or in
+                # progress) is never replaced; a newer dispatch waits behind it as `pending` and replaces the pending
                 for c in self.checks:
-                    if c["status"] in board.NOT_STARTED:
+                    if c["status"] == "pending":
                         c.update(status="completed", conclusion="cancelled")
-            self.checks.append(self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch)))
+                if any(c["status"] in ("queued", "in_progress") and c["id"] not in self.cancels for c in self.checks):
+                    run["status"] = "pending"
+            self.checks.append(run)
             return None
         m = re.search(r"actions/runs/(\d+)/cancel$", path)
         if method == "POST" and m:  # 202: GitHub cancels it a little later, so it still lists as queued for now
@@ -1733,6 +1737,9 @@ class BatchRepo:
         self.checks[-1].update(status="completed", conclusion=conclusion)
 
     def pr_merge(self, n):
+        for c in self.checks:  # #1871: a cancel asked for in an earlier pr-merge has taken effect by now
+            if c["id"] in self.cancels and c["status"] != "completed":
+                c.update(status="completed", conclusion="cancelled")
         out = io.StringIO()
         environ = {k: v for k, v in os.environ.items() if k != board.OVERLAP_SWITCH}
         environ.update({"INSPA_REPO": "o/r"})
@@ -2202,14 +2209,14 @@ class PrMergeStaleBatches(unittest.TestCase):
         self.assertIn("never started and this batch on main `main03` replaces it (#1871)",
                       "".join(t for t, _ in r.comments[43]))
 
-    def test_a_waiting_run_on_the_current_main_is_folded_not_dropped(self):
+    def test_a_waiting_run_on_the_current_main_is_folded_and_cancelled(self):
         r = BatchRepo(self, members=(41,), fresh=True, concurrency=True)
         r.pr_merge(41)  # 41 alone on main01, waiting
         r.add_pr(42)
         r.pr_merge(42)  # GitHub replaces 41's waiting run: 41 joins 42's batch on the same main
         self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", None),
                                                                                     ("main01", "41,42")])
-        self.assertEqual(r.cancels, [])  # same main: GitHub's concurrency replaces it, no cancel call
+        self.assertEqual(r.cancels, [500])  # GitHub never replaces its group's holder: pr-merge cancels it
         self.assertEqual([c["display_title"] for c in r.live()],
                          [board.check_title(41, "head41", "main01", [(41, "head41"), (42, "head42")])])
 

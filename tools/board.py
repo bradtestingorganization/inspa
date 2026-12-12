@@ -1089,9 +1089,9 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
                     print(f"#{n} runs alone: no batch without the lock")
                 mates = []
             else:
-                # #1871: one merge-check runs and one waits (merge-check.yml's concurrency), and this dispatch
-                # replaces the waiting one, so the waiting runs' PRs join this batch, and waiting runs on an old main
-                # are cancelled: a stale batch never takes a runner.
+                # #1871: one merge-check runs and one waits (merge-check.yml's concurrency). The PRs of every run that
+                # no runner has taken yet join this batch on today's main, and those runs are cancelled: a stale batch
+                # never takes a runner, and no PR is in two runs.
                 waiting = waiting_runs(base)
                 stale = frozenset(r["id"] for r in waiting if check_base(r) != tip)
                 if taken(n, sha, base, tip, stale):
@@ -1108,10 +1108,11 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
                 mates = [(m, h) for m, (h, _) in folded.items()] \
                     + [m for m in still_free(mates, base, tip) if m[0] not in folded]
                 mates = mates[:MAX_BATCH - 1]
-                for r in cancel:  # before the dispatch: once it lands, GitHub may have cancelled them itself
+                for r in cancel:  # before the dispatch: once it lands, GitHub may have replaced a pending one itself
                     try:  # 202, and the run still lists as queued for a while; one that started meanwhile: 409
                         gh("POST", R(f"actions/runs/{r['id']}/cancel"))
-                        print(f"CANCELLED_STALE: merge-check run {r['id']} on {base} {(check_base(r) or '')[:7]} "
+                        kind = "STALE" if check_base(r) != tip else "FOLDED"
+                        print(f"CANCELLED_{kind}: merge-check run {r['id']} on {base} {(check_base(r) or '')[:7]} "
                               f"({r.get('display_title')})")
                     except RuntimeError as e:
                         print(f"CANCEL_FAILED: merge-check run {r['id']}: {str(e)[:200]}")
@@ -1128,7 +1129,7 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
     in_batch = {m for m, _ in batch or [(n, sha)]}
     dropped = {m: old for m, (_, old) in folded.items() if m in in_batch}
     own = next((check_base(r) for r in cancel if n in run_members(r)), None)
-    if own:  # this PR's own waiting run, cancelled as stale: it checked nothing either
+    if own:  # this PR's own waiting run, cancelled: it checked nothing either
         dropped[n] = own
     try:
         post_check_markers(n, sha, base, tip, why, batch, dropped)
@@ -1201,10 +1202,12 @@ def fold_waiting(n: int, base: str, tip: str,
     """What this dispatch takes over from the waiting runs (#1871): ({pr: (head, the main its waiting run was on)},
     the runs to cancel, full).
     A member joins when its run is still its current check: open, same head, and its latest marker names that run
-    (a member whose head moved has no check to carry over). At most MAX_BATCH - 1 join, oldest run first. A waiting
-    run on an old main (stale) is cancelled. A waiting run on `tip` is left to GitHub's concurrency, which replaces it
-    once this dispatch lands; `full` when it is on `tip` and this PR does not fit beside its members, so the caller
-    waits instead of dropping them."""
+    (a member whose head moved has no check to carry over). At most MAX_BATCH - 1 join, oldest run first. Every
+    waiting run is cancelled: one on an old main is stale, and one on `tip` is checked again, by this batch, with
+    every member still current (GitHub's concurrency replaces only the run waiting behind the group's holder, never
+    the holder itself, even before a runner takes it, so a folded holder left alone would check its PRs twice).
+    `full` when a run on `tip` has a current member that does not fit beside this PR: the caller waits instead of
+    dropping it."""
     try:
         open_prs = {p["number"]: p for p in prs()}
     except RuntimeError:
@@ -1228,8 +1231,7 @@ def fold_waiting(n: int, base: str, tip: str,
     room = dict(list(folded.items())[:MAX_BATCH - 1])
     full = any(check_base(r) == tip and any(m != n and m in folded and m not in room for m in run_members(r))
                for r in waiting)
-    cancel = [r for r in waiting if check_base(r) != tip]
-    return room, cancel, full
+    return room, list(waiting), full
 
 
 def in_flight(runs: dict, base: str, skip: frozenset = frozenset()) -> set[int]:
