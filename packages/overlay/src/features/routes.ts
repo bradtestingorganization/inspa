@@ -21,8 +21,10 @@ export function installRoutes(ctx: OverlayContext) {
   const checkRoute = () => {
     const now = href();
     if (now === lastHref) return;
+    const from = lastHref;
     lastHref = now;
-    post({ type: "inspa:route", version: PROTOCOL_VERSION, url: now });
+    // `from` lets the editor report a client-side redirect (FR-8: pushState to /login after load is a sign-in).
+    post({ type: "inspa:route", version: PROTOCOL_VERSION, url: now, ...(from ? { from } : {}) });
   };
   function routeGo(data: { path?: unknown; to?: unknown; replace?: unknown }) {
     if (isAppPath(data.path)) {

@@ -1,9 +1,10 @@
 import { createAgentProviderRoutes } from "./agent-provider.js";
-import { createAppRoutesRoutes } from "./app-routes.js";
+import { createAppRoutesRoutes, createSharedSectionsRoutes } from "./app-routes.js";
 import { createAppViewportsRoutes } from "./app-viewports.js";
 import { createComponentsRoutes } from "./components.js";
 import { createConnectorsRoutes } from "./connectors.js";
 import { createCloudRoutes } from "./cloud.js";
+import { createClientWorkspacesRoutes } from "./client-workspaces.js";
 import { createControlsRoutes } from "./controls.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
 import { createDraftsLocationRoutes } from "./drafts-location.js";
@@ -43,6 +44,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createRecipesRoutes, // GET/POST /api/recipes (#295)
   createWorkspaceRoutes, // GET/PUT /api/workspace (#327)
   createAppRoutesRoutes, // GET /api/routes (#264)
+  createSharedSectionsRoutes, // GET /api/sections (#1413)
   createSettingsRoutes, // GET/PUT /api/settings (#524)
   createTicketsRoutes, // GET/POST /api/tickets, GET /api/tickets/open, POST /api/tickets/start (#1359)
   createDirectSupportRoutes, // GET /api/direct-support (#1493)
@@ -58,6 +60,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createStaticExportRoutes, // GET/POST /api/static/export (#381: HTML/CSS projects: Export → Zip and the other targets)
   createConnectorsRoutes, // GET /api/connectors (#314 FR-12: links and redirects in the code, for the editor's connectors)
   createMcpStatusRoutes, // GET /api/mcp/status (#314 C10: whether inspa's MCP server is running for this project)
+  createClientWorkspacesRoutes, // GET /api/workspaces, POST /api/workspaces/current (#1014: client workspaces, per user)
   createAgentSignInRoutes, // POST /api/agents/:agent/sign-in (#1442 ON-4: the agent's own login, or a key it stores)
 ];
 

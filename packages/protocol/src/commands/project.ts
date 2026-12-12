@@ -6,7 +6,8 @@
  *  - the House rules in `inspa/rules.md` or `.inspa/rules.md` and the designer controls in `.inspa/controls.json`,
  *  - the team's prompt recipes in `inspa.config.json`,
  *  - the canvas layout in `.inspa/workspace.json` (core `workspace.ts`),
- *  - the app's routes (the Pages tab, core `routes.ts`).
+ *  - the app's routes (the Pages tab, core `routes.ts`),
+ *  - an HTML/CSS project's shared sections (Screens › Shared sections, core `html-export/sections.ts`).
  *
  * Every write answers 404 with no project root, 400 on a value core refuses, 413 on a body too large.
  *
@@ -45,6 +46,10 @@ export const CostCapSchema = z.number().positive().max(10_000);
  */
 const costCapsOf = <T extends z.ZodType>(cap: T) => z.object({ claude: cap.optional(), openai: cap.optional(), fake: cap.optional() });
 
+/** The most lanes a project may allow (core `MAX_LANES`); the Settings toggle turns lanes on at 3. */
+export const MAX_LANES = 8;
+const LaneCountSchema = z.number().int().min(1).max(MAX_LANES);
+
 /** `.inspa/settings.json` (core `AgentSettings`). A field left out is the provider's default. */
 export const AgentSettingsSchema = z.object({
   schemaVersion: z.literal(1),
@@ -56,6 +61,11 @@ export const AgentSettingsSchema = z.object({
   costCaps: costCapsOf(CostCapSchema).optional(),
   /** DA-6: the API an unmatched request passes through to (an http(s) address). */
   liveUrl: z.string().optional(),
+  /**
+   * #144 Lanes when work overlaps: the most runs at once that work in their own worktree when their files are held
+   * (AG-Runtime › Lease rules › Limits: 3). Left out: lanes are off and an overlapping run queues.
+   */
+  lanes: LaneCountSchema.optional(),
 });
 
 /** What each agent call runs on after the environment, the file and the defaults (core `ResolvedAgentSettings`). */
@@ -76,6 +86,11 @@ export const ResolvedAgentSettingsSchema = z.object({
     optionsModel: z.string().optional(),
     planModel: z.string().optional(),
   }),
+  /**
+   * The client workspace these runs are under (#1014, `client-workspaces.ts`), when the project is under one: its
+   * agent and model replace the project's above. Left out under the project's own settings.
+   */
+  workspace: z.object({ id: z.string(), name: z.string() }).optional(),
 });
 
 /** One provider and its model list (core `ProviderInfo`). */
@@ -122,6 +137,8 @@ export const putSettingsCommand = defineCommand({
     costCaps: z.union([costCapsOf(z.union([CostCapSchema, z.null()])), z.null()]).optional(),
     /** DA-6: the Live URL unmatched requests pass through to; `""` or `null` clears it. 400 for anything but an http(s) address. */
     liveUrl: z.union([z.string().max(500), reset]).optional(),
+    /** #144: lanes on, at most this many at once; `""` or `null` turns lanes off. 400 for anything but 1 to 8. */
+    lanes: z.union([LaneCountSchema, reset]).optional(),
   }),
   response: AgentSettingsReplySchema,
 });
@@ -550,6 +567,38 @@ export const addRouteCommand = defineCommand({
   }),
 });
 
+// ---------------------------------------------------------------------------------------------------------------
+// Shared sections (#1413, C07): an HTML/CSS project's partials
+
+/** One shared section of an HTML/CSS project (core `SharedSection`). */
+export const SharedSectionSchema = z.object({
+  /** The partial's file name without `.html`: `site-header`. */
+  name: z.string(),
+  /** Its web component tag on export: `site-feature-card`. */
+  tag: z.string(),
+  /** Project-relative POSIX path: `components/site-header.html`. */
+  file: z.string(),
+  /** The pages that include it (directly or through another partial), in path order. */
+  pages: z.array(z.string()),
+  /** Every use across those pages. */
+  uses: z.number().int().nonnegative(),
+  /** Uses per page. */
+  usesByPage: z.record(z.string(), z.number().int().nonnegative()),
+  /** "2 pages" when each page uses it once, else "5 uses". */
+  label: z.string(),
+});
+
+export const sharedSectionsCommand = defineCommand({
+  name: "project.sections",
+  group: "project",
+  method: "GET",
+  path: "/api/sections",
+  summary:
+    'An HTML/CSS project\'s shared sections for Screens › Shared sections: each partial pages include, with its file, the pages that use it and a "2 pages" / "5 uses" label. Empty for any other project or with no project root.',
+  request: NoRequestSchema,
+  response: z.object({ sections: z.array(SharedSectionSchema) }),
+});
+
 export const projectCommands = [
   getSettingsCommand,
   putSettingsCommand,
@@ -568,4 +617,5 @@ export const projectCommands = [
   putWorkspaceCommand,
   appRoutesCommand,
   addRouteCommand,
+  sharedSectionsCommand,
 ] as const;
