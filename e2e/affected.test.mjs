@@ -536,6 +536,57 @@ group("e2e/affected.mjs", () => {
       expect(select(["packages/core/src/figma-import.ts"], map, SHARED_CARVE_OUTS, NOW).projects).toContain("flow-options");
       expect(select(["packages/core/src/figma-import.ts"], map, SHARED_CARVE_OUTS, NOW).projects).not.toContain("editor-sheets");
     });
+
+    // The committed map (core-map.yml run 48903748748 on main ea50e390). Each test is evaluated at the map's own
+    // `generated` time, so it holds until the weekly refresh replaces the map; a refresh that changes these sets
+    // updates the expectations with it.
+    group("the committed e2e/core-map.json", () => {
+      const committed = loadCoreMap(join(product, "e2e", "core-map.json"));
+      const at = () => Date.parse(committed.generated);
+      const withCommitted = () => ({ ...loadMap(), coreMap: committed });
+      const holders = (f) => Object.keys(committed.projects).filter((p) => committed.projects[p].loaded.includes(f));
+
+      it("records the main sha it was built on and when", () => {
+        expect(committed).not.toBeNull();
+        expect(committed.sha).toMatch(/^[0-9a-f]{40}$/);
+        expect(Number.isNaN(at())).toBe(false);
+      });
+
+      it("a file only some daemons load selects its loaders, the unmapped and new projects and smoke, not all", () => {
+        const LAUNCHER = "packages/cli/src/launcher/server.ts";
+        const map = withCommitted();
+        const sel = select([LAUNCHER], map, SHARED_CARVE_OUTS, at());
+        expect(sel.all).toBe(false);
+        expect(sel.measured).toEqual([LAUNCHER]);
+        expect(holders(LAUNCHER)).toContain("launcher-env");
+        expect(sel.projects).toEqual(expect.arrayContaining([...holders(LAUNCHER), ...smoke()]));
+        // A mapped project that never loads the launcher is left out.
+        expect(holders(LAUNCHER)).not.toContain("blast-radius");
+        expect(sel.projects).not.toContain("blast-radius");
+        expect(sel.projects.length).toBeLessThan(sel.total);
+      });
+
+      it("command-check.ts is in every mapped daemon's `loaded` set, so it still selects every project (#1679 AC2)", () => {
+        // Measured, not a wiring gap: the daemon's static import closure loads command-check.ts in every spec that
+        // starts inspa, and `loaded` counts as reached. Narrowing this needs a different reach rule (see #1679).
+        const CMD = "packages/cli/src/command-check.ts";
+        const map = withCommitted();
+        expect(holders(CMD).length).toBe(Object.keys(committed.projects).length);
+        const sel = select([CMD], map, SHARED_CARVE_OUTS, at());
+        expect(sel.measured).toEqual([CMD]);
+        expect(sel.projects.length).toBe(sel.total);
+      });
+
+      it("the map's unmapped, lost and red projects run for every placed file", () => {
+        const LAUNCHER = "packages/cli/src/launcher/server.ts";
+        const sel = select([LAUNCHER], withCommitted(), SHARED_CARVE_OUTS, at());
+        const notMapped = [...committed.unmapped, ...committed.red, ...Object.keys(committed.lost)];
+        const names = Object.keys(loadMap().projects);
+        expect(sel.projects).toEqual(expect.arrayContaining(notMapped.filter((p) => names.includes(p))));
+        // A spec added after the map was built is in no set: it runs too.
+        expect(sel.projects).toEqual(expect.arrayContaining(names.filter((p) => !Object.hasOwn(committed.projects, p))));
+      });
+    });
   });
 
   it("cli/core unit tests alone run only the always-run projects; perf still runs for them (#1135)", () => {
