@@ -1,4 +1,7 @@
-/** Tokens "Where used" (#356): GET /api/tokens/usage lists the source lines that reference a token. */
+/**
+ * Tokens "Where used" (#356): GET /api/tokens/usage?name= lists the source lines that reference a token.
+ * TK-3 (#1608): ?token= lists its uses with component and routes; no query gives counts per token, unused ones at 0.
+ */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,8 +42,24 @@ describe("GET /api/tokens/usage", () => {
     });
   });
 
-  it("needs a name", async () => {
+  it("?token= gives every use with its component (TK-3)", async () => {
+    writeFileSync(join(dir, "src/tokens.css"), ":root {\n  --color-accent: #2b59ff;\n  --color-unused: #000;\n}\n");
+    writeFileSync(join(dir, "src/Button.tsx"), 'import "./Button.css";\nexport function Button() {\n  return <button />;\n}\n');
     server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://localhost:5999/", port: 0, projectRoot: dir });
-    expect((await fetch(new URL("/api/tokens/usage", server.url))).status).toBe(400);
+    const res = await fetch(new URL("/api/tokens/usage?token=--color-accent", server.url));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ token: "--color-accent", total: 1, uses: [{ file: "src/Button.css", line: 3, component: "Button" }] });
+    const counts = await fetch(new URL("/api/tokens/usage", server.url));
+    expect(counts.status).toBe(200);
+    const body = (await counts.json()) as { tokens: Array<{ token: string; count: number }> };
+    expect(body.tokens).toEqual([
+      { token: "--color-accent", count: 1 },
+      { token: "--color-unused", count: 0 },
+    ]);
+  });
+
+  it("refuses a token that is not a custom property", async () => {
+    server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://localhost:5999/", port: 0, projectRoot: dir });
+    expect((await fetch(new URL("/api/tokens/usage?token=color-accent", server.url))).status).toBe(400);
   });
 });

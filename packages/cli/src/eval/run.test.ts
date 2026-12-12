@@ -126,6 +126,9 @@ describe("runEval with a scripted core", () => {
     expect(report.summary).toMatchObject({ tasks: 2, passed: 2, score: 1 });
     expect(readFileSync(join(out, "report.md"), "utf8")).toContain("Every task passed.");
     expect(core.prompts).toEqual(["red\n- color: red", "blue\n- color: blue"]);
+    // The run directory takes files from git in the task's copy, not from the agent's report (it changed nothing here).
+    const one = JSON.parse(readFileSync(join(out, "runs", "one", "result.json"), "utf8"));
+    expect(one).toMatchObject({ schemaVersion: 1, task: "one", agent: "fake", landed: true, files: [], checkPass: "clean", onSystem: 1, tokens: null });
 
     const second = io();
     const worse = scriptedCore({ one: () => onTarget, two: () => elsewhere });
@@ -153,6 +156,21 @@ describe("runEval with the fake agent", () => {
     expect(await runEval([...only, "--out", join(dir, "good")], good.io, dir, { env: {} })).toBe(0);
     const g = JSON.parse(readFileSync(join(dir, "good", "report.json"), "utf8")) as EvalReport;
     expect(g.summary).toMatchObject({ tasks: 3, passed: 3, score: 1, onTarget: 3, marked: 0 });
+    // One run directory per task (#1528's contract): result.json from git, and each changed file's two sides.
+    for (const id of ["colour-title-danger", "token-stateTitle-danger", "spacing-sidebar-padding"]) {
+      const runDir = join(dir, "good", "runs", id);
+      const result = JSON.parse(readFileSync(join(runDir, "result.json"), "utf8"));
+      expect(result).toMatchObject({ schemaVersion: 1, task: id, agent: "fake", landed: true, error: null });
+      expect(["clean", "retried"]).toContain(result.checkPass);
+      expect(typeof result.ms).toBe("number");
+      expect(result.files.length).toBeGreaterThan(0);
+      expect(result.files.some((f: string) => f.startsWith("inspa/") || f.startsWith(".inspa/"))).toBe(false);
+      for (const f of result.files as string[]) {
+        const before = readFileSync(join(runDir, "before", f), "utf8");
+        const after = readFileSync(join(runDir, "after", f), "utf8");
+        expect(after).not.toBe(before);
+      }
+    }
 
     const wrong = io();
     await runEval([...only, "--fake-mode", "wrong-element", "--out", join(dir, "wrong")], wrong.io, dir, { env: {} });
