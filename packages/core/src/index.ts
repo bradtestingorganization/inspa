@@ -128,6 +128,7 @@ export * from "./recipes.js";
 export * from "./route-wire.js";
 export * from "./routes.js";
 export * from "./rules.js";
+export * from "./scene-codegen.js";
 export * from "./scratch-images.js";
 export * from "./scratch.js";
 export * from "./screen-scope.js";
