@@ -327,6 +327,10 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
   const padX = page.getByTestId("editor-field-pad-x").locator("input");
   await padX.focus();
+  // The inspector's change is an edit job (POST /api/edit, NDJSON to `done`): the file is written early, then the
+  // check pass renders it. Until `done` the daemon refuses ⌘Z as busy (409, "An edit is still running"), so the undo
+  // below waits for the job's stream to end, not for the file (#1700: on a loaded runner ⌘Z came 90 ms before `done`).
+  const edited = page.waitForResponse((r) => r.url().endsWith("/api/edit") && r.request().method() === "POST");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   // The partial is the only file written, and the token is in it.
@@ -339,8 +343,9 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   await panel.locator(`[data-testid=screens-row][data-frame-id="${homeId}"]`).click();
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
-  // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The file is on disk before the step is
-  // in History; under load (CI's shard 2) ⌘Z could beat it, so wait until History shows the one step.
+  // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The step exists once the edit job is
+  // done (the daemon frees the project before it sends `done`); History then shows that one step.
+  expect(await (await edited).finished()).toBeNull();
   await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", /^History, 1 step\b/, { timeout: 15_000 });
   await page.mouse.click(720, 700);
   await page.keyboard.press("ControlOrMeta+z");
