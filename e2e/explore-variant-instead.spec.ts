@@ -38,17 +38,6 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-/** One MessageChannel round trip (not a timer, so the fake clock doesn't hold it): React renders what a timer did. */
-const settle = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const channel = new MessageChannel();
-        channel.port1.onmessage = () => resolve();
-        channel.port2.postMessage(0);
-      }),
-  );
-
 async function open(page: Page) {
   // The fake clock goes in before the page loads, so every timer the editor makes runs on it (time still flows
   // normally until the spec fast-forwards it).
