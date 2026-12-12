@@ -18,7 +18,7 @@ export const canvasShotCommand = defineCommand({
   method: "GET",
   path: "/api/canvas/shot",
   summary:
-    "One viewport-sized PNG of a screen. 400 bad query, 404 `cache=only` and not shot yet (it is shot later), 409 `branch=main` while Compare with main is off, 503 no screenshot browser.",
+    "One viewport-sized PNG of a screen. 400 bad query, 204 no body `cache=only` and not shot yet (it is shot later), 409 `branch=main` while Compare with main is off, 503 no screenshot browser.",
   request: z.object({
     /** The screen's path, resolved against the app's URL (never leaves its origin). Default `/`. */
     route: z.string().regex(/^\/(?!\/)/).optional(),
@@ -32,7 +32,7 @@ export const canvasShotCommand = defineCommand({
     branch: z.literal("main").optional(),
     /** The UI's cache key (its reload count): a hot reload bumps it. */
     v: z.string().optional(),
-    /** Answer from the cache or not at all. */
+    /** Answer from the cache or not at all (a 204 with no body). */
     cache: z.literal("only").optional(),
   }),
   response: PngImageSchema,

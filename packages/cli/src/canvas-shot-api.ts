@@ -22,9 +22,11 @@
  *   before the shot; a replay that fails answers 409 `{ error, reason, step? }` (the editor shows "Couldn't reach this
  *   state"). Any other state id goes on the URL as `__inspa_state` (`FRAME_STATE_PARAM`), which the proxy serves once
  *   #243 lands. Not with `branch` or `option`.
- * - `cache=only` (load perf): answer from the cache or not at all (404), and take the shot later, when no shot has
- *   been asked for a while (`backgroundIdleMs`): the canvas asks this way as it opens, so the headless browser never
- *   competes with the screens' own frames loading, and the next start finds the shots on disk.
+ * - `cache=only` (load perf): answer from the cache or not at all (204, no body), and take the shot later, when no shot
+ *   has been asked for a while (`backgroundIdleMs`): the canvas asks this way as it opens, so the headless browser never
+ *   competes with the screens' own frames loading, and the next start finds the shots on disk. A miss is expected on a
+ *   first open, so it is a 204 and not a 404 (#1733): an <img> still fails to load and hides itself, but the browser
+ *   logs no "Failed to load resource" for every screen.
  *
  * Load perf: shots are kept on disk (`<root>/.inspa/cache/shots/`, when the API has a project root), keyed by the
  * request and a fingerprint of the project's source files (`sourceFingerprint`: every file's path, size and mtime), so
@@ -198,7 +200,7 @@ export interface ParsedShot {
   /** `state=<state id>` (#440): shoot the frame in that state (a pin replays its recipe). */
   state?: string;
   v: string;
-  /** `cache=only`: from the cache or 404 (the shot is taken in the background). */
+  /** `cache=only`: from the cache or a 204 with no body (the shot is taken in the background). */
   cachedOnly?: true;
 }
 
@@ -595,7 +597,9 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
           if (!png) {
             if (!cache.get(key)) later.set(key, { etag: kept, req: shot });
             touch();
-            return send(res, 404, { error: "not shot yet" });
+            // Not shot yet is the expected answer while the canvas boots: no content, not an error (#1733).
+            res.writeHead(204, { "cache-control": "no-store" });
+            return res.end();
           }
         } else
           png = await get(key, kept, shot).then(

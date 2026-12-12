@@ -277,12 +277,13 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     expect(other.status).toBe(200);
   });
 
-  it("cache=only answers 404 at once on a miss and takes the shot later, when the canvas has stopped asking", async () => {
+  it("cache=only answers 204 (no body, not an error) at once on a miss and takes the shot later, when the canvas has stopped asking", async () => {
     let shots = 0;
     const s = await startIn(project(), async () => (shots++, PNG));
     const miss = await get(s, "route=/b&w=200&h=200&v=0&cache=only");
-    expect(miss.status).toBe(404);
+    expect(miss.status).toBe(204);
     expect(miss.headers.get("cache-control")).toBe("no-store");
+    expect((await miss.arrayBuffer()).byteLength).toBe(0);
     expect(shots).toBe(0);
     // The default background wait is 3 s.
     for (let i = 0; i < 100 && shots === 0; i++) await new Promise((r) => setTimeout(r, 50));
