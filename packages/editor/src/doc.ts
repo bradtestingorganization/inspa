@@ -73,6 +73,11 @@ export interface DocData {
     fit?: number;
     /** SR-4: the layout files the app's routes share (`GET /api/routes` `layouts`), the shell until frames report theirs. */
     layouts?: readonly string[];
+    /**
+     * SH-6 (#1543): the first open of an app with no routes inspa can open (no saved layout, no pages from `GET
+     * /api/routes`). The canvas shows the app's one screen with the no-routes card over it until the card is closed.
+     */
+    noRoutes?: boolean;
   };
 }
 
