@@ -349,12 +349,8 @@ test("T-RN-14 (axe half): axe finds nothing on the stack with a line, a grown ca
 
 test("T-RN-08: run-question opens from its line; a quick answer lets the run go on; focus returns to the line", async ({ page }) => {
   test.setTimeout(180_000);
-  // The demo copy has the token the fake agent writes (`var(--inspa-fake-a, ...)`), so the check pass finds nothing and
-  // sends nothing back. A check-pass retry starts the agent again without the designer's answer, and the fake agent
-  // asks the same question again about 70 ms after the answer (#1201): that is the engine's to fix, and
-  // this test is about the question card.
-  const tokens = join(app, "src/tokens.css");
-  writeFileSync(tokens, `${readFileSync(tokens, "utf8")}\n:root { --inspa-fake-a: #fde68a; }\n`);
+  // The fake agent writes an off-token value (`var(--inspa-fake-a, ...)`), so the check pass sends the step back once.
+  // The retry is given the designer's answer and does not ask again (#1201): the run lands after one question.
   await open(page);
   await send(page, "Bolder header ask: Bold or caps?");
   const l = line(page, "Bolder header");
@@ -365,6 +361,16 @@ test("T-RN-08: run-question opens from its line; a quick answer lets the run go 
   await expect(q).toHaveAttribute("data-state", "open");
   await expect(q.getByTestId("run-question-text")).toHaveText("Bold or caps?");
   await expect(q.getByTestId("run-quick-answer")).toHaveText(["Yes", "No"]);
+  // #1201: count every time a run line goes back to Needs you after the answer (the check-pass retry used to ask again).
+  await page.evaluate(() => {
+    const w = window as unknown as { __askedAgain: number };
+    w.__askedAgain = 0;
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.oldValue === null && (r.target as Element).hasAttribute("data-need")) w.__askedAgain += 1;
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-need"], attributeOldValue: true });
+  });
   await q.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
   await expect(l.getByTestId("run-question")).toHaveCount(0, { timeout: 5000 });
   // Folded back into a line that has focus; the run goes on.
@@ -373,6 +379,7 @@ test("T-RN-08: run-question opens from its line; a quick answer lets the run go 
   // The run went on past its question and landed, asking nothing more.
   await expect(l).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   await expect(l).not.toHaveAttribute("data-need", "");
+  expect(await page.evaluate(() => (window as unknown as { __askedAgain: number }).__askedAgain)).toBe(0);
 });
 
 test("T-RN-06 (aura half): edited frame wears the aura and agent-tag; no other frame does; no wash while working", async ({ page }) => {
