@@ -347,6 +347,14 @@ const HARNESS_CSS = `
 .ip-harness-error{color:#b00020;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap}
 `;
 
+/*
+ * QUIET_CAUGHT_DOC (#1667): both rendering modules give their root an `onCaughtError` that stays silent for errors
+ * their own `Boundary` catches. A component rendered on its own often needs props only the app passes (Ledgerly's
+ * `<InvoiceTable invoices={…}>`), so it throws and the cell's `Boundary` shows "needs props" in its place. That is
+ * the designed outcome, not an app error, but React's default `onCaughtError` logged it as a page error with a stack
+ * on every Library open. Errors caught by any other boundary (the app's own, in its wrapper) are logged as before.
+ */
+
 /** Source of the harness module: imports the component and mounts the grid. No JSX, so it needs no transform. */
 export function harnessModuleSource(info: HarnessModuleInfo): string {
   const head = [
@@ -360,6 +368,8 @@ export function harnessModuleSource(info: HarnessModuleInfo): string {
   // `React`, `createRoot`, `Mod` and `Wrapper` come from the lines above (see codegen.ts).
   const body = moduleCode`
     const h = React.createElement;
+    // The root's onCaughtError (React 19; React 18 ignores the option), see QUIET_CAUGHT_DOC (#1667).
+    function quietCaught(Ours) { return function (error, info) { if (info && info.errorBoundary instanceof Ours) return; console.error(error); }; }
     const NAME = ${JSON.stringify(info.name)};
     const FILE = ${JSON.stringify(info.file ?? null)};
     const CASES = ${JSON.stringify(cases)};
@@ -380,7 +390,7 @@ export function harnessModuleSource(info: HarnessModuleInfo): string {
           h("p", { className: "ip-harness-label" }, c.label),
           h("div", { className: "ip-harness-stage" }, h(Boundary, null, h(Wrapper, null, h(C, c.props)))))));
     }
-    createRoot(document.getElementById("root")).render(h(Harness));
+    createRoot(document.getElementById("root"), { onCaughtError: quietCaught(Boundary) }).render(h(Harness));
   `;
   return head.join("") + body;
 }
@@ -464,6 +474,8 @@ export function singleModuleSource(info: SingleModuleInfo): string {
   // `React`, `createRoot`, `forcedCss`, `Mod` and `Wrapper` come from the lines above (see codegen.ts).
   const body = moduleCode`
     const h = React.createElement;
+    // The root's onCaughtError (React 19; React 18 ignores the option), see QUIET_CAUGHT_DOC (#1667).
+    function quietCaught(Ours) { return function (error, info) { if (info && info.errorBoundary instanceof Ours) return; console.error(error); }; }
     const NAME = ${JSON.stringify(info.name)};
     const FILE = ${JSON.stringify(info.file ?? null)};
     const STATE = ${JSON.stringify(info.state ?? null)};
@@ -540,7 +552,7 @@ export function singleModuleSource(info: SingleModuleInfo): string {
       return h("div", { className: "ip-lib-stage", ref, "data-inspa-library": NAME }, h(Boundary, null, h(Wrapper, null, h(C, PROPS))));
     }
     if (!C) post({ ok: false, error: "not found" });
-    createRoot(document.getElementById("root")).render(h(Single));
+    createRoot(document.getElementById("root"), { onCaughtError: quietCaught(Boundary) }).render(h(Single));
   `;
   return head.join("") + body;
 }
