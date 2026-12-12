@@ -72,6 +72,8 @@ export interface SelectionBarProps {
   root: () => HTMLElement | null | undefined;
   /** Visible matching elements for "Like this · n" and docking under the lowest like-ring. */
   likeMatches?: readonly ElementRef[];
+  /** The one like-this count (#1191): every instance on the screen a Like this edit changes, the selection included. Defaults to `likeMatches.length`. */
+  likeCount?: number;
   /** Shared ring lifecycle state (entering | open | closing). */
   ringState?: "entering" | "open" | "closing";
   /** Commits live inline text editing when Done is pressed. */
@@ -144,7 +146,7 @@ function anchorOf(
 }
 
 export function SelectionBar(props: SelectionBarProps) {
-  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], ringState, onDoneText } = props;
+  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], likeCount, ringState, onDoneText } = props;
   const view = useViewApi();
   const editorCommands = useCommands();
   const drawSel = useView((s) => s.drawSelection);
@@ -536,7 +538,7 @@ export function SelectionBar(props: SelectionBarProps) {
   const t = activeTarget;
   const first = t.layers[0];
   const rect = first?.kind === "rect";
-  const liveMatches = t.source === "live" && t.els.length === 1 ? likeMatches.length : 0;
+  const liveMatches = t.source === "live" && t.els.length === 1 ? (likeCount ?? likeMatches.length) : 0;
   const allLike = !!likeAll && t.source === "live" && t.els.length === 1;
   const ids = controlsFor(t.kind, {
     hasParent: t.count === 1 && !!t.parentName,
@@ -1067,9 +1069,12 @@ export function SelectionBar(props: SelectionBarProps) {
           </span>
         )}
       </div>
-      <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
-        {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
-      </div>
+      {/* A drawn layer's name tab. A live element's is the overlay's (SelectionChip.tsx): one tab per selection (#1191). */}
+      {scn && (
+        <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
+          {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
+        </div>
+      )}
     </>
   );
 }

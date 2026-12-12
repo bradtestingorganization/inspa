@@ -3,9 +3,9 @@
 // `GET /api/events`. Saving a source file hot-updates both tabs (no reload) and the socket says it once, as
 // `hmr.applied` naming that file. Opening the app alone (Vite's greeting) says nothing.
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
 
 const REL = "src/billing/InvoiceTable.tsx";
@@ -72,33 +72,71 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
     return fs.flatMap((f, i) => (f.event?.type === "hmr.applied" ? [{ at: at[i], files: f.event.files, ms: f.event.ms }] : []));
   };
 
-  // Two tabs of the app, each with its own hot-reload socket through the proxy.
-  const tabs = [await context.newPage(), await context.newPage()];
-  for (const tab of tabs) {
-    const hmrSocket = tab.waitForEvent("websocket", {
-      predicate: (ws) => ws.url().startsWith(appUrl.replace(/^http/, "ws").replace(/\/$/, "")),
-      timeout: 30_000,
+  /**
+   * A fence on the event socket: a file only the project watcher hears (no module imports it, so the dev server sends
+   * no update), written now. Its `file.changed` is published after everything the daemon published before the write,
+   * and one socket keeps order, so once it is here so is every earlier `hmr.applied`.
+   */
+  let fences = 0;
+  const fence = async () => {
+    const name = `e2e-fence-${++fences}.txt`;
+    writeFileSync(join(app, name), String(fences));
+    await expect
+      .poll(async () => (await frames()).some((f) => f.event?.type === "file.changed" && f.event.files?.includes(name)), { timeout: 10_000, message: log })
+      .toBe(true);
+  };
+
+  // Two tabs of the app, each with its own hot-reload socket through the proxy, and every message each socket heard.
+  // The proxy hands a dev server message to the daemon before it forwards it (packages/cli/src/proxy/upgrade.ts), so a
+  // message a tab heard is one the daemon has already turned into an event or not.
+  const appWs = appUrl.replace(/^http/, "ws").replace(/\/$/, "");
+  const heard: string[][] = [];
+  const listen = (tab: Page, into: string[]) =>
+    tab.on("websocket", (ws) => {
+      if (ws.url().startsWith(appWs)) ws.on("framereceived", (f) => into.push(String(f.payload)));
     });
+  const said = (i: number, type: string) => heard[i]!.filter((m) => m.includes(`"type":"${type}"`)).length;
+  /** "ok" once both tabs heard `n` updates; else what they heard, so a failure shows it. */
+  const bothHeard = (n: number) => () => (said(0, "update") === n && said(1, "update") === n ? "ok" : JSON.stringify(heard));
+  const tabs = [await context.newPage(), await context.newPage()];
+  for (const [i, tab] of tabs.entries()) {
+    heard.push([]);
+    listen(tab, heard[i]!);
+    const hmrSocket = tab.waitForEvent("websocket", { predicate: (ws) => ws.url().startsWith(appWs), timeout: 30_000 });
     await tab.goto(appUrl);
     await hmrSocket;
     await expect(tab.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
     // A mark that survives a hot update but not a reload.
     await tab.evaluate(() => ((window as unknown as { kept_: boolean }).kept_ = true));
   }
-  // Opening the app (Vite's `connected` greeting) is no update.
-  await page.waitForTimeout(1_000);
+  // Opening the app (Vite's `connected` greeting) is no update: both tabs heard it, and nothing was said for it.
+  await expect.poll(() => [said(0, "connected"), said(1, "connected")], { timeout: 10_000 }).toEqual([1, 1]);
+  await fence();
   expect(await hmrEvents()).toEqual([]);
 
   const file = join(app, REL);
-  writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">Status</th>', '<th scope="col">State</th>'));
+  // Saved as one write in place, the same length, so the dev server hears one change. A plain write is a truncate and
+  // then a write, which a busy dev server can hear as two changes and send as two updates. (Not a temp file renamed
+  // over it: on Linux the project watcher stops hearing a file once it is replaced that way, an engine bug, see #1701.)
+  const save = (from: string, to: string) => {
+    const next = Buffer.from(readFileSync(file, "utf8").replace(from, to));
+    expect(next.length, "a same-length edit").toBe(statSync(file).size);
+    const fd = openSync(file, "r+");
+    try {
+      writeSync(fd, next, 0, next.length, 0);
+    } finally {
+      closeSync(fd);
+    }
+  };
+  save('<th scope="col">Status</th>', '<th scope="col">State </th>');
 
   for (const tab of tabs) {
     await expect(tab.getByRole("columnheader", { name: "State" })).toBeVisible({ timeout: 30_000 });
     expect(await tab.evaluate(() => (window as unknown as { kept_?: boolean }).kept_), "hot update, not a reload").toBe(true);
   }
-  await expect.poll(async () => (await hmrEvents()).length, { timeout: 10_000, message: log }).toBeGreaterThan(0);
-  // Both tabs heard the update; give the second socket's copy time to arrive, then count.
-  await page.waitForTimeout(1_500);
+  // Both tabs heard the update, so the daemon has had both copies; past the fence, every event for them is here.
+  await expect.poll(bothHeard(1), { timeout: 10_000 }).toBe("ok");
+  await fence();
   const events = await hmrEvents();
   expect(events, JSON.stringify(await hmrSaid())).toHaveLength(1);
   expect(events[0]!.event!.files).toContain(REL);
@@ -108,10 +146,10 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(changed.map((f) => f.event!.by)).toEqual(["outside"]);
 
   // A second save is a second update.
-  writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">State</th>', '<th scope="col">Status</th>'));
-  await expect(tabs[0]!.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
-  await expect.poll(async () => (await hmrEvents()).length, { timeout: 10_000, message: log }).toBeGreaterThanOrEqual(2);
-  await page.waitForTimeout(1_500);
+  save('<th scope="col">State </th>', '<th scope="col">Status</th>');
+  for (const tab of tabs) await expect(tab.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(bothHeard(2), { timeout: 10_000 }).toBe("ok");
+  await fence();
   const after = await hmrEvents();
   expect(after, JSON.stringify(await hmrSaid())).toHaveLength(2);
   for (const tab of tabs) await tab.close();
