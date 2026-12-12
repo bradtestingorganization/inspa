@@ -28,7 +28,9 @@
  *   POST   /api/explore-drafts/<id>/bring-back      → { ok, name, option, step }   (DX-9: an option that lost a pick is a
  *                                                      candidate again; one History step, "Brought back B · plans")
  *   POST   /api/explore-drafts/<id>/pick-instead { why?, reasons? } → { ok, name, option, instead, step }
- *                                                      (DX-9: re-runs the pick as one step, "Picked B instead of A")
+ *                                                      (DX-9: re-runs the pick as one step, "Picked B instead of A";
+ *                                                      on the take still picked after a bring-back, "Picked A again":
+ *                                                      the options brought back are set aside again, #1597)
  *   POST   /api/explore-drafts/<id>/make-real { to: "draft", name? } | { to: "route", take?, file?, route? }
  *                                                    → { ok, made: { id, to, name?, page?, files, step, cleared } }
  *
@@ -542,15 +544,29 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       if (hand) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
       const step = await checkpoint(s, {
         kind: "pick",
-        prompt: action === "bring-back" ? `Brought back ${plan.option} · ${plan.name}` : `Picked ${plan.option} instead of ${plan.instead} · ${plan.name}`,
+        prompt:
+          action === "bring-back"
+            ? `Brought back ${plan.option} · ${plan.name}`
+            : plan.again
+              ? `Picked ${plan.option} again · ${plan.name}`
+              : `Picked ${plan.option} instead of ${plan.instead} · ${plan.name}`,
         summary:
           action === "bring-back"
             ? `${plan.option} is a candidate again; its reasons stay in the decision`
-            : `${plan.option} picked instead of ${plan.instead}; ${plan.instead} kept as a rejected take`,
+            : plan.again
+              ? `${plan.option} still picked; the options brought back are set aside again with their reasons`
+              : `${plan.option} picked instead of ${plan.instead}; ${plan.instead} kept as a rejected take`,
         component: plan.name,
       });
       await applyExploreStep(opts.root, s.id, step.at, plan.files);
-      return sendJson(res, 200, { ok: true, name: plan.name, option: plan.option, ...(plan.instead ? { instead: plan.instead } : {}), step: s.cur });
+      return sendJson(res, 200, {
+        ok: true,
+        name: plan.name,
+        option: plan.option,
+        ...(plan.instead ? { instead: plan.instead } : {}),
+        ...(plan.again ? { again: true } : {}),
+        step: s.cur,
+      });
     }
     const target = parseMakeRealRequest(await body(req));
     const s = await session();

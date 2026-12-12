@@ -39,6 +39,7 @@ import {
   entriesOf,
   entryAt,
   entryVerb,
+  pickStepOf,
   stepFile,
   filterEntries,
   followUpTarget,
@@ -661,7 +662,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
                   repo={repo}
                   restoring={restoring}
                   canRestore={canRestore}
-                  decision={e.kind === "pick" ? decisions.find((d) => d.links.step !== undefined && e.steps.some((s) => s.n === d.links.step)) : undefined}
+                  decision={e.kind === "pick" ? decisionOf(e, decisions) : undefined}
                   onSelect={() => {
                     setSelId(e.id);
                     previewEntry(e, "key");
@@ -773,7 +774,7 @@ function TurnCard({
       <div className="ed-turn-meta">
         <span>
           {e.agent ? `${e.agent} · ` : ""}
-          {e.pending ? "Working…" : n === 0 ? entryVerb(e.kind) : n === 1 ? "1 change" : `${n} changes`}
+          {e.pending ? "Working…" : n === 0 ? entryVerb(e.kind, e) : n === 1 ? "1 change" : `${n} changes`}
           {check ? ` · ${check}` : ""}
           {cost ? ` · ${cost}` : ""}
         </span>
@@ -789,7 +790,7 @@ function TurnCard({
         ) : null}
       </div>
 
-      {decision && <PickLine decision={decision} />}
+      {decision && <PickLine decision={decision} back={backOf(e)} />}
 
       {firstStep && (
         <div className="ed-turn-changes">
@@ -910,12 +911,31 @@ export function whyRows(d: Decision): Array<{ key: string; label: string; text: 
   return rows;
 }
 
-function PickLine({ decision: d }: { decision: Decision }) {
+/**
+ * The decision a pick entry shows its Why for: the one whose pick this step made, else (#1597: Brought back B, Picked A
+ * again, both stored as kind "pick") the explore pick the step changed, by its name.
+ */
+function decisionOf(e: HistoryEntry, decisions: readonly Decision[]): Decision | undefined {
+  const made = decisions.find((d) => d.links.step !== undefined && e.steps.some((s) => s.n === d.links.step));
+  if (made) return made;
+  const step = pickStepOf(e);
+  if (!step || step.change === "picked" || step.change === "instead") return undefined;
+  return decisions.find((d) => d.kind === "flow" && d.name === step.name);
+}
+
+/** The option a Brought back step brought back (#1597), for its line. */
+function backOf(e: HistoryEntry): string | undefined {
+  const step = pickStepOf(e);
+  return step?.change === "brought-back" ? step.option : undefined;
+}
+
+/** "Picked <option>" and its Why; on a Brought back step, "Brought back B" and the Why of the pick it reopened (#1597). */
+function PickLine({ decision: d, back }: { decision: Decision; back?: string | undefined }) {
   const name = d.chosen.letter === "mix" ? "a mix" : optionName({ letter: d.chosen.letter, summary: d.chosen.summary });
   const [open, setOpen] = useState(false);
   return (
-    <div className="ed-turn-pick" data-testid="history-pick">
-      Picked <b>{name}</b>
+    <div className="ed-turn-pick" data-testid="history-pick" data-brought-back={back ? "" : undefined}>
+      {back ? "Brought back" : "Picked"} <b>{back ?? name}</b>
       <button
         type="button"
         className="ed-turn-why-toggle"

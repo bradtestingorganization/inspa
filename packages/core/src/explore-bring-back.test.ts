@@ -172,4 +172,33 @@ describe("bring back, pick instead, one undo each (DX-9)", () => {
     await reconcileExploreSteps(s);
     expect((await why()).won).toBe("A");
   });
+
+  it("Pick on A, still picked after B came back: B set aside again with its reasons, C kept, one undo (#1597)", async () => {
+    const before = clean();
+    await step(await planBringBack(root, s.id, "plans-b"), "Brought back B · plans");
+    const plan = await planPickInstead(root, s.id, "plans-a");
+    expect(plan).toMatchObject({ name: "plans", option: "A", again: true });
+    await step(plan, "Picked A again · plans");
+    expect(await state()).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
+    const trail = (await readExplorePickTrail(root, s.id, "plans"))!;
+    expect(trail).toMatchObject({ winner: "plans-a", option: "A", why: "calmest" });
+    expect(trail.losers.map((l) => [l.id, l.reasons, "broughtBack" in l])).toEqual([
+      ["plans-b", ["too busy"], false],
+      ["plans-c", [], false],
+    ]);
+    const b = (await listExploreDrafts(root, s.id)).find((r) => r.id === "plans-b")!;
+    expect(b.rejected).toMatchObject({ pick: "plans", option: "B", won: "A", reasons: ["too busy"] });
+    expect((await readPickIntent(root, s.id, "plans"))!.takes.find((t) => t.letter === "B")?.note).toBe("rejected: too busy");
+    const d = (await listDecisions(root, { session: s.id })).find((x) => x.name === "plans")!;
+    expect(d.losers.map((l) => [l.letter, l.reasons])).toEqual([
+      ["B", ["too busy"]],
+      ["C", []],
+    ]);
+    // With nothing brought back, A has no pick to run again.
+    await expect(planPickInstead(root, s.id, "plans-a")).rejects.toThrow(/isn't part of a pick/);
+    await undo(s);
+    await reconcileExploreSteps(s);
+    expect(await state()).toEqual({ "plans-a": "candidate", "plans-b": "candidate", "plans-c": "rejected (A won)" });
+    expect(clean()).toEqual(before);
+  });
 });

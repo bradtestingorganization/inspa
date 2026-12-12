@@ -1452,6 +1452,8 @@ export interface ExploreStepPlan {
   option: string;
   /** The take that was picked until now (`A`); a pick-instead only. */
   instead?: string;
+  /** Pick on the take still picked after a bring-back: the losers brought back are set aside again (#1597). */
+  again?: boolean;
   /** Each file of the explore ref to write, by its path on the ref, with its new text. */
   files: Record<string, string>;
 }
@@ -1548,7 +1550,11 @@ export async function planPickInstead(
   const record = text === null ? undefined : parseRecord(text);
   if (!record || !tip) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to pick`);
   if (record.rejected) throw new ExploreDraftError("bad-input", "Bring that option back before you pick it");
-  const found = (await trailsOf(top, tip)).find(({ trail }) => trail.losers.some((l) => l.id === id));
+  const trails = await trailsOf(top, tip);
+  // #1597: Pick on the take still picked after a bring-back sets the options brought back aside again, one step.
+  const kept = trails.find(({ trail }) => trail.winner === id && trail.losers.some((l) => l.broughtBack));
+  if (kept) return planPickAgain(top, tip, kept.name, kept.trail);
+  const found = trails.find(({ trail }) => trail.losers.some((l) => l.id === id));
   if (!found) throw new ExploreDraftError("not-found", "That option isn't part of a pick you made, so there is nothing to pick it instead of");
   const { name, trail } = found;
   const oldText = await blobAt(top, tip, recordPath(trail.winner));
@@ -1599,6 +1605,30 @@ export async function planPickInstead(
     }
   }
   return { name, option: won, instead: was, files };
+}
+
+/**
+ * Plan Pick on the take that is still picked after a bring-back (DX-9, #1597): the pick stands, and each loser brought
+ * back is set aside again with the reasons the pick's trail kept for it. Every other take stays in the decision record
+ * as it was (a loser never brought back keeps its Rejected block untouched). One step, undone like the others.
+ */
+async function planPickAgain(top: string, tip: string, name: string, trail: StepTrail): Promise<ExploreStepPlan> {
+  const files: Record<string, string> = {};
+  for (const l of trail.losers) {
+    if (!l.broughtBack) continue;
+    const t = await blobAt(top, tip, recordPath(l.id));
+    const r = t === null ? undefined : parseRecord(t);
+    if (!r || r.rejected) continue;
+    const criteria = trail.criteria.length ? { criteria: trail.criteria } : {};
+    files[recordPath(l.id)] = jsonText({ ...r, rejected: { pick: name, option: l.option, won: trail.option, reasons: [...(l.reasons ?? [])], ...criteria } });
+  }
+  files[trailPath(name)] = jsonText({ ...trail, losers: trail.losers.map(({ broughtBack: _b, ...l }) => l) });
+  const intent = await blobAt(top, tip, intentPath(name));
+  let text = intent;
+  for (const l of trail.losers)
+    if (l.broughtBack) text = intentWithNote(text, l.option, (was) => (was ?? "").replace(/;?\s*brought back$/, "").trim() || "rejected");
+  if (text !== null && text !== intent) files[intentPath(name)] = text;
+  return { name, option: trail.option, again: true, files };
 }
 
 /**

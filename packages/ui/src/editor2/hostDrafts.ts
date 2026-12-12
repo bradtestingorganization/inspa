@@ -695,9 +695,13 @@ export function broughtBack(rec: ExploreDraftRecord, explore: readonly ExploreDr
 }
 
 /** Says what a DX-9 step did, or why it couldn't, in a toast. */
-async function exploreStep(path: string, done: (reply: { option?: string; instead?: string }) => string, refresh: () => void): Promise<boolean> {
+async function exploreStep(
+  path: string,
+  done: (reply: { option?: string; instead?: string; again?: boolean }) => string,
+  refresh: () => void,
+): Promise<boolean> {
   const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  const body = (await res.json().catch(() => ({}))) as { option?: string; instead?: string; error?: string; reason?: string };
+  const body = (await res.json().catch(() => ({}))) as { option?: string; instead?: string; again?: boolean; error?: string; reason?: string };
   if (res.status === 404 && body.reason === "not-found") return false;
   toast(res.ok ? done(body) : (body.error ?? "That didn't work"));
   refresh();
@@ -761,17 +765,14 @@ export function draftCommands(
       // DX-9: an option brought back re-runs its pick as one step ("Picked B instead of A"); any other is a plain pick.
       void exploreStep(
         explorePath(strip(id), "pick-instead"),
-        (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`,
+        // #1597: Pick on the take still picked after a bring-back sets the options brought back aside again, one step.
+        (r) => (r.again ? `Picked ${r.option ?? "it"} again` : `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`),
         refresh,
       ).then((done) => (done ? undefined : plain()), refresh);
     },
     bringBack: (id) => {
       if (!id.startsWith("explore:")) return;
-      void exploreStep(
-        explorePath(id.slice("explore:".length), "bring-back"),
-        (r) => `Brought back ${r.option ?? "the option"}`,
-        refresh,
-      ).catch(refresh);
+      void exploreStep(explorePath(id.slice("explore:".length), "bring-back"), (r) => `Brought back ${r.option ?? "the option"}`, refresh).catch(refresh);
     },
     makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {

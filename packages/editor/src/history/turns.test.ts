@@ -8,6 +8,7 @@ import {
   dayLabel,
   entriesOf,
   entryAt,
+  entryVerb,
   fileLine,
   stepFile,
   filterEntries,
@@ -17,6 +18,7 @@ import {
   groupByDay,
   hereIndex,
   historySummary,
+  pickStepOf,
   revertLine,
   revertedSteps,
   shotInText,
@@ -486,5 +488,22 @@ describe("revert cards read in the designer's words (V3-10 Kinds, state 5)", () 
     expect(revertLine([7, 8], [])).toBe("Undid 2 changes");
     // A label that names no steps keeps its line.
     expect(entriesOf([undid(1, "Rolled back the header")], 1)[0]!.line).toBe("Rolled back the header");
+  });
+});
+
+describe("pick steps read as what they did (DX-9, #1597): all are stored as kind pick", () => {
+  const e = (prompt: string) => ({ kind: "pick" as const, prompt, line: prompt });
+  it("names Brought back, Picked instead and Picked again", () => {
+    expect(pickStepOf(e("Picked A · plans"))).toEqual({ change: "picked", option: "A", name: "plans" });
+    expect(pickStepOf(e("Brought back B · plans"))).toEqual({ change: "brought-back", option: "B", name: "plans" });
+    expect(pickStepOf(e("Picked B instead of A · plans"))).toEqual({ change: "instead", option: "B", name: "plans" });
+    expect(pickStepOf(e("Picked A again · plans"))).toEqual({ change: "again", option: "A", name: "plans" });
+    expect(pickStepOf({ kind: "revert", prompt: "Brought back B · plans", line: "" })).toBeNull();
+    expect(pickStepOf(e("Picked a mix"))).toBeNull();
+  });
+  it("a Brought back step's verb is brought back, not picked", () => {
+    expect(entryVerb("pick", e("Brought back B · plans"))).toBe("brought back");
+    expect(entryVerb("pick", e("Picked B instead of A · plans"))).toBe("picked");
+    expect(entryVerb("pick")).toBe("picked");
   });
 });

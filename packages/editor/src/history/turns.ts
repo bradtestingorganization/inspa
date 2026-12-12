@@ -355,9 +355,26 @@ export function entryAt(entries: readonly HistoryEntry[], n: number | null): His
   return entries[0] ?? null;
 }
 
-/** The verb on the entry's first line: "asked", "edited", "picked", "reverted". */
-export function entryVerb(kind: EntryKind): string {
+/** The verb on the entry's first line: "asked", "edited", "picked", "reverted"; "brought back" for a DX-9 bring-back. */
+export function entryVerb(kind: EntryKind, e?: Pick<HistoryEntry, "prompt" | "line">): string {
+  if (kind === "pick" && e && pickStepOf({ ...e, kind })?.change === "brought-back") return "brought back";
   return kind === "prompt" ? "asked" : kind === "pick" ? "picked" : kind === "revert" ? "reverted" : "edited";
+}
+
+/** What a pick step did (#1597): every one is stored as kind "pick", so its prompt, as the daemon names it, says which. */
+export interface PickStep {
+  change: "picked" | "brought-back" | "instead" | "again";
+  option: string;
+  name: string;
+}
+
+/** `Picked B · plans`, `Brought back B · plans`, `Picked B instead of A · plans`, `Picked A again · plans`; else null. */
+export function pickStepOf(e: Pick<HistoryEntry, "kind" | "prompt" | "line">): PickStep | null {
+  if (e.kind !== "pick") return null;
+  const m = /^(Brought back|Picked) (\S+)( instead of \S+| again)? · ([a-z0-9][a-z0-9-]*)$/.exec((e.prompt ?? e.line).trim());
+  if (!m || (m[1] === "Brought back" && m[3])) return null;
+  const change = m[1] === "Brought back" ? "brought-back" : m[3]?.startsWith(" instead") ? "instead" : m[3] ? "again" : "picked";
+  return { change, option: m[2]!, name: m[4]! };
 }
 
 /** One change opened's views (C11): Side by side, Slider, and Code (repo files only). */
