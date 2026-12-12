@@ -22,7 +22,10 @@ Label it `drain` to stop new claims: open PRs still land.
                                                       # merge-check.yml (one `check` job on main plus the PR's head) and
                                                       # return PENDING; a later pr-merge merges that head when the run is
                                                       # green (#402). INSPA_MERGE_OVERLAP=off (env var or repo Actions
-                                                      # variable) turns that check off
+                                                      # variable) turns that check off. With a merge queue it prints
+                                                      # QUEUED only once GitHub shows the entry (auto-merge on, a queue
+                                                      # event or a merge group of its own), else STUCK or DROPPED with
+                                                      # the evidence, and MAIN_RED_FIX for a bug PR while main is red
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"   # its holder (or the holder's orchestrator) only, else NOT_HOLDER
   python3 tools/board.py move 12 todo --note "why"   # same terms as release (#1459); also: move 12 in-review
@@ -685,17 +688,8 @@ def cmd_pr_merge(a):
     if state != "GREEN":
         print(f"{state}: {bad}")
         return
-    if merge_queue_required(base):
-        how = enqueue(pr)
-        if how:
-            print(f"path: merge queue on {base} ({how})")
-            t = ticket_of_pr(pr)
-            if t:
-                comment(t, f"PR #{a.number} added to the merge queue; it merges when its merge group's checks pass.")
-            print(f"QUEUED #{a.number}")
-            return
-        print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
-              "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
+    if merge_queue_required(base) and queue_merge(a, pr, base):
+        return
     # #402: with no queue, the PR's checks ran on the branch alone. If main moved since the PR's base in a package the
     # PR touches or depends on (or the other way round), run `check` once more on main plus the PR: the one job of
     # merge-check.yml, not the PR's whole CI, on the PR's head as it is (no update-branch, so no new push and no second
@@ -1699,6 +1693,216 @@ def enqueue(pr) -> str | None:
     return None
 
 
+# #1744: an enqueue call that returns OK is not proof that the queue will run the PR. #1698 was "QUEUED" three times
+# while no merge group was ever built for it, and auto-merge was null. pr-merge now reads what GitHub shows (REST only:
+# the PR's auto_merge, its timeline's queue events, and the merge_group workflow runs, whose branch names the PR) and
+# says QUEUED only with that evidence.
+QUEUE_EVENTS = {"added_to_merge_queue", "removed_from_merge_queue", "auto_merge_enabled", "auto_merge_disabled"}
+QUEUE_BRANCH = re.compile(r"gh-readonly-queue/.+/pr-(\d+)-\w+$")
+STUCK_MINUTES = 15  # in the queue this long with no merge group of its own: STUCK
+REBUILD_MINUTES = 5  # the queue rebuilds a group within a minute when an entry ahead fails; after this it is dropped
+LOOKBACK_HOURS = 3  # how far back to look for merge groups when nothing says when the PR entered
+CONFIRM_MINUTES = 2  # pr-merge's default wait for GitHub to show an entry after it enqueued
+RED_GROUPS = 3  # this many newest finished groups of other PRs all red reads as "main is red"
+PAGES = 3  # at most this many pages of 100 per listing, to spare the shared token's quota
+
+
+def iso(t: dt.datetime) -> str:
+    return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def queue_events(n: int) -> list:
+    """PR n's merge-queue and auto-merge timeline events, oldest first."""
+    out = []
+    for page in range(1, PAGES + 1):
+        got = gh("GET", R(f"issues/{n}/timeline?per_page=100&page={page}")) or []
+        out += [e for e in got if e.get("event") in QUEUE_EVENTS]
+        if len(got) < 100:
+            break
+    return out
+
+
+def group_runs(since: dt.datetime) -> list:
+    """merge_group workflow runs created since `since`, newest first."""
+    out = []
+    for page in range(1, PAGES + 1):
+        got = gh("GET", R(f"actions/runs?event=merge_group&created=>={iso(since)}&per_page=100&page={page}")) or {}
+        runs = got.get("workflow_runs") or []
+        out += runs
+        if len(runs) < 100:
+            break
+    return out
+
+
+def group_pr(run: dict) -> int | None:
+    m = QUEUE_BRANCH.match(run.get("head_branch") or "")
+    return int(m.group(1)) if m else None
+
+
+def minutes_since(t: dt.datetime) -> int:
+    return int((now() - t).total_seconds() // 60)
+
+
+def queue_state(n: int, base: str, since: dt.datetime | None = None) -> dict:
+    """What GitHub shows of PR n in `base`'s merge queue: {state, why, groups (every merge group run read)}. With
+    `since` (when pr-merge just enqueued it), only evidence from then on counts as the entry. States:
+    MERGED; IN_GROUP (a merge group of its own is running, or passed); WAITING (entered less than STUCK_MINUTES ago,
+    or its last group failed less than REBUILD_MINUTES ago, no group yet); STUCK (entered longer ago and no group of
+    its own since); DROPPED (its last group failed and none followed, or removed / auto-merge turned off); ABSENT."""
+    pull = gh("GET", R(f"pulls/{n}"))
+    if pull.get("merged"):
+        return {"state": "MERGED", "why": "GitHub shows it merged", "groups": []}
+    events = queue_events(n)
+    last = {}
+    for e in events:
+        last[e["event"]] = e
+    added, removed = last.get("added_to_merge_queue"), last.get("removed_from_merge_queue")
+    am_on, am_off = last.get("auto_merge_enabled"), last.get("auto_merge_disabled")
+    at = lambda e: parse_time(e["created_at"])  # noqa: E731
+    who = lambda e: (e.get("actor") or {}).get("login") or "?"  # noqa: E731
+    fresh = lambda e: e is not None and (since is None or at(e) >= since)  # noqa: E731
+    entered, how = None, ""
+    if fresh(added) and not (removed and at(removed) >= at(added)):
+        entered, how = at(added), f"added_to_merge_queue at {added['created_at']} by {who(added)}"
+    elif pull.get("auto_merge"):
+        by = ((pull["auto_merge"] or {}).get("enabled_by") or {}).get("login") or "?"
+        entered = at(am_on) if fresh(am_on) else (since or now())
+        how = f"auto-merge on (enabled by {by})"
+    known = [t for t in (entered, since) if t is not None]
+    window = min(known) if known else now() - dt.timedelta(hours=LOOKBACK_HOURS)
+    groups = group_runs(window - dt.timedelta(minutes=1))
+    floor = since or entered
+    mine = [r for r in groups if group_pr(r) == n and (floor is None or parse_time(r["created_at"]) >= floor
+                                                        - dt.timedelta(minutes=1))]
+    mine.sort(key=lambda r: r["created_at"], reverse=True)
+    out = lambda state, why: {"state": state, "why": why, "groups": groups}  # noqa: E731
+    live = [r for r in mine if r.get("status") != "completed"]
+    if live:
+        return out("IN_GROUP", f"its merge group is {live[0].get('status')}: {live[0].get('html_url')} "
+                               f"(created {live[0]['created_at']})")
+    if mine and mine[0].get("conclusion") in PASSED:
+        return out("IN_GROUP", f"its merge group passed: {mine[0].get('html_url')}; GitHub merges it")
+    am = "on" if pull.get("auto_merge") else "null"
+    if mine:  # its newest group finished red and no group of its own follows it
+        g = mine[0]
+        age = minutes_since(parse_time(g["created_at"]))
+        why = (f"its last merge group failed ({g.get('conclusion')}, {g.get('html_url')}, created {g['created_at']}, "
+               f"{age} min ago) and none has run for it since; auto_merge is {am}")
+        return out("WAITING" if age < REBUILD_MINUTES else "DROPPED", why)
+    if entered:
+        age = minutes_since(entered)
+        if age < STUCK_MINUTES:
+            return out("WAITING", f"in the queue: {how}, {age} min ago; no merge group yet")
+        others = [r for r in groups if parse_time(r["created_at"]) >= entered and group_pr(r) not in (None, n)]
+        prs = sorted({group_pr(r) for r in others})
+        shown = ", ".join(f"#{p}" for p in prs[:8]) + (", ..." if len(prs) > 8 else "")
+        return out("STUCK", f"{how}, {age} min ago, and no merge group has run for it since; {len(others)} merge "
+                            f"group runs for {len(prs)} other PRs ran meanwhile ({shown or 'none'}); "
+                            f"auto_merge is {am}")
+    if fresh(removed) and added and at(removed) >= at(added):
+        return out("DROPPED", f"removed_from_merge_queue at {removed['created_at']} by {who(removed)}")
+    if fresh(am_off) and not pull.get("auto_merge"):
+        return out("DROPPED", f"auto-merge turned off at {am_off['created_at']} by {who(am_off)}")
+    return out("ABSENT", "not in the queue: auto_merge is null, no merge queue entry in its timeline"
+                         + (f" since {iso(since)}" if since else "") + ", and no merge group of its own")
+
+
+def main_red_fix(pr, base: str, groups: list) -> str | None:
+    """#1744: when `base` is red and this PR is labelled bug, its own green checks (which ran on base plus the PR)
+    say it likely fixes base, and every other PR's merge group fails until it lands. Says so, or None."""
+    if "bug" not in labels_of(pr):
+        return None
+    why, seems = base_red(base), "is"
+    if not why:
+        seems, seen, red = "looks", set(), []
+        for r in sorted(groups, key=lambda r: r["created_at"], reverse=True):
+            p = group_pr(r)
+            if p in (None, pr["number"]) or p in seen or r.get("status") != "completed" \
+                    or r.get("conclusion") in ("cancelled", "skipped"):
+                continue
+            seen.add(p)
+            red.append(r)
+            if len(red) == RED_GROUPS:
+                break
+        if len(red) == RED_GROUPS and all(r.get("conclusion") not in PASSED for r in red):
+            why = (f"the last {RED_GROUPS} finished merge groups of other PRs all failed: "
+                   + ", ".join(f"#{group_pr(r)} {r.get('html_url')}" for r in red))
+    if not why:
+        return None
+    return (f"MAIN_RED_FIX: {base} {seems} red ({why}). #{pr['number']} is labelled bug and its own checks, which ran on "
+            f"{base} plus this PR, are green, so it likely fixes {base}; other PRs' merge groups fail until it lands. "
+            f"Recommend: merge it directly (an admin can bypass the queue rule) or jump the queue (GraphQL "
+            f"enqueuePullRequest with jump: true, or Jump the queue in the GitHub UI).")
+
+
+def confirm_entry(n: int, base: str, since: dt.datetime, minutes: float) -> dict:
+    """After an enqueue: wait up to `minutes` for GitHub to show the entry (MERGED, IN_GROUP or a fresh WAITING)."""
+    deadline = time.time() + minutes * 60
+    while True:
+        q = queue_state(n, base, since)
+        if q["state"] in ("MERGED", "IN_GROUP", "WAITING") or time.time() >= deadline:
+            return q
+        time.sleep(30)
+
+
+def queue_merge(a, pr, base: str) -> bool:
+    """The merge-queue path of pr-merge (#128, #1744). Prints what GitHub shows, never just that the call went
+    through: QUEUED (with the evidence), MERGED, STUCK or DROPPED (with the reason). False when no enqueue route
+    works here, so the caller tries a direct merge."""
+    n = pr["number"]
+    t = ticket_of_pr(pr)
+    q = queue_state(n, base)
+    if q["state"] == "MERGED":
+        print(f"MERGED #{n} (by the merge queue)")
+        return True
+    if q["state"] in ("IN_GROUP", "WAITING"):
+        print(f"path: merge queue on {base} (already in it, not enqueued again)")
+        print(f"QUEUED #{n}: {q['why']}")
+        fix = main_red_fix(pr, base, q["groups"])
+        if fix:
+            print(fix)
+        return True
+    if q["state"] == "STUCK":
+        stuck(a, pr, base, q, t, "")
+        return True
+    if q["state"] == "DROPPED":
+        print(f"DROPPED #{n}: {q['why']}; enqueueing it again")
+    start = now()
+    how = enqueue(pr)
+    if not how:
+        print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
+              "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
+        return False
+    print(f"path: merge queue on {base} ({how})")
+    c = confirm_entry(n, base, start, getattr(a, "confirm_minutes", CONFIRM_MINUTES))
+    if c["state"] == "MERGED":
+        print(f"MERGED #{n} (by the merge queue)")
+        return True
+    if c["state"] in ("IN_GROUP", "WAITING"):
+        if t:
+            comment(t, f"PR #{n} is in the merge queue ({c['why']}); it merges when its merge group's checks pass.")
+        print(f"QUEUED #{n}: {c['why']}")
+        fix = main_red_fix(pr, base, q["groups"] + c["groups"])
+        if fix:
+            print(fix)
+        return True
+    c["groups"] = q["groups"] + c["groups"]
+    stuck(a, pr, base, c, t, f"{how} returned OK, but after {getattr(a, 'confirm_minutes', CONFIRM_MINUTES)} min "
+                             "GitHub shows no entry: ")
+    return True
+
+
+def stuck(a, pr, base: str, q: dict, t: int | None, lead: str) -> None:
+    n = pr["number"]
+    fix = main_red_fix(pr, base, q["groups"])
+    print(f"STUCK #{n}: {lead}{q['why']}")
+    if fix:
+        print(fix)
+    note = (f"pr-merge: PR #{n} is STUCK in the merge queue, not queued: {lead}{q['why']}. Remove it from the queue "
+            "and add it again (GitHub UI), or merge it directly." + (f"\n\n{fix}" if fix else ""))
+    comment(t or n, note)
+
+
 SENT_BACK = "<!-- sent-back -->"
 CONFLICT_MARK = "<!-- conflict -->"
 HOLD_LIMIT = 3  # quality send-backs since the ticket's last cleared hold that put it on needs-human
@@ -1974,7 +2178,7 @@ def main():
     s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
     s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)
-    s = sub.add_parser("pr-merge"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_merge)
+    s = sub.add_parser("pr-merge"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.add_argument("--confirm-minutes", type=float, default=CONFIRM_MINUTES, help="wait this long for GitHub to show the merge-queue entry before saying STUCK (#1744)"); s.set_defaults(f=cmd_pr_merge)
     s = sub.add_parser("pr-reject"); s.add_argument("number", type=int); s.add_argument("reason"); s.set_defaults(f=cmd_pr_reject)
     s = sub.add_parser("lock"); s.add_argument("action", choices=["acquire", "release"]); s.add_argument("--lane", choices=LANES + ROLES, required=True); s.add_argument("--slot", default="1"); s.add_argument("--note"); s.set_defaults(f=cmd_lock)
     s = sub.add_parser("reap"); s.add_argument("--hours", type=float, default=2); s.add_argument("--review-hours", type=float, default=1, help="release in-review tickets with no open PR after this long (#787)"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_reap)
