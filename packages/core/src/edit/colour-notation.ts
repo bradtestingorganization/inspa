@@ -264,7 +264,7 @@ function write(n: Notation, [r, g, b, a]: Rgba, keepAlphaSyntax: boolean): strin
     const out = short ? all.map((x) => (x / 17).toString(16)).join("") : all.map((x) => x.toString(16).padStart(2, "0")).join("");
     return `#${n.upper ? out.toUpperCase() : out}`;
   }
-  const sep = n.commas ? ", " : " ";
+  const sep = n.kind !== "oklch" && n.commas ? ", " : " ";
   if (n.kind === "rgb") {
     const ch = [r, g, b].map((c) => (n.pct ? `${fmt((clamp(c, 0, 255) / 255) * 100, n.dec)}%` : fmt(clamp(c, 0, 255), n.dec)));
     return `${n.fn}(${ch.join(sep)}${showAlpha ? alphaText(a, n.alpha, n.commas) : ""})`;
