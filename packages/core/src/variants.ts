@@ -11,7 +11,7 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rm } from "node:fs/prom
 import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "./agent/types.js";
-import { planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
@@ -418,8 +418,8 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       // Open run (#1308, OP-3): each option plans in its own sandbox first, then edits only its plan's files.
       if (task.openRun) {
         const planOpen = agent.planOpen?.bind(agent);
-        if (!task.openRun.plan && !planOpen)
-          throw new VariantError(`The ${agent.name} agent can't make options with nothing selected yet. Select what to change first.`);
+        if (task.sandbox) throw new VariantError(OPEN_RUN_GUEST_REFUSAL);
+        if (!task.openRun.plan && !planOpen) throw new VariantError(openRunUnsupported(agent.name));
         const planning = task;
         task = await planOpenRun(
           planning,

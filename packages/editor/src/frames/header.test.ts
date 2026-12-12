@@ -12,6 +12,7 @@ import {
   modeKey,
   modeOf,
   resizeLabel,
+  sizeThemeInMenu,
   snapStops,
   snapWidth,
 } from "./header.js";
@@ -83,7 +84,20 @@ describe("frame header truncation (FR-2)", () => {
   });
   it("under 200 px hides the route too", () => {
     expect(headerMode(200, 1, false).route).toBe(true);
-    expect(headerMode(199, 1, false)).toEqual({ route: false, chips: "state" });
+    expect(headerMode(199, 1, false).route).toBe(false);
+  });
+  it("under 200 px shrinks the state chip to its badge, and under 64 px shows the name only (#1412)", () => {
+    expect(headerMode(200, 1, false)).toEqual({ route: true, chips: "state" });
+    expect(headerMode(199, 1, false)).toEqual({ route: false, chips: "badge" });
+    // A phone-width frame beside desktop ones at 24%: 390 px is 94 px on screen, narrower than the state chip's words.
+    expect(headerMode(390 * 0.24, 0.24, false)).toEqual({ route: false, chips: "badge" });
+    expect(headerMode(64, 1, false).chips).toBe("badge");
+    expect(headerMode(63, 1, false)).toEqual({ route: false, chips: "none" });
+  });
+  it("puts Size and Theme in the frame menu whenever the header has no room for their chips (#1412)", () => {
+    expect(sizeThemeInMenu(headerMode(440, 1, false).chips)).toBe(false);
+    for (const w of [439, 307, 259, 94, 40]) expect(sizeThemeInMenu(headerMode(w, 1, false).chips), `${w} px`).toBe(true);
+    expect(sizeThemeInMenu(headerMode(1000, 0.1, false).chips)).toBe(true);
   });
   it("under 15% zoom shows the name only", () => {
     expect(headerMode(1000, 0.15, false)).toEqual({ route: true, chips: "all" });
@@ -106,7 +120,8 @@ describe("frame header truncation (FR-2)", () => {
     expect(headerSub({ route: "/invoices", parent: "Invoices" }, undefined, headerMode(1280, 1, true))).toBeNull();
   });
   it("round-trips the mode through its selector key", () => {
-    for (const m of [headerMode(100, 0.1, false), headerMode(230, 1, false), headerMode(1000, 1, false)]) expect(modeOf(modeKey(m))).toEqual(m);
+    for (const m of [headerMode(100, 0.1, false), headerMode(230, 1, false), headerMode(120, 1, false), headerMode(1000, 1, false)])
+      expect(modeOf(modeKey(m))).toEqual(m);
   });
 });
 

@@ -150,3 +150,25 @@ describe("throwing explore drafts away (DX-6, #1257)", () => {
     expect(screen.some((r) => r.id === "throwAwaySet")).toBe(false);
   });
 });
+
+describe("frame menu: Size and Theme when the header is compact (#1412, AU-4)", () => {
+  const base = { simple: false, explore: false, live: true };
+  it("has neither while the header shows their chips", () => {
+    const ids = frameMenuItems({}, base).map((i) => i.id);
+    expect(ids).not.toContain("size");
+    expect(ids).not.toContain("theme");
+    expect(ids[0]).toBe("focus");
+  });
+  it("leads with Size and Theme, each with its value and its own menu, then a separator before Focus", () => {
+    const items = frameMenuItems({}, { ...base, size: "Desktop · 1280", theme: "Light" });
+    expect(items.slice(0, 3).map((i) => i.id)).toEqual(["size", "theme", "focus"]);
+    expect(items[0]).toMatchObject({ label: "Size", hint: "Desktop · 1280", submenu: true, disabled: false });
+    expect(items[1]).toMatchObject({ label: "Theme", hint: "Light", submenu: true, disabled: false });
+    expect(items[2]?.sep).toBe(true);
+  });
+  it("leaves Theme out where the theme chip would not show (no dark mode), in Simple too", () => {
+    const items = frameMenuItems({}, { ...base, simple: true, size: "Phone" });
+    expect(items.slice(0, 2).map((i) => i.id)).toEqual(["size", "focus"]);
+    expect(items.map((i) => i.id)).not.toContain("theme");
+  });
+});

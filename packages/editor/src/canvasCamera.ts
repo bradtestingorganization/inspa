@@ -25,6 +25,7 @@ import {
   type Chrome,
   type Insets,
 } from "./camera.js";
+import type { CameraRequest } from "./cameraRequest.js";
 import type { ViewStore } from "./view.js";
 
 /** After the last wheel event, how long the canvas waits before it eases back inside the bounds (trackpad momentum). */
@@ -35,8 +36,8 @@ export const MOMENTUM_K = 0.0045;
 export const MOMENTUM_STOP = 0.02;
 
 export interface CameraMotion {
-  /** The F flight to `to`, from wherever the camera is now. */
-  fly: (to: Camera) => void;
+  /** The F flight to `to`, from wherever the camera is now; `kind` says who asked (CS-1), "focus" by default. */
+  fly: (to: Camera, kind?: CameraRequest) => void;
   /**
    * Fit, ⇧2, ⌘0, ⌘± and the zoom buttons (V3-02 MO-CV-1): the camera spring to `to`. A spring already running bends
    * toward the new target keeping its velocity (V3-01 M2); a flight running stops where it is first. `spring` "glide"
@@ -46,9 +47,9 @@ export interface CameraMotion {
    * mount, and a camera write re-renders the canvas (~13 ms on a CI runner), which put History's open over 50 ms.
    * The spring is running all the same (`target`, `stop`, a retarget); a running one is retargeted as before.
    */
-  glideTo: (to: Camera, spring?: "camera" | "glide", opts?: { afterFrame?: boolean }) => void;
+  glideTo: (to: Camera, spring?: "camera" | "glide", opts?: { afterFrame?: boolean; kind?: CameraRequest }) => void;
   /** Pans by (dx, dy) screen px on `spring`: from the running spring's target if one runs (MO-CV-3), else from here. */
-  panBy: (dx: number, dy: number, spring?: "camera" | "glide") => void;
+  panBy: (dx: number, dy: number, spring?: "camera" | "glide", kind?: CameraRequest) => void;
   /** Esc mid-flight (MO-CV-2): back to the camera the flight left, on the camera spring. False when nothing was flying. */
   flyBack: () => boolean;
   /** Where the running camera spring is going, or null when none runs. */
@@ -86,13 +87,14 @@ export function createCameraMotion(
   content: () => Box | null,
   onFlying?: (flying: boolean) => void,
 ): CameraMotion {
-  const set = (c: Camera) => view.getState().setCamera(c);
+  const set = (c: Camera, kind: CameraRequest) => view.getState().setCamera(c, kind);
   let stopFlight: (() => void) | null = null;
   let flightFrom: Camera | null = null;
   let ease = 0;
   let idle: ReturnType<typeof setTimeout> | null = null;
   // The camera spring (MO-CV-1, MO-CV-3): one at a time, retargeted in place.
-  let spring: { s: CameraSpring; kind: "camera" | "glide"; raf: number } | null = null;
+  // `request`: who asked for the running spring (CS-1); a retarget takes the new request's kind.
+  let spring: { s: CameraSpring; kind: "camera" | "glide"; request: CameraRequest; raf: number } | null = null;
 
   const stopSpring = () => {
     const s = spring;
@@ -114,7 +116,9 @@ export function createCameraMotion(
     s?.();
   };
 
-  const glideTo = (to: Camera, kind: "camera" | "glide" = "camera", opts?: { afterFrame?: boolean }) => {
+  const glideTo = (to: Camera, kind: "camera" | "glide" = "camera", opts?: { afterFrame?: boolean; kind?: CameraRequest }) => {
+    // Unnamed, the glide spring is a panel's room (MO-CV-3) and the camera spring is a fit (MO-CV-1).
+    const request: CameraRequest = opts?.kind ?? (kind === "glide" ? "panel" : "fit");
     // A flight or an ease back stops where it is; a spring already running is retargeted, keeping its velocity.
     if (idle) clearTimeout(idle);
     idle = null;
@@ -129,16 +133,17 @@ export function createCameraMotion(
     const { w, h } = size();
     if (spring && spring.kind === kind) {
       spring.s.retarget(to);
+      spring.request = request;
       return;
     }
     stopSpring();
     const s = createCameraSpring(view.getState().camera, w, h, view.getState().reducedMotion, kind === "glide" ? springs.glide : SPRING_CAMERA);
     s.retarget(to);
     if (s.done()) {
-      set(s.camera());
+      set(s.camera(), request);
       return;
     }
-    const slot = { s, kind, raf: 0 };
+    const slot = { s, kind, request, raf: 0 };
     spring = slot;
     onFlying?.(true);
     let last = performance.now();
@@ -154,7 +159,7 @@ export function createCameraMotion(
       }
       const c = s.step(now - last);
       last = now;
-      set(c);
+      set(c, slot.request);
       if (s.done()) {
         spring = null;
         onFlying?.(false);
@@ -172,7 +177,7 @@ export function createCameraMotion(
     const target = boundCamera(from, content(), w, h);
     if (target === from) return;
     if (view.getState().reducedMotion) {
-      set(target);
+      set(target, "bounds");
       return;
     }
     let last = performance.now();
@@ -180,14 +185,14 @@ export function createCameraMotion(
       const now = performance.now();
       const next = easeCamera(view.getState().camera, target, now - last);
       last = now;
-      set(next);
+      set(next, "bounds");
       ease = next === target ? 0 : requestAnimationFrame(tick);
     };
     ease = requestAnimationFrame(tick);
   };
 
   return {
-    fly: (to) => {
+    fly: (to, kind = "focus") => {
       stop();
       const { w, h } = size();
       const from = view.getState().camera;
@@ -204,7 +209,7 @@ export function createCameraMotion(
         }
         onFlying?.(false);
       };
-      halt = runFlight(flight, set, browserClock, end);
+      halt = runFlight(flight, (c) => set(c, kind), browserClock, end);
       // A jump (reduced motion) has already ended inside runFlight.
       if (!done) {
         stopFlight = halt;
@@ -212,14 +217,14 @@ export function createCameraMotion(
       }
     },
     glideTo,
-    panBy: (dx, dy, kind = "camera") => {
+    panBy: (dx, dy, kind = "camera", request) => {
       const base = spring && spring.kind === kind ? spring.s.target() : view.getState().camera;
-      glideTo({ ...base, x: base.x + dx, y: base.y + dy }, kind);
+      glideTo({ ...base, x: base.x + dx, y: base.y + dy }, kind, request ? { kind: request } : undefined);
     },
     flyBack: () => {
       const from = flightFrom;
       if (!stopFlight || !from) return false;
-      glideTo(from);
+      glideTo(from, "camera", { kind: "user" });
       return true;
     },
     target: () => spring?.s.target() ?? null,
@@ -233,7 +238,7 @@ export function createCameraMotion(
         const dt = Math.min(64, now - last);
         last = now;
         const c = view.getState().camera;
-        set({ ...c, x: c.x + v.x * dt, y: c.y + v.y * dt });
+        set({ ...c, x: c.x + v.x * dt, y: c.y + v.y * dt }, "momentum");
         const k = Math.exp(-MOMENTUM_K * dt);
         v = { x: v.x * k, y: v.y * k };
         if (Math.hypot(v.x, v.y) < MOMENTUM_STOP) {
@@ -437,7 +442,7 @@ export function useCameraMemory(view: ViewStore, project: string | null, touched
   useEffect(() => {
     if (!project) return;
     const saved = loadCamera(project);
-    if (saved && !touched()) view.getState().setCamera(saved);
+    if (saved && !touched()) view.getState().setCamera(saved, "restore");
     let timer: ReturnType<typeof setTimeout> | null = null;
     const save = () => {
       if (timer) clearTimeout(timer);
