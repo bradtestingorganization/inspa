@@ -19,7 +19,7 @@
  * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
  * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
  */
-import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
+import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type Run, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
@@ -275,6 +275,13 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     // A frame reports what it draws a moment after it draws: a prompt sent before then waits for it (bounded), so it
     // is anchored on the page and not on where its component is declared, or on the shell every screen shares.
     const until = Date.now() + SRCS_WAIT_MS;
+    // CM-10 (#1700): the card shows now, queued, not when the frame has reported (up to SRCS_WAIT_MS on a busy canvas);
+    // the run takes it over when the prompt goes. A card stopped meanwhile (✕, ⌘.) sends nothing.
+    const runId = `run-wait-${Date.now().toString(36)}-${++failSeq}`;
+    const waiting: Run = { id: runId, prompt: p.text.trim(), state: "queued", by: SOLO, at: Date.now(), route };
+    runs.store.getState().add(waiting);
+    const kept = () => runs.store.getState().runs.some((r) => r.id === runId);
+    const drop = () => runs.store.getState().remove(runId);
     const [all, mine] = await Promise.all([routeList(), settledSrcs(p, [frame.id], until)]);
     // The page's first element the frame draws (a JSX location the edit can anchor on), else where its component is declared.
     const declared = pageSrc(all, route);
@@ -283,8 +290,13 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     // The runtime fallback tells the screen's own files from the shell by the other screens': it needs theirs too.
     const fallback = found ? null : ownPage(await settledSrcs(p, live, until), frame.id, live, all, screen);
     const src = found ?? fallback?.src;
-    if (!src) return fail(p.text, noPageYet(screen), p);
+    if (!kept()) return;
+    if (!src) {
+      drop();
+      return fail(p.text, noPageYet(screen), p);
+    }
     dispatch({
+      runId,
       prompt: p.text,
       selection: screenSelection(src, frame),
       context: promptContext(screen, p.mentions),
@@ -292,6 +304,8 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       screen: { route, page: srcFile(src), ...(fallback ? { own: fallback.own } : {}) },
       ...promptExtras(p),
     });
+    // Nobody took the card over (the prompt was refused): it doesn't stay queued for ever.
+    if (runs.store.getState().runs.includes(waiting)) drop();
   };
   return send;
 }

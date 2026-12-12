@@ -75,6 +75,11 @@ export interface PromptDetail {
   };
   /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
   x3?: boolean;
+  /**
+   * CM-10 (#1700): the queued card the composer showed at once while it found the screen's page (up to SRCS_WAIT_MS);
+   * the run takes that card over, so the runs pill never waits on the frames.
+   */
+  runId?: string;
   /** The run is itself a fix (a frame's Fix it, FR-8): it never tries another fix by itself. */
   isFix?: boolean;
   /**
@@ -381,7 +386,8 @@ export function createRunsController(
 
   const pump = () => {
     if (disposed || !idle() || store.getState().paused) return;
-    const next = store.getState().runs.find((r) => r.state === "queued");
+    // A card the composer is still finding the page for (no pending prompt yet) never holds up the ones behind it.
+    const next = store.getState().runs.find((r) => r.state === "queued" && pending.has(r.id));
     if (next) void start(next);
   };
 
@@ -737,23 +743,28 @@ ${p.context}`
     store.getState().say(`${run.prompt}: ${items.length} options ready`);
   };
 
-  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
+  const queue = ({ prompt, runId, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
     const { selection } = rest;
     // #1134: an open run is about no one element or screen until its plan names them.
     const where = selection ? { src: selection.src, scope: selection.tag ? ("element" as const) : ("screen" as const) } : {};
-    const id = `run-${Date.now().toString(36)}-${++seq}`;
+    // CM-10: the composer's waiting card becomes this run's, in place (same id, same place in the list).
+    const held = runId ? store.getState().runs.find((r) => r.id === runId && r.state === "queued" && !pending.has(r.id)) : undefined;
+    const id = held ? held.id : `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
     pending.set(id, rest);
-    store.getState().add({
+    const card: Run = {
       id,
-      prompt,
+      // Renamed while it waited: the new words are the prompt.
+      prompt: held?.prompt ?? prompt,
       state: "queued",
       by: me?.id ?? SOLO,
       ...(me?.name ? { byName: me.name } : {}),
       ...where,
       ...(rest.route ? { route: rest.route } : {}),
-      at: Date.now(),
-    });
+      at: held?.at ?? Date.now(),
+    };
+    if (held) patch(id, card);
+    else store.getState().add(card);
     pump();
     return id;
   };
@@ -1323,6 +1334,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(screenOf(d.screen) ?? {}),
         ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
         ...(d.x3 ? { x3: true } : {}),
+        ...(typeof d.runId === "string" && d.runId ? { runId: d.runId } : {}),
         ...(d.plan ? { plan: true } : {}),
         ...(d.isFix ? { isFix: true } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),

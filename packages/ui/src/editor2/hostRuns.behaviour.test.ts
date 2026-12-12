@@ -108,3 +108,39 @@ describe("CM-9: the Behaviour change flag on the run", () => {
       expect(c.store.getState().runs[0]).toMatchObject({ state: "landed", behaviour: true });
     }));
 });
+
+describe("CM-10 (#1700): the composer's waiting card", () => {
+  it("a prompt that names the card takes it over in place: one card, same id, and it runs", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchNone;
+    try {
+      const c = createRunsController(fakeApi({}), createSessionStore());
+      c.store.getState().add({ id: "run-wait-1", prompt: "Denser stat cards", state: "queued", by: "solo", at: 5, route: "/dashboard" });
+      const id = c.send({ prompt: "Denser stat cards", selection: SEL, route: "/dashboard", runId: "run-wait-1" });
+      expect(id).toBe("run-wait-1");
+      expect(c.store.getState().runs).toHaveLength(1);
+      expect(c.store.getState().runs[0]).toMatchObject({ id: "run-wait-1", prompt: "Denser stat cards", src: SEL.src });
+      await until(c.store, (r) => r.state === "landed");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("a waiting card ahead in the list doesn't hold up a queued prompt behind it", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchNone;
+    try {
+      const c = createRunsController(fakeApi({}), createSessionStore());
+      c.store.getState().add({ id: "run-wait-1", prompt: "Still finding its page", state: "queued", by: "solo", at: 5 });
+      const id = c.send({ prompt: "Sort overdue first", selection: SEL });
+      await new Promise<void>((ok) => {
+        const done = () => c.store.getState().runs.find((r) => r.id === id)?.state === "landed";
+        if (done()) return ok();
+        const off = c.store.subscribe(() => done() && (off(), ok()));
+      });
+      expect(c.store.getState().runs.find((r) => r.id === "run-wait-1")?.state).toBe("queued");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

@@ -1,7 +1,22 @@
 // The composer's host (#609): what the agent reads after the prompt.
 import { describe, expect, it } from "vitest";
+import type { Run } from "@inspa/editor";
 import { createPrompt, noPageYet, ownPage, pageSrc, promptContext, srcFile } from "./hostComposer.js";
 import type { PromptDetail } from "./hostRuns.js";
+
+/** A runs store over `cards`: the cards it holds when the prompt is done (the composer's waiting card goes, #1700). */
+const cardsStore = (cards: unknown[]) => ({
+  store: {
+    getState: () => ({
+      runs: cards,
+      add: (r: unknown) => cards.push(r),
+      remove: (id: string) => {
+        const i = cards.findIndex((c) => (c as Run).id === id);
+        if (i >= 0) cards.splice(i, 1);
+      },
+    }),
+  },
+});
 
 describe("promptContext", () => {
   it("names the screen and the mentions", () => {
@@ -15,7 +30,7 @@ describe("a prompt with no screen to change is an open run (#1134)", () => {
   const deps = (frames: unknown[], added: unknown[] = [], routes: unknown[] = []) => ({
     api: { getRoutes: async () => ({ router: "react-router", routes }) } as never,
     doc: { getState: () => ({ frames }) } as never,
-    runs: { store: { getState: () => ({ add: (r: unknown) => added.push(r) }) } } as never,
+    runs: cardsStore(added) as never,
   });
 
   it("with nothing selected it sends target open with the canvas's screens, no selection and no failed card", async () => {
@@ -124,7 +139,7 @@ describe("screen targets send the page", () => {
     createPrompt({
       api: { getRoutes: async () => ({ router: "react-router", routes }) } as never,
       doc: { getState: () => ({ frames }) } as never,
-      runs: { store: { getState: () => ({ add: (r: { error?: string }) => added.push(r) }) } } as never,
+      runs: cardsStore(added) as never,
       dispatch: (d) => sent.push(d),
     });
 
@@ -248,6 +263,47 @@ describe("screen targets send the page", () => {
     // s1 never reports: discovery named the page, so the other screens' srcs aren't needed.
     expect(Date.now() - t0).toBeLessThan(1000);
     expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:12:5");
+  });
+
+  it("CM-10 (#1700): the card shows queued at once while the frame reports, and the prompt names it for the run to take over", async () => {
+    const sent: PromptDetail[] = [];
+    const cards: unknown[] = [];
+    let now: Record<string, string[]> = {};
+    const send = createPrompt({
+      api: { getRoutes: async () => ({ router: "react-router", routes: [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }] }) } as never,
+      doc: { getState: () => ({ frames }) } as never,
+      runs: cardsStore(cards) as never,
+      dispatch: (d) => sent.push(d),
+    });
+    const going = send({ text: "Overdue rows louder ", target: { frameId: "s2", name: "Invoices" }, mentions: [], pageSrcs: {}, pageSrcsNow: () => now } as never);
+    // Before the frame has said what it draws: a queued card, and nothing sent yet.
+    expect(cards).toEqual([expect.objectContaining({ prompt: "Overdue rows louder", state: "queued", route: "/invoices" })]);
+    expect(sent).toEqual([]);
+    const id = (cards[0] as Run).id;
+    now = { s2: ["src/pages/Invoices.tsx:12:5"] };
+    await going;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.runId).toBe(id);
+    expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:12:5");
+    // This dispatch took nothing over, so the waiting card doesn't stay queued for ever.
+    expect(cards).toEqual([]);
+  });
+
+  it("CM-10 (#1700): a waiting card stopped before the frame reports sends nothing", async () => {
+    const sent: PromptDetail[] = [];
+    const cards: unknown[] = [];
+    let now: Record<string, string[]> = {};
+    const going = host([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }], sent, cards as never)({
+      text: "Overdue rows louder",
+      target: { frameId: "s2", name: "Invoices" },
+      mentions: [],
+      pageSrcs: {},
+      pageSrcsNow: () => now,
+    } as never);
+    cards.splice(0, cards.length);
+    now = { s2: ["src/pages/Invoices.tsx:12:5"] };
+    await going;
+    expect(sent).toEqual([]);
   });
 
   it("a screen with no page of its own fails as a card that says so, and sends nothing", async () => {
