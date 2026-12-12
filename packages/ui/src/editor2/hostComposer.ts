@@ -19,11 +19,12 @@
  * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
  * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
  */
-import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
+import { SOLO, toast, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
+import { sectionTakesAsk, sectionTakesMade, type SectionTakesAsk } from "../modes/sectionTakes.js";
 
 /** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
 export function agentConnected(setup: AgentSetup | null): boolean {
@@ -256,6 +257,9 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     // SR-3: the page the frame shows now (Interact followed a link): prompts are about it, until Keep makes it the route.
     const route = p.landed?.startsWith("/") ? p.landed : frame.route;
     const screen = { name: frame.name, route };
+    // DX-14 (#1601): ×3 on a shared HTML section asks for three HTML takes of the section's own file, not page variants.
+    const takes = sectionTakesAsk(p, route);
+    if (takes) return makeSectionTakes(takes, p.target.section!, runs, fail);
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
     if (el)
@@ -294,6 +298,44 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     });
   };
   return send;
+}
+
+let sectionSeq = 0;
+/**
+ * DX-14 (#1601, C07): the three takes of a shared section, from `POST /api/explore-drafts`. A run card says it is
+ * working while the takes are made; then the canvas reloads its drafts (the set lands beside the page, previewed in
+ * place) and a toast says a pick changes every page. A refusal is a failed card in the route's own words.
+ */
+async function makeSectionTakes(
+  ask: SectionTakesAsk,
+  section: string,
+  runs: Pick<RunsHost, "store">,
+  fail: (prompt: string, error: string) => void,
+): Promise<void> {
+  const id = `run-section-${Date.now().toString(36)}-${++sectionSeq}`;
+  runs.store.getState().add({
+    id,
+    prompt: ask.prompt,
+    state: "running",
+    by: SOLO,
+    at: Date.now(),
+    route: ask.parent.route,
+    src: ask.parent.file,
+    scope: "element",
+    activity: `Making 3 takes of <${section}>`,
+  });
+  let error: string | undefined;
+  try {
+    const res = await fetch("/api/explore-drafts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
+    const answer = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: unknown };
+    if (!res.ok || answer.ok === false) error = typeof answer.error === "string" && answer.error ? answer.error : "That didn't work";
+  } catch {
+    error = "inspa isn't answering";
+  }
+  runs.store.getState().remove(id);
+  if (error) return fail(ask.prompt, error);
+  window.dispatchEvent(new Event("inspa:drafts-changed"));
+  toast(sectionTakesMade(section));
 }
 
 function sendEvent(detail: PromptDetail): void {
