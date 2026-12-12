@@ -32,6 +32,7 @@ import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js"
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { FirstEditHint } from "./FirstEditHint.js";
 import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
@@ -278,6 +279,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <FlowRecorder />
       <BuildBanner />
       <EmptyCanvas />
+      <FirstEditHint />
       <PagesBar />
       <PinDialog />
       <ChromeNotice />
