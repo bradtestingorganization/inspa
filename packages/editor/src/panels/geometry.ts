@@ -97,6 +97,21 @@ export function clearOfPanel(cam: Camera, frame: Box, vw: number, vh: number, pa
   return { ...cam, x: cam.x + (edge + CLEAR - left) };
 }
 
+/**
+ * MO-LS-4 for the whole frame selection (a marquee selects several, SH-1): the camera that moves every selected frame
+ * the panel opened over clear of it, so the one furthest under it sets the shift. Frames above or below the panel, or
+ * already right of it, never move it on their own: the same per-frame test as the canvas's (camera.ts clearOfChrome),
+ * so the panel moves exactly when the canvas yields for a covered selection. Null when no selected frame is covered.
+ */
+export function clearOfPanelAll(cam: Camera, frames: readonly Box[], vw: number, vh: number, panelWidth: number): Camera | null {
+  let to: Camera | null = null;
+  for (const f of frames) {
+    const t = clearOfPanel(cam, f, vw, vh, panelWidth);
+    if (t && (!to || t.x > to.x)) to = t;
+  }
+  return to;
+}
+
 /** A CSS cubic-bezier(x1, y1, x2, y2) as a function of time 0..1. */
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
   const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;

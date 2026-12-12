@@ -82,6 +82,29 @@ export const setupCommand = defineCommand({
 });
 
 /**
+ * Sign the agent in (#1442, PM-Specs-ON › ON-4: "a Sign in button that runs the agent's own login"). inspa never mints,
+ * stores or proxies tokens: the daemon runs the agent's own login (a browser login, the agent writes its own
+ * credentials), or hands the agent the user's API key on its stdin so the agent stores it. The key is never written to
+ * inspa's files or logs and never echoed back. Progress goes out as `agent.signin` events; the reply is the sign-in
+ * status once the login ended (as `setup.status` reports it). `:agent` is the selected agent (`claude`, `openai`,
+ * `fake`); another agent is 409. 400 when the agent can't take a key this way.
+ */
+export const AgentSignInRequestSchema = z.object({ apiKey: z.string().min(1).max(4096).optional() }).strict();
+export type AgentSignInRequest = z.infer<typeof AgentSignInRequestSchema>;
+export const AgentSignInResultSchema = z.object({ signedIn: z.boolean(), message: z.string(), fix: z.string().optional() });
+export type AgentSignInResult = z.infer<typeof AgentSignInResultSchema>;
+
+export const agentSignInCommand = defineCommand({
+  name: "setup.agentSignIn",
+  group: "setup",
+  method: "POST",
+  path: "/api/agents/:agent/sign-in",
+  summary: "Run the agent's own login (or give it an API key to store), then report whether it is signed in.",
+  request: AgentSignInRequestSchema,
+  response: AgentSignInResultSchema,
+});
+
+/**
  * The clone's own dev server while the app is a deployed preview (#851, cli `attach/local-frame.ts`): started on
  * request only, when `setup.config`'s `frameUpdates.via` is `local`. 409 otherwise (no preview, or the clone can't run
  * one); 502 with the reason when it fails to start.
@@ -106,4 +129,4 @@ export const localFrameStatusCommand = defineCommand({
   response: z.discriminatedUnion("running", [z.object({ running: z.literal(false) }), z.object({ running: z.literal(true), url: z.string() })]),
 });
 
-export const setupCommands = [healthCommand, configCommand, setupCommand, localFrameStartCommand, localFrameStatusCommand] as const;
+export const setupCommands = [healthCommand, configCommand, setupCommand, agentSignInCommand, localFrameStartCommand, localFrameStatusCommand] as const;
