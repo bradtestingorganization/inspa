@@ -16,6 +16,7 @@ import type { Bridge, FrameMessage } from "./bridge.js";
 import type { NoticeOffer, OverlayCommands } from "./commands.js";
 import type { BoxTree } from "./hit.js";
 import type { ElementRef, OverlayStore } from "./selection.js";
+import { canvasHasKeys } from "./useOverlayKeys.js";
 import { textEditingOf } from "./text-editing.js";
 
 export interface DirectEditDeps {
@@ -185,8 +186,9 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
       } else if (mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         e.preventDefault();
         reorder(e.key === "ArrowUp");
-      } else if (e.key === "Enter" && !mod && !e.shiftKey && !e.altKey && isText(first)) {
-        // A leaf (nothing inside it to step into) is text: ↵ edits it, where ↵ on a container enters it (OV-2).
+      } else if (e.key === "Enter" && !mod && !e.shiftKey && !e.altKey && canvasHasKeys(e.target) && isText(first)) {
+        // A leaf (nothing inside it to step into) is text: ↵ edits it, where ↵ on a container enters it (OV-2). Only when
+        // the canvas has the keys: on a focused control (the selection bar's ⋯) ↵ presses the control (V3-04, #1333).
         e.preventDefault();
         editText(first.frameId, first.src, first.usage);
       }

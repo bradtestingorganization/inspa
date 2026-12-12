@@ -19,7 +19,7 @@ import {
   type ScreenRequest,
   type Selection,
 } from "@inspa/core";
-import { base64Bytes, isBase64, RunIdSchema } from "@inspa/protocol";
+import { base64Bytes, isBase64, RunIdSchema, runEditCommand } from "@inspa/protocol";
 import { BadRequest } from "./shared.js";
 
 /** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
@@ -89,7 +89,10 @@ export function parseRoute(v: unknown): string | undefined {
 
 /** The other call sites of a multi-select (#277), as the session checkpoint records them. */
 export function checkpointAlso(also: NonNullable<Selection["also"]>): Array<{ src: string; component?: string }> {
-  return also.map((a) => ({ src: a.src, ...(a.component ? { component: a.component } : {}) }));
+  return also.map((a) => ({
+    src: a.src,
+    ...(a.component ? { component: a.component } : {}),
+  }));
 }
 
 /**
@@ -169,7 +172,11 @@ export function parseViewStates(v: unknown): ViewStates | undefined {
   const states = Array.isArray(o.states) ? [...new Set(o.states.filter(stateId))].filter((s) => s !== state).slice(0, MAX_VIEW_STATES) : [];
   const usedOn = Array.isArray(o.usedOn) ? [...new Set(o.usedOn.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_VIEW_USED_ON) : [];
   if (!state && !states.length && !usedOn.length) return undefined;
-  return { ...(state ? { state } : {}), ...(states.length ? { states } : {}), ...(usedOn.length ? { usedOn } : {}) };
+  return {
+    ...(state ? { state } : {}),
+    ...(states.length ? { states } : {}),
+    ...(usedOn.length ? { usedOn } : {}),
+  };
 }
 
 /** A step's shot conditions (#1369): the view, plus the route it was made on. */
@@ -205,7 +212,16 @@ export function parseDrawnMarks(v: unknown): DrawnMark[] {
       ...(src ? { src } : {}),
       ...(component ? { component } : {}),
       ...(tag ? { tag } : {}),
-      ...(r ? { rect: { x: num(r.x), y: num(r.y), width: num(r.width), height: num(r.height) } } : {}),
+      ...(r
+        ? {
+            rect: {
+              x: num(r.x),
+              y: num(r.y),
+              width: num(r.width),
+              height: num(r.height),
+            },
+          }
+        : {}),
     };
   });
 }
@@ -257,7 +273,11 @@ export function parseOpenTarget(v: unknown): OpenTarget | undefined {
   if (t.kind !== "open") throw new BadRequest('target.kind must be "open"');
   const visible = Array.isArray(t.visible) ? [...new Set(t.visible.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_OPEN_VISIBLE) : [];
   const focus = parseRoute(t.focus);
-  return { kind: "open", ...(visible.length ? { visible } : {}), ...(focus ? { focus } : {}) };
+  return {
+    kind: "open",
+    ...(visible.length ? { visible } : {}),
+    ...(focus ? { focus } : {}),
+  };
 }
 
 /** Validate and normalise the request body into runEdit's inputs. Throws BadRequest. */
@@ -290,9 +310,22 @@ export function parseEditRequest(raw: string): {
   try {
     body = JSON.parse(raw);
   } catch {
-    throw new BadRequest("Body must be JSON: { selection: { src }, prompt }");
+    throw new BadRequest(EDIT_BODY_NOT_JSON);
   }
-  if (!body || typeof body !== "object") throw new BadRequest("Body must be a JSON object");
+  return parseEditBody(body);
+}
+
+/** The route's refusal of a body that is not JSON (`POST /api/edit`). */
+export const EDIT_BODY_NOT_JSON = "Body must be JSON: { selection: { src }, prompt }";
+/** The route's refusal of a JSON body that is not an object (a `null`, number or string). */
+export const EDIT_BODY_NOT_OBJECT = "Body must be a JSON object";
+
+/**
+ * {@link parseEditRequest} on a body already parsed from JSON: the rules the route runs, and the ones the router's
+ * command check runs (command-check.ts, through `EDIT_RUN_REFUSALS`) so the two can't drift apart (#12). Throws BadRequest.
+ */
+export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest> {
+  if (!body || typeof body !== "object") throw new BadRequest(EDIT_BODY_NOT_OBJECT);
   const held = (body as { fromHeldStep?: unknown }).fromHeldStep;
   // As the command (protocol `edit.run`) refuses it.
   if (held !== undefined && !RunIdSchema.safeParse(held).success)
@@ -448,3 +481,39 @@ export function parseEditRequest(raw: string): {
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
   };
 }
+
+/**
+ * The router's command check refuses an agent edit's body in the route's words (#12): a body {@link parseEditBody}
+ * refuses gets the route's 400 `{ ok: false, error: <its sentence>, reason: "invalid-request" }`, so no reply quotes a
+ * sent prop or file name the route doesn't (#1572). A body the schema refuses but the route takes (a `route` that is no
+ * same-origin path, a selection the route trims) is handed on, so the route answers it as it always has.
+ */
+export const EDIT_RUN_REFUSALS: ReadonlyMap<
+  string,
+  (body: unknown) =>
+    | {
+        status: 400;
+        body: { ok: false; error: string; reason: "invalid-request" };
+      }
+    | undefined
+> = new Map([
+  [
+    runEditCommand.name,
+    (body: unknown) => {
+      try {
+        parseEditBody(body);
+        return undefined;
+      } catch (e) {
+        // edit-api.ts `handleEdit` answers whatever the parse throws as this 400, so the check does too.
+        return {
+          status: 400 as const,
+          body: {
+            ok: false as const,
+            error: (e as Error).message,
+            reason: "invalid-request" as const,
+          },
+        };
+      }
+    },
+  ],
+]);
