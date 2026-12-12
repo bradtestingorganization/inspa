@@ -329,7 +329,13 @@ export function TokenPicker({
         </p>
         <div className="ed-tokpick-edit-row">
           {swatches && hex !== null && (
-            <input type="color" aria-label={`Pick a colour for ${tokenLabel(t.name)}`} data-testid="editor-tokpick-edit-colour" value={hex} onChange={(e) => type(e.target.value)} />
+            <input
+              type="color"
+              aria-label={`Pick a colour for ${tokenLabel(t.name)}`}
+              data-testid="editor-tokpick-edit-colour"
+              value={hex}
+              onChange={(e) => type(e.target.value)}
+            />
           )}
           <input
             autoFocus
@@ -359,84 +365,84 @@ export function TokenPicker({
 
   function pickerBody() {
     return (
-    <>
-      <label className="q">
-        <input
-          ref={search}
-          role="combobox"
-          aria-expanded="true"
-          aria-controls={`${id}-list`}
-          aria-activedescendant={sw ? `${id}-s${at}` : `${id}-o${at}`}
-          aria-label="Search tokens"
-          placeholder="Search tokens"
-          spellCheck={false}
-          autoComplete="off"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
-      {sw ? (
-        <>
-          <div ref={grid} className="ed-swatches" role="listbox" id={`${id}-list`} aria-label={`${kind} tokens`}>
-            <span className="ed-swatch-ring" data-glide="swatch-ring" aria-hidden="true" hidden />
-            {sw.flat.map((t, n) => (
-              <div
-                key={t.name}
-                id={`${id}-s${n}`}
-                role="option"
-                className={t.name === current ? "sw on" : "sw"}
-                aria-selected={n === at}
-                aria-label={`${tokenLabel(t.name)}, ${resolvedText({ token: t }) ?? t.value}`}
-                data-highlighted={n === at ? "" : undefined}
-                data-token={t.name}
-                data-testid="editor-tokpick-token"
-                style={{ background: t.value }}
-                onPointerEnter={() => focusSwatch(n)}
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => apply({ token: t })}
-              >
-                <span className="n">{tokenLabel(t.name)}</span>
+      <>
+        <label className="q">
+          <input
+            ref={search}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={`${id}-list`}
+            aria-activedescendant={sw ? `${id}-s${at}` : `${id}-o${at}`}
+            aria-label="Search tokens"
+            placeholder="Search tokens"
+            spellCheck={false}
+            autoComplete="off"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        {sw ? (
+          <>
+            <div ref={grid} className="ed-swatches" role="listbox" id={`${id}-list`} aria-label={`${kind} tokens`}>
+              <span className="ed-swatch-ring" data-glide="swatch-ring" aria-hidden="true" hidden />
+              {sw.flat.map((t, n) => (
+                <div
+                  key={t.name}
+                  id={`${id}-s${n}`}
+                  role="option"
+                  className={t.name === current ? "sw on" : "sw"}
+                  aria-selected={n === at}
+                  aria-label={`${tokenLabel(t.name)}, ${resolvedText({ token: t }) ?? t.value}`}
+                  data-highlighted={n === at ? "" : undefined}
+                  data-token={t.name}
+                  data-testid="editor-tokpick-token"
+                  style={{ background: t.value }}
+                  onPointerEnter={() => focusSwatch(n)}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => apply({ token: t })}
+                >
+                  <span className="n">{tokenLabel(t.name)}</span>
+                </div>
+              ))}
+            </div>
+            {!sw.flat.length && <p className="ed-tokpick-none">No tokens match.</p>}
+            {focused && (
+              <p className="ed-tokpick-focus" aria-hidden="true">
+                <span className="v-sw" style={{ background: focused.value }} />
+                <span className="n">{tokenLabel(focused.name)}</span>
+                <span className="r">{resolvedText({ token: focused }) ?? focused.value}</span>
+              </p>
+            )}
+            <div className="ed-tokpick-list" role="listbox" aria-label="More">
+              <div className="sep" aria-hidden="true" />
+              {model.raw !== null &&
+                option({ kind: "raw", value: model.raw }, "Use a raw value…", `${model.raw} · flagged`, { dim: true, testId: "editor-tokpick-raw" })}
+              {makeRow()}
+            </div>
+          </>
+        ) : (
+          <div className="ed-tokpick-list" role="listbox" id={`${id}-list`} aria-label={`${kind} tokens`}>
+            {model.suggested && tokenRow(model.suggested, true)}
+            {model.groups.map((g) => (
+              <div key={g.name} role="group" aria-label={g.name}>
+                <div className="gh" aria-hidden="true">
+                  <span>{g.name}</span>
+                  <span>{g.tokens.length}</span>
+                </div>
+                {g.tokens.map((t) => tokenRow(t))}
               </div>
             ))}
-          </div>
-          {!sw.flat.length && <p className="ed-tokpick-none">No tokens match.</p>}
-          {focused && (
-            <p className="ed-tokpick-focus" aria-hidden="true">
-              <span className="v-sw" style={{ background: focused.value }} />
-              <span className="n">{tokenLabel(focused.name)}</span>
-              <span className="r">{resolvedText({ token: focused }) ?? focused.value}</span>
-            </p>
-          )}
-          <div className="ed-tokpick-list" role="listbox" aria-label="More">
+            {!model.groups.length && <p className="ed-tokpick-none">No tokens match.</p>}
             <div className="sep" aria-hidden="true" />
             {model.raw !== null &&
               option({ kind: "raw", value: model.raw }, "Use a raw value…", `${model.raw} · flagged`, { dim: true, testId: "editor-tokpick-raw" })}
             {makeRow()}
           </div>
-        </>
-      ) : (
-        <div className="ed-tokpick-list" role="listbox" id={`${id}-list`} aria-label={`${kind} tokens`}>
-          {model.suggested && tokenRow(model.suggested, true)}
-          {model.groups.map((g) => (
-            <div key={g.name} role="group" aria-label={g.name}>
-              <div className="gh" aria-hidden="true">
-                <span>{g.name}</span>
-                <span>{g.tokens.length}</span>
-              </div>
-              {g.tokens.map((t) => tokenRow(t))}
-            </div>
-          ))}
-          {!model.groups.length && <p className="ed-tokpick-none">No tokens match.</p>}
-          <div className="sep" aria-hidden="true" />
-          {model.raw !== null &&
-            option({ kind: "raw", value: model.raw }, "Use a raw value…", `${model.raw} · flagged`, { dim: true, testId: "editor-tokpick-raw" })}
-          {makeRow()}
-        </div>
-      )}
-      <p className="ed-tokpick-foot" aria-hidden="true">
-        {sw ? "← → ↑ ↓ move · ↵ applies · Esc closes" : "↑ ↓ move · ↵ applies · Esc closes"}
-      </p>
-    </>
+        )}
+        <p className="ed-tokpick-foot" aria-hidden="true">
+          {sw ? "← → ↑ ↓ move · ↵ applies · Esc closes" : "↑ ↓ move · ↵ applies · Esc closes"}
+        </p>
+      </>
     );
   }
 

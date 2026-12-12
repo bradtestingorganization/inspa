@@ -148,7 +148,10 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
 
   // Polish evidence only: Edit token in dark at 1024 and light at 1280 (V3-12 widths).
   if (process.env.INSPA_POLISH_DIR) {
-    for (const [scheme, width] of [["dark", 1024], ["light", 1280]] as const) {
+    for (const [scheme, width] of [
+      ["dark", 1024],
+      ["light", 1280],
+    ] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width, height: 800 });
       await fill.locator("input").click({ modifiers: ["Alt"] });
