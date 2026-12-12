@@ -15,6 +15,8 @@
  * (prompt, element, files), the designer's notes, before (base) / after (final)
  * screenshots per page and element touched, and the design check of the whole diff.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   behaviourChangeText,
@@ -59,6 +61,7 @@ import type { Decision, OnSystemScore } from "@inspa/protocol";
 import { sumOnSystem } from "../edit/check-pass.js";
 import { listDecisions } from "../decisions.js";
 import { decisionsSection, handoffDecisions } from "./handoff-decisions.js";
+import { pickSummaryForHandoff, type PickHandoffSummary } from "../explore-drafts.js";
 
 /** One before/after screenshot pair in the PR. */
 export interface SessionShot {
@@ -111,6 +114,13 @@ export interface SessionHandoffOptions {
   remote?: string;
   /** Add to this pull request's branch instead of opening a new PR (#1668, a session opened from a PR). */
   existingPr?: ExistingPr;
+  /**
+   * Push only (#1067, "I ship code" Push): push the branch and open no PR; the result says `pushed: true` and
+   * carries the host's "new pull request" page. When the branch was pushed before (its remote-tracking ref is
+   * there), the ticked steps go on top of it as one new commit, so the push is a fast-forward and a PR already open
+   * on the branch picks the changes up.
+   */
+  push?: boolean;
   run?: CommandRunner;
   screenshot?: Screenshotter;
   tokens?: TokenInput;
@@ -196,6 +206,11 @@ export interface SessionHandoffResult extends HandoffResult {
 export function stepElement(cp: Pick<Checkpoint, "component" | "src">): string | undefined {
   if (cp.component && cp.src) return `${cp.component} · ${cp.src}`;
   return cp.src ?? cp.component ?? undefined;
+}
+
+/** The steps as a commit message lists them. */
+function stepList(steps: readonly SessionStep[]): string {
+  return steps.map((s, i) => `${i + 1}. ${s.text}${s.element ? ` (${s.element})` : ""}`).join("\n");
 }
 
 function oneLine(text: string): string {
@@ -348,6 +363,8 @@ export interface SessionPrBodyInput extends PrBodyParts {
    * put right after "## New pages". Each draft's block is cut from the end when the body is too long.
    */
   intentSection?: string[];
+  /** The explore picks the hand-off makes real (DX-15, from `pickSummaryForHandoff`): the "## Explored" section's lines. */
+  explored?: string[];
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -481,6 +498,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
   }
   lines.push("**Designer's notes**", "", input.notes?.trim() ? safeText(clipText(input.notes.trim(), MAX_NOTES_CHARS)) : "_None._", "");
   lines.push(...decisionsSection(input.decisions));
+  if (input.explored?.length) lines.push(...input.explored);
   lines.push(...designCheckSection(input.designCheck), "");
   lines.push(...flowReportSection(input.flowReports));
   lines.push("## Before / after", "");
@@ -671,8 +689,22 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       prevTree = tree;
     }
   } else {
-    const list = steps.map((s, i) => `${i + 1}. ${s.text}${s.element ? ` (${s.element})` : ""}`).join("\n");
-    await commit(finalTree, `${title}\n\nInspa session "${oneLine(session.name)}":\n${list}`);
+    await commit(finalTree, `${title}\n\nInspa session "${oneLine(session.name)}":\n${stepList(steps)}`);
+  }
+  // Push (#1067): a branch Inspa pushed before is added to, never rewritten: its open PR keeps its history and
+  // picks up the new state. The remote-tracking ref is what Inspa's last push left; a remote that moved past it
+  // since makes the plain push fail, and nothing is pushed over someone else's commits.
+  if (opts.push && !opts.existingPr) {
+    const pushedBefore = await run("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${branch}^{commit}`], { cwd: root });
+    const prevTip = pushedBefore.code === 0 ? pushedBefore.stdout.trim() : "";
+    if (prevTip) {
+      commits.length = 0;
+      parent = prevTip;
+      if ((await git("rev-parse", `${prevTip}^{tree}`)) === finalTree) commits.push(prevTip);
+      else {
+        await commit(finalTree, `${title}\n\nUpdated from Inspa session "${oneLine(session.name)}":\n${stepList(steps)}`);
+      }
+    }
   }
   await git("update-ref", `refs/heads/${branch}`, parent);
 
@@ -698,6 +730,16 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
     promoted.map((p) => p.slug),
   );
 
+  // The explore picks these steps made real (DX-15): their takes, criteria and reasons, and each take's thumbnail,
+  // pushed with the screenshots. Reading them never fails a hand-off.
+  const exploredDir = await mkdtemp(path.join(tmpdir(), "inspa-explored-"));
+  const explored: PickHandoffSummary = await pickSummaryForHandoff(
+    root,
+    session.id,
+    copy.checkpoints.slice(1, copy.cur + 1).map((cp) => cp.at),
+    { shotsDir: exploredDir },
+  ).catch(() => ({ trails: [], shots: [], section: () => [] }));
+
   const result = await deliver({
     root,
     branch,
@@ -705,12 +747,13 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
     remote,
     run,
     shoot: shots.length
-      ? shoot
+      ? async (reqs) => [...(await shoot(reqs)), ...explored.shots.map((s) => s.file)]
       : async () => {
           throw new ScreenshotsUnavailableError("no preview URLs were given");
         },
     gh: opts.gh,
     ...(opts.existingPr ? { existingPr: opts.existingPr } : {}),
+    ...(opts.push ? { push: true } : {}),
     commitMode: false,
     title,
     designCheck,
@@ -745,8 +788,17 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
         ...(opts.closes !== undefined ? { closes: opts.closes } : {}),
         ...(decisions.length ? { decisions } : {}),
         ...(intentSection.length ? { intentSection } : {}),
+        ...(explored.trails.length
+          ? {
+              explored: explored.section((name, alt) =>
+                parts.repoUrl && parts.screenshotsNotUploaded === undefined && parts.screenshots.includes(name)
+                  ? `![${alt}](${parts.repoUrl}/blob/${encodeURI(parts.rev ?? branch)}/${encodeURI(name)}?raw=true)`
+                  : undefined,
+              ),
+            }
+          : {}),
       }),
-  });
+  }).finally(() => rm(exploredDir, { recursive: true, force: true }));
   // The drafts are marked handed-off (#564) only once the branch reached the remote: a failed push leaves them as they were.
   if (promoted.length && reachedRemote(result))
     recordDraftsHandedOff(

@@ -16,6 +16,8 @@ import {
   type DrawnMark,
   type EditImage,
   MAX_SELECTED,
+  parseRunLeash,
+  type RunLeash,
   type ScreenRequest,
   type Selection,
 } from "@inspa/core";
@@ -305,6 +307,8 @@ export function parseEditRequest(raw: string): {
   screen?: ScreenRequest;
   /** Plan first on an open run (#1308): the files the approved plan names; the run edits only these, with no new plan. */
   planFiles?: string[];
+  /** CM-3e (#1009): the body's `mode`, this run's leash over the project's controls (never saved). */
+  leash?: RunLeash;
 } {
   let body: unknown;
   try {
@@ -355,6 +359,12 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     plan?: unknown;
     view?: unknown;
   };
+  let leash: RunLeash | undefined;
+  try {
+    leash = parseRunLeash((body as { mode?: unknown }).mode);
+  } catch (e) {
+    throw new BadRequest((e as Error).message);
+  }
   const route = parseRoute(rawRoute);
   const view = parseShotView(rawView);
   const viewStates = view ? parseViewStates(rawView) : undefined;
@@ -382,6 +392,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
       ...(route ? { route } : {}),
       ...(view ? { view } : {}),
       ...(viewStates ? { viewStates } : {}),
+      ...(leash ? { leash } : {}),
     };
   }
   // Screen run (#1138): a screen target may come with no selection; edit-api anchors it on the screen's page.
@@ -479,6 +490,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     ...(view ? { view } : {}),
     ...(viewStates ? { viewStates } : {}),
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
+    ...(leash ? { leash } : {}),
   };
 }
 

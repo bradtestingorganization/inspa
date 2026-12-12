@@ -28,6 +28,7 @@ import { stepElement } from "../session/handoff.js";
 import { listNotes, type DesignerNote } from "../session/notes.js";
 import { listSessions, loadSession, type Checkpoint, type CheckpointKind, type Session } from "../session/session.js";
 import { readStepShots, shotsDir, type OptionShot, type SideShots, type StepShots } from "../session/shots.js";
+import { localInspaCommand } from "../inspa-command.js";
 
 /** Above this size the CLI warns that the file may be slow to open or too big to email. */
 export const REVIEW_PACKET_WARN_BYTES = 20 * 1024 * 1024;
@@ -124,7 +125,7 @@ function headOf(root: string): Promise<string | undefined> {
 
 /**
  * The session to share: `id` when given, else the "current" one, the same session
- * `npx inspa` picks up (newest whose base commit is still HEAD), else the newest one.
+ * `inspa` picks up (newest whose base commit is still HEAD), else the newest one.
  */
 export async function pickShareSession(root: string, id?: string): Promise<Session> {
   if (id) {
@@ -136,7 +137,7 @@ export async function pickShareSession(root: string, id?: string): Promise<Sessi
   }
   const list = await listSessions(root);
   if (!list.length) {
-    throw new ShareError(`No design session in ${root}. Run \`npx inspa\` here and make a change first.`);
+    throw new ShareError(`No design session in ${root}. Run \`${localInspaCommand()}\` here and make a change first.`);
   }
   const head = await headOf(root);
   return list.filter((s) => s.base === head).pop() ?? list[list.length - 1]!;
