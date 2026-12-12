@@ -178,6 +178,17 @@ describe("error boundaries in a React 19 production build (#951)", () => {
     root.unmount();
   });
 
+  it("finds a hook made just after it was installed (the runtime stamper's), before React renders", async () => {
+    install();
+    const { React, client, dom } = loadReact();
+    await Promise.resolve();
+    const root = client.createRoot(container);
+    dom.flushSync(() => root.render(React.createElement(boundaryClass(React, true), null, React.createElement(thrower("plan is null")))));
+    await flush();
+    expect(boundaryPosts().map((m) => (m as { message: string }).message)).toEqual(["TypeError: plan is null"]);
+    root.unmount();
+  });
+
   it("puts the hook's onCommitFiberRoot back when disposed", () => {
     loadReact();
     const hook = (window as unknown as Record<string, { onCommitFiberRoot: unknown }>)[HOOK]!;

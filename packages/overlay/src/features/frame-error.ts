@@ -297,16 +297,25 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       if (logged.length < MAX_LOGGED) logged.push(thrown);
     },
   );
-  const unhookCommits = hookBoundaryCommits(win, {
-    caught: (thrown) => report(thrown, "Error", "boundary"),
-    committed: (boundaries) => {
+  const onCommits = {
+    caught: (thrown: unknown) => report(thrown, "Error", "boundary"),
+    committed: (boundaries: unknown[]) => {
       const pending = logged.splice(0);
       for (const kept of boundaries) {
+        // The boundary's own log comes last, just before the commit: the newest logged error is its.
         const thrown = kept ?? pending.pop();
         if (thrown !== undefined) report(thrown, "Error", "boundary");
       }
     },
-  });
+  };
+  let unhookCommits = hookBoundaryCommits(win, onCommits);
+  if (!hasHook(win)) {
+    // The runtime stamper, installed with the other features, may make the hook just after this one: look again once
+    // they are all in, before the app's next script loads React.
+    queueMicrotask(() => {
+      if (!disposed && hasHook(win)) unhookCommits = hookBoundaryCommits(win, onCommits);
+    });
+  }
   // A hot update runs changed code: an error it throws again is news (the editor may have cleared the crash).
   const onHotUpdate = () => {
     seen.clear();
@@ -402,13 +411,20 @@ export function caughtIn(current: unknown): unknown[] {
   if (!has(top.subtreeFlags)) return out;
   const stack: BoundaryFiber[] = top.child ? [top.child] : [];
   let visited = 0;
-  while (stack.length && visited++ < MAX_FIBERS) {
-    const fiber = stack.pop()!;
+  for (let fiber = stack.pop(); fiber && visited++ < MAX_FIBERS; fiber = stack.pop()) {
     if (fiber.sibling) stack.push(fiber.sibling);
     if (fiber.tag === CLASS_COMPONENT && has(fiber.flags)) out.push(keptError(fiber.memoizedState));
     if (fiber.child && has(fiber.subtreeFlags)) stack.push(fiber.child);
   }
   return out;
+}
+
+function hasHook(win: Window): boolean {
+  try {
+    return typeof (win as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__ === "object";
+  } catch {
+    return false;
+  }
 }
 
 interface CommitHook {
