@@ -28,7 +28,7 @@ export const DEFAULT_BASELINE = join(EVAL_DIR, "baseline.json");
 
 export const EVAL_HELP = `Usage: inspa eval [--agent fake|claude|openai|cursor] [--model <id>] [--tasks <file>]
                   [--only <id,...>] [--fake-mode wrong-element|off-token|bad]
-                  [--out <dir>] [--baseline <file> | --no-baseline] [--update-baseline]
+                  [--out <dir>] [--runs <dir>] [--baseline <file> | --no-baseline] [--update-baseline]
 
 Runs a fixed task set (the 50 gate 11 prompts on the Ledgerly demo) through inspa with an agent,
 one edit per task on a fresh copy of the app, with the check pass on. Each task records whether
@@ -47,6 +47,9 @@ worse. Exit code 1 when a task that passed in the baseline fails now.
   --fake-mode <mode>    Make the fake agent bad on purpose: wrong-element (edits elsewhere
                         in the file), off-token (ignores the check's findings), bad (both).
   --out <dir>           Where to write the report.
+  --runs <dir>          Where each task's run directory goes (default: <out>/runs):
+                        <runs>/<task id>/result.json, before/<path>, after/<path>,
+                        the input of node scripts/eval/check.mjs <runs> (#1528).
   --baseline <file>     Compare with this report instead of the committed one.
   --no-baseline         Don't compare.
   --update-baseline     Write this run's report.json as the baseline.
@@ -62,6 +65,8 @@ export interface EvalOptions {
   fakeMode?: FakeMode;
   out: string;
   baseline: string | null;
+  /** One run directory per task goes here (`<runs>/<task id>/result.json`, `before/`, `after/`): check.mjs's input. */
+  runs: string;
   updateBaseline: boolean;
   help: boolean;
 }
@@ -71,6 +76,7 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
     agent: "fake",
     tasks: DEFAULT_TASKS,
     out: resolve(cwd, ".inspa", "eval"),
+    runs: "",
     baseline: DEFAULT_BASELINE,
     updateBaseline: false,
     help: false,
@@ -118,6 +124,9 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
       case "--out":
         opts.out = resolve(cwd, value());
         break;
+      case "--runs":
+        opts.runs = resolve(cwd, value());
+        break;
       case "--baseline":
         opts.baseline = resolve(cwd, value());
         break;
@@ -131,6 +140,7 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
         throw new EvalUsageError(`unknown argument ${raw}`);
     }
   }
+  if (!opts.runs) opts.runs = join(opts.out, "runs");
   if (opts.fakeMode && opts.agent !== "fake") throw new EvalUsageError("--fake-mode only works with --agent fake");
   return opts;
 }
@@ -229,6 +239,94 @@ export function freshCopy(appDir: string): string {
   return dir;
 }
 
+/** Files the run changed in a work tree, app-relative, from git (whatever the agent says), minus inspa's own state. */
+export function changedFiles(dir: string): string[] {
+  const out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], { cwd: dir, encoding: "utf8" });
+  const files: string[] = [];
+  const parts = out.split("\0");
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i]!;
+    if (entry.length < 4) continue;
+    const status = entry.slice(0, 2);
+    files.push(entry.slice(3));
+    // A rename's entry is followed by its old path: that file changed too (it is gone).
+    if (status.includes("R") || status.includes("C")) files.push(parts[++i] ?? "");
+  }
+  return [...new Set(files.filter((f) => f && !/^\.?inspa\//.test(f)))].sort();
+}
+
+/** One task's run directory, as `scripts/eval/README.md` (#1528) lays it out: what `scripts/eval/check.mjs` scores. */
+export interface RunDir {
+  result: {
+    task: string;
+    agent: string;
+    landed: boolean;
+    files: string[];
+    checkPass: "clean" | "retried" | "marked" | "skipped" | null;
+    onSystem: number | null;
+    tokens: number | null;
+    ms: number;
+    error: string | null;
+  };
+  /** Each changed file before the run (absent for a new file), and as the run left it (absent for a deleted one). */
+  before: Record<string, string>;
+  after: Record<string, string>;
+}
+
+/** Reads a changed file's two sides from the task's copy: HEAD is the pristine app, the work tree is what the run left. */
+export function captureSides(dir: string, files: readonly string[]): Pick<RunDir, "before" | "after"> {
+  const before: Record<string, string> = {};
+  const after: Record<string, string> = {};
+  for (const f of files) {
+    try {
+      before[f] = execFileSync("git", ["show", `HEAD:${f}`], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 });
+    } catch {
+      /* new file */
+    }
+    const abs = join(dir, f);
+    if (existsSync(abs)) after[f] = readFileSync(abs, "utf8");
+  }
+  return { before, after };
+}
+
+/** The run directory's result.json fields from a task's record (`files` from git, not the record). */
+export function runResult(rec: TaskRecord, agent: string, files: string[]): RunDir["result"] {
+  const tokens = rec.tokens.input + rec.tokens.output;
+  return {
+    task: rec.id,
+    agent,
+    landed: rec.landed,
+    files,
+    checkPass: rec.check === "none" ? null : rec.check,
+    onSystem: rec.onSystem ? (rec.onSystem.share ?? null) : null,
+    tokens: tokens > 0 ? tokens : null,
+    ms: rec.durationMs,
+    error: rec.error,
+  };
+}
+
+/** Folder name for a task id (`set/id` ids from a second set stay one folder). */
+export function runDirName(id: string): string {
+  return id.replace(/[\\/]/g, "__");
+}
+
+/** Writes `<dir>/result.json`, `<dir>/before/<path>` and `<dir>/after/<path>`; same layout as check.mjs's `writeRunDir`. */
+export function writeRunDir(dir: string, run: RunDir): void {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  for (const [side, files] of [
+    ["before", run.before],
+    ["after", run.after],
+  ] as const)
+    for (const [f, text] of Object.entries(files)) {
+      const abs = join(dir, side, f);
+      if (relative(join(dir, side), abs).startsWith("..")) continue;
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, text);
+    }
+  writeFileSync(join(dir, "result.json"), `${JSON.stringify({ schemaVersion: 1, ...run.result }, null, 2)}\n`);
+}
+
 /** What the runner needs from `@inspa/core` (injected in tests). */
 export interface EvalCore {
   runEdit(opts: { root: string; selection: { src: string }; prompt: string; agent: unknown; checkPass: boolean; timeoutMs: number }): {
@@ -238,7 +336,13 @@ export interface EvalCore {
 }
 
 /** One task: a fresh copy, one runEdit with the check pass on, the record, the copy removed. */
-export async function runTask(core: EvalCore, appDir: string, task: EvalTask, opts: Pick<EvalOptions, "agent" | "model" | "fakeMode">): Promise<TaskRecord> {
+export async function runTask(
+  core: EvalCore,
+  appDir: string,
+  task: EvalTask,
+  opts: Pick<EvalOptions, "agent" | "model" | "fakeMode">,
+  runsDir?: string,
+): Promise<TaskRecord> {
   const dir = freshCopy(appDir);
   const t0 = Date.now();
   let source: string | null;
@@ -248,6 +352,8 @@ export async function runTask(core: EvalCore, appDir: string, task: EvalTask, op
     source = null;
   }
   let event: EvalEvent | null;
+  let files: string[] = [];
+  let sides: Pick<RunDir, "before" | "after"> = { before: {}, after: {} };
   try {
     const job = core.runEdit({
       root: dir,
@@ -260,11 +366,22 @@ export async function runTask(core: EvalCore, appDir: string, task: EvalTask, op
     event = (await job.result) as EvalEvent;
   } catch (e) {
     event = { type: "error", message: (e as Error)?.message ?? String(e) };
+  }
+  try {
+    if (runsDir) {
+      files = changedFiles(dir);
+      sides = captureSides(dir, files);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  const rec = taskRecord(task, event, source);
-  return rec.durationMs ? rec : { ...rec, durationMs: Date.now() - t0 };
+  const rec0 = taskRecord(task, event, source);
+  const rec = rec0.durationMs ? rec0 : { ...rec0, durationMs: Date.now() - t0 };
+  if (runsDir) {
+    const agent = opts.fakeMode ? `${opts.agent} (${opts.fakeMode})` : opts.agent;
+    writeRunDir(join(runsDir, runDirName(task.id)), { result: runResult(rec, agent, files), ...sides });
+  }
+  return rec;
 }
 
 export interface EvalIO {
@@ -299,7 +416,7 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
   const agentLabel = opts.fakeMode ? `${opts.agent} (${opts.fakeMode})` : opts.agent;
   const records: TaskRecord[] = [];
   for (const [i, task] of set.tasks.entries()) {
-    const rec = await runTask(core, set.apps.get(task.set)!, task, opts);
+    const rec = await runTask(core, set.apps.get(task.set)!, task, opts, opts.runs);
     records.push(rec);
     io.err(`[eval] ${i + 1}/${set.tasks.length} ${task.id}: ${rec.pass ? "pass" : `fail (${rec.why})`}\n`);
   }
@@ -309,7 +426,7 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
   writeFileSync(join(opts.out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   writeFileSync(join(opts.out, "report.md"), `${table}\n`);
   io.out(`${table}\n`);
-  io.err(`[eval] report.json and report.md in ${opts.out}\n`);
+  io.err(`[eval] report.json and report.md in ${opts.out}; one run directory per task in ${opts.runs}\n`);
   let code = 0;
   if (opts.baseline && !opts.updateBaseline) {
     if (!existsSync(opts.baseline)) io.out(`No baseline at ${opts.baseline}: nothing to compare with.\n`);

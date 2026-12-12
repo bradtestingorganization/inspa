@@ -9,6 +9,7 @@
 //   5. OV-8 (#561): ⌘↓ and a drag (2 px insertion line, no long task) reorder the header's buttons in the JSX; ⌘Z.
 //   6. OV-9 (#561): a double-click on the page title types into the live app and writes the `title` prop at its call
 //      site; ⌘Z reverts. Text from data says so and nothing becomes editable.
+//      #1622: while a slow text lookup (held 1.5 s) runs, the chip reads "Finding the text…"; a refusal clears it.
 //   7. OV-14 (#487, #912): with the app's frame holding the keyboard, a ⌘-click selects (forwarded as inspa:click, the
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
@@ -609,11 +610,11 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   // No handles while typing, and the chip says so (E06 OV-9).
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · ↵ keeps");
   // The chip sits on the title's box (its left edge), not at the window's corner: just above it, or, the title being at
-  // the frame's top, tucked inside its top-left so the frame's header lane stays clear (V3-02 T-CV-06).
+  // the frame's top (the header lane stays clear, V3-02 T-CV-06), below it and the bar. Never on the text (#1502).
   await expect
     .poll(async () => {
       const [c, s] = [await rectOf(page, "editor-selbar-tag"), await rectOf(page, "editor-sel")];
-      return Math.abs(c.x - s.x) <= 2 && (Math.abs(c.y + c.height - s.y) <= 8 || (c.y >= s.y && c.y - s.y <= 6));
+      return Math.abs(c.x - s.x) <= 2 && (Math.abs(c.y + c.height - s.y) <= 8 || c.y >= s.y + s.height);
     })
     .toBe(true);
   await expect(page.getByTestId("editor-resize-handle")).toHaveCount(0);
@@ -633,6 +634,64 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await undoAfter(page, typed);
   await expect.poll(source, { timeout: 15_000 }).toBe(before);
   await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
+});
+
+function meets(a: { x: number; y: number; width: number; height: number }, b: typeof a) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+test("OV-9: at 80% (⇧2) and 50% the Editing text chip stays off the title near the frame's top, and off the bar (#1502)", async ({ page }) => {
+  await open(page);
+  // The audit's steps: select the frame by its name, ⇧2 (fit selection): 80% in a 1440 × 900 window (a point or two
+  // either way with the panels the canvas restores).
+  await page.getByTestId("editor-frame-header").first().click();
+  await page.keyboard.press("Shift+@");
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(/^(7[6-9]|8[0-4])%$/);
+  const zoom = Number((await page.getByTestId("editor-zoom-pct").textContent())!.replace("%", "")) / 100;
+  await expect
+    .poll(async () => {
+      const a = await frameAt(page);
+      await page.waitForTimeout(50);
+      const b = await frameAt(page);
+      return Math.abs(a.k - zoom) < 0.01 && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < 0.5;
+    })
+    .toBe(true);
+  await focusCanvas(page);
+  const before = source();
+  await doubleClickText(page, "PageHeader", "h1");
+  const app2 = page.frameLocator("iframe.ed-app");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · ↵ keeps");
+  // The chip meets neither the title being typed into nor the bar, whichever side it is on. (At 80% the title is
+  // ~25.5 px under the frame's top on screen, a hair inside the 26 px with no room above; at 82% it is just outside.)
+  const off = async (below: boolean) => {
+    const [c, h, bar] = [await rectOf(page, "editor-selbar-tag"), await appRect(page, "h1"), await rectOf(page, "editor-selbar")];
+    return !meets(c, h) && !meets(c, bar) && (!below || c.y >= h.y + h.height);
+  };
+  await expect.poll(() => off(false)).toBe(true);
+  // Type: End, then " 2026". The chip still clears what is being typed.
+  await page.keyboard.press("End");
+  await page.keyboard.type(" 2026");
+  await expect(app2.locator("h1")).toHaveText("Invoices 2026");
+  await expect.poll(() => off(false)).toBe(true);
+  const typed = editAnswer(page, /^\/api\/text-edit$/);
+  await page.keyboard.press("Enter");
+  await expect.poll(source, { timeout: 15_000 }).toContain('title="Invoices 2026"');
+  await undoAfter(page, typed);
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
+  await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
+  // The no-room-above case, with margin: at 50% the title is ~16 px under the frame's top, inside the 26 px where the
+  // name chip tucks into the box. While typing, the chip goes below the title and the bar instead.
+  await zoomTo(page, 0.5);
+  await focusCanvas(page);
+  await doubleClickText(page, "PageHeader", "h1");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · ↵ keeps");
+  expect((await appRect(page, "h1")).y - (await frameAt(page)).y).toBeLessThan(26);
+  await expect.poll(() => off(true)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
 });
 
 test("OV-9: Esc keeps the typed text (written to the source), ⌘Z reverts it (#906)", async ({ page }) => {
@@ -666,6 +725,55 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
   await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
   await expect(page.getByTestId("editor-selbar-tag")).not.toContainText("Editing text");
+  await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
+  expect(source()).toBe(before);
+});
+
+/** Holds every `GET /api/text` (where the text is written) for `ms`, as a busy dev server would (#1285). */
+async function slowTextLookup(page: Page, ms: number) {
+  await page.route(
+    (url) => url.pathname === "/api/text",
+    async (route) => {
+      await new Promise((r) => setTimeout(r, ms));
+      await route.continue();
+    },
+  );
+}
+
+test("OV-9 (#1622): while a slow text lookup runs the chip says Finding the text…, then the text is editable", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  await slowTextLookup(page, 1500);
+  const chip = page.getByTestId("editor-selbar-tag");
+  const app2 = page.frameLocator("iframe.ed-app");
+  await doubleClickText(page, "PageHeader", "h1");
+  // The lookup is still running: the selection shows it is working, and nothing is editable yet.
+  await expect(chip).toHaveText("Finding the text…", { timeout: 1400 });
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
+  // Then the lookup answers and typing begins as usual.
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(chip).toHaveText("Editing text · ↵ keeps");
+  // ↵ with nothing typed ends it with no change.
+  await page.keyboard.press("Enter");
+  await expect(chip).not.toContainText("Editing text");
+  await expect(chip).not.toContainText("Finding");
+  expect(source()).toBe(before);
+});
+
+test("OV-9 (#1622): a slow lookup that is refused clears Finding the text… and says why", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  await slowTextLookup(page, 1500);
+  const chip = page.getByTestId("editor-selbar-tag");
+  await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
+  await expect(chip).toHaveText("Finding the text…", { timeout: 1400 });
+  await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
+  await expect(chip).not.toContainText("Finding");
+  await expect(chip).not.toContainText("Editing text");
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
   expect(source()).toBe(before);
 });
