@@ -32,6 +32,7 @@ import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js"
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { FirstEditHint } from "./FirstEditHint.js";
 import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
@@ -43,13 +44,14 @@ import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from 
 import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
-import { cameraNudge } from "./panels/geometry.js";
+import { cameraNudge, frameBox, RAIL_BOTTOM, RAIL_TOP } from "./panels/geometry.js";
+import { BOTTOM as SHEET_BOTTOM, TOP as SHEET_TOP } from "./inspector/glide.js";
 import type { CameraRequest } from "./cameraRequest.js";
 import type { ViewStore } from "./view.js";
 import {
   boundCamera,
   boxesInMarquee,
-  clearOnX,
+  clearOfChrome,
   fitFrames,
   gridSpacing,
   keepInSafe,
@@ -58,6 +60,7 @@ import {
   toCanvas,
   zoomCameraTo,
   type Camera as CamState,
+  type ChromeRows,
   type Insets,
 } from "./camera.js";
 import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
@@ -294,6 +297,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <FlowRecorder />
       <BuildBanner />
       <EmptyCanvas />
+      <FirstEditHint />
       <PagesBar />
       <PinDialog />
       <ChromeNotice />
@@ -337,7 +341,8 @@ function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivEle
  *
  * Making room for a selection is the chrome's own: the rail's MO-LS-4 (a panel opening over the selected frame) and
  * the inspector's MO-INS-1 (opening over the selection). With frames selected, the canvas moves only when the
- * selection is already clear of the new chrome (so the chrome doesn't move), keeping the other whole frames clear too
+ * selection is already clear of the new chrome itself (so the chrome doesn't move; in the safe area's 24 px band counts
+ * as clear, #1157 part 3), keeping the other whole frames clear too
  * (the audit's /invoices selected, then the inspector opening over /settings); an element selected inside a frame
  * leaves the camera to the inspector. Such a move has no way back on close (MO-INS-2 keeps the camera).
  */
@@ -377,6 +382,15 @@ function useSafeAreaCamera(
       if (t && selGlide && near(t, selGlide)) motion.stop();
       selGlide = null;
     };
+    // The safe area's margin band counts as clear of the chrome only at xl, where the chrome is drawn at its stores'
+    // widths (camera.ts clearOfChrome); at lg and md (windowSize's data-size) the gate stays strict.
+    const band = () => (el.closest<HTMLElement>('[data-testid="editor"]')?.dataset.size ?? "xl") === "xl";
+    // The rows the side panel (MO-LS-4) and the inspector (MO-INS-1) cover: a selection above or below one is never
+    // under it, so it is the canvas's to make room around, as the chrome won't move for it (#1157 part 4).
+    const rows = (h: number): ChromeRows => ({
+      left: { top: RAIL_TOP, bottom: h - RAIL_BOTTOM },
+      right: { top: SHEET_TOP, bottom: h - SHEET_BOTTOM },
+    });
     // A marquee in progress (useCanvasInput marks the root), or a frame dragged by its header.
     const gesture = () => el.dataset.marquee !== undefined || !!view.getState().dragging;
     // The opening's move, from the safe area `prev` to `s`: keep the whole frames clear of the new chrome (MO-CV-3).
@@ -387,23 +401,24 @@ function useSafeAreaCamera(
       if ((overlay?.getState().selection.length ?? 0) > 0) return;
       const ids = new Set(v.selection);
       if (v.selected) ids.add(v.selected);
-      const keep = framesRef.current.filter((f) => ids.has(f.id));
+      // With their header lanes, as the chrome measures the selection (frameRect, frameBox).
+      const keep = framesRef.current.filter((f) => ids.has(f.id)).map(frameBox);
       if (ids.size > 0 && keep.length === 0) return;
       // The selection is covered: the chrome shifts the camera for it (MO-LS-4, MO-INS-1), so the canvas's own glide,
       // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift. Nor does
       // the canvas move under a drag that made or carries the selection (a marquee, a frame dragged by its header): the
       // frames would slide away from the pointer mid-gesture.
-      if (keep.length && (gesture() || pressing || !clearOnX(cam, keep, s, w))) {
+      if (keep.length && (gesture() || pressing || !clearOfChrome(cam, keep, s, w, band(), rows(h)))) {
         if (gesture() && pressing) dragged = true;
         stopSelGlide();
         // A press that may still become a drag: decide on its release (a click makes the room then, a drag never).
-        if (pressing && !gesture() && clearOnX(cam, keep, s, w)) held ??= prev;
+        if (pressing && !gesture() && clearOfChrome(cam, keep, s, w, band(), rows(h))) held ??= prev;
         return;
       }
       // A panel that leaves frames wider than the new safe area fits them in it, zooming out (V3-02 MO-CV-3, #1157).
       // CS-1 States say a panel never zooms: the two disagree, so the shipped #1157 behaviour stays until product
       // settles it (#1526 comment).
-      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep, band(), rows(h));
       if (!to) return;
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
@@ -615,14 +630,12 @@ function FrameAura({ frame: f }: { frame: Frame }) {
       {aura.state === "open" && aura.tags.length > 0 && (
         <div className="ed-agenttags">
           {aura.tags.map((t) => {
-            const parts: string[] = t.who ? [t.who] : [];
+            // V3-09 agent tag: "Claude Code · step 2 of 4". A teammate's run names them; your own says nothing more.
+            const parts: string[] = t.who && t.who !== "You" ? [t.who] : [];
             if (t.simple) {
               const label = t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
               parts.push(`Working on ${label}`);
-            } else {
-              if (t.target) parts.push(t.target);
-              if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
-            }
+            } else if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
             const rest = parts.join(" · ");
             return (
               <button

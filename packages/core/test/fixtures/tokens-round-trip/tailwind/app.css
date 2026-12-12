@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+/* Brand palette: keep in sync with the logo */
+@theme {
+  --color-brand: oklch(0.62 0.19 259);   /* primary */
+  --color-ink:#111827;
+  --color-surface: #ffffff;
+  --color-accent: var(--color-brand);
+
+  --spacing: 0.25rem;
+  --radius-card: 12px;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui;
+}
+
+.dark {
+  --color-surface: #0b0d12;
+  --color-ink: #f3f4f6;
+}
+
+@layer components {
+  .card { background: var(--color-surface); border-radius: var(--radius-card); }
+}

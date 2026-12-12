@@ -53,14 +53,7 @@ export interface DoctorDeps {
   pluginInstallCommand?: string;
 }
 
-export const VITE_CONFIG_NAMES = [
-  "vite.config.ts",
-  "vite.config.mts",
-  "vite.config.js",
-  "vite.config.mjs",
-  "vite.config.cts",
-  "vite.config.cjs",
-] as const;
+export const VITE_CONFIG_NAMES = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs", "vite.config.cts", "vite.config.cjs"] as const;
 
 export const CLAUDE_SDK = "@anthropic-ai/claude-agent-sdk";
 /** The OpenAI Codex SDK (#530); same value as `OPENAI_SDK` in agent/openai.ts. */
@@ -254,7 +247,7 @@ export function checkAgent(cwd: string, deps: DoctorDeps, moduleDirs: readonly s
       ok: false,
       severity: "error",
       message: `Agent: ${name}, but ${sdk} (which ships with Inspa) is missing, so the install is incomplete.`,
-      fix: "Reinstall Inspa: run `npm ci` in the Inspa folder (or `npx inspa@latest`).",
+      fix: "Reinstall Inspa: run `npm ci` in the Inspa folder.",
     };
   }
   return { id: "agent", ok: true, message: `Agent: ${name === "openai" ? "openai (OpenAI Codex)" : name} (${sdk} found)` };
@@ -322,8 +315,7 @@ export function claudeSignInStatus(deps: DoctorDeps): SignInStatus {
 }
 
 /** The one thing a designer must do by hand for the OpenAI provider (#530). */
-export const OPENAI_SIGN_IN_FIX =
-  "Run `npx codex login` in the Inspa folder and sign in with ChatGPT (once), or set OPENAI_API_KEY.";
+export const OPENAI_SIGN_IN_FIX = "Run `npx codex login` in the Inspa folder and sign in with ChatGPT (once), or set OPENAI_API_KEY.";
 
 /**
  * Is OpenAI Codex usable? Checked from files and env only, never by calling the agent:

@@ -13,6 +13,7 @@ import {
   MAX_WARM,
   planDetail,
   showSkeleton,
+  showSnapshotSkeleton,
   SKELETON_MS,
   tierChange,
   warmFrames,
@@ -262,6 +263,17 @@ describe("showSkeleton", () => {
     expect(showSkeleton(300, false, false)).toBe(true);
     expect(showSkeleton(5000, true, false)).toBe(false);
     expect(showSkeleton(5000, false, true)).toBe(false);
+  });
+});
+
+// #1419 (E03 SH-3, SH-6): a tile still on its way is never a bare white box.
+describe("showSnapshotSkeleton", () => {
+  it("only after 300 ms while the tile is pending, kept while it crossfades in, never once it is in", () => {
+    expect(showSnapshotSkeleton(0, true, false)).toBe(false);
+    expect(showSnapshotSkeleton(299, true, false)).toBe(false);
+    expect(showSnapshotSkeleton(300, true, false)).toBe(true);
+    expect(showSnapshotSkeleton(0, false, true)).toBe(true);
+    expect(showSnapshotSkeleton(5000, false, false)).toBe(false);
   });
 });
 

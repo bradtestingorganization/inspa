@@ -24,6 +24,8 @@ export interface FrameBox {
   width: number;
   height: number;
   delayMs?: number;
+  /** The whole frame (a screen run, an open run's planned screen): x, y, width and height are not used. */
+  fill?: boolean;
 }
 
 interface FramesRunState {

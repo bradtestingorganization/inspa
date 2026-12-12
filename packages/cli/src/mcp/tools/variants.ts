@@ -45,12 +45,13 @@ import { lockedRefusal } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
+import { inspaHere } from "../../inspa-command.js";
 
 export const MIN_COUNT = MAKE_OPTIONS_MIN;
 export const MAX_COUNT = MAKE_OPTIONS_MAX;
 export const DEFAULT_COUNT = MAKE_OPTIONS_DEFAULT;
 
-export const OPEN_HINT = "Open them side by side: run `npx inspa` and press Options.";
+export const OPEN_HINT = `Open them side by side: run \`${inspaHere()}\` and press Options.`;
 
 /** What the tool returns per option. */
 export interface McpVariant {
