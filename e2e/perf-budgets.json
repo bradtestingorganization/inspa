@@ -90,8 +90,8 @@
       "p95": 100
     },
     "longTaskV2": {
-      "$comment": "Reported only: in #1414's baseline (#180's method) it read over its 50 ms budget in 25 of 96 perf jobs from 17:30 UTC on 2026-11-29 to 13:52 UTC on 2026-12-11 (20 of them over its 60 ms fail line), every one on a fit machine (5 of 23 on main-e2e: 57.4, 99.4, 417.7, 122.7 and 70.5 ms; the other 71 read 0): one long-animation-frame in the editor's document with no script, style or render time (all 'other'). A gap in the product: #1431 (the editor lane's) finds it, then this row is enforced.",
-      "label": "Longest main-thread task during hover and drag, new editor (longtask and long-animation-frame observer, longest of 40 hovers, marquee drags and drag pans; 0 = none over 50 ms)",
+      "$comment": "Reported only: in #1414's baseline (#180's method) it read over its 50 ms budget in 25 of 96 perf jobs from 17:30 UTC on 2026-11-29 to 13:52 UTC on 2026-12-11 (20 of them over its 60 ms fail line), every one on a fit machine (5 of 23 on main-e2e: 57.4, 99.4, 417.7, 122.7 and 70.5 ms; the other 71 read 0): one long-animation-frame in the editor's document with no script, style or render time (all 'other') and a blocking duration of 0. #1431 named the cause: no main-thread task at all, the main thread idle while the frame waited for its rendering opportunity (a task in the live frame shows as a `longtask` and a blocking duration over 0; a main-thread heartbeat ran every few ms through such frames). Since #1431 it reads the time the page owns in a task or frame, as T-MO-08 does (#1135: a `longtask` whole, a long animation frame's scripts plus its render), so it can be 1-50 ms as well as 0 or over 50. It is enforced once main's perf runs read it under 50 ms in 20 consecutive jobs on fit machines (#1431).",
+      "label": "Longest main-thread task during hover and drag, new editor (time the page owns: longtask whole, long-animation-frame script + render; longest of 40 hovers, marquee drags and drag pans; 0 = no entry over 50 ms)",
       "p95": 50,
       "enforce": false
     },

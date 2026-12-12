@@ -151,85 +151,257 @@ class NoQaGate(unittest.TestCase):
         self.assertEqual(set(calls), {"GET"})
 
 
-class PrMergeQueue(unittest.TestCase):
-    def run_merge(self, rules, graphql_ok=True, ccr_ok=True):
-        calls = []
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"  # biome.json leaves fixtures/ unformatted
 
-        def gh(method, path, body=None, ok404=False):
-            calls.append((method, path))
-            if method == "GET" and path.endswith("/pulls/40"):
-                return fake_pr()
-            if method == "GET" and "/rules/branches/main" in path:
-                if isinstance(rules, Exception):
-                    raise rules
-                return rules
-            if method == "PUT" and path.endswith("/ccr/auto_merge"):
-                if not ccr_ok:
-                    raise RuntimeError("404 Not Found")
-                return {}
-            if method == "PUT" and path.endswith("/pulls/40/merge"):
-                return {"merged": True}
-            if method == "GET" and "/compare/" in path:
-                return {"ahead_by": 0, "files": []}  # main has not moved since the PR's base
-            if method == "GET" and ("/actions/variables/" in path or "/comments" in path):
-                return None  # no kill switch set, no earlier update onto main
-            raise AssertionError(f"unexpected gh {method} {path}")
 
-        def graphql(query, **variables):
-            calls.append(("GRAPHQL", variables.get("id")))
-            if not graphql_ok:
-                raise RuntimeError("GraphQL is not available (HTTP 403)")
-            return {"data": {"enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}}
+class FakeQueue:
+    """GitHub as pr-merge's merge-queue path reads it (#1744): the PR (auto_merge), its timeline, merge_group runs
+    (filtered by `created>=` and paged like the REST API), main-e2e, and the two enqueue routes. A fake clock: sleep
+    moves it on. `ccr` is what the auto-merge REST route does: "sticks" sets auto_merge, "noop" returns OK and changes
+    nothing (what #1698 saw), "refused" raises."""
 
-        notes = []
+    def __init__(self, pr, at, timeline=(), runs=(), rules=({"type": "merge_queue"},), graphql_ok=True, ccr="sticks",
+                 main_red=False):
+        self.pr, self.timeline, self.runs, self.rules = dict(pr), list(timeline), list(runs), rules
+        self.clock = board.parse_time(at)
+        self.graphql_ok, self.ccr, self.main_red = graphql_ok, ccr, main_red
+        self.calls, self.notes, self.slept = [], [], 0
+
+    def stamp(self):
+        return self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def gh(self, method, path, body=None, ok404=False):
+        self.calls.append((method, path))
+        n = self.pr["number"]
+        if method == "GET" and path.endswith(f"/pulls/{n}"):
+            return dict(self.pr)
+        if method == "GET" and "/rules/branches/main" in path:
+            if isinstance(self.rules, Exception):
+                raise self.rules
+            return self.rules
+        if method == "GET" and f"/issues/{n}/timeline" in path:
+            page = int(re.search(r"&page=(\d+)", path).group(1))
+            seen = [e for e in self.timeline if not e.get("created_at") or board.parse_time(e["created_at"]) <= self.clock]
+            return seen[(page - 1) * 100:page * 100]
+        if method == "GET" and "/actions/runs?event=merge_group" in path:
+            since = board.parse_time(re.search(r"created=>=([\w:-]+)", path).group(1))
+            page = int(re.search(r"&page=(\d+)", path).group(1))
+            got = [r for r in self.runs if since <= board.parse_time(r["created_at"]) <= self.clock]
+            got.sort(key=lambda r: r["created_at"], reverse=True)
+            return {"total_count": len(got), "workflow_runs": got[(page - 1) * 100:page * 100]}
+        if method == "GET" and "/actions/workflows/main-e2e.yml/runs" in path:
+            c = "failure" if self.main_red else "success"
+            return {"workflow_runs": [{"conclusion": c, "head_sha": "f00d", "html_url": "https://example.test/e2e"}]}
+        if method == "PUT" and path.endswith("/ccr/auto_merge"):
+            if self.ccr == "refused":
+                raise RuntimeError("404 Not Found")
+            if self.ccr == "sticks":
+                self.pr["auto_merge"] = {"enabled_by": {"login": "bot"}, "merge_method": "squash"}
+                self.timeline.append({"event": "auto_merge_enabled", "created_at": self.stamp(),
+                                      "actor": {"login": "bot"}})
+            return {}
+        if method == "PUT" and path.endswith(f"/pulls/{n}/merge"):
+            return {"merged": True}
+        if method == "GET" and "/compare/" in path:
+            return {"ahead_by": 0, "files": []}  # main has not moved since the PR's base
+        if method == "GET" and ("/actions/variables/" in path or "/comments" in path):
+            return None  # no kill switch set, no earlier update onto main
+        raise AssertionError(f"unexpected gh {method} {path}")
+
+    def graphql(self, query, **variables):
+        self.calls.append(("GRAPHQL", variables.get("id")))
+        if not self.graphql_ok:
+            raise RuntimeError("GraphQL is not available (HTTP 403)")
+        self.timeline.append({"event": "added_to_merge_queue", "created_at": self.stamp(), "actor": {"login": "bot"}})
+        return {"data": {"enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}}
+
+    def sleep(self, s):
+        self.slept += 1
+        self.clock += dt.timedelta(seconds=s)
+
+    def pr_merge(self, confirm=None):
         out = io.StringIO()
+        a = argparse.Namespace(number=self.pr["number"], minutes=1)
+        if confirm is not None:
+            a.confirm_minutes = confirm
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
-                mock.patch.object(board, "gh", gh), mock.patch.object(board, "graphql", graphql), \
-                mock.patch.object(board, "wait_head", lambda n, m, sha=None: ("abc123", dict(GREEN))), \
-                mock.patch.object(board, "comment", lambda n, text: notes.append((n, text))), \
-                contextlib.redirect_stdout(out):
-            board.cmd_pr_merge(argparse.Namespace(number=40, minutes=1))
-        return out.getvalue(), calls, notes
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "graphql", self.graphql), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: (self.pr["head"]["sha"], dict(GREEN))), \
+                mock.patch.object(board, "comment", lambda n, text: self.notes.append((n, text))), \
+                mock.patch.object(board, "now", lambda: self.clock), \
+                mock.patch.object(board.time, "time", lambda: self.clock.timestamp()), \
+                mock.patch.object(board.time, "sleep", self.sleep), contextlib.redirect_stdout(out):
+            board.cmd_pr_merge(a)
+        return out.getvalue()
+
+    def enqueued(self):
+        return [c for c in self.calls if c[0] == "GRAPHQL" or c[1].endswith("/ccr/auto_merge")]
+
+
+def queue_pr(**kw):
+    return dict(fake_pr(), auto_merge=None, merged=False, **kw)
+
+
+class PrMergeQueue(unittest.TestCase):
+    AT = "2026-12-12T03:00:00Z"
 
     def test_queue_off_merges_directly_as_before(self):
-        out, calls, notes = self.run_merge([{"type": "pull_request"}, {"type": "required_status_checks"}])
+        f = FakeQueue(queue_pr(), self.AT, rules=[{"type": "pull_request"}, {"type": "required_status_checks"}])
+        out = f.pr_merge()
         self.assertIn("path: direct merge on main", out)
         self.assertIn("MERGED #40", out)
-        self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
-        self.assertNotIn("GRAPHQL", [c[0] for c in calls])
-        self.assertEqual(len(notes), 2)
-        self.assertEqual(notes[0][0], 40)
-        self.assertIn("Merged as is", notes[0][1])
-        self.assertEqual(notes[1], (128, "PR #40 merged."))
+        self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+        self.assertNotIn("GRAPHQL", [c[0] for c in f.calls])
+        self.assertEqual(len(f.notes), 2)
+        self.assertEqual(f.notes[0][0], 40)
+        self.assertIn("Merged as is", f.notes[0][1])
+        self.assertEqual(f.notes[1], (128, "PR #40 merged."))
 
     def test_no_rules_or_unreadable_rules_count_as_off(self):
         for rules in ([], None, RuntimeError("gh api GET rules: HTTP 500")):
-            out, calls, _ = self.run_merge(rules)
-            self.assertIn("MERGED #40", out)
-            self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
+            f = FakeQueue(queue_pr(), self.AT, rules=rules)
+            self.assertIn("MERGED #40", f.pr_merge())
+            self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
 
-    def test_queue_required_enqueues_instead_of_merging(self):
-        out, calls, notes = self.run_merge([{"type": "merge_queue", "parameters": {"merge_method": "SQUASH"}}])
+    def test_queue_required_enqueues_and_says_queued_only_with_the_entry_seen(self):
+        f = FakeQueue(queue_pr(), self.AT)
+        out = f.pr_merge()
         self.assertIn("path: merge queue on main (GraphQL enqueuePullRequest)", out)
-        self.assertIn("QUEUED #40", out)
+        self.assertIn("QUEUED #40: in the queue: added_to_merge_queue at 2026-12-12T03:00:00Z", out)
         self.assertNotIn("MERGED", out)
-        self.assertIn(("GRAPHQL", "PR_kwDOtest"), calls)
-        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
-        self.assertEqual(len(notes), 1)
-        self.assertIn("merge queue", notes[0][1])
+        self.assertIn(("GRAPHQL", "PR_kwDOtest"), f.calls)
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+        self.assertEqual(len(f.notes), 1)
+        self.assertEqual(f.notes[0][0], 128)
+        self.assertIn("merge queue", f.notes[0][1])
+        self.assertEqual(f.slept, 0)  # seen on the first look: no wait
 
     def test_queue_required_without_graphql_uses_auto_merge_route(self):
-        out, calls, _ = self.run_merge([{"type": "merge_queue"}], graphql_ok=False)
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=False)
+        out = f.pr_merge()
         self.assertIn("auto-merge, REST ccr route", out)
-        self.assertIn("QUEUED #40", out)
-        self.assertIn(("PUT", "repos/o/r/pulls/40/ccr/auto_merge"), calls)
-        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
+        self.assertIn("QUEUED #40: in the queue: auto-merge on (enabled by bot)", out)
+        self.assertIn(("PUT", "repos/o/r/pulls/40/ccr/auto_merge"), f.calls)
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_an_enqueue_that_returns_ok_but_leaves_no_entry_is_stuck_not_queued(self):
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=False, ccr="noop")
+        out = f.pr_merge(confirm=2)
+        self.assertNotIn("QUEUED", out)
+        self.assertIn("STUCK #40: auto-merge, REST ccr route returned OK, but after 2 min GitHub shows no entry: "
+                      "not in the queue: auto_merge is null", out)
+        self.assertGreaterEqual(f.slept, 3)  # it looked again for the whole confirm window
+        self.assertEqual(f.notes[0][0], 128)
+        self.assertIn("STUCK", f.notes[0][1])
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
 
     def test_queue_required_but_no_route_falls_back_and_says_so(self):
-        out, calls, _ = self.run_merge([{"type": "merge_queue"}], graphql_ok=False, ccr_ok=False)
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=False, ccr="refused")
+        out = f.pr_merge()
         self.assertIn("QUEUE_UNAVAILABLE", out)
         self.assertIn("path: direct merge on main", out)
-        self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
+        self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_already_merged_by_the_queue(self):
+        f = FakeQueue(queue_pr(), self.AT)
+        f.pr["merged"] = True
+        out = f.pr_merge()
+        self.assertIn("MERGED #40 (by the merge queue)", out)
+        self.assertEqual(f.enqueued(), [])
+
+    def test_removed_from_the_queue_is_dropped_and_enqueued_again(self):
+        tl = [{"event": "added_to_merge_queue", "created_at": "2026-12-12T02:00:00Z", "actor": {"login": "a"}},
+              {"event": "removed_from_merge_queue", "created_at": "2026-12-12T02:20:00Z", "actor": {"login": "b"}}]
+        f = FakeQueue(queue_pr(), self.AT, timeline=tl)
+        out = f.pr_merge()
+        self.assertIn("DROPPED #40: removed_from_merge_queue at 2026-12-12T02:20:00Z by b; enqueueing it again", out)
+        self.assertIn("QUEUED #40: in the queue: added_to_merge_queue at 2026-12-12T03:00:00Z", out)
+        self.assertEqual(len(f.enqueued()), 1)
+
+
+class RecordedQueue1698(unittest.TestCase):
+    """#1744 on GitHub's real REST answers for PR #1698 (tools/fixtures/merge_queue_1698.json, recorded 12 Dec):
+    added to the queue at 01:08:58, auto_merge null, no merge group of its own until 03:35 while ~30 other groups
+    failed on main's lint; then its own groups failed and were rebuilt every few minutes."""
+
+    def setUp(self):
+        self.rec = json.loads((FIXTURES / "merge_queue_1698.json").read_text())
+
+    def fake(self, at, **kw):
+        pr = dict(self.rec["pull"], body="Ticket #1681\n\nCloses #1681")
+        return FakeQueue(pr, at, timeline=self.rec["timeline"], runs=self.rec["merge_group_runs"],
+                         graphql_ok=kw.pop("graphql_ok", False), ccr=kw.pop("ccr", "noop"), **kw)
+
+    def test_the_recording_is_what_the_ticket_describes(self):
+        added = [e for e in self.rec["timeline"] if e["event"] == "added_to_merge_queue"]
+        self.assertEqual([e["created_at"] for e in added], ["2026-12-12T01:08:58Z"])
+        self.assertIsNone(self.rec["pull"]["auto_merge"])
+        mine = [r for r in self.rec["merge_group_runs"] if board.group_pr(r) == 1698]
+        self.assertEqual(min(r["created_at"] for r in mine), "2026-12-12T03:35:16Z")
+
+    def test_at_0310_it_is_stuck_with_the_evidence_not_queued(self):
+        f = self.fake("2026-12-12T03:10:00Z")
+        out = f.pr_merge()
+        self.assertNotIn("QUEUED", out)
+        line = next(l for l in out.splitlines() if l.startswith("STUCK #1698"))
+        self.assertIn("added_to_merge_queue at 2026-12-12T01:08:58Z by kaiserarg, 121 min ago, and no merge group has "
+                      "run for it since", line)
+        self.assertRegex(line, r"\d+ merge group runs for \d+ other PRs ran meanwhile \(#\d+")
+        self.assertIn("auto_merge is null", line)
+        self.assertEqual(f.enqueued(), [])  # an entry GitHub already holds is not enqueued again
+        self.assertEqual(f.notes[0][0], 1681)
+        self.assertIn("STUCK", f.notes[0][1])
+
+    def test_a_bug_fix_while_main_is_red_says_so_and_recommends_a_direct_merge_or_a_jump(self):
+        f = self.fake("2026-12-12T03:10:00Z")
+        out = f.pr_merge()
+        fix = next(l for l in out.splitlines() if l.startswith("MAIN_RED_FIX"))
+        self.assertIn("the last 3 finished merge groups of other PRs all failed", fix)
+        self.assertIn("#1698 is labelled bug", fix)
+        self.assertIn("merge it directly", fix)
+        self.assertIn("jump the queue", fix)
+        self.assertIn(fix, f.notes[0][1])  # the ticket's STUCK comment carries the advice too
+
+    def test_main_red_from_main_e2e_counts_too_and_no_bug_label_means_no_advice(self):
+        f = self.fake("2026-12-12T01:20:00Z", main_red=True)  # few groups yet: main-e2e says main is red
+        f.pr["labels"] = [{"name": "bug"}]
+        self.assertIn("MAIN_RED_FIX: main is red (main-e2e on `f00d`", f.pr_merge())
+        f = self.fake("2026-12-12T03:10:00Z")
+        f.pr["labels"] = [{"name": "P1"}]
+        out = f.pr_merge()
+        self.assertIn("STUCK #1698", out)
+        self.assertNotIn("MAIN_RED_FIX", out)
+
+    def test_soon_after_entering_it_is_queued_and_waiting(self):
+        out = self.fake("2026-12-12T01:15:00Z").pr_merge()
+        self.assertIn("QUEUED #1698: in the queue: added_to_merge_queue at 2026-12-12T01:08:58Z by kaiserarg, 6 min ago",
+                      out)
+
+    def test_while_its_own_group_runs_it_is_queued_with_the_run(self):
+        f = self.fake("2026-12-12T04:06:00Z")
+        out = f.pr_merge()
+        self.assertIn("QUEUED #1698: its merge group is in_progress: https://github.com/", out)
+        self.assertIn("pr-1698-ea50e39", "".join(r["head_branch"] for r in self.rec["merge_group_runs"]))
+        self.assertEqual(f.enqueued(), [])
+
+    def test_a_group_that_just_failed_is_waiting_for_the_rebuild(self):
+        out = self.fake("2026-12-12T04:04:00Z").pr_merge()  # its group of 04:01:49 failed; the next came at 04:05:30
+        self.assertIn("QUEUED #1698: its last merge group failed (failure", out)
+
+    def test_a_failed_group_with_none_after_it_is_dropped_and_enqueued_again(self):
+        f = self.fake("2026-12-12T03:50:00Z", graphql_ok=True)  # its 03:43:51 group failed; nothing until 03:51:39
+        out = f.pr_merge()
+        self.assertIn("DROPPED #1698: its last merge group failed (failure, https://github.com/", out)
+        self.assertIn("6 min ago) and none has run for it since; auto_merge is null; enqueueing it again", out)
+        self.assertIn("QUEUED #1698: in the queue: added_to_merge_queue at 2026-12-12T03:50:00Z", out)
+        self.assertEqual(len(f.enqueued()), 1)
+
+    def test_dropped_and_the_enqueue_leaves_no_trace_is_stuck(self):
+        f = self.fake("2026-12-12T03:50:00Z")  # no GraphQL here; the REST auto-merge route answers OK, does nothing
+        out = f.pr_merge(confirm=1)
+        self.assertIn("DROPPED #1698", out)
+        self.assertIn("STUCK #1698: auto-merge, REST ccr route returned OK, but after 1 min GitHub shows no entry", out)
+        self.assertNotIn("QUEUED", out)
 
 
 class PagedComments:
@@ -1318,9 +1490,10 @@ class MergeCheckWorkflow(unittest.TestCase):
 
 class BatchRepo:
     """#655: several open PRs (41, 42, 43; tickets 141..143) and main as a list of commits. Each PR was green in a
-    merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again."""
+    merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again.
+    `fresh` (#1642): no PR has had a merge-check yet; each is based on main00, so each needs its first one."""
 
-    def __init__(self, test, members=(41, 42, 43), log="noise\n"):
+    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False):
         self.test, self.log = test, log
         self.main_hist = [("main00", []), ("main01", ["packages/core/src/agent/leases.ts"])]
         self.prs = {n: {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
@@ -1330,7 +1503,7 @@ class BatchRepo:
         self.checks = []
         self.locks, self.lock_ids, self.lock_log = [], 1000, []  # #655: dispatch-lock comments on the status issue
         self.parts, self.tickets = set(), {}  # #787: PRs opened as parts (no Closes); ticket number -> labels
-        for n in members:  # each PR's own earlier run: green on main00
+        for n in () if fresh else members:  # each PR's own earlier run: green on main00
             self.comments[n].append((f"<!-- merge-check head=head{n} base=main00 -->\nRunning...", stamp(40)))
             self.checks.append(self.run(board.check_title(n, f"head{n}", "main00"), "completed", "success"))
 
@@ -1508,14 +1681,20 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual(len(r.dispatches), 1)  # one run for three PRs, however often pr-merge is called
         self.assertEqual(r.merged, [])
 
-    def test_a_pr_with_no_check_of_its_own_yet_or_not_behind_is_not_a_mate(self):
+    def test_a_pr_with_no_check_of_its_own_that_main_did_not_overlap_or_not_behind_is_not_a_mate(self):
         r = BatchRepo(self)
-        r.comments[43] = []  # never through pr-merge's check path: its own pr-merge judges it first
+        r.comments[43] = []  # no check yet (#1642), but main01 does not overlap it: it merges as is, no run needed
+        r.prs[43]["files"] = ["packages/kit/src/f43.ts"]
         r.comments[42][0] = ("<!-- merge-check head=head42 base=main01 -->\nRunning...", stamp(5))
         r.checks.append(r.run(board.check_title(42, "head42", "main01")))  # already on the current main
         out = r.pr_merge(41)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
+
+    def test_a_green_pr_with_no_check_of_its_own_yet_that_needs_one_is_a_mate(self):
+        r = BatchRepo(self)
+        r.comments[43] = []  # #1642: never checked, main01 overlaps it: its first check is this batch
+        self.batched(r)
 
     def test_a_green_batch_merges_all_three_in_order_with_no_second_dispatch(self):
         r = BatchRepo(self)
@@ -1751,13 +1930,15 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual(r.merged, [])
         self.assertIn("BATCH_STOPPED: #42: #41, checked before it in its batch, did not land", out)
         # 43 does not overlap other1, but its own pr-merge would stop at 41 too: one run for 42 and 43, not two.
-        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "other1",
-                                            "batch": "42:head42 43:head43", "batch_prs": "42,43"})
+        # 41's new head has no check of its own yet and main moved under it (#1642): it joins as its first check.
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41b", "base": "other1",
+                                            "batch": "41:head41b 42:head42 43:head43", "batch_prs": "41,42,43"})
         self.assertEqual(len(r.dispatches), 2)
 
     def test_a_member_its_own_pr_merge_will_land_from_the_batch_is_not_a_mate(self):
         r = BatchRepo(self, members=(41, 42, 43, 44))
-        r.comments[44] = []  # 44 has no check of its own yet, so it is not in the batch
+        r.comments[44] = []  # 44 has no check of its own yet and main01 does not overlap it: not in the batch
+        r.prs[44]["files"] = ["packages/kit/src/f44.ts"]
         r.pr_merge(41)
         self.assertEqual(r.dispatches[-1]["batch_prs"], "41,42,43")
         r.finish("success")
@@ -1853,6 +2034,109 @@ class PrMergeBatch(unittest.TestCase):
             board.dispatch_check(41, "head41", "main", "its batch went red", alone=True)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertEqual([k for k in r.lock_log if k[0] in ("take", "release")], [])
+
+
+class PrMergeFirstCheckBatch(unittest.TestCase):
+    """#1642: with one merge-check per head (MAX_CHECKS = 1, #1135), green PRs that each need their FIRST check on the
+    same main share one batch run (#655) instead of one run each; a red batch sends them to runs of their own."""
+
+    def setUp(self):
+        patcher = mock.patch.object(board, "MAX_CHECKS", 1)  # the default since #1135: the cap is not raised
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    BATCH = {"pr": "41", "head": "head41", "base": "main01", "batch": "41:head41 42:head42 43:head43",
+             "batch_prs": "41,42,43"}
+
+    def test_three_green_prs_needing_a_first_check_make_one_batch_dispatch_and_merge_with_it(self):
+        r = BatchRepo(self, fresh=True)
+        out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [self.BATCH])
+        self.assertIn("PENDING: check runs on main main01 plus #41, #42, #43 in one batch", out)
+        for n in (41, 42, 43):
+            self.assertIn("<!-- merge-check head=head%d base=main01 batch=41:head41,42:head42,43:head43 -->" % n,
+                          r.comments[n][-1][0])
+        for n in (42, 43):  # the mates' own pr-merge joins the batch: no run of their own
+            self.assertIn("PENDING: check on main main01 plus head", r.pr_merge(n))
+        self.assertEqual(len(r.dispatches), 1)
+        r.finish("success")
+        out = r.pr_merge(43)
+        self.assertEqual(r.merged, [41, 42, 43])
+        self.assertEqual(len(r.dispatches), 1)  # one merge-check run landed three PRs
+        for n in (41, 42, 43):
+            self.assertIn(f"MERGED #{n}", out)
+
+    def test_a_red_batch_of_first_checks_sends_no_one_back_and_each_gets_its_own_run(self):
+        r = BatchRepo(self, fresh=True, log="noise\nFAIL packages/core/test/x.test.ts\n")
+        r.pr_merge(41)
+        r.finish("failure")
+        for n in (41, 42, 43):
+            out = r.pr_merge(n)
+            self.assertIn("BATCH_RED", out)
+            self.assertNotIn("budget used", out)  # the batch was its one run, yet the fallback run is never blocked
+            self.assertEqual(r.dispatches[-1], {"pr": str(n), "head": f"head{n}", "base": "main01"})
+        self.assertEqual(len(r.dispatches), 4)
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+        self.assertEqual(r.merged, [])
+        for c in r.checks[-3:]:
+            c.update(status="completed", conclusion="success")
+        for n in (41, 42, 43):
+            r.pr_merge(n)
+        self.assertEqual(r.merged, [41, 42, 43])
+        self.assertEqual(len(r.dispatches), 4)
+
+    def test_a_red_batch_mate_is_not_taken_into_a_new_batch(self):
+        r = BatchRepo(self, fresh=True, log="noise\nFAIL packages/core/test/x.test.ts\n")
+        r.pr_merge(41)
+        r.finish("failure")
+        r.pr_merge(42)  # 42 saw the red batch: it runs alone
+        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "main01"})
+        r.pr_merge(41)  # 41 too, and 42's red-batch head is never its mate
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41", "base": "main01"})
+
+    def test_a_single_green_pr_needing_a_check_gets_its_own_run_as_today(self):
+        r = BatchRepo(self, members=(41,), fresh=True)
+        out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
+        r.finish("success")
+        r.pr_merge(41)
+        self.assertEqual(r.merged, [41])
+
+    def test_a_pr_whose_own_ci_is_not_green_is_not_a_mate(self):
+        r = BatchRepo(self, fresh=True)
+        gh = r.gh
+
+        def red_43(method, path, body=None, ok404=False):
+            if method == "GET" and "/commits/head43/check-runs" in path:
+                return {"check_runs": with_run(all_green_runs(), "check", "completed", "failure")}
+            return gh(method, path, body, ok404)
+        r.gh = red_43
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01", "batch": "41:head41 42:head42",
+                                         "batch_prs": "41,42"}])
+
+    def test_a_pr_that_is_draft_or_changes_requested_is_not_a_mate(self):
+        r = BatchRepo(self, fresh=True)
+        pull = r.pull
+
+        def pull_(n):
+            out = pull(n)
+            if n == 42:
+                out["draft"] = True
+            if n == 43:
+                out["labels"] = [{"name": "changes-requested"}]
+            return out
+        r.pull = pull_
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+
+    def test_a_pr_that_conflicts_with_main_is_not_a_mate(self):
+        r = BatchRepo(self, fresh=True)
+        pull = r.pull
+        r.pull = lambda n: {**pull(n), "mergeable": False} if n == 43 else pull(n)
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches[-1]["batch_prs"], "41,42")
 
 
 class CiLog(unittest.TestCase):
@@ -2737,6 +3021,160 @@ class PrOpenFormatPreflight(unittest.TestCase):
                 mock.patch.object(board, "cmd_pr_open", lambda a: self.calls.append(a.skip_format_check)):
             board.main()
         self.assertEqual(self.calls, [True])
+
+
+def gh_out(status: int, body: str = "", etag: str | None = None, remaining: int = 4000, reset: int = 2_000_000_000) -> str:
+    """What `gh api -i` prints: a status line, CRLF headers, a blank line, the body."""
+    head = [f"HTTP/1.1 {status} {'OK' if status == 200 else 'Not Modified'}", f"X-Ratelimit-Remaining: {remaining}\r",
+            f"X-Ratelimit-Reset: {reset}\r"] + ([f"Etag: {etag}\r"] if etag else [])
+    return "\n".join(head) + "\n\r\n" + body
+
+
+class RestQuota(unittest.TestCase):
+    """#1605: ETag reuse, the call log, polling backoff and the low-quota refusal, with the gh CLI stubbed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "INSPA_BOARD_CACHE": self.tmp.name, "AGENT_ID": "t-1"})
+        env.start()
+        self.addCleanup(env.stop)
+        quota = mock.patch.dict(board.QUOTA, {"remaining": None, "reset": None, "warned": False})
+        quota.start()
+        self.addCleanup(quota.stop)
+        self.calls, self.replies, self.sleeps = [], [], []
+
+    def run_stub(self, args, input=None, capture_output=True, text=True):
+        self.calls.append(args)
+        rc, out, err = self.replies.pop(0)
+        return mock.Mock(returncode=rc, stdout=out, stderr=err)
+
+    def call(self, *a, **k):
+        with mock.patch.object(board.subprocess, "run", self.run_stub), \
+                mock.patch.object(board.time, "sleep", self.sleeps.append), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            out = board.gh(*a, **k)
+        self.err = err.getvalue()
+        return out
+
+    def test_second_get_sends_the_etag_and_a_304_returns_the_cached_body(self):
+        self.replies = [(0, gh_out(200, '{"n": 1}', etag='W/"abc"'), ""), (1, gh_out(304, etag='"abc"'), "gh: HTTP 304")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"n": 1})
+        self.assertNotIn("If-None-Match", " ".join(self.calls[0]))
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"n": 1})
+        self.assertIn('If-None-Match: W/"abc"', self.calls[1])
+        log = [json.loads(line) for line in pathlib.Path(self.tmp.name, "calls.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["endpoint"], r["status"], r["agent"]) for r in log],
+                         [("issues/{n}", 200, "t-1"), ("issues/{n}", 304, "t-1")])
+
+    def test_writes_send_no_etag_and_other_paths_have_their_own(self):
+        self.replies = [(0, gh_out(200, "[]", etag='"one"'), ""), (0, gh_out(201, '{"id": 3}'), ""),
+                        (0, gh_out(200, "[]", etag='"two"'), "")]
+        self.call("GET", "repos/o/r/issues/1/comments")
+        self.assertEqual(self.call("POST", "repos/o/r/issues/1/comments", {"body": "x"}), {"id": 3})
+        self.call("GET", "repos/o/r/issues/2/comments")
+        self.assertFalse(any("If-None-Match" in a for a in self.calls[1] + self.calls[2]))
+
+    def test_errors_keep_their_message_and_404_still_reads_as_none(self):
+        self.replies = [(1, gh_out(404, '{"message": "Not Found"}'), "gh: Not Found (HTTP 404)")]
+        self.assertIsNone(self.call("GET", "repos/o/r/issues/9", ok404=True))
+        self.replies = [(1, gh_out(422, '{"message": "bad"}'), "gh: Validation Failed (HTTP 422)")]
+        with self.assertRaisesRegex(RuntimeError, "Validation Failed"):
+            self.call("POST", "repos/o/r/issues", {"title": "x"})
+
+    def test_under_100_waits_for_the_reset_before_the_next_call(self):
+        reset = int(board.time.time()) + 120
+        self.replies = [(0, gh_out(200, "{}", remaining=50, reset=reset), ""), (0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/1")
+        self.assertEqual(self.sleeps, [])
+        self.call("GET", "repos/o/r/issues/2")
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertTrue(115 <= self.sleeps[0] <= 122, self.sleeps)
+        self.assertIn("waiting", self.err)
+
+    def test_rate_limited_403_waits_for_the_reset_and_retries(self):
+        reset = int(board.time.time()) + 60
+        self.replies = [(1, gh_out(403, '{"message": "API rate limit exceeded"}', remaining=0, reset=reset),
+                         "gh: API rate limit exceeded (HTTP 403)"), (0, gh_out(200, '{"ok": 1}'), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
+        self.assertEqual(len(self.sleeps), 1)
+
+    def test_under_500_polling_commands_refuse_and_single_reads_go_on(self):
+        rl = json.dumps({"resources": {"core": {"remaining": 450, "reset": 2_000_000_000}}})
+        self.replies = [(0, gh_out(200, rl, remaining=450), "")]
+        ran = []
+        with mock.patch.object(sys, "argv", ["board.py", "pr-wait", "40"]), \
+                mock.patch.object(board, "cmd_pr_wait", ran.append), \
+                mock.patch.object(board.subprocess, "run", self.run_stub), self.assertRaises(SystemExit) as e:
+            board.main()
+        self.assertIn("450", str(e.exception))
+        self.assertIn("refuses", str(e.exception))
+        self.assertEqual(ran, [])
+        self.replies = [(0, gh_out(200, '{"n": 1}', remaining=440), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"n": 1})  # a single read is not refused
+
+    def test_above_500_polling_commands_run(self):
+        rl = json.dumps({"resources": {"core": {"remaining": 900, "reset": 2_000_000_000}}})
+        self.replies = [(0, gh_out(200, rl), "")]
+        ran = []
+        with mock.patch.object(sys, "argv", ["board.py", "pr-merge", "40"]), \
+                mock.patch.object(board, "cmd_pr_merge", ran.append), \
+                mock.patch.object(board.subprocess, "run", self.run_stub):
+            board.main()
+        self.assertEqual(len(ran), 1)
+
+    def wait(self, pending_polls, minutes=60, quota_after=None):
+        clock = [1000.0]
+        states = iter([{"check": "in_progress"}] * pending_polls + [{k: "success" for k in board.REQUIRED_CHECKS}])
+
+        def checks(sha):
+            if quota_after is not None and len(self.sleeps) >= quota_after:
+                board.QUOTA["remaining"] = 300
+            return next(states)
+
+        def sleep(s):
+            self.sleeps.append(s)
+            clock[0] += s
+        with mock.patch.object(board, "checks_of", checks), mock.patch.object(board.time, "time", lambda: clock[0]), \
+                mock.patch.object(board.time, "sleep", sleep), contextlib.redirect_stderr(io.StringIO()) as err:
+            out = board.wait_head(40, minutes, sha="abc")
+        self.err = err.getvalue()
+        return out
+
+    def test_polling_backs_off_30s_2min_5min(self):
+        self.assertEqual(board.verdict(self.wait(8)[1])[0], "GREEN")
+        self.assertEqual(self.sleeps, [30, 30, 120, 120, 120, 300, 300, 300])
+
+    def test_polling_stops_at_the_time_limit(self):
+        head, c = self.wait(100, minutes=10)
+        self.assertEqual(board.verdict(c)[0], "PENDING")
+        self.assertEqual(sum(self.sleeps), 600)
+        self.assertEqual(self.sleeps[-1], 600 - 30 - 30 - 120 - 120 - 120)
+
+    def test_polling_stops_when_the_quota_drops_under_500(self):
+        head, c = self.wait(100, quota_after=2)
+        self.assertEqual(board.verdict(c)[0], "PENDING")
+        self.assertEqual(self.sleeps, [30, 30])
+        self.assertIn("stopped polling", self.err)
+
+    def test_api_calls_names_the_top_callers(self):
+        log = pathlib.Path(self.tmp.name, "calls.jsonl")
+        ts = board.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [("pr-wait", "commits/{sha}/check-runs", 200)] * 3 + [("list", "issues", 304)]
+        log.write_text("".join(json.dumps({"ts": ts, "cmd": c, "method": "GET", "endpoint": e, "status": s}) + "\n"
+                               for c, e, s in rows))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            board.cmd_api_calls(argparse.Namespace(hours=1, top=5))
+        self.assertIn("4 REST calls", out.getvalue())
+        self.assertIn("304s (free): 1", out.getvalue())
+        self.assertRegex(out.getvalue(), r"3  pr-wait")
+        self.assertRegex(out.getvalue(), r"3  GET commits/\{sha\}/check-runs")
+
+    def test_endpoint_shapes(self):
+        self.assertEqual(board.endpoint_of("repos/o/r/commits/" + "a" * 40 + "/check-runs?per_page=100"),
+                         "commits/{sha}/check-runs")
+        self.assertEqual(board.endpoint_of("repos/o/r/issues/12/comments"), "issues/{n}/comments")
 
 
 if __name__ == "__main__":

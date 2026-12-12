@@ -57,11 +57,47 @@ function tokensOf(element: unknown, into: Map<string, string>): void {
   }
 }
 
-/** Take the selection a frame reports, with its tokens; forget it when the frame says it is gone. */
-export function noteFrameMessage(data: unknown): void {
+/**
+ * Windows whose messages never speak for the designer's selection: the hidden frames that scan the app's pages
+ * (`scanLinks`, editor2/hostPages.ts). Each scanned page's overlay says `inspa:ready`, and finding the canvas frame's
+ * saved selection (same origin, another path) says `inspa:selection-lost` too: heard as the canvas's, they dropped
+ * the tokens of what the designer had selected, and the next edit went with none and was refused (#1615). A
+ * `WindowProxy` stays the same across its frame's navigations, so one registration covers every page it loads; held
+ * weakly, it goes with its frame, and a message the frame posted just before it was removed is still ignored.
+ */
+const ignoredWindows = new WeakSet<object>();
+
+/** Ignore every message from `win` (a page-scan frame's `contentWindow`). Returns the undo. */
+export function ignoreFrameWindow(win: unknown): () => void {
+  if (!isObject(win)) return () => undefined;
+  ignoredWindows.add(win);
+  return () => ignoredWindows.delete(win);
+}
+
+/** True for a window registered with `ignoreFrameWindow`. */
+export function isIgnoredFrameWindow(win: unknown): boolean {
+  return isObject(win) && ignoredWindows.has(win);
+}
+
+/**
+ * The window that gave the current selection's `inspa:select`, when known. Only it may say the selection is gone
+ * (`inspa:ready`, `inspa:deselect`, `inspa:selection-lost`): another frame on the canvas loading or losing a selection
+ * of its own says nothing about this one (#1615). A real reload of the selection's own frame still clears it.
+ */
+let selectionSource: object | null = null;
+
+/**
+ * Take the selection a frame reports, with its tokens; forget it when the frame says it is gone.
+ * `source` is the message's `event.source` (absent: the message is taken as from the selection's frame).
+ */
+export function noteFrameMessage(data: unknown, source?: unknown): void {
   if (!isObject(data) || typeof data.type !== "string") return;
+  const from = isObject(source) ? source : null;
+  if (from && ignoredWindows.has(from)) return;
   if (data.type === "inspa:ready" || data.type === "inspa:deselect" || data.type === "inspa:selection-lost") {
+    if (from && selectionSource && from !== selectionSource) return;
     tokens = new Map();
+    selectionSource = null;
     tokensChanged();
     return;
   }
@@ -81,6 +117,7 @@ export function noteFrameMessage(data: unknown): void {
   tokensOf(data, next);
   if (Array.isArray(data.multi)) for (const element of data.multi.slice(0, MAX_TOKENS)) tokensOf(element, next);
   tokens = next;
+  selectionSource = from;
   tokensChanged();
 }
 
@@ -257,6 +294,7 @@ function ownEditOf(location: string, token: string): boolean {
 /** Tests: forget everything. */
 export function resetSelection(): void {
   tokens = new Map();
+  selectionSource = null;
   tokenPaths.clear();
   ownEdits.clear();
 }
@@ -349,7 +387,8 @@ const PROOF_WAIT_MS = 1500;
  * request goes with the token the page proves for it now, which is the one the selection has.
  */
 async function proveLocations(locations: Set<string>): Promise<boolean> {
-  const frames = typeof document === "undefined" ? [] : [...document.querySelectorAll("iframe")];
+  // A page-scan frame is not on the canvas: it is never asked (and its answer would not be heard).
+  const frames = typeof document === "undefined" ? [] : [...document.querySelectorAll("iframe")].filter((frame) => !isIgnoredFrameWindow(frame.contentWindow));
   if (!frames.length) return false;
   // One at a time: each `inspa:select` replaces the held tokens whole, so the proofs are collected and put back together.
   const proven = new Map<string, string>();
@@ -416,5 +455,5 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
 }
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("message", (event) => noteFrameMessage(event.data));
+  window.addEventListener("message", (event) => noteFrameMessage(event.data, event.source));
 }

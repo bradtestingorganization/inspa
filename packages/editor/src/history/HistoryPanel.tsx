@@ -27,7 +27,7 @@ import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
 import { CodeDiff } from "./CodeDiff.js";
-import { fileChanges, type FileChange } from "./diff.js";
+import { fileChanges, type FileChange, type LineFinding } from "./diff.js";
 import { styleChanges, type NamedToken, type StyleChange } from "./styleWords.js";
 import { pulseChanged, shouldPulse } from "./pulse.js";
 import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
@@ -39,7 +39,7 @@ import {
   entriesOf,
   entryAt,
   entryVerb,
-  fileLine,
+  stepFile,
   filterEntries,
   followUpTarget,
   framesChanged,
@@ -798,9 +798,9 @@ function TurnCard({
               <Shots n={s.n} small />
               <div className="ed-turn-ch-info">
                 <span className="n">{said(s.label, repo)}</span>
-                {repo && fileLine(s.src ?? s.files?.[0]) && (
+                {repo && stepFile(s) && (
                   <span className="f" data-testid="history-file">
-                    {fileLine(s.src ?? s.files?.[0])}
+                    {stepFile(s)}
                   </span>
                 )}
               </div>
@@ -965,7 +965,7 @@ function ChangeOpened({
   const views = changeViews(repo).filter((v) => v.id !== "slider");
   const [mode, setMode] = useState<ChangeView>("side");
   const i = e.steps.indexOf(s);
-  const file = repo ? fileLine(s.src ?? s.files?.[0]) : null;
+  const file = repo ? stepFile(s) : null;
   const targetFrame = (s.route ? frames.find((f) => f.route === s.route && !f.draft) : undefined) ?? frames.find((f) => !f.draft) ?? frames[0];
 
   // MO-HI-6 & T-HI-08: glide camera to the changed frame and open interactive canvas split (`compare-slider`).
@@ -1049,7 +1049,7 @@ function ChangeOpened({
       </div>
 
       <div className="ed-hist-view" key={mode}>
-        {mode === "code" && repo ? <StepCode n={s.n} /> : <Shots n={s.n} route={s.route} repo={repo} />}
+        {mode === "code" && repo ? <StepCode n={s.n} findings={s.check?.result.findings} /> : <Shots n={s.n} route={s.route} repo={repo} />}
       </div>
 
       <div className="ed-hist-kv">
@@ -1242,10 +1242,11 @@ function StyleRow({ n }: { n: number }) {
   );
 }
 
-function StepCode({ n }: { n: number }) {
+/** One step's code, with the findings its check landed with (RN-11) under the added lines they flag. */
+function StepCode({ n, findings }: { n: number; findings?: readonly LineFinding[] }) {
   const load = useStepDiff(n);
   if (load.kind === "loading") return <p className="ed-hist-note">Reading the change…</p>;
   if (load.kind === "error") return <p className="ed-hist-note">Couldn't read this change.</p>;
   if (!load.files.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
-  return <CodeDiff files={load.files} />;
+  return <CodeDiff files={load.files} findings={findings} />;
 }

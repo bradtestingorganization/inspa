@@ -83,6 +83,14 @@ describe("canvasHasKeys", () => {
     expect(canvasHasKeys(document.body)).toBe(true);
     expect(canvasHasKeys(inner)).toBe(true);
     expect(canvasHasKeys(isl)).toBe(false);
+    // #1333: the selection bar sits in the canvas, but its controls (spans among them) keep their keys.
+    const sbar = document.createElement("div");
+    sbar.className = "ed-sbar";
+    const props = document.createElement("span");
+    props.tabIndex = -1;
+    sbar.append(props);
+    canvas.append(sbar);
+    expect(canvasHasKeys(props)).toBe(false);
     canvas.remove();
     isl.remove();
   });

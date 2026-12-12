@@ -1,0 +1,25 @@
+/* Generated from tokens/tokens.json by build-tokens.mjs. Do not edit: edit tokens.json and run `npm run tokens`. */
+:root {
+  --color-brand-500: #3b5bdb;
+  --color-brand-600: #2f4ac0;
+  --color-neutral-0: #ffffff;
+  --color-neutral-100: #f1f3f5;
+  --color-neutral-500: #868e96;
+  --color-neutral-900: #1a1b1e;
+  --color-accent: var(--color-brand-600);
+  --color-success-500: #2f9e44;
+  --color-warning-500: #e8590c;
+  --button-bg: var(--color-accent);
+  --space-gutter: 1.5rem;
+  --radius-card: 0.75rem;
+  --font-display: "Instrument Sans", system-ui, sans-serif;
+}
+
+[data-theme="dark"] {
+  --color-brand-500: #748ffc;
+  --color-brand-600: #91a7ff;
+  --color-neutral-0: #141517;
+  --color-neutral-100: #25262b;
+  --color-neutral-900: #f8f9fa;
+  --color-success-500: #51cf66;
+}
