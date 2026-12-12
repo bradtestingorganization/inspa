@@ -73,6 +73,16 @@ describe("POST /api/frames/status (FR-8, #442)", () => {
     expect(body).toEqual({ frames: [{ frameId: "invoices", status: CRASH }], build: { ok: true } });
   });
 
+  it("sets a state frame's status (a spread state of a screen) and doesn't 404 (#951)", async () => {
+    const res = await report({ frameId: "invoices~state-empty", status: CRASH });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, frameId: "invoices~state-empty", status: CRASH });
+    expect(events).toEqual([{ type: "frames.status.changed", frameId: "invoices~state-empty", status: CRASH }]);
+    const got = FramesStatusSchema.parse(await (await fetch(url(), { headers: { "x-inspa-token": server.token } })).json());
+    expect(got.frames).toEqual([{ frameId: "invoices~state-empty", status: CRASH }]);
+    expect((await report({ frameId: "nope~state-empty", status: CRASH })).status).toBe(404);
+  });
+
   it("a live report clears the crash", async () => {
     await report({ frameId: "invoices", status: CRASH });
     const res = await report({ frameId: "invoices", status: { kind: "live" } });
