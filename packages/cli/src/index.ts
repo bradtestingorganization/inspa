@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { openNote, renderOpenNote } from "./support-note.js";
 import { acquireProjectLock, EditHistory, ProjectLockedError, type ProjectLock } from "@inspa/core";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -340,9 +341,6 @@ export function openBrowser(url: string): void {
   }
 }
 
-/** Printed once when starting in a Next.js app, until the Next overlay ticket (#600) lands. */
-export const NEXT_PREVIEW_NOTE = "Next.js support is in preview (see packages/next/README.md)";
-
 /** Attach to (or start) the dev server and start the Inspa server. */
 export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // An HTML/CSS project (the HTML/CSS workflow docs page): Inspa serves the folder itself, and the proxy adds the overlay.
@@ -383,7 +381,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     if (e instanceof ConnectError) throw new CliError(e.message);
     throw e;
   }
-  if (plan.project.framework === "next") io.out(NEXT_PREVIEW_NOTE + "\n");
+  // What the support matrix says about this stack, when it is not plain "supported" (#1532): the launcher answers the same note.
+  const note = plan.project.framework === "unknown" ? null : openNote(plan.project.dir);
+  if (note) io.out(renderOpenNote(note));
   const uiDir = opts.uiDir ?? findUiDir();
   if (!existsSync(join(uiDir, "index.html"))) {
     throw new CliError(`The Inspa UI isn't built (no ${join(uiDir, "index.html")}). Run \`npm run build\` in product/ first.`);
