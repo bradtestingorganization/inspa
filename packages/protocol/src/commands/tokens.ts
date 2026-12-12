@@ -138,7 +138,10 @@ export const breakpointsCommand = defineCommand({
 export const NewTokenSchema = z.object({
   name: z.string(),
   value: z.string(),
-  kind: z.string().regex(/^[a-z-]{1,32}$/).optional(),
+  kind: z
+    .string()
+    .regex(/^[a-z-]{1,32}$/)
+    .optional(),
 });
 export type NewToken = z.infer<typeof NewTokenSchema>;
 
