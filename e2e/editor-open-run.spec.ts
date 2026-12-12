@@ -8,9 +8,10 @@
 //   3. A screen focused with F, nothing else selected: the prompt goes to that screen, not open.
 //   5. A fresh links-only copy (Ledgerly, `/api/routes` router "links"; #1224 folded in), nothing selected: "Make the
 //      overdue rows louder" starts an open run that lands, with no routes refusal card.
+//   6. #1270 AC1: a copy whose sidebar links nowhere (no routes at all): the same open run lands.
 // Screenshots (composer empty, run card with the plan, light and dark) go to the test's output folder (the polish pass).
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -173,6 +174,48 @@ test("AC5: a fresh links-only app (Ledgerly), nothing selected: 'Make the overdu
     await expect(page.getByTestId("run-failure")).toHaveCount(0);
     await expect(page.getByText("Couldn't find where this app declares its routes")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("ac5-ledgerly-links-only-landed.png") });
+  } finally {
+    if (child) await killTree(child);
+    await removeDir(fresh);
+  }
+});
+
+test("#1270 AC1: an app with no routes at all, nothing selected: 'Make the overdue rows louder' runs and lands", async ({ page }) => {
+  test.setTimeout(180_000);
+  // A fresh copy whose sidebar links nowhere: no router config and no links, so the app declares no routes at all.
+  const fresh = makeDemoCopy(".e2e-editor-open-run-noroutes-");
+  let child: ChildProcess | undefined;
+  try {
+    const sidebar = join(fresh, "src/layout/Sidebar.tsx");
+    const src = readFileSync(sidebar, "utf8");
+    const stripped = src.replace(/export const navItems: NavItem\[\] = \[[\s\S]*?\];/, "export const navItems: NavItem[] = [];");
+    expect(stripped).not.toBe(src);
+    writeFileSync(sidebar, stripped);
+    const started = await startInspa(fresh);
+    child = started.child;
+    const routes = (await (await fetch(new URL("/api/routes", started.url))).json()) as { router: string; routes: unknown[] };
+    expect(routes.routes).toHaveLength(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+    await page.goto(new URL("/", started.url).toString());
+    await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("composer-target")).toHaveCount(0);
+    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change, the agent finds where");
+    await page.keyboard.type("Make the overdue rows louder");
+    const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+    await page.keyboard.press("Enter");
+    const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string } };
+    expect(body.selection).toBeUndefined();
+    expect(body.target?.kind).toBe("open");
+    const stack = page.getByTestId("runs-stack");
+    await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
+    await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+    await expect(stack).not.toHaveAttribute("data-failed", "1");
+    await expect(page.getByTestId("run-failure")).toHaveCount(0);
+    await expect(page.getByText("Couldn't find where this app declares its routes")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("ac1-no-routes-landed.png") });
   } finally {
     if (child) await killTree(child);
     await removeDir(fresh);

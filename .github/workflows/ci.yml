@@ -77,6 +77,13 @@ jobs:
       # packages/core/dist/draft-imports-cli.js), not inside `npm run lint`, which a clean clone runs with no dist.
       - name: draft imports
         run: node scripts/draft-imports-all.mjs
+      # inspa eval's checker (#1528, QH-2): the fake agent runs the scripted tasks of scripts/eval/tasks.json on a copy
+      # of Ledgerly and check.mjs scores them; hand-made bad runs must fail. After the build (it imports
+      # packages/core/dist). Fake agent only: check.mjs refuses any other, and a real run is the founder's (#613).
+      - name: eval checker self-test
+        run: node scripts/eval/check.mjs --self-test
+        env:
+          INSPA_AGENT: fake
       - run: npm run lint
       - run: npm run typecheck:built
       # Affected-only unit tests (#674): vitest for the workspaces the PR touches (HEAD^1..HEAD), the ones whose tests
@@ -94,10 +101,11 @@ jobs:
   # The Playwright suite in 4 shards: each starts its own dev and production servers on free ports. INSPA_AGENT=fake
   # makes deterministic edits with no AI, so no agent login is needed.
   # Affected-only (#322): each shard plans for itself. `node e2e/affected.mjs --ci-plan` maps the PR's changed paths
-  # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a .github/
-  # change, or a source no project maps runs the whole suite on all 4 shards; a small change runs its projects plus
-  # the always-run loop on 1 shard (one more per 10 projects); a PR with no product file (only tools/, .claude/, a
-  # root *.md) runs none. Any failure while planning runs everything. main runs every spec every 2 hours
+  # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a change to this
+  # file or what it calls (CI_PR_PATHS: .github/scripts/, .github/actions/), or a source no project maps runs the whole
+  # suite on all 4 shards; a small change runs its projects plus the always-run loop on 1 shard (one more per 20
+  # projects, CI_PER_SHARD); a PR with no product file (only tools/, .claude/, another workflow, a root *.md) runs none.
+  # Any failure while planning runs everything. main runs every spec every 2 hours
   # (main-e2e.yml). A shard the plan doesn't need skips its steps and succeeds in seconds, so the required checks
   # `e2e (1)` .. `e2e (4)` (tools/board.py REQUIRED_CHECKS) exist and pass on every PR.
   # No job runs before the shards, on purpose: while the ~20 parallel jobs are saturated, a job's queue wait (often
@@ -107,10 +115,18 @@ jobs:
   # main-e2e.yml's `warm` job, or this PR's own from an earlier `check`) instead of a shared artifact.
   # timeout-minutes (#1135): the slowest green shard in 60 PR and 31 merge-group runs (1-10 Dec) took 8 min, while a
   # red shard ran up to 24 min before failing; 15 min (about 2x the slowest green) ends a hung shard early.
+  # main's reds (#1362, the founder's call of 11 Dec): each shard skips only the tests that failed on main's latest
+  # completed main-e2e run, at most 10, and lists them in its job summary (e2e/main-reds.mjs, --test-list-invert: exact
+  # file and title, never a pattern). main-e2e still runs them and stays red as the P1 until they're fixed. No run, a
+  # run that isn't a failure, an API error, a log it can't read or over 10 reds: nothing is skipped, and the summary
+  # says why. `actions: read` is for reading those runs and logs.
   e2e:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -134,6 +150,10 @@ jobs:
         id: plan
         env:
           SHARD: ${{ matrix.shard }}
+          # Founder, 12 Dec: while the company drains its open PRs, PR pushes run no e2e shard (each shard passes in
+          # seconds), so the ~20 runner slots go to check, perf and the merge queue. main-e2e.yml still runs every spec
+          # on main every 2 hours. Set this back to "0" after the drain.
+          E2E_DRAIN: "1"
         run: |
           set -uo pipefail
           plan="$RUNNER_TEMP/e2e-plan.txt"
@@ -144,7 +164,7 @@ jobs:
             printf 'all=true\nshards=4\nprojects=\nsummary=e2e: all projects on 4 shards (the plan failed)\n' > "$plan"
           fi
           shards=$(sed -n 's/^shards=//p' "$plan")
-          if [ "$SHARD" -le "$shards" ]; then run=true; else run=false; fi
+          if [ "$SHARD" -le "$shards" ] && [ "$E2E_DRAIN" != 1 ]; then run=true; else run=false; fi
           { cat "$plan"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
           cat "$plan"
           echo "run=$run"
@@ -158,6 +178,14 @@ jobs:
             sed 's/^/    /' "$RUNNER_TEMP/changed.txt" 2>/dev/null
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+      # Node and gh only, no npm ci. Never fails the job: any error leaves the list empty (skip nothing).
+      - name: main's reds
+        if: steps.plan.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node e2e/main-reds.mjs --out "$RUNNER_TEMP/main-reds.txt" --summary "$GITHUB_STEP_SUMMARY" \
+            || { : > "$RUNNER_TEMP/main-reds.txt"; echo "e2e/main-reds.mjs failed, so nothing is skipped."; }
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - if: steps.plan.outputs.run == 'true'
         run: git config --global user.name ci && git config --global user.email ci@localhost
@@ -180,7 +208,7 @@ jobs:
             check-${{ runner.os }}-
       - if: steps.plan.outputs.run == 'true'
         run: npm run build
-      # The browser download is cached per Playwright version; --with-deps still installs the system packages. The
+      # The browser download is cached per Playwright version; the install script adds the system packages. The
       # scheduled main-e2e run saves the same key in main's scope, so a PR's first run gets a hit too.
       - if: steps.plan.outputs.run == 'true'
         id: pw
@@ -190,17 +218,34 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      # A step limit (#1135) so an apt mirror that hangs fails this step in minutes, not at the job limit.
+      # A step limit (#1135) so an apt mirror that hangs fails this step in minutes, not at the job limit. The script
+      # retries the system packages and goes on without them (with a warning) if apt keeps failing (#1135).
       - if: steps.plan.outputs.run == 'true'
-        timeout-minutes: 6
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 8
+        run: bash .github/scripts/playwright-install.sh chromium
       # $E2E_PROJECTS is split into words unquoted on purpose (ciPlanOutput allows only [A-Za-z0-9_.-] names). It is
       # empty for the whole suite (one shared project, oneProjectRun in e2e/projects.mjs).
+      # Duration-balanced shards (#1522): e2e/shards.mjs gives this shard its spec files (the planned specs put into
+      # $E2E_SHARDS bins by e2e/durations.json, each spec in exactly one), instead of `--shard`, which splits by test
+      # count. If it fails, every shard fails the same way (same inputs) and falls back to `--shard` together.
       - if: steps.plan.outputs.run == 'true'
         env:
+          SHARD: ${{ matrix.shard }}
           E2E_SHARDS: ${{ steps.plan.outputs.shards }}
           E2E_PROJECTS: ${{ steps.plan.outputs.projects }}
-        run: npx playwright test --shard=${{ matrix.shard }}/$E2E_SHARDS $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+        # main's reds (above): --pass-with-no-tests only with a list, for a shard whose every test is on it.
+        run: |
+          skip=()
+          if [ -s "$RUNNER_TEMP/main-reds.txt" ]; then skip=(--test-list-invert "$RUNNER_TEMP/main-reds.txt" --pass-with-no-tests); fi
+          if node e2e/shards.mjs "$SHARD" "$E2E_SHARDS" $E2E_PROJECTS > "$RUNNER_TEMP/specs.txt"; then
+            mapfile -t specs < "$RUNNER_TEMP/specs.txt"
+            if [ "${#specs[@]}" -eq 0 ]; then echo "No spec on shard $SHARD of $E2E_SHARDS."; exit 0; fi
+            printf 'Shard %s of %s runs %s spec files.\n' "$SHARD" "$E2E_SHARDS" "${#specs[@]}"
+            npx playwright test "${specs[@]}" $E2E_PROJECTS "${skip[@]}" --reporter=list,./e2e/flaky-reporter.mjs
+          else
+            echo "::warning::e2e/shards.mjs failed; splitting by test count (--shard)"
+            npx playwright test --shard="$SHARD/$E2E_SHARDS" $E2E_PROJECTS "${skip[@]}" --reporter=list,./e2e/flaky-reporter.mjs
+          fi
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
       - uses: actions/upload-artifact@v4
         if: always() && steps.plan.outputs.run == 'true'
@@ -227,13 +272,16 @@ jobs:
   # Affected-only (#674): `node e2e/affected.mjs --perf-plan` (perfPlan, from the same changed paths and map as the e2e
   # shards' plan) runs perf when a path it measures changed (affected.json's `perfPaths`: every package the editor,
   # the daemon and the demo are built from, the perf spec and its helpers, the configs, the lockfile, scripts/), or a
-  # shared file, a .github/ file or a source no project maps changed. Otherwise it skips its steps and succeeds in
+  # shared file, a CI_PR_PATHS file (this workflow, .github/scripts/) or a source no project maps changed. Otherwise
+  # it skips its steps and succeeds in
   # seconds, like an unneeded shard, so the required check exists and passes; the job summary says why. A merge
   # group and any planning error run it. main runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
   # timeout-minutes (#1135): the slowest green perf job in 60 PR and 33 merge-group runs (1-10 Dec) took 7 min.
+  # #1414 added `written`, `agentSign` and `editVisible` (#1429's perf job took 8.5 min) and enforces two more rows
+  # (up to 3 rounds each instead of 1), so the limit is 16.
   perf:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     env:
       INSPA_AGENT: fake
     steps:
@@ -298,10 +346,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      # A step limit (#1135) so an apt mirror that hangs fails this step in minutes, not at the job limit.
+      # A step limit (#1135) so an apt mirror that hangs fails this step in minutes, not at the job limit. The script
+      # retries the system packages and goes on without them (with a warning) if apt keeps failing (#1135).
       - if: steps.plan.outputs.run == 'true'
-        timeout-minutes: 6
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 8
+        run: bash .github/scripts/playwright-install.sh chromium
       - if: steps.plan.outputs.run == 'true'
         run: npx playwright test --project perf --reporter=list,./e2e/flaky-reporter.mjs
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.

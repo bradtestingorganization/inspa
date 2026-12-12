@@ -130,6 +130,8 @@ describe("the early script", () => {
     expect(script.body.startsWith((await loadEarlySource(overlayDir))!)).toBe(true);
     expect(script.body).toContain("win.__INSPA_R19__ =");
     expect(script.body).toContain("rewriteSockets");
+    // And the rebuilds' `inspa:hot-update` for the overlay (#950, ../hot-update-tap.ts).
+    expect(script.body).toContain("tapHotUpdates");
     expect((await call(withCapture.url, EARLY_PATH, "HEAD")).headers["content-length"]).toBe(String(Buffer.byteLength(script.body)));
     expect((await call(withCapture.url, EARLY_PATH, "POST")).status).toBe(405);
     expect(asked).toEqual([]);
@@ -213,7 +215,10 @@ describe("Vite's react/jsx-dev-runtime module", () => {
     expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js`)).toEqual({ kind: "wrap", raw: `${DEPS}/react_jsx-dev-runtime.js?inspa-raw` });
     expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?inspa-raw`)).toEqual({ kind: "raw", forward: `${DEPS}/react_jsx-dev-runtime.js` });
     expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?inspa-raw&v=1`)).toEqual({ kind: "raw", forward: `${DEPS}/react_jsx-dev-runtime.js?v=1` });
-    expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?v=1&inspa-raw&x=2`)).toEqual({ kind: "raw", forward: `${DEPS}/react_jsx-dev-runtime.js?v=1&x=2` });
+    expect(viteRuntimeRequest(`${DEPS}/react_jsx-dev-runtime.js?v=1&inspa-raw&x=2`)).toEqual({
+      kind: "raw",
+      forward: `${DEPS}/react_jsx-dev-runtime.js?v=1&x=2`,
+    });
   });
 
   it("every other module passes through unchanged", async () => {

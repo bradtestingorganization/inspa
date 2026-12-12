@@ -17,7 +17,7 @@ import {
   type KeepRejectedOptionsResult,
 } from "./draft-options.js";
 import type { IntentVote } from "./draft-intent.js";
-import type { OptionMetrics } from "@inspa/protocol";
+import type { ExploreParent, OptionMetrics } from "@inspa/protocol";
 import type { VariantDirection } from "./plan.js";
 
 /** What of a live option keeping needs: its letter, branch and base commit, and how it was made. */
@@ -50,6 +50,8 @@ export interface KeepInput {
   at?: string;
   /** The session's History step the pick made (`continueWithVariant`'s checkpoint). */
   step?: number;
+  /** The screen the options were made on (DX-8, #1313): the losers sit beside it, in its explore pile. */
+  parent?: ExploreParent;
 }
 
 /** One `combineInstruction` change line: `B: src/flow/Header.tsx: lines 3–5`. */
@@ -110,8 +112,9 @@ function flowOption(v: KeepableVariant, input?: Pick<KeepInput, "votes" | "rejec
 /**
  * The `keepRejectedOptions` input for picking `picked` out of `variants`. A single pick lists every
  * option (the picked one is recorded, not copied). A combined option lists every option but itself
- * (its code is the session's step) and picks the mix of sections it was built from. Undefined when
- * there is nothing to keep: no other option, or options without a letter, branch or base commit.
+ * (its code is the session's step) and picks the mix of sections it was built from; every listed
+ * option is then kept, the ones the mix used included (C06, #1073). Undefined when there is nothing
+ * to keep: no other option, or options without a letter, branch or base commit.
  */
 export function rejectedOptionsInput(picked: KeepableVariant, variants: KeepableVariant[], input: KeepInput): KeepRejectedOptionsInput | undefined {
   const mixed = picked.combinedFrom?.length ? mixParts(picked) : [];
@@ -130,10 +133,8 @@ export function rejectedOptionsInput(picked: KeepableVariant, variants: Keepable
     if (!picked.letter || !options.some((o) => o.letter.toLowerCase() === picked.letter!.toLowerCase())) return undefined;
     pick = picked.letter;
   }
-  const lost = options.filter((o) =>
-    typeof pick === "string" ? o.letter.toLowerCase() !== pick.toLowerCase() : !pick.mixed.some((p) => p.letter === o.letter.toLowerCase()),
-  );
-  if (lost.length === 0) return undefined;
+  // A single pick keeps the others; a mix keeps every option it was built from too (C06, #1073), so it always has some.
+  if (typeof pick === "string" && !options.some((o) => o.letter.toLowerCase() !== pick.toLowerCase())) return undefined;
   return {
     session: input.session,
     name: input.name,
@@ -146,6 +147,7 @@ export function rejectedOptionsInput(picked: KeepableVariant, variants: Keepable
     ...(input.votes?.length ? { votes: input.votes } : {}),
     ...(input.at ? { at: input.at } : {}),
     ...(input.step !== undefined ? { step: input.step } : {}),
+    ...(input.parent ? { parent: input.parent } : {}),
   };
 }
 

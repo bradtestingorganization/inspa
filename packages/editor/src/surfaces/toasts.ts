@@ -26,6 +26,8 @@ export interface ToastAction {
 export interface ToastOptions {
   undo?: () => void;
   action?: ToastAction;
+  /** How long it stays, in ms, when not the default (DX-6: a throw-away's Undo stays 10 s). */
+  ms?: number;
 }
 
 export interface ToastClock {
@@ -88,7 +90,7 @@ export function createToastQueue(clock: ToastClock = REAL_CLOCK): ToastQueue {
     toast(text, opts) {
       const id = next++;
       toasts = [...toasts, { id, text: toastText(text), ...(opts?.undo ? { undo: opts.undo } : {}), ...(opts?.action ? { action: opts.action } : {}) }];
-      left.set(id, { ms: opts?.undo || opts?.action ? TOAST_ACTION_MS : TOAST_MS, started: null, timer: undefined });
+      left.set(id, { ms: opts?.ms ?? (opts?.undo || opts?.action ? TOAST_ACTION_MS : TOAST_MS), started: null, timer: undefined });
       if (!paused) arm(id);
       while (toasts.length > MAX_TOASTS) dismiss(toasts[0]!.id);
       emit();

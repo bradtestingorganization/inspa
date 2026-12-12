@@ -1,0 +1,9 @@
+{
+  "name": "next-pages-routes-fixture",
+  "version": "0.0.0",
+  "description": "e2e fixture (SR-9, #1347): a Next.js Pages Router app, an _app shell (Sidebar) and three pages, for the screen-routing e2e. Run in a copy under examples/ (e2e/screen-routers.spec.ts), so the repo's node_modules resolve.",
+  "private": true,
+  "scripts": {
+    "dev": "next dev"
+  }
+}

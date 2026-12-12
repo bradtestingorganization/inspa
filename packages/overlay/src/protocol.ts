@@ -155,8 +155,8 @@
  * server whether that text is a static string in the source; if so it answers
  * `inspa:text-begin` and the overlay makes the element editable in place.
  * `inspa:text-ask` (the element bar's Edit text) makes the same request as a double-click.
- * Enter or blur posts `inspa:text-commit` (new text plus the text before),
- * Escape (or no change) restores the text and posts `inspa:text-cancel`.
+ * Enter, Escape or blur posts `inspa:text-commit` (new text plus the text before;
+ * OV-9: Esc keeps the text). No change, or a mode switch, restores the text and posts `inspa:text-cancel`.
  * After a commit the element shows the typed text until hot reload brings the
  * real change; if the edit fails the UI sends `inspa:text-revert`. These
  * carry page text, so the overlay sends them only to the hello origin.

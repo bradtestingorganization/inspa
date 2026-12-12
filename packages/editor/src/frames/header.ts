@@ -2,8 +2,9 @@
  * The frame header's rules (FR-2, FR-9; master doc › E04 Frames), pure so they test without a DOM: what the header
  * shows at a given on-screen frame width and zoom, and where a viewport-edge drag snaps (FR-1).
  *
- * "The name truncates first. Under 200 px of frame the route hides; under 260 px every chip but the state chip
- * hides; under 15% zoom only the name." Simple (SY-3) shows the page name only, never the route. A draft (FR-9)
+ * "Under 200 px of frame the route hides; under 260 px every chip but the state chip hides; under 15% zoom only the
+ * name." The route truncates before the name does (V3-02 header lane, AU-1 #1190; this replaces E04's "the name
+ * truncates first"), which frame-parts.css draws. Simple (SY-3) shows the page name only, never the route. A draft (FR-9)
  * shows its file in place of a route.
  */
 import type { AppViewports } from "./facts.js";
@@ -12,6 +13,21 @@ import type { AppViewports } from "./facts.js";
 export const ROUTE_MIN_PX = 200;
 /** Under this many on-screen px of frame width, every chip but the state chip hides. */
 export const CHIPS_MIN_PX = 260;
+/**
+ * Under this many on-screen px of frame width the header is compact: the size and theme chips give way (AU-4 #1193).
+ * The name, the state, size and theme islands and ⋯ need about this much once the route has given way, so below it they
+ * would run past the frame's right edge into the next frame's header (a 1280 frame at 24% is 307 px). Size and theme stay
+ * in the inspector; labels (Explore, Sample) and ⋯ stay in the header.
+ */
+export const CHIPS_ALL_MIN_PX = 440;
+/**
+ * Under this many on-screen px of frame width the state chip shrinks to its badge, "2/5" (#1412): its words
+ * ("Overdue · 2 of 3") need about 120 px, more than a phone-width frame has at 24% (390 px is 94 px), so they would
+ * cross the frame's right edge. The badge keeps the chip's name, tooltip and menu.
+ */
+export const STATE_BADGE_MIN_PX = 200;
+/** Under this many on-screen px of frame width even the badge doesn't fit beside the name: only the name shows. */
+export const BADGE_MIN_PX = 64;
 /** Under this zoom only the name shows. */
 export const NAME_ONLY_ZOOM = 0.15;
 
@@ -37,8 +53,11 @@ export function headerLaneOnScreen(f: { x: number; y: number; w: number }, cam: 
   return { x: l.x * cam.zoom + cam.x, y: l.y * cam.zoom + cam.y, w: l.w * cam.zoom, h: l.h * cam.zoom };
 }
 
-/** Which chips show: all of them, the state chip only, or none. */
-export type ChipsShown = "all" | "state" | "none";
+/**
+ * Which chips show: all of them, all but size and theme (compact), the state chip only, the state chip as its badge
+ * (narrower still), or none.
+ */
+export type ChipsShown = "all" | "compact" | "state" | "badge" | "none";
 
 export interface HeaderMode {
   /** Show the route (or a draft's file) after the name. */
@@ -49,20 +68,53 @@ export interface HeaderMode {
 /** What the header shows for a frame `screenWidth` px wide on screen, at `zoom`. */
 export function headerMode(screenWidth: number, zoom: number, simple: boolean): HeaderMode {
   if (zoom < NAME_ONLY_ZOOM) return { route: false, chips: "none" };
-  return { route: !simple && screenWidth >= ROUTE_MIN_PX, chips: screenWidth >= CHIPS_MIN_PX ? "all" : "state" };
+  const chips: ChipsShown =
+    screenWidth >= CHIPS_ALL_MIN_PX
+      ? "all"
+      : screenWidth >= CHIPS_MIN_PX
+        ? "compact"
+        : screenWidth >= STATE_BADGE_MIN_PX
+          ? "state"
+          : screenWidth >= BADGE_MIN_PX
+            ? "badge"
+            : "none";
+  return { route: !simple && screenWidth >= ROUTE_MIN_PX, chips };
 }
+
+/**
+ * Whether the size and theme chips are out of the header (any mode but "all"), so the frame menu (⋯ or a right-click)
+ * carries Size and Theme instead (#1412): the controls stay one click from the frame at every zoom.
+ */
+export const sizeThemeInMenu = (chips: ChipsShown): boolean => chips !== "all";
 
 /** The mode as one string, for a store selector that re-renders only when the mode changes. */
 export const modeKey = (m: HeaderMode) => `${m.route ? "r" : "-"}${m.chips}`;
 export const modeOf = (key: string): HeaderMode => ({ route: key[0] === "r", chips: key.slice(1) as ChipsShown });
 
 /** The text after the name: the route, or a draft's file; none in Simple or when the mode hides it. */
-export function headerSub(frame: { route: string; draft?: boolean; parent?: string }, file: string | undefined, mode: HeaderMode): string | null {
+export function headerSub(
+  frame: { route: string; draft?: boolean; parent?: string; name?: string },
+  file: string | undefined,
+  mode: HeaderMode,
+): string | null {
   if (!mode.route) return null;
   if (frame.draft) return file ?? null;
   // A pinned state (FR-10) names the screen it was pinned from, in place of the route, so its own name keeps the room.
   if (frame.parent) return frame.parent;
+  // Never the route twice (AU-1): a frame whose name is its route shows it once.
+  if (frame.name !== undefined && frame.name.trim() === frame.route) return null;
   return frame.route || null;
+}
+
+/** `pricing plans` → `/pricing-plans`: what a typed route becomes (lower case, one leading slash, hyphens for gaps). */
+export function cleanRoute(text: string): string {
+  const parts = text
+    .trim()
+    .toLowerCase()
+    .split("/")
+    .map((p) => p.replace(/[^a-z0-9._~-]+/g, "-").replace(/^-+|-+$/g, ""))
+    .filter(Boolean);
+  return parts.length ? `/${parts.join("/")}` : "";
 }
 
 // ---- The viewport edge (FR-1) ----

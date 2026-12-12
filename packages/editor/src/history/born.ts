@@ -34,3 +34,12 @@ export function flipFrom(now: Rect, oldTop: number, newTop: number): Rect | null
   if (Math.abs(moved) < 0.5) return null;
   return { left: now.left, top: now.top - moved, width: now.width, height: now.height };
 }
+
+/**
+ * Where to scroll the timeline when turns are born at the top: to 0 when the person's own Restore, Undo, ⌘Z or the
+ * toast's Undo made them (`asked`) and the list is scrolled down, so the new card is in view; null otherwise. A run
+ * that lands on its own never pulls the list away from the card someone is reading.
+ */
+export function followBorn(born: readonly number[], asked: boolean, scrollTop: number): 0 | null {
+  return born.length > 0 && asked && scrollTop > 0 ? 0 : null;
+}

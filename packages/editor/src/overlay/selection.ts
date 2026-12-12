@@ -131,14 +131,17 @@ export function sharedName(name: string): string {
   return `${name} · ${ON_EVERY_SCREEN}`;
 }
 
-/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 · StatusPill" for multi. */
+/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 layers" for multi, "Sidebar · on every screen" for the shell (SR-4). */
 export function chipText(sel: readonly ElementRef[], simple = false, likeCount = 0): string {
   const first = sel[0];
   if (!first) return "";
   const name = first.isComponent && !simple ? `◇ ${first.name}` : first.name;
-  if (sel.length > 1) return `${sel.length} · ${first.name}`;
+  // V3-03 (#1191 AC2): a multi-selection's tab counts its layers, "2 layers".
+  if (sel.length > 1) return `${sel.length} layers`;
   if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
-  return first.shared ? sharedName(name) : name;
+  // SR-4 (master doc › PM-Specs-SR): a shell element's tab reads "Sidebar · on every screen", no ◇, as the bar's tag did
+  // before #1191 made this the one tab.
+  return first.shared ? sharedName(first.name) : name;
 }
 
 export type RingPhase = "entering" | "open" | "closing";
@@ -224,6 +227,17 @@ export function landedPath(url: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * SR-3: `landed` without frame `id`'s entry (the same object when it has none). A landed path belongs to the page that
+ * reported it: when a frame's page changes (its bridge is rebuilt for a new src, or closed) the old one is forgotten, or
+ * a fresh canvas's first "Home /" frame, which lands on /invoices, would read "→ /invoices" once it becomes /customers.
+ */
+export function forgetLanded(landed: Readonly<Record<string, string>>, id: string): Readonly<Record<string, string>> {
+  if (!(id in landed)) return landed;
+  const { [id]: _gone, ...rest } = landed;
+  return rest;
 }
 
 /** SR-3: the frame's landed path when it differs from the screen's route (a trailing slash is the same page). */

@@ -26,7 +26,8 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readCaFile } from "../app-proxy.js";
-import { detectFramework } from "../devserver.js";
+import { LOOKED_FOR } from "../attach/connect.js";
+import { detectProject, nodeDetectFs, type ProjectFramework } from "../detect/index.js";
 import { isStaticProject } from "../static/project.js";
 import { resolveApp } from "../workspace/pick.js";
 import { LIFELINE_IMPORT, recordGroup } from "./owned.js";
@@ -134,18 +135,40 @@ export function checkSessionCa(ca: unknown, url: string | undefined): string | u
   return ca;
 }
 
-/** The folder to open, or an OpenError(422) saying in plain words why it can't be. */
-export function checkProjectFolder(folder: string): string {
+/**
+ * What the app in an openable folder is (#1388): `detectProject`'s framework (vite, next, react-router, remix, astro,
+ * cra, webpack), "html" for a static site, or "unknown" for a folder opened on a running `url` (the CLI's `--url`).
+ */
+export type OpenableFramework = Exclude<ProjectFramework, "unknown"> | "html" | "unknown";
+
+/** The verdict of {@link checkProjectFolder}: the folder's real path and what is in it. */
+export function projectFramework(root: string): OpenableFramework {
+  const framework = detectProject(root, nodeDetectFs).framework;
+  if (framework !== "unknown") return framework;
+  return isStaticProject(root) ? "html" : "unknown";
+}
+
+/**
+ * The folder to open, or an OpenError(422) saying in plain words why it can't be. A folder is an app when the CLI's
+ * `detectProject` places it (so CRA, webpack and a Vite app with no vite.config open, #1388) or it has an index.html.
+ * Any other folder opens only on a running `url` (the CLI's `--url`); without one the 422 is the CLI's what/why/fix
+ * text and carries `askUrl: true`, so the launcher can ask for the address the app runs on.
+ */
+export function checkProjectFolder(folder: string, opts: { url?: string } = {}): string {
   if (!existsSync(folder)) throw new OpenError(422, `There is no folder at ${folder}.`);
   if (!statSync(folder).isDirectory()) throw new OpenError(422, `${folder} is a file, not a folder. Choose the project's folder.`);
   const root = realpathSync(folder);
-  if (!detectFramework(root) && !isStaticProject(root)) {
-    throw new OpenError(
+  if (opts.url || projectFramework(root) !== "unknown") return root;
+  const reason = detectProject(root, nodeDetectFs).reason;
+  throw Object.assign(
+    new OpenError(
       422,
-      `${folder} doesn't look like an app Inspa can open: it has no vite.config or next.config file, and no index.html. Choose the folder that has one.`,
-    );
-  }
-  return root;
+      `${folder} doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it${reason ? ` (${reason})` : ""}. ` +
+        `It looked for ${LOOKED_FOR}, or an index.html. ` +
+        "Choose your app's folder, or start your dev server yourself and enter the address it runs on.",
+    ),
+    { askUrl: true as const },
+  );
 }
 
 function alive(pid: number): boolean {
@@ -348,7 +371,7 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
   return {
     async open(folder, url, ca) {
       if (closed) throw new OpenError(503, "The launcher is closing.");
-      const root = checkProjectFolder(path.resolve(folder));
+      const root = checkProjectFolder(path.resolve(folder), { url });
       const entry = await inTurn(root, async () => {
         if (closed) throw new OpenError(503, "The launcher is closing.");
         const running = entries.get(root);

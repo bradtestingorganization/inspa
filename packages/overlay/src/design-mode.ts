@@ -5,7 +5,21 @@
  * `inspa:reorder-preview` when they end. Geometry: ./design.ts.
  */
 import { ACCENT, COMPONENT_ATTRIBUTE, MARGIN_ACCENT, OVERLAY_ATTRIBUTE, SRC_ATTRIBUTE, USAGE_ATTRIBUTE } from "./constants.js";
-import { type DragStart, type FlowAxis, type Handle, type Sides, type SpacingToken, changesFor, cursorFor, dragValue, flowAxis, handleLayout, hitTest, insertionIndex, reorderMove } from "./design.js";
+import {
+  type DragStart,
+  type FlowAxis,
+  type Handle,
+  type Sides,
+  type SpacingToken,
+  changesFor,
+  cursorFor,
+  dragValue,
+  flowAxis,
+  handleLayout,
+  hitTest,
+  insertionIndex,
+  reorderMove,
+} from "./design.js";
 import { findStamped, labelPosition, locationProof, toRect } from "./element.js";
 import type { MessageHandlers } from "./features.js";
 import { pointedTarget } from "./pointed.js";
@@ -38,6 +52,8 @@ export interface DesignModeHost {
   setHovered(el: Element | null): void;
   schedule(): void;
   dropInspectorPreviews(): void;
+  /** OV-9: the selection's text is being typed in place, so no handles show. */
+  typing?(): boolean;
 }
 
 export type DesignMode = ReturnType<typeof createDesignMode>;
@@ -244,11 +260,7 @@ export function createDesignMode(host: DesignModeHost) {
     }
     const name = neighbour.getAttribute(COMPONENT_ATTRIBUTE) || neighbour.tagName.toLowerCase();
     showDragLabel(
-      ok
-        ? `move ${before ? "before" : "after"} <${name}>`
-        : list
-          ? "from a list: reorder the data instead?"
-          : "can't move here: not in your code",
+      ok ? `move ${before ? "before" : "after"} <${name}>` : list ? "from a list: reorder the data instead?" : "can't move here: not in your code",
       me.clientX,
       me.clientY,
     );
@@ -326,8 +338,7 @@ export function createDesignMode(host: DesignModeHost) {
     const el = selected as HTMLElement;
     const ctx = reorderContext(el);
     const siblings =
-      ctx?.siblings ??
-      ((el.parentElement ? Array.from(el.parentElement.children) : []).filter((c) => !c.hasAttribute(OVERLAY_ATTRIBUTE)) as HTMLElement[]);
+      ctx?.siblings ?? ((el.parentElement ? Array.from(el.parentElement.children) : []).filter((c) => !c.hasAttribute(OVERLAY_ATTRIBUTE)) as HTMLElement[]);
     const self = siblings.indexOf(el);
     const neighbour = siblings[self + dir];
     if (self < 0 || !neighbour || !callSite(neighbour) || !callSite(el)) return;
@@ -344,10 +355,10 @@ export function createDesignMode(host: DesignModeHost) {
     host.schedule();
   }
 
-  /** Design mode: knobs around the selection (hidden while reordering, so the element can be seen moving). */
+  /** Design mode: knobs around the selection (hidden while reordering, so the element can be seen moving, and while typing). */
   function renderHandles() {
     const selected = host.selected();
-    const show = host.mode() === "design" && !!selected && selected.isConnected && drag?.kind !== "reorder";
+    const show = host.mode() === "design" && !!selected && selected.isConnected && drag?.kind !== "reorder" && !host.typing?.();
     if (!show) {
       for (const k of knobs.values()) k.style.display = "none";
       return;

@@ -11,14 +11,19 @@
  * - `runs.stopAll`: stop every queued and going run (the runs landing finish landing). Answers with the ids stopped.
  * - `runs.reorder { ids }`: those queued runs go first, in that order; the other queued runs follow as they were;
  *   running and ended runs keep their place. 409 `not-queued` (and nothing moves) when an id is not a queued run.
+ * - `runs.runInLane { id }` (#144, RN-3 Waiting card): a queued run waiting on another run's files starts now in its
+ *   own worktree lane and lands after, when lanes are on in Settings (`lanes`, the most lanes at once) and one is free.
+ *   404 `not-found`; 409 `no-lane` (not queued behind another run, lanes off, or every lane in use).
  * - Event `runs.queue { queued }`: the queued ids, in the order they will start, after every change of the queue.
  *
  * A run stopped at its ceiling (`budget`: tokens are `inputTokens + outputTokens`, dollars `costUsd` when the
  * provider reports it) is `stopped` with `stopReason: "budget"` and does not land; its steps stay on its ref.
  *
- * These commands join `COMMANDS` (and `runsCommands`) with their routes, once the daemon serves the scheduler's runs;
- * `commands.test.ts` holds every listed command to a route the CLI serves. Likewise `RunQueueEventSchema` joins
- * `DaemonEventSchema` once the daemon sends it.
+ * The daemon owns one run scheduler (cli `scheduler-routes.ts`) and serves all four on it ({@link daemonRunQueueCommands},
+ * in `COMMANDS`), and sends `runs.queue` (in `DaemonEventSchema`). `runs.enqueue` turns each target into its run's
+ * write lease (the target's file) and the daemon's edit agent's work on it; a target that is not a location of a file
+ * inside the project is 400 `bad-target`, one whose file holds an element locked from agents is 403 `locked` (none is
+ * asked either way), and a daemon with no agent answers 503 `no-agent`.
  */
 
 import { z } from "zod";
@@ -47,7 +52,7 @@ export const enqueueRunsCommand = defineCommand({
   group: "runs",
   method: "POST",
   path: "/api/runs/enqueue",
-  summary: "Ask one prompt over one or many targets: one run per target, each running or queued. 400 on a bad target (none is asked).",
+  summary: "Ask one prompt over one or many targets: one run per target, each running or queued. 400 bad-target, 403 locked (none is asked), 503 no-agent.",
   request: EnqueueRunsRequestSchema,
   response: z.object({ ok: z.literal(true), runs: z.array(RunRecordSchema).min(1) }),
 });
@@ -89,6 +94,17 @@ export const reorderRunsCommand = defineCommand({
   response: z.object({ ok: z.literal(true), queued: z.array(RunIdSchema) }),
 });
 
+export const runInLaneCommand = defineCommand({
+  name: "runs.runInLane",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/run-in-lane",
+  summary:
+    "Run a queued run that waits on another run's files now, in its own worktree lane; it lands after. 404 not-found, 409 no-lane (not waiting on a run, lanes off in Settings, or every lane in use).",
+  request: z.object({ id: RunIdSchema }),
+  response: z.object({ ok: z.literal(true), run: RunRecordSchema }),
+});
+
 /** The queue changed: the queued ids, in the order they will start. */
 export const RunQueueEventSchema = z.object({
   type: z.literal("runs.queue"),
@@ -96,4 +112,7 @@ export const RunQueueEventSchema = z.object({
 });
 export type RunQueueEvent = z.infer<typeof RunQueueEventSchema>;
 
-export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;
+export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, runInLaneCommand] as const;
+
+/** The queue commands the daemon serves (`COMMANDS`): all of {@link runQueueCommands}. */
+export const daemonRunQueueCommands = runQueueCommands;

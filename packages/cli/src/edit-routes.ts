@@ -9,6 +9,7 @@ import { createRevertElementApi } from "./revert-element-api.js";
 import { createSelectionColoursApi } from "./selection-colours-api.js";
 import { createTokenRenameApi } from "./token-rename-api.js";
 import { createStyleEditApi } from "./style-edit-api.js";
+import { createMotionApi } from "./motion-api.js";
 import { createTailwindApi } from "./tailwind-api.js";
 import { createNewTokenApi } from "./token-new-api.js";
 import { createIconsApi } from "./icons-api.js";
@@ -21,6 +22,7 @@ import { createSketchDraftsApi } from "./sketch-drafts-api.js";
 import { createExploreDraftsApi } from "./explore-drafts-api.js";
 import { createDraftSceneApi } from "./draft-scene-api.js";
 import { createDecisionsApi } from "./decisions-api.js";
+import { createRouteWireApi } from "./route-wire-api.js";
 import { createTextEditApi } from "./edit-routes/text-edit.js";
 import { createPropEditApi } from "./edit-routes/prop-edit.js";
 import { createInsertMoveApi } from "./edit-routes/insert-move.js";
@@ -72,6 +74,7 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createTokenRenameApi, // Rename a token (#454)
   createTailwindApi, // Tailwind class edits (#732)
   createStyleEditApi, // Direct write into the element's own CSS rule (#1373)
+  createMotionApi, // Motion in source: GET/POST /api/motion (MO-2, #1533)
   createNewTokenApi, // New token from the Tokens tab (#494)
   createIconsApi, // Icon picker (#473)
   createSetAttrApi, // Add label (#505)
@@ -84,6 +87,7 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createSketchDraftsApi, // "Make this" on sketch marks: /api/sketch-drafts (#449)
   createExploreDraftsApi, // Explore drafts on refs/inspa/explore: /api/explore-drafts (#656)
   createDecisionsApi, // Decision memory: GET /api/decisions (#657)
+  createRouteWireApi, // Add a route to the app's router: POST /api/routes/add (SR-5, #1141)
   createDraftSceneApi, // A draft's drawing in its canvas document: /api/draft-scene (#1150)
 ];
 

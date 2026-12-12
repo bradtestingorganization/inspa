@@ -292,8 +292,10 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   await real.click();
 
   // It lands in inspa/drafts/plans/, leaves the explore row and the Explore filter.
-  await expect.poll(() => existsSync(join(app, "inspa", "drafts", "plans")), { timeout: 30_000 }).toBe(true);
-  expect(readdirSync(join(app, "inspa", "drafts", "plans"))).toContain("A.tsx");
+  // Poll for the file, not the folder: the write is atomic (a temp file, then a rename), so plans/ exists a moment
+  // before A.tsx does (#1315).
+  const plans = join(app, "inspa", "drafts", "plans");
+  await expect.poll(() => (existsSync(plans) ? readdirSync(plans) : []), { timeout: 30_000 }).toContain("A.tsx");
   await expect(draft).toHaveCount(0, { timeout: 30_000 });
   // It is a draft frame now, where the explore frame was: its file in the header (no Draft chip, E16).
   const drafted = page.getByTestId("editor-frame").filter({ has: page.getByTestId("editor-frame-file").filter({ hasText: "inspa/drafts/plans/A.tsx" }) });

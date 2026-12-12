@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bornAtTop, flipFrom } from "./born.js";
+import { bornAtTop, flipFrom, followBorn } from "./born.js";
 
 describe("bornAtTop (V3-10 MO-HI-9)", () => {
   it("is empty on the first render", () => {
@@ -47,5 +47,23 @@ describe("flipFrom (V3-10 MO-HI-9)", () => {
   it("is null for a card that did not move", () => {
     expect(flipFrom(now, 190, 190)).toBeNull();
     expect(flipFrom(now, 190, 190.2)).toBeNull();
+  });
+});
+
+describe("followBorn (V3-10 MO-HI-9: the new card is in view)", () => {
+  it("scrolls to the top when the person's Restore or Undo added a turn below the fold", () => {
+    expect(followBorn([3], true, 240)).toBe(0);
+  });
+
+  it("stays put when the list is already at the top", () => {
+    expect(followBorn([3], true, 0)).toBeNull();
+  });
+
+  it("never moves the list for a run that landed on its own", () => {
+    expect(followBorn([3], false, 240)).toBeNull();
+  });
+
+  it("does nothing when no turn was born", () => {
+    expect(followBorn([], true, 240)).toBeNull();
   });
 });

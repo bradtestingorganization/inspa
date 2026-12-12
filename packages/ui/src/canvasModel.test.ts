@@ -238,7 +238,9 @@ describe("canvas model (#327)", () => {
     doc = renameScreen(doc, "s1", " Home ");
     expect(screenTitle(doc.screens[0]!)).toBe("Home");
     doc = renameScreen(doc, "s1", "");
-    expect(screenTitle(doc.screens[0]!)).toBe("/");
+    // AU-1: no typed name reads as the route's readable default ("/" is Home), never the route itself.
+    expect(screenTitle(doc.screens[0]!)).toBe("Home");
+    expect(screenTitle({ route: "/invoices", label: "/invoices" })).toBe("Invoices");
     expect(removeScreen(doc, "s1").screens).toEqual([]);
   });
 

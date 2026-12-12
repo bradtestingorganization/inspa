@@ -10,6 +10,11 @@ import type { DataResult } from "./dataGaps.js";
 import type { FrameTheme } from "./facts.js";
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
+/** What Make this ×3 knows of the screens it may be drawn over (#1366): each live frame's page srcs, by frame id. */
+export interface SketchPage {
+  srcs: Readonly<Record<string, readonly string[]>>;
+}
+
 export const COMING_SOON = "Coming in the new editor";
 
 export interface FrameCommands {
@@ -53,9 +58,12 @@ export interface FrameCommands {
   setTheme?: (id: string, theme: FrameTheme) => void;
   /**
    * FR-11 and FR-19: Make it real. On an explore draft, `to` is where it lands (E15: "into inspa/drafts/ or onto a
-   * route"); a proposal has one place and leaves it out.
+   * route"); a proposal has one place and leaves it out. `route` puts it onto the screen it was made beside when it
+   * has one (SR-8: Replace <screen>), else on a new page; `new` is always a new screen at its own route.
    */
-  makeReal?: (id: string, to?: "draft" | "route") => void;
+  makeReal?: (id: string, to?: "draft" | "route" | "new") => void;
+  /** SR-6: the route a new screen (a draft frame) gets on Make it real, as the designer typed it in its header. */
+  proposeRoute?: (id: string, route: string) => void;
   /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */
   pickTake?: (id: string) => void;
   /** #236: a new blank draft frame, and what the explore project starts from. */
@@ -77,9 +85,12 @@ export interface FrameCommands {
   /**
    * P0-12 (PF-Explore "Sketch to lo-fi draft", E16 OV-12): Make this on a drawing. One lo-fi explore draft built from the
    * project's components (the starter kit when it has none), beside `over` (the frame the drawing sits on, or null);
-   * no agent run. Resolves true when it was made; false when the host said why it couldn't (in a toast).
+   * no agent run. `takes` 3 (×3, #1314) asks for three takes, kept as one explore set (A, B, C, each with Pick).
+   * Resolves true when it was made; false when the host said why it couldn't (in a toast). With ×3 over a frame, `page`
+   * carries every live frame's page srcs (`inspa:page-srcs`, by frame id), so the host can find the screen's own page
+   * when route discovery names none (a links-only router, #1366) and seed the takes from it.
    */
-  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null) => Promise<boolean>;
+  makeSketch?: (marks: readonly SketchDraftMark[], over: string | null, takes?: 1 | 3, page?: SketchPage) => Promise<boolean>;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */
@@ -88,6 +99,8 @@ export interface FrameCommands {
   duplicateAsDraft?: (id: string) => void;
   lockFromAgents?: (id: string) => void;
   remove?: (id: string) => void;
+  /** DX-6: throw away the whole explore set this explore draft is in (facts `exploreSet`), with an Undo. */
+  throwAwaySet?: (id: string) => void;
   /** FR-8: start a run on this frame's crash, with the error and its source attached. */
   fixError?: (id: string) => void;
   /** FR-8: open the user's code editor at the crash's file and line. */

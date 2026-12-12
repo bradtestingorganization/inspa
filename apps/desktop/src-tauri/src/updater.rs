@@ -6,9 +6,11 @@
 //! then asks before restarting. On Windows the installer has to replace the running app, so Install says Inspa
 //! will close, stops what Inspa runs, and the installer opens Inspa again when it is done.
 //!
-//! Driven from Rust only: the page (the launcher's loopback origin) gets no updater permission.
+//! Driven from Rust only: the page (the launcher's loopback origin) gets no updater permission. It is told only that an
+//! update is ready (SF-6, #1076, update_ready.rs): after Later on the offer, or Later on the restart once installed.
 
 use crate::update_config::Settings;
+use crate::update_ready;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -86,6 +88,7 @@ fn run(app: &AppHandle, s: &Settings, asked: Asked, hooks: &Hooks) -> Result<(),
     let updater = app.updater_builder().pubkey(s.pubkey.clone()).endpoints(s.endpoints.clone()).map_err(e)?.build().map_err(e)?;
     let Some(update) = tauri::async_runtime::block_on(updater.check()).map_err(e)? else {
         eprintln!("[shell] update check: up to date");
+        tell_page(app, false);
         if asked == Asked::ByPerson {
             let v = app.package_info().version.to_string();
             app.dialog().message(format!("Inspa {v} is the latest version.")).title("Inspa").kind(MessageDialogKind::Info).show(|_| {});
@@ -103,16 +106,25 @@ fn run(app: &AppHandle, s: &Settings, asked: Asked, hooks: &Hooks) -> Result<(),
         .blocking_show();
     if !install {
         eprintln!("[shell] update {} put off", update.version);
+        tell_page(app, true);
         return Ok(());
     }
-    // The download is verified against the public key before it is returned; a bad signature is an error here.
-    let bytes = tauri::async_runtime::block_on(update.download(|_, _| {}, || {})).map_err(e)?;
-    eprintln!("[shell] update {} downloaded and verified ({} bytes)", update.version, bytes.len());
-    if cfg!(windows) {
-        (hooks.before_install)(app);
+    tell_page(app, false);
+    let installed = (|| -> Result<(), String> {
+        // The download is verified against the public key before it is returned; a bad signature is an error here.
+        let bytes = tauri::async_runtime::block_on(update.download(|_, _| {}, || {})).map_err(e)?;
+        eprintln!("[shell] update {} downloaded and verified ({} bytes)", update.version, bytes.len());
+        if cfg!(windows) {
+            (hooks.before_install)(app);
+        }
+        // Windows: starts the installer and exits; the installer opens Inspa again.
+        update.install(bytes).map_err(e)
+    })();
+    if let Err(err) = installed {
+        // Not installed: the update is still there to have.
+        tell_page(app, true);
+        return Err(err);
     }
-    // Windows: starts the installer and exits; the installer opens Inspa again.
-    update.install(bytes).map_err(e)?;
     eprintln!("[shell] update {} installed", update.version);
     let restart = app
         .dialog()
@@ -123,6 +135,33 @@ fn run(app: &AppHandle, s: &Settings, asked: Asked, hooks: &Hooks) -> Result<(),
         .blocking_show();
     if restart {
         (hooks.restart)(app);
+    } else {
+        // Installed, waiting for a restart.
+        tell_page(app, true);
     }
     Ok(())
+}
+
+/// Records whether an update is ready and, when that changed, tells the window's page now. A page that loads later
+/// is told by [`page_loaded`].
+fn tell_page(app: &AppHandle, ready: bool) {
+    if !update_ready::READY.set(ready) {
+        return;
+    }
+    eprintln!("[shell] update ready: {ready}");
+    if let Some(w) = app.get_webview_window("main") {
+        if let Err(err) = w.eval(update_ready::script(ready)) {
+            eprintln!("[shell] could not tell the page about the update: {err}");
+        }
+    }
+}
+
+/// After each page load in the main window: a new page starts without the word, so it is told again while an update is
+/// ready (the editor, a reload, the launcher page). Nothing is evaluated otherwise.
+pub fn page_loaded(window: &tauri::WebviewWindow) {
+    if let Some(js) = update_ready::on_page_load(update_ready::READY.get()) {
+        if let Err(err) = window.eval(js) {
+            eprintln!("[shell] could not tell the page about the update: {err}");
+        }
+    }
 }

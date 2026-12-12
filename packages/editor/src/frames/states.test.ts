@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FrameStateFact } from "./facts.js";
-import { chipText, cycleState, fixtureStates, menuStates, orderedStates, simpleLabel, stateHint } from "./states.js";
+import { chipLine, chipText, cycleState, fixtureStates, menuStates, orderedStates, simpleLabel, stateHint } from "./states.js";
 
 const fx = (id: string, label: string): FrameStateFact => ({ id, label, kind: "fixture", count: 0 });
 const pin = (id: string, label: string): FrameStateFact => ({ id, label, kind: "pinned", count: 0 });
@@ -19,11 +19,14 @@ describe("frame states (FR-3)", () => {
     expect(fixtureStates({ query: "s", values: ["loading"] }).filter((s) => s.id === "loading")).toHaveLength(1);
   });
 
-  it("reads the chip as the state showing, then how many there are", () => {
+  it("reads the chip as the state showing, then its place among the states", () => {
     const states = fixtureStates({ query: "state", values: ["empty", "error"] });
-    expect(chipText({ states, current: null }, false)).toEqual({ label: "Data", count: 5 });
-    expect(chipText({ states, current: "empty" }, false)).toEqual({ label: "Empty", count: 5 });
+    expect(chipText({ states, current: null }, false)).toEqual({ label: "Data", index: 1, count: 5 });
+    expect(chipText({ states, current: "empty" }, false)).toEqual({ label: "Empty", index: 2, count: 5 });
     expect(chipText({ states: [], current: null }, false)).toBeNull();
+    // AU-4 (#1193): the state and its place, "Overdue · 2 of 3", never "Data 5".
+    const ledgerly = [fx("", "Data"), fx("overdue", "Overdue"), fx("empty", "Empty")];
+    expect(chipLine(chipText({ states: ledgerly, current: "overdue" }, false)!)).toBe("Overdue · 2 of 3");
   });
 
   it("cycles → and ← with wraparound", () => {
@@ -40,7 +43,7 @@ describe("frame states (FR-3)", () => {
     expect(states.map(simpleLabel)).toEqual(["Normal", "Empty", "Problem", "Loading", "Problem"]);
     // Simple shows one row per word.
     expect(menuStates(states, true).map(simpleLabel)).toEqual(["Normal", "Empty", "Problem", "Loading"]);
-    expect(chipText({ states, current: "request-error" }, true)).toEqual({ label: "Problem", count: 4 });
+    expect(chipText({ states, current: "request-error" }, true)).toEqual({ label: "Problem", index: 3, count: 4 });
     // A state Simple folds into another row still cycles from that row.
     expect(cycleState({ states, current: "request-error" }, 1, true)).toBe("loading");
     expect(simpleLabel(pin("p", "Send reminder"))).toBe("Send reminder");

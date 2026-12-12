@@ -57,6 +57,11 @@ export interface FrameFacts {
   kind: FrameKind;
   /** A draft's file (`inspa/drafts/…`), shown in its header in place of a route (FR-9). */
   file?: string;
+  /**
+   * SR-6: a new screen's route, the one Make it real gives its page: the designer's, once they edit it in the header.
+   * Absent: the route its name proposes (`Pricing` → `/pricing`).
+   */
+  route?: string;
   /** A screen draft's take (#838): which draft, which letter, whether it is the picked one, and whether any is. */
   take?: { slug: string; letter: string; picked: boolean; decided: boolean };
   /** An agent proposal sheet (Make component): promoted into the repo with Make it real, or discarded with Remove. */
@@ -69,6 +74,25 @@ export interface FrameFacts {
     metrics?: readonly string[];
     peers: readonly string[];
   };
+  /**
+   * DX-6: the explore set this draft belongs to (the takes of one ask, or the options of one pick) when it has more
+   * than one, so the frame menu offers "Throw away the set".
+   */
+  exploreSet?: { name: string; size: number };
+  /**
+   * SR-8: the screen an explore draft was made beside (its route and the name its frame shows). `page` is false when
+   * that screen has no page file of its own to replace (a links-only router, a placeholder screen), with `why`.
+   */
+  origin?: ExploreOrigin;
+}
+
+/** SR-8: the screen an explore draft was made beside, and whether Make it real can replace its page. */
+export interface ExploreOrigin {
+  route: string;
+  name: string;
+  page: boolean;
+  /** Why it can't replace the page, in one plain sentence (when `page` is false). */
+  why?: string;
 }
 
 /** One of the app's breakpoints: the `AppBreakpointSchema` shape of `app.viewports` (#441). */

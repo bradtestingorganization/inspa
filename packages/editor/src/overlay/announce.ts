@@ -10,14 +10,14 @@
  */
 import type { Frame } from "../doc.js";
 import type { AppViewports, FrameFacts } from "../frames/facts.js";
-import { hasThemeChip, sizeLabel, themeLabel } from "../frames/sizes.js";
+import { hasThemeChip, sizeChipText, themeLabel } from "../frames/sizes.js";
 
 export function frameWords(frame: Pick<Frame, "w" | "draft">, facts: FrameFacts | null, viewports: AppViewports, simple: boolean): string[] {
   const words: string[] = [];
   const w = facts?.viewport ?? frame.w;
   if (Number.isFinite(w) && w > 0) {
-    const name = sizeLabel(w, viewports, simple).split(" · ")[0]!;
-    words.push(name === String(w) ? `${w} px` : name);
+    // The size chip's own word (AU-4): the device, "Desktop".
+    words.push(sizeChipText(w, simple).name);
   }
   if (hasThemeChip(viewports) && !frame.draft) {
     const theme = facts?.theme ?? "system";

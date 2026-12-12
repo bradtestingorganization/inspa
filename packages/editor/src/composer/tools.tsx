@@ -6,7 +6,7 @@
  * The buttons call the existing handlers and never bind the keys again: V and I stay `useOverlayKeys.ts`'s
  * (`setInteract`, OV-14, #487), the Draw keys `scene/CanvasDraw.tsx`'s (E16), C the
  * rail's (E08 PN-9: show or hide the comments, through `railCounts.startComment`), Space the canvas's.
- * Comment is a visibility toggle (aria-pressed), left out while the host can't add a comment (never shown disabled). Space held
+ * Comment is a show/hide switch (role="switch", never pressed beside the active tool, #1192), left out while the host can't add a comment (never shown disabled). Space held
  * is the hand: the canvas marks itself `data-space` and the active tool's slot shows the hand until Space is let go.
  * Without an overlay store above (no live frames), there are no tools at all.
  */
@@ -142,8 +142,7 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
       <button
         key={t.id}
         type="button"
-        role="radio"
-        aria-checked={on}
+        aria-pressed={on}
         aria-label={asHand ? "Hand" : t.name}
         className="v-ib"
         {...(asHand ? tip("Hand", "Hold Space") : tip(t.name, t.key))}
@@ -168,8 +167,7 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
           <button
             type="button"
             className="v-ib ed-draw-mode"
-            aria-pressed="true"
-            aria-label="Draw (Esc to leave)"
+            aria-label="Leave Draw (Esc)"
             {...tip("Leave Draw", "Esc")}
             data-testid="composer-tool-draw"
             onMouseDown={keepComposer}
@@ -198,7 +196,7 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
           ))}
         </div>
       ) : (
-        <div key="tools" ref={track} className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
+        <div key="tools" ref={track} className="ed-tbar" role="toolbar" aria-label="Tools" data-testid="composer-tools">
           <span className="ed-tool-pill" data-glide="tool-pill" aria-hidden="true" />
           {tools.map(toolButton)}
           {showDraw && (
@@ -219,16 +217,19 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
               <DrawIcon tool="draw" />
             </button>
           )}
-          {/* Comment C (E10 CM-2, E08 PN-9): a toggle: comments shown on the canvas, or hidden. */}
+          {/* Comment C (E10 CM-2, E08 PN-9; V3-08: "C shows or hides comments", not a tool): a show/hide switch, so it is never
+              pressed or filled beside the active tool (#1192). Its glyph is struck through while the comments are hidden. */}
           {showComment && (
             <button
               key="comment"
               type="button"
-              aria-label="Comment"
-              aria-pressed={showComments}
-              className={`v-ib${showComments ? " v-ib--ink" : ""}`}
-              {...tip("Comment", "C")}
+              role="switch"
+              aria-checked={showComments}
+              aria-label="Show comments"
+              className="v-ib"
+              {...tip("Show comments", "C")}
               data-testid="composer-tool-comment"
+              data-off={showComments ? undefined : ""}
               onMouseDown={keepComposer}
               onClick={() => {
                 done();
@@ -237,6 +238,7 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
             >
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 {COMMENT}
+                {!showComments && <path d="M2.5 2.5l11 11" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />}
               </svg>
             </button>
           )}

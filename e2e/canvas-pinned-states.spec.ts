@@ -53,7 +53,7 @@ async function open(page: Page, reload = false) {
   await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Shift+!");
   // The app has said it is ready (it declared its fixture states), so its overlay answers.
-  await expect(page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").locator(".c")).toHaveText(/^[1-9]/, { timeout: 30_000 });
+  await expect(page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").locator(".c")).toHaveText(/of [1-9]/, { timeout: 30_000 });
 }
 
 test("pin Invoices' current state: a named frame beside it, kept by the daemon across a reload", async ({ page }) => {

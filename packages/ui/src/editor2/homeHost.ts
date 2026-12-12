@@ -8,7 +8,19 @@
  * Drafts come from `/api/home/drafts` (#1182): every no-repo folder under the projects folder, keyed by its folder
  * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
-import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, HomeProject, RecentProject, SessionStore } from "@inspa/editor";
+import type {
+  AddedContext,
+  ContextInput,
+  EditorCommands,
+  HomeDraft,
+  HomeFolderListing,
+  HomeInfo,
+  HomeItem,
+  HomeProject,
+  RecentProject,
+  SessionStore,
+  ThrownAwayDraft,
+} from "@inspa/editor";
 
 type ContextEntries = NonNullable<HomeProject["contextEntries"]>;
 
@@ -18,7 +30,10 @@ const EMPTY: HomeFolderListing = { folders: [], items: {} };
 
 async function call<T>(f: Fetch, path: string, init?: RequestInit): Promise<T> {
   const res = await f(path, init ? { ...init, headers: { "content-type": "application/json" } } : undefined);
-  const body = (await res.json().catch(() => ({}))) as T & { reason?: string; error?: string };
+  const body = (await res.json().catch(() => ({}))) as T & {
+    reason?: string;
+    error?: string;
+  };
   if (!res.ok) throw new Error(body.reason ?? body.error ?? `Home couldn't reach ${path} (${res.status})`);
   return body;
 }
@@ -60,23 +75,46 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
       (r) => ({ count: r.count ?? 0, entries: r.entries ?? [] }),
       () => ({ count: 0, entries: [] as ContextEntries }),
     );
+  type WireDraft = {
+    id: string;
+    name: string;
+    path: string;
+    lastOpened: string;
+    frames: number;
+    context: number;
+    contextEntries?: ContextEntries;
+  };
+  const toDraft = (d: WireDraft): HomeDraft => ({
+    project: d.path,
+    id: d.id,
+    name: d.name,
+    detail: `${d.frames} ${d.frames === 1 ? "frame" : "frames"} · Context · ${d.context}`,
+    lastOpened: d.lastOpened,
+    context: d.context,
+    contextEntries: d.contextEntries ?? [],
+  });
   // A missing route (an older daemon) reads as no drafts.
   const drafts = () =>
     call<{
-      drafts?: Array<{ id: string; name: string; path: string; lastOpened: string; frames: number; context: number; contextEntries?: ContextEntries }>;
+      drafts?: WireDraft[];
+      thrownAway?: Array<WireDraft & { thrownAwayAt: string; expiresAt: string }>;
     }>(f, "/api/home/drafts").then(
-      (r): HomeDraft[] =>
-        (r.drafts ?? []).map((d) => ({
-          project: d.path,
-          id: d.id,
-          name: d.name,
-          detail: `${d.frames} ${d.frames === 1 ? "frame" : "frames"} · Context · ${d.context}`,
-          lastOpened: d.lastOpened,
-          context: d.context,
-          contextEntries: d.contextEntries ?? [],
+      (r): { live: HomeDraft[]; thrownAway: ThrownAwayDraft[] } => ({
+        live: (r.drafts ?? []).map(toDraft),
+        thrownAway: (r.thrownAway ?? []).map((d) => ({
+          ...toDraft(d),
+          thrownAwayAt: d.thrownAwayAt,
+          expiresAt: d.expiresAt,
         })),
-      () => [],
+      }),
+      () => ({ live: [], thrownAway: [] }),
     );
+  const draftCall = async (method: string, body?: unknown, query = ""): Promise<void> => {
+    await call(f, `/api/home/drafts${query}`, {
+      method,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  };
   return {
     loadHome: async (): Promise<HomeInfo> => {
       const s = store.getState();
@@ -91,24 +129,59 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
               contextEntries: ctx.entries,
               canAddContext: true,
               // The design open now: the session, or the project's own canvas before one starts.
-              designs: [{ id: s.session ?? "canvas", name: s.session ?? `${s.project} canvas`, lastOpened: new Date().toISOString() }],
+              designs: [
+                {
+                  id: s.session ?? "canvas",
+                  name: s.session ?? `${s.project} canvas`,
+                  lastOpened: new Date().toISOString(),
+                },
+              ],
             },
           ]
         : [];
       const others = s.recent.filter((r) => r.name !== s.project).map((r) => ({ id: r.id, name: r.name, context: 0, designs: [] }));
-      return { ...list, projects: [...open, ...others], drafts: draftList };
+      return {
+        ...list,
+        projects: [...open, ...others],
+        drafts: draftList.live,
+        thrownAway: draftList.thrownAway,
+      };
     },
     createFolder: async (name) => {
-      await call(f, "/api/home/folders", { method: "POST", body: JSON.stringify({ name }) });
+      await call(f, "/api/home/folders", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
       return folders();
     },
-    renameFolder: async (id, name) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ id, name }) })),
-    deleteFolder: async (id) => listing(await call(f, `/api/home/folders?id=${encodeURIComponent(id)}`, { method: "DELETE" })),
-    fileItem: async (item: HomeItem, folder) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ item, folder }) })),
+    renameFolder: async (id, name) =>
+      listing(
+        await call(f, "/api/home/folders", {
+          method: "PATCH",
+          body: JSON.stringify({ id, name }),
+        }),
+      ),
+    deleteFolder: async (id) =>
+      listing(
+        await call(f, `/api/home/folders?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }),
+      ),
+    renameDraft: (id, name) => draftCall("PATCH", { id, name }),
+    duplicateDraft: (id) => draftCall("POST", { id }),
+    throwAwayDraft: (id) => draftCall("DELETE", undefined, `?id=${encodeURIComponent(id)}`),
+    restoreDraft: (id) => draftCall("PATCH", { id, restore: true }),
+    fileItem: async (item: HomeItem, folder) =>
+      listing(
+        await call(f, "/api/home/folders", {
+          method: "PATCH",
+          body: JSON.stringify({ item, folder }),
+        }),
+      ),
     // The route takes the open project's context, or a draft's own with `input.draft` (#1182). Home only offers those
     // (`canAddContext`); another project's needs a project field on the route (#314).
     addContext: async (_project, input: ContextInput) => {
-      const r = await call<{ count: number }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
+      const r = await call<{ count: number; entry?: AddedContext }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
       window.dispatchEvent(new Event("inspa:context-changed"));
       return r;
     },

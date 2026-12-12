@@ -9,6 +9,7 @@
  */
 import type { IncomingMessage } from "node:http";
 import type { CommandRunner, Screenshotter } from "@inspa/core";
+import { sendStaticHandoffCommand } from "@inspa/protocol";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody } from "../http.js";
 import { HandoffSendError, isRepoName, listPages, readHandoffConfig, sendToEngineers, type HandoffMode } from "../static/handoff.js";
 import { isStaticProject } from "../static/project.js";
@@ -16,18 +17,59 @@ import { isRead, reply, type RouteFactory } from "./types.js";
 
 export const STATIC_HANDOFF_PATH = "/api/static/handoff";
 
+/** The most the route reads (also the router's check, command-check.ts `CHECKED_BODY_LIMITS`). */
+export const STATIC_HANDOFF_BODY_MAX = 200_000;
+/** The route's refusal of a body that is not JSON (or JSON `null`). */
+export const STATIC_HANDOFF_NOT_OBJECT = "Body must be a JSON object";
+/** The route's refusal of a hand-off without a title. */
+export const STATIC_HANDOFF_NO_TITLE = 'Give the hand-off a title, e.g. "New pricing page".';
+/** The route's refusal of a `to` that is no `owner/name`. */
+export const STATIC_HANDOFF_BAD_REPO = "Write the engineers' repository as owner/name.";
+
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
+/**
+ * The route's 400 for a body it refuses before it builds anything, else undefined: JSON `null`, no title, then a `to`
+ * that is no repository. A body that is not an object has no title. What it drops rather than refuses (a `mode` it
+ * doesn't know, a `notes` or a page note that is not a string, a `noSend` that is not `true`) is not refused here.
+ */
+function refusal(body: unknown): { status: 400; body: { error: string } } | undefined {
+  if (body === null) return { status: 400, body: { error: STATIC_HANDOFF_NOT_OBJECT } };
+  const { title, to } = (typeof body === "object" ? body : {}) as Record<string, unknown>;
+  if (!text(title, 120)) return { status: 400, body: { error: STATIC_HANDOFF_NO_TITLE } };
+  if (to !== undefined && to !== "" && !isRepoName(to)) return { status: 400, body: { error: STATIC_HANDOFF_BAD_REPO } };
+  return undefined;
+}
+
+/**
+ * Send to engineers refuses in the route's own words, for the router's command check (command-check.ts
+ * `ROUTE_REFUSALS`, #12): a body the schema refuses for its title or `to` gets this route's 400 `{ error }`. One the
+ * schema refuses for a field the route drops is left to the route, so a page note's path (a key of `pageNotes`) is
+ * never quoted back (#1572).
+ */
+export const STATIC_HANDOFF_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: unknown } | undefined> = new Map([
+  [sendStaticHandoffCommand.name, refusal],
+]);
+
 async function send(req: IncomingMessage, root: string, deps: StaticHandoffDeps): Promise<[number, unknown]> {
-  let body: Record<string, unknown>;
+  let raw: unknown;
   try {
-    body = (await readJsonBody(req, { maxBytes: 200_000, empty: {} })) as Record<string, unknown>;
+    raw = await readJsonBody(req, {
+      maxBytes: STATIC_HANDOFF_BODY_MAX,
+      empty: {},
+    });
   } catch (e) {
-    return [bodyErrorStatus(e), { error: e instanceof BodyTooLargeError ? "Request body too large" : "Body must be a JSON object" }];
+    return [
+      bodyErrorStatus(e),
+      {
+        error: e instanceof BodyTooLargeError ? "Request body too large" : STATIC_HANDOFF_NOT_OBJECT,
+      },
+    ];
   }
+  const refused = refusal(raw);
+  if (refused) return [refused.status, refused.body];
+  const body = raw as Record<string, unknown>;
   const title = text(body.title, 120);
-  if (!title) return [400, { error: "Give the hand-off a title, e.g. \"New pricing page\"." }];
-  if (body.to !== undefined && body.to !== "" && !isRepoName(body.to)) return [400, { error: "Write the engineers' repository as owner/name." }];
   const mode: HandoffMode | undefined = body.mode === "issue" || body.mode === "draft-pr" ? body.mode : undefined;
   const pageNotes: Record<string, string> = {};
   if (body.pageNotes && typeof body.pageNotes === "object") {

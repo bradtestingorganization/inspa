@@ -24,8 +24,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configDir, type Env } from "../cloud-auth.js";
-import { detectFramework, type Framework } from "../devserver.js";
-import { checkProjectFolder } from "./session.js";
+import { checkProjectFolder, projectFramework, type OpenableFramework } from "./session.js";
 
 export interface RecentProject {
   /** The project folder's real path: the key of the entry. */
@@ -36,7 +35,8 @@ export interface RecentProject {
   repo?: string;
   /** ISO time of the last open. */
   lastOpened: string;
-  framework: Framework;
+  /** What the app is, as the launcher's gate reads it (#1388): vite, next, cra, webpack, ..., "html" for a static site. */
+  framework: OpenableFramework;
 }
 
 export interface ListedRecent extends RecentProject {
@@ -45,6 +45,7 @@ export interface ListedRecent extends RecentProject {
 }
 
 export const MAX_RECENTS = 20;
+const FRAMEWORKS = new Set<OpenableFramework>(["vite", "next", "react-router", "remix", "astro", "cra", "webpack", "html", "unknown"]);
 const MAX_FIELD_CHARS = 4096;
 
 export const recentsPath = (env: Env = process.env) => path.join(configDir(env), "recents.json");
@@ -56,7 +57,7 @@ function entryOf(v: unknown): RecentProject | null {
   const e = v as Partial<RecentProject> | null;
   if (!e || typeof e !== "object") return null;
   if (!shortText(e.path) || !path.isAbsolute(e.path) || !shortText(e.name) || !shortText(e.lastOpened) || Number.isNaN(Date.parse(e.lastOpened))) return null;
-  if (e.framework !== "vite" && e.framework !== "next") return null;
+  if (!e.framework || !FRAMEWORKS.has(e.framework)) return null;
   return { path: e.path, name: e.name, ...(shortText(e.repo) ? { repo: e.repo } : {}), lastOpened: e.lastOpened, framework: e.framework };
 }
 
@@ -140,7 +141,7 @@ export function recordRecent(file: string, folder: string, opts: { replaces?: st
     name: path.basename(root) || root,
     ...(repo ? { repo } : {}),
     lastOpened: (opts.now ?? new Date()).toISOString(),
-    framework: detectFramework(root)!,
+    framework: projectFramework(root),
   };
   const dropped = new Set([root, ...(opts.replaces ? [keyOf(opts.replaces), path.resolve(opts.replaces)] : [])]);
   const projects = newestFirst([entry, ...readRecents(file).filter((e) => !dropped.has(e.path))]);

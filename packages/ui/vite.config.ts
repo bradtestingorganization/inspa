@@ -9,11 +9,14 @@ import { protocolAlias } from "./protocolAlias.js";
  */
 function launcherPage(): Plugin {
   let root = "";
+  let outDir = "";
   return {
     name: "inspa-launcher-page",
     apply: "build",
     configResolved(config) {
       root = config.root;
+      // Next to the editor, wherever that was built (`vite build --outDir`), never always into dist/.
+      outDir = config.build.outDir;
     },
     async closeBundle() {
       // `draft-host.html` (E16 › DR-7) is the page a draft's sandboxed iframe loads once.
@@ -24,6 +27,7 @@ function launcherPage(): Plugin {
           plugins: [react()],
           resolve: { alias: protocolAlias },
           build: {
+            outDir,
             emptyOutDir: false,
             copyPublicDir: false,
             rolldownOptions: { input: `${page}.html` },

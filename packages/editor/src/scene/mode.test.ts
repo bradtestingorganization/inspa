@@ -31,12 +31,14 @@ describe("the mode machine (E16)", () => {
     expect(toggleLock(locked).drawLocked).toBe(false);
   });
 
-  it("the Esc ladder: menu, text edit, gesture, lock, one-shot tool, scope, selection, then the mode", () => {
+  it("the Esc ladder: menu, text edit, gesture, the tool (locked or not), scope, selection, then the mode", () => {
     const tool = enterDraw(INITIAL_MODE, "rect");
     expect(escStep(tool, { menuOpen: true, textEditing: true, gesture: true })).toBe("menu");
     expect(escStep(tool, { textEditing: true, gesture: true })).toBe("text-edit");
     expect(escStep(tool, { gesture: true })).toBe("gesture");
-    expect(escStep(enterDraw(INITIAL_MODE, "pencil"), {})).toBe("drop-lock");
+    // V3-04 › Esc rung 3 (#1192): one Esc leaves the tool, even a sticky or locked one.
+    expect(escStep(enterDraw(INITIAL_MODE, "pencil"), {})).toBe("end-tool");
+    expect(escStep(enterDraw(INITIAL_MODE, "rect", true), { selection: 1 })).toBe("end-tool");
     expect(escStep(tool, { scope: "f", selection: 2 })).toBe("end-tool");
     expect(escStep(INITIAL_MODE, { scope: "f", selection: 2 })).toBe("up-scope");
     expect(escStep(INITIAL_MODE, { selection: 2 })).toBe("clear-selection");

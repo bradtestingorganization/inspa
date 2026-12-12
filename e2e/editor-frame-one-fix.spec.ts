@@ -8,7 +8,7 @@
 //   1. The fix works: one fix run goes by itself while the card says "Trying one fix by itself…"; it lands, the frame
 //      loads again, the overlay says it's ready, and the card goes. One edit only.
 //   2. The fix fails (the FakeAgent's fail file): the card says the agent tried one fix, in plain words, and offers
-//      "Try to fix it". Nothing tries a second time by itself.
+//      one action, "Ask to fix" (AU-4 #1193). Nothing tries a second time by itself.
 // Screenshots go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -127,7 +127,7 @@ test("a crashed draft frame tries one fix by itself; it lands and the screen com
   await page.screenshot({ path: info.outputPath("frame-fix-landed.png") });
 });
 
-test("when the one fix fails, the card says so in plain words and the designer gets Try to fix it", async ({ page }, info) => {
+test("when the one fix fails, the card says so in plain words and the designer gets one action, Ask to fix", async ({ page }, info) => {
   test.setTimeout(90_000);
   hold?.release();
   writeFileSync(failFile, "crash\n");
@@ -136,7 +136,9 @@ test("when the one fix fails, the card says so in plain words and the designer g
   const card = page.getByTestId("editor-frame-status-card");
   await expect(card).toHaveAttribute("data-fix", "tried", { timeout: 60_000 });
   await expect(card).toContainText("It tried one fix by itself, and that didn't work either.");
-  await expect(card.getByRole("button", { name: "Try to fix it" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Ask to fix" })).toBeVisible();
+  // AU-4 (#1193): one fix action, never two side by side.
+  await expect(card.getByRole("button", { name: /fix/i })).toHaveCount(1);
   // Plain sentences on a draft file: no stack, no file and line.
   await expect(card.getByTestId("editor-frame-status-detail")).toHaveCount(0);
   expect(await card.innerText()).not.toMatch(GIT_WORDS);

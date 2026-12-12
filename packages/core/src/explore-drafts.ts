@@ -19,7 +19,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -41,9 +41,19 @@ import type { OnSystemScore } from "@inspa/protocol";
 import { onSystemScore } from "./edit/check-pass.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
-import { promotePrototypeSource, promotionTarget, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import {
+  fileRoutedPage,
+  promotePrototypeSource,
+  promotionTarget,
+  PrototypePromotionError,
+  stateBranchOf,
+  validPromotionFile,
+  validPromotionRoute,
+  withStateBranch,
+} from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
+import { clipText, safeText } from "./pr-body.js";
 
 /** The ref folder explore drafts are kept under: `refs/inspa/explore/<session>`. */
 export const EXPLORE_REF_PREFIX = "refs/inspa/explore/";
@@ -358,6 +368,44 @@ export async function listExploreDrafts(root: string, sessionId: string): Promis
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
+/** One session that keeps explore drafts (DX-12): its id and when its explore ref last changed. */
+export interface ExploreSession {
+  session: string;
+  /** When its explore ref last changed (ISO 8601). */
+  at: string;
+}
+
+/**
+ * Every session with an explore ref (DX-12, PF-Explore › "It remembers"), the most recently changed first. None when
+ * the project has no git. A ref whose name can't be a session is skipped.
+ */
+export async function listExploreSessions(root: string): Promise<ExploreSession[]> {
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return [];
+  const out = await gitOk(top, ["for-each-ref", "--format=%(refname)%00%(committerdate:iso-strict)", EXPLORE_REF_PREFIX]);
+  const sessions: ExploreSession[] = [];
+  for (const line of (out ?? "").split("\n")) {
+    const [ref, at] = line.split("\0");
+    if (!ref?.startsWith(EXPLORE_REF_PREFIX)) continue;
+    const session = ref.slice(EXPLORE_REF_PREFIX.length);
+    if (SESSION_ID.test(session)) sessions.push({ session, at: at ? new Date(at).toISOString() : "" });
+  }
+  return sessions.sort((a, b) => b.at.localeCompare(a.at) || b.session.localeCompare(a.session));
+}
+
+/** An explore draft as listed across sessions (DX-12): its record and the session whose ref keeps it. */
+export type SessionExploreDraft = ExploreDraftRecord & { session: string };
+
+/**
+ * The explore drafts of every session (DX-12): sessions the most recently changed first, each session's drafts oldest
+ * first, each tagged with its session. Thrown-away drafts and sessions with none are left out. Nothing on disk changes.
+ */
+export async function listAllExploreDrafts(root: string): Promise<SessionExploreDraft[]> {
+  const out: SessionExploreDraft[] = [];
+  for (const { session } of await listExploreSessions(root)) for (const r of await listExploreDrafts(root, session)) out.push({ ...r, session });
+  return out;
+}
+
 /**
  * The options that lost pick `pick` (the options run's name, `onboarding`), oldest first: the explore drafts whose
  * `rejected.pick` is it. The canvas shows them with a Rejected chip; PN-10 searches their reasons.
@@ -395,6 +443,66 @@ export async function readPickIntent(root: string, sessionId: string, name: stri
   if (!tip) return undefined;
   const r = await run(top, ["cat-file", "blob", `${tip}:${EXPLORE_PICKS_DIR}/${name}/intent.md`]);
   return r.code === 0 ? parseIntent(r.out.toString("utf8")) : undefined;
+}
+
+// ---- open option sets (#1309) --------------------------------------------
+
+/**
+ * The folder of the explore ref that keeps each open ×3 option set (OP-3, #1309): `_options/<name>.json`, written by
+ * `open-option-drafts.ts`. `_` can't start a draft id, so listing skips it like `_picks`.
+ */
+export const EXPLORE_OPTIONS_DIR = "_options";
+
+/** Write option set `name`'s record (`_options/<name>.json`) on the explore ref as one change. Never touches the working tree. */
+export async function writeExploreOptionSet(root: string, sessionId: string, name: string, text: string): Promise<void> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(name)) throw new ExploreDraftError("bad-input", `Not a draft name: ${JSON.stringify(name)}`);
+  const top = await topOf(root);
+  await commitChange(top, ref, `inspa explore: options ${name}`, async (env) => {
+    await addBlob(top, env, `${EXPLORE_OPTIONS_DIR}/${name}.json`, text);
+    return true;
+  });
+}
+
+/** Option set `name`'s record from the explore ref, as text; undefined when the session has none. */
+export async function readExploreOptionSet(root: string, sessionId: string, name: string): Promise<string | undefined> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(name)) return undefined;
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return undefined;
+  const tip = await tipOf(top, ref);
+  if (!tip) return undefined;
+  const r = await run(top, ["cat-file", "blob", `${tip}:${EXPLORE_OPTIONS_DIR}/${name}.json`]);
+  return r.code === 0 ? r.out.toString("utf8") : undefined;
+}
+
+/**
+ * Mark explore draft `id` as an option that lost a pick (#1309): its record gets `rejected`, its files stay. One
+ * change to the ref. Undefined when the session has no draft by that id.
+ */
+export async function markExploreDraftRejected(
+  root: string,
+  sessionId: string,
+  id: string,
+  rejected: ExploreRejected,
+): Promise<ExploreDraftRecord | undefined> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(id)) return undefined;
+  const r = ExploreRejectedSchema.safeParse(rejected);
+  if (!r.success) throw new ExploreDraftError("bad-input", `Not a rejected option: ${r.error.issues[0]?.message ?? "bad block"}`);
+  const top = await topOf(root);
+  let record: ExploreDraftRecord | undefined;
+  await commitChange(top, ref, `inspa explore: reject ${id}`, async (env, tip) => {
+    record = undefined;
+    if (!tip) return false;
+    const at = (await listTree(top, tip, id)).find((e) => e.path === `${id}/${EXPLORE_RECORD_FILE}`);
+    const current = at && parseRecord((await blob(top, at.sha)).toString("utf8"));
+    if (!current || current.id !== id) return false;
+    record = { ...current, rejected: r.data };
+    await addBlob(top, env, `${id}/${EXPLORE_RECORD_FILE}`, `${JSON.stringify(record, null, 2)}\n`);
+    return true;
+  });
+  return record;
 }
 
 // ---- the canvas document (#1150) ----------------------------------------
@@ -598,44 +706,106 @@ async function dropFolder(top: string, env: NodeJS.ProcessEnv, tip: string | und
   return true;
 }
 
+/**
+ * Where a thrown-away loser's record is kept (DX-6): `_picks/<pick>/thrown/<id>.json`, beside its pick's intent record,
+ * so the pick's decision (criteria, reasons, metrics) stays whole in Decisions after its options are thrown away.
+ */
+export const EXPLORE_THROWN_DIR = "thrown";
+
+/** Where loser `id` of pick `pick` is kept once thrown away. */
+export function thrownRecordPath(pick: string, id: string): string {
+  return `${EXPLORE_PICKS_DIR}/${pick}/${EXPLORE_THROWN_DIR}/${id}.json`;
+}
+
+/**
+ * The explore drafts that make up set `set` (DX-6): the takes of one prompt or one Make this ×3 (`<set>-a`, `<set>-b`
+ * ...; one take alone is `<set>`), and the options that lost pick `set`. Oldest first, as listed.
+ */
+export function exploreSetIds(records: readonly ExploreDraftRecord[], set: string): string[] {
+  if (!isDraftName(set)) return [];
+  return records
+    .filter((r) => r.id === set || (r.id.length === set.length + 2 && r.id.startsWith(`${set}-`) && /-[a-z]$/.test(r.id)) || r.rejected?.pick === set)
+    .map((r) => r.id);
+}
+
+/**
+ * Throw explore drafts away, in ONE change to the explore ref (DX-6: one draft or a whole set). An option that lost a
+ * pick leaves a copy of its record at {@link thrownRecordPath}, so the pick's reasons and metrics stay findable. The
+ * working tree, the index and every branch are untouched. Returns the ids it threw away (none: nothing changed).
+ */
+export async function deleteExploreDrafts(root: string, sessionId: string, which: readonly string[]): Promise<string[]> {
+  const ref = exploreRef(sessionId);
+  const wanted = [...new Set(which.filter(isDraftName))];
+  if (!wanted.length) return [];
+  const top = await topOf(root);
+  let dropped: string[] = [];
+  await commitChange(top, ref, `inspa explore: throw away ${wanted.join(", ")}`, async (env, tip) => {
+    dropped = [];
+    for (const id of wanted) {
+      if (!tip) break;
+      const rec = await gitOk(top, ["cat-file", "blob", `${tip}:${id}/${EXPLORE_RECORD_FILE}`]);
+      const record = rec ? parseRecord(rec) : undefined;
+      if (!(await dropFolder(top, env, tip, id))) continue;
+      if (record?.rejected && isDraftName(record.rejected.pick))
+        await addBlob(top, env, thrownRecordPath(record.rejected.pick, id), `${JSON.stringify(record, null, 2)}\n`);
+      dropped.push(id);
+    }
+    return dropped.length > 0;
+  });
+  await Promise.all(dropped.map((id) => removeExploreCopy(root, sessionId, id)));
+  return dropped;
+}
+
 /** Throw an explore draft away (one step; {@link restoreExploreDraft} undoes it). False when there was none by that id. */
 export async function deleteExploreDraft(root: string, sessionId: string, id: string): Promise<boolean> {
-  const ref = exploreRef(sessionId);
-  if (!isDraftName(id)) return false;
-  const top = await topOf(root);
-  let dropped = false;
-  await commitChange(top, ref, `inspa explore: delete ${id}`, async (env, tip) => (dropped = await dropFolder(top, env, tip, id)));
-  if (dropped) await removeExploreCopy(root, sessionId, id);
-  return dropped;
+  return (await deleteExploreDrafts(root, sessionId, [id])).length > 0;
 }
 
 /** How far back {@link restoreExploreDraft} looks for a thrown-away draft, in changes to the explore ref. */
 export const EXPLORE_UNDO_DEPTH = 1000;
 
 /**
+ * Undo throwing explore drafts away, in ONE change: each comes back exactly as the newest change that still had it
+ * left it (same id, same files, same record), and its kept loser copy is cleared. Returns the records it brought back,
+ * in the order asked; one the session has now, or never had, is skipped.
+ */
+export async function restoreExploreDrafts(root: string, sessionId: string, which: readonly string[]): Promise<ExploreDraftRecord[]> {
+  const ref = exploreRef(sessionId);
+  const wanted = [...new Set(which.filter(isDraftName))];
+  if (!wanted.length) return [];
+  const top = await topOf(root);
+  let restored: ExploreDraftRecord[] = [];
+  await commitChange(top, ref, `inspa explore: bring back ${wanted.join(", ")}`, async (env, tip) => {
+    restored = [];
+    if (!tip) return false;
+    const have = await ids(top, tip);
+    const history = (await git(top, ["rev-list", `--max-count=${EXPLORE_UNDO_DEPTH}`, tip])).split("\n").filter(Boolean);
+    for (const id of wanted) {
+      if (have.has(id)) continue;
+      for (const commit of history) {
+        const tree = await gitOk(top, ["rev-parse", "--verify", "--quiet", `${commit}:${id}`]);
+        if (!tree) continue;
+        const rec = await gitOk(top, ["cat-file", "blob", `${commit}:${id}/${EXPLORE_RECORD_FILE}`]);
+        const record = rec ? parseRecord(rec) : undefined;
+        if (!record) break;
+        await git(top, ["read-tree", "--prefix", `${id}/`, tree.trim()], { env });
+        if (record.rejected && isDraftName(record.rejected.pick))
+          await git(top, ["update-index", "--force-remove", "--", thrownRecordPath(record.rejected.pick, id)], { env });
+        restored.push(record);
+        break;
+      }
+    }
+    return restored.length > 0;
+  });
+  return restored;
+}
+
+/**
  * Undo throwing an explore draft away: bring back its folder as the newest change that still had it left it.
  * Returns its record, or undefined when the session never had it (or has it now: there is nothing to undo).
  */
 export async function restoreExploreDraft(root: string, sessionId: string, id: string): Promise<ExploreDraftRecord | undefined> {
-  const ref = exploreRef(sessionId);
-  if (!isDraftName(id)) return undefined;
-  const top = await topOf(root);
-  let restored: ExploreDraftRecord | undefined;
-  await commitChange(top, ref, `inspa explore: restore ${id}`, async (env, tip) => {
-    if (!tip || (await ids(top, tip)).has(id)) return false;
-    const history = (await git(top, ["rev-list", `--max-count=${EXPLORE_UNDO_DEPTH}`, tip])).split("\n").filter(Boolean);
-    for (const commit of history) {
-      const tree = await gitOk(top, ["rev-parse", "--verify", "--quiet", `${commit}:${id}`]);
-      if (!tree) continue;
-      const rec = await gitOk(top, ["cat-file", "blob", `${commit}:${id}/${EXPLORE_RECORD_FILE}`]);
-      restored = rec ? parseRecord(rec) : undefined;
-      if (!restored) return false;
-      await git(top, ["read-tree", "--prefix", `${id}/`, tree], { env });
-      return true;
-    }
-    return false;
-  });
-  return restored;
+  return (await restoreExploreDrafts(root, sessionId, [id]))[0];
 }
 
 // ---- Make it real -------------------------------------------------------
@@ -710,9 +880,16 @@ function folderHasFiles(dir: string): boolean {
  * session's other explore drafts stay. Nothing is written when the target is taken; files written for a step that
  * then fails are removed again.
  */
-export async function makeExploreDraftReal(s: Session, id: string, target: MakeItRealTarget = { to: "draft" }): Promise<MadeReal> {
+export async function makeExploreDraftReal(
+  s: Session,
+  id: string,
+  target: MakeItRealTarget = { to: "draft" },
+  opts: { from?: string } = {},
+): Promise<MadeReal> {
   const root = s.root;
-  const found = await readExploreDraft(root, s.id, id);
+  // DX-12: an earlier session's explore draft is read from, and cleared on, its own ref; the step is this session's.
+  const from = opts.from ?? s.id;
+  const found = await readExploreDraft(root, from, id);
   if (!found) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to make real`);
   const { record, files } = found;
   const writes: Array<{ file: string; data: Uint8Array | string }> = [];
@@ -726,7 +903,9 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     const ownStyle = (f: string) => f === `${take}.module.css` || f === `${take}.css`;
     const kitFile = (f: string) => f.startsWith(`${EXPLORE_KIT_FOLDER}/`);
     const otherTake = (f: string) => /^[A-Z]\.(?:tsx|module\.css|css)$/.test(f);
-    const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f) && !ownStyle(f) && !kitFile(f) && !otherTake(f));
+    // A take's thumbnail (`shots/A.png`, DX-15) is for the hand-off, never part of the page.
+    const shotFile = (f: string) => /^shots\/[A-Z](?:@phone)?\.png$/.test(f);
+    const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f) && !ownStyle(f) && !kitFile(f) && !otherTake(f) && !shotFile(f));
     if (others.length)
       throw new ExploreDraftError("bad-input", `Explore draft "${id}" has more than its takes (${others.join(", ")}); make it real as a draft instead`);
     // A draft that started from a real screen goes back onto it (FR-19, #775): it replaces that screen's file, but
@@ -765,8 +944,34 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     const from = `${DRAFTS_PATH}/${id}/${takeFile}`;
     const takeCode = files.get(takeFile)!.toString("utf8");
     const own = repointOwnImports(ontoParent ? takeCode.replace(SEED_DEFAULT_EXPORT, "\n") : takeCode, path.posix.dirname(from), moved);
-    const code = promotePrototypeSource(own, from, page.file, new Map()).code;
-    writes.push({ file: page.file, data: code });
+    let code = promotePrototypeSource(own, from, page.file, new Map()).code;
+    // DX-11 (#1539): a take explored from the screen pinned to a state writes only that state's branch of the page.
+    const state = ontoParent ? record.parent?.state : undefined;
+    if (state) {
+      const now = readFileSync(path.join(root, page.file), "utf8");
+      if (!stateBranchOf(now, state))
+        throw new ExploreDraftError(
+          "bad-input",
+          `Nothing on the ${page.route} screen draws its ${state} state: it comes from the data only, so there is no part of the screen to change. Make it real as a draft instead.`,
+        );
+      const merged = withStateBranch(now, code, state);
+      if (merged === undefined)
+        throw new ExploreDraftError(
+          "bad-input",
+          `This take no longer has a ${state} state of its own, so it can't replace just that part of the ${page.route} screen. Make it real as a draft instead.`,
+        );
+      code = merged;
+    }
+    // SR-10: on TanStack file routes the page needs its createFileRoute export, and a hand-kept route tree its entry.
+    // (Both are kept as they are when the page has them already, so a state take still changes only its branch.)
+    let routed: ReturnType<typeof fileRoutedPage>;
+    try {
+      routed = fileRoutedPage(root, page.file, page.route, code);
+    } catch (e) {
+      if (e instanceof PrototypePromotionError) throw new ExploreDraftError("bad-input", e.message);
+      throw e;
+    }
+    writes.push({ file: page.file, data: routed.code }, ...routed.also);
     made = { to: "route", page };
     summary = `Make it real: ${id} at ${page.route}`;
   } else {
@@ -785,6 +990,8 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
   }
 
   const written: string[] = [];
+  // Files this step changes that were there before (a route tree): put back as they were if the step fails.
+  const before = new Map(writes.filter((w) => existsSync(path.join(root, w.file))).map((w) => [w.file, readFileSync(path.join(root, w.file))]));
   const newDir = made.name ? draftDir(root, made.name) : undefined;
   const dirExisted = newDir ? existsSync(newDir) : false;
   try {
@@ -813,17 +1020,24 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     });
     let cleared = true;
     try {
-      await deleteExploreDraft(root, s.id, id);
+      await deleteExploreDraft(root, from, id);
     } catch {
       cleared = false;
     }
-    // Without its note, Undo leaves the draft cleared: a note that can't be written never fails the step.
-    if (cleared) await noteMadeReal(root, s.id, { id, step: step.at, createdAt: record.createdAt }).catch(() => undefined);
+    // Without its note, Undo leaves the draft cleared: a note that can't be written never fails the step. The note
+    // sits on the draft's own ref; one from an earlier session's ref names the session whose step holds it.
+    if (cleared)
+      await noteMadeReal(root, from, { id, step: step.at, createdAt: record.createdAt, ...(from !== s.id ? { session: s.id } : {}) }).catch(() => undefined);
     return { id, ...made, files: [...new Set(written)].sort(), step, cleared };
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
     if (newDir && !dirExisted) rmSync(newDir, { recursive: true, force: true });
-    else for (const f of written) rmSync(path.join(root, f), { force: true });
+    else
+      for (const f of written) {
+        const was = before.get(f);
+        if (was) writeFileSync(path.join(root, f), was);
+        else rmSync(path.join(root, f), { force: true });
+      }
     throw e;
   }
 }
@@ -873,6 +1087,8 @@ interface MadeNote {
   step: string;
   /** The explore draft's `createdAt`, so a later explore draft that took the same id is never touched. */
   createdAt: string;
+  /** The session whose step it is, when that isn't the ref's own session (DX-12: made real from an earlier session). */
+  session?: string;
 }
 
 async function noteMadeReal(root: string, sessionId: string, note: MadeNote): Promise<void> {
@@ -899,31 +1115,39 @@ export interface MadeRealReconciled {
  */
 export async function reconcileMadeReal(s: Session): Promise<MadeRealReconciled> {
   const done: MadeRealReconciled = { restored: [], cleared: [] };
-  const ref = exploreRef(s.id);
   const top = await gitOk(path.resolve(s.root), ["rev-parse", "--show-toplevel"]);
   if (!top) return done;
+  await reconcileRef(s, top, s.id, (n) => !n.session || n.session === s.id, done);
+  // DX-12: an earlier session's explore draft made real here is noted on that session's ref, naming this session.
+  for (const { session } of await listExploreSessions(s.root)) if (session !== s.id) await reconcileRef(s, top, session, (n) => n.session === s.id, done);
+  return done;
+}
+
+/** {@link reconcileMadeReal} for the notes on one session's explore ref that `mine` says are about session `s`. */
+async function reconcileRef(s: Session, top: string, refSession: string, mine: (n: MadeNote) => boolean, done: MadeRealReconciled): Promise<void> {
+  const ref = exploreRef(refSession);
   const tip = await tipOf(top, ref);
-  if (!tip) return done;
+  if (!tip) return;
   const notes: MadeNote[] = [];
   for (const e of await listTree(top, tip, EXPLORE_MADE_DIR)) {
     try {
       const n = JSON.parse((await blob(top, e.sha)).toString("utf8")) as MadeNote;
-      if (typeof n.id === "string" && isDraftName(n.id) && typeof n.step === "string") notes.push(n);
+      if (typeof n.id === "string" && isDraftName(n.id) && typeof n.step === "string" && mine(n)) notes.push(n);
     } catch {
       /* a note that doesn't parse is skipped */
     }
   }
-  if (notes.length === 0) return done;
-  const present = new Map((await listExploreDrafts(s.root, s.id)).map((r) => [r.id, r]));
+  if (notes.length === 0) return;
+  const present = new Map((await listExploreDrafts(s.root, refSession)).map((r) => [r.id, r]));
   const gone: string[] = [];
   for (const note of notes) {
     const at = s.checkpoints.findIndex((c) => c.at === note.step);
     const live = at > 0 && at <= s.cur;
     const now = present.get(note.id);
     if (!live && !now) {
-      if (await restoreExploreDraft(s.root, s.id, note.id)) done.restored.push(note.id);
+      if (await restoreExploreDraft(s.root, refSession, note.id)) done.restored.push(note.id);
     } else if (live && now && now.createdAt === note.createdAt) {
-      if (await deleteExploreDraft(s.root, s.id, note.id)) done.cleared.push(note.id);
+      if (await deleteExploreDraft(s.root, refSession, note.id)) done.cleared.push(note.id);
     }
     if (at < 0) gone.push(note.id);
   }
@@ -935,7 +1159,6 @@ export async function reconcileMadeReal(s: Session): Promise<MadeRealReconciled>
       await git(top, ["update-index", "--force-remove", "-z", "--stdin"], { env, input: `${paths.join("\0")}\0` });
       return true;
     });
-  return done;
 }
 
 /** `lost to onboarding (B won): too busy; made real`: what a rejected option's take says once it is made real. */
@@ -1154,3 +1377,145 @@ export async function readExplorePickTrail(root: string, sessionId: string, name
     return undefined;
   }
 }
+
+// ---- the pick in a hand-off (DX-15) ---------------------------------------
+
+/** One take's thumbnail a hand-off pushes with its screenshots: its file name there and the file on disk. */
+export interface PickHandoffShot {
+  /** The pick it belongs to. */
+  pick: string;
+  /** The take letter (`B`). */
+  option: string;
+  /** File name among the hand-off's screenshots: `explored-<pick>-<letter>.png`. */
+  name: string;
+  /** Absolute path of the PNG, written under the caller's `shotsDir`. */
+  file: string;
+}
+
+/** What a hand-off says about the explore picks it makes real (DX-15, PF-Explore › Decide, Make it real). */
+export interface PickHandoffSummary {
+  /** The picks whose winner the hand-off's steps made real, oldest pick first. */
+  trails: ExplorePickTrail[];
+  /** Each take's thumbnail that could be found (only when `shotsDir` was given). */
+  shots: PickHandoffShot[];
+  /**
+   * The "## Explored" section, markdown lines, designer text made safe. `image(name, alt)` turns a pushed thumbnail
+   * into an image; a take whose thumbnail it can't show (undefined, or no thumbnail at all) gets none, and a section
+   * with no image at all says so in one plain sentence. Never links into inspa.
+   */
+  section(image?: (name: string, alt: string) => string | undefined): string[];
+}
+
+/** File name a take's thumbnail gets among a hand-off's screenshots. */
+export function pickShotName(pick: string, option: string): string {
+  return `explored-${pick}-${option}.png`;
+}
+
+/** Where a take keeps its thumbnail inside its explore draft, by the drafts folder's convention (`shots/A.png`, #305). */
+const takeShotPath = (id: string, option: string) => `${id}/shots/${option}.png`;
+
+/**
+ * The explore picks a hand-off contains, for its PR body and the Send to dev sheet (DX-15): `made` are the `at` of the
+ * steps the hand-off holds; a step that made an explore pick's winner real (noted on the explore ref at `_made/`) brings
+ * that pick's trail: every take, the one picked, the criteria, the reasons and the metrics. Ordinary edits bring
+ * nothing, so with no such step `trails` is empty and `section()` is `[]`. With `shotsDir`, each take's thumbnail kept
+ * on the explore ref (the winner's from before Make it real cleared it) is written there to be pushed with the hand-off's
+ * screenshots. Reads only; never throws for a project without explore drafts.
+ */
+export async function pickSummaryForHandoff(
+  root: string,
+  sessionId: string,
+  made: readonly string[],
+  opts: { shotsDir?: string } = {},
+): Promise<PickHandoffSummary> {
+  const none: PickHandoffSummary = { trails: [], shots: [], section: () => [] };
+  if (!made.length || !SESSION_ID.test(sessionId)) return none;
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return none;
+  const tip = await tipOf(top, exploreRef(sessionId));
+  if (!tip) return none;
+  const list = async (dir: string) =>
+    ((await gitOk(top, ["ls-tree", "--name-only", `${tip}:${dir}`])) ?? "").split("\n").filter((n) => n && !n.startsWith("."));
+  const blob = async (rev: string, file: string) => {
+    const r = await run(top, ["cat-file", "blob", `${rev}:${file}`]);
+    return r.code === 0 ? r.out : undefined;
+  };
+  const steps = new Set(made);
+  const madeIds = new Set<string>();
+  for (const f of await list(EXPLORE_MADE_DIR)) {
+    try {
+      const note = JSON.parse((await blob(tip, `${EXPLORE_MADE_DIR}/${f}`))?.toString("utf8") ?? "") as Partial<MadeNote>;
+      if (typeof note.id === "string" && typeof note.step === "string" && steps.has(note.step)) madeIds.add(note.id);
+    } catch {
+      // A note that can't be read names no pick.
+    }
+  }
+  if (!madeIds.size) return none;
+  const trails: ExplorePickTrail[] = [];
+  for (const name of await list(EXPLORE_PICKS_DIR)) {
+    const trail = await readExplorePickTrail(root, sessionId, name);
+    if (trail && madeIds.has(trail.winner)) trails.push(trail);
+  }
+  if (!trails.length) return none;
+  trails.sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "") || a.name.localeCompare(b.name));
+
+  const shots: PickHandoffShot[] = [];
+  if (opts.shotsDir) {
+    for (const t of trails) {
+      for (const o of [{ id: t.winner, option: t.option }, ...t.losers]) {
+        if (!isDraftName(o.id) || !/^[A-Z]$/.test(o.option)) continue;
+        const at = takeShotPath(o.id, o.option);
+        // The winner left the ref's tip at Make it real: its thumbnail is in the commit before the one that cleared it.
+        let data = await blob(tip, at);
+        if (!data) {
+          const cleared = await gitOk(top, ["rev-list", "-n", "1", tip, "--", `${o.id}/`]);
+          if (cleared) data = await blob(`${cleared}^`, at);
+        }
+        if (!data?.length) continue;
+        const name = pickShotName(t.name, o.option);
+        const file = path.join(opts.shotsDir, name);
+        await mkdir(opts.shotsDir, { recursive: true });
+        await writeFile(file, data);
+        shots.push({ pick: t.name, option: o.option, name, file });
+      }
+    }
+  }
+
+  const text = (s: string, max = 300) => safeText(clipText(oneLineText(s), max));
+  const section = (image?: (name: string, alt: string) => string | undefined): string[] => {
+    const lines = ["## Explored", ""];
+    let shown = 0;
+    for (const t of trails) {
+      const options = [{ id: t.winner, option: t.option, reasons: [] as string[] }, ...t.losers].sort((a, b) => a.option.localeCompare(b.option));
+      const metric = new Map(t.metrics.map((m) => [m.id, m]));
+      if (trails.length > 1) lines.push(`### ${text(t.name, 80)}`, "");
+      lines.push(`${plural(options.length, "take")} explored; **${t.option}** was picked${t.by ? ` by ${text(t.by, 80)}` : ""} and made real.`, "");
+      const cells = options.map((o) => {
+        const shot = shots.find((s) => s.pick === t.name && s.option === o.option);
+        const img = shot && image ? image(shot.name, `take ${o.option}`) : undefined;
+        if (img) shown++;
+        return img ?? "_no picture_";
+      });
+      if (cells.some((c) => c !== "_no picture_")) {
+        lines.push(`| ${options.map((o) => (o.id === t.winner ? `**${o.option} (picked)**` : o.option)).join(" | ")} |`);
+        lines.push(`| ${options.map(() => "---").join(" | ")} |`);
+        lines.push(`| ${cells.join(" | ")} |`, "");
+      }
+      if (t.criteria.length) lines.push(`- **Criteria:** ${t.criteria.map((c) => text(c, 120)).join(", ")}`);
+      lines.push(`- **Picked ${t.option}:** ${t.why ? text(t.why) : "_no reason given_"}`);
+      for (const l of t.losers)
+        lines.push(`- **${l.option} not picked:** ${l.reasons.length ? l.reasons.map((r) => text(r)).join("; ") : "_no reason given_"}`);
+      const won = metric.get(t.winner);
+      if (won) {
+        const others = options.filter((o) => o.id !== t.winner && metric.has(o.id)).map((o) => `${o.option} ${pickMetricNote(metric.get(o.id)!)}`);
+        lines.push(`- **Metric:** ${t.option} ${pickMetricNote(won)}${others.length ? ` (${others.join("; ")})` : ""}`);
+      }
+      lines.push("");
+    }
+    if (!shown) lines.splice(2, 0, "_Pictures of the takes couldn't be attached to this hand-off._", "");
+    return lines;
+  };
+  return { trails, shots, section };
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

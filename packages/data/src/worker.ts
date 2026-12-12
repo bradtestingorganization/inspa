@@ -9,6 +9,8 @@
  *   it is reported to the page and answered with an empty 200; anything that isn't an API call goes to the network.
  * - The fixtures come from `GET /__inspa/data/fixtures` (the matcher's `FixtureSet` as JSON, ETag'd), re-checked at most
  *   every `REFRESH_MS` while requests flow, so a hand edit shows on the next request with no reload and no push channel.
+ *   A request for a state the set has no folder for re-checks first (`checkUnknownState`), so a state saved or added
+ *   less than `REFRESH_MS` after the last check is answered from its own files, not from `data/`.
  * - The worker belongs to one daemon session: its URL carries the session token, which the fixtures call sends back.
  *   When the daemon is gone or is another session (network error, 401, 403, 404) the worker unregisters itself and
  *   every request passes through.
@@ -60,6 +62,9 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   let set: (FixtureSet & { live?: string }) | null = null;
   let etag = "";
   let checkedAt = Number.NEGATIVE_INFINITY;
+  /** Checks sent so far, and the number of the last one that came back (200 or 304): it saw the files as they were when sent. */
+  let sent = 0;
+  let seen = 0;
   let dead = false;
   let inflight: Promise<void> | null = null;
   const stores = new Map<string, WriteStore>();
@@ -81,6 +86,7 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   };
   const refresh = (): Promise<void> =>
     (inflight ??= (async () => {
+      const n = ++sent;
       try {
         const res = await g.fetch(
           staticUrl ?? `${g.location.origin}${FIXTURES_PATH}`,
@@ -91,6 +97,7 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
           etag = res.headers.get("etag") ?? "";
         } else if (res.status !== 304) bury();
         checkedAt = now();
+        seen = n;
       } catch {
         bury();
       } finally {
@@ -138,9 +145,40 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
     return new Response(JSON.stringify(emptyBody(found.key)), { status: 200, headers: { "content-type": "application/json" } });
   };
 
+  /**
+   * A state with no folder in the set may be one that was just saved (Save as state, DA-7) or added by hand since the last
+   * check: re-check before answering it from `data/`, so its first request is answered from its own files. At most once
+   * per `REFRESH_MS` per state, so a state that never has a folder (Signed out answers from the manifest) costs no more
+   * than the normal re-check. A check already in flight may predate the new files, so it is waited out and a fresh one made.
+   */
+  const stateChecks = new Map<string, { at: number; done: Promise<void> }>();
+  const checkUnknownState = (state: string, sentBefore: number): Promise<void> | undefined => {
+    if (staticUrl || state === "data" || !set || set.entries.some((e) => e.state === state)) return;
+    const note = (done: Promise<void>): Promise<void> => {
+      stateChecks.set(state, { at: now(), done });
+      if (stateChecks.size > 50) stateChecks.delete(stateChecks.keys().next().value as string);
+      return done;
+    };
+    // A check sent after this request arrived already saw the files: the state has no folder.
+    if (seen > sentBefore) return void note(Promise.resolve());
+    // Requests for the state that arrive while its check is out wait for that check, not for the old set.
+    const last = stateChecks.get(state);
+    if (last && now() - last.at <= REFRESH_MS) return last.done;
+    return note(
+      (async () => {
+        if (inflight) await inflight;
+        await refresh();
+      })(),
+    );
+  };
+
   const answer = async (event: FetchLike): Promise<Response> => {
     const req = event.request;
+    const sentBefore = sent;
     if (!set || (!staticUrl && now() - checkedAt > REFRESH_MS)) await refresh();
+    if (dead || !set) return g.fetch(req);
+    const state = await stateOf(event);
+    await checkUnknownState(state, sentBefore);
     if (dead || !set) return g.fetch(req);
     const body =
       req.method === "GET" || req.method === "HEAD"
@@ -154,7 +192,7 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
     const cid = event.clientId ?? "";
     const store = storeOf(cid);
     const writes = store.count;
-    const hit = matchWithWrites(set, store, { method: req.method, url: url.href, body, state: await stateOf(event) });
+    const hit = matchWithWrites(set, store, { method: req.method, url: url.href, body, state });
     if (store.count !== writes)
       void g.clients.get(cid).then(
         (c) => c?.postMessage?.({ type: WRITE_EVENT, count: store.count, files: dirtyFiles(store) }),
@@ -188,6 +226,10 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   g.addEventListener("activate", (e) => e.waitUntil(g.clients.claim()));
   g.addEventListener("fetch", (e) => {
     const req = e.request;
+    // A page load (a navigation in the worker's scope) always re-checks on its first request (a 304 when nothing
+    // changed): a state saved a moment ago (Save as state, then pick it) is in the set the new page reads, not a
+    // fallback to `data/` from a set up to `REFRESH_MS` old (#1147, data-writes e2e).
+    if (req.mode === "navigate") checkedAt = Number.NEGATIVE_INFINITY;
     if (dead || req.destination !== "" || !/^https?:/.test(req.url) || new URL(req.url).pathname.startsWith("/__inspa/")) return;
     e.respondWith(answer(e));
   });

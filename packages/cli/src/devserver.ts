@@ -1,7 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { npmDevServer, type DevServerStarter } from "@inspa/core";
+import { detectProject, nodeDetectFs } from "./detect/index.js";
 import { kitEnv } from "./kit-dir.js";
 import { recordGroup } from "./launcher/owned.js";
 
@@ -27,26 +28,15 @@ export function findNextConfig(cwd: string): string | undefined {
   return undefined;
 }
 
-/** True when `cwd`'s package.json lists `next` in any of its dependency fields. */
-function dependsOnNext(cwd: string): boolean {
-  try {
-    const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as Record<string, unknown>;
-    return ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"].some((field) => {
-      const deps = pkg[field];
-      return typeof deps === "object" && deps !== null && "next" in deps;
-    });
-  } catch {
-    return false;
-  }
-}
-
 export type Framework = "vite" | "next";
 
-/** Which dev server the app in `cwd` uses: Vite (a vite.config wins), Next.js, or neither. */
+/**
+ * Which dev server the app in `cwd` uses, Vite (a vite.config wins) or Next.js, or neither: a thin view of
+ * `detectProject` (./detect, #1388) for the callers that only start Vite or Next servers.
+ */
 export function detectFramework(cwd: string): Framework | null {
   if (findViteConfig(cwd)) return "vite";
-  if (findNextConfig(cwd) || dependsOnNext(cwd)) return "next";
-  return null;
+  return detectProject(cwd, nodeDetectFs).framework === "next" ? "next" : null;
 }
 
 /**

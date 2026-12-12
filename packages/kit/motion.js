@@ -477,11 +477,12 @@ function clearPaint(el) {
 
 /**
  * enter: a surface appears from its origin. transform-origin at the anchor (element-local px, or a CSS origin); from
- * scale(.96) translateY(6px) and opacity 0 to rest on the spring (glide unless named); `[data-stagger]` children fade
+ * scale(.96) translateY(6px) (or `y` px: -12 comes down from a top edge, V3-10 MO-HI-5) and opacity 0 to rest on the
+ * spring (glide unless named); `[data-stagger]` children fade
  * up 4 px, 40 ms after, 24 ms apart (at most 6 in sequence). data-state opening, then open. An exit still running
  * reverses from where it is. Under reduced motion: a 120 ms opacity crossfade, no transform.
  * @param {HTMLElement} el
- * @param {LiquidOptions & { origin?: { x: number, y: number } | string }} [o]
+ * @param {LiquidOptions & { origin?: { x: number, y: number } | string, y?: number }} [o]
  * @returns {Promise<void>}
  */
 function enter(el, o = {}) {
@@ -513,7 +514,7 @@ function enter(el, o = {}) {
   }
   const { name, spec } = springOf(o.spring, "glide");
   /** @type {Look} */
-  const from = prev?.look ?? { o: 0, s: 0.96, y: 6 };
+  const from = prev?.look ?? { o: 0, s: 0.96, y: o.y ?? 6 };
   const fresh = !prev?.look;
   mark(el, "opening", name);
   state.look = enterLook(from, 0);

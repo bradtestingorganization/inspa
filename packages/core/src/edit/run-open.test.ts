@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { EditEventSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, runEdit, type AgentAdapter, type EditEvent, type EditJob } from "../index.js";
-import { FAKE_OPEN_LINE } from "../agent/fake-open.js";
+import { FAKE_OPEN_LINE } from "@inspa/agents";
 
 const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
 let dir: string;

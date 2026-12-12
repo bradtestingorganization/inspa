@@ -6,9 +6,11 @@
 //      keeps the text as a draft, and no Esc clears it (V3-04's Esc ladder).
 //   2. Typing a screen's name offers Go to (the prompt row last), and ↵ on it selects the screen; ⌘P opens Go to mode.
 //   3. With no agent connected (the default agent signed out), the prompt row and the control row say how to connect,
-//      and / still lists the commands, with no git words ("with the live version").
+//      and / still lists the commands, with no git words ("with the live version"). ON-4 (#1391): the control row
+//      says the agent's real sign-in hint (`signInHint`) once, verbatim; Sign in to Claude opens Settings › Agents with
+//      its Sign in row focused; Check again picks up a new sign-in with no reload.
 //   4. Suggestions show within 50 ms of a key, and with the Screens panel open the composer sits right of it.
-//   5. @ lists tokens, agents and screens; a pick is a grey chip. The agent picker and the + menu; Connect another
+//   5. @ lists tokens, agents and screens, also when the host's tokens land after the @; a pick is a grey chip. The agent picker and the + menu; Connect another
 //      agent opens Settings › Connections.
 //   6. CM-10: a prompt on a selected screen sends one edit with the run's leash, and the runs pill shows it within
 //      1 s; SR-3 (#1140): it is anchored on the screen's page and changes only that file; a screen the app only links
@@ -24,6 +26,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { signInHint } from "@inspa/agents";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -62,11 +65,14 @@ async function box(target: Locator) {
   return b;
 }
 
+// The agent's own hint, as the daemon sends it (packages/cli/src/setup.ts), not a copy of it.
+const SIGN_IN = signInHint("claude");
+
 async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAgent?: boolean } = {}) {
   // No agent: the default agent, signed out (the fake agent the server runs is always connected).
   if (opts.noAgent)
     await page.route("**/api/setup", (route) =>
-      route.fulfill({ json: { agent: "claude", signIn: { signedIn: false, message: "Not signed in", fix: "claude login" }, browser: { state: "unknown" } } }),
+      route.fulfill({ json: { agent: "claude", signIn: { signedIn: false, message: "Not signed in", fix: SIGN_IN }, browser: { state: "unknown" } } }),
     );
   await page.emulateMedia({ colorScheme: theme });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -128,7 +134,11 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("ControlOrMeta+k");
     // In place, the way to connect: the agent's own fix and "Sign in to Claude" (E10 "No agent yet").
     const noAgent = page.getByTestId("composer-noagent");
-    await expect(noAgent).toContainText("Not signed in. Run claude login, then try again.");
+    // ON-4: the hint verbatim, said once, with no "Run … then try again." around it.
+    await expect(page.getByTestId("composer-signin-fix")).toHaveText(SIGN_IN);
+    const said = (await noAgent.textContent()) ?? "";
+    expect(said.split("then try again").length - 1).toBe(1);
+    expect(said).not.toContain("Not signed in. Run");
     await expect(noAgent).toContainText("Sign in to Claude");
     await page.keyboard.type("/");
     await expect(page.getByTestId("composer-row-command-compare")).toContainText("with the live version");
@@ -141,27 +151,75 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+test("ON-4: Sign in to Claude lands on Settings › Agents at the Sign in row; Check again connects with no reload", async ({ page }, info) => {
+  await open(page, "light", { noAgent: true });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-signin").click();
+  await expect(page.getByTestId("sheet-settings")).toBeVisible();
+  await expect(page.getByTestId("editor-settings-tab-agents")).toHaveAttribute("aria-current", "page");
+  const row = page.getByTestId("editor-settings-agents").getByTestId("editor-settings-signin");
+  await expect(row).toBeVisible();
+  await expect(row.getByTestId("editor-settings-signin-hint")).toHaveText(SIGN_IN);
+  // The row holds the focus (its Check again), not the sheet's first control.
+  await expect(row.getByTestId("editor-settings-signin-check")).toBeFocused();
+  await page.screenshot({ path: info.outputPath("settings-agents-signin-light.png") });
+
+  // The person signs in outside inspa; Check again reads the setup afresh (no reload) and the composer connects.
+  await page.unroute("**/api/setup");
+  await page.route("**/api/setup", (route) =>
+    route.fulfill({ json: { agent: "claude", signIn: { signedIn: true, message: "Signed in" }, browser: { state: "unknown" } } }),
+  );
+  let loads = 0;
+  page.on("load", () => loads++);
+  await row.getByTestId("editor-settings-signin-check").click();
+  await expect(row.getByTestId("editor-settings-signin-hint")).not.toHaveText(SIGN_IN);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("sheet-settings")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-controls")).toBeVisible();
+  await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
+  expect(loads).toBe(0);
+});
+
 test("suggestions show within 50 ms of a key, and the composer never sits under the open panel", async ({ page }) => {
   await open(page);
+  // Timed once the first screen's app has booted (#1368): its boot shares this page's main thread, and a key timed
+  // during it measured a 44 ms garbage collection and a starved CI runner, not the composer (71 ms on main-e2e at
+  // 62ab711; the composer's own render and commit take about 15 ms). Five keys, and the median keeps the 50 ms budget.
+  const first = page.getByTestId("editor-frame").first();
+  await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
+  await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.keyboard.press("ControlOrMeta+k");
-  const ms = await page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')!;
-        const t0 = performance.now();
-        const mo = new MutationObserver(() => {
-          if (document.querySelector('[data-testid="composer-sugg"]')) {
-            mo.disconnect();
-            resolve(performance.now() - t0);
-          }
-        });
-        mo.observe(document.body, { childList: true, subtree: true });
-        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-        set.call(input, "da");
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }),
-  );
-  expect(ms).toBeLessThan(50);
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    times.push(
+      await page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')!;
+            const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+            const type = (text: string) => {
+              set.call(input, text);
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            // An empty input has no suggestions, so each key starts from none.
+            type("");
+            if (document.querySelector('[data-testid="composer-sugg"]')) return reject(new Error("suggestions with an empty input"));
+            const t0 = performance.now();
+            const mo = new MutationObserver(() => {
+              if (document.querySelector('[data-testid="composer-sugg"]')) {
+                mo.disconnect();
+                resolve(performance.now() - t0);
+              }
+            });
+            mo.observe(document.body, { childList: true, subtree: true });
+            type("da");
+          }),
+      ),
+    );
+  }
+  const median = [...times].sort((a, b) => a - b)[2]!;
+  expect(median, `ms from a key to the suggestions, five keys: ${times.map((t) => t.toFixed(1)).join(", ")}`).toBeLessThan(50);
   await page.keyboard.press("Escape");
 
   await page.getByTestId("rail-screens").click();
@@ -197,6 +255,29 @@ for (const theme of ["light", "dark"] as const) {
     expect(words).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
   });
 }
+
+// #1147: the host fetches its tokens and components once, after the editor opens. An @ typed before they land (a quick
+// @ on a slow first load: on CI this test's twin above failed so) shows them in the list already open, with no other key.
+test("@ typed before the host's tokens and components land lists them once they do", async ({ page }) => {
+  // The host's components are held until the @ list is open.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/components", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Match @");
+  const menu = page.getByTestId("composer-mention-menu");
+  await expect(menu.getByTestId("composer-mention-screen-s1")).toBeVisible();
+  // The host reads tokens and components together, so no token yet either.
+  await expect(menu.locator('[data-testid^="composer-mention-token-"]')).toHaveCount(0);
+  release();
+  // With an empty query the 8 rows are all tokens, the host's first.
+  await expect(menu.locator('[data-testid^="composer-mention-token-"]').first()).toContainText("token", { timeout: 10_000 });
+  await expect(page.getByTestId("composer-input")).toHaveValue("Match @");
+});
 
 for (const theme of ["light", "dark"] as const) {
   test(`the agent picker and the + menu; Connect another agent opens Settings › Connections (${theme})`, async ({ page }, info) => {
@@ -427,10 +508,13 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
   expect(sent!.selection.src).toMatch(/^src\/customers\/CustomersPage\.tsx:\d+/);
   // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
   await page.keyboard.press("Escape");
-  const saved = page.waitForRequest((rq) => rq.url().endsWith("/api/workspace") && rq.method() === "PUT");
+  // The response, not the request (#1368): the server writes the layout before it answers, so the reseed in
+  // `finally` comes after that write. Waiting on the request alone let the write land after the reseed, and the next
+  // test in this worker found the Invoices screen on /customers.
+  const saved = page.waitForResponse((rs) => rs.url().endsWith("/api/workspace") && rs.request().method() === "PUT");
   try {
     await header.getByTestId("editor-frame-keep").click();
-    const ws = (await saved).postDataJSON() as { screens: Array<{ id: string; route: string }> };
+    const ws = (await saved).request().postDataJSON() as { screens: Array<{ id: string; route: string }> };
     expect(ws.screens.find((x) => x.id === "s2")!.route).toBe("/customers");
     await expect(header.getByTestId("editor-frame-landed")).toHaveCount(0);
   } finally {
@@ -465,6 +549,164 @@ test("with nothing selected, a prompt on an app with no router config starts an 
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
   await expect(page.getByText("Couldn't find where this app declares its routes")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("composer-unselected-landed.png") });
+});
+
+test("with nothing selected, Plan first shows the plan and waits; Run plan lands within the planned files (#1270)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-plan").click();
+  await expect(page.getByTestId("composer-plan")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Make the overdue rows louder");
+  const planned = page.waitForResponse((r) => r.url().endsWith("/api/edit-plan") && r.request().method() === "POST");
+  let edits = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/edit") && r.method() === "POST") edits++;
+  });
+  await page.keyboard.press("Enter");
+  const res = await planned;
+  const asked = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string } };
+  expect(asked.selection).toBeUndefined();
+  expect(asked.target?.kind).toBe("open");
+  const { plan } = (await res.json()) as { plan: { files: string[] } };
+  // The plan waits for the designer: the run needs you, and nothing is edited yet.
+  const line = page.getByTestId("runs-stack").getByTestId("runs-lines").locator('[data-testid="run-card"][aria-label*="Make the overdue rows louder"]');
+  await expect(line).toHaveAttribute("data-status", "need", { timeout: 30_000 });
+  await line.getByTestId("run-line-open").click();
+  const card = page.getByTestId("run-plan");
+  await expect(card).toBeVisible();
+  expect(edits).toBe(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-plan.png") });
+  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+  await card.getByTestId("run-plan-run").click();
+  const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string }; plan?: { steps: string[]; files?: string[] } };
+  expect(body.selection).toBeUndefined();
+  expect(body.target?.kind).toBe("open");
+  expect(body.plan?.files).toEqual(plan.files);
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+  await expect(stack).not.toHaveAttribute("data-failed", "1");
+});
+
+test("with nothing selected, ×3 asks for three open options and the run doesn't fail (#1270)", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-x3").click();
+  await expect(page.getByTestId("composer-x3")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Make the overdue rows louder");
+  const made = page.waitForResponse((r) => r.url().endsWith("/api/variants") && r.request().method() === "POST", { timeout: 120_000 });
+  await page.keyboard.press("Enter");
+  const res = await made;
+  const asked = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; n?: number };
+  expect(asked.selection).toBeUndefined();
+  expect(asked.target?.kind).toBe("open");
+  expect(asked.n).toBe(3);
+  expect(res.status()).toBeLessThan(300);
+  const { variants } = (await res.json()) as { variants: Array<{ openPlan?: { files: string[] } }> };
+  expect(variants).toHaveLength(3);
+  const line = page.getByTestId("runs-stack").getByTestId("runs-lines").locator('[data-testid="run-card"][aria-label*="Make the overdue rows louder"]');
+  await expect(line).toBeVisible();
+  await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-failed", "1");
+  await expect(page.getByTestId("run-failure")).toHaveCount(0);
+});
+
+test("with nothing selected, ×3 draws each option on its own screens; 2 previews B across them; ↵ picks B as one step (#1270 AC3, OP-3)", async ({
+  page,
+}, info) => {
+  test.setTimeout(300_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-x3").click();
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Add a footer to every screen");
+  const made = page.waitForResponse((r) => r.url().endsWith("/api/variants") && r.request().method() === "POST", { timeout: 180_000 });
+  await page.keyboard.press("Enter");
+  const res = await made;
+  const { variants } = (await res.json()) as { variants: Array<{ id: string; openPlan?: { screens: string[] } }> };
+  expect(variants).toHaveLength(3);
+  // The fake agent plans the shared shell for "every screen": each option changed both screens.
+  for (const v of variants) expect(v.openPlan?.screens).toEqual(["*"]);
+  const strip = page.getByTestId("composer-decide");
+  await expect(strip).toBeVisible({ timeout: 60_000 });
+  const options = strip.getByTestId("composer-decide-option");
+  await expect(options).toHaveCount(3);
+  // Each option is drawn on every screen its plan changed (`*`: both screens), and on none it didn't.
+  const screensOf = (v: (typeof variants)[number]) => {
+    const s = v.openPlan?.screens ?? [];
+    return s.includes("*") ? ["/dashboard", "/invoices"] : ["/dashboard", "/invoices"].filter((r) => s.includes(r));
+  };
+  const counts = variants.map((v) => Math.max(1, screensOf(v).length));
+  const total = counts.reduce((a, b) => a + b, 0);
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(total, { timeout: 60_000 });
+  for (const v of variants) await expect(page.locator(`[data-frame^="option-${v.id}"]`)).toHaveCount(Math.max(1, screensOf(v).length));
+  // 2 previews B: every one of B's frames is lit, A's and C's are dimmed.
+  await page.mouse.click(5, 450);
+  await page.keyboard.press("2");
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
+  const b = variants[1]!.id;
+  await expect(page.locator(`[data-frame^="option-${b}"]:not([data-dim])`)).toHaveCount(counts[1]!);
+  await expect(page.locator('[data-frame^="option-"][data-dim]')).toHaveCount(total - counts[1]!);
+  await expect(page.getByTestId("composer-decide-live")).toHaveText(/^Previewing B/);
+  // B shows on both screens, each in its screen's column (under it, covering neither).
+  const shots = await page.locator(`[data-frame^="option-${b}"]`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().x));
+  expect(shots).toHaveLength(2);
+  expect(Math.abs(shots[0]! - shots[1]!)).toBeGreaterThan(100);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: info.outputPath("composer-unselected-decide.png") });
+  // ↵ picks B as one step: the pick goes to the server, the run lands and every option frame goes.
+  const continued = page.waitForResponse((r) => r.url().endsWith("/api/variants/continue") && r.request().method() === "POST", { timeout: 180_000 });
+  await page.keyboard.press("Enter");
+  expect((await continued).ok()).toBe(true);
+  await expect(page.getByTestId("composer-decide")).toHaveCount(0);
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(0, { timeout: 10_000 });
+});
+
+test("with nothing selected, an image dropped on the composer rides the open run's request to the agent (#1270, OP-3)", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  // A real 1×1 PNG, dropped on the composer as a file from the desktop would be.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const dropped = await page.evaluateHandle((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "reference.png", { type: "image/png" }));
+    return dt;
+  }, png);
+  await page.getByTestId("composer-input").dispatchEvent("drop", { dataTransfer: dropped });
+  // The image is read before the prompt goes, or the request would leave without it.
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("composer-attachment")).toHaveAttribute("data-status", "attached");
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Match the overdue rows to this reference");
+  const edit = page.waitForResponse((r) => r.url().endsWith("/api/edit") && r.request().method() === "POST", { timeout: 60_000 });
+  await page.keyboard.press("Enter");
+  const res = await edit;
+  const body = res.request().postDataJSON() as { selection?: unknown; target?: { kind: string }; images?: Array<{ mediaType: string; data: string }> };
+  expect(body.selection).toBeUndefined();
+  expect(body.target?.kind).toBe("open");
+  expect(body.images).toHaveLength(1);
+  expect(body.images?.[0]?.mediaType).toBe("image/png");
+  expect(body.images?.[0]?.data).toBe(png);
+  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
+  expect(await res.text()).toContain("received 1 image");
+  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
+  const line = page
+    .getByTestId("runs-stack")
+    .getByTestId("runs-lines")
+    .locator('[data-testid="run-card"][aria-label*="Match the overdue rows to this reference"]');
+  await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(page.getByTestId("run-failure")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("composer-unselected-image-landed.png") });
 });
 
 test("two selected screens and one prompt start two runs", async ({ page }) => {
@@ -505,23 +747,28 @@ for (const theme of ["light", "dark"] as const) {
     await expect(iframe).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
     const pillEl = page.frameLocator('[data-testid="editor-frame"] >> nth=1 >> iframe.ed-app').locator(".pill").first();
     await expect(pillEl).toBeVisible({ timeout: 60_000 });
-    const f = await iframe.evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await pillEl.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left, y: b.top, width: b.width, height: b.height };
-    });
-    // ⌘-click (Ctrl) reaches the deepest element: the pill itself, not the table round it.
-    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
-    await page.mouse.move(at.x, at.y);
-    await page.keyboard.down("Control");
-    await page.mouse.move(at.x + 1, at.y);
-    await page.mouse.down();
-    await page.mouse.up();
-    await page.keyboard.up("Control");
-    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
+    // The app can still be swapping its loading card for the table (#1368: locally this selected InvoicesLoadingStatus,
+    // or nothing, 2 runs in 4), so the pill's box is measured again and the click repeated until it selects the pill,
+    // as editor-runs' selectHeader does.
+    await expect(async () => {
+      const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+      });
+      const r = await pillEl.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, width: b.width, height: b.height };
+      });
+      // ⌘-click (Ctrl) reaches the deepest element: the pill itself, not the table round it.
+      const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+      await page.mouse.move(at.x, at.y);
+      await page.keyboard.down("Control");
+      await page.mouse.move(at.x + 1, at.y);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up("Control");
+      await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill", { timeout: 3000 });
+    }).toPass({ timeout: 30_000 });
     await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");

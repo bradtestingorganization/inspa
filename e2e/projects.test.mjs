@@ -37,8 +37,8 @@ describe("e2e/projects.mjs", () => {
     expect(oneProjectRun(["node", "playwright", "test", "--project", "edit-loop"])).toBe(false);
     const all = playwrightProjects({ devPort: 1, prodPort: 2, env: {} });
     const one = playwrightProjects({ devPort: 1, prodPort: 2, env: {}, oneProject: true });
-    // perf keeps its own project: it turns trace off so recording does not land in the measured window (#794).
-    const own = ["dev", "perf", "prod"].filter((n) => readdirSync(e2e).includes(`${n}.spec.ts`));
+    // perf and draw-perf keep their own projects: they turn trace off so recording does not land in the measured window (#794, #1348).
+    const own = ["dev", "draw-perf", "perf", "prod"].filter((n) => readdirSync(e2e).includes(`${n}.spec.ts`));
     expect(one.map((p) => p.name)).toEqual([...own, "e2e"]);
     const shared = one.find((p) => p.name === "e2e").testMatch;
     // Every spec still runs exactly once.

@@ -56,6 +56,9 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    // The first open's pages bar ("Add N more") mounts after the frames and refits the camera under it (Canvas.tsx,
+    // useSafeAreaCamera), moving every frame down; a header hovered before that loses its hover and hides its chips.
+    await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
   }
 
   async function noGitWords(scope: Locator): Promise<void> {
@@ -223,14 +226,14 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await page.locator('[data-testid^="editor-home-project-"]').first().click();
     await expect(page.getByTestId("editor-home-context-count")).toHaveText("Context · 0");
     await page.getByRole("button", { name: "Paste a link" }).click();
-    await page.getByTestId("editor-home-context-url").fill("https://example.com/brief");
+    await page.getByTestId("editor-home-context-url").fill("https://example.test/brief");
     await page.getByTestId("editor-home-context-add").click();
     await expect(page.getByTestId("editor-home-context-count")).toHaveText("Context · 1");
     const dir = join(app, "inspa", "context");
     expect(existsSync(dir)).toBe(true);
     const files = readdirSync(dir).filter((f) => !f.startsWith("."));
     expect(files).toHaveLength(1);
-    expect(readFileSync(join(dir, files[0]!), "utf8")).toContain("https://example.com/brief");
+    expect(readFileSync(join(dir, files[0]!), "utf8")).toContain("https://example.test/brief");
   });
 
   test("5. Share › Snapshot shows the public notice once, posts, and shows the link", async ({ page, context }) => {
@@ -256,14 +259,19 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await open(page);
     // Invoices' frame menu › Share link… (FR-17) selects Invoices and opens the Share popover (SH-16).
     const invoices = page.locator('[data-frame="s2"]');
-    // The canvas settles once the app's routes arrive: "Add 2 more" (Customers, Settings) appears and the frames refit
-    // 26 px lower, out from under a cursor that hovered before it, so the chip hid again (CI on #1249). Hover after it.
-    await expect(page.getByTestId("editor-add-pages")).toBeVisible();
+    // ⋯ shows only while its header is hovered (V3-02 T-CV-07). On a busy runner the camera can still be settling
+    // after the pages bar's refit, moving the header from under a hover made too early, and ⋯ hides again (#1519: a
+    // 30 s timeout on "element is not visible"). Wait for the camera to rest, then hover and press ⋯ until its menu opens.
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    const chip = invoices.getByTestId("editor-frame-menu-chip");
     await expect(async () => {
-      await invoices.getByTestId("editor-frame-header").hover();
-      await expect(invoices.getByTestId("editor-frame-menu-chip")).toBeVisible({ timeout: 1_000 });
-    }).toPass();
-    await invoices.getByTestId("editor-frame-menu-chip").click();
+      // A press on an open menu's ⋯ closes it again: press only while it is shut.
+      if ((await chip.getAttribute("aria-expanded")) !== "true") {
+        await invoices.getByTestId("editor-frame-header").hover();
+        await chip.click({ timeout: 2_000 });
+      }
+      await expect(page.getByTestId("editor-frame-menu")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await page.getByTestId("editor-frame-menu").getByRole("menuitem", { name: "Share link…" }).click();
     await expect(invoices).toHaveAttribute("data-selected", "");
     await expect(page.getByTestId("editor-share-links")).toBeVisible();

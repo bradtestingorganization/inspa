@@ -5,11 +5,14 @@
 //      gone after a reload.
 //   2. Show dismissed lists it greyed, and Restore brings it and its count back.
 //   3. Keyboard: the × is reached with Tab from its row and works with Enter.
+// Ledgerly is all on-token, so the copy gets one real off-token value (a 13px margin-bottom on the Sidebar's Help) to
+// dismiss; it is committed, so Dismiss's "writes no code" check starts from a clean tree.
 // Screenshots of the panel with a dismissed finding shown, in light and dark, go to the test's output folder (the
 // polish pass); INSPA_E2E_VIDEO=1 also records a video of the run.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -27,6 +30,8 @@ test.use({ video: process.env.INSPA_E2E_VIDEO ? { mode: "on", size: { width: 144
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-editor-checks-");
+  appendFileSync(join(app, "src/layout/Sidebar.css"), "\n.sidebar__help {\n  margin-bottom: 13px;\n}\n");
+  execFileSync("git", ["commit", "-qam", "off-token margin", "--no-gpg-sign"], { cwd: app });
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
@@ -139,4 +144,30 @@ test("keyboard: Tab reaches the × from its row, and Enter dismisses", async ({ 
   await page.getByTestId("checks-show-dismissed").click();
   await page.getByTestId("checks-dismissed-row").first().getByRole("button", { name: "Restore" }).click();
   await expect(rows).toHaveCount(n);
+});
+
+// #1343: Checks opened on a screen whose page is still loading (its first ask goes to a page about to be replaced)
+// asks again once the page is up, and doesn't say "No answer from the page" while it loads.
+test("a screen still loading when Checks opens lists its findings once it loads, without giving up on it", async ({ page }) => {
+  let held = false;
+  await page.route("**/*", async (route) => {
+    const r = route.request();
+    if (!held && r.isNavigationRequest() && r.frame() !== page.mainFrame()) {
+      held = true;
+      await new Promise((ok) => setTimeout(ok, 9_000));
+    }
+    await route.continue().catch(() => {});
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
+  if ((await page.getByTestId("rail-screens").getAttribute("aria-expanded")) !== "true") await page.getByTestId("rail-screens").click();
+  await page.getByRole("listbox", { name: "Screens" }).getByRole("option").filter({ hasText: "Dashboard" }).click();
+  await page.getByTestId("rail-checks").click();
+  expect(held, "the screen's page load was held").toBe(true);
+  const gaveUp = page.getByText("No answer from the page");
+  const list = page.getByTestId("checks-list");
+  await expect(gaveUp.or(list)).toBeVisible({ timeout: 30_000 });
+  await expect(gaveUp).toHaveCount(0);
+  await expect(page.getByTestId("checks-row").first()).toBeVisible();
 });

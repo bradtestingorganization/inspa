@@ -143,7 +143,7 @@ describe("pinned states in the canvas model", () => {
 
   it("offers the screen's title and the open dialog's as the name", () => {
     expect(defaultPinnedName(S1, "New invoice modal")).toBe("Invoices · New invoice modal");
-    expect(defaultPinnedName(S2, null)).toBe("/settings · Pinned state");
+    expect(defaultPinnedName(S2, null)).toBe("Settings · Pinned state");
   });
 });
 

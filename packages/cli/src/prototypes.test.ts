@@ -11,6 +11,7 @@ import {
   DRAFT_IMPORT_SENTENCE,
   draftImportWarning,
   parseBlankPlacements,
+  parseMakePage,
   prototypeImportWarning,
   queuePrototypeShot,
   recordPrototypeAsk,
@@ -262,5 +263,14 @@ describe("the wireframe kit in blank drafts (#639, master doc › Decisions › 
     expect(parseBlankPlacements({ placements: [wf("WFBox", 0)] }, both)).toHaveLength(1);
     writeFileSync(path.join(root, "inspa.config.json"), "{ not json");
     expect(wireframeKitOptIn(root)).toBe(false);
+  });
+});
+
+describe("parseMakePage (SR-6, #1462)", () => {
+  it("passes existing through and needs the route with it", () => {
+    expect(parseMakePage({ name: "Settings", route: "/settings", existing: true })).toEqual({ name: "Settings", route: "/settings", existing: true });
+    expect(parseMakePage({ name: "Pricing", existing: false })).toEqual({ name: "Pricing" });
+    expect(() => parseMakePage({ name: "Settings", existing: true })).toThrow(expect.objectContaining({ status: 400, reason: "invalid" }));
+    expect(() => parseMakePage({ route: "/settings", existing: "yes" })).toThrow(expect.objectContaining({ status: 400, reason: "invalid-request" }));
   });
 });

@@ -16,7 +16,6 @@ import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
 import { fitFrames } from "../camera.js";
-import { diffLines } from "../inspector/CodeTab.js";
 import { BOTTOM, EDGE, glide, RAIL_EDGE, TOP } from "../inspector/glide.js";
 import { colorOfName } from "../people/CommentPins.js";
 import { checkRows, handoffScore, stepScoreChip } from "../runs/check.js";
@@ -27,6 +26,9 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
 import { HISTORY_SLOT_WIDTH } from "./slot.js";
+import { CodeDiff } from "./CodeDiff.js";
+import { fileChanges, type FileChange, type LineFinding } from "./diff.js";
+import { styleChanges, type NamedToken, type StyleChange } from "./styleWords.js";
 import { pulseChanged, shouldPulse } from "./pulse.js";
 import { landedRevertLine, restorePlan, revertToastAction, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 import {
@@ -37,7 +39,7 @@ import {
   entriesOf,
   entryAt,
   entryVerb,
-  fileLine,
+  stepFile,
   filterEntries,
   followUpTarget,
   framesChanged,
@@ -54,7 +56,8 @@ import {
   type SkippedRun,
   type StepShotsView,
 } from "./turns.js";
-import { bornAtTop, flipFrom } from "./born.js";
+import { bornAtTop, flipFrom, followBorn } from "./born.js";
+import { FIRST_TURNS, nextTurnLimit, turnsToMount } from "./mount.js";
 import "./history.css";
 
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
@@ -143,6 +146,15 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   // Keep `selId` valid as entries change.
   const sel = shown.find((e) => e.id === selId) ?? shown[0] ?? null;
+  // #1178 (T-MO-08): a long History mounts a chunk of turns a frame, not all of them in the open's task.
+  const [mountLimit, setMountLimit] = useState(FIRST_TURNS);
+  const mounted = turnsToMount(shown.length, mountLimit, sel ? shown.indexOf(sel) : -1);
+  const drawn = mounted < shown.length ? shown.slice(0, mounted) : shown;
+  useEffect(() => {
+    if (mounted >= shown.length) return;
+    const raf = requestAnimationFrame(() => setMountLimit((l) => nextTurnLimit(Math.max(l, mounted))));
+    return () => cancelAnimationFrame(raf);
+  }, [mounted, shown.length]);
   const openStep = sel && opened !== null ? (sel.steps.find((s) => s.n === opened) ?? null) : null;
 
   // Hover outlines frames; cleanup clears hover and compare slider.
@@ -228,14 +240,32 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   const allIds = useMemo(() => all.map((e) => e.id), [all]);
   const prevAllIds = useRef<readonly number[] | null>(null);
   const cardTops = useRef<Map<number, number>>(new Map());
+  // Set by the person's own Restore, Undo, ⌘Z or the toast's Undo: the turn it adds scrolls into view at the top.
+  const followNext = useRef(false);
+  // The turn the list scrolled up to: it takes the selection and keyboard focus once the Restore settles (AC6), so focus
+  // never stays on a card the scroll has taken out of view.
+  const [followFocus, setFollowFocus] = useState<number | null>(null);
   useLayoutEffect(() => {
     const born = bornAtTop(prevAllIds.current, allIds);
     prevAllIds.current = allIds;
     const before = cardTops.current;
-    const cards = listRef.current ? [...listRef.current.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
+    const list = listRef.current;
+    const cards = list ? [...list.querySelectorAll<HTMLElement>('[data-testid="history-entry"]')] : [];
     cardTops.current = new Map(cards.map((c) => [Number(c.dataset.entry), c.offsetTop]));
     if (!born.length || !cards.length) return;
     const calm = reduced || prefersReducedMotion();
+    // Only a Restore or Undo turn answers the person's ask; a run landing first leaves the ask armed for it.
+    const asked = followNext.current && all.some((e) => born.includes(e.id) && e.steps.some((st) => st.kind === "revert"));
+    if (asked) followNext.current = false;
+    const to = followBorn(born, asked, list?.scrollTop ?? 0);
+    if (to !== null) {
+      list?.scrollTo({ top: to, behavior: calm ? "auto" : "smooth" });
+      const top = Number(cards[0]?.dataset.entry);
+      if (born.includes(top)) {
+        setSelId(top);
+        setFollowFocus(top);
+      }
+    }
     for (const card of cards) {
       const id = Number(card.dataset.entry);
       if (born.includes(id)) {
@@ -250,7 +280,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       const from = flipFrom(card.getBoundingClientRect(), oldTop, newTop);
       if (from) flipTo(card, from, { spring: springs.glide });
     }
-  }, [allIds, shown, opened, reduced]);
+  }, [all, allIds, shown, drawn.length, opened, reduced]);
 
   // Calculate turns ago index for any completed turn.
   const activeTurns = useMemo(() => completed.filter((e) => !e.undone), [completed]);
@@ -285,6 +315,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   // Restore to here (T-HI-04, T-HI-09).
   const [restoring, setRestoring] = useState(false);
+  // MO-HI-9: a second Restore or ⌘Z asked while one runs queues behind it (in order) and runs once the first has landed,
+  // planned against the turns as they are then. `busy` closes the gap before `restoring` re-renders.
+  const busy = useRef(false);
+  const queued = useRef<({ kind: "restore"; id: HistoryEntry["id"] } | { kind: "undo" })[]>([]);
   // `text` is set for ⌘Z's Undo turn ("Undid …", with Undo); otherwise it is Restore's toast.
   const pendingRestoreToast = useRef<{ undoneCount: number; prevStepCount: number; text?: string } | null>(null);
 
@@ -302,7 +336,12 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
             label: revertToastAction(info.undoneCount),
             run: () => {
               const undoNums = undoRestorePlan({ steps: [newest] }, newest.n);
-              if (undoNums) void revertSteps(undoNums);
+              if (!undoNums) return;
+              followNext.current = true;
+              revertSteps(undoNums).catch((err: unknown) => {
+                followNext.current = false;
+                toast(err instanceof Error && err.message ? err.message : "Couldn't undo that");
+              });
             },
           }
         : undefined,
@@ -310,24 +349,35 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   }, [steps, completed, revertSteps]);
 
   const handleRestore = useCallback(
-    (entry: HistoryEntry) => {
-      if (!revertSteps || restoring) return;
+    (entry: HistoryEntry): boolean => {
+      if (!revertSteps) return false;
+      if (busy.current || restoring) {
+        queued.current.push({ kind: "restore", id: entry.id });
+        return false;
+      }
       const plan = restorePlan(completed, entry.id, cur);
-      if (!plan) return;
+      if (!plan) return false;
+      busy.current = true;
       setRestoring(true);
       view.getState().viewStep(null);
       pendingRestoreToast.current = { undoneCount: plan.undoneCount, prevStepCount: steps.length };
+      followNext.current = true;
       revertSteps(plan.stepsToRevert, { quiet: true }).then(
         () => {
+          busy.current = false;
           setRestoring(false);
           setOpened(null);
         },
         (err: unknown) => {
+          followNext.current = false;
           pendingRestoreToast.current = null;
+          busy.current = false;
+          queued.current = [];
           setRestoring(false);
           toast(err instanceof Error && err.message ? err.message : "Couldn't restore to that turn");
         },
       );
+      return true;
     },
     [revertSteps, restoring, completed, cur, steps.length, view],
   );
@@ -347,27 +397,72 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     (card ?? panelRef.current)?.focus({ preventScroll: true });
   }, [restoreAsk, completed, handleRestore, view]);
 
+  // AC6: after the list scrolls up to the person's new Restore or Undo turn, focus goes to that turn (not the page, and
+  // not the Restore button now out of view). It waits for the restore to settle, since the button it left is disabled
+  // and re-enabled on the way, and never takes focus from a text field.
+  useLayoutEffect(() => {
+    if (followFocus === null || restoring || opened !== null) return;
+    const card = listRef.current?.querySelector<HTMLElement>(`[data-testid="history-entry"][data-entry="${followFocus}"]`);
+    if (!card) return;
+    setFollowFocus(null);
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || (a instanceof HTMLElement && a.isContentEditable)) return;
+    card.focus({ preventScroll: true });
+  }, [followFocus, restoring, opened, drawn]);
+
   // V3-10 Keys: ⌘Z with History open undoes the last turn as a new Undo turn (the toast's Undo takes it back), never
   // the session's rewind: that would move "now" under the timeline, and while viewing it would write in the past.
-  const undoLastTurn = useCallback(() => {
-    if (!revertSteps || restoring) return;
+  const undoLastTurn = useCallback((): boolean => {
+    if (!revertSteps) return false;
+    if (busy.current || restoring) {
+      queued.current.push({ kind: "undo" });
+      return false;
+    }
     const plan = undoLastTurnPlan(completed, cur);
-    if (!plan) return void toast("Nothing to undo");
+    if (!plan) {
+      toast("Nothing to undo");
+      return false;
+    }
+    busy.current = true;
     setRestoring(true);
     previewBy.current = null;
     view.getState().viewStep(null);
     setOpened(null);
     closeCompare();
     pendingRestoreToast.current = { undoneCount: 1, prevStepCount: steps.length, text: undoTurnLabel(plan) };
+    followNext.current = true;
     revertSteps(plan.steps, { quiet: true }).then(
-      () => setRestoring(false),
+      () => {
+        busy.current = false;
+        setRestoring(false);
+      },
       (err: unknown) => {
+        followNext.current = false;
         pendingRestoreToast.current = null;
+        busy.current = false;
+        queued.current = [];
         setRestoring(false);
         toast(err instanceof Error && err.message ? err.message : "Couldn't undo that turn");
       },
     );
+    return true;
   }, [revertSteps, restoring, completed, cur, steps.length, view]);
+
+  // MO-HI-9: run what queued once the running Restore or Undo has settled and its turn is in the list (its toast has
+  // read it, or a later step has), so the next plan sees it. A queued ask that has nothing left to do is skipped; a failure clears the queue.
+  useEffect(() => {
+    const p = pendingRestoreToast.current;
+    if (restoring || busy.current || (p && steps.length <= p.prevStepCount)) return;
+    while (queued.current.length) {
+      const next = queued.current.shift()!;
+      if (next.kind === "undo") {
+        if (undoLastTurn()) return;
+        continue;
+      }
+      const e = completed.find((x) => x.id === next.id);
+      if (e && handleRestore(e)) return;
+    }
+  }, [restoring, steps, completed, handleRestore, undoLastTurn]);
   const undoKeyRef = useRef(undoLastTurn);
   undoKeyRef.current = undoLastTurn;
   useEffect(() => {
@@ -550,7 +645,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
               </p>
             </div>
           ) : (
-            shown.map((e, idx) => {
+            drawn.map((e, idx) => {
               const selected = sel?.id === e.id;
               const isNow = idx === 0 && !e.pending && !e.undone;
               const isViewingThis = !!(viewing && e.steps.some((s) => s.n === viewing.n));
@@ -703,9 +798,9 @@ function TurnCard({
               <Shots n={s.n} small />
               <div className="ed-turn-ch-info">
                 <span className="n">{said(s.label, repo)}</span>
-                {repo && fileLine(s.src ?? s.files?.[0]) && (
+                {repo && stepFile(s) && (
                   <span className="f" data-testid="history-file">
-                    {fileLine(s.src ?? s.files?.[0])}
+                    {stepFile(s)}
                   </span>
                 )}
               </div>
@@ -807,7 +902,8 @@ export function whyRows(d: Decision): Array<{ key: string; label: string; text: 
   for (const l of d.losers)
     rows.push({
       key: `lost-${l.letter}`,
-      label: `${l.letter} lost`,
+      // DX-6: an option the designer threw away since keeps its reasons here; it says so.
+      label: l.lives.kind === "thrown-away" ? `${l.letter} lost · thrown away` : `${l.letter} lost`,
       text: l.reasons.length ? l.reasons.join("; ") : "No reason given",
       score: onSystemText(l.metrics),
     });
@@ -869,7 +965,7 @@ function ChangeOpened({
   const views = changeViews(repo).filter((v) => v.id !== "slider");
   const [mode, setMode] = useState<ChangeView>("side");
   const i = e.steps.indexOf(s);
-  const file = repo ? fileLine(s.src ?? s.files?.[0]) : null;
+  const file = repo ? stepFile(s) : null;
   const targetFrame = (s.route ? frames.find((f) => f.route === s.route && !f.draft) : undefined) ?? frames.find((f) => !f.draft) ?? frames[0];
 
   // MO-HI-6 & T-HI-08: glide camera to the changed frame and open interactive canvas split (`compare-slider`).
@@ -953,10 +1049,11 @@ function ChangeOpened({
       </div>
 
       <div className="ed-hist-view" key={mode}>
-        {mode === "code" && repo ? <StepCode n={s.n} /> : <Shots n={s.n} route={s.route} repo={repo} />}
+        {mode === "code" && repo ? <StepCode n={s.n} findings={s.check?.result.findings} /> : <Shots n={s.n} route={s.route} repo={repo} />}
       </div>
 
       <div className="ed-hist-kv">
+        <StyleRow n={s.n} />
         {s.component && (
           <>
             <span className="k">Element</span>
@@ -1069,33 +1166,87 @@ function Shots({ n, small, route, repo }: { n: number; small?: boolean; route?: 
   );
 }
 
-function StepCode({ n }: { n: number }) {
+type StepDiffLoad = { kind: "loading" } | { kind: "ok"; files: FileChange[] } | { kind: "error" };
+
+/**
+ * A step's diff split into files (`stepDiff`), shared by Code and Style so a view switch reads it once (cached per
+ * host function, so another session's step n never answers). Left out by the host: no files.
+ */
+const diffCache = new WeakMap<(n: number) => Promise<string>, Map<number, Promise<FileChange[]>>>();
+function useStepDiff(n: number): StepDiffLoad {
   const { stepDiff } = useCommands();
-  const [load, setLoad] = useState<{ kind: "loading" } | { kind: "ok"; diff: string } | { kind: "error" }>({ kind: "loading" });
+  const [load, setLoad] = useState<StepDiffLoad>({ kind: "loading" });
   useEffect(() => {
-    if (!stepDiff) return setLoad({ kind: "ok", diff: "" });
+    if (!stepDiff) return setLoad({ kind: "ok", files: [] });
     let live = true;
     setLoad({ kind: "loading" });
-    stepDiff(n).then(
-      (diff) => live && setLoad({ kind: "ok", diff }),
+    let byN = diffCache.get(stepDiff);
+    if (!byN) diffCache.set(stepDiff, (byN = new Map()));
+    let p = byN.get(n);
+    if (!p) {
+      const cache = byN;
+      p = stepDiff(n).then(fileChanges);
+      cache.set(n, p);
+      p.catch(() => cache.delete(n));
+    }
+    p.then(
+      (files) => live && setLoad({ kind: "ok", files }),
       () => live && setLoad({ kind: "error" }),
     );
     return () => {
       live = false;
     };
   }, [n, stepDiff]);
-  const lines = load.kind === "ok" ? diffLines(load.diff) : [];
+  return load;
+}
+
+const NO_TOKENS: readonly NamedToken[] = [];
+
+/**
+ * One change opened › Style (#880, V3-10 "what changed in words: tokens by name, never raw CSS"): the step's style
+ * changes read from its diff (./styleWords.ts). No rows when the step changed no style it can read; no file names.
+ */
+function StyleRow({ n }: { n: number }) {
+  const { getTokens } = useCommands();
+  const load = useStepDiff(n);
+  const [tokens, setTokens] = useState<readonly NamedToken[]>(NO_TOKENS);
+  useEffect(() => {
+    let live = true;
+    getTokens?.().then(
+      (t) => live && setTokens(t),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [getTokens]);
+  const rows: StyleChange[] = useMemo(() => (load.kind === "ok" ? styleChanges(load.files, tokens) : []), [load, tokens]);
+  if (!rows.length) return null;
+  return (
+    <>
+      <span className="k">Style</span>
+      <ul className="ed-hist-style" data-testid="history-style">
+        {rows.map((r, i) => (
+          <li key={i}>
+            <span className="p">{r.prop}</span>
+            {r.before !== null && <span className="i-chip ed-hist-tok">{r.before}</span>}
+            <span className="ar" aria-hidden="true">
+              →
+            </span>
+            {r.after !== null ? <span className="i-chip ed-hist-tok">{r.after}</span> : <span className="none">none</span>}
+            <span className="ed-hist-vh">{`${r.prop}${r.before !== null ? ` from ${r.before}` : ""} to ${r.after ?? "none"}`}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** One step's code, with the findings its check landed with (RN-11) under the added lines they flag. */
+function StepCode({ n, findings }: { n: number; findings?: readonly LineFinding[] }) {
+  const load = useStepDiff(n);
   if (load.kind === "loading") return <p className="ed-hist-note">Reading the change…</p>;
   if (load.kind === "error") return <p className="ed-hist-note">Couldn't read this change.</p>;
-  if (!lines.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
-  return (
-    <pre className="v-code ed-hist-code" data-testid="history-code" aria-label="What this change did to the code">
-      {lines.map((l, k) => (
-        <span key={k} className={l.cls || undefined}>
-          {l.text}
-          {"\n"}
-        </span>
-      ))}
-    </pre>
-  );
+  if (!load.files.length) return <p className="ed-hist-note">This change left the files as they were.</p>;
+  return <CodeDiff files={load.files} findings={findings} />;
 }

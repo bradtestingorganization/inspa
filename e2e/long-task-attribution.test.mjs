@@ -1,6 +1,6 @@
 // Which script ran in a long task (#416): the picker and the line the perf log prints.
 import { describe, expect, it } from "vitest";
-import { attributed, attributionLine, scriptLine, split } from "./long-task-attribution.mjs";
+import { attributed, attributionLine, frameOf, owned, ownedAll, scriptLine, split } from "./long-task-attribution.mjs";
 
 const href = "http://127.0.0.1:4100/?editor=2";
 const script = (over) => ({
@@ -80,5 +80,73 @@ describe("e2e/long-task-attribution.mjs lines", () => {
     expect(attributionLine({ entry: longtask(), frame: loaf({ duration: 71, scripts: [] }) })).toMatch(
       /^longtask 70 ms in .*; in a 71 ms long animation frame, blocking 33.5 ms; .*scripts: none attributed$/,
     );
+  });
+});
+
+describe("e2e/long-task-attribution.mjs owned (#1135, T-MO-08)", () => {
+  it("is a longtask's whole duration", () => {
+    expect(owned(longtask({ duration: 70 }))).toBe(70);
+  });
+
+  it("is a long animation frame's scripts plus its render, not the stall around them", () => {
+    // #1335's CI reading: a 57.9 ms frame with 12.4 ms of script and 8.7 ms of render; 36.8 ms owned by nothing.
+    const stall = loaf({ duration: 57.9, renderStart: 1000 + 57.9 - 8.7, styleAndLayoutStart: 0, scripts: [script({ duration: 12.4 })] });
+    expect(owned(stall)).toBe(21.1);
+    // #1135 (02:26): the rail panel's 220.3 ms frame, 0 ms of script and 1 ms of render.
+    expect(owned(loaf({ duration: 220.3, renderStart: 1000 + 219.3, styleAndLayoutStart: 0, scripts: [] }))).toBe(1);
+  });
+
+  it("still holds a frame the page spends in its own script over 50 ms (#1178's History mount)", () => {
+    const mount = loaf({
+      duration: 109.3,
+      renderStart: 0,
+      styleAndLayoutStart: 0,
+      scripts: [script({ duration: 91.2, forcedStyleAndLayoutDuration: 48.3, invoker: "#document.onkeydown", invokerType: "event-listener" })],
+    });
+    expect(owned(mount)).toBe(91.2);
+    expect(owned(mount)).toBeGreaterThan(50);
+  });
+
+  it("is never more than the frame, when a rAF callback is counted as both script and render", () => {
+    expect(owned(loaf({ duration: 60, renderStart: 1010, scripts: [script({ duration: 55 })] }))).toBe(60);
+  });
+
+  it("lets attributed pick the entry an owned reading came from", () => {
+    const stall = loaf({ startTime: 10, duration: 220.3, renderStart: 10 + 219.3, scripts: [] });
+    const read = loaf();
+    const entries = [stall, read].map((e) => ({ ...e, owned: owned(e) }));
+    expect(owned(read)).toBe(80.7);
+    expect(attributed(entries, 80.7, (e) => e.owned)).toEqual({ entry: entries[1] });
+    expect(attributed(entries, 80.7)).toBeUndefined();
+  });
+});
+
+describe("e2e/long-task-attribution.mjs ownedAll (#1599, T-MO-08)", () => {
+  // CI's reds (job 150351258438, History with 130 turns): a 107 ms longtask inside a 114.2 ms frame with no script listed
+  // and 4.7 ms of render; read as 107 ms owned, it failed T-MO-08's 60 ms line on a PR that did not touch History.
+  const stallFrame = loaf({ startTime: 11801.5, duration: 114.2, renderStart: 11801.5 + 114.2 - 4.7, styleAndLayoutStart: 0, scripts: [] });
+  const stallTask = longtask({ startTime: 11802.9, duration: 107 });
+
+  it("gives a longtask inside a long animation frame the frame's owned time", () => {
+    expect(frameOf([stallFrame, stallTask], stallTask)).toBe(stallFrame);
+    expect(ownedAll([stallTask, stallFrame])).toEqual([4.7, 4.7]);
+  });
+
+  it("keeps a longtask's whole duration with no frame around it, or a frame of another document", () => {
+    expect(ownedAll([stallTask])).toEqual([107]);
+    const other = { ...stallFrame, href: "http://127.0.0.1:4100/other" };
+    expect(frameOf([other, stallTask], stallTask)).toBeUndefined();
+    expect(ownedAll([other, stallTask])).toEqual([4.7, 107]);
+    const iframeTask = longtask({ startTime: 11802.9, duration: 107, container: { type: "iframe", src: "/app", name: "" } });
+    expect(ownedAll([stallFrame, iframeTask])[1]).toBe(107);
+    const before = loaf({ startTime: 11700, duration: 60, renderStart: 11755, scripts: [] });
+    expect(ownedAll([before, stallTask])[1]).toBe(107);
+  });
+
+  it("still holds a task the page spends in its own script (#1178's History mount)", () => {
+    const mount = loaf({ startTime: 1000, duration: 109.3, renderStart: 0, styleAndLayoutStart: 0, scripts: [script({ duration: 91.2 })] });
+    const task = longtask({ startTime: 1000.5, duration: 100 });
+    expect(Math.max(...ownedAll([mount, task]))).toBe(91.2);
+    expect(Math.max(...ownedAll([mount, task]))).toBeGreaterThan(60);
   });
 });

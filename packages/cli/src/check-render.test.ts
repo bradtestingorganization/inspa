@@ -1,7 +1,7 @@
 // The sizes the check pass renders a step at (#444, master doc › E15 › RN-11 › Render: "the frames the step touched,
 // in the states and sizes on the canvas"). The render itself, on a real browser and app, is in e2e/check-pass.spec.ts.
 import { describe, expect, it } from "vitest";
-import { checkViews, MAX_CHECK_VIEWS, screenUrl, stateUrl } from "./check-render.js";
+import { checkViews, MAX_CHECK_VIEWS, overlayLine, screenUrl, stateUrl } from "./check-render.js";
 import { parseViewStates } from "./edit-routes/request.js";
 
 describe("checkViews", () => {
@@ -170,5 +170,13 @@ describe("checkViews: screens Used on names (#444, RN-11 › Render: 'plus any s
   it("opens a Used on screen on the app's own origin only", () => {
     expect(screenUrl("http://127.0.0.1:5173/invoices?x=1", "/clients?tab=2")).toBe("http://127.0.0.1:5173/clients?tab=2");
     expect(screenUrl("http://127.0.0.1:5173/invoices", "//evil.example/x")).toBe("http://127.0.0.1:5173/invoices");
+  });
+});
+
+describe("overlayLine (#1143, QH-1)", () => {
+  it("is the error overlay's first line, one line and at most 200 characters", () => {
+    expect(overlayLine("\n  [plugin:vite:react-babel] Unexpected token (3:4)\n  src/App.tsx\n")).toBe("[plugin:vite:react-babel] Unexpected token (3:4)");
+    expect(overlayLine("x".repeat(300))).toHaveLength(200);
+    expect(overlayLine("   ")).toBe("the error overlay is showing");
   });
 });

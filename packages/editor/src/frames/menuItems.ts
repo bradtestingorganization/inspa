@@ -8,12 +8,20 @@
  *
  * The rows and their order are the board's FR-11 row. Simple (SY-3) has no Copy URL and no Compare with main. Make it
  * real (FR-19) shows only on an explore draft or a proposal. An explore draft gets the two places E15 names: "moves it
- * into inspa/drafts/ or onto a route", as "Make it real in Drafts" and "Make it real on a page".
+ * into inspa/drafts/ or onto a route", as "Make it real in Drafts" and "Make it real on a page". An explore draft is
+ * free to throw away (DX-6): its Remove reads "Throw away", and one in a set of several also offers "Throw away the set".
+ *
+ * Size and Theme lead the menu while the header has no room for their chips (compact, under 440 px of frame on
+ * screen; #1412, AU-4): each row says the current value and opens that chip's own menu in its place, so picking a
+ * size or a theme works the same from ⋯ or a right-click at any zoom. Theme only where the theme chip would show.
  */
 import type { FrameCommands } from "./commands.js";
 import { COMING_SOON } from "./commands.js";
+import type { ExploreOrigin } from "./facts.js";
 
 export type FrameMenuItemId =
+  | "size"
+  | "theme"
   | "focus"
   | "interact"
   | "openInChrome"
@@ -27,16 +35,22 @@ export type FrameMenuItemId =
   | "slowData"
   | "duplicateAsDraft"
   | "reload"
+  | "makeRealOnto"
   | "makeReal"
   | "makeRealPage"
   | "lockFromAgents"
-  | "remove";
+  | "remove"
+  | "throwAwaySet";
 
 export interface FrameMenuItem {
   id: FrameMenuItemId;
   label: string;
   /** The key shown on the right (kbd text), if the row has one. */
   keys?: string;
+  /** The current value shown on the right, muted ("Desktop · 1280" for Size). */
+  hint?: string;
+  /** The row opens a menu of its own (Size, Theme). */
+  submenu?: boolean;
   /** Not live yet: drawn with aria-disabled and `title`. */
   disabled: boolean;
   /** The tooltip of a disabled row. */
@@ -56,10 +70,12 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   reload: "reload",
   fillSample: "fillSampleData",
   slowData: "setDataSlow",
+  makeRealOnto: "makeReal",
   makeReal: "makeReal",
   makeRealPage: "makeReal",
   lockFromAgents: "lockFromAgents",
   remove: "remove",
+  throwAwaySet: "throwAwaySet",
 };
 
 export interface MenuContext {
@@ -70,6 +86,8 @@ export interface MenuContext {
   explore: boolean;
   /** FR-19: an explore draft proper (facts kind `explore`, not a proposal): Make it real offers Drafts or a page. */
   exploreDraft?: boolean;
+  /** SR-6: a new screen (facts kind `draft`, not a take): Make it real makes it a page with its own route. */
+  draft?: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
   live: boolean;
   /** Interact mode (#487) is wired: the editor gives its toggle. */
@@ -82,6 +100,14 @@ export interface MenuContext {
   locked?: boolean;
   /** DA-7: Slow data is on for the frame, so the row reads "Normal speed". */
   slow?: boolean;
+  /** DX-6: the explore set the frame is in, when it has more than one draft: "Throw away the set" shows. */
+  exploreSet?: { name: string; size: number };
+  /** SR-8: the screen an explore draft was made beside: "Replace <name>" leads its Make it real rows. */
+  origin?: ExploreOrigin;
+  /** #1412: the size chip's words ("Desktop · 1280") while the header has no room for the chip: a Size row leads. */
+  size?: string;
+  /** #1412: the theme chip's word ("Light") while the header has no room for it and the app has a dark mode. */
+  theme?: string;
 }
 
 interface Row {
@@ -114,6 +140,8 @@ const ROWS: readonly Row[] = [
   // DA-7: every request the frame makes takes 1.5 s longer, to see loading states with real data.
   { id: "slowData", label: "Slow data", page: true, pro: true },
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
+  // SR-8: an explore draft made beside a screen goes back onto it by default; the label names the screen.
+  { id: "makeRealOnto", label: "Replace" },
   { id: "makeReal", label: "Make it real" },
   { id: "makeRealPage", label: "Make it real on a page" },
   // ⌘R reloads the selected frame only (`isReloadKey`, FrameMenu.tsx); with no frame selected it stays the browser's.
@@ -121,22 +149,31 @@ const ROWS: readonly Row[] = [
   // OV-11 on the frame's root element (overlay/frame-lock.ts): it needs the page's elements, so a live page.
   { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true, page: true },
   { id: "remove", label: "Remove from canvas", danger: true },
+  // DX-6: an explore draft is free to throw away, alone (the row above reads "Throw away") or with its whole set.
+  { id: "throwAwaySet", label: "Throw away the set", danger: true },
 ];
 
 /** The rows of a frame's menu, in order, with what is live. */
 export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): FrameMenuItem[] {
   const out: FrameMenuItem[] = [];
+  // The chips the header had no room for (#1412). They open their own menus, which say when a pick isn't live yet.
+  if (ctx.size !== undefined) out.push({ id: "size", label: "Size", hint: ctx.size, submenu: true, disabled: false });
+  if (ctx.theme !== undefined) out.push({ id: "theme", label: "Theme", hint: ctx.theme, submenu: true, disabled: false });
+  const lead = out.length > 0;
   for (const r of ROWS) {
     if (r.pro && ctx.simple) continue;
     if (r.id === "comment" && !ctx.comment) continue;
-    if (r.id === "makeReal" && !ctx.explore) continue;
+    if (r.id === "makeReal" && !ctx.explore && !ctx.draft) continue;
     if (r.id === "makeRealPage" && !ctx.exploreDraft) continue;
+    if (r.id === "makeRealOnto" && !(ctx.exploreDraft && ctx.origin)) continue;
+    if (r.id === "throwAwaySet" && !(ctx.exploreDraft && ctx.exploreSet && ctx.exploreSet.size > 1)) continue;
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
     if (r.id === "focus" || r.id === "shareLink" || r.id === "comment") live = true;
     else if (r.id === "interact") live = !!ctx.interact;
     else if (r.id === "critDeck") live = ctx.live;
     else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;
+    else if (r.id === "makeRealOnto") live = !!commands.makeReal && !!ctx.origin?.page;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
     const label =
@@ -148,9 +185,17 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
             ? "Normal data speed"
             : r.id === "lockFromAgents" && ctx.locked
               ? "Unlock from agents"
-              : r.id === "makeReal" && ctx.exploreDraft
-                ? "Make it real in Drafts"
-                : r.label;
+              : r.id === "makeRealOnto" && ctx.origin
+                ? `Replace ${ctx.origin.name}`
+                : r.id === "makeRealPage" && ctx.origin
+                  ? "Make it a new screen"
+                  : r.id === "makeReal" && ctx.exploreDraft
+                    ? "Make it real in Drafts"
+                    : r.id === "remove" && ctx.exploreDraft
+                      ? "Throw away"
+                      : r.id === "throwAwaySet" && ctx.exploreSet
+                        ? `Throw away the set (${ctx.exploreSet.size})`
+                        : r.label;
     out.push({
       id: r.id,
       label,
@@ -160,15 +205,17 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
         ? {}
         : {
             title:
-              r.id === "critDeck" || r.id === "exportImage"
-                ? ctx.live
-                  ? "Needs the inspa CLI"
-                  : "This frame has no page yet"
-                : r.page && !ctx.live && commands[SLOT[r.id]!]
-                  ? "This frame has no page yet"
-                  : COMING_SOON,
+              r.id === "makeRealOnto" && ctx.origin && !ctx.origin.page
+                ? (ctx.origin.why ?? `${ctx.origin.name} has no page of its own to replace`)
+                : r.id === "critDeck" || r.id === "exportImage"
+                  ? ctx.live
+                    ? "Needs the inspa CLI"
+                    : "This frame has no page yet"
+                  : r.page && !ctx.live && commands[SLOT[r.id]!]
+                    ? "This frame has no page yet"
+                    : COMING_SOON,
           }),
-      ...(r.sep ? { sep: true } : {}),
+      ...(r.sep || (lead && r.id === "focus") ? { sep: true } : {}),
       ...(r.danger ? { danger: true } : {}),
     });
   }

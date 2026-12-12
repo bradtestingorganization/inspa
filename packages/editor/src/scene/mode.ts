@@ -6,7 +6,8 @@
  * - There is no Move tool: select mode owns the scene's layers (pick, drag, delete), so a finished one-shot tool goes
  *   back to select with the layer it made selected. Pencil is sticky; any tool can be locked (double-click it, hold ⇧ when
  *   the gesture ends, or Q).
- * - Esc is a ladder (`escStep`): the first thing in the list that applies is the one Esc does.
+ * - Esc is a ladder (`escStep`): the first thing in the list that applies is the one Esc does. A tool in hand, locked or
+ *   not, goes back to Select on one Esc (V3-04 › Esc rung 3; #1192): the lock is Q's, never a rung of its own.
  */
 import type { DrawTool } from "../view.js";
 
@@ -47,7 +48,7 @@ export function toggleLock(s: ModeState): ModeState {
 }
 
 /** What Esc does now: the first rung of the ladder that applies. */
-export type EscStep = "menu" | "text-edit" | "gesture" | "drop-lock" | "end-tool" | "up-scope" | "clear-selection" | "none";
+export type EscStep = "menu" | "text-edit" | "gesture" | "end-tool" | "up-scope" | "clear-selection" | "none";
 
 export interface EscContext {
   menuOpen?: boolean;
@@ -60,12 +61,11 @@ export interface EscContext {
   commentBoxOpen?: boolean;
 }
 
-/** menu / text edit > end the gesture > drop the lock > a one-shot tool to select > up one scope > clear the selection. */
+/** menu / text edit > end the gesture > the tool (locked or not) to select > up one scope > clear the selection. */
 export function escStep(s: ModeState, c: EscContext = {}): EscStep {
   if (c.menuOpen) return "menu";
   if (c.textEditing) return "text-edit";
   if (c.gesture) return "gesture";
-  if (s.draw !== null && s.drawLocked) return "drop-lock";
   if (s.draw !== null) return "end-tool";
   if (c.scope) return "up-scope";
   if ((c.selection ?? 0) > 0) return "clear-selection";

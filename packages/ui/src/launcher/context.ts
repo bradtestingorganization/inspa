@@ -9,6 +9,13 @@ import type { LauncherApi } from "./api.js";
 export interface LauncherFailure {
   path: string;
   message: string;
+  /**
+   * #1423: the folder opens only on the address its app runs on (Inspa can't tell what kind of app is in it, or
+   * that address did not open). The shell then asks for the address under the message.
+   */
+  askUrl?: boolean;
+  /** The address that was tried, when there was one. */
+  url?: string;
 }
 
 export interface LauncherContextValue {

@@ -3,13 +3,16 @@
  * (@inspa/kit/surfaces.css, menu.css):
  *
  * - **Banner** (SF-6): the one banner that is true right now, top centre between the islands, from the session's
- *   `banners` signals by priority (banners.ts).
+ *   `banners` signals by priority (banners.ts). V3-11 SF-8 (#1432): the app stopped ("! The app stopped responding on
+ *   /invoices · Restart app") and inspa gone (Disconnected) are errors: a 1.5 px danger ring, a "!" mark and words,
+ *   never colour alone, and `role="alert"` (a warn or quiet banner keeps `role="status"`).
  * - **Toasts** (SF-4): bottom left, newest last, three at most; the pointer on the stack pauses every timer.
  * - **Context menu** (SF-3): opened by `openMenu` at the pointer with a registered target's items; type to filter,
  *   arrows walk, ↵ runs, Esc closes it alone (it stops there, so an open island popover stays) and focus goes back.
  *
  * Motion (master doc › V3-01 Motion): a toast and the banner arrive on their own, so they enter on liquid's soft spring
- * (`useLiquid`, data-state/data-motion); reduced motion makes that the 120 ms fade. Both leave on the 120 ms fade
+ * (`useLiquid`, data-state/data-motion), except the Viewing banner, which comes down from the top edge on glide
+ * (V3-10 MO-HI-5); reduced motion makes that the 120 ms fade. Both leave on the 120 ms fade
  * (useLeaving), reduced motion included. The menu scales .97 → 1 and fades
  * from the pointer corner in 80 ms, with no animation when a second menu replaces the first.
  */
@@ -18,12 +21,13 @@ import "@inspa/kit/menu.css";
 import "./surfaces.css";
 import { liquid } from "@inspa/kit/motion";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { useSession, useView, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { useLiquid } from "../useLiquid.js";
 import { useGlidePill } from "./useGlidePill.js";
 import { useLeaving } from "./useLeaving.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
 import { pickBanner, sessionSignals } from "./banners.js";
+import { bannerMove } from "./bannerMorph.js";
 import { filterItems, menuItems, stepIndex, submenuItems, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
@@ -69,9 +73,39 @@ export function Surfaces() {
   );
 }
 
+/**
+ * V3-10 MO-HI-5: the Viewing banner enters from the top edge, on glide: translateY -12 → 0, scale .96 → 1, opacity
+ * 0 → 1, origin top centre. Every other banner and the toasts keep soft from y 6. Reduced motion: liquid's 120 ms fade.
+ */
+const VIEWING_ENTER = { spring: "glide", origin: "50% 0%", y: -12 } as const;
+
+/** V3-11 MO-SF-14: the SF-8 banners (the app stopped, inspa gone) enter the same way: from above, on glide. */
+const GLIDES_IN = new Set(["viewing", "app", "disconnected"]);
+
+/** The screen the SF-8 banner names: the focused frame, else the selected one, else the first live screen. */
+function useStoppedRoute(): string | null {
+  const focused = useView((s) => s.focusedFrame);
+  const selected = useView((s) => s.selected);
+  return useDoc((s) => {
+    const live = s.frames.filter((f) => !f.draft && f.route);
+    const pick = live.find((f) => f.id === focused) ?? live.find((f) => f.id === selected) ?? live[0];
+    return pick?.route ?? null;
+  });
+}
+
 function BannerSlot() {
   const signals = useSession((s) => s.banners);
-  const appState = useSession((s) => s.app.state);
+  const app = useSession((s) => s.app.state);
+  const managed = useSession((s) => s.app.managed);
+  const route = useStoppedRoute();
+  const commands = useCommands();
+  // SF-8: Restart app turns the island to Starting at once, but the banner stays (its button says Restarting) until the
+  // app answers again; it leaves when the status says running.
+  const stoppedBefore = useRef(false);
+  if (app === "stopped") stoppedBefore.current = true;
+  else if (app !== "starting") stoppedBefore.current = false;
+  const restarting = app === "starting" && stoppedBefore.current;
+  const appState = restarting ? "stopped" : app;
   const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
   // Viewing a History step (V3-10 / SF-10): "Viewing 1 turn ago · read-only" (or "Viewing 13:30").
   const viewingObj = useView((s) => s.historyViewing);
@@ -84,7 +118,7 @@ function BannerSlot() {
     : null;
   const view = useViewApi();
   const banner = pickBanner({
-    ...sessionSignals({ banners: signals, app: { state: appState } }, following),
+    ...sessionSignals({ banners: signals, app: { state: appState, managed } }, following, route),
     ...(viewingLabel ? { viewing: viewingLabel } : {}),
   });
   // Esc while viewing (SF-6): Back to now, only while the Viewing banner is the one showing (a build broken or Following
@@ -114,8 +148,12 @@ function BannerSlot() {
   }, [showsViewing, view]);
   // The banner that stops being true leaves on the fade while the next one (if any) enters in the same place.
   const slotRef = useRef<HTMLDivElement>(null);
-  const lastRect = useRef<{ kind: string; rect: DOMRect } | null>(null);
+  const lastRect = useRef<{ kind: string; text: string; rect: DOMRect } | null>(null);
   const kind = banner?.kind ?? null;
+  const text = banner?.text ?? "";
+  // MO-HI-5: the same banner with new words ("2 turns ago" → "3 turns ago") morphs its width on glide while the words
+  // crossfade (BannerText); another kind in its place morphs as before. The rect is measured as drawn, so a morph that
+  // starts mid-morph starts from where it is.
   useLayoutEffect(() => {
     const active = slotRef.current?.querySelector<HTMLElement>('[data-testid="editor-banner"]');
     if (!kind || !active) {
@@ -124,15 +162,20 @@ function BannerSlot() {
     }
     const prev = lastRect.current;
     const next = active.getBoundingClientRect();
-    lastRect.current = { kind, rect: next };
-    if (prev && prev.kind !== kind && prev.rect.width > 0) {
+    lastRect.current = { kind, text, rect: next };
+    const move = bannerMove(
+      prev && { kind: prev.kind, text: prev.text, width: prev.rect.width },
+      { kind, text, width: next.width },
+      active.dataset.state === "opening" && prev?.kind === kind,
+    );
+    if (prev && move !== "none") {
       void liquid.morph(
         active,
         { left: prev.rect.left, top: prev.rect.top, width: prev.rect.width, height: prev.rect.height },
         { spring: "glide", radius: 999 },
       );
     }
-  }, [kind]);
+  }, [kind, text]);
   const shown = useLeaving(banner ? [banner] : [], (b) => b.kind);
   if (!shown.length) return null;
   return (
@@ -141,13 +184,30 @@ function BannerSlot() {
         <Soft
           key={b.kind}
           closing={closing}
+          {...(GLIDES_IN.has(b.kind) ? VIEWING_ENTER : {})}
           className={`v-banner v-banner--${b.tone}`}
-          role={closing ? undefined : "status"}
+          role={closing ? undefined : b.tone === "err" ? "alert" : "status"}
           data-testid={closing ? "editor-banner-leaving" : "editor-banner"}
           data-surface="banner"
           data-kind={b.kind}
         >
-          {b.kind === "viewing" && !closing ? <span data-testid="history-viewing">{b.text}</span> : b.text}
+          {b.kind === "app" || b.kind === "disconnected" ? (
+            <i className="ed-banner-mark" aria-hidden="true">
+              !
+            </i>
+          ) : null}
+          {b.kind === "viewing" ? <BannerText text={b.text} testId={closing ? undefined : "history-viewing"} /> : b.text}
+          {b.action === "restart-app" && (
+            <button
+              type="button"
+              className="p"
+              disabled={restarting || closing}
+              onClick={() => void commands.restartApp?.()}
+              data-testid={closing ? undefined : "editor-banner-restart"}
+            >
+              {restarting ? "Restarting" : "Restart app"}
+            </button>
+          )}
           {b.kind === "viewing" && (
             <button
               type="button"
@@ -172,6 +232,50 @@ function BannerSlot() {
 }
 
 /**
+ * The Viewing banner's words (V3-10 MO-HI-5): when the distance changes, the new words are keyed in and the old ones
+ * stay over them, out of flow, fading out on the 120 ms fade (V3-01: "crossfades of text that changes in place") until
+ * their animationend, while the new ones fade in. Out of flow, so the banner takes the new width in the same frame and
+ * the slot's width morph carries it. The words are a `[data-counter]`, so they never stretch during the morph. The fade
+ * is opacity only, so it stays under reduced motion (M8); the width morph is instant there (liquid). Words that appear
+ * with the banner do not fade on their own: the banner's enter brings them.
+ */
+function BannerText({ text, testId }: { text: string; testId: string | undefined }) {
+  const [state, setState] = useState<{ key: number; text: string; out: { key: number; text: string } | null }>(() => ({
+    key: 0,
+    text,
+    out: null,
+  }));
+  if (state.text !== text) {
+    // Derived during render: the new words and the old ones' exit land in the same commit (no frame of the old width).
+    setState({ key: state.key + 1, text, out: { key: state.key, text: state.text } });
+  }
+  useEffect(() => {
+    if (!state.out) return;
+    // In case animationend never comes (the banner was hidden, the animation cancelled).
+    const t = setTimeout(() => setState((s) => (s.out ? { ...s, out: null } : s)), 240);
+    return () => clearTimeout(t);
+  }, [state.out]);
+  return (
+    <span className="ed-banner-text" data-counter>
+      {state.out && (
+        <span
+          key={`out-${state.out.key}`}
+          className="ed-banner-text-out"
+          aria-hidden="true"
+          data-testid="history-viewing-out"
+          onAnimationEnd={() => setState((s) => ({ ...s, out: null }))}
+        >
+          {state.out.text}
+        </span>
+      )}
+      <span key={`in-${state.key}`} className={state.key > 0 ? "ed-banner-text-in" : undefined} data-testid={testId}>
+        {state.text}
+      </span>
+    </span>
+  );
+}
+
+/**
  * A surface that arrives on its own (V3-01 › soft: a toast, the banner): a span that enters on liquid's soft spring when
  * it mounts and, once its store drops it (the toast timer and the banner signal own its life), leaves on the 120 ms
  * fade while `closing` (useLeaving keeps it that long): inert, hidden from assistive tech, under a `-leaving` test id
@@ -180,10 +284,17 @@ function BannerSlot() {
 function Soft({
   children,
   closing = false,
+  spring = "soft",
+  origin,
+  y,
   ...props
 }: {
   children: ReactNode;
   closing?: boolean;
+  /** The enter's spring, origin and from offset (liquid.enter): soft from y 6 unless a surface's board says otherwise. */
+  spring?: "soft" | "glide";
+  origin?: string;
+  y?: number;
   className: string;
   role?: string | undefined;
   style?: CSSProperties;
@@ -197,7 +308,7 @@ function Soft({
   "data-surface": "toast" | "banner";
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  useLiquid(ref, closing, { spring: "soft" });
+  useLiquid(ref, closing, { spring, ...(origin ? { origin } : {}), ...(y !== undefined ? { y } : {}) });
   return (
     <span ref={ref} {...props} inert={closing || props.inert || undefined} aria-hidden={closing || props.inert || undefined}>
       {children}

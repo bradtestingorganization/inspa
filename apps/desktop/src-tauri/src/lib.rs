@@ -15,9 +15,11 @@
 //! (`open_in_chrome`, chrome.rs, #224) and system notifications (`notify`, notify.rs, #961), and only on the
 //! launcher's own origin (a capability added at run time with the exact port).
 //!
-//! A release built with an updater key also checks for updates (updater.rs, #129); without one it never does.
+//! A release built with an updater key also checks for updates (updater.rs, #129); without one it never does. An update
+//! the person put off is told to the editor for its update banner (update_ready.rs, #1076), with no permission.
 
 pub mod chrome;
+pub mod cli_shim;
 pub mod deep_link;
 pub mod launcher;
 pub mod lifecycle;
@@ -29,6 +31,7 @@ mod quit_hook;
 mod smoke;
 pub mod system;
 pub mod update_config;
+pub mod update_ready;
 mod updater;
 #[cfg(windows)]
 mod winjob;
@@ -418,7 +421,8 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
                 first_load.call_once(|| eprintln!("[shell] first page loaded {} ms after start", started_at.elapsed().as_millis()));
                 #[cfg(feature = "smoke")]
                 smoke::page_loaded(&window, payload.url());
-                let _ = &window;
+                // SF-6 (#1076): a page loaded after the updater found an update reads it too.
+                updater::page_loaded(&window);
             }
         })
         .on_navigation(move |url| {
@@ -505,6 +509,54 @@ fn restart_for_update(app: &AppHandle) {
     dispatch(app, Event::QuitRequested);
 }
 
+const CLI_INSTALL_ID: &str = "inspa-install-command";
+const CLI_REMOVE_ID: &str = "inspa-remove-command";
+
+/// The app menu's Install / Remove the inspa command (#1670), under About (and Check for Updates when it is there).
+#[cfg(target_os = "macos")]
+fn add_cli_menu_items(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = match app.menu() {
+        Some(menu) => menu,
+        None => Menu::default(app)?,
+    };
+    if let Some(app_menu) = menu.items()?.first().and_then(|i| i.as_submenu()) {
+        let at = if app.try_state::<updater::On>().is_some() { 2 } else { 1 };
+        app_menu.insert(&PredefinedMenuItem::separator(app)?, at)?;
+        app_menu.insert(&MenuItem::with_id(app, CLI_INSTALL_ID, "Install the inspa command", true, None::<&str>)?, at + 1)?;
+        app_menu.insert(&MenuItem::with_id(app, CLI_REMOVE_ID, "Remove the inspa command", true, None::<&str>)?, at + 2)?;
+    }
+    app.set_menu(menu)?;
+    Ok(())
+}
+
+/// Install or remove the `inspa` shim (cli_shim.rs) off the main thread (the macOS admin prompt blocks), then say
+/// plainly what happened: where it went, or why not with the line to paste.
+fn cli_command(app: &AppHandle, install: bool) {
+    let h = app.clone();
+    std::thread::spawn(move || {
+        let resources = h.path().resource_dir().ok();
+        let outcome = h
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())
+            .and_then(cli_shim::Env::read)
+            .and_then(|env| {
+                let plan = cli_shim::plan(&env);
+                if install {
+                    let rt = launcher::Runtime::locate(resources.as_deref())?;
+                    Ok(cli_shim::install(&plan, &rt.node, &rt.cli))
+                } else {
+                    Ok(cli_shim::remove(&plan))
+                }
+            })
+            .unwrap_or_else(|e| cli_shim::Outcome { ok: false, message: format!("Could not {} the inspa command: {e}", if install { "install" } else { "remove" }), manual: None });
+        eprintln!("[shell] inspa command {}: {}", if install { "install" } else { "remove" }, outcome.text().replace('\n', " "));
+        let kind = if outcome.ok { MessageDialogKind::Info } else { MessageDialogKind::Warning };
+        h.dialog().message(outcome.text()).title("Inspa").kind(kind).show(|_| {});
+    });
+}
+
 const UPDATE_HOOKS: updater::Hooks = updater::Hooks { before_install: stop_now, restart: restart_for_update };
 
 pub fn run() {
@@ -534,6 +586,10 @@ pub fn run() {
         .on_menu_event(|app, event| {
             if event.id() == updater::MENU_ID {
                 updater::check(app, updater::Asked::ByPerson, Duration::ZERO, UPDATE_HOOKS);
+            } else if event.id() == CLI_INSTALL_ID {
+                cli_command(app, true);
+            } else if event.id() == CLI_REMOVE_ID {
+                cli_command(app, false);
             }
         });
     if let Some(settings) = &update {
@@ -586,6 +642,11 @@ pub fn run() {
                     eprintln!("[shell] no Check for Updates menu item: {e}");
                 }
                 updater::check(app.handle(), updater::Asked::OnLaunch, updater::LAUNCH_DELAY, UPDATE_HOOKS);
+            }
+            // inspa › Install / Remove the inspa command (#1670); after the updater's item, which sets the menu.
+            #[cfg(target_os = "macos")]
+            if let Err(e) = add_cli_menu_items(app.handle()) {
+                eprintln!("[shell] no Install the inspa command menu items: {e}");
             }
             // inspa:// links (#1669): one that launched the app, and every one that arrives while it runs.
             // The plugin hands over URLs the `url` crate has already parsed; deep_link::parse checks them again.

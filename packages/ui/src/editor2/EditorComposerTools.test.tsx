@@ -40,18 +40,21 @@ describe("the composer's Comment toggle and hand (E10 CM-2)", () => {
     expect(screen.queryByTestId("composer-tool-comment")).toBeNull();
   });
 
-  it("comes last, reads 'Comment (C)', and toggles the comments like C (on by default)", async () => {
+  it("comes last, reads 'Show comments (C)', and is a switch (never pressed beside the tool) that toggles the comments like C (on by default)", async () => {
     mount(canComment);
     const comment = screen.getByTestId("composer-tool-comment");
-    expect(comment.getAttribute("data-tip")).toBe("Comment");
+    expect(comment.getAttribute("data-tip")).toBe("Show comments");
+    expect(comment.getAttribute("role")).toBe("switch");
+    expect(comment.hasAttribute("aria-pressed")).toBe(false);
+    expect(screen.getByTestId("composer-tools").querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
     expect(comment.getAttribute("data-tip-key")).toBe("C");
     const ids = [...screen.getByTestId("composer-tools").querySelectorAll("button")].map((b) => b.dataset.testid);
     expect(ids.at(-1)).toBe("composer-tool-comment");
-    expect(comment.getAttribute("aria-pressed")).toBe("true");
+    expect(comment.getAttribute("aria-checked")).toBe("true");
     await act(async () => fireEvent.click(comment));
-    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-checked")).toBe("false");
     await act(async () => fireEvent.keyDown(document.body, { key: "c", code: "KeyC" }));
-    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-checked")).toBe("true");
   });
 
   it("shows the hand in the active tool's slot while Space is held over the canvas", async () => {

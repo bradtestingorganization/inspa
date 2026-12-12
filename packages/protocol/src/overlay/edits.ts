@@ -94,7 +94,7 @@ export const TextBeginMessageSchema = z.object({
 });
 export type TextBeginMessage = z.infer<typeof TextBeginMessageSchema>;
 
-/** App → UI (#236): the designer finished typing (Enter or blur). */
+/** App → UI (#236): the designer finished typing (Enter, Escape or blur: OV-9, Esc keeps the text). */
 export const TextCommitMessageSchema = z.object({
   type: z.literal("inspa:text-commit"),
   version: VersionSchema,
@@ -106,7 +106,7 @@ export const TextCommitMessageSchema = z.object({
 });
 export type TextCommitMessage = z.infer<typeof TextCommitMessageSchema>;
 
-/** App → UI (#236): editing ended without a change (Escape, or the same text). */
+/** App → UI (#236): editing ended without a change (the same or empty text, or a mode switch dropped it). */
 export const TextCancelMessageSchema = z.object({
   type: z.literal("inspa:text-cancel"),
   version: VersionSchema,

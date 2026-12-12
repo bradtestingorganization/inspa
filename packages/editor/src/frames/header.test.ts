@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
 import { placeBar } from "../selectionBar/barModel.js";
-import { HEADER_GAP, HEADER_H, headerLane, headerLaneOnScreen, headerMode, headerSub, modeKey, modeOf, resizeLabel, snapStops, snapWidth } from "./header.js";
+import {
+  cleanRoute,
+  HEADER_GAP,
+  HEADER_H,
+  headerLane,
+  headerLaneOnScreen,
+  headerMode,
+  headerSub,
+  modeKey,
+  modeOf,
+  resizeLabel,
+  sizeThemeInMenu,
+  snapStops,
+  snapWidth,
+} from "./header.js";
 
 // V3-02 T-CV-03: every frame has its own 24 px header lane, 4 px above it, that nothing covers.
 describe("the header lane (V3-02 T-CV-03)", () => {
@@ -58,8 +72,11 @@ const VIEWPORTS: AppViewports = {
 };
 
 describe("frame header truncation (FR-2)", () => {
-  it("shows the route and every chip from 260 px of frame on screen", () => {
-    expect(headerMode(260, 1, false)).toEqual({ route: true, chips: "all" });
+  it("shows the route and every chip from 440 px of frame on screen, the state chip and ⋯ from 260 px", () => {
+    expect(headerMode(440, 1, false)).toEqual({ route: true, chips: "all" });
+    // AU-4 (#1193): a 1280 frame at 24% is 307 px on screen; its chips collapse to the state chip and ⋯.
+    expect(headerMode(1280 * 0.24, 0.24, false)).toEqual({ route: true, chips: "compact" });
+    expect(headerMode(260, 1, false)).toEqual({ route: true, chips: "compact" });
     expect(headerMode(1280, 0.5, false)).toEqual({ route: true, chips: "all" });
   });
   it("under 260 px keeps only the state chip", () => {
@@ -67,7 +84,20 @@ describe("frame header truncation (FR-2)", () => {
   });
   it("under 200 px hides the route too", () => {
     expect(headerMode(200, 1, false).route).toBe(true);
-    expect(headerMode(199, 1, false)).toEqual({ route: false, chips: "state" });
+    expect(headerMode(199, 1, false).route).toBe(false);
+  });
+  it("under 200 px shrinks the state chip to its badge, and under 64 px shows the name only (#1412)", () => {
+    expect(headerMode(200, 1, false)).toEqual({ route: true, chips: "state" });
+    expect(headerMode(199, 1, false)).toEqual({ route: false, chips: "badge" });
+    // A phone-width frame beside desktop ones at 24%: 390 px is 94 px on screen, narrower than the state chip's words.
+    expect(headerMode(390 * 0.24, 0.24, false)).toEqual({ route: false, chips: "badge" });
+    expect(headerMode(64, 1, false).chips).toBe("badge");
+    expect(headerMode(63, 1, false)).toEqual({ route: false, chips: "none" });
+  });
+  it("puts Size and Theme in the frame menu whenever the header has no room for their chips (#1412)", () => {
+    expect(sizeThemeInMenu(headerMode(440, 1, false).chips)).toBe(false);
+    for (const w of [439, 307, 259, 94, 40]) expect(sizeThemeInMenu(headerMode(w, 1, false).chips), `${w} px`).toBe(true);
+    expect(sizeThemeInMenu(headerMode(1000, 0.1, false).chips)).toBe(true);
   });
   it("under 15% zoom shows the name only", () => {
     expect(headerMode(1000, 0.15, false)).toEqual({ route: true, chips: "all" });
@@ -82,12 +112,16 @@ describe("frame header truncation (FR-2)", () => {
     expect(headerSub({ route: "", draft: true }, "inspa/drafts/empty-state.tsx", mode)).toBe("inspa/drafts/empty-state.tsx");
     expect(headerSub({ route: "", draft: true }, undefined, mode)).toBeNull();
     expect(headerSub({ route: "/invoices" }, "ignored.tsx", mode)).toBe("/invoices");
+    // AU-1: never the route twice; a readable name keeps its route beside it.
+    expect(headerSub({ route: "/invoices", name: "/invoices" }, undefined, mode)).toBeNull();
+    expect(headerSub({ route: "/invoices", name: "Invoices" }, undefined, mode)).toBe("/invoices");
     // A pinned state names its screen in place of the route (FR-10).
     expect(headerSub({ route: "/invoices", parent: "Invoices" }, undefined, mode)).toBe("Invoices");
     expect(headerSub({ route: "/invoices", parent: "Invoices" }, undefined, headerMode(1280, 1, true))).toBeNull();
   });
   it("round-trips the mode through its selector key", () => {
-    for (const m of [headerMode(100, 0.1, false), headerMode(230, 1, false), headerMode(1000, 1, false)]) expect(modeOf(modeKey(m))).toEqual(m);
+    for (const m of [headerMode(100, 0.1, false), headerMode(230, 1, false), headerMode(120, 1, false), headerMode(1000, 1, false)])
+      expect(modeOf(modeKey(m))).toEqual(m);
   });
 });
 
@@ -122,5 +156,18 @@ describe("viewport edge snap (FR-1)", () => {
   it("a breakpoint still names every width from it up to the next", () => {
     expect(resizeLabel(900, 1100, stops, false)).toBe("md · 900 → lg 1100");
     expect(resizeLabel(500, 640, stops, false)).toBe("500 → sm 640");
+  });
+});
+
+describe("cleanRoute (SR-6: a new screen's route typed in its header)", () => {
+  it("lower-cases, hyphenates gaps and keeps one leading slash", () => {
+    expect(cleanRoute("Pricing plans")).toBe("/pricing-plans");
+    expect(cleanRoute("/pricing")).toBe("/pricing");
+    expect(cleanRoute("  //Team/ New Plans/ ")).toBe("/team/new-plans");
+  });
+
+  it("is empty for nothing a route can hold", () => {
+    expect(cleanRoute("")).toBe("");
+    expect(cleanRoute(" / ")).toBe("");
   });
 });

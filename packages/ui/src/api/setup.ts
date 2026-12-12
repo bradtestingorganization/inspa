@@ -5,6 +5,8 @@ export interface InspaConfig {
   appUrl: string;
   /** The project's name, for the breadcrumb (Ink v8). */
   project?: string;
+  /** A draft's own name from Home (#1258): the header shows it in place of `project`. */
+  draftName?: string;
   /** The project's folder on this computer, when the server says (the launcher's recent projects go by it, #1087). */
   root?: string;
   /** The app's framework as the server names it (`Vite + React`), when it says (#146: the Design tab's Project rows). */
@@ -41,11 +43,27 @@ export function setupNotices(info: SetupInfo): Array<{ kind: "warn" | "info"; te
 export interface SetupApi {
   /** First-run status: agent sign-in and the screenshot browser (`GET /api/setup`, #184). */
   getSetup?(): Promise<SetupInfo>;
+  /**
+   * Sign the agent in (#1442, `POST /api/agents/:agent/sign-in`): the daemon runs the agent's own login, or hands it
+   * `apiKey` to store; resolves with the sign-in status once the login ended. Never keep the key after this call.
+   */
+  signInAgent?(agent: string, apiKey?: string): Promise<{ signedIn: boolean; message: string; fix?: string }>;
   getConfig(): Promise<InspaConfig>;
 }
 
-export function setupApi({ call }: Http): SetupApi {
+export function setupApi({ call, postJson }: Http): SetupApi {
   return {
+    async signInAgent(agent, apiKey) {
+      const body = await postJson<{ signedIn?: unknown; message?: unknown; fix?: unknown }>(
+        `/api/agents/${encodeURIComponent(agent)}/sign-in`,
+        apiKey ? { apiKey } : {},
+      );
+      return {
+        signedIn: body.signedIn === true,
+        message: typeof body.message === "string" ? body.message : "",
+        ...(typeof body.fix === "string" ? { fix: body.fix } : {}),
+      };
+    },
     async getSetup() {
       const body = await call<Partial<SetupInfo>>("/api/setup");
       const signIn = body.signIn && typeof body.signIn === "object" ? body.signIn : null;
@@ -59,6 +77,7 @@ export function setupApi({ call }: Http): SetupApi {
       return {
         appUrl: cfg.appUrl,
         ...(typeof cfg.project === "string" && cfg.project ? { project: cfg.project } : {}),
+        ...(text(cfg.draftName) ? { draftName: cfg.draftName } : {}),
         ...(text(cfg.framework) ? { framework: cfg.framework } : {}),
         ...(text(cfg.styling) ? { styling: cfg.styling } : {}),
       };

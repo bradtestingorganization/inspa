@@ -9,6 +9,7 @@ export type {
   ClientChoice,
   ClientsInfo,
   ConnectionsInfo,
+  AddedContext,
   ContextInput,
   DecisionLink,
   DecisionQuery,
@@ -20,6 +21,7 @@ export type {
   HandoffResult,
   HandoffStep,
   HomeDraft,
+  ThrownAwayDraft,
   HomeFolder,
   HomeFolderListing,
   HomeInfo,
@@ -32,6 +34,7 @@ export type {
   SettingsPatch,
   ShareSupport,
   ExportMenuView,
+  SnapshotDraft,
   SnapshotFrame,
   SnapshotRequest,
   SnapshotResult,
@@ -174,15 +177,19 @@ export {
   type AppViewports,
   type FrameCommands,
   type FrameFacts,
+  type ExploreOrigin,
   type FrameFix,
   type FramesData,
   type FramesProp,
   type FramesStore,
 } from "./frames/facts.js";
+export type { SketchPage } from "./frames/commands.js";
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
+export { ExplorePileChip, explorePileStore, pileLabel, setExplorePiles, unfoldPile } from "./drafts/ExplorePileChip.js";
+export { EarlierExplorations, earlierDetail, earlierExplorationsStore, setEarlierExplorations, type EarlierExploration } from "./drafts/EarlierExplorations.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 export { drawnOver, hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
 export { type BlankCommands } from "./drafts/blank.js";
@@ -267,7 +274,7 @@ export {
   type ToastQueue,
 } from "./surfaces/toasts.js";
 export { entriesOf, filterEntries, groupByDay, historySummary, type HistoryEntry, type HistoryFilter, type StepShotsView } from "./history/turns.js";
-export { BANNER_ORDER, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
+export { BANNER_ORDER, START_IT_YOURSELF, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";

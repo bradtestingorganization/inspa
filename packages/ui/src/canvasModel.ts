@@ -5,6 +5,7 @@
  */
 
 import { CAMERA_MAX_ZOOM, CAMERA_MIN_ZOOM } from "@inspa/editor/pure";
+import { screenName } from "./screenName.js";
 import { type BlankDraft, parseBlankDrafts } from "./blankDraftModel.js";
 import { parseScratch, type ScratchItem } from "./scratchModel.js";
 import { type DataStates, PRESENT_QUERY, withDataState, withRequestHold } from "./protocol.js";
@@ -623,8 +624,11 @@ export const removeScreen = (doc: WorkspaceDoc, id: string): WorkspaceDoc =>
     flowsOf(doc).map((f) => (f.screens.includes(id) ? { ...f, screens: f.screens.filter((m) => m !== id) } : f)),
   );
 
-/** What a screen's title bar says: its label, else its route. */
-export const screenTitle = (s: Screen) => s.label ?? s.route;
+/**
+ * What a screen's title bar says (AU-1, #1190): the name the user typed, else a readable default from its route
+ * ("/invoices" → "Invoices", "/" → "Home"). A saved label that only repeats the route counts as no name.
+ */
+export const screenTitle = (s: Pick<Screen, "route" | "label">) => screenName(s);
 
 /** Smallest and largest custom screen side, in CSS px. */
 export const MIN_SCREEN_SIDE = 200;

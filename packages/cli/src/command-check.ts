@@ -25,8 +25,16 @@ import {
   AnswerRunRequestSchema,
   AskRunRequestSchema,
   approveRunCommand,
+  dataGenerateCommand,
+  dataRegenerateCommand,
   findCommand,
+  frameStatePinCommand,
+  frameStateShowCommand,
+  frameStateUnpinCommand,
   rejectRunCommand,
+  setFixturesModeCommand,
+  startFixturesRecordCommand,
+  stopFixturesRecordCommand,
   ResolveRunRequestSchema,
   type Command,
   type HttpMethod,
@@ -35,16 +43,23 @@ import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ADD_ASSET_BODY_MAX, ADD_ASSET_REFUSALS } from "./edit-routes/asset-body.js";
 import { ADD_FONT_BODY_MAX, ADD_FONT_REFUSALS } from "./edit-routes/font-body.js";
+import { INSERT_REFUSALS } from "./edit-routes/insert-body.js";
+import { EDIT_RUN_REFUSALS } from "./edit-routes/request.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
+import { EXPLORE_REFUSALS } from "./explore-drafts-api.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { GUEST_REFUSALS } from "./guest-runs.js";
+import { HANDOFF_REFUSALS } from "./handoff-body.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
+import { PICK_TAKE_REFUSALS } from "./pick-take-body.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
 import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-body.js";
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
 import { SCRATCH_IMAGE_BODY_MAX, SCRATCH_IMAGE_REFUSALS } from "./routes/scratch-images.js";
 import { SELECTION_REFUSALS } from "./selection-api.js";
+import { SESSION_HANDOFF_BODY_MAX, SESSION_HANDOFF_REFUSALS } from "./session-handoff-body.js";
+import { STATIC_HANDOFF_BODY_MAX, STATIC_HANDOFF_REFUSALS } from "./routes/static-handoff.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
 const SESSION_WRITES = [
@@ -71,15 +86,15 @@ const SESSION_WRITES = [
  * directly (the project routes use http.ts `readJsonBody`), or through the edit routes' stand-in (source-rev.ts
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. A write whose route reads more than the cap is read up to that route's
- * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: the other bodies over the cap (the agent
- * edit), areas whose schema is stricter than the route's own reply, which need a decision per
+ * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: areas whose schema is stricter than the route's own reply, which need a decision per
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
- * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
- * `props`, a new explore draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`. A shared
- * selection's `revs` (`presence.select`) is such a record too; it is checked, and refused in its route's words
- * through {@link ROUTE_REFUSALS}, which never name a key.
+ * keyed by what was sent, where a refusal would name a sent key (#1572): a blank draft's `props` and a new explore
+ * draft's `files` (also up to 100 MB, over the cap). An explore pick's `reasons`, a shared selection's `revs`
+ * (`presence.select`), an insert's `props` (`edit.insert`) and a take pick's `rejected` (`edit.pickPrototypeTake`) are
+ * such records too; they are checked, and refused in
+ * their route's words through {@link ROUTE_REFUSALS}, which never name a key.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -114,6 +129,8 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "edit.tailwindEdit",
   "edit.swapIcon",
   "tokens.create",
+  // Add a route (SR-5, #1141): route-wire-api.ts reads with http.ts `readBody`, which takes the stash.
+  "project.addRoute",
   // The live-frame lease (frame-snapshots.ts): its route reads with http.ts `readJsonBody` (4,000 bytes) and parses
   // with these same schemas, so only the error's wording changes (`<name>: invalid request: …`) (#12).
   "frames.live.acquire",
@@ -203,6 +220,82 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // 400 sentence; one core takes (a `name` that is not a string) is still the route's, as is what only `prepareAsset`
   // judges (an empty file, an unsafe SVG) (#12).
   "edit.addAsset",
+  // The older Pick and hand off (#12): api.ts reads its body with `readJson` (http.ts `readBody`, 1,000,000 bytes, an
+  // empty body is `{}`). A refusal is the route's own, through ROUTE_REFUSALS (`HANDOFF_REFUSALS`, handoff-body.ts,
+  // the rule the route uses): a missing or non-string `id` gets the route's 400 `{ error }`. Anything else the schema
+  // refuses (a `null` note the route reads as none, a non-string `prompt` the route refuses after its 404 for an
+  // unknown option) is still the route's to answer. One order changes: a bad `id` sent while another hand-off or a
+  // regenerate runs now gets the 400 before the route's 409; the editor always sends the option's id.
+  "handoff.variant",
+  // Send to engineers, an HTML/CSS project's hand-off (routes/static-handoff.ts reads with http.ts `readJsonBody`, up to
+  // STATIC_HANDOFF_BODY_MAX, an empty body as `{}`). Its body is read up to the route's own limit
+  // ({@link CHECKED_BODY_LIMITS}), so a body over it is still the route's 413. A refusal is the route's own, through
+  // ROUTE_REFUSALS (`STATIC_HANDOFF_REFUSALS`, the rule the route itself runs): no title, then a `to` that is no
+  // `owner/name`, get its 400 `{ error }`. What the schema refuses but the route drops (an unknown `mode`, a `notes`, page
+  // note or `noSend` of another type) is still the route's, so a page note's path is never quoted back (#1572). The check
+  // runs before the route looks at the project, so a refused body sent to a project that is not HTML/CSS now gets the
+  // 400 instead of the route's 409; the editor shows Send to engineers only on an HTML/CSS project (#12).
+  "handoff.sendStatic",
+  // Hand off the design session (api.ts reads its body with `readJson`, http.ts `readBody`, 1,000,000 bytes, an empty
+  // body as `{}`). A refusal is the route's own, through ROUTE_REFUSALS (`SESSION_HANDOFF_REFUSALS`,
+  // session-handoff-body.ts, the rules the route itself runs): a bad `exclude`, `commitPerStep`, `notes`,
+  // `flowReports`, `prototypes` shape or `excludeNotes` gets its 400 `{ error }`. What the schema refuses but the route
+  // takes (a `null` note, a report `summary` that is no object, a malformed report past the ones the route keeps) is
+  // still the route's, as is a prototype whose path or route the route refuses in words that quote it (#1572). The
+  // check runs before the route looks at the session, so a refused body now gets the 400 before the route's 501 (no
+  // sessions) or 409 (no step yet, an edit running); the editor sends the shapes the schema describes. The route now
+  // reads the whole body before it asks whether each excluded step is one of the session's, so a body with both an
+  // unknown step and a bad field gets the field's 400, not "No step n" (#12).
+  "handoff.session",
+  // Picking one explore draft over the others and bringing several back (explore-drafts-api.ts reads both with
+  // edit-routes/shared.ts `readBody`, which takes the stash). A refusal is the route's own, through ROUTE_REFUSALS
+  // (`EXPLORE_REFUSALS`, the route's own `parsePickRequest` and `parseRestoreRequest`): the same bodies get the same 400
+  // `{ ok: false, error, reason: "invalid-request" }`, in fixed sentences, so a pick's `reasons`, keyed by the drafts
+  // sent, never has a key quoted back (#1572). An empty pick body is still the route's "Body must be a JSON object";
+  // an empty restore body is read as `{}`, which the route refuses in the same words it gave an empty body. One order
+  // changes: a refused pick body sent to a path that names no explore draft now gets the 400 before the route's 404;
+  // the editor picks only a draft it lists (#12).
+  "canvas.pickExploreDraft",
+  "canvas.restoreExploreDrafts",
+  // Insert from the Library (edit-routes/insert-move.ts reads with edit-routes/shared.ts `readBody`, which takes the
+  // stash, up to MAX_BODY, the check's own cap; an empty body is its "Body must be JSON: …" 400, so it is not on
+  // EMPTY_AS_OBJECT). A refusal is the route's own, through ROUTE_REFUSALS (`INSERT_REFUSALS`,
+  // edit-routes/insert-body.ts, the reader the route itself runs): a body without a `target`, a `where`, a
+  // `component: { name, file }`, or with `props` or `children` of another type gets the route's 400 sentence, which
+  // never names a sent prop (#1572). A `route` that is no same-origin path, which the schema refuses and the route
+  // drops, is still the route's. The route judged the body before its 409 busy, so no order changes (#12).
+  "edit.insert",
+  // The agent edit, `POST /api/edit` (edit-api.ts `handleEdit` reads with edit-routes/shared.ts `readBody`, which takes
+  // the stash, up to MAX_EDIT_BODY for a prompt's reference images; an empty body is its "Body must be JSON: …" 400, so
+  // it is not on EMPTY_AS_OBJECT). Its body is read up to the route's own limit ({@link CHECKED_BODY_LIMITS}). A refusal
+  // is the route's own, through ROUTE_REFUSALS (`EDIT_RUN_REFUSALS`, edit-routes/request.ts `parseEditBody`, the reader
+  // the route itself runs): a body without a `selection.src`, a `prompt`, or with bad images, marks, plan, token or
+  // asset gets the route's 400 sentence. What the schema refuses but the route takes or drops (a `route` that is no
+  // same-origin path, a selection's extra fields) is still the route's. The parse is the first thing the route does,
+  // so no reply order changes (#12).
+  "edit.run",
+  // Pick a take of a screen draft (proposals-api.ts reads with edit-routes/shared.ts `readBody`, which takes the stash,
+  // up to MAX_BODY, the check's own cap; an empty body is its "Body must be JSON" 400, so it is not on EMPTY_AS_OBJECT).
+  // A refusal is the route's own, through ROUTE_REFUSALS (`PICK_TAKE_REFUSALS`, pick-take-body.ts, the reader the route
+  // itself runs): a body that is no object, or a bad `why`, `rejected`, `criteria` or `votes`, gets the route's 400
+  // sentence, which never names a sent `rejected` key (#1572). A `slug` or `take` the schema refuses is still the
+  // route's (prototypes.ts `pickTakeRefusal`, which judges them against the drafts on disk). The route judged the body
+  // before its 409 busy, so no order changes (#12).
+  "edit.pickPrototypeTake",
+  // Show, pin or unpin a frame's state (frame-states-api.ts), the proxy's fixtures mode and recording (fixtures-api.ts)
+  // and making or remaking sample data (data-api.ts) (#12). Each route reads with http.ts `readJsonBody` (64 KiB, 4 KiB
+  // and 64 KiB; data reads an empty body as `{}`) and parses with this same schema, so a refusal is the route's own,
+  // through ROUTE_REFUSALS (SAME_SCHEMA_REFUSALS below): the same 400 `{ ok: false, reason: "invalid-request", error:
+  // "<command>: <issues>" }`. Each route judged the body before anything else (its 404s and 409s come after), so no
+  // order changes.
+  frameStateShowCommand.name,
+  frameStatePinCommand.name,
+  frameStateUnpinCommand.name,
+  setFixturesModeCommand.name,
+  startFixturesRecordCommand.name,
+  stopFixturesRecordCommand.name,
+  dataGenerateCommand.name,
+  dataRegenerateCommand.name,
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -210,7 +303,10 @@ export const HELD_ID_REQUIRED = "id is required";
 /** The route's refusal of an answer or resolve body that is not an object (edit-api.ts `runsRoute`). */
 export const RUN_BODY_NOT_OBJECT = "Body must be a JSON object";
 
-const invalid = (error: string) => ({ status: 400 as const, body: { ok: false, error, reason: "invalid-request" } });
+const invalid = (error: string) => ({
+  status: 400 as const,
+  body: { ok: false, error, reason: "invalid-request" },
+});
 
 /** Approve or reject: no `id` string is the route's "id is required"; a string that is no run id names the rule. */
 function heldRefusal(command: Command): RouteRefusal {
@@ -243,6 +339,51 @@ export const RUN_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ["runs.ask", runsRouteRefusal(AskRunRequestSchema)],
 ]);
 
+/** What a {@link sameSchemaRefusal}'s `prepare` returns for a body the route reads in a way the check can't know. */
+const HAND_ON = Symbol("hand on");
+
+/**
+ * A route that parses its body with its command's own schema and refuses with 400 `{ ok: false, reason:
+ * "invalid-request", error: "<command>: <issues>" }` (frame-states-api.ts, fixtures-api.ts, data-api.ts). `prepare` is
+ * what the route does to the body before it parses it.
+ */
+function sameSchemaRefusal(command: Command, prepare: (body: unknown) => unknown = (body) => body): RouteRefusal {
+  return (body) => {
+    const value = prepare(body);
+    if (value === HAND_ON) return undefined;
+    const parsed = command.request.safeParse(value);
+    if (parsed.success) return undefined;
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        reason: "invalid-request",
+        error: `${command.name}: ${describeIssues(parsed.error)}`,
+      },
+    };
+  };
+}
+
+/**
+ * fixtures-api.ts parses `body ?? {}`, and gives a body without a `name` the file this run opened, which only it knows
+ * (an array body gets one too), so an array is the route's to judge.
+ */
+const fixturesBody = (body: unknown): unknown => (Array.isArray(body) ? HAND_ON : (body ?? {}));
+
+/**
+ * The checked writes whose route parses with the same schema ({@link sameSchemaRefusal}): a frame's states, the proxy's
+ * fixtures, sample data. Kept here, not in their route modules, because those import this module (describeIssues) and
+ * ROUTE_REFUSALS is built on load.
+ */
+export const SAME_SCHEMA_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
+  ...[frameStateShowCommand, frameStatePinCommand, frameStateUnpinCommand, dataGenerateCommand, dataRegenerateCommand].map(
+    (command) => [command.name, sameSchemaRefusal(command)] as const,
+  ),
+  ...[setFixturesModeCommand, startFixturesRecordCommand, stopFixturesRecordCommand].map(
+    (command) => [command.name, sameSchemaRefusal(command, fixturesBody)] as const,
+  ),
+]);
+
 /**
  * A route's own refusal of a body its command's schema refused: the reply to give, or `undefined` when the route
  * answers that body itself (the check then hands it on like a valid one). For the routes that already refuse in their
@@ -262,8 +403,17 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * `GUEST_REFUSALS`: 400 `{ ok: false, code: "bad-envelope", error: "Not a guest command: …", reason: "invalid-request" }`)
  * and storing a Scratch image (routes/scratch-images.ts `SCRATCH_IMAGE_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and Replace image (replace-image-body.ts `REPLACE_IMAGE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
- * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words).
- * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words).
+ * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words)
+ * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words)
+ * and the older Pick and hand off (handoff-body.ts `HANDOFF_REFUSALS`: 400 `{ error }` for a bad `id`, the route's words)
+ * and Send to engineers (routes/static-handoff.ts `STATIC_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
+ * and the session hand-off (session-handoff-body.ts `SESSION_HANDOFF_REFUSALS`: 400 `{ error: <the route's sentence> }`)
+ * and an explore pick or restore (explore-drafts-api.ts `EXPLORE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
+ * and Insert from the Library (edit-routes/insert-body.ts `INSERT_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
+ * and the agent edit (edit-routes/request.ts `EDIT_RUN_REFUSALS`: the same 400, in the route's `parseEditBody` words)
+ * and picking a screen draft's take (pick-take-body.ts `PICK_TAKE_REFUSALS`: the same 400, in the route's words)
+ * and a frame's states, the proxy's fixtures and sample data ({@link SAME_SCHEMA_REFUSALS}: 400 `{ ok: false, reason:
+ * "invalid-request", error: "<command>: <issues>" }`, the words of the routes, which parse with the same schemas).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -276,6 +426,14 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...REPLACE_IMAGE_REFUSALS,
   ...ADD_FONT_REFUSALS,
   ...ADD_ASSET_REFUSALS,
+  ...HANDOFF_REFUSALS,
+  ...STATIC_HANDOFF_REFUSALS,
+  ...SESSION_HANDOFF_REFUSALS,
+  ...EXPLORE_REFUSALS,
+  ...INSERT_REFUSALS,
+  ...EDIT_RUN_REFUSALS,
+  ...PICK_TAKE_REFUSALS,
+  ...SAME_SCHEMA_REFUSALS,
 ]);
 
 /**
@@ -308,6 +466,17 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "runs.guestCommand",
   // routes/scratch-images.ts reads with `readJsonBody(…, { empty: {} })`.
   "canvas.addScratchImage",
+  // api.ts `readJson` reads an empty body as `{}`.
+  "handoff.variant",
+  // routes/static-handoff.ts reads with `readJsonBody(…, { empty: {} })`.
+  "handoff.sendStatic",
+  // api.ts `readJson` reads an empty body as `{}`.
+  "handoff.session",
+  // explore-drafts-api.ts reads an empty restore body as nothing, which its reader refuses as it refuses `{}`.
+  "canvas.restoreExploreDrafts",
+  // data-api.ts reads with `readJsonBody(…, { empty: {} })`.
+  dataGenerateCommand.name,
+  dataRegenerateCommand.name,
 ]);
 
 /**
@@ -323,8 +492,10 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
  * `/api/edit` body, reference images included (MAX_EDIT_BODY); edit-api.ts reads a run's question and the run cards'
  * verbs (approve, reject, answer, resolve) with the same limit; a Scratch reference image is up to 8 MB in base64;
  * Replace image's upload is up to 2 MB in base64; Add font's local file is up to 5 MB in base64; Add asset's file (up to
- * 2 MB, in base64) is read up to MAX_EDIT_BODY.
- * A checked write whose route reads more than the cap joins this map in the same change.
+ * 2 MB, in base64) is read up to MAX_EDIT_BODY, as is an agent edit's body with its reference images.
+ * A checked write whose route reads more than the cap joins this map in the same change. A route with a smaller limit
+ * may join it too, so a body over its limit is handed on unjudged and gets the route's own 413 (Send to engineers, the
+ * session hand-off).
  */
 export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["runs.guestCommand", MAX_EDIT_BODY],
@@ -337,6 +508,9 @@ export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
   ["edit.replaceImage", REPLACE_IMAGE_BODY_MAX],
   ["tokens.addFont", ADD_FONT_BODY_MAX],
   ["edit.addAsset", ADD_ASSET_BODY_MAX],
+  ["handoff.sendStatic", STATIC_HANDOFF_BODY_MAX],
+  ["handoff.session", SESSION_HANDOFF_BODY_MAX],
+  ["edit.run", MAX_EDIT_BODY],
 ]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */
@@ -365,7 +539,13 @@ function decodedPath(url: URL): string | undefined {
  * One line naming what the schema refused, `"name": Too small: …`. A strict schema's unknown keys are not named: they
  * are what was sent (#1572).
  */
-export function describeIssues(error: { issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string; code?: string }> }): string {
+export function describeIssues(error: {
+  issues: ReadonlyArray<{
+    path: readonly PropertyKey[];
+    message: string;
+    code?: string;
+  }>;
+}): string {
   return error.issues
     .map((issue) => {
       const message = issue.code === "unrecognized_keys" ? "An unknown key" : issue.message;

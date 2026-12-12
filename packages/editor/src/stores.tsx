@@ -24,6 +24,11 @@ export interface EditorCommands {
    */
   showRejected?: (on: boolean) => void;
   /**
+   * DX-12: bring an explore set from an earlier session back onto the canvas (`key` is `<session>/<set>`, from
+   * `setEarlierExplorations`). Its drafts stay on that session's own ref; nothing in the project changes.
+   */
+  bringBackExploration?: (key: string) => void;
+  /**
    * E12 SF-9: a native notification while inspa is in the background (a run landed or needs you). The host shows it
    * through its shell and calls `onClick` when it is clicked, after bringing the window forward. Without it a browser
    * host uses the web Notification API.
@@ -138,6 +143,8 @@ export interface EditorCommands {
   listContext?: () => Promise<ContextItem[]>;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
   addPages?: (paths: readonly string[]) => void;
+  /** SH-6 (#1543): close the no-routes card over a first open's one screen, for good (the layout is saved). */
+  dismissNoRoutes?: () => void;
   /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
   loadConnections?: () => Promise<ConnectionsInfo>;
   /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
@@ -162,15 +169,27 @@ export interface EditorCommands {
   deleteFolder?: (id: string) => Promise<HomeFolderListing>;
   /** Files a design or draft into a folder, or back to Unfiled with null. Never changes code. */
   fileItem?: (item: HomeItem, folder: string | null) => Promise<HomeFolderListing>;
+  /**
+   * Looking after drafts on Home (#1258, protocol `updateHomeDraft`, `duplicateHomeDraft`, `throwAwayHomeDraft` on
+   * `/api/home/drafts`). Each resolves once the change is saved (Home loads again after it) and rejects with the
+   * route's own sentence.
+   */
+  renameDraft?: (id: string, name: string) => Promise<void>;
+  /** A copy named "<name> copy" with its drawing, intent and context, filed in the same folder. */
+  duplicateDraft?: (id: string) => Promise<void>;
+  /** Into Recently thrown away for 30 days, restorable. */
+  throwAwayDraft?: (id: string) => Promise<void>;
+  restoreDraft?: (id: string) => Promise<void>;
   /** Opens a design or draft from Home. */
   openItem?: (item: HomeItem) => void;
   /** Home › Start something new. */
   startNew?: (kind: StartKind) => void;
   /**
    * Home › Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
-   * every agent run. Resolves to the new Context · N.
+   * every agent run. Resolves to the new Context · N and the saved entry (a link's fetched page title, or `note` when
+   * its page couldn't be read, #1216).
    */
-  addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
+  addContext?: (project: string, input: ContextInput) => Promise<{ count: number; entry?: AddedContext }>;
   /**
    * The Decisions panel (E15 › PN-10, ⌘7): `GET /api/decisions?q=&screen=&component=` (protocol
    * `listDecisionsCommand`), newest first. Sent on every key; the daemon searches its cached index.
@@ -326,7 +345,12 @@ export interface HomeProject {
   contextEntries?: HomeContextEntry[];
   /** Add context can save to it (the open project; another one's context arrives with #314). */
   canAddContext?: boolean;
-  designs: Array<{ id: string; name: string; detail?: string; lastOpened?: string }>;
+  designs: Array<{
+    id: string;
+    name: string;
+    detail?: string;
+    lastOpened?: string;
+  }>;
 }
 
 /** A draft: a canvas not linked to a repo. */
@@ -341,17 +365,39 @@ export interface HomeDraft {
   contextEntries?: HomeContextEntry[];
 }
 
+/** A draft in Recently thrown away (#1258): restorable until `expiresAt`. */
+export interface ThrownAwayDraft extends HomeDraft {
+  thrownAwayAt: string;
+  expiresAt: string;
+}
+
 export interface HomeInfo extends HomeFolderListing {
   projects: HomeProject[];
   drafts: HomeDraft[];
+  /** Recently thrown away (#1258); absent from a host that can't throw drafts away. */
+  thrownAway?: ThrownAwayDraft[];
 }
 
 export type StartKind = "blank" | "prompt" | "import" | "open";
 
+/** What Add context saved (protocol `addContextCommand` response `entry`). */
+export interface AddedContext {
+  name: string;
+  kind: ContextInput["kind"];
+  title: string;
+  /** A link whose page couldn't be read: one plain sentence. */
+  note?: string;
+}
+
 /** What Add context sends (protocol `addContextCommand`). */
 export type ContextInput =
   | { kind: "link"; name: string; url: string; draft?: string }
-  | { kind: "transcript" | "doc"; name: string; content: string; draft?: string }
+  | {
+      kind: "transcript" | "doc";
+      name: string;
+      content: string;
+      draft?: string;
+    }
   | { kind: "file"; name: string; contentBase64: string; draft?: string };
 
 /** One agent inspa can drive (C10): Claude Code, Codex, Cursor. */
@@ -416,9 +462,25 @@ export interface SnapshotFrame {
   height?: number;
 }
 
+/**
+ * One draft frame of a snapshot (DX-3, #1197): a screen draft or an explore draft has no route in the built app, so
+ * the host takes a picture of its harness page (`route`, on the app) and the link shows it at a lo-fi look.
+ */
+export interface SnapshotDraft {
+  /** Letters, digits, `-` and `_`: the picture's file name. */
+  id: string;
+  name: string;
+  /** The harness page, root-absolute: `/__inspa/component?name=...` or `/__inspa/proto/<slug>`. */
+  route: string;
+  width?: number;
+  height?: number;
+}
+
 export interface SnapshotRequest {
   title: string;
   frames: SnapshotFrame[];
+  /** Draft frames, shown side by side as lo-fi pictures. */
+  drafts?: SnapshotDraft[];
   /** The designer accepted the public notice just now. */
   acceptNotice?: boolean;
 }
@@ -507,7 +569,11 @@ export interface FigmaFileFrames {
 export interface FigmaImported {
   draft: string;
   name: string;
-  mapped: Array<{ name: string; component: string; via: "code-connect" | "component" | "component-set" | "layer-name" }>;
+  mapped: Array<{
+    name: string;
+    component: string;
+    via: "code-connect" | "component" | "component-set" | "layer-name";
+  }>;
   unmapped: Array<{ name: string; type: string }>;
   score: number;
 }

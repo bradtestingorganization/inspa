@@ -190,6 +190,7 @@ import {
   shotConditions,
   shotSelector,
   shotUrl,
+  type OpenTarget,
 } from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
@@ -318,6 +319,15 @@ function selectionScreenTake(root: string, src: string): { slug: string; take: s
 }
 
 /** Creates the request handler for `/api/edit`, its cancel, `/api/prototypes` and the thread. Returns true when it handled the request. */
+/**
+ * An open run's context (#1133). With Plan first approved (#1308, OP-3), the approved plan's files are its plan: the
+ * run asks for no new plan and edits only those files.
+ */
+function openRunFor(root: string, target: OpenTarget, planFiles: string[] | undefined) {
+  const { openRun } = openRunContext(root, target);
+  return planFiles?.length ? { ...openRun, plan: { items: planFiles.map((file) => ({ file })) } } : openRun;
+}
+
 export function createEditApi(opts: EditApiOptions) {
   /** Busy flag, undo point and chain-editing history, shared with the routes in edit-routes/ (#957). */
   const st = editState(opts);
@@ -372,11 +382,13 @@ export function createEditApi(opts: EditApiOptions) {
     let screenScoped: ScreenScope | undefined;
     try {
       input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
-      // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens).
+      // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens). The
+      // anchor is a selection token the server makes itself, as a screen run's is (#1387), so a zero-config app takes it.
       if (input.target) {
         const anchor = openRunContext(opts.root, input.target).anchor;
         if (!anchor) throw new BadRequest("Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
-        input = { ...input, selection: { src: anchor } };
+        const [, file = anchor, line = "1"] = /^(.+):(\d+)$/.exec(anchor) ?? [];
+        input = { ...input, selection: { src: screenSelectionSrc(opts.root, { page: { file, line: Number(line) } }) } };
       }
       // Screen run (#1138, SR-2): resolved here from route discovery, never from the client's file list. A screen target
       // (no selection, or the route's declaration) is anchored on the page that draws it; an element keeps its own src.
@@ -717,7 +729,7 @@ export function createEditApi(opts: EditApiOptions) {
       selection: input.selection,
       prompt: input.prompt,
       agent,
-      ...(input.target ? { openRun: openRunContext(opts.root, input.target).openRun } : {}),
+      ...(input.target ? { openRun: openRunFor(opts.root, input.target, input.planFiles) } : {}),
       ...(input.screenScope ? { screen: input.screenScope } : {}),
       ...(steps.length ? { history: steps } : {}),
       ...(input.images.length ? { images: input.images } : {}),

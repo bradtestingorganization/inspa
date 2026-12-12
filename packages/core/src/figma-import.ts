@@ -489,8 +489,22 @@ export async function libraryCodeConnect(
 
 // ---- the draft's code ---------------------------------------------------
 
-const jsxText = (s: string) => s.replace(/[{}<>&]/g, (c) => `{${JSON.stringify(c)}}`);
-const jsxComment = (s: string) => s.replace(/\*\//g, "* /");
+// Every name and text here comes from the Figma file, which may be shared with anyone. It reaches the draft's code
+// only as a JS string literal inside an expression (`{"…"}`), as JSX text with nothing JSX reads in it, or inside a
+// comment it cannot close. Never in a quoted JSX attribute: JSX attribute strings have no escapes, so `\"` ends one.
+
+/** A JS string literal. `JSON.stringify` escapes quotes, backslashes and control characters. */
+const jsString = (s: string) => JSON.stringify(s);
+/** An attribute value that is always a string expression: `={"…"}`. */
+const jsxAttr = (s: string) => `{${jsString(s)}}`;
+/** Plain words stay JSX text; anything JSX reads (`{ } < > &`), a line break or edge spaces becomes one string expression. */
+const jsxText = (s: string) => (/^[^{}<>&\r\n\u2028\u2029]+$/.test(s) && s.trim() === s ? s : `{${jsString(s)}}`);
+/** Inside `/* … *\/`: no `*\/` to close it early, and on one line. */
+const jsxComment = (s: string) => s.replace(/\*\//g, "* /").replace(/[\r\n\u2028\u2029]+/g, " ");
+/** A Figma node type is a plain word (`VECTOR`); anything else is left out. */
+const layerType = (s: string) => (/^[A-Z][A-Z_]*$/.test(s) ? s : "layer");
+/** Component names are written into the code as identifiers, so only plain identifiers are. */
+const isIdentifier = (s: string) => /^[A-Za-z_$][\w$]*$/.test(s);
 
 /** Where a repo file is from `inspa/drafts/<id>/A.tsx`, without its extension. */
 function importPath(file: string): string {
@@ -499,10 +513,12 @@ function importPath(file: string): string {
 
 /** The lo-fi take: mapped layers as the repo's components, the rest as plain flex markup, each one named. */
 export function figmaFrameToTsx(entry: FigmaNodesEntry, mapping: FigmaMapping): string {
-  const hits = new Map(mapping.mapped.map((m) => [m.id, m]));
-  const misses = new Set(mapping.unmapped.map((m) => m.id));
+  // A mapping whose component isn't a plain identifier is not written as one: that layer comes in as plain markup.
+  const usable = mapping.mapped.filter((m) => isIdentifier(m.component));
+  const hits = new Map(usable.map((m) => [m.id, m]));
+  const misses = new Set([...mapping.unmapped.map((m) => m.id), ...mapping.mapped.filter((m) => !hits.has(m.id)).map((m) => m.id)]);
   const imports = new Map<string, string>();
-  for (const m of mapping.mapped) imports.set(m.component, m.file);
+  for (const m of usable) imports.set(m.component, m.file);
 
   const render = (node: FigmaNode, depth: number): string => {
     const pad = "  ".repeat(depth);
@@ -510,17 +526,18 @@ export function figmaFrameToTsx(entry: FigmaNodesEntry, mapping: FigmaMapping): 
     if (hit) return `${pad}<${hit.component} />`;
     if (node.type === "TEXT") return `${pad}<p>${jsxText(node.characters ?? node.name)}</p>`;
     if (misses.has(node.id))
-      return `${pad}{/* Figma layer not mapped to a component: ${jsxComment(node.name)} (${node.type}) */}\n${pad}<div data-figma-layer=${JSON.stringify(node.name)} />`;
+      return `${pad}{/* Figma layer not mapped to a component: ${jsxComment(node.name)} (${layerType(node.type)}) */}\n${pad}<div data-figma-layer=${jsxAttr(node.name)} />`;
     const dir = node.layoutMode === "HORIZONTAL" ? "row" : "column";
-    const gap = typeof node.itemSpacing === "number" && node.itemSpacing > 0 ? `, gap: ${Math.round(node.itemSpacing)}` : "";
+    const sp = node.itemSpacing;
+    const gap = typeof sp === "number" && Number.isFinite(sp) && sp > 0 ? `, gap: ${Math.round(sp)}` : "";
     const kids = (node.children ?? []).map((c) => render(c, depth + 1)).join("\n");
-    const open = `${pad}<div data-figma-layer=${JSON.stringify(node.name)} style={{ display: "flex", flexDirection: "${dir}"${gap} }}>`;
+    const open = `${pad}<div data-figma-layer=${jsxAttr(node.name)} style={{ display: "flex", flexDirection: "${dir}"${gap} }}>`;
     return kids ? `${open}\n${kids}\n${pad}</div>` : `${open}</div>`;
   };
 
   const head = [...imports]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, file]) => `import { ${name} } from ${JSON.stringify(importPath(file))};`)
+    .map(([name, file]) => `import { ${name} } from ${jsString(importPath(file))};`)
     .join("\n");
   const body = render(entry.document, 2);
   return `${head ? `${head}\n\n` : ""}/** Brought in from Figma: ${jsxComment(entry.document.name)}. A lo-fi explore draft; nothing is in the code until Make it real. */\nexport default function FigmaFrame() {\n  return (\n${body}\n  );\n}\n`;

@@ -1,20 +1,32 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseIntent, writeIntent } from "./draft-intent.js";
+import { discoverRoutes } from "./routes.js";
 import {
+  DraftPageError,
+  draftPageSource,
   handoffIntentSection,
+  makeDraftPage,
+  proposedRoute,
   pascalCase,
   promotePrototypeSource,
   promotePrototypesInTree,
   promotionTarget,
+  fileRoutedPage,
+  withFileRoute,
+  PrototypePromotionError,
+  withOriginPage,
   prototypePromotions,
   recordDraftsHandedOff,
   screenDraftSlugs,
   validPromotionFile,
   validPromotionRoute,
+  stateBranchOf,
+  withStateBranch,
 } from "./prototypes.js";
 
 let root: string;
@@ -43,6 +55,120 @@ describe("promotionTarget (#437)", () => {
   it("with no src/: pages/", () => {
     expect(promotionTarget(root, "a-b").file).toBe("pages/AB.tsx");
     expect(pascalCase("a-b-2")).toBe("AB2");
+  });
+});
+
+describe("promotionTarget on file-system routers (SR-10)", () => {
+  it("Next Pages: pages/<slug>.tsx, lower case, so Next serves /<slug>", () => {
+    touch("next.config.mjs");
+    touch("pages/_app.tsx");
+    touch("pages/index.tsx");
+    touch("pages/Reports.tsx");
+    expect(promotionTarget(root, "pricing")).toEqual({ slug: "pricing", file: "pages/pricing.tsx", route: "/pricing" });
+  });
+
+  it("Next Pages under src/: src/pages/<slug>.tsx; Next App wins when app/ has a page", () => {
+    touch("next.config.js");
+    touch("src/pages/_app.tsx");
+    expect(promotionTarget(root, "pricing").file).toBe("src/pages/pricing.tsx");
+    touch("app/page.tsx");
+    expect(promotionTarget(root, "pricing").file).toBe("app/pricing/page.tsx");
+  });
+
+  it("TanStack file routes: src/routes/<slug>.tsx, even with PascalCase routes beside __root", () => {
+    touch("src/routes/__root.tsx");
+    touch("src/routes/Invoices.tsx");
+    touch("src/routes/Reports.tsx");
+    expect(promotionTarget(root, "pricing").file).toBe("src/routes/pricing.tsx");
+  });
+});
+
+describe("withFileRoute (SR-10)", () => {
+  it("routes a default-exported function, keeping only the Route export", () => {
+    const out = withFileRoute(`import { Card } from "../components/Card";\n\nexport default function Pricing() {\n  return <Card />;\n}\n`, "/pricing");
+    expect(out).toBe(
+      `import { createFileRoute } from "@tanstack/react-router";\nimport { Card } from "../components/Card";\n\nfunction Pricing() {\n  return <Card />;\n}\n\nexport const Route = createFileRoute("/pricing")({ component: Pricing });\n`,
+    );
+  });
+
+  it("names an anonymous default, reuses a tanstack import, and handles `export { X as default }`", () => {
+    expect(withFileRoute(`export default function () {\n  return null;\n}\n`, "/a")).toContain(`function RoutePage() {`);
+    const out = withFileRoute(
+      `import { Link } from "@tanstack/react-router";\nfunction P() { return <Link to="/" />; }\nexport { P as default }; // inspa: seed\n`,
+      "/b",
+    );
+    expect(out).toContain(`import { createFileRoute, Link } from "@tanstack/react-router";`);
+    expect(out).not.toContain("as default");
+    expect(out).toContain(`export const Route = createFileRoute("/b")({ component: P });`);
+  });
+
+  it("leaves a route file alone and refuses a module with no default export", () => {
+    const routed = `export const Route = createFileRoute("/invoices")({ component: X });\n`;
+    expect(withFileRoute(routed, "/invoices")).toBe(routed);
+    expect(() => withFileRoute(`export function X() {}\n`, "/x")).toThrow(PrototypePromotionError);
+    expect(() => withFileRoute(`export function X() {}\n`, "/x")).toThrow(/no default export/);
+  });
+});
+
+describe("fileRoutedPage / routeTreeWithFile (SR-10)", () => {
+  const TREE = [
+    `import { Route as rootRouteImport } from "./routes/__root.js";`,
+    `import { Route as IndexRouteImport } from "./routes/index.js";`,
+    `import { Route as InvoicesRouteImport } from "./routes/invoices.js";`,
+    ``,
+    `const IndexRoute = IndexRouteImport.update({ id: "/", path: "/", getParentRoute: () => rootRouteImport } as never);`,
+    `const InvoicesRoute = InvoicesRouteImport.update({ id: "/invoices", path: "/invoices", getParentRoute: () => rootRouteImport } as never);`,
+    ``,
+    `export const routeTree = rootRouteImport._addFileChildren({ IndexRoute, InvoicesRoute });`,
+    ``,
+  ].join("\n");
+  const tanstackApp = () => {
+    touch("src/routes/__root.tsx");
+    touch("src/routes/index.tsx");
+    touch("src/routes/invoices.tsx");
+    writeFileSync(path.join(root, "src/routeTree.gen.ts"), TREE);
+  };
+
+  it("adds the new route to a hand-kept tree in its own shape", () => {
+    tanstackApp();
+    const r = fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function Pricing() { return null; }\n`);
+    expect(r.code).toContain(`export const Route = createFileRoute("/pricing")({ component: Pricing });`);
+    expect(r.also).toEqual([
+      {
+        file: "src/routeTree.gen.ts",
+        data: TREE.replace(`from "./routes/invoices.js";`, `from "./routes/invoices.js";\nimport { Route as PricingRouteImport } from "./routes/pricing.js";`)
+          .replace(
+            `"/invoices", getParentRoute: () => rootRouteImport } as never);`,
+            `"/invoices", getParentRoute: () => rootRouteImport } as never);\nconst PricingRoute = PricingRouteImport.update({ id: "/pricing", path: "/pricing", getParentRoute: () => rootRouteImport } as never);`,
+          )
+          .replace("{ IndexRoute, InvoicesRoute }", "{ IndexRoute, InvoicesRoute, PricingRoute }"),
+      },
+    ]);
+  });
+
+  it("leaves the tree to the router plugin, and to itself when the file is in it already", () => {
+    tanstackApp();
+    expect(fileRoutedPage(root, "src/routes/invoices.tsx", "/invoices", `export default function I() { return null; }\n`).also).toEqual([]);
+    writeFileSync(path.join(root, "vite.config.ts"), `import { tanstackRouter } from "@tanstack/router-plugin/vite";\n`);
+    expect(fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function P() { return null; }\n`).also).toEqual([]);
+  });
+
+  it("refuses in plain words when the tree is missing or in a shape it can't add to", () => {
+    touch("src/routes/__root.tsx");
+    expect(() => fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function P() { return null; }\n`)).toThrow(
+      /route tree \(src\/routeTree\.gen\.ts\) isn't there/,
+    );
+    writeFileSync(path.join(root, "src/routeTree.gen.ts"), `export const routeTree = makeTree();\n`);
+    expect(() => fileRoutedPage(root, "src/routes/pricing.tsx", "/pricing", `export default function P() { return null; }\n`)).toThrow(
+      /isn't in a shape inspa can add to/,
+    );
+  });
+
+  it("other routers get the code as it is", () => {
+    touch("next.config.mjs");
+    touch("pages/_app.tsx");
+    const code = `export default function P() { return null; }\n`;
+    expect(fileRoutedPage(root, "pages/pricing.tsx", "/pricing", code)).toEqual({ code, also: [] });
   });
 });
 
@@ -207,5 +333,168 @@ describe("the hand-off carries each promoted draft's intent record (#564)", () =
     expect(readFileSync(path.join(root, "inspa/drafts/welcome/intent.md"), "utf8")).toContain("B  big preview, one button");
     // The section still reads it, with the pick from the take notes.
     expect(handoffIntentSection(root, ["welcome"]).join("\n")).toContain("- **Picked:** B, big preview, one button");
+  });
+});
+
+// SR-6 (#1142): Make it real on a new screen writes its page and wires its route, both or neither.
+const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../e2e/fixtures/react-router-app");
+const read = (f: string) => readFileSync(path.join(root, f), "utf8");
+
+describe("proposedRoute", () => {
+  it("is the screen's name as a route", () => {
+    expect(proposedRoute("Pricing")).toBe("/pricing");
+    expect(proposedRoute("New screen")).toBe("/new-screen");
+    expect(proposedRoute("  Café & Bar! ")).toBe("/cafe-bar");
+    expect(proposedRoute("!!")).toBe("");
+  });
+});
+
+describe("makeDraftPage on a react-router app", () => {
+  beforeEach(() => cpSync(fixture, root, { recursive: true }));
+
+  it("writes the page at the promotion target and adds its route, which discovery reads back", () => {
+    const before = read("src/App.tsx");
+    const made = makeDraftPage(root, { name: "Pricing" });
+    expect(made).toMatchObject({ route: "/pricing", file: "src/pages/Pricing.tsx", component: "Pricing", routerFile: "src/App.tsx" });
+    expect(made.files).toEqual(["src/pages/Pricing.tsx", "src/App.tsx"]);
+    expect(read("src/pages/Pricing.tsx")).toBe(draftPageSource("Pricing", "Pricing"));
+    expect(read("src/App.tsx")).not.toBe(before);
+    const route = discoverRoutes(root).routes.find((r) => r.path === "/pricing");
+    expect(route?.page?.file).toBe("src/pages/Pricing.tsx");
+  });
+
+  it("takes an edited route and a screen draft's code", () => {
+    mkdirSync(path.join(root, "inspa/drafts/pricing"), { recursive: true });
+    writeFileSync(
+      path.join(root, "inspa/drafts/pricing/A.tsx"),
+      'import { Sidebar } from "../../../src/layout/Sidebar.js";\nexport default function Draft() {\n  return <Sidebar />;\n}\n',
+    );
+    const made = makeDraftPage(root, { name: "Pricing", route: "/plans", draft: "pricing" });
+    expect(made).toMatchObject({ route: "/plans", file: "src/pages/Plans.tsx", component: "Plans" });
+    expect(read("src/pages/Plans.tsx")).toContain('from "../layout/Sidebar.js"');
+  });
+
+  it("puts nothing on disk when the route is refused", () => {
+    const before = read("src/App.tsx");
+    expect(() => makeDraftPage(root, { name: "Projects again", route: "/projects" })).toThrow(DraftPageError);
+    expect(existsSync(path.join(root, "src/pages"))).toBe(false);
+    expect(read("src/App.tsx")).toBe(before);
+  });
+
+  it("refuses a page file that is already there, and a nameless screen", () => {
+    mkdirSync(path.join(root, "src/pages"), { recursive: true });
+    writeFileSync(path.join(root, "src/pages/Pricing.tsx"), "export default function Pricing() { return null; }\n");
+    expect(() => makeDraftPage(root, { name: "Pricing" })).toThrow(expect.objectContaining({ reason: "taken" }));
+    expect(() => makeDraftPage(root, { name: "?!" })).toThrow(expect.objectContaining({ reason: "invalid" }));
+    expect(() => makeDraftPage(root, { name: "Invoice", route: "/invoices/:id" })).toThrow(expect.objectContaining({ reason: "invalid" }));
+  });
+});
+
+describe("makeDraftPage with existing: Make it a page on a placeholder route (#1462)", () => {
+  beforeEach(() => {
+    cpSync(fixture, root, { recursive: true });
+    const app = read("src/App.tsx").replace(
+      '          <Route path="projects" element={<ProjectsPage />} />\n',
+      '          <Route path="projects" element={<ProjectsPage />} />\n          <Route path="settings" element={<p>Settings are on their way</p>} />\n',
+    );
+    writeFileSync(path.join(root, "src/App.tsx"), app);
+  });
+
+  it("writes the page and points the declared route at it, which discovery reads back", () => {
+    expect(discoverRoutes(root).routes.find((r) => r.path === "/settings")?.page).toBeUndefined();
+    const made = makeDraftPage(root, { name: "Settings", route: "/settings", existing: true });
+    expect(made).toMatchObject({ route: "/settings", file: "src/pages/Settings.tsx", component: "Settings", routerFile: "src/App.tsx" });
+    expect(made.files).toEqual(["src/pages/Settings.tsx", "src/App.tsx"]);
+    const app = read("src/App.tsx");
+    expect(app).toContain('<Route path="settings" element={<Settings />} />');
+    expect(app.match(/path="settings"/g)).toHaveLength(1);
+    expect(discoverRoutes(root).routes.find((r) => r.path === "/settings")?.page?.file).toBe("src/pages/Settings.tsx");
+  });
+
+  it("refuses a route with a page of its own, an undeclared route and a missing route, and leaves no page behind", () => {
+    const before = read("src/App.tsx");
+    expect(() => makeDraftPage(root, { name: "Projects", route: "/projects", existing: true })).toThrow(expect.objectContaining({ reason: "has-page" }));
+    expect(() => makeDraftPage(root, { name: "Billing", route: "/billing", existing: true })).toThrow(expect.objectContaining({ reason: "not-found" }));
+    expect(() => makeDraftPage(root, { name: "Settings", existing: true })).toThrow(expect.objectContaining({ reason: "invalid" }));
+    expect(existsSync(path.join(root, "src/pages"))).toBe(false);
+    expect(read("src/App.tsx")).toBe(before);
+  });
+});
+
+describe("makeDraftPage on an app with no router config", () => {
+  it("refuses with no-router and leaves no page behind", () => {
+    mkdirSync(path.join(root, "src"), { recursive: true });
+    writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "x", dependencies: { react: "19.0.0" } }));
+    writeFileSync(path.join(root, "src/App.tsx"), 'export function App() {\n  return <a href="/invoices">Invoices</a>;\n}\n');
+    expect(() => makeDraftPage(root, { name: "Pricing" })).toThrow(expect.objectContaining({ reason: "no-router" }));
+    expect(existsSync(path.join(root, "src/pages"))).toBe(false);
+  });
+});
+
+describe("withOriginPage (SR-8)", () => {
+  const fixture = path.resolve(__dirname, "../../../e2e/fixtures/react-router-app");
+
+  it("names the page that draws the screen an explore draft is made beside (SR-1's route → page)", () => {
+    expect(withOriginPage(fixture, { route: "/projects" })).toEqual({ route: "/projects", file: "src/screens/ProjectsPage.tsx" });
+    expect(withOriginPage(fixture, { route: "/projects/orchard" })?.file).toBe("src/screens/ProjectPage.tsx");
+  });
+
+  it("keeps a file the client named, and names none for a screen with no page of its own", () => {
+    expect(withOriginPage(fixture, { route: "/projects", file: "src/x.tsx" })).toEqual({ route: "/projects", file: "src/x.tsx" });
+    expect(withOriginPage(fixture, { route: "/nowhere" })).toEqual({ route: "/nowhere" });
+    expect(withOriginPage(fixture, null)).toBeNull();
+  });
+});
+
+describe("a page's state branch (DX-11, #1539)", () => {
+  const PAGE = [
+    "export function Page({ state }: { state: string }) {",
+    "  return (",
+    "    <main>",
+    '      {state === "error" ? (',
+    '        <p title="x: y">We couldn\'t load it</p>',
+    '      ) : state === "empty" ? (',
+    "        <p>No invoices yet</p>",
+    "      ) : (",
+    "        <table />",
+    "      )}",
+    '      {state === "loading" && <Spinner label={"a)b"} />}',
+    "    </main>",
+    "  );",
+    "}",
+  ].join("\n");
+
+  it("finds a ternary arm, an && arm, and skips quotes, colons and brackets in strings", () => {
+    const at = (state: string) => {
+      const b = stateBranchOf(PAGE, state);
+      return b && PAGE.slice(b.start, b.end).trim();
+    };
+    expect(at("empty")).toBe("(\n        <p>No invoices yet</p>\n      )");
+    expect(at("error")).toBe('(\n        <p title="x: y">We couldn\'t load it</p>\n      )');
+    expect(at("loading")).toBe('<Spinner label={"a)b"} />');
+    expect(at("request-error")).toBeUndefined();
+  });
+
+  it("takes only the state's branch from a take", () => {
+    const take = PAGE.replace("<main>", '<main className="loud">').replace("<p>No invoices yet</p>", "<p data-x>Nothing here</p>");
+    const merged = withStateBranch(PAGE, take, "empty")!;
+    expect(merged).toBe(PAGE.replace("<p>No invoices yet</p>", "<p data-x>Nothing here</p>"));
+    expect(withStateBranch(PAGE, take, "request-error")).toBeUndefined();
+  });
+});
+
+describe("a page's state branch on Ledgerly's Invoices page (DX-11, #1539)", () => {
+  const PAGE = readFileSync(new URL("../../../examples/ledgerly/src/billing/InvoicesPage.tsx", import.meta.url), "utf8");
+  it("finds the card body for empty and error, not the subtitle or the query parse", () => {
+    for (const [state, words] of [
+      ["empty", "No invoices yet"],
+      ["error", "We couldn't load your invoices"],
+    ] as const) {
+      const b = stateBranchOf(PAGE, state)!;
+      expect(PAGE.slice(b.start, b.end), state).toContain(words);
+      expect(PAGE.slice(b.start, b.end).trim().startsWith("(")).toBe(true);
+      expect(b.subject).toBe("state");
+    }
+    expect(stateBranchOf(PAGE, "loading")).toBeUndefined();
   });
 });

@@ -35,7 +35,8 @@ export const STALE_ATTRIBUTE = "data-inspa-stale";
 /**
  * On an element the runtime lookup can never give a location for, and why (#1530): `server`, an
  * element a React Server Component made, which no client-side lookup sees (#1433). It cannot be
- * selected; pointing at it says why.
+ * selected; pointing at it says why. Not on Next's App Router in development, where the server's
+ * stack is mapped through the dev server's module map (#1372, ./runtime-source/react19/reader.ts).
  */
 export const NO_SOURCE_ATTRIBUTE = "data-inspa-nosource";
 /** Quiet period after DOM changes before re-sending the layers tree (#235). */
@@ -50,6 +51,12 @@ export const OVERLAY_ATTRIBUTE = "data-inspa-overlay";
 export const CHIP_LABEL = "chiplabel";
 /** How long the chip's label crossfades when one selection follows another (docs/polish.md: 80 ms, linear). */
 export const CHIP_FADE_MS = 80;
+/**
+ * OV-8 (master doc › E06, POL-Motion's "Drag to reorder"): neighbours make room in 180 ms with --ease-out. The same
+ * numbers as @inspa/kit/reorder's REORDER_MS and the kit's --ease-out (the overlay carries no kit import).
+ */
+export const REORDER_MS = 180;
+export const REORDER_EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 /**
  * Overlay motion (#744, #76), per docs/polish.md. The values are literals that mirror the UI's motion tokens; this
  * sheet lives in the user's app, which has no access to them. Nothing moves under `prefers-reduced-motion: reduce`.

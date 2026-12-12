@@ -143,3 +143,27 @@ export const DraftImportWarningSchema = z.object({
   lines: z.array(z.string()),
   sentence: z.string(),
 });
+
+// ── open runs (#1133), moved from agent-edit.ts for the variants commands (#1308) ──
+
+/** At most this many routes an open run names as on the canvas (agents `MAX_LISTED_SCREENS`). */
+const MAX_OPEN_VISIBLE = 40;
+
+/**
+ * What a prompt is about (#1133). `open`: nothing is selected, and the agent finds what to change. It is told the
+ * project's screens (the daemon finds them by route discovery), `visible`: the routes of the screens on the canvas, and
+ * `focus`: the one in focus. It states its plan first (the `plan` event) and edits only the files the plan names.
+ * An edit with a selection and no `target` is about the selected elements, as before.
+ */
+export const EditTargetSchema = z.object({
+  kind: z.literal("open"),
+  visible: z.array(PageRouteSchema).max(MAX_OPEN_VISIBLE).optional(),
+  focus: PageRouteSchema.optional(),
+});
+
+/** One line of an open run's plan (agents `OpenPlanItem`): a file it will change, and for which screen (`*`: every one). */
+export const OpenPlanItemSchema = z.object({
+  file: z.string().min(1),
+  screen: z.string().optional(),
+  why: z.string().optional(),
+});

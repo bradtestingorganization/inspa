@@ -12,11 +12,18 @@ import type { BundleCache, CloudHost, SignedBundle } from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";
 import type { CloudApi, CloudInfo } from "../api/controls.js";
 
+/** The built-in key from the build's environment: the trimmed value, or null when it is unset or blank. */
+export function builtInKey(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 /**
- * inspa's public key for the Cloud bundle, base64 SPKI (ECDSA P-256). Null until the Cloud repo hands over its public
- * half (#953): while it is null nothing ever mounts and Settings shows no Cloud line.
+ * inspa's public key for the Cloud bundle, base64 SPKI (ECDSA P-256), built into the app at build time from
+ * `VITE_INSPA_CLOUD_PUBLIC_KEY` (#1294's recommended answer), so no key literal lives in this repo. A release build sets
+ * it to the public half of the Cloud repo's signing key; e2e builds set it to a key generated at run time. Unset, it
+ * is null: nothing ever mounts and Settings shows no Cloud line.
  */
-export const CLOUD_PUBLIC_KEY: string | null = null;
+export const CLOUD_PUBLIC_KEY: string | null = builtInKey(import.meta.env.VITE_INSPA_CLOUD_PUBLIC_KEY);
 
 /** How often the host asks the daemon whether the sign-in changed (the daemon reuses Cloud's answer for 60 s). */
 const POLL_MS = 30_000;

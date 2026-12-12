@@ -44,28 +44,79 @@ export async function openScreen(page, route, { deadline }) {
   const screen = page.locator(screenOf(found.id));
   const selector = `${screenOf(found.id)} iframe.ed-app`;
   const live = page.locator(selector);
+  // The navigator's zoom, in percent (null when it cannot be read).
+  const zoomNow = async () => {
+    const text = await page
+      .locator('[data-testid="editor-zoom-pct"]')
+      .first()
+      .textContent({ timeout: 1000 })
+      .catch(() => null);
+    const n = Number.parseFloat(text ?? "");
+    return Number.isFinite(n) ? n : null;
+  };
+  // Live now but below live zoom (SH-3: from 40%): the frame only lingers (KEEP_ALIVE_MS, 10 s) and then goes, so it
+  // is opened like a snapshot (#1007: next-pages-react19 after the link scan's refit to 39%).
+  const lingering = async () => {
+    const zoom = await zoomNow();
+    return zoom !== null && zoom < 40;
+  };
   if (
     !(await live.waitFor({ state: "attached", timeout: 3000 }).then(
       () => true,
       () => false,
-    ))
+    )) ||
+    (await lingering())
   ) {
     await screen.locator(".ed-frame").first().dblclick({ timeout: 10_000 });
     await live.waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
     // The flight has landed when the screen's box holds still: an Escape mid-flight flies the camera back.
-    let last = "";
-    for (; Date.now() < deadline; await sleep(200)) {
-      const box = JSON.stringify(await live.boundingBox().catch(() => null));
-      if (box !== "null" && box === last) break;
-      last = box;
+    const landed = async () => {
+      let last = "";
+      for (; Date.now() < deadline; await sleep(200)) {
+        const box = JSON.stringify(await live.boundingBox().catch(() => null));
+        if (box !== "null" && box === last) break;
+        last = box;
+      }
+    };
+    await landed();
+    // The focus keeps the screen live only while it lasts (SH-3, "Focused"); the Escapes below end it, and a camera
+    // still below live zoom then drops the frame to a snapshot 10 s later (KEEP_ALIVE_MS), over and over (#1007,
+    // next-pages-react19 after the link scan's refit to 39%). ⇧2 zooms to the selected screen first (SH-2): that is a
+    // person's camera, which no later refit of the editor moves.
+    if (await screen.evaluate((el) => el.hasAttribute("data-selected") || el.hasAttribute("data-focused")).catch(() => false)) {
+      await page.keyboard.press("Shift+Digit2");
+      await sleep(300);
+      await landed();
     }
     for (let i = 0; i < 3 && (await screen.evaluate((el) => el.hasAttribute("data-focused") || el.hasAttribute("data-selected")).catch(() => false)); i++) {
       await page.keyboard.press("Escape");
       await sleep(150);
     }
   }
-  return { selector, matched: found.matched, screens: found.count };
+  const zoom = await zoomNow();
+  return { selector, matched: found.matched, screens: found.count, zoom: zoom === null ? null : `${zoom}%` };
 }
+/**
+ * Wait for the editor's first-open link scan to end (#1007, #1230), `until` at most, and return how long it took (ms).
+ * On a fresh project the editor asks each page for its links in one hidden frame (packages/ui/src/editor2/hostPages.ts,
+ * `scanLinks`: an `aria-hidden` iframe at left -9999px on the editor page, up to 6 s per page), then saves the layout
+ * again: it adds the screens those links name (next-pages: `/projects/harbor` from the footer's link), arranges them by
+ * flow and refits the camera. On a slow runner that lands after the screen was opened, takes it below live zoom (SH-3)
+ * and replaces its app frame, so measuring before it ends measures a frame that is about to go away.
+ */
+export async function waitForLinkScan(page, { until }) {
+  const started = Date.now();
+  const scanning = () =>
+    page.evaluate(() => [...document.querySelectorAll('body > iframe[aria-hidden="true"]')].some((f) => f.style.left === "-9999px")).catch(() => false);
+  while (Date.now() < until && (await scanning())) await sleep(250);
+  return Date.now() - started;
+}
+/** How many screens the canvas holds. */
+const screenCount = (page) =>
+  page
+    .locator('[data-testid="editor-frame"]')
+    .count()
+    .catch(() => 0);
 /** The page script of `--stacks javascriptcore` (#1688). */
 export const JSC_STACKS = fileURLToPath(new URL("./jsc-stacks.js", import.meta.url));
 /** What React logs when the page it hydrates differs from the server's HTML (#1630). */
@@ -192,6 +243,18 @@ export function changedFiles(before, after) {
  * `diagDir`: where a run that did not pass leaves `failure.png` (the editor page as it was); what the canvas held then
  * is `diagnostics` in the returned object (#1007: a hosted runner's failures could not be read from text alone).
  */
+/**
+ * Why a committed direct edit left every file as it was, from the Inspa server's answers to the page (#969): the text
+ * edit it refused (409 busy, 422 stale, ...), or none sent at all. Empty when it said yes, which points at the file
+ * watch instead. `answers`: `{ api, status, reason?, error? }` in the order they came.
+ */
+export function serverSaid(answers) {
+  const edit = answers.filter((a) => a.api === "/api/text-edit").at(-1);
+  if (!edit) return " (the editor sent the Inspa server no text edit)";
+  if (edit.status >= 400) return ` (the Inspa server answered ${edit.status}${edit.reason ? ` ${edit.reason}` : ""}${edit.error ? `: ${edit.error}` : ""})`;
+  return "";
+}
+
 export async function measure({
   url,
   t0,
@@ -201,6 +264,11 @@ export async function measure({
   browser: browserName = "chromium",
   stacks = null,
   timeoutMs = 120_000,
+  // From `t0`: when click-to-source stops clicking (the elements left are misses) and when the direct edit is no longer
+  // tried, so a canvas that keeps replacing the app frame ends in a result and its diagnostics before the matrix's
+  // 600 s cell limit (#1007: next-pages-react19 plugin hit that limit and left nothing to read).
+  locateUntilMs = 420_000,
+  editUntilMs = 480_000,
   headless = true,
   log = () => {},
   diagDir = null,
@@ -280,7 +348,13 @@ export async function measure({
       window.addEventListener("message", (event) => {
         const d = event.data;
         if (d && d.type === "inspa:select") window.__compatSelects.push({ src: typeof d.src === "string" ? d.src : "", tag: d.tag, t: Date.now() });
-        if (d && (d.type === "inspa:tree" || (typeof d.type === "string" && d.type.startsWith("inspa:text-")))) trace({ message: d.type, src: d.src });
+        if (d && (d.type === "inspa:tree" || (typeof d.type === "string" && d.type.startsWith("inspa:text-"))))
+          // A commit says what it carries (#969): typed text that never reached the field commits the wrong words.
+          trace({
+            message: d.type,
+            src: d.src,
+            ...(d.type === "inspa:text-commit" ? { text: String(d.text ?? "").slice(0, 80), before: String(d.before ?? "").slice(0, 80) } : {}),
+          });
       });
     });
     // Editor 2 (#1007) shields its frames: the pointer reaches the canvas and the editor hit-tests the frame's boxes, so
@@ -381,7 +455,7 @@ export async function measure({
       app = page.frameLocator(appSel).first();
       if (!opened.matched) await navigateToRoute().catch(() => {});
       reopened.push({ phase, was, now: appSel });
-      log(`the app frame was gone before ${phase}; opened the screen again (${opened.screens} on the canvas)`);
+      log(`the app frame was gone before ${phase}; opened the screen again (${opened.screens} on the canvas, zoom ${opened.zoom})`);
     };
 
     // 1. First selectable: click until the app frame answers with a selection that has a source.
@@ -485,24 +559,73 @@ export async function measure({
       return false;
     };
 
+    // Before click-to-source: let the editor's first-open link scan end (waitForLinkScan), up to 60 s, then the screens
+    // hold still. When it added screens, open ours again even if its frame is still there: the arrange and the refit
+    // that came with them take it below live zoom. Not one of reopenIfGone's four: this one is planned.
+    const screensBefore = opened.screens;
+    const scanMs = await waitForLinkScan(page, { until: Math.min(t0 + locateUntilMs, Date.now() + 60_000) });
+    const screensNow = await screenCount(page);
+    out.linkScan = { waitedMs: scanMs, screensBefore, screensAfter: screensNow };
+    if (scanMs > 0 || screensNow !== screensBefore)
+      log(`the editor's link scan ended after ${(scanMs / 1000).toFixed(1)}s more (${screensBefore} → ${screensNow} on the canvas)`);
+    if (
+      screensNow !== screensBefore ||
+      (await page
+        .locator(appSel)
+        .count()
+        .catch(() => 0)) === 0
+    ) {
+      const was = appSel;
+      opened = await openScreen(page, route, { deadline: Math.min(t0 + locateUntilMs, Date.now() + 30_000) }).catch(() => opened);
+      appSel = opened.selector;
+      app = page.frameLocator(appSel).first();
+      if (!opened.matched) await navigateToRoute().catch(() => {});
+      out.linkScan.reopened = { was, now: appSel, screens: opened.screens };
+      log(`opened the screen again after the link scan (${opened.screens} on the canvas, zoom ${opened.zoom})`);
+      // Its app's page loaded again before the first click.
+      for (const until = Date.now() + 10_000; Date.now() < until; await sleep(250))
+        if (
+          (await app
+            .locator("body")
+            .evaluate(() => document.readyState, null, { timeout: 1000 })
+            .catch(() => "")) === "complete"
+        )
+          break;
+    }
+
     // 2. Click-to-source: every element of the manifest, located vs expected.
     await reopenIfGone("click-to-source");
     const entries = [];
+    let outOfTime = false;
+    // The frame is gone and reopenIfGone has used its four tries: clicking would only wait on a frame that is not there.
+    const frameLost = async () =>
+      reopened.length >= 4 &&
+      (await page
+        .locator(appSel)
+        .count()
+        .catch(() => 0)) === 0;
     for (const el of manifest.elements) {
       // The canvas can add a screen mid-run (a route the app prefetched, #1007) and refit the camera below the live zoom.
       let opens = reopened.length;
-      await reopenIfGone(`locating ${el.id}`);
+      if (!outOfTime && Date.now() > t0 + locateUntilMs) {
+        outOfTime = true;
+        out.locateStoppedAt = el.id;
+        log(`click-to-source stopped at ${el.id} after ${Math.round(locateUntilMs / 1000)}s: it and the elements after it are not located`);
+      }
+      if (!outOfTime) await reopenIfGone(`locating ${el.id}`);
       const measureOne = async () => {
         const doc = await appDoc();
-        const here = rendered.includes(el) || (await isRendered(el));
-        const located = here ? await locate(el) : null;
+        // Seen in phase 1, on the page now, or out of time: each is scored, so a miss counts against the run
+        // (scoreSources) and stopping early never turns a red cell green.
+        const here = rendered.includes(el) || outOfTime || (await isRendered(el));
+        const located = here && !outOfTime && !(await frameLost()) ? await locate(el) : null;
         return { here, located, replaced: doc === null || (await appDoc()) !== doc };
       };
       let m = await measureOne();
       // A miss while the frame was replaced under it, or just after it was opened again (the canvas re-keying its
       // screens, which can happen a few times in a row), says nothing about the element's source: wait for the frame
       // and its page to come back, then measure that element again (3 times at most; 8 for the run).
-      for (let tries = 0; m.located === null && (m.replaced || reopened.length > opens) && tries < 3 && remeasured.length < 8; tries++) {
+      for (let tries = 0; !outOfTime && m.located === null && (m.replaced || reopened.length > opens) && tries < 3 && remeasured.length < 8; tries++) {
         opens = reopened.length;
         await reopenIfGone(`locating ${el.id} again`);
         await settled(el);
@@ -531,6 +654,7 @@ export async function measure({
     let frameTrace = [];
     let editT0 = null;
     let editDoc = null;
+    let onTextAnswer = null;
     const noteFrameTrace = async () => {
       frameTrace = await app
         .locator("html")
@@ -545,7 +669,20 @@ export async function measure({
       if (!el) throw new Error(`the element to edit ("${wanted.id}") is not on the page`);
       out.edit.element = el.id;
       out.edit.file = manifest.edit.file ?? el.source.split(":")[0];
+      if (Date.now() > t0 + editUntilMs) throw new Error(`not tried: no time left after ${Math.round(editUntilMs / 1000)}s`);
       await reopenIfGone("the direct edit");
+      const toasts = new Set();
+      // The editor's notices so far, once each, into the trace (a refused commit says why in one).
+      const noteToasts = async () => {
+        for (const text of await page
+          .locator('[data-testid="editor-toast"]')
+          .allTextContents()
+          .catch(() => []))
+          if (text.trim() && !toasts.has(text.trim())) {
+            toasts.add(text.trim());
+            editTrace.push({ t: Date.now(), toast: text.trim().slice(0, 200) });
+          }
+      };
       // Poll the app frame until it has the field ("attached") or not ("detached").
       const editField = async (state, timeoutMs) => {
         const count = () =>
@@ -554,19 +691,41 @@ export async function measure({
             .count()
             .catch(() => 0);
         for (const until = Date.now() + timeoutMs; ; await sleep(100)) {
-          for (const text of await page
-            .locator('[data-testid="editor-toast"]')
-            .allTextContents()
-            .catch(() => []))
-            if (text.trim() && !toasts.has(text.trim())) {
-              toasts.add(text.trim());
-              editTrace.push({ t: Date.now(), toast: text.trim().slice(0, 200) });
-            }
+          await noteToasts();
           if ((await count()) > 0 === (state === "attached")) return;
           if (Date.now() > until) throw new Error(`no text edit field ${state === "attached" ? "appeared" : "went away"} within ${timeoutMs / 1000}s`);
         }
       };
-      const toasts = new Set();
+      // What the Inspa server answered (#969): a commit the file never got is either never sent, or refused (409 busy,
+      // 422 stale, ...); the answer goes in the trace and in the error.
+      const answers = [];
+      onTextAnswer = (response) => {
+        const path = (() => {
+          try {
+            return new URL(response.url()).pathname;
+          } catch {
+            return "";
+          }
+        })();
+        if (path !== "/api/text" && path !== "/api/text-edit") return;
+        const t = Date.now();
+        const status = response.status();
+        void response
+          .json()
+          .catch(() => ({}))
+          .then((body) => {
+            const answer = {
+              t,
+              api: path,
+              status,
+              ...(body?.ok === false || status >= 400 ? { reason: body?.reason, error: String(body?.error ?? "").slice(0, 200) } : {}),
+            };
+            if (path === "/api/text") answer.editable = body?.editable;
+            answers.push(answer);
+            editTrace.push(answer);
+          });
+      };
+      page.on("response", onTextAnswer);
       editT0 = Date.now();
       editDoc = await appDoc();
       const before = snapshotFiles(workDir);
@@ -580,7 +739,20 @@ export async function measure({
         await sleep(600);
         const pressed = Date.now();
         editTrace.push({ t: pressed, gesture });
-        await target(el).dblclick({ timeout: 5000 });
+        // A double-click Playwright could not make says why in its call log (what covered the element, say): kept in the trace.
+        await target(el)
+          .dblclick({ timeout: 5000 })
+          .catch((err) => {
+            editTrace.push({
+              t: Date.now(),
+              dblclick: String(err.message ?? err)
+                .split("\n")
+                .slice(0, 12)
+                .join(" | ")
+                .slice(0, 600),
+            });
+            throw err;
+          });
         out.edit.attempted = true;
         out.edit.gestures = gesture;
         // The text edit's field is the element itself, made editable in the app frame.
@@ -599,12 +771,20 @@ export async function measure({
       }
       await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
       await page.keyboard.press("Enter");
-      for (const until = Date.now() + 30_000; Date.now() < until && !out.edit.fileChanged; await sleep(250)) {
+      const committed = Date.now();
+      // The text edit's answer: on the first direct edit the server starts its session (a checkpoint of the whole
+      // tree) before it writes: Enter to the new text on the page took 1.6 s locally and about 5 s on a hosted runner; a slow run (#969: its
+      // `GET /api/text` 4x slower than the good one) may have gone past the 30 s this waited, so the file gets 60 s; a refusal
+      // ends the wait at once. `writeMs`: Enter to the server's answer.
+      const answered = () => answers.find((a) => a.api === "/api/text-edit" && a.t >= committed);
+      for (const until = committed + 60_000; Date.now() < until && !out.edit.fileChanged && !(answered()?.status >= 400); await sleep(250)) {
+        await noteToasts();
         const after = snapshotFiles(workDir);
         out.edit.changedFiles = changedFiles(before, after);
         const wrote = out.edit.changedFiles.filter((file) => after.get(file).includes(manifest.edit.text));
         out.edit.fileChanged = manifest.edit.file ? wrote.includes(manifest.edit.file) : wrote.length > 0;
       }
+      if (answered()) out.edit.writeMs = answered().t - committed;
       const shown = () =>
         app
           .getByText(manifest.edit.text, { exact: true })
@@ -631,10 +811,12 @@ export async function measure({
         if (out.edit.pageChanged) out.edit.pageChangedVia = "reload";
       }
       out.edit.success = out.edit.fileChanged && out.edit.pageChanged;
-      if (!out.edit.success) out.edit.error = !out.edit.fileChanged ? "no source file got the new text" : "the page does not show the new text";
+      if (!out.edit.success)
+        out.edit.error = !out.edit.fileChanged ? `no source file got the new text${serverSaid(answers)}` : "the page does not show the new text";
     } catch (err) {
       out.edit.error = String(err.message ?? err).split("\n")[0];
     }
+    if (onTextAnswer) page.off("response", onTextAnswer);
     if (editT0 !== null) {
       const top = await page.evaluate(() => window.__compatEditTrace ?? []).catch(() => []);
       out.edit.trace = [...editTrace, ...top, ...frameTrace.map((e) => ({ ...e, frame: true }))]

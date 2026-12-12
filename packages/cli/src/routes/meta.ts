@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { projectFramework, projectStyling } from "./project-stack.js";
+import { draftHomeName } from "../drafts-home.js";
 import { reply, type RouteFactory } from "./types.js";
 import type { FrameUpdates } from "../attach/frame-updates.js";
 
@@ -48,15 +49,19 @@ export const createMetaRoutes: RouteFactory = (ctx) => {
   };
   return (_req, res, path) => {
     if (path === "/api/health") return reply(res, { ok: true, appUrl: ctx.appUrl });
-    if (path === "/api/config")
+    if (path === "/api/config") {
+      // A draft renamed on Home (#1258) shows its new name in the editor's header; read each time, it is one small file.
+      const draftName = draftHomeName(ctx.projectRoot);
       return reply(res, {
         appUrl: ctx.appUrl,
         edit: ctx.editEnabled,
         root: ctx.projectRoot,
         ...(project ? { project } : {}),
+        ...(draftName ? { draftName } : {}),
         ...projectStack(),
         ...frameUpdatesField(ctx.frameUpdates?.()),
       });
+    }
     if (path === "/api/setup" && ctx.setup) return reply(res, ctx.setup());
     return false;
   };

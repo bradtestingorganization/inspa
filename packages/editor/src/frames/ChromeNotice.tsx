@@ -53,7 +53,7 @@ export function ChromeNotice() {
     <div className="v-banner v-banner--quiet ed-chrome-notice" role="status" data-testid="editor-chrome-notice">
       {notice.text}
       {notice.offerDefault ? (
-        <button type="button" className="p" data-testid="editor-chrome-default" onClick={() => void openDefault()}>
+        <button type="button" className="p" data-testid="editor-chrome-open-default" onClick={() => void openDefault()}>
           Open in default browser
         </button>
       ) : null}

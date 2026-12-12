@@ -32,9 +32,9 @@ describe("flow report (#1379)", () => {
     const r = buildFlowReport({ doc, flow, dataStates: decl, facts, changedRoutes: ["/invoices", "/settings"], sinceHandoff: ["/settings"] });
     expect(r.complete).toBe(true);
     expect(r.steps.map((s) => [s.n, s.title, s.live, s.cells.loading, s.cells.empty, s.cells.error, s.offSystem, s.changed])).toEqual([
-      [1, "/invoices", "shown", "missing", "shown", "shown", 2, "session"],
+      [1, "Invoices", "shown", "missing", "shown", "shown", 2, "session"],
       [2, "Invoice | 42", "shown", "missing", "missing", "unknown", 0, null],
-      [3, "/settings", "shown", "shown", "missing", "missing", null, "handoff"],
+      [3, "Settings", "shown", "shown", "missing", "missing", null, "handoff"],
     ]);
     // Each cell opens the screen in that state.
     expect(r.steps[0]!.states).toEqual({ loading: "loading", empty: "empty", error: "error" });
@@ -64,7 +64,12 @@ describe("flow report (#1379)", () => {
     expect(dead.steps[0]!.live).toBe("unknown");
     expect(dead.steps[0]!.deadEnd).toBe(false);
     // A screen that itself shows a state has no column for that state.
-    const own = buildFlowReport({ doc: { ...doc, screens: doc.screens.map((s) => (s.id === "s1" ? { ...s, dataState: "empty" } : s)) }, flow, dataStates: decl, facts });
+    const own = buildFlowReport({
+      doc: { ...doc, screens: doc.screens.map((s) => (s.id === "s1" ? { ...s, dataState: "empty" } : s)) },
+      flow,
+      dataStates: decl,
+      facts,
+    });
     expect(own.steps[0]!.cells.empty).toBe("n/a");
   });
 
@@ -77,9 +82,9 @@ describe("flow report (#1379)", () => {
       "",
       "| Step | Live | Loading | Empty | Error | Off-system | Changed |",
       "| --- | --- | --- | --- | --- | --- | --- |",
-      "| 1. /invoices | shown | missing | shown | shown | 2 | in this session |",
+      "| 1. Invoices | shown | missing | shown | shown | 2 | in this session |",
       "| 2. Invoice \\| 42 (dead end) | shown | missing | missing | not checked | 0 | — |",
-      "| 3. /settings | shown | shown | missing | missing | not checked | — |",
+      "| 3. Settings | shown | shown | missing | missing | not checked | — |",
       "",
       "_missing: the state renders the same as Live, so the app has no design for it. n/a: the app has no such state._",
       "",
@@ -91,10 +96,20 @@ describe("flow report (#1379)", () => {
     expect(flowTouched(doc, flow, ["/settings"])).toBe(true);
     expect(flowTouched(doc, flow, ["/help"])).toBe(false);
     expect(flowTouched(doc, flow, [])).toBe(false);
-    const p = flowReportPayload(buildFlowReport({ doc, flow, dataStates: decl, facts: { ...facts, s3: { answered: true, links: [] } }, changedRoutes: ["/invoices"] }));
+    const p = flowReportPayload(
+      buildFlowReport({ doc, flow, dataStates: decl, facts: { ...facts, s3: { answered: true, links: [] } }, changedRoutes: ["/invoices"] }),
+    );
     expect(p.name).toBe("Pay an invoice");
     expect(p.summary).toEqual({ steps: 3, branches: 1, deadEnds: 1 });
-    expect(p.rows[0]).toEqual({ step: "/invoices", live: "shown", loading: "missing", empty: "shown", error: "shown", offSystem: 2, changed: "in this session" });
+    expect(p.rows[0]).toEqual({
+      step: "Invoices",
+      live: "shown",
+      loading: "missing",
+      empty: "shown",
+      error: "shown",
+      offSystem: 2,
+      changed: "in this session",
+    });
     expect(p.rows[1]).toMatchObject({ step: "Invoice | 42", error: "not checked", deadEnd: true });
     // A cell still being checked is sent as not checked, never as a guess.
     expect(p.rows[2]).toMatchObject({ loading: "not checked", empty: "not checked", offSystem: null });

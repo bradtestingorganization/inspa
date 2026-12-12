@@ -1,0 +1,15 @@
+/* Design tokens, hand-written. --color-bg: #000; (this one is a comment) */
+:root {
+  --blue-500: #2563eb;
+  --color-bg:   #fafaf9 ;
+  --color-text: rgb(28 25 23);
+  --color-link: var(--color-primary);
+  --color-primary: var(--blue-500); /* alias */
+  --space-2: 8px;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08), 0 1px 1px rgba(0,0,0,.04);
+}
+
+[data-theme="dark"] {
+  --color-bg: #0c0a09;
+  --color-text: rgb(245 245 244);
+}

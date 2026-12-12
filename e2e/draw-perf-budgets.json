@@ -1,0 +1,33 @@
+{
+  "$comment": "Draw perf budgets (#1348; master doc › E16 Draw › DR-11 'Perf budgets in CI': drawing stays at 60 fps at 2,000 layers; PM-Specs-WF › WF-2 'no long task over 50 ms'). Checked by e2e/draw-perf.spec.ts on a draft whose canvas document holds 2,000 drawn layers (40 frames of 49 rectangles), judged as e2e/perf.spec.ts's budgets are (e2e/perf-fitness.ts: the median of `rounds` rounds from e2e/perf-budgets.json, its `tolerance` and its machine-fitness check, so a busy runner reads 'not measured', never red). Frame rows are the p95 (nearest rank, e2e/perf-stats.mjs) of the rAF intervals over `samples` gestures after `warmup`; `slack` is 60 Hz vsync slack (a 16.7 ms frame). Long-task rows are the longest task of all of a round's gestures (longtask and long-animation-frame observer; 0 = none over 50 ms), not a p95. `selectAll` runs only once the draft host has a select-all for drawn layers (⌘A selecting every layer); until then the spec prints it as not built. Not a required check (AC3 of #1348): it runs nightly and on pull requests that change packages/editor/src/scene/ (.github/workflows/draw-perf.yml), and becomes required after 10 green nightly runs in a row.",
+  "warmup": 2,
+  "samples": 12,
+  "layers": 2000,
+  "budgets": {
+    "drawPan": {
+      "label": "Pan at 2,000 drawn layers (wheel pan there and back; p95 frame time)",
+      "p95": 16,
+      "slack": 0.7
+    },
+    "drawZoom": {
+      "label": "Zoom at 2,000 drawn layers (⌘ wheel out and in; p95 frame time)",
+      "p95": 16,
+      "slack": 0.7
+    },
+    "drawDragLongTask": {
+      "label": "Drag one layer at 2,000 drawn layers (longest main-thread task of the round's drags; 0 = none over 50 ms)",
+      "p95": 50
+    },
+    "drawDragFrame": {
+      "label": "Drag one layer at 2,000 drawn layers (p95 frame time)",
+      "p95": 16,
+      "slack": 0.7,
+      "enforce": false
+    },
+    "selectAll": {
+      "label": "Select all 2,000 drawn layers (⌘A → the frame that shows them selected)",
+      "p95": 100,
+      "enforce": false
+    }
+  }
+}

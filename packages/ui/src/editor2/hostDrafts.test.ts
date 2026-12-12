@@ -3,7 +3,7 @@
 // its Rejected fact (the vote's reasons and the check pass's metrics), and the options still open keep Pick.
 import type { ExploreDraftRecord } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
-import { withDrafts } from "./hostDrafts.js";
+import { exploreSetOf, THROW_AWAY_UNDO_MS, withDrafts } from "./hostDrafts.js";
 
 const explore = (id: string, over: Partial<ExploreDraftRecord> = {}): ExploreDraftRecord => ({
   id,
@@ -49,5 +49,23 @@ describe("rejected options (RN-8, FR-9)", () => {
     const bare = explore("onb-b", { rejected: { pick: "onboarding", option: "B", reasons: [] } });
     const d = withDrafts([], [], [bare], null, {}, [], [], true);
     expect(d.facts["explore:onb-b"]?.pick).toEqual({ rejected: true, peers: [] });
+  });
+});
+
+describe("explore sets are free to throw away (DX-6, #1257)", () => {
+  const takes = ["plans-a", "plans-b", "plans-c"].map((id) => explore(id));
+  it("gives each take of one ask its set, so the frame menu offers Throw away the set", () => {
+    const d = withDrafts([], [], [...takes, explore("loose")], null);
+    for (const t of takes) expect(d.facts[`explore:${t.id}`]?.exploreSet).toEqual({ name: "plans", size: 3 });
+    // A draft alone has no set: Throw away covers it.
+    expect(d.facts["explore:loose"]?.exploreSet).toBeUndefined();
+  });
+
+  it("counts a pick's losers in the set, hidden or not", () => {
+    const lost = (id: string, option: string) => explore(id, { rejected: { pick: "plans", option, reasons: [] } });
+    const all = [lost("plans-a", "A"), explore("plans-b"), lost("plans-c", "C")];
+    expect(exploreSetOf(all, all[1]!)).toEqual({ name: "plans", size: 3 });
+    expect(exploreSetOf(all, all[0]!)).toEqual({ name: "plans", size: 3 });
+    expect(THROW_AWAY_UNDO_MS).toBe(10_000);
   });
 });

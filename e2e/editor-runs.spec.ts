@@ -21,7 +21,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -116,6 +116,15 @@ async function selectHeader(page: Page, frameId?: string) {
   }).toPass({ timeout: 30_000 });
 }
 
+/**
+ * Waits for the page to settle: one frame, so whatever the last change started has started, then until every finite
+ * animation has finished. Looping ones (the aura, the orb, spinners) never finish, so they are left out.
+ */
+async function settle(page: Page) {
+  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(ok)));
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+}
+
 const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
 
 /** The run stack (V3-09). */
@@ -171,7 +180,9 @@ test("a run: a stack line within 1 s, the queue, the expanded stack, then landed
   await expect(page.getByTestId("runs-controls")).toBeVisible();
   await expect(running).toBeFocused();
   await page.getByTestId("runs-everyone").focus();
-  await page.waitForTimeout(1500);
+  // While the agent is held nothing re-renders the stack on a clock (no interval in Runs or hostRuns); what could still
+  // move focus is the expand's own enter and focusFirst's frame. Both are done once the stack has settled.
+  await settle(page);
   await expect(page.getByTestId("runs-everyone")).toBeFocused();
   expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
 
@@ -261,6 +272,10 @@ test("⌘. pressed before the edit is posted stops the run; nothing lands", asyn
   page.on("request", (r) => {
     if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit") edits.push(r.url());
   });
+  // The /api/session reads started from the send to ⌘.: the run's read is one of them.
+  const sessionReads: Request[] = [];
+  const onSessionRead = (r: Request) => void (new URL(r.url()).pathname === "/api/session" && sessionReads.push(r));
+  page.on("request", onSessionRead);
   await page.route("**/api/session", async (r) => {
     await new Promise((ok) => setTimeout(ok, 3000));
     await r.continue();
@@ -268,16 +283,22 @@ test("⌘. pressed before the edit is posted stops the run; nothing lands", asyn
   await send(page, "Quieter table header");
   await expect(lineOf(page, "Quieter table header")).toHaveAttribute("data-status", "running");
   await page.keyboard.press("ControlOrMeta+Period");
+  page.off("request", onSessionRead);
   await expect(lineOf(page, "Quieter table header")).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
   const card = (await landedToday(page)).getByTestId("run-card").filter({ hasText: "Quieter table header" });
   await expect(card).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
   await expect(card.getByTestId("run-resume")).toBeVisible();
-  // It stays stopped: no edit was posted, so the session has no new step.
-  await page.waitForTimeout(1500);
+  // It stays stopped: no edit was posted, so the session has no new step. The window the race lived in ends when the
+  // host's delayed /api/session read comes back; a page round trip after that is behind any edit it would then post.
+  expect(sessionReads.length).toBeGreaterThan(0);
+  await Promise.all(sessionReads.map((r) => r.response()));
+  await page.evaluate(() => fetch("/api/runs/held").then((r) => r.text()));
   await expect(card).toHaveAttribute("data-status", "stopped");
   expect(await sessionSteps()).toBe(before);
   expect(edits).toEqual([]);
-  await page.unroute("**/api/session");
+  // Reads the host made after ⌘. may still be in the route's 3 s delay: let them finish before the page closes, or
+  // their continue() lands on a closed page ("Route is already handled!").
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 /** The step the session's files are at (`GET /api/session`'s `session.cur`); 0 before the first edit. */
@@ -597,10 +618,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect(aura).toBeVisible();
     const tag = frame.getByTestId("agent-tag");
     await expect(tag).toBeVisible();
-    await expect(tag.locator("b")).toHaveText("fake");
-    await expect(tag).toContainText("th");
-    // RN-4: the chip says whose run it is; your own run carries no avatar (a teammate's carries their initial).
-    await expect(tag.locator(".ed-agenttag-what")).toHaveText(/^You · /);
+    await expect(tag.locator("b")).toHaveText("Fake agent");
+    // V3-09 agent tag (#1311): "<agent> · step n of 4"; your own run says no more and carries no avatar.
+    await expect(tag.locator(".ed-agenttag-what")).toHaveText(/^step [1-4] of 4$/);
     await expect(tag.getByTestId("agent-tag-avatar")).toHaveCount(0);
     expect(await tag.textContent()).not.toMatch(GIT_WORDS);
     const [fb, tb] = await Promise.all([frame.boundingBox(), tag.boundingBox()]);
@@ -616,7 +636,8 @@ for (const motion of ["no-preference", "reduce"] as const) {
     expect(look[2]).toBe(motion === "reduce" ? "none" : "k-aura");
     // The blue selection is left alone: it is still drawn on the header.
     await expect(sel).toHaveAttribute("data-name", "th");
-    await page.waitForTimeout(500);
+    // The agent is held, so nothing has landed: no ripple yet.
+    await expect(lineOf(page, "Status header in caps")).toHaveAttribute("data-status", "running");
     expect(await rippleCount()).toBe(0);
     hold!.release();
     await expect(stack(page)).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
@@ -625,7 +646,11 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect.poll(rippleCount, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
     await expect(page.getByTestId("run-ripple")).toHaveCount(0, { timeout: 2000 });
     const countAfterLand = await rippleCount();
-    await page.waitForTimeout(1500);
+    // The last thing the landing re-renders is its landed line leaving the stack (MO-RN-12, 4 s); hover and focus hold
+    // it, so both leave first.
+    await page.mouse.move(5, 450);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(lineOf(page, "Status header in caps")).toHaveCount(0, { timeout: 15_000 });
     expect(await rippleCount()).toBe(countAfterLand);
   });
 }
@@ -785,13 +810,8 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   await expect(pin.getByTestId("run-quick-answer")).toHaveText(["Yes", "No"]);
   await expect(pin.getByTestId("run-answer")).toHaveAttribute("placeholder", "Type an answer");
   expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
-  // It never guesses past the question: nothing is written while it waits.
-  await page.waitForTimeout(1000);
-  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
-  // A quick answer: the card folds back into the line at once and the run goes on.
-  await pin.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
-  await expect(pin.getByTestId("run-question")).toHaveCount(0, { timeout: 1000 });
-  // The answer reaches the run: its question is no longer open on the server, and the agent goes on past it.
+  // It never guesses past the question: nothing is written while it waits. The question is open on the server, so
+  // the agent is parked on it (the fake agent writes only after the answer).
   const openQuestions = () =>
     page.evaluate(async () =>
       (
@@ -800,6 +820,12 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
         }
       ).questions.map((q) => q.questionId),
     );
+  await expect.poll(openQuestions).toContain("q1");
+  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  // A quick answer: the card folds back into the line at once and the run goes on.
+  await pin.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
+  await expect(pin.getByTestId("run-question")).toHaveCount(0, { timeout: 1000 });
+  // The answer reaches the run: its question is no longer open on the server, and the agent goes on past it.
   await expect.poll(openQuestions).not.toContain("q1");
   await expect
     .poll(() => readFileSync(join(app, REL), "utf8") !== before, {
@@ -893,9 +919,13 @@ test("RN-7: the element changed while the run waited, so its card shows both ver
     await page.emulateMedia({ colorScheme: "light" });
   }
   // Keep the change on the page: the run stops and the hand edit stays.
+  const resolved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/runs/resolve");
   await clash.getByTestId("run-keep-theirs").click();
   await expect(stack(page).getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
-  await page.waitForTimeout(1000);
+  expect((await resolved).ok()).toBe(true);
+  // The run has ended (stopped, or its stopped line already gone): anything it would have written is on disk by now.
+  const status = () => need.getAttribute("data-status", { timeout: 500 }).catch(() => "gone");
+  await expect.poll(status, { timeout: 30_000 }).toMatch(/^(stopped|gone)$/);
   expect(readFileSync(join(app, REL), "utf8")).toBe(byHand);
   // Put the header back for the tests after this one.
   writeFileSync(join(app, REL), before);
@@ -1049,7 +1079,8 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   });
   await expect(stack(page).locator('[data-status="need"]')).toHaveCount(0);
   // RN-8 motion: Pick moved B onto the original (320 ms FLIP, by exactly the distance between them) and A and C folded
-  // and faded (220 ms) before the option frames left the canvas.
+  // into the original's explore pile chip before the option frames left the canvas: V3-08 MO-CM-14, they scale to 0.2
+  // and travel there on the soft spring's time (580 ms), 40 ms apart, faded out at the end.
   const picks = (await anims()).filter((x) => x.first.translate !== "0 12px");
   const move = picks.find((x) => x.frame === `option-${ids[1]}`)!;
   expect(move, "the winner moved").toBeTruthy();
@@ -1061,11 +1092,12 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   const zoom = (boxes[0]!.x - (ob.x + ob.width)) / 80;
   expect(dy).toBe(0);
   expect(Math.abs(dx! * zoom + (boxes[1]!.x - ob.x)), "it lands on the original").toBeLessThanOrEqual(2);
-  for (const id of [ids[0], ids[2]]) {
+  for (const [k, id] of [ids[0], ids[2]].entries()) {
     const fold = picks.find((x) => x.frame === `option-${id}`)!;
     expect(fold, `option ${id} folded`).toBeTruthy();
-    expect(fold.duration).toBe(220);
-    expect(fold.last).toMatchObject({ opacity: 0 });
+    expect(fold.duration).toBe(580);
+    expect(fold.delay, `option ${id} folds ${k * 40} ms after the first`).toBe(k * 40);
+    expect(fold.last).toMatchObject({ opacity: 0, scale: "0.2" });
   }
   const picked = (await landedToday(page)).getByTestId("run-options");
   await expect(picked.locator(".t")).toHaveText("Picked B");
@@ -1258,9 +1290,9 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
     await expect(insp).not.toHaveAttribute("data-starting-style");
     await expect.poll(() => insp.evaluate((n) => getComputedStyle(n).opacity)).toBe("1");
     await expect(page.getByTestId("run-inspector-title")).toHaveText("Inspect this run");
-    await expect(page.getByTestId("run-inspector-src")).toHaveText(/^Run · fake · Running$/);
+    await expect(page.getByTestId("run-inspector-src")).toHaveText(/^Run · Fake agent · Running$/);
     await expect(page.getByTestId("run-inspector-stop")).toBeVisible();
-    await expect(page.getByTestId("run-inspector-agent")).toContainText("fake");
+    await expect(page.getByTestId("run-inspector-agent")).toContainText("Fake agent");
     // It sits in the inspector's place on the right, clear of the composer.
     const [ib, cb] = await Promise.all([insp.boundingBox(), page.getByTestId("composer-wrap").boundingBox()]);
     expect(ib!.x + ib!.width).toBeLessThanOrEqual(1440 - 11);
@@ -1670,9 +1702,49 @@ test("RN-3 Landing: once its step is written the run's line says Landing, then L
 /** The server's locks from agents (OV-11), read and cleared from the editor's page (its origin is the one allowed). */
 const locksNow = (page: Page) => page.evaluate(async () => ((await (await fetch("/api/controls")).json()) as { locks?: string[] }).locks ?? []);
 
+/**
+ * Records the type of every event the page reads from `POST /api/edit` streams in `window.__editEvents`, bytes passed on
+ * unchanged. The editor draws a run as Working the moment it posts, but the server only checks the run against the
+ * locks once its setup (session step, thread) is done, a few hundred ms later on CI: `context` is the first event after
+ * that check, so a spec that must act mid-run waits for it (#1492).
+ */
+async function tapEditEvents(page: Page) {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __editEvents: string[] }).__editEvents = seen;
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await real(input, init);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!/\/api\/edit$/.test(url) || !res.body) return res;
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      const body = new ReadableStream<Uint8Array>({
+        async pull(ctl) {
+          const { done, value } = await reader.read();
+          if (done) return ctl.close();
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const l of lines) {
+            const type = /"type":"([^"]+)"/.exec(l)?.[1];
+            if (type) seen.push(type);
+          }
+          ctl.enqueue(value);
+        },
+        cancel: (why) => reader.cancel(why),
+      });
+      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { __editEvents: string[] }).__editEvents.slice());
+}
+
 test("RN-4: locking the held element mid-run takes the aura and chip off it while the run still runs", async ({ page }) => {
   test.setTimeout(180_000);
   hold!.hold();
+  const editEvents = await tapEditEvents(page);
   await open(page);
   expect(await locksNow(page)).toEqual([]);
   await selectHeader(page);
@@ -1686,16 +1758,21 @@ test("RN-4: locking the held element mid-run takes the aura and chip off it whil
     const tag = frame.getByTestId("agent-tag");
     await expect(aura).toHaveAttribute("data-state", "open", { timeout: 1000 });
     await expect(tag).toBeVisible();
+    // Mid-run means the server has started it: its lock check is behind it and the fake agent is held. Locking any
+    // earlier is locking before the run, which the server rightly refuses ("is locked from the agent", #1492).
+    await expect.poll(editEvents, { timeout: 30_000 }).toContain("context");
+    expect(await editEvents()).not.toContain("error");
     await page.screenshot({ path: test.info().outputPath("rn4-held.png") });
 
     // L locks the selected header from agents (OV-11): agents can never hold a locked element, so the hold lets go.
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).toHaveText(/· locked$/);
+    await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
     await expect.poll(() => locksNow(page)).toHaveLength(1);
     await expect(aura).toHaveAttribute("data-state", "closed", { timeout: 2000 });
     await expect(tag).toBeHidden();
     // The run is still going (the fake agent is held): the hold went because of the lock, not because the run ended.
     await expect(line).toHaveAttribute("data-status", "running");
+    expect(await editEvents()).not.toContain("error");
     // The blue selection stays: a locked element is still yours to edit.
     await expect(sel).toHaveAttribute("data-name", "th");
     await expect(sel).not.toHaveClass(/lock/);

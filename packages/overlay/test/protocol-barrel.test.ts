@@ -68,6 +68,7 @@ type KnownType =
   | "inspa:present"
   | "inspa:ready"
   | "inspa:reorder-preview"
+  | "inspa:reorder-room"
   | "inspa:request-hold"
   | "inspa:requests"
   | "inspa:route"

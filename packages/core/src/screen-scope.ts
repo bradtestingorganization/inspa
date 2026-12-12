@@ -56,6 +56,35 @@ function routeFor(routes: readonly AppRoute[], path: string): AppRoute | undefin
   return pool.find((r) => r.page) ?? pool[0];
 }
 
+/** A screen as route discovery found it (#1387): its route (with SR-1's page when resolved) and its shell. */
+export interface DiscoveredScreen {
+  route: AppRoute;
+  /**
+   * The files around the page that other screens share, outer first: SR-1's layouts, else, for a router route, the
+   * file that declares it (an app that renders its routes inside its own chrome). Empty when discovery knows none.
+   */
+  shell: string[];
+}
+
+/** A route's shell (see `DiscoveredScreen.shell`). */
+export function routeShell(r: AppRoute): string[] {
+  if (r.layouts?.length) return [...r.layouts];
+  return r.source === "router" && r.file && r.file !== r.page?.file ? [r.file] : [];
+}
+
+/**
+ * The project's screens from route discovery, one per route path (the route with a resolved page wins), in discovery
+ * order, each with its page and shell. The one place screen runs (SR-2) and open runs (OP-4) get page and shell from.
+ */
+export function discoveredScreens(discovery: RouteDiscovery): DiscoveredScreen[] {
+  const byPath = new Map<string, AppRoute>();
+  for (const r of discovery.routes) {
+    const prev = byPath.get(r.path);
+    if (!prev || (!prev.page && r.page)) byPath.set(r.path, r);
+  }
+  return [...byPath.values()].map((route) => ({ route, shell: routeShell(route) }));
+}
+
 /**
  * The scope of an edit aimed at the screen `req.route` in the project at `root` (see the module comment), or
  * undefined when the route is unknown or has no page file. Never throws.
@@ -82,12 +111,8 @@ export function screenScope(root: string, req: ScreenRequest, discovery?: RouteD
       if (r.source !== "file" && r.file) files.add(r.file);
       return files;
     };
-    const byPath = new Map<string, AppRoute>();
-    for (const r of found.routes) {
-      const prev = byPath.get(r.path);
-      if (!prev || (!prev.page && r.page)) byPath.set(r.path, r);
-    }
-    const others = [...byPath.values()].filter((r) => r.path !== route.path);
+    const screens = discoveredScreens(found).map((s) => s.route);
+    const others = screens.filter((r) => r.path !== route.path);
     const uses = new Map<string, number>();
     for (const r of [route, ...others]) for (const f of usedBy(r)) uses.set(f, (uses.get(f) ?? 0) + 1);
     const page = route.page.file;
@@ -104,7 +129,7 @@ export function screenScope(root: string, req: ScreenRequest, discovery?: RouteD
       page: { ...route.page },
       own,
       shared,
-      screens: byPath.size,
+      screens: screens.length,
       ...(route.file && route.file !== page ? { declaredAt: `${route.file}:${route.line}` } : {}),
     };
   } catch {

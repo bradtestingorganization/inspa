@@ -23,6 +23,12 @@ export const MAP_TIMEOUT_MS = 15_000;
 export interface MapLoader {
   /** The decoded map of the script at `url`, or null when it has none (or cannot be read). One request per URL, ever. */
   load(url: string): Promise<DecodedSourceMap | null>;
+  /**
+   * #1372: the decoded map at `mapUrl` itself (a source map, not a script that names one), or null.
+   * What a Server Component's module is mapped through: the dev server hands its map out by the module's URL.
+   * Not cached: the same URL gives a new map after the module changed, and the caller asks again only then.
+   */
+  loadMap?(mapUrl: string): Promise<DecodedSourceMap | null>;
 }
 
 /** The last `sourceMappingURL` comment of a script. */
@@ -99,12 +105,21 @@ export function createMapLoader(fetchText?: FetchLike): MapLoader {
       return null;
     }
   };
+  const readMap = async (mapUrl: string): Promise<DecodedSourceMap | null> => {
+    try {
+      const json = await get(mapUrl);
+      return json === null ? null : decodeSourceMap(json, mapUrl);
+    } catch {
+      return null;
+    }
+  };
   return {
     load(url) {
       let pending = cache.get(url);
       if (!pending) cache.set(url, (pending = read(url)));
       return pending;
     },
+    loadMap: readMap,
   };
 }
 

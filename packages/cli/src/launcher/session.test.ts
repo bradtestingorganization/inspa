@@ -88,7 +88,7 @@ async function gone(pid: number, ms = 3000): Promise<boolean> {
 }
 
 describe("checkProjectFolder", () => {
-  it("answers 422 in plain words for a folder with no vite or next config", () => {
+  it("answers 422 in the CLI's words, with askUrl, for a folder Inspa can't place", () => {
     const dir = project("plain", false);
     try {
       checkProjectFolder(dir);
@@ -96,7 +96,8 @@ describe("checkProjectFolder", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(OpenError);
       expect((e as OpenError).status).toBe(422);
-      expect((e as OpenError).message).toMatch(/no vite\.config or next\.config file/);
+      expect((e as OpenError).message).toMatch(/doesn't look like an app Inspa can open: Inspa can't tell what kind of app is in it/);
+      expect((e as OpenError & { askUrl?: boolean }).askUrl).toBe(true);
     }
   });
 

@@ -3,7 +3,7 @@
  * comments)"). A panel that knows its count says it here and the rail draws it on the panel's button, so the badge
  * outlives the panel being closed. Checks keeps the ids of the off-token values and contrast (suggestions don't
  * count) over every screen that has been read, each by its frame (the Checks panel reads the selected one,
- * backgroundChecks.ts the others); the badge counts the ones not dismissed (PN-8, dismissed.ts). Comments counts the
+ * backgroundChecks.ts the others); the badge counts the distinct ones not dismissed (PN-8, dismissed.ts). Comments counts the
  * open pins. Null until known, and nothing is drawn for null or 0. One editor per window.
  */
 import { createStore } from "zustand/vanilla";
@@ -61,8 +61,15 @@ export const railCounts = createStore<RailCounts>((set) => ({
   setComments: (n) => set((s) => (s.comments === n ? s : { comments: n })),
 }));
 
-/** The Checks badge: the findings not dismissed over the screens read, or null when none was. */
+/**
+ * The Checks badge: the distinct findings not dismissed over the screens read, or null when none was. A finding's id is
+ * its kind, source and property, the same on every screen, so one component that several screens render is one issue,
+ * as the all-screens list shows it (#1225; V3-06 T-LS-10: one Fix takes "4 issues" to "3 issues").
+ */
 export function checksTotal(by: Readonly<Record<string, readonly string[]>>, dismissed: ReadonlySet<string> = new Set()): number | null {
   const v = Object.values(by);
-  return v.length ? v.reduce((a, ids) => a + ids.filter((id) => !dismissed.has(id)).length, 0) : null;
+  if (!v.length) return null;
+  const ids = new Set<string>();
+  for (const list of v) for (const id of list) if (!dismissed.has(id)) ids.add(id);
+  return ids.size;
 }

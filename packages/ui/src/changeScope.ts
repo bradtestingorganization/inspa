@@ -12,11 +12,13 @@
  * - Whole app: a change with no page that touched no shared file (e.g. `src/lib/format.ts` from an outside edit).
  */
 import type { SessionStep } from "./api/session.js";
+import { screenName, typedName } from "./screenName.js";
 
 export type ChangeScope = { kind: "system" } | { kind: "screen"; route: string } | { kind: "app" };
 
 /** Files that style or configure the whole app, not one page. */
-const SYSTEM_STYLE = /(^|\/)(tokens?|theme|themes|globals?|variables|design-tokens)[^/]*\.(css|scss|sass|less|json|ts|js)$|(^|\/)(index|app|main|styles?|base|reset)\.(css|scss|sass|less)$|(^|\/)tailwind\.config\.[cm]?[jt]s$/i;
+const SYSTEM_STYLE =
+  /(^|\/)(tokens?|theme|themes|globals?|variables|design-tokens)[^/]*\.(css|scss|sass|less|json|ts|js)$|(^|\/)(index|app|main|styles?|base|reset)\.(css|scss|sass|less)$|(^|\/)tailwind\.config\.[cm]?[jt]s$/i;
 /** Shared component definitions: `components/`, `ui/`, `design-system/` at the top of the source tree (or a package). */
 const SHARED_COMPONENT = /^(?:(?:src|app|lib|packages\/[^/]+(?:\/src)?)\/)?(?:lib\/)?(components|ui|design-system|ds)\//i;
 
@@ -142,8 +144,9 @@ export function screenTitles(screens: ReadonlyArray<{ route: string; label?: str
   for (const s of screens) {
     if (s.branch) continue;
     const r = pageOf(s.route);
-    if (s.label && !out.has(r)) out.set(r, s.label);
-    else if (!out.has(r)) out.set(r, r);
+    const typed = typedName(s.label, s.route);
+    if (typed && !out.has(r)) out.set(r, typed);
+    else if (!out.has(r)) out.set(r, screenName({ route: r }));
   }
   return out;
 }

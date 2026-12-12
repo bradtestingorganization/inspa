@@ -365,11 +365,30 @@ test("MO-TH-1 & MO-TH-5: OS-theme crossfade, dark veil under sheets, and short-w
   await selectStatusHeader(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.getByTestId("editor")).toHaveAttribute("data-short", "");
-  const insp = page.getByTestId("editor-inspector");
-  const firstHead = insp.locator(".v-sh[aria-expanded]").first();
-  if ((await firstHead.count()) > 0) {
-    await expect(firstHead).toHaveAttribute("aria-expanded", "false");
+  // V3-12 › Window sizes, height under 760 (#1355): every section folds to a header that stays on screen, closed.
+  const heads = ["layout", "spacing", "margin", "type", "colour", "border"].map((s) => page.getByTestId(`editor-design-${s}-head`));
+  for (const h of heads) {
+    await expect(h).toBeVisible();
+    await expect(h).toHaveAttribute("aria-expanded", "false");
   }
+  const text = page.getByTestId("editor-design-text");
+  await expect(text.locator("> .v-sh")).toBeVisible();
+  await expect(text.getByLabel("Replace text")).toBeHidden();
+  await expect(page.getByTestId("editor-design-a11y").locator("> .v-sh")).toBeVisible();
+  // One open at a time: opening Spacing, then Type, leaves only Type open; opening Text folds Type.
+  await heads[1]!.click();
+  await expect(heads[1]!).toHaveAttribute("aria-expanded", "true");
+  await heads[3]!.click();
+  await expect(heads[3]!).toHaveAttribute("aria-expanded", "true");
+  await expect(heads[1]!).toHaveAttribute("aria-expanded", "false");
+  await text.locator("> .v-sh").click();
+  await expect(text.getByLabel("Replace text")).toBeVisible();
+  await expect(heads[3]!).toHaveAttribute("aria-expanded", "false");
+  // And opening a Fold again folds Text.
+  await heads[0]!.click();
+  await expect(heads[0]!).toHaveAttribute("aria-expanded", "true");
+  await expect(text.getByLabel("Replace text")).toBeHidden();
+  for (const h of heads) await expect(h).toBeVisible();
 });
 
 test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light and dark with inspector, panel, menu, and card open", async ({

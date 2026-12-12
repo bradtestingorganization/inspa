@@ -10,7 +10,7 @@
 //   6. Esc leaves the bar, and a second Esc clears the selection.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -39,12 +39,43 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+// Each test starts on an empty canvas. Drawings are saved in the canvas document behind `/api/draft-scene` (the explore
+// ref on this repo, #1150), not only in `workspace.scene`: clearing that alone left the rectangle drawn by "a drawn
+// rectangle gets the shape bar" over the pills when a later test ran on the same server, so no hover came (#1498, as
+// #1254 was for editor-explore-frame). A drawing is saved a moment (400 ms) after it is made, so a test's last save can
+// still be on its way when it ends: afterEach blocks the page's further saves and waits out the ones already sent, so
+// none lands after the next test's clear.
+const isSave = (r: Request) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/draft-scene";
+const savesInFlight = new WeakMap<Page, Set<Request>>();
+
 test.beforeEach(async ({ page, request }) => {
+  const inFlight = new Set<Request>();
+  savesInFlight.set(page, inFlight);
+  page.on("request", (r) => void (isSave(r) && inFlight.add(r)));
+  page.on("requestfinished", (r) => void inFlight.delete(r));
+  page.on("requestfailed", (r) => void inFlight.delete(r));
+  const origin = new URL(baseUrl).origin;
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
   const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
   delete ws.scene;
-  await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws });
+  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin } });
+  expect(put.ok(), await put.text()).toBe(true);
+  const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
+    data: { scene: { version: 1, layers: [] } },
+    headers: { origin },
+  });
+  expect(cleared.ok(), await cleared.text()).toBe(true);
   await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
+});
+
+test.afterEach(async ({ page }) => {
+  // A save still waiting on its 400 ms timer is refused here, so it never reaches the server; one already sent is
+  // waited for until its response is back (the server has written it), so the next test's clear comes after it.
+  await page.route((url) => url.pathname === "/api/draft-scene", (route) =>
+    route.request().method() === "PUT" ? route.abort() : route.continue(),
+  );
+  const inFlight = savesInFlight.get(page);
+  if (inFlight) await expect.poll(() => inFlight.size, { message: "draft-scene saves still in flight" }).toBe(0);
 });
 
 const bar = (page: Page) => page.getByTestId("editor-selbar");
@@ -176,7 +207,7 @@ test("Select parent goes up a layer, by the button and by ⇧↑, and is not the
   await expect(up).toBeVisible();
   const before = await up.textContent();
   expect(before).toMatch(/^↑ \S+/);
-  const chip = page.getByTestId("editor-selchip");
+  const chip = page.getByTestId("editor-selbar-tag");
   const was = await chip.textContent();
   await up.click();
   await expect(chip).not.toHaveText(was!);
@@ -260,6 +291,123 @@ test("Esc leaves the bar, a second Esc clears the selection; the bar is one tab 
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(bar(page)).toBeHidden();
+});
+
+test("#1158: Esc on a menu opened with the mouse closes only the menu, keeps the selection and returns focus to its button", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  // A pointer click, not a keyboard press: the case the audit found.
+  await ctl(page, "more").click();
+  const menu = bar(page).getByRole("menu");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Rung 1 only: the menu closes, focus is back on ⋯, and the selection (ring, bar, inspector) stays.
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  await expect(ctl(page, "more")).toHaveAttribute("aria-expanded", "false");
+  await expect(bar(page)).toBeVisible();
+  await expect(page.getByTestId("editor-sel")).toBeVisible();
+  await expect(page.getByTestId("editor-inspector")).toBeVisible();
+  // The next Esc leaves the bar for the canvas (selection kept), and the one after clears the selection.
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toBeHidden();
+});
+
+test("#1158: a click that doesn't focus the button (WebKit) still puts focus on it, so Esc closes only the menu", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  // Safari and the macOS app's WebKit don't focus a button on click: model that with a click event on an unfocused button.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await ctl(page, "more").dispatchEvent("click");
+  const menu = bar(page).getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(ctl(page, "more")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.getByTestId("editor-sel")).toBeVisible();
+});
+
+test("#1158: by keyboard too, Esc closes the menu (from an item or from ⋯) and keeps the selection", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  // ↓ opens it with focus on the first item; Esc from there.
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  // Space presses ⋯ and leaves focus on it; Esc from there.
+  await page.keyboard.press(" ");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.getByTestId("editor-sel")).toBeVisible();
+  await expect(page.getByTestId("editor-inspector")).toBeVisible();
+});
+
+test("#1333: ↵ on a bar button presses it with a component selected, and doesn't enter the instance", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  // V3-04 › Keys: on chrome, ↵ belongs to the focused control.
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await expect(ctl(page, "more")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  // From the canvas, ↵ on the component still enters it (OV-10).
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+});
+
+test("#1333: inside an instance, Esc from the bar takes one rung a press: the menu, then the bar, then the boundary", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  // Rung 1: the menu closes; still inside, focus back on ⋯.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  // Then Esc leaves the bar for the canvas, still inside.
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  // Then the canvas's Esc leaves the boundary; the selection stays.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
 });
 
 test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write the layer, one undo step each, and the keys work", async ({ page }) => {
@@ -355,7 +503,7 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
 }, info) => {
   await open(page);
   const toggle = page.getByTestId("composer-tool-comment");
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
   // Nothing opens by a press on the canvas: comments are made from the selected object.
   await expect(page.getByTestId("comment-inline")).toHaveCount(0);
 
@@ -379,12 +527,12 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
 
   // Off: no pins, no thread; the button is not pressed.
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("comment-pins")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("comment-pin-off.png") });
   // The bar's Comment turns the comments back on and opens the box.
   await ctl(page, "comment").click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(box).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("comment-pin")).toHaveCount(1);

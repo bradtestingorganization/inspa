@@ -4,6 +4,9 @@
  * never in the working tree, the session branch or a hand-off until Make it real.
  *
  *   GET    /api/explore-drafts                       → { drafts: ExploreDraftRecord[] }
+ *   GET    /api/explore-drafts?sessions=all          → { session, drafts: (ExploreDraftRecord & { session })[] }
+ *                                                      (every session's explore drafts, the most recently changed
+ *                                                      session first; `session` is the current one; DX-12)
  *   POST   /api/explore-drafts { intent, files, ... } → { ok, draft }
  *   POST   /api/explore-drafts { prompt, takes?, ... } → { ok, explore: ExploreDraftRecord[] }
  *                                                      (the agent makes it in a scratch copy, P0-12, #721)
@@ -14,14 +17,21 @@
  *   POST   /api/explore-drafts/<id>/prompt { prompt, takes?, name? } → { ok, explore: ExploreDraftRecord[] }
  *                                                      (a prompt on an explore draft: the agent starts from it and
  *                                                      keeps new explore drafts beside it; it never changes, #721)
- *   DELETE /api/explore-drafts/<id>                  → { ok, id }
+ *   DELETE /api/explore-drafts/<id>                  → { ok, id, ids }   (throws it away: one change to the ref)
+ *   DELETE /api/explore-drafts?set=<name>            → { ok, set, ids }  (a whole set: the takes of one ask, or the
+ *                                                      options that lost pick <name>, in one change; DX-6)
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
+ *   POST   /api/explore-drafts/_restore { ids }      → { ok, drafts }  (undoes a throw-away of several, in one change;
+ *                                                      `_restore` can't be a draft's id)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
  *                                                    → { ok, winner, rejected, intent }
  *   POST   /api/explore-drafts/<id>/make-real { to: "draft", name? } | { to: "route", take?, file?, route? }
  *                                                    → { ok, made: { id, to, name?, page?, files, step, cleared } }
  *
- * Every route works on the current design session's explore ref (`opts.session`, started when needed). Make it real
+ * Every route works on the current design session's explore ref (`opts.session`, started when needed). DX-12: the
+ * routes on one draft or set (read, render, throw away, restore, pick, make-real) take `?session=<id>` to work on an
+ * earlier session's explore draft on that session's own ref; a pick or Make it real is still a step of the current
+ * session. Make it real
  * is one session step, so History's Undo takes the files back out of the project; the next call here then puts the
  * explore draft back on the ref (core's `reconcileMadeReal`), and Redo clears it again.
  *
@@ -36,13 +46,17 @@ import path from "node:path";
 import {
   createExploreDraft,
   deleteExploreDraft,
+  deleteExploreDrafts,
+  exploreSetIds,
   checkExploreDraft,
   type ExploreCheck,
   type ExploreCopy,
   ExploreDraftError,
   getAgentFor,
   isDraftName,
+  listAllExploreDrafts,
   listExploreDrafts,
+  exploreRef,
   makeExploreDraftReal,
   materializeExploreDraft,
   pickExploreDraft,
@@ -54,12 +68,16 @@ import {
   readExploreDraft,
   reconcileMadeReal,
   restoreExploreDraft,
+  restoreExploreDrafts,
+  stateBranchOf,
   writeExploreDraftFiles,
   type ExploreDraftInput,
   type MakeItRealTarget,
   type Session,
+  withOriginPage,
 } from "@inspa/core";
-import { FIDELITIES, type Fidelity } from "@inspa/protocol";
+import { FIDELITIES, type Fidelity, pickExploreDraftCommand, restoreExploreDraftsCommand } from "@inspa/protocol";
+import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import type { EditApiOptions } from "./edit-api.js";
 import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
@@ -253,9 +271,12 @@ async function body(req: IncomingMessage): Promise<unknown> {
 /** The app's isolated component page (the Vite plugin's harness, #211), which renders a take from its copy. */
 const COMPONENT_HARNESS = "/__inspa/component";
 
-/** The name of a module's `export default function Name`, which the component page renders by. */
+/**
+ * The name of a module's `export default function Name`, which the component page renders by; or of the component a
+ * take seeded from a screen with only named exports re-exports as its default (`export { InvoicesPage as default }`).
+ */
 export function defaultExportName(source: string): string | undefined {
-  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1];
+  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1] ?? /export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}/.exec(source)?.[1];
 }
 
 /**
@@ -268,10 +289,19 @@ export function defaultExportName(source: string): string | undefined {
  */
 export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck) {
   const pages: Record<string, string> = {};
+  const state = copy.record.parent?.state;
   for (const take of copy.takes) {
     const file = `${copy.dir}/${take}.tsx`;
-    const name = defaultExportName(readFileSync(path.join(root, file), "utf8"));
-    if (name) pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams({ name, file, single: "1" })}`;
+    const source = readFileSync(path.join(root, file), "utf8");
+    const name = defaultExportName(source);
+    if (!name) continue;
+    // DX-11 (#1539): a take of a screen pinned to a state renders in that state: the page prop its branch tests
+    // (`state === "empty"` → `props={"state":"empty"}`) and the frame state its data comes from (the proxy's fixtures).
+    const subject = state ? stateBranchOf(source, state)?.subject : undefined;
+    const query: Record<string, string> = { name, file, single: "1" };
+    if (subject && state) query.props = JSON.stringify({ [subject]: state });
+    if (state) query[FRAME_STATE_PARAM] = state;
+    pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams(query)}`;
   }
   return {
     ok: true as const,
@@ -285,6 +315,48 @@ export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck
     check: { offToken: check.offToken, proposals: check.proposals },
   };
 }
+
+/** The path segment of the undo for a set (`POST /api/explore-drafts/_restore`): no draft's id starts with `_`. */
+export const EXPLORE_RESTORE_SEGMENT = "_restore";
+
+/** The body of `POST /api/explore-drafts/_restore { ids }`, checked: the explore drafts to bring back. */
+export function parseRestoreRequest(raw: unknown): string[] {
+  const ids = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>).ids : undefined;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_EXPLORE_FILES || !ids.every(isDraftName))
+    throw new BadRequest("ids must be a list of the explore drafts to bring back");
+  return ids as string[];
+}
+
+/**
+ * Stands in for the winner's id when the router's check runs {@link parsePickRequest} on a body: the winner only names
+ * the pick when the body gives no `name`, which no refusal depends on.
+ */
+const PICK_CHECK_WINNER = "pick";
+
+/** A body one of this route's readers refuses, as the route answers it: 400 `{ ok: false, error, reason }`. */
+function readerRefusal(read: (body: unknown) => unknown) {
+  return (body: unknown): { status: 400; body: { ok: false; error: string; reason: string } } | undefined => {
+    try {
+      read(body);
+      return undefined;
+    } catch (e) {
+      if (!(e instanceof BadRequest)) return undefined;
+      return { status: 400, body: { ok: false, error: e.message, reason: "invalid-request" } };
+    }
+  };
+}
+
+/**
+ * The explore writes the router checks (command-check.ts `ROUTE_REFUSALS`), refused in this route's own words (#12):
+ * a pick (`canvas.pickExploreDraft`) and bringing several back (`canvas.restoreExploreDrafts`). The check runs the
+ * route's own reader, so a body the schema refuses gets the same 400 sentence it always got; every sentence is fixed,
+ * so a pick's `reasons`, keyed by the drafts sent, never has a key quoted back (#1572). A body the schema refuses but
+ * the reader takes is handed on to the route.
+ */
+export const EXPLORE_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: unknown } | undefined> = new Map([
+  [pickExploreDraftCommand.name, readerRefusal((b) => parsePickRequest(PICK_CHECK_WINNER, b))],
+  [restoreExploreDraftsCommand.name, readerRefusal(parseRestoreRequest)],
+]);
 
 const NO_SESSION = new ExploreDraftError("no-history", "Explore drafts need a design open on this project");
 
@@ -306,6 +378,20 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
     const [id, action, ...extra] = rest ? rest.split("/") : [];
     const method = req.method ?? "GET";
+    const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
+    // DX-12: `?session=<id>` names the earlier session whose ref keeps the explore draft; none is the current one.
+    const earlier = query.get("session");
+    if (earlier !== null) exploreRef(earlier);
+    const from = async (): Promise<string> => earlier ?? (await session()).id;
+
+    // DX-6: Undo a throw-away of several, in one change to the ref.
+    if (id === EXPLORE_RESTORE_SEGMENT && action === undefined) {
+      if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
+      const ids = parseRestoreRequest(await body(req));
+      const drafts = await restoreExploreDrafts(opts.root, await from(), ids);
+      if (!drafts.length) return sendJson(res, 404, { ok: false, error: "There is nothing thrown away to bring back", reason: "not-found" });
+      return sendJson(res, 200, { ok: true, drafts });
+    }
     if (
       extra.length ||
       (action !== undefined &&
@@ -319,11 +405,26 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 
     if (id === undefined) {
-      if (method === "GET") return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, (await session()).id) });
-      if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET or POST", reason: "invalid-request" });
+      if (method === "GET") {
+        const sid = (await session()).id;
+        if (query.get("sessions") === "all") return sendJson(res, 200, { session: sid, drafts: await listAllExploreDrafts(opts.root) });
+        return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, sid) });
+      }
+      if (method === "DELETE") {
+        // DX-6: throw a whole set away, in one change to the ref.
+        const set = query.get("set") ?? "";
+        if (!isDraftName(set)) throw new BadRequest("Say which set to throw away: ?set=<name>");
+        const sid = await from();
+        const ids = await deleteExploreDrafts(opts.root, sid, exploreSetIds(await listExploreDrafts(opts.root, sid), set));
+        if (!ids.length) return sendJson(res, 404, { ok: false, error: `There is no explore set "${set}" to throw away`, reason: "not-found" });
+        return sendJson(res, 200, { ok: true, set, ids });
+      }
+      if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET, POST or DELETE", reason: "invalid-request" });
       const raw = await body(req);
       if (raw && typeof raw === "object" && !Array.isArray(raw) && "prompt" in raw) {
         const ask = parseExplorePromptRequest(raw);
+        // SR-8: beside a screen, the draft remembers the page that draws it, so Make it real can replace that page.
+        if (ask.parent) ask.parent = withOriginPage(opts.root, ask.parent);
         const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
         const explore = await exploreFromPrompt(opts.root, (await session()).id, ask, agent);
         return sendJson(res, 200, { ok: true, explore });
@@ -336,19 +437,19 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
 
     if (action === undefined) {
       if (method === "GET") {
-        const found = await readExploreDraft(opts.root, (await session()).id, id);
+        const found = await readExploreDraft(opts.root, await from(), id);
         if (!found) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
         return sendJson(res, 200, { draft: found.record, files: Object.fromEntries([...found.files].map(([f, b]) => [f, b.toString("utf8")])) });
       }
       if (method !== "DELETE") return sendJson(res, 405, { ok: false, error: "Use GET or DELETE", reason: "invalid-request" });
-      if (!(await deleteExploreDraft(opts.root, (await session()).id, id)))
+      if (!(await deleteExploreDraft(opts.root, await from(), id)))
         return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}" to throw away`, reason: "not-found" });
-      return sendJson(res, 200, { ok: true, id });
+      return sendJson(res, 200, { ok: true, id, ids: [id] });
     }
 
     if (action === "render") {
       if (method !== "GET") return sendJson(res, 405, { ok: false, error: "Use GET", reason: "invalid-request" });
-      const sid = (await session()).id;
+      const sid = await from();
       const copy = await materializeExploreDraft(opts.root, sid, id);
       const check = copy && (await checkExploreDraft(opts.root, sid, id));
       if (!copy || !check) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
@@ -358,11 +459,13 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     if (action === "files") {
       const raw = await body(req);
       const { files } = parseExploreDraftRequest({ intent: { asked: id }, ...(raw && typeof raw === "object" ? raw : {}) });
-      const draft = await writeExploreDraftFiles(opts.root, (await session()).id, id, files);
+      const draft = await writeExploreDraftFiles(opts.root, await from(), id, files);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
     }
     if (action === "prompt") {
+      if (earlier !== null && earlier !== (await session()).id)
+        throw new BadRequest("Bring this exploration back onto the canvas before you ask for more from it");
       const raw = await body(req);
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
       const ask = { ...parseExplorePromptRequest(raw as Record<string, unknown>), from: id };
@@ -371,7 +474,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 200, { ok: true, explore });
     }
     if (action === "restore") {
-      const draft = await restoreExploreDraft(opts.root, (await session()).id, id);
+      const draft = await restoreExploreDraft(opts.root, await from(), id);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
     }
@@ -381,7 +484,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       // PF-Explore › "It remembers": the pick is a History step, "Picked B · plans". The step is a checkpoint on the
       // session's own ref: the working tree, the index and every branch stay as they are. Hand edits go in first.
       if ((await handEditedFiles(s).catch(() => [])).length) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
-      const picked = await pickExploreDraft(opts.root, s.id, { ...input, step: { n: s.cur + 1, session: s.id } });
+      const picked = await pickExploreDraft(opts.root, earlier ?? s.id, { ...input, step: { n: s.cur + 1, session: s.id } });
       const option = picked.trail.option;
       await checkpoint(s, {
         kind: "pick",
@@ -401,7 +504,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     }
     const target = parseMakeRealRequest(await body(req));
     const s = await session();
-    const made = await makeExploreDraftReal(s, id, target);
+    const made = await makeExploreDraftReal(s, id, target, { from: earlier ?? s.id });
     return sendJson(res, 200, {
       ok: true,
       made: {

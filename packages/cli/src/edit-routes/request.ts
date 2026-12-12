@@ -19,7 +19,7 @@ import {
   type ScreenRequest,
   type Selection,
 } from "@inspa/core";
-import { RunIdSchema } from "@inspa/protocol";
+import { base64Bytes, isBase64, RunIdSchema, runEditCommand } from "@inspa/protocol";
 import { BadRequest } from "./shared.js";
 
 /** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
@@ -43,13 +43,13 @@ export function parseRequestImages(v: unknown): RequestImage[] {
     if (!(EDIT_IMAGE_TYPES as readonly unknown[]).includes(r.mediaType)) {
       throw new BadRequest(`images[${i}] must be a PNG, JPEG or WebP image`);
     }
-    if (typeof r.data !== "string" || !r.data || !/^[A-Za-z0-9+/]+={0,2}$/.test(r.data)) {
-      throw new BadRequest(`images[${i}].data must be base64`);
-    }
-    const bytes = Math.floor((r.data.length * 3) / 4) - (r.data.endsWith("==") ? 2 : r.data.endsWith("=") ? 1 : 0);
+    if (typeof r.data !== "string" || !r.data) throw new BadRequest(`images[${i}].data must be base64`);
+    // Size first, then the alphabet without a regexp: `data` runs to megabytes (#1278).
+    const bytes = base64Bytes(r.data);
     if (bytes > MAX_EDIT_IMAGE_BYTES) {
       throw new BadRequest(`images[${i}] is too large (${mb(bytes)}); images can be at most ${mb(MAX_EDIT_IMAGE_BYTES)}`);
     }
+    if (!isBase64(r.data)) throw new BadRequest(`images[${i}].data must be base64`);
     return {
       mediaType: r.mediaType as EditImage["mediaType"],
       data: r.data,
@@ -89,7 +89,10 @@ export function parseRoute(v: unknown): string | undefined {
 
 /** The other call sites of a multi-select (#277), as the session checkpoint records them. */
 export function checkpointAlso(also: NonNullable<Selection["also"]>): Array<{ src: string; component?: string }> {
-  return also.map((a) => ({ src: a.src, ...(a.component ? { component: a.component } : {}) }));
+  return also.map((a) => ({
+    src: a.src,
+    ...(a.component ? { component: a.component } : {}),
+  }));
 }
 
 /**
@@ -169,7 +172,11 @@ export function parseViewStates(v: unknown): ViewStates | undefined {
   const states = Array.isArray(o.states) ? [...new Set(o.states.filter(stateId))].filter((s) => s !== state).slice(0, MAX_VIEW_STATES) : [];
   const usedOn = Array.isArray(o.usedOn) ? [...new Set(o.usedOn.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_VIEW_USED_ON) : [];
   if (!state && !states.length && !usedOn.length) return undefined;
-  return { ...(state ? { state } : {}), ...(states.length ? { states } : {}), ...(usedOn.length ? { usedOn } : {}) };
+  return {
+    ...(state ? { state } : {}),
+    ...(states.length ? { states } : {}),
+    ...(usedOn.length ? { usedOn } : {}),
+  };
 }
 
 /** A step's shot conditions (#1369): the view, plus the route it was made on. */
@@ -205,9 +212,48 @@ export function parseDrawnMarks(v: unknown): DrawnMark[] {
       ...(src ? { src } : {}),
       ...(component ? { component } : {}),
       ...(tag ? { tag } : {}),
-      ...(r ? { rect: { x: num(r.x), y: num(r.y), width: num(r.width), height: num(r.height) } } : {}),
+      ...(r
+        ? {
+            rect: {
+              x: num(r.x),
+              y: num(r.y),
+              width: num(r.width),
+              height: num(r.height),
+            },
+          }
+        : {}),
     };
   });
+}
+
+/** Validate the request's approved `plan` (#736). Throws BadRequest. */
+export function parseApprovedPlan(v: unknown): ApprovedPlan | undefined {
+  if (v === undefined) return undefined;
+  try {
+    return normalizeApprovedPlan(v);
+  } catch (e) {
+    throw new BadRequest(`Bad plan: ${(e as Error).message}`);
+  }
+}
+
+/** At most this many files an approved open plan names (agents `MAX_OPEN_PLAN_FILES` is lower). */
+const MAX_PLAN_FILES = 50;
+
+/**
+ * The files of an approved open-run plan (#1308, OP-3): root-relative paths that stay in the project, as
+ * `POST /api/edit-plan` named them. Throws BadRequest for anything else, so a run is never wider than asked.
+ */
+export function parsePlanFiles(v: unknown): string[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new BadRequest("plan.files must be an array");
+  if (v.length > MAX_PLAN_FILES) throw new BadRequest(`A plan names at most ${MAX_PLAN_FILES} files`);
+  const files = v.map((f, i) => {
+    if (typeof f !== "string" || !f || f.length > 500 || /[\r\n]/.test(f)) throw new BadRequest(`plan.files[${i}] must be a file path`);
+    const rel = f.replace(/\\/g, "/").replace(/^\.\//, "");
+    if (/^([A-Za-z]:|\/)/.test(rel) || rel.split("/").includes("..")) throw new BadRequest(`plan.files[${i}] must stay inside the project`);
+    return rel;
+  });
+  return [...new Set(files)];
 }
 
 /** An open run's target (#1133): the routes on the canvas and the one in focus. */
@@ -227,7 +273,11 @@ export function parseOpenTarget(v: unknown): OpenTarget | undefined {
   if (t.kind !== "open") throw new BadRequest('target.kind must be "open"');
   const visible = Array.isArray(t.visible) ? [...new Set(t.visible.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_OPEN_VISIBLE) : [];
   const focus = parseRoute(t.focus);
-  return { kind: "open", ...(visible.length ? { visible } : {}), ...(focus ? { focus } : {}) };
+  return {
+    kind: "open",
+    ...(visible.length ? { visible } : {}),
+    ...(focus ? { focus } : {}),
+  };
 }
 
 /** Validate and normalise the request body into runEdit's inputs. Throws BadRequest. */
@@ -253,14 +303,29 @@ export function parseEditRequest(raw: string): {
   target?: OpenTarget;
   /** Screen run (#1138): the prompt is aimed at this screen. edit-api resolves it (`screenScope`) and sets `selection.src`. */
   screen?: ScreenRequest;
+  /** Plan first on an open run (#1308): the files the approved plan names; the run edits only these, with no new plan. */
+  planFiles?: string[];
 } {
   let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {
-    throw new BadRequest("Body must be JSON: { selection: { src }, prompt }");
+    throw new BadRequest(EDIT_BODY_NOT_JSON);
   }
-  if (!body || typeof body !== "object") throw new BadRequest("Body must be a JSON object");
+  return parseEditBody(body);
+}
+
+/** The route's refusal of a body that is not JSON (`POST /api/edit`). */
+export const EDIT_BODY_NOT_JSON = "Body must be JSON: { selection: { src }, prompt }";
+/** The route's refusal of a JSON body that is not an object (a `null`, number or string). */
+export const EDIT_BODY_NOT_OBJECT = "Body must be a JSON object";
+
+/**
+ * {@link parseEditRequest} on a body already parsed from JSON: the rules the route runs, and the ones the router's
+ * command check runs (command-check.ts, through `EDIT_RUN_REFUSALS`) so the two can't drift apart (#12). Throws BadRequest.
+ */
+export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest> {
+  if (!body || typeof body !== "object") throw new BadRequest(EDIT_BODY_NOT_OBJECT);
   const held = (body as { fromHeldStep?: unknown }).fromHeldStep;
   // As the command (protocol `edit.run`) refuses it.
   if (held !== undefined && !RunIdSchema.safeParse(held).success)
@@ -298,11 +363,21 @@ export function parseEditRequest(raw: string): {
   const screen = parseScreenRequest((body as { screen?: unknown }).screen);
   if (target && sel === undefined) {
     if (typeof prompt !== "string" || !prompt.trim()) throw new BadRequest("prompt is required");
+    // OP-3 (#1308): reference images, marks and an approved plan are kept exactly as on a selection.
+    const images = parseRequestImages(rawImages);
+    const marks = parseDrawnMarks(rawMarks);
+    const plan = parseApprovedPlan(rawPlan);
+    const planFiles = rawPlan !== undefined ? parsePlanFiles((rawPlan as { files?: unknown } | null)?.files) : [];
     return {
       selection: { src: "" },
       target,
       prompt: prompt.trim(),
+      ...(images.length ? { images } : {}),
+      ...(marks.length ? { marks } : {}),
+      ...(plan ? { plan } : {}),
+      ...(planFiles.length ? { planFiles } : {}),
       ...(fresh === true ? { fresh: true } : {}),
+      ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
       ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
       ...(route ? { route } : {}),
       ...(view ? { view } : {}),
@@ -387,14 +462,7 @@ export function parseEditRequest(raw: string): {
   }
   const marks = parseDrawnMarks(rawMarks);
   // Plan first (#736): the plan the designer approved; the agent carries it out in this edit.
-  let plan: ApprovedPlan | undefined;
-  if (rawPlan !== undefined) {
-    try {
-      plan = normalizeApprovedPlan(rawPlan);
-    } catch (e) {
-      throw new BadRequest(`Bad plan: ${(e as Error).message}`);
-    }
-  }
+  const plan = parseApprovedPlan(rawPlan);
   return {
     ...(asset ? { asset } : {}),
     ...(token ? { token } : {}),
@@ -413,3 +481,39 @@ export function parseEditRequest(raw: string): {
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
   };
 }
+
+/**
+ * The router's command check refuses an agent edit's body in the route's words (#12): a body {@link parseEditBody}
+ * refuses gets the route's 400 `{ ok: false, error: <its sentence>, reason: "invalid-request" }`, so no reply quotes a
+ * sent prop or file name the route doesn't (#1572). A body the schema refuses but the route takes (a `route` that is no
+ * same-origin path, a selection the route trims) is handed on, so the route answers it as it always has.
+ */
+export const EDIT_RUN_REFUSALS: ReadonlyMap<
+  string,
+  (body: unknown) =>
+    | {
+        status: 400;
+        body: { ok: false; error: string; reason: "invalid-request" };
+      }
+    | undefined
+> = new Map([
+  [
+    runEditCommand.name,
+    (body: unknown) => {
+      try {
+        parseEditBody(body);
+        return undefined;
+      } catch (e) {
+        // edit-api.ts `handleEdit` answers whatever the parse throws as this 400, so the check does too.
+        return {
+          status: 400 as const,
+          body: {
+            ok: false as const,
+            error: (e as Error).message,
+            reason: "invalid-request" as const,
+          },
+        };
+      }
+    },
+  ],
+]);

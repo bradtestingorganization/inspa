@@ -295,7 +295,8 @@ describe("explore-draft routes (FR-19)", () => {
     expect(findCommand("GET", "/api/explore-drafts/plans")!.response.safeParse(read.body).success).toBe(true);
 
     const gone = await call("DELETE", "/api/explore-drafts/plans");
-    expect(gone.body).toEqual({ ok: true, id: "plans" });
+    expect(gone.body).toEqual({ ok: true, id: "plans", ids: ["plans"] });
+    expect(findCommand("DELETE", "/api/explore-drafts/plans")!.response.safeParse(gone.body).success).toBe(true);
     expect((await call("GET", "/api/explore-drafts")).body.drafts).toEqual([]);
     expect((await call("GET", "/api/explore-drafts/plans")).status).toBe(404);
 
@@ -304,6 +305,69 @@ describe("explore-draft routes (FR-19)", () => {
     expect((back.body.draft as { id: string }).id).toBe("plans");
     expect((await call("POST", "/api/explore-drafts/plans/restore")).status).toBe(404);
     expect(status()).toBe("");
+  });
+
+  it("throws a whole set away in one change, and one Undo brings back every take as it was (DX-6, #1257)", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    const c = await call("GET", "/api/explore-drafts/plans-c");
+    const ref = git(dir, "for-each-ref", "--format=%(refname)", "refs/inspa/explore");
+    const tip = git(dir, "rev-parse", ref);
+    const before = { status: status(), head: git(dir, "rev-parse", "HEAD"), branches: git(dir, "for-each-ref", "refs/heads") };
+
+    // One option: C leaves the ref's tree.
+    const one = await call("DELETE", "/api/explore-drafts/plans-c");
+    expect(one.body).toEqual({ ok: true, id: "plans-c", ids: ["plans-c"] });
+    expect(git(dir, "ls-tree", "--name-only", ref).split("\n")).not.toContain("plans-c");
+    const undoOne = await call("POST", "/api/explore-drafts/_restore", { ids: ["plans-c"] });
+    expect(undoOne.status).toBe(200);
+    expect(findCommand("POST", "/api/explore-drafts/_restore")!.response.safeParse(undoOne.body).success).toBe(true);
+    expect(await call("GET", "/api/explore-drafts/plans-c")).toEqual(c);
+
+    // The whole set, in one change.
+    const set = await call("DELETE", "/api/explore-drafts?set=plans");
+    expect(set.status).toBe(200);
+    expect(set.body).toEqual({ ok: true, set: "plans", ids: ["plans-a", "plans-b", "plans-c"] });
+    expect(findCommand("DELETE", "/api/explore-drafts")!.response.safeParse(set.body).success).toBe(true);
+    expect(findCommand("DELETE", "/api/explore-drafts")!.name).toBe("canvas.deleteExploreSet");
+    expect((await call("GET", "/api/explore-drafts")).body.drafts).toEqual([]);
+    expect((await call("DELETE", "/api/explore-drafts?set=plans")).status).toBe(404);
+    expect((await call("DELETE", "/api/explore-drafts")).status).toBe(400);
+
+    const back = await call("POST", "/api/explore-drafts/_restore", { ids: set.body.ids });
+    expect((back.body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect(git(dir, "rev-parse", `${ref}^{tree}`)).toBe(git(dir, "rev-parse", `${tip}^{tree}`));
+    expect((await call("POST", "/api/explore-drafts/_restore", { ids: set.body.ids })).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts/_restore", { ids: ["Not a name"] })).status).toBe(400);
+    // Never the working tree, HEAD or a branch.
+    expect({ status: status(), head: git(dir, "rev-parse", "HEAD"), branches: git(dir, "for-each-ref", "refs/heads") }).toEqual(before);
+  });
+
+  it("throwing away a picked set keeps the pick: Decisions still finds it with its reasons, the losers marked thrown away (DX-6 AC3)", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    await call("POST", "/api/explore-drafts/plans-b/pick", {
+      losers: ["plans-a", "plans-c"],
+      why: "clearest plan cards",
+      criteria: ["scannable"],
+      reasons: { "plans-a": ["too busy"], "plans-c": ["button too far down"] },
+    });
+    const set = await call("DELETE", "/api/explore-drafts?set=plans");
+    expect(set.body.ids).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect(status()).toBe("");
+    const found = (await call("GET", "/api/decisions?q=too%20busy")).body as {
+      decisions: Array<{
+        chosen: { letter: string; why?: string };
+        criteria: string[];
+        losers: Array<{ letter: string; reasons: string[]; lives: { kind: string } }>;
+      }>;
+    };
+    expect(found.decisions).toHaveLength(1);
+    const d = found.decisions[0]!;
+    expect(d.chosen).toMatchObject({ letter: "B", why: "clearest plan cards" });
+    expect(d.criteria).toEqual(["scannable"]);
+    expect(d.losers.map((l) => [l.letter, l.reasons, l.lives.kind])).toEqual([
+      ["A", ["too busy"], "thrown-away"],
+      ["C", ["button too far down"], "thrown-away"],
+    ]);
   });
 
   it("makes exactly the pick real in inspa/drafts/ with its intent, as one step Undo takes back; the others stay", async () => {
@@ -493,6 +557,82 @@ describe("explore-draft routes (FR-19)", () => {
   });
 });
 
+describe("explore drafts outlive the session (DX-12, #1598)", () => {
+  type Listed = { id: string; session: string };
+  const ids = (r: { body: Record<string, unknown> }) => (r.body.drafts as Array<{ id: string }>).map((d) => d.id);
+
+  it("after a new session the earlier set is listed, thrown away and brought back, picked and made real on its own ref", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    const earlier = (await session.ensure()).id;
+    const head = git(dir, "rev-parse", "HEAD");
+    const branch = git(dir, "branch", "--show-current");
+
+    // Reproduced (#1598): a new session's list is empty, so the earlier set left the canvas.
+    expect((await fetch(`${base}/api/session/new`, { method: "POST" })).status).toBe(200);
+    const now = (await session.ensure()).id;
+    expect(now).not.toBe(earlier);
+    expect(ids(await call("GET", "/api/explore-drafts"))).toEqual([]);
+
+    // Every session's drafts, tagged with their session; the current one named.
+    const all = await call("GET", "/api/explore-drafts?sessions=all");
+    expect(all.status).toBe(200);
+    expect(all.body.session).toBe(now);
+    expect((all.body.drafts as Listed[]).map((d) => [d.session, d.id])).toEqual([
+      [earlier, "plans-a"],
+      [earlier, "plans-b"],
+      [earlier, "plans-c"],
+    ]);
+    const q = `?session=${earlier}`;
+    expect((await call("GET", `/api/explore-drafts/plans-a${q}`)).status).toBe(200);
+    expect((await call("GET", "/api/explore-drafts/plans-a")).status).toBe(404);
+    const render = await call("GET", `/api/explore-drafts/plans-a/render${q}`);
+    expect(render.status).toBe(200);
+    expect(render.body.folder).toContain(earlier);
+
+    // Throw away and bring back, on the earlier ref.
+    expect((await call("DELETE", `/api/explore-drafts/plans-c${q}`)).body).toEqual({ ok: true, id: "plans-c", ids: ["plans-c"] });
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all"))).toEqual(["plans-a", "plans-b"]);
+    expect((await call("POST", `/api/explore-drafts/plans-c/restore${q}`)).status).toBe(200);
+    expect(git(dir, "ls-tree", "--name-only", exploreRef(earlier))).toContain("plans-c");
+
+    // Pick: the pick is written on the earlier ref, the step is this session's.
+    const pick = await call("POST", `/api/explore-drafts/plans-b/pick${q}`, { losers: ["plans-a", "plans-c"], why: "clearer", name: "plans" });
+    expect(pick.status).toBe(200);
+    expect(pick.body.step).toBe(1);
+    expect(git(dir, "ls-tree", "-r", "--name-only", exploreRef(earlier))).toContain("_picks/plans/intent.md");
+    // Its Why view: Decisions finds the pick and links it to this session's step.
+    const why = (await call("GET", "/api/decisions?q=clearer")).body as { decisions?: Array<{ name: string; links: { step?: number; session?: string } }> };
+    expect((why.decisions ?? []).find((d) => d.name === "plans")?.links).toEqual({ step: 1, session: now });
+    expect(git(dir, "status", "--porcelain")).toBe("");
+    expect(git(dir, "rev-parse", "HEAD")).toBe(head);
+    expect(git(dir, "branch", "--show-current")).toBe(branch);
+
+    // Make it real from the earlier ref: one step here; Undo puts it back on its own ref, Redo clears it again.
+    const made = await call("POST", `/api/explore-drafts/plans-b/make-real${q}`, {});
+    expect(made.status).toBe(200);
+    expect((made.body.made as { cleared: boolean }).cleared).toBe(true);
+    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(true);
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all"))).toEqual(["plans-a", "plans-c"]);
+    expect((await fetch(`${base}/api/session/undo`, { method: "POST" })).status).toBe(200);
+    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(false);
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all")).sort()).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect((await fetch(`${base}/api/session/redo`, { method: "POST" })).status).toBe(200);
+    expect(ids(await call("GET", "/api/explore-drafts?sessions=all"))).toEqual(["plans-a", "plans-c"]);
+    expect(ids(await call("GET", "/api/explore-drafts"))).toEqual([]);
+  });
+
+  it("refuses a session that can't be one, and more from an earlier draft until it is brought back", async () => {
+    const bad = await call("GET", "/api/explore-drafts/plans-a?session=..%2Fmain");
+    expect(bad.status).toBe(400);
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 1, name: "plans" });
+    const earlier = (await session.ensure()).id;
+    await fetch(`${base}/api/session/new`, { method: "POST" });
+    const more = await call("POST", `/api/explore-drafts/plans/prompt?session=${earlier}`, { prompt: "more" });
+    expect(more.status).toBe(400);
+    expect(String(more.body.error)).toMatch(/Bring this exploration back/);
+  });
+});
+
 describe("a prompt beside a real screen (FR-19, #775)", () => {
   const INVOICES = [
     'import { Card } from "../components/Card";',
@@ -648,6 +788,96 @@ describe("Make it real back onto the parent screen (FR-19, #775)", () => {
     expect(asDraft.status, JSON.stringify(asDraft.body)).toBe(200);
     expect(existsSync(path.join(dir, "inspa/drafts/calm/A.tsx"))).toBe(true);
     expect(readFileSync(path.join(dir, "inspa/drafts/calm/intent.md"), "utf8")).toContain("started from screen /invoices");
+  });
+});
+
+describe("Make this x3 on a screen pinned to a state (DX-11, #1539)", () => {
+  // Ledgerly's shape: one page, its states as branches of one conditional.
+  const INVOICES = [
+    'import { Card } from "../components/Card";',
+    "",
+    'export default function Invoices({ state = "normal" }: { state?: "normal" | "empty" | "error" }) {',
+    "  return (",
+    "    <main>",
+    '      <Card title="Invoices" />',
+    '      {state === "error" ? (',
+    '        <p className="state">We couldn\'t load your invoices</p>',
+    '      ) : state === "empty" ? (',
+    '        <p className="state">No invoices yet</p>',
+    "      ) : (",
+    "        <table />",
+    "      )}",
+    "    </main>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+  const empty = { route: "/invoices", file: "src/pages/Invoices.tsx", state: "empty" };
+  const box = [{ kind: "box", x: 0, y: 0, w: 300, h: 120 }];
+
+  beforeEach(async () => {
+    await write("src/pages/Invoices.tsx", INVOICES);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "invoices");
+  });
+
+  it("seeds each take at the empty branch, names it for the state, and Make it real changes only the empty-state JSX", async () => {
+    const made = await call("POST", "/api/sketch-drafts", { marks: box, name: "invoices-empty", takes: 3, parent: empty });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const explore = made.body.explore as Array<{ id: string; parent: { state?: string } }>;
+    expect(explore.map((r) => [r.id, r.parent.state])).toEqual([
+      ["invoices-empty-a", "empty"],
+      ["invoices-empty-b", "empty"],
+      ["invoices-empty-c", "empty"],
+    ]);
+    // Each take's edit lands in what the page draws when empty, not on the page's root.
+    const take = ((await call("GET", "/api/explore-drafts/invoices-empty-b")).body.files as Record<string, string>)["A.tsx"]!;
+    expect(take).toMatch(/<p data-inspa-edit="b"[^\n]*>No invoices yet/);
+    expect(take).toContain("<main>\n");
+    // Its render shows the empty state: the page's state prop, and the frame state its data comes from.
+    const pages = (await call("GET", "/api/explore-drafts/invoices-empty-b/render")).body.pages as Record<string, string>;
+    const q = new URL(pages.A!, "http://x").searchParams;
+    expect(JSON.parse(q.get("props")!)).toEqual({ state: "empty" });
+    expect(q.get("__inspa_state")).toBe("empty");
+
+    const picked = await call("POST", "/api/explore-drafts/invoices-empty-b/pick", { losers: ["invoices-empty-a", "invoices-empty-c"] });
+    expect(picked.status, JSON.stringify(picked.body)).toBe(200);
+    const r = await call("POST", "/api/explore-drafts/invoices-empty-b/make-real", { to: "route" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const page = await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8");
+    const before = INVOICES.split("\n");
+    const after = page.split("\n");
+    expect(after.length).toBe(before.length);
+    const changed = after.flatMap((line, i) => (line === before[i] ? [] : [i]));
+    expect(changed.map((i) => before[i])).toEqual(['        <p className="state">No invoices yet</p>']);
+    expect(after[changed[0]!]).toMatch(/data-inspa-edit="b"/);
+  });
+
+  it("only the state's branch lands even when the take changed other parts of the page", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: box, name: "invoices-empty", takes: 3, parent: empty });
+    const files = ((await call("GET", "/api/explore-drafts/invoices-empty-a")).body.files as Record<string, string>)["A.tsx"]!;
+    const loud = files.replace('<Card title="Invoices" />', '<Card title="Everything changed" />').replace("<table />", "<ul />");
+    expect((await call("POST", "/api/explore-drafts/invoices-empty-a/files", { files: { "A.tsx": loud } })).status).toBe(200);
+    const r = await call("POST", "/api/explore-drafts/invoices-empty-a/make-real", { to: "route" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const page = await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8");
+    expect(page).toContain('<Card title="Invoices" />');
+    expect(page).toContain("<table />");
+    expect(page).toMatch(/data-inspa-edit="a"[^\n]*>No invoices yet/);
+  });
+
+  it("says plainly when nothing in the page draws the state, and writes nothing", async () => {
+    const made = await call("POST", "/api/sketch-drafts", { marks: box, name: "invoices-loading", takes: 3, parent: { ...empty, state: "loading" } });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const r = await call("POST", "/api/explore-drafts/invoices-loading-a/make-real", { to: "route" });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Nothing on the \/invoices screen draws its loading state.*Make it real as a draft instead/);
+    expect(await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8")).toBe(INVOICES);
+  });
+
+  it("refuses a state that isn't a state name", async () => {
+    const r = await call("POST", "/api/sketch-drafts", { marks: box, takes: 3, parent: { ...empty, state: "../x" } });
+    expect(r.status).toBe(400);
   });
 });
 

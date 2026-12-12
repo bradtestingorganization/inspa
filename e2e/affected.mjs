@@ -17,6 +17,11 @@
 // The hand-written map (`e2e/affected.json`) has:
 //   always   projects that run on every PR that changes product/ (check-pass: a real `inspa` lands a fake-agent edit)
 //   shared   globs that make every project run (main.tsx, helpers.ts, core, cli, the config, the lockfile ...)
+//            Not this file or affected.json (#1135): no spec, helper or playwright.config.ts loads them, so the suite
+//            can't break with them; they only choose what a PR runs, and their unit tests (affected.test.mjs, in
+//            `UNIT_ALL`: the whole unit suite) are what check them. e2e/projects.mjs stays shared: playwright.config.ts
+//            builds its projects from it.
+// `SHARED_CARVE_OUTS` and `SHARED_UNIT_TESTS` (below, #1135) take some cli/core files out of `shared`.
 //   unitAll  globs that make the whole unit suite run instead of `vitest related`
 //   manual   project -> globs for what the name rule can't see (e.g. a spec that exercises a file whose name
 //            doesn't match the project); a key may be a project glob (`editor-*`: every editor spec, #514)
@@ -51,14 +56,13 @@ const DEFAULTS = {
     "examples/ledgerly/**",
     "e2e/helpers.ts",
     "e2e/tsconfig.json",
-    "e2e/affected.mjs",
-    "e2e/affected.json",
     "e2e/projects.mjs",
     "playwright.config.ts",
     "package.json",
     "package-lock.json",
     "tsconfig.base.json",
   ],
+  smoke: ["check-pass", "dev", "prod"],
   unitAll: [
     "packages/core/**",
     "packages/cli/**",
@@ -86,7 +90,102 @@ const DEFAULTS = {
     "package.json",
     "package-lock.json",
   ],
+  perfIgnore: ["**/*.test.*", "**/__snapshots__/**", "**/*.md", "scripts/compat/**"],
 };
+
+/**
+ * cli/core modules that are in `shared` (core/** and cli/** run every spec) but that only a few specs reach at run
+ * time (#1135): project -> globs. A changed file here runs those projects plus `smoke` (check-pass, dev and prod boot a
+ * real inspa, so a module that throws when the daemon loads it still fails the PR), not the whole suite. Any other
+ * cli/core file in the same change still runs everything. Add a module only when grep shows every importer of it:
+ *   cli/src/mcp       the daemon imports mcp/presence.ts (routes/mcp-status.ts, `/api/mcp/status`, which only
+ *                     the Connections sheet calls: editor-sheets, editor-composer-core and data-gaps open it) and
+ *                     mcp/coordination.ts, which is NOT carved out: scheduler-routes.ts builds a ScopeCoordinator on
+ *                     every daemon start (#1273), and V8 coverage of check-pass shows it run (e2e/core-map.mjs);
+ *                     mcp/server.ts loads only for `inspa mcp` (a dynamic import in index.ts), which no spec starts:
+ *                     e2e runs the fake agent, which uses no MCP server.
+ *   core figma-*      figma-import.ts and figma-tokens.ts are called only by cli/src/figma-api.ts (`/api/figma/*`),
+ *                     which only the Import sheet calls (ImportSheet.tsx), and only flow-options opens it.
+ * The agent, edit, session, router (command-check), launcher and handoff modules stay shared: most specs reach them.
+ * `SHARED_UNIT_TESTS` are cli/core's unit tests and snapshots: vitest runs them (core and cli still run the whole unit
+ * suite), no spec loads them, so on their own they select only the always-run projects.
+ * perf is unchanged: a carved-out file still runs it, as every cli/core file did before (`perfPlan`).
+ */
+// Listed one by one, not mcp/**: coordination.ts runs in every daemon (above), and a new mcp file runs everything
+// until someone checks who reaches it.
+const MCP_DAEMON = [
+  "packages/cli/src/mcp/coordination-tools.ts",
+  "packages/cli/src/mcp/locks.ts",
+  "packages/cli/src/mcp/presence.ts",
+  "packages/cli/src/mcp/protocol-tool.ts",
+  "packages/cli/src/mcp/quote.ts",
+  "packages/cli/src/mcp/server.ts",
+  "packages/cli/src/mcp/types.ts",
+  "packages/cli/src/mcp/tools/**",
+  "packages/cli/src/routes/mcp-status.ts",
+];
+const FIGMA_IMPORT = ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"];
+export const SHARED_CARVE_OUTS = {
+  "editor-sheets": MCP_DAEMON,
+  "editor-composer-core": MCP_DAEMON,
+  "data-gaps": MCP_DAEMON,
+  "flow-options": FIGMA_IMPORT,
+};
+export const SHARED_UNIT_TESTS = [
+  "packages/cli/**/*.test.*",
+  "packages/core/**/*.test.*",
+  "packages/cli/**/__snapshots__/**",
+  "packages/core/**/__snapshots__/**",
+];
+
+/**
+ * The measured cli/core map (#1679): e2e/core-map.json, built by .github/workflows/core-map.yml (e2e/core-map.mjs says
+ * how and what its sets mean). `select` uses it for a changed cli/core source that is in `shared` and not carved out
+ * above, following the "Rules for whoever wires this into select" in e2e/core-map.mjs:
+ *   - `loaded` counts as reached (a barrel or a constant table loads without running and still changes what a spec sees);
+ *   - a file in no project's `loaded` set (a new file, or one no mapped project loads) still runs the full suite;
+ *   - a project that is not mapped (`unmapped`, `lost`, `red`, or a spec added after the map was built) reaches every
+ *     cli/core file, so it runs whenever the map places a file;
+ *   - `smoke` always runs next to a placed file (it boots a real inspa);
+ *   - a map older than CORE_MAP_MAX_AGE_DAYS (by its `generated` time), or one that is missing or unreadable, places
+ *     nothing: every cli/core file runs the full suite again, as before #1679. core-map.yml refreshes it weekly.
+ * perf is unchanged: a placed file still runs it (`perfPlan`; perf is not in the map, CI_SKIP).
+ * The map can miss a project that reaches an existing file through an import added after the map was built: the weekly
+ * refresh and main-e2e.yml (every spec every 2 hours) catch those.
+ */
+export const CORE_MAP_PATH = join(product, "e2e", "core-map.json");
+export const CORE_MAP_MAX_AGE_DAYS = 14;
+const CORE_SOURCE = /^packages\/(?:cli|core)\/src\/.+\.tsx?$/;
+
+/**
+ * e2e/core-map.json (or the file INSPA_CORE_MAP names: affected.test.mjs points it at nothing, so its tests of the
+ * hand-written rules don't depend on the committed map), or null when it is missing or unreadable (then `select`
+ * places no cli/core file).
+ */
+export function loadCoreMap(path = process.env.INSPA_CORE_MAP || CORE_MAP_PATH) {
+  try {
+    const map = JSON.parse(readFileSync(path, "utf8"));
+    return map && typeof map === "object" && map.projects && typeof map.projects === "object" ? map : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The projects (of `names`) a changed cli/core source reaches by the measured map, or null when the map can't place
+ * it (not a cli/core source, a test, no map, a stale map, or a file in no project's `loaded` set): the caller then
+ * runs the full suite. Projects the map does not hold as mapped reach every file and are always in the result.
+ */
+export function coreMapReach(file, coreMap, names, now = Date.now()) {
+  if (!coreMap?.projects || !CORE_SOURCE.test(file) || isTest(file)) return null;
+  const generated = Date.parse(coreMap.generated ?? "");
+  if (!(now - generated <= CORE_MAP_MAX_AGE_DAYS * 86_400_000)) return null;
+  const notMapped = new Set([...(coreMap.unmapped ?? []), ...(coreMap.red ?? []), ...Object.keys(coreMap.lost ?? {})]);
+  const mapped = (p) => Object.hasOwn(coreMap.projects, p) && !notMapped.has(p) && Array.isArray(coreMap.projects[p]?.loaded);
+  const loadedBy = names.filter((p) => mapped(p) && coreMap.projects[p].loaded.includes(file));
+  if (!loadedBy.length) return null;
+  return names.filter((p) => !mapped(p) || loadedBy.includes(p));
+}
 
 /** "BoxModel" -> "box-model", "a11yModel" -> "a11y-model", "swap-api" -> "swap-api". */
 export function kebab(name) {
@@ -169,9 +268,11 @@ export function loadHandWritten() {
   return {
     always: raw.always ?? DEFAULTS.always,
     shared: raw.shared ?? DEFAULTS.shared,
+    smoke: raw.smoke ?? DEFAULTS.smoke,
     unitAll: raw.unitAll ?? DEFAULTS.unitAll,
     manual: raw.manual ?? DEFAULTS.manual,
     perfPaths: raw.perfPaths ?? DEFAULTS.perfPaths,
+    perfIgnore: raw.perfIgnore ?? DEFAULTS.perfIgnore,
   };
 }
 
@@ -238,7 +339,7 @@ export function editorKitSheets(editorSrc = join(product, "packages", "editor", 
 export function loadMap() {
   const hand = loadHandWritten();
   const kit = editorKitSheets().filter((s) => !hand.shared.includes(s));
-  return { ...hand, shared: [...hand.shared, ...kit], projects: computeProjects() };
+  return { ...hand, shared: [...hand.shared, ...kit], projects: computeProjects(), coreMap: loadCoreMap() };
 }
 
 /**
@@ -247,7 +348,7 @@ export function loadMap() {
  *   { all, total, projects, reasons: {project: [files]}, because: [files that forced all],
  *     unmapped: [source files only the always-run projects cover], unitAll, unitFiles, productFiles }
  */
-export function select(files, map = loadMap()) {
+export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS, now = Date.now()) {
   const names = Object.keys(map.projects);
   const productFiles = [];
   for (const raw of files) {
@@ -256,7 +357,17 @@ export function select(files, map = loadMap()) {
     if (f.startsWith("product/")) productFiles.push(f.slice("product/".length));
     else if (!/^(tools|\.github|\.claude)\//.test(f) && !/^[A-Z_]+.md$/.test(f)) productFiles.push(f); // product-relative
   }
-  const because = productFiles.filter((f) => matches(map.shared, f));
+  // SHARED_CARVE_OUTS and SHARED_UNIT_TESTS (#1135): cli/core files that only some specs reach, selected below.
+  const carved = [...Object.values(carveOuts).flat(), ...SHARED_UNIT_TESTS];
+  const excepted = productFiles.filter((f) => matches(map.shared, f) && matches(carved, f));
+  // The measured map (#1679): a shared cli/core source it places runs the projects that loaded it, not everything.
+  const reach = new Map();
+  for (const f of productFiles) {
+    if (!matches(map.shared, f) || excepted.includes(f)) continue;
+    const r = coreMapReach(f, map.coreMap, names, now);
+    if (r) reach.set(f, r);
+  }
+  const because = productFiles.filter((f) => matches(map.shared, f) && !excepted.includes(f) && !reach.has(f));
   // A package.json / tsconfig.json is imported by no test, so `vitest related` can't see it (#872). At a workspace
   // root it runs that workspace's own tests; anywhere else (a fixture, a new nesting) it still runs the whole suite.
   // Root package.json, the lockfile and tsconfig.base.json are in `unitAll` (they serve every workspace).
@@ -266,7 +377,7 @@ export function select(files, map = loadMap()) {
     (f) => /\.(m?[jt]sx?|css|json)$/.test(f) && !CONFIG_JSON.test(f) && !f.startsWith("e2e/") && existsSync(join(product, f)),
   );
   for (const f of configs) for (const t of workspaceTests(dirname(f))) if (!unitFiles.includes(t)) unitFiles.push(t);
-  const base = { total: names.length, unitAll, unitFiles, productFiles };
+  const base = { total: names.length, unitAll, unitFiles, productFiles, carved: [...excepted, ...reach.keys()], measured: [...reach.keys()] };
   if (because.length) {
     return { ...base, all: true, projects: names, reasons: {}, because, unmapped: [] };
   }
@@ -277,6 +388,12 @@ export function select(files, map = loadMap()) {
     if (f && !reasons[p].includes(f)) reasons[p].push(f);
   };
   if (productFiles.length) for (const p of map.always) add(p);
+  // A carved-out source still loads with the daemon (core's index re-exports figma-import): smoke boots a real inspa.
+  // No reason file, so a carved-out file whose project is gone from the map stays `unmapped` and runs everything.
+  if (excepted.some((f) => !matches(SHARED_UNIT_TESTS, f))) for (const p of map.smoke ?? DEFAULTS.smoke) add(p);
+  for (const f of excepted) for (const [p, globs] of Object.entries(carveOuts)) if (matches(globs, f)) add(p, f);
+  if (reach.size) for (const p of map.smoke ?? DEFAULTS.smoke) add(p);
+  for (const [f, projects] of reach) for (const p of projects) add(p, f);
   for (const f of productFiles) {
     for (const [p, globs] of Object.entries(map.projects)) if (matches(globs, f)) add(p, f);
     // A `manual` key may be a project glob (`editor-*`, #514): it names every project it matches, so a new spec needs
@@ -304,22 +421,44 @@ export function describe(sel) {
 
 /** The e2e shards ci.yml runs on a pull request (`e2e (1)` .. `e2e (4)`, all required checks in tools/board.py). */
 export const CI_SHARDS = 4;
-/** Selected projects per shard before the plan adds a shard: a shard's own setup is about a minute. */
-export const CI_PER_SHARD = 12;
-/** Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec). */
-export const CI_SKIP = ["perf"];
+/**
+ * Selected projects per shard before the plan adds a shard (#1135). Each working shard costs about 1.5 min of setup
+ * and a runner from the shared pool, and queue wait grows once the pool is busy. 20 keeps a selective shard under the
+ * ~25 projects a full-suite shard already carries (101 specs on 4), so it stays inside the full run's slowest green
+ * shard (8 min) and its 15 min timeout; the half-the-suite rule caps a selective plan at 3 shards. Editor PRs
+ * (33-34 projects) take 2 shards, not 3: green 3-shard editor runs spent 15-18 runner-min, max shard 5.5-7 min,
+ * while their perf job took 6.4-8.4 min, so the second shard ends near perf (1-10 Dec, 12 runs).
+ */
+export const CI_PER_SHARD = 20;
+/**
+ * Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec), and
+ * `draw-perf` its own workflow, draw-perf.yml (#1348; without INSPA_DRAW_PERF=1 its spec skips itself).
+ */
+export const CI_SKIP = ["perf", "draw-perf"];
+
+/**
+ * The .github/ paths a pull request's e2e shards and perf job run (#1135): ci.yml itself and what its steps call
+ * (.github/scripts/, any local .github/actions/). A change there can break any shard, so it runs everything. Every
+ * other workflow (main-e2e.yml, merge-check.yml, release.yml, compat*.yml, ...) runs on its own trigger and nothing
+ * in a PR's shards or perf job reads it, so it selects no e2e project and no perf run: like tools/, `select` drops
+ * it. Before this, a release.yml-only PR ran the whole suite on 4 shards plus perf (about 45 runner-minutes) while
+ * the 20 hosted runners were full. check's vitest still runs the whole suite for any .github/ change (unitPlan):
+ * scripts/ tests read the workflow files.
+ */
+export const CI_PR_PATHS = [".github/workflows/ci.yml", ".github/scripts/**", ".github/actions/**"];
+const ciPrChanged = (changed) => changed.filter((f) => matches(CI_PR_PATHS, f));
 
 /**
  * The pull request's e2e plan for .github/workflows/ci.yml (#322): which projects its e2e shards run, and on how
  * many of the 4. `files` are the PR's changed paths (`git diff --no-renames --name-only` of the merge commit, so a
  * rename lists its old and its new path). Returns { all, shards, projects, summary }:
- *   all       run the whole suite (no --project), on all 4 shards. When a .github/ file changed (the CI itself), a
- *             shared file changed, a changed source file maps to no project (`unmapped`: only the always-run loop
+ *   all       run the whole suite (no --project), on all 4 shards. When a CI_PR_PATHS file changed (ci.yml or
+ *             what it calls), a shared file changed, a changed source file maps to no project (`unmapped`: only the always-run loop
  *             would cover it, e.g. packages/overlay, packages/protocol), nothing was selected, or the
  *             selection is half the suite or more (one big project then beats 70 small ones, see oneProjectRun).
  *   shards    how many of the 4 shards run tests: 1 per CI_PER_SHARD selected projects; the others pass at once.
- *             0 when no product file changed (only tools/, .claude/ or a root *.md: `select` drops those, and no
- *             e2e spec can see them).
+ *             0 when no product file changed (only tools/, .claude/, another .github/ workflow or a root *.md:
+ *             `select` drops those, and no e2e spec can see them).
  *   projects  the selected project names, without CI_SKIP (`--project` arguments for the shards).
  * main still runs every spec every 2 hours (main-e2e.yml).
  */
@@ -328,7 +467,7 @@ export function ciPlan(files, map = loadMap()) {
   const total = Object.keys(map.projects).length;
   const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
   const full = (why) => ({ all: true, shards: CI_SHARDS, projects: [], summary: `e2e: all ${total} projects on ${CI_SHARDS} shards (${why})` });
-  const ci = changed.filter((f) => f.startsWith(".github/"));
+  const ci = ciPrChanged(changed);
   if (ci.length) return full(`CI changed: ${list(ci)}`);
   const sel = select(changed, map);
   if (sel.all) return full(`shared file changed: ${list(sel.because)}`);
@@ -355,22 +494,28 @@ export function ciPlanOutput(plan) {
 
 /**
  * Whether ci.yml's `perf` job runs on a pull request (#674), from the same changed paths and map as `ciPlan`.
- * Returns { run, summary }. perf runs when a .github/ file changed, a shared file changed, a changed source maps to no
+ * Returns { run, summary }. perf runs when a CI_PR_PATHS file changed, a shared file changed, a changed source maps to no
  * e2e project (`unmapped`), or a changed product file is one perf measures (`perfPaths` in affected.json, plus the
- * `perf` project's own globs). It skips only when no product file changed or none of them is one of those.
+ * `perf` project's own globs) and not one it ignores (`perfIgnore`: unit tests, snapshots, Markdown, scripts/compat).
+ * It skips only when no product file changed or none of them is one of those.
  */
 export function perfPlan(files, map = loadMap()) {
   const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
   const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
   const run = (why) => ({ run: true, summary: `perf: run (${why})` });
-  const ci = changed.filter((f) => f.startsWith(".github/"));
+  const ci = ciPrChanged(changed);
   if (ci.length) return run(`CI changed: ${list(ci)}`);
   const sel = select(changed, map);
+  // A carved-out cli/core file (SHARED_CARVE_OUTS, unit tests) runs perf as every cli/core file did before #1135.
+  if (sel.carved.length) return run(`shared file changed: ${list(sel.all ? sel.because : sel.carved)}`);
   if (!sel.productFiles.length) return { run: false, summary: "perf skipped: no product file changed" };
   if (sel.all) return run(`shared file changed: ${list(sel.because)}`);
   if (sel.unmapped.length) return run(`no project maps ${list(sel.unmapped)}`);
   const globs = [...(map.perfPaths ?? DEFAULTS.perfPaths), ...(map.manual?.perf ?? [])];
-  const measured = sel.productFiles.filter((f) => matches(globs, f));
+  // perfIgnore (#1135): files inside those paths that neither the perf build nor the perf spec runs: unit tests, their
+  // snapshots, Markdown and scripts/compat (the compat matrix's runner, read only by unit tests).
+  const ignore = map.perfIgnore ?? DEFAULTS.perfIgnore;
+  const measured = sel.productFiles.filter((f) => matches(globs, f) && !matches(ignore, f));
   if (measured.length) return run(`it measures ${list(measured)}`);
   return { run: false, summary: "perf skipped: no path it measures changed" };
 }

@@ -37,8 +37,9 @@ let vite: ChildProcess | undefined;
 let baseUrl = "";
 const USER = { id: "u-1", name: "Ada Lovelace", email: "ada@example.com" };
 
-test.beforeAll(async () => {
-  test.setTimeout(120_000);
+test.beforeAll(async ({ browser }) => {
+  // Starting Vite and inspa (up to about 60 s each on a busy runner), then the warm-up load below.
+  test.setTimeout(240_000);
   app = makeDemoCopy(".e2e-data-writes-");
   const config = join(app, "vite.config.ts");
   const source = readFileSync(config, "utf8");
@@ -68,6 +69,18 @@ test.beforeAll(async () => {
   const started = await startInspa(app, {}, { args: ["--url", `http://127.0.0.1:${devPort}`, "--proxy"] });
   inspa = started.child;
   baseUrl = started.url;
+  // Warm-up (#1519), like check-pass's: each run has a fresh copy of the demo, so the first load of the app's frame pays
+  // Vite's cold start (pre-bundling the dependencies, then transforming every module of the app for the first time).
+  // Under load that alone took more than the first step's 30 s, or used up the test's budget before its last step.
+  // One throwaway load here, with no writes, pays it before the test; every step in the test keeps its timeout.
+  const warm = await browser.newPage();
+  try {
+    await warm.goto(baseUrl);
+    await expect(warm.locator(APP_FRAME).first()).toBeVisible({ timeout: 60_000 });
+    await expect((await show(warm, null)).getByText("2 invoices")).toBeVisible({ timeout: 120_000 });
+  } finally {
+    await warm.close();
+  }
 });
 
 test.afterAll(async () => {
@@ -119,6 +132,11 @@ async function refetch(page: Page, frame: FrameLocator): Promise<void> {
 }
 
 test("Create invoice shows the new row; Reset restores it; Save as state writes it", async ({ page }, info) => {
+  // Four full loads of the app's frame (first show, Reset, the saved state, back to Data), each through the dev server
+  // and the data worker, plus four screenshots: about 5 s on an idle runner, but on a busy one each load alone can take
+  // 5-10 s, and the default 30 s ran out mid-scenario (#1519: "Test timeout of 30000ms exceeded" at the saved state's
+  // "3 invoices", or later at the layout check, with the frame still loading). Each step keeps its own timeout.
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);
   await expect(page.locator(APP_FRAME).first()).toBeVisible({ timeout: 30_000 });
@@ -184,6 +202,20 @@ test("Create invoice shows the new row; Reset restores it; Save as state writes 
   await state.click();
   await expect(page.frameLocator(APP_FRAME).first().getByText("3 invoices")).toBeVisible({ timeout: 30_000 });
   await expect(page.frameLocator(APP_FRAME).first().getByText("Saved Co")).toBeVisible();
+
+  // Back to Data: picking a state is saved in the layout, and the next tests share this app and its layout.
+  // Each probe is bounded, so a read that stalls on a busy runner is asked again within the poll, not waited out until
+  // the test's own timeout (#1519: a local run under load sat in one request for the rest of the test).
+  const layout = async () => (await page.request.get(new URL("/api/workspace", baseUrl).toString(), { timeout: 5_000 })).text();
+  await expect.poll(async () => (await layout()).includes("three-invoices"), { timeout: 10_000 }).toBe(true);
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
+  await page.locator('[data-frame="s1"]').getByTestId("editor-frame-state").click();
+  await page.getByTestId("editor-frame-state-menu").locator('[data-item=""]').click();
+  await expect(page.frameLocator(APP_FRAME).first().getByText("2 invoices")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => (await layout()).includes("three-invoices"), { timeout: 10_000 }).toBe(false);
 });
 
 test("sign-in answers the fake user; the Signed out state answers 401", async ({ page }, info) => {

@@ -71,9 +71,10 @@ async function answerBoxes(win: Window) {
 function press(fx: number, fy: number, init: MouseEventInit = {}) {
   const body = document.querySelector('[data-frame="inv"] .ed-frame')!;
   act(() => void body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: FRAME.x + fx, clientY: FRAME.y + fy, ...init })));
+  act(() => void body.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: FRAME.x + fx, clientY: FRAME.y + fy, ...init })));
 }
 
-const chip = () => screen.getByTestId("editor-selchip");
+const chip = () => screen.getByTestId("editor-selbar-tag");
 const labels = () => [...chip().querySelectorAll(".k-label")].map((n) => [n.className, n.textContent]);
 
 describe("selection chip (OV-3)", () => {
@@ -88,10 +89,10 @@ describe("selection chip (OV-3)", () => {
     await nextFrame();
     expect(labels()).toEqual([
       ["k-label k-label-out", "◇ StatusPill"],
-      ["k-label", "2 · StatusPill"],
+      ["k-label", "2 layers"],
     ]);
-    fireEvent.animationEnd(screen.getByTestId("editor-selchip-out"));
-    expect(labels()).toEqual([["k-label", "2 · StatusPill"]]);
+    fireEvent.animationEnd(screen.getByTestId("editor-selbar-tag-out"));
+    expect(labels()).toEqual([["k-label", "2 layers"]]);
   });
 
   it("swaps the words at once under reduced motion", async () => {
@@ -144,9 +145,9 @@ describe("selection announcement (SY-2)", () => {
     const live = screen.getByTestId("editor-overlay-live");
     press(310, 48);
     // No facts from the host: the size is the frame's width on the canvas, as its size chip reads it; no dark mode, no theme.
-    expect(live.textContent).toBe("StatusPill, component, on Invoices, 640 px. 2 like this.");
+    expect(live.textContent).toBe("StatusPill, component, on Invoices, Tablet. 2 like this.");
     press(20, 15);
-    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, 640 px");
+    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, Tablet");
   });
 
   it("says the frame's size and theme as its header chips do, and follows a change to them", async () => {
@@ -162,9 +163,9 @@ describe("selection announcement (SY-2)", () => {
     await answerBoxes(win);
     const live = screen.getByTestId("editor-overlay-live");
     press(310, 48);
-    expect(live.textContent).toBe("StatusPill, component, on Invoices, md, light. 2 like this.");
+    expect(live.textContent).toBe("StatusPill, component, on Invoices, Desktop, light. 2 like this.");
     act(() => store.getState().mirror({ frames: { inv: { ...store.getState().frames.inv!, theme: "dark" } } }));
     press(20, 15);
-    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, md, dark");
+    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, Desktop, dark");
   });
 });

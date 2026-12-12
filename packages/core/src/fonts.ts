@@ -15,6 +15,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { isBase64 } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
@@ -168,9 +169,11 @@ export function parseAddFont(raw: unknown): AddFontRequest {
   if (typeof r.mediaType !== "string" || !Object.hasOwn(FONT_TYPES, r.mediaType)) {
     throw new FontError("The font file must be a .woff2, .woff, .ttf or .otf");
   }
-  if (typeof r.data !== "string" || !r.data || !/^[A-Za-z0-9+/]+={0,2}$/.test(r.data)) throw new FontError("data must be base64");
+  if (typeof r.data !== "string" || !r.data) throw new FontError("data must be base64");
+  // Size first, then the alphabet without a regexp: `data` runs to megabytes (#1278).
   const bytes = Math.floor((r.data.length * 3) / 4);
   if (bytes > MAX_FONT_BYTES) throw new FontError("The font file is too large (at most 5 MB)");
+  if (!isBase64(r.data)) throw new FontError("data must be base64");
   return { source: "local", ...base, mediaType: r.mediaType as FontMediaType, data: r.data };
 }
 
@@ -250,9 +253,7 @@ export function fontTokensFile(root: string): string {
   }
   const css = files.find((f) => f.endsWith(".css"));
   if (!css) {
-    throw new FontError(
-      "Adding a font needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json \"tokens\")",
-    );
+    throw new FontError('Adding a font needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json "tokens")');
   }
   return css;
 }

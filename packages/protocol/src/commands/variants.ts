@@ -10,7 +10,15 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
-import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema } from "./shapes.js";
+import {
+  DesignFindingSchema,
+  EditTargetSchema,
+  ElementSelectionSchema,
+  FileDiffSchema,
+  OpenPlanItemSchema,
+  PageRouteSchema,
+  ReadyContextSchema,
+} from "./shapes.js";
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
 import { NeedsApprovalSchema } from "./runs.js";
@@ -37,6 +45,11 @@ export const OptionSchema = z.object({
   /** One plain-language line, shown before the summary. */
   headline: z.string().optional(),
   direction: OptionDirectionSchema.optional(),
+  /**
+   * An option made with nothing selected (#1308, OP-3): its own plan, made in its own sandbox: the screens it changes
+   * (`*`: every one) and its files. It edits no file outside them.
+   */
+  openPlan: z.object({ screens: z.array(z.string()), files: z.array(z.string()), items: z.array(OpenPlanItemSchema) }).optional(),
   /** Retry: which attempt it is (2 = retried once). */
   attempt: z.number().optional(),
   /** More like this: the letter of the option it varies. */
@@ -68,6 +81,8 @@ const UncommittedShape = { uncommittedFiles: z.number().optional(), uncommittedN
 export const ApprovedEditPlanSchema = z.object({
   steps: z.array(z.string()).min(1),
   answers: z.array(z.object({ question: z.string(), answer: z.string() })).optional(),
+  /** An open run's approved plan (#1308, OP-3): the files it edits, root-relative; it edits no other. Ignored with a selection. */
+  files: z.array(z.string().min(1).max(500)).max(50).optional(),
 });
 
 /** What a pick is judged on (E15 › RN-13 Option criteria): at most 12 words or phrases. */
@@ -75,15 +90,20 @@ export const OptionCriteriaSchema = z.array(z.string()).max(12);
 export type OptionCriteria = z.infer<typeof OptionCriteriaSchema>;
 const PickCriteriaSchema = OptionCriteriaSchema;
 
-/** The element the options change: a `selection` (the overlay's), or a ready-made `context`. */
+/**
+ * The element the options change: a `selection` (the overlay's), or a ready-made `context`; or, with nothing selected
+ * (#1308, OP-3), `target: { kind: "open" }`: each option is an open run in its own sandbox that picks its screens and files.
+ */
 const TargetShape = {
   prompt: z.string().min(1),
   selection: ElementSelectionSchema.optional(),
   context: ReadyContextSchema.optional(),
+  target: EditTargetSchema.optional(),
   /** How many options, 1 to 26. Default 3. */
   n: z.number().int().min(1).max(26).optional(),
 };
-const hasTarget = (r: { selection?: unknown; context?: unknown }) => r.selection !== undefined || r.context !== undefined;
+const hasTarget = (r: { selection?: unknown; context?: unknown; target?: { kind: string } }) =>
+  r.selection !== undefined || r.context !== undefined || r.target?.kind === "open";
 
 export const planOptionsCommand = defineCommand({
   name: "variants.plan",
@@ -91,9 +111,43 @@ export const planOptionsCommand = defineCommand({
   method: "POST",
   path: "/api/variants/plan",
   summary: "Plan `n` distinct directions for a prompt (one agent call), for the designer to review before the set is made.",
-  request: z.object(TargetShape).refine(hasTarget, "a selection or a context"),
+  request: z.object(TargetShape).refine(hasTarget, "a selection, a context, or target kind open"),
   response: z.object({ directions: z.array(OptionDirectionSchema), planned: z.boolean(), note: z.string().optional() }),
 });
+
+/**
+ * ×3 with nothing selected (#1309, OP-3): each option kept as an explore draft set on `refs/inspa/explore/<session>`
+ * (core `OptionSet`), so the decide strip can preview an option across the screens it changed.
+ */
+export const OptionSetSchema = z.object({
+  name: z.string(),
+  prompt: z.string(),
+  createdAt: z.string(),
+  criteria: z.array(z.string()).optional(),
+  options: z.array(
+    z.object({
+      /** `A`. */
+      label: z.string(),
+      /** The explore draft holding its files; absent when it changed nothing to keep. */
+      draft: z.string().optional(),
+      /** One take per changed screen, keyed by route (`*`: a file every screen shows). */
+      screens: z.array(z.object({ route: z.string(), files: z.array(z.string()) })),
+      files: z.array(z.string()),
+      plan: z.object({ screens: z.array(z.string()), files: z.array(z.string()) }),
+      summary: z.string().optional(),
+      metrics: OptionMetricsSchema.optional(),
+      verdict: z.enum(["picked", "rejected", "kept"]).optional(),
+      reasons: z.array(z.string()).optional(),
+    }),
+  ),
+  decided: z
+    .object({ picked: z.string().optional(), keptAll: z.boolean().optional(), why: z.string().optional(), at: z.string(), step: z.number().optional() })
+    .optional(),
+});
+export type OptionSet = z.infer<typeof OptionSetSchema>;
+
+/** With nothing selected (#1309): the live set's explore draft sets, or why they couldn't be kept. */
+const OptionSetShape = { optionSet: OptionSetSchema.optional(), optionSetError: z.string().optional() };
 
 export const listOptionsCommand = defineCommand({
   name: "variants.list",
@@ -102,7 +156,7 @@ export const listOptionsCommand = defineCommand({
   path: "/api/variants",
   summary: "The live set of options, empty when there is none.",
   request: NoRequestSchema,
-  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema.optional(), ...UncommittedShape }),
+  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema.optional(), ...UncommittedShape, ...OptionSetShape }),
 });
 
 export const createOptionsCommand = defineCommand({
@@ -122,8 +176,8 @@ export const createOptionsCommand = defineCommand({
       /** What the pick will be judged on (E15 › RN-13, set in the composer before ×3): kept with the set for the pick. */
       criteria: PickCriteriaSchema.optional(),
     })
-    .refine(hasTarget, "a selection or a context"),
-  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, ...UncommittedShape }),
+    .refine(hasTarget, "a selection, a context, or target kind open"),
+  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, ...UncommittedShape, ...OptionSetShape }),
 });
 
 export const regenerateOptionCommand = defineCommand({
@@ -141,6 +195,7 @@ export const regenerateOptionCommand = defineCommand({
     /** Options that couldn't be replaced (they stay), as `<id>: <reason>`. */
     failures: z.array(z.string()),
     plan: SetPlanSchema.optional(),
+    ...OptionSetShape,
   }),
 });
 
@@ -159,6 +214,7 @@ export const combineOptionsCommand = defineCommand({
     /** The new option's id. */
     combined: z.string(),
     plan: SetPlanSchema.optional(),
+    ...OptionSetShape,
   }),
 });
 
@@ -219,6 +275,17 @@ export const continueWithOptionCommand = defineCommand({
   ]),
 });
 
+export const keepAllOptionsCommand = defineCommand({
+  name: "variants.keepAll",
+  group: "variants",
+  method: "POST",
+  path: "/api/variants/keep-all",
+  summary:
+    "Keep all (#1309, OP-3): with nothing selected, every option of the live set stays an explore draft set, none is picked, and the options are removed. The working tree is untouched. 404 when there is no live set made with nothing selected.",
+  request: z.object({}),
+  response: z.object({ ok: z.literal(true), optionSet: OptionSetSchema }),
+});
+
 export const variantsCommands = [
   planOptionsCommand,
   listOptionsCommand,
@@ -226,4 +293,5 @@ export const variantsCommands = [
   regenerateOptionCommand,
   combineOptionsCommand,
   continueWithOptionCommand,
+  keepAllOptionsCommand,
 ] as const;

@@ -72,6 +72,8 @@ export interface SelectionBarProps {
   root: () => HTMLElement | null | undefined;
   /** Visible matching elements for "Like this · n" and docking under the lowest like-ring. */
   likeMatches?: readonly ElementRef[];
+  /** The one like-this count (#1191): every instance on the screen a Like this edit changes, the selection included. Defaults to `likeMatches.length`. */
+  likeCount?: number;
   /** Shared ring lifecycle state (entering | open | closing). */
   ringState?: "entering" | "open" | "closing";
   /** Commits live inline text editing when Done is pressed. */
@@ -144,7 +146,7 @@ function anchorOf(
 }
 
 export function SelectionBar(props: SelectionBarProps) {
-  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], ringState, onDoneText } = props;
+  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], likeCount, ringState, onDoneText } = props;
   const view = useViewApi();
   const editorCommands = useCommands();
   const drawSel = useView((s) => s.drawSelection);
@@ -536,7 +538,7 @@ export function SelectionBar(props: SelectionBarProps) {
   const t = activeTarget;
   const first = t.layers[0];
   const rect = first?.kind === "rect";
-  const liveMatches = t.source === "live" && t.els.length === 1 ? likeMatches.length : 0;
+  const liveMatches = t.source === "live" && t.els.length === 1 ? (likeCount ?? likeMatches.length) : 0;
   const allLike = !!likeAll && t.source === "live" && t.els.length === 1;
   const ids = controlsFor(t.kind, {
     hasParent: t.count === 1 && !!t.parentName,
@@ -1067,9 +1069,12 @@ export function SelectionBar(props: SelectionBarProps) {
           </span>
         )}
       </div>
-      <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
-        {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
-      </div>
+      {/* A drawn layer's name tab. A live element's is the overlay's (SelectionChip.tsx): one tab per selection (#1191). */}
+      {scn && (
+        <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
+          {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
+        </div>
+      )}
     </>
   );
 }
@@ -1208,7 +1213,20 @@ function Pick({
   }, [open]);
   const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
   return (
-    <span className="ed-sbar-pick" ref={wrap}>
+    <span
+      className="ed-sbar-pick"
+      ref={wrap}
+      onKeyDown={(e) => {
+        // V3-04 Esc ladder, rung 1: an open menu closes and focus goes back to its button; nothing else happens on this
+        // press. Here rather than on the menu so it holds wherever the focus is, the button included: a menu opened
+        // with the mouse leaves focus on the button, and the canvas would otherwise take the Esc and clear the selection (#1158).
+        if (e.key !== "Escape" || !open) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        wrap.current?.querySelector<HTMLElement>("[data-ctl]")?.focus();
+      }}
+    >
       <button
         type="button"
         className="ed-sbar-btn"
@@ -1220,7 +1238,12 @@ function Pick({
         {...tip(title ?? (disabled && options.length ? `${label} (${COMING})` : label))}
         disabled={disabled && options.length > 0}
         data-readout={options.length ? undefined : ""}
-        onClick={() => options.length && setOpen((o) => !o)}
+        onClick={(e) => {
+          if (!options.length) return;
+          // WebKit (Safari, the macOS app) doesn't focus a button on click: focus it, so the menu's keys (Esc) reach it.
+          e.currentTarget.focus({ preventScroll: true });
+          setOpen((o) => !o);
+        }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && options.length) {
             e.preventDefault();
@@ -1246,12 +1269,7 @@ function Pick({
           onKeyDown={(e) => {
             const xs = items();
             const at = xs.indexOf(document.activeElement as HTMLElement);
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              setOpen(false);
-              wrap.current?.querySelector<HTMLElement>("[data-ctl]")?.focus();
-            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               e.stopPropagation();
               xs[(at + (e.key === "ArrowDown" ? 1 : -1) + xs.length) % xs.length]?.focus();

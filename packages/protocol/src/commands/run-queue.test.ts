@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   cancelRunCommand,
   COMMANDS,
+  daemonRunQueueCommands,
   EnqueueRunsRequestSchema,
   enqueueRunsCommand,
   MAX_ENQUEUE_TARGETS,
   ReorderRunsRequestSchema,
   reorderRunsCommand,
+  runInLaneCommand,
   RunQueueEventSchema,
   runQueueCommands,
   RunRecordSchema,
@@ -30,10 +32,14 @@ describe("the prompt queue (#14)", () => {
   it("enqueue takes one prompt over one or many targets, with a per-run budget", () => {
     expect(enqueueRunsCommand.name).toBe("runs.enqueue");
     expect(EnqueueRunsRequestSchema.safeParse({ prompt: "make it pop", targets: ["src/Card.tsx:3"] }).success).toBe(true);
-    expect(EnqueueRunsRequestSchema.safeParse({ prompt: "make it pop", targets: ["src/A.tsx:3", "src/B.tsx:9:2"], budget: { tokens: 5000, usd: 1 } }).success).toBe(true);
+    expect(
+      EnqueueRunsRequestSchema.safeParse({ prompt: "make it pop", targets: ["src/A.tsx:3", "src/B.tsx:9:2"], budget: { tokens: 5000, usd: 1 } }).success,
+    ).toBe(true);
     expect(EnqueueRunsRequestSchema.safeParse({ prompt: "  ", targets: ["src/A.tsx:3"] }).success).toBe(false);
     expect(EnqueueRunsRequestSchema.safeParse({ prompt: "p", targets: [] }).success).toBe(false);
-    expect(EnqueueRunsRequestSchema.safeParse({ prompt: "p", targets: Array.from({ length: MAX_ENQUEUE_TARGETS + 1 }, (_, i) => `src/A.tsx:${i + 1}`) }).success).toBe(false);
+    expect(
+      EnqueueRunsRequestSchema.safeParse({ prompt: "p", targets: Array.from({ length: MAX_ENQUEUE_TARGETS + 1 }, (_, i) => `src/A.tsx:${i + 1}`) }).success,
+    ).toBe(false);
     expect(EnqueueRunsRequestSchema.safeParse({ prompt: "p", targets: ["src/A.tsx:3"], budget: { tokens: -1 } }).success).toBe(false);
     expect(enqueueRunsCommand.response.safeParse({ ok: true, runs: [run, { ...run, id: "second-run" }] }).success).toBe(true);
     expect(enqueueRunsCommand.response.safeParse({ ok: true, runs: [] }).success).toBe(false);
@@ -57,12 +63,22 @@ describe("the prompt queue (#14)", () => {
   });
 
   it("a run stopped at its ceiling says so on its record", () => {
-    expect(RunRecordSchema.safeParse({ ...run, state: "stopped", stopReason: "budget", usage: { provider: "fake", inputTokens: 200, outputTokens: 40 } }).success).toBe(true);
+    expect(
+      RunRecordSchema.safeParse({ ...run, state: "stopped", stopReason: "budget", usage: { provider: "fake", inputTokens: 200, outputTokens: 40 } }).success,
+    ).toBe(true);
     expect(RunRecordSchema.safeParse({ ...run, state: "stopped", stopReason: "tired" }).success).toBe(false);
   });
 
-  it("stays off COMMANDS until the daemon serves its routes", () => {
-    for (const c of runQueueCommands) expect(COMMANDS).not.toContain(c);
+  it("runs.runInLane takes a run id and answers with the run, now in its lane", () => {
+    expect(runInLaneCommand.request.safeParse({ id: "run-b" }).success).toBe(true);
+    expect(runInLaneCommand.request.safeParse({}).success).toBe(false);
+    expect(runInLaneCommand.response.safeParse({ ok: true, run: { ...run, state: "running", lane: "/p/.inspa/worktrees/run-b" } }).success).toBe(true);
+  });
+
+  it("is on COMMANDS where the daemon serves it: enqueue, cancel, stopAll, reorder and runInLane", () => {
+    expect(daemonRunQueueCommands.map((c) => c.name)).toEqual(["runs.enqueue", "runs.cancel", "runs.stopAll", "runs.reorder", "runs.runInLane"]);
+    for (const c of daemonRunQueueCommands) expect(COMMANDS).toContain(c);
+    expect(COMMANDS).toContain(enqueueRunsCommand);
     expect(new Set(runQueueCommands.map((c) => c.path)).size).toBe(runQueueCommands.length);
   });
 });

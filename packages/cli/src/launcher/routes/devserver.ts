@@ -17,7 +17,7 @@
  * - `POST /api/launcher/devserver/session`   make sure the dev server runs, then start the project's Inspa
  *                                            session attached to it (`inspa --url <managed url>`), so the
  *                                            editor never spawns a dev server of its own. Answers
- *                                            `{ editorUrl, server }`. A later `POST /api/launcher/open` for the
+ *                                            `{ editorUrl, server, note? }` (`note`: open.ts, #1532). A later `POST /api/launcher/open` for the
  *                                            same folder finds that session. When the editor fails to start
  *                                            and this app never had one, the app is stopped and forgotten
  *                                            (nothing is left running behind a failed open) and the reason
@@ -45,6 +45,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ENV_TARGET } from "../env.js";
+import { detectProject, nodeDetectFs } from "../../detect/index.js";
+import { openNote } from "../../support-note.js";
 import { createRedactor, diagnoseStartFailure, nodeProjectFiles } from "../../diagnose/index.js";
 import { createDevServerManager, devCommand, type DevServerManager, type DevServerStatus } from "../devserver-manager.js";
 import { detectPackageManager } from "../package-manager.js";
@@ -114,17 +116,25 @@ function entriesOf(launcher: LauncherContext): Map<string, Entry> {
   return entries;
 }
 
-/** The project's own `dev` script, or a 422 saying there is none. */
-function requireDevScript(root: string): void {
-  let scripts: Record<string, unknown> | undefined;
+/**
+ * How the launcher starts the project's app (#1388): the dev script `detectProject` picks (`dev`, or the `start` of a
+ * Create React App, ...), with `--port {port}`, or a 422 saying there is none. A Create React App takes its port from
+ * `PORT` (the manager sets it for every app), not from a flag.
+ */
+export function launcherDevCommand(root: string, pm: Parameters<typeof devCommand>[0]): string[] {
   try {
-    scripts = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { scripts?: Record<string, unknown> }).scripts;
+    JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   } catch {
     throw new OpenError(422, `${root} has no package.json Inspa can read, so it does not know how to start this app.`);
   }
-  if (typeof scripts?.dev !== "string" || !scripts.dev.trim()) {
-    throw new OpenError(422, `This project's package.json has no "dev" script, so Inspa does not know how to start the app.`);
+  const project = detectProject(root, nodeDetectFs);
+  if (!project.devScript) {
+    throw new OpenError(
+      422,
+      `This project's package.json has no "dev" script (nor a "start" script that runs its dev server), so Inspa does not know how to start the app.`,
+    );
   }
+  return devCommand(pm, project.devScript.name, project.framework === "cra" ? [] : ["--port", "{port}"]);
 }
 
 /** Why it crashed, without quoting the output (see the file header). */
@@ -152,14 +162,25 @@ function entryFor(launcher: LauncherContext, root: string): Entry {
   const entries = entriesOf(launcher);
   let entry = entries.get(root);
   if (!entry) {
-    requireDevScript(root);
-    // The manager reads `env` at every start: `withToolchain` fills it in first.
-    const env: Record<string, string> = {};
     const pm = detectPackageManager(root).name;
     // Also read at every start: `withToolchain` puts the manager's absolute path first, so what runs is what the card names.
-    const command = devCommand(pm, "dev", ["--port", "{port}"]);
+    const command = launcherDevCommand(root, pm);
+    // The manager reads `env` at every start: `withToolchain` fills it in first.
+    const env: Record<string, string> = {};
     const manager = createDevServerManager({ dir: root, pm, maxLines: MAX_LOG_LINES, env, command });
-    const made: Entry = { root, manager, total: 0, crash: null, opening: 0, leaving: false, attached: false, ownsSession: false, env, command, toolchain: null };
+    const made: Entry = {
+      root,
+      manager,
+      total: 0,
+      crash: null,
+      opening: 0,
+      leaving: false,
+      attached: false,
+      ownsSession: false,
+      env,
+      command,
+      toolchain: null,
+    };
     manager.subscribe(() => void made.total++);
     manager.onStatus((status) => {
       made.crash = status.state === "crashed" ? explainCrash(made, status) : null;
@@ -310,7 +331,9 @@ export const routes: LauncherRoute[] = [
       }
       entry.opening--;
       entry.attached = true;
-      return { body: { editorUrl: session.editorUrl, server: view(launcher, root, entry) } };
+      // What the support matrix says about the app's stack (#1532): the note `/api/launcher/open` answers too.
+      const note = openNote(root);
+      return { body: { editorUrl: session.editorUrl, server: view(launcher, root, entry), ...(note ? { note } : {}) } };
     },
   },
   {

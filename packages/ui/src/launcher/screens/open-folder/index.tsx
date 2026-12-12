@@ -15,9 +15,10 @@ function OpenFolder() {
   const field = useRef<HTMLInputElement>(null);
   const failed = failure !== null && failure.path === path.trim();
 
-  // A folder that would not open: back to the field, so it can be corrected right away.
+  // A folder that would not open: back to the field, so it can be corrected right away. One that opens on the
+  // address its app runs on (#1423) leaves focus on the address field the shell shows under the message.
   useEffect(() => {
-    if (failure) field.current?.focus();
+    if (failure && !failure.askUrl) field.current?.focus();
   }, [failure]);
 
   const submit = (e: FormEvent) => {
@@ -36,7 +37,7 @@ function OpenFolder() {
       data-testid="launcher-open"
       icon="empty"
       title="Open a project"
-      line="Choose the folder of a React app on this computer."
+      line="Choose the folder of your web app on this computer."
       action={
         pickFolder ? (
           <button type="button" className="ip-submit" autoFocus onClick={() => void pick()}>

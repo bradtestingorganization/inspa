@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { toAgentError } from "@inspa/agents";
-import { checkToolUse } from "./claude-tools.js";
+import { checkToolUse } from "@inspa/agents";
 import { assertKnownSandbox } from "@inspa/agents";
 import { resolveInside } from "@inspa/agents";
 import { variantLetter } from "@inspa/agents";
@@ -20,7 +20,7 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { applyMediaRule, parseMediaStyles } from "../breakpoints.js";
 import { applyStateRule } from "../state-rules.js";
 import { parseFixturesBrief, writeFakeFixtures } from "./fake-fixtures.js";
-import { fakeOpenEdit, fakeOpenPlan } from "./fake-open.js";
+import { fakeOpenEdit, fakeOpenPlan } from "@inspa/agents";
 import { formatOpenPlan } from "@inspa/agents";
 import { addUnionMember, copyVariantRules, parseAddVariant } from "../add-variant.js";
 
@@ -590,6 +590,39 @@ export function fakeSortLine(file: string): string {
 }
 
 /**
+ * The check pass's type check (#1143, QH-1): in a prompt, makes the FakeAgent also add a type error to the selected
+ * element's file when it is TypeScript ({@link FAKE_TYPE_ERROR_LINE}). Vite strips types, so the app still renders; the
+ * check pass's retry takes the line out again (unless `fake:stubborn`).
+ */
+export const FAKE_TYPE_ERROR_HINT = "fake:type-error";
+
+/** The line a `fake:type-error` run adds: a string where a number is declared (TS2322). */
+export const FAKE_TYPE_ERROR_LINE = 'const fakeTypeError: number = "inspa";';
+
+/**
+ * Ask first (#848): in a prompt, makes the FakeAgent also add {@link FAKE_DEP_NAME} to the project's `package.json`
+ * dependencies (creating the file when there is none), so tests can see a step or a pick held for a new dependency.
+ */
+export const FAKE_DEP_HINT = "fake:dep";
+
+/** The package a `fake:dep` run adds. Never installed or imported, so the app still runs. */
+export const FAKE_DEP_NAME = "inspa-fake-dep";
+
+/** `package.json`'s text with {@link FAKE_DEP_NAME} in its dependencies; `null` when it is there or the text is not JSON. */
+export function withFakeDep(text: string | null): string | null {
+  let pkg: Record<string, unknown>;
+  try {
+    pkg = text === null ? {} : (JSON.parse(text) as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+  if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return null;
+  const deps = pkg["dependencies"] && typeof pkg["dependencies"] === "object" ? (pkg["dependencies"] as Record<string, unknown>) : {};
+  if (FAKE_DEP_NAME in deps) return null;
+  return `${JSON.stringify({ ...pkg, dependencies: { ...deps, [FAKE_DEP_NAME]: "1.0.0" } }, null, 2)}\n`;
+}
+
+/**
  * The check pass (#444): in a prompt, makes the FakeAgent ignore the findings it is sent back with, so its retry writes
  * the same values again and the step lands marked. Without it, a retry uses the token each finding suggests.
  */
@@ -700,6 +733,8 @@ export class FakeAgent implements AgentAdapter {
         if (attempt.mode === "scoped" && task.prompt.includes(FAKE_WIDER_HINT)) {
           return { changedFiles: [], summary: `${WIDER_MARKER}: a file outside the plan (${FAKE_WIDER_HINT} in the prompt)`, usage: { ...FAKE_USAGE } };
         }
+        // OP-5 (#1448): held (and delayed) like any other edit, after its plan and before it writes.
+        await this.wait(opts);
         return fakeOpenEdit(task, opts, { ...FAKE_USAGE });
       }
       const stuck = fakeStuckFiles(task.prompt).includes(task.context.target.file);
@@ -710,6 +745,30 @@ export class FakeAgent implements AgentAdapter {
       }
       return this.edit(fakeScreenTask(task, opts.cwd), opts);
     });
+  }
+
+  /**
+   * The delay (`INSPA_FAKE_DELAY_MS`) and the hold (`INSPA_FAKE_HOLD_FILE`) every edit waits through before it writes,
+   * an open run's included (OP-5, #1448). Stop (#256) ends either at once.
+   */
+  private async wait(opts: RunOptions): Promise<void> {
+    if (this.options.delayMs) {
+      await new Promise<void>((r) => {
+        const t = setTimeout(done, this.options.delayMs);
+        function done() {
+          clearTimeout(t);
+          opts.signal?.removeEventListener("abort", done);
+          r();
+        }
+        opts.signal?.addEventListener("abort", done, { once: true });
+      });
+      throwIfAborted(opts.signal);
+    }
+    if (this.options.holdFile) {
+      // Held until the test creates the file.
+      await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
+      throwIfAborted(opts.signal);
+    }
   }
 
   private async edit(task: EditTask, opts: RunOptions): Promise<EditResult> {
@@ -740,7 +799,11 @@ export class FakeAgent implements AgentAdapter {
     emit({ type: "status", message: `FakeAgent: editing ${target.file}:${target.line}` });
     // RN-6: a prompt with `ask: <question>` makes the agent call ask_designer and wait before it edits anything.
     const asked = /\bask:\s*([^\n]+)/i.exec(task.prompt)?.[1]?.trim();
-    if (asked && opts.ask) {
+    // #1201: a question the designer already answered in this run (a check-pass retry, a one fix) is not asked again.
+    const known = asked ? task.answers?.find((a) => a.question === asked) : undefined;
+    if (known) {
+      emit({ type: "status", message: `FakeAgent: already answered "${known.answer}", not asking again` });
+    } else if (asked && opts.ask) {
       const answer = await opts.ask({ text: asked, quickAnswers: ["Yes", "No"], target: `${target.file}:${target.line}` });
       emit({ type: "status", message: `FakeAgent: the designer answered "${answer}"` });
       throwIfAborted(opts.signal);
@@ -752,24 +815,7 @@ export class FakeAgent implements AgentAdapter {
     if (task.images?.length) {
       emit({ type: "status", message: `FakeAgent: received ${task.images.length} image${task.images.length === 1 ? "" : "s"}` });
     }
-    if (this.options.delayMs) {
-      // Stop (#256) ends the wait at once.
-      await new Promise<void>((r) => {
-        const t = setTimeout(done, this.options.delayMs);
-        function done() {
-          clearTimeout(t);
-          opts.signal?.removeEventListener("abort", done);
-          r();
-        }
-        opts.signal?.addEventListener("abort", done, { once: true });
-      });
-      throwIfAborted(opts.signal);
-    }
-    if (this.options.holdFile) {
-      // Held until the test creates the file; Stop (#256) ends the hold at once, like the delay.
-      await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
-      throwIfAborted(opts.signal);
-    }
+    await this.wait(opts);
     sendMark(opts, { type: "first-output" }); // after the delay and the hold: they stand in for the model's first answer
     if (this.options.failFile) {
       const mode = await readFailMode(this.options.failFile);
@@ -858,6 +904,8 @@ export class FakeAgent implements AgentAdapter {
     for (const t of targets) byFile.set(t.file, [...(byFile.get(t.file) ?? []), t]);
     const done: string[] = [];
     const sorts = new RegExp(`(^|[^\\w:])${FAKE_SORT_HINT}(?![\\w-])`).test(task.prompt);
+    // #1143: `fake:type-error` adds a type error to a TypeScript target's file; the check's retry takes it out.
+    const typeErrs = new RegExp(`(^|[^\\w:])${FAKE_TYPE_ERROR_HINT}(?![\\w-])`).test(task.prompt);
     let first: { tag: string; edit: FakeEdit } | undefined;
     // What each target was shown as (#1592): the source around it, from its context.
     const shownOf = new Map<unknown, { source?: string | undefined; startLine?: number | undefined }>([
@@ -896,12 +944,30 @@ export class FakeAgent implements AgentAdapter {
         const line = fakeSortLine(rel);
         if (!source.includes(line)) source = `${source}${source.endsWith("\n") ? "" : "\n"}${line}\n`;
       }
+      if (typeErrs && file === target.file && /\.[cm]?tsx?$/i.test(rel)) {
+        const has = source.includes(FAKE_TYPE_ERROR_LINE);
+        if (checkFixed && has) source = source.replace(`${FAKE_TYPE_ERROR_LINE}\n`, "").replace(FAKE_TYPE_ERROR_LINE, "");
+        else if (!checkFixed && !has) source = `${source}${source.endsWith("\n") ? "" : "\n"}${FAKE_TYPE_ERROR_LINE}\n`;
+      }
       throwIfAborted(opts.signal);
       announce(abs, source);
       await writeFileAtomic(abs, source, "utf8");
       wrote(abs);
       if (!changed.includes(rel)) changed.push(rel);
       emit({ type: "file-changed", message: `Edited ${rel}`, file: rel });
+    }
+    // #848: `fake:dep` also adds a dependency to the project's package.json, once.
+    if (new RegExp(`(^|[^\\w:])${FAKE_DEP_HINT}(?![\\w-])`).test(task.prompt)) {
+      const { abs, rel } = resolveInside(opts.cwd, "package.json");
+      const next = withFakeDep(await readFile(abs, "utf8").catch(() => null));
+      if (next !== null) {
+        throwIfAborted(opts.signal);
+        announce(abs, next);
+        await writeFileAtomic(abs, next, "utf8");
+        wrote(abs);
+        if (!changed.includes(rel)) changed.push(rel);
+        emit({ type: "file-changed", message: `Edited ${rel}`, file: rel });
+      }
     }
     const { tag, edit } = first!;
     const rel = resolveInside(opts.cwd, target.file).rel;

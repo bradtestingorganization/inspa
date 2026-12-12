@@ -2,7 +2,7 @@ import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { COMMANDS } from "@inspa/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { CHECKED_WRITES, EMPTY_AS_OBJECT, MAX_CHECKED_BODY, checkBody, checkQuery, checkedWrite, queryObject } from "./command-check.js";
+import { CHECKED_WRITES, EMPTY_AS_OBJECT, MAX_CHECKED_BODY, ROUTE_REFUSALS, checkBody, checkQuery, checkedWrite, queryObject } from "./command-check.js";
 import { TOKEN_HEADER } from "./guard.js";
 import { BAD_JSON_MESSAGE, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
@@ -63,27 +63,30 @@ describe("queryObject", () => {
 
 describe("checkQuery (#11): a read's query against its command schema", () => {
   it("refuses a described read whose query the schema refuses, naming the command and the field", () => {
-    const r = checkQuery("GET", url("/api/tokens/usage"));
-    expect(r?.command.name).toBe("tokens.usage");
-    expect(r?.error).toMatch(/^tokens\.usage: invalid query: "name": /);
+    const r = checkQuery("GET", url("/api/tokens/modes"));
+    expect(r?.command.name).toBe("tokens.modes");
+    expect(r?.error).toMatch(/^tokens\.modes: invalid query: "name": /);
     expect(checkQuery("GET", url("/api/canvas/shot?w=1280&h=big"))?.error).toMatch(/"h": /);
   });
 
   it("passes a valid query, an undescribed path and a path that does not decode", () => {
-    expect(checkQuery("GET", url("/api/tokens/usage?name=--brand"))).toBeUndefined();
+    expect(checkQuery("GET", url("/api/tokens/modes?name=--brand"))).toBeUndefined();
+    expect(checkQuery("GET", url("/api/tokens/usage"))).toBeUndefined();
+    expect(checkQuery("GET", url("/api/tokens/usage?token=--brand"))).toBeUndefined();
+    expect(checkQuery("GET", url("/api/tokens/usage?token=brand"))?.error).toMatch(/"token": /);
     expect(checkQuery("GET", url("/api/not-a-command?x=1"))).toBeUndefined();
     expect(checkQuery("GET", url("/api/%E0%A4%A"))).toBeUndefined();
   });
 
   it("checks HEAD as the read it is and leaves writes alone", () => {
-    expect(checkQuery("HEAD", url("/api/tokens/usage"))).toBeDefined();
-    expect(checkQuery("POST", url("/api/tokens/usage"))).toBeUndefined();
+    expect(checkQuery("HEAD", url("/api/tokens/modes"))).toBeDefined();
+    expect(checkQuery("POST", url("/api/tokens/modes"))).toBeUndefined();
   });
 
   it("reads an empty value as no value, as the handlers do (`theme=` is no theme)", () => {
     expect(checkQuery("GET", url("/api/canvas/shot?w=1280&h=800&theme=&branch=&cache="))).toBeUndefined();
     // An empty required value is still missing.
-    expect(checkQuery("GET", url("/api/tokens/usage?name="))).toBeDefined();
+    expect(checkQuery("GET", url("/api/tokens/modes?name="))).toBeDefined();
     // A non-empty value the schema refuses is refused, empty siblings or not.
     expect(checkQuery("GET", url("/api/canvas/shot?w=1280&h=800&theme=&branch=dev"))?.error).toMatch(/"branch": /);
   });
@@ -100,11 +103,11 @@ describe("checkQuery (#11): a read's query against its command schema", () => {
 describe("the router runs the check after the guard (#11)", () => {
   it("answers a refused read 400 { ok: false, error, reason: invalid-request } before the handler runs", async () => {
     const { port, seen } = await start();
-    const r = await send(port, "/api/tokens/usage");
+    const r = await send(port, "/api/tokens/modes");
     expect(r.status).toBe(400);
     const body = JSON.parse(r.body) as { ok: boolean; error: string; reason: string };
     expect(body).toMatchObject({ ok: false, reason: "invalid-request" });
-    expect(body.error).toMatch(/^tokens\.usage: invalid query/);
+    expect(body.error).toMatch(/^tokens\.modes: invalid query/);
     expect(seen).toEqual([]);
   });
 
@@ -120,7 +123,7 @@ describe("the router runs the check after the guard (#11)", () => {
 
   it("refuses a bad HEAD without a body", async () => {
     const { port, seen } = await start();
-    const r = await send(port, "/api/tokens/usage", { method: "HEAD" });
+    const r = await send(port, "/api/tokens/modes", { method: "HEAD" });
     expect(r.status).toBe(400);
     expect(r.body).toBe("");
     expect(seen).toEqual([]);
@@ -230,7 +233,11 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
       const shape = (command.request as unknown as { shape?: Record<string, unknown> }).shape ?? {};
       const body: Record<string, unknown> = { [key]: value };
       for (const field of Object.keys(shape)) body[field] = { [key]: [value] };
-      const error = checkBody(command, bytes(JSON.stringify(body))) ?? "";
+      const refused = checkBody(command, bytes(JSON.stringify(body)));
+      // A write that refuses in its route's words sends that reply instead of the check's words (commandCheck), so
+      // that reply is what must name no sent text.
+      const own = refused ? ROUTE_REFUSALS.get(name) : undefined;
+      const error = own ? JSON.stringify(own(body) ?? "") : (refused ?? "");
       expect(error, name).not.toContain(key);
       expect(error, name).not.toContain(value);
     }

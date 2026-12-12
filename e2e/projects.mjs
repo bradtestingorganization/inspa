@@ -21,6 +21,8 @@ export const OVERRIDES = {
   // Speed budgets (#742, #794): no trace. Recording one snapshots the whole DOM of both pages around every
   // action, inside the measured window (select read 80–260 ms with it, ~25 without).
   perf: { use: { trace: "off" } },
+  // Draw perf budgets (#1348): the same, and a project of its own so .github/workflows/draw-perf.yml can name it.
+  "draw-perf": { use: { trace: "off" } },
 };
 
 /** [{ name, spec: "e2e/<file>" }] for every e2e/*.spec.ts, sorted by file name. */

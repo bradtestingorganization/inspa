@@ -103,7 +103,7 @@ test("Remove from canvas throws an explore draft away, and the toast's Undo brin
   const before = git(app, "status", "--porcelain");
   await menuItem(page, "pricing", "remove");
   await expect(frame(page, "pricing")).toHaveCount(0, { timeout: 15_000 });
-  const t = toast(page).filter({ hasText: "Removed pricing" });
+  const t = toast(page).filter({ hasText: "Threw away pricing" });
   await expect(t).toBeVisible();
   await page.screenshot({ path: info.outputPath("removed-toast.png") });
   await t.getByRole("button", { name: "Undo" }).click();
@@ -192,11 +192,11 @@ test("polish: Remove and its Undo toast in light and dark, at 1x and 2x, with re
     };
     await measure(async () => {
       await menuItem(page, "pricing", "remove");
-      await expect(toast(page).filter({ hasText: "Removed pricing" })).toBeVisible({ timeout: 15_000 });
+      await expect(toast(page).filter({ hasText: "Threw away pricing" })).toBeVisible({ timeout: 15_000 });
     });
     await page.screenshot({ path: path.join(out, `removed-${r.name}.png`) });
     await measure(async () => {
-      await toast(page).filter({ hasText: "Removed pricing" }).getByRole("button", { name: "Undo" }).click();
+      await toast(page).filter({ hasText: "Threw away pricing" }).getByRole("button", { name: "Undo" }).click();
       await expect(frame(page, "pricing")).toHaveCount(1, { timeout: 15_000 });
     });
     await page.screenshot({ path: path.join(out, `undone-${r.name}.png`) });

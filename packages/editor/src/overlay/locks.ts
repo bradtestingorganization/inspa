@@ -14,9 +14,12 @@ export function isLocked(locks: readonly string[], src: string, keyOf: (src: str
   return locks.length > 0 && locks.includes(keyOf(src));
 }
 
-/** The grey chip's label: "PageHeader · locked". */
-export function lockChip(name: string): string {
-  return `${name} · locked`;
+/**
+ * The lock chip's label (master doc › V3-03, OV-13: an ink chip with a lock icon and "Locked"). The same word for one
+ * element or several: the name is the tab's job, not the chip's.
+ */
+export function lockChip(): string {
+  return "Locked";
 }
 
 /** What the polite live region says when L changes a lock. */

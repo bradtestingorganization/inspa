@@ -21,12 +21,17 @@
  *     that only reads `step` keeps working; a client opts in once it can show the held answer.
  *   POST /api/variants/regenerate { id, mode: "retry" | "more" } → { variants, replaced, failures, plan }  (#444)
  *   POST /api/variants/combine { picks: [{ id, hunks }], note? } → { variants, combined, plan }  (#472)
+ *   POST /api/variants/keep-all                              → { ok, optionSet }  (#1309: nothing selected, every
+ *                                                              option stays an explore draft set; none is picked)
+ * With nothing selected (#1309, OP-3), POST/GET /api/variants also answer `optionSet`: each option kept as an explore
+ * draft set on refs/inspa/explore/<session> ({ label, draft, screens: [{ route, files }], files, plan, metrics }), and
+ * a pick lands the option as one step and marks the others Rejected (`kept`).
  *
  * Regenerate (#444): `retry` rebuilds one option with its same direction on a new branch and
  * removes the old one; `more` keeps option `id` and replaces every other option with a close
  * variation that starts from its code. Retries of different options run at the same time and
  * don't hold the board lock; while any runs, Pick / Hand off / a new set / More like this answer 409.
- *   POST /api/session/handoff { exclude?: number[], notes?, excludeNotes?: noteId[], commitPerStep?, flowReports? }
+ *   POST /api/session/handoff { exclude?: number[], notes?, excludeNotes?: noteId[], commitPerStep?, push?, flowReports? }
  *                                                            → { handoff, kept }   (#221)
  *
  * The session handoff (#221) builds one `inspa/<session>` branch and draft PR from the
@@ -98,7 +103,9 @@ import type {
 import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
-import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
+import { handoffIdProblem } from "./handoff-body.js";
+import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
+import { parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
 import { inEditRequest } from "./source-rev.js";
@@ -272,6 +279,7 @@ function publicVariant(v: Variant) {
     summary: v.summary,
     ...(v.headline ? { headline: v.headline } : {}),
     ...(v.direction ? { direction: v.direction } : {}),
+    ...(v.openPlan ? { openPlan: v.openPlan } : {}),
     ...(v.attempt ? { attempt: v.attempt } : {}),
     ...(v.basedOn ? { basedOn: v.basedOn } : {}),
     ...(v.combinedFrom ? { combinedFrom: v.combinedFrom } : {}),
@@ -295,6 +303,9 @@ function publicPlan(plan: VariantPlan | undefined) {
   if (!plan) return undefined;
   return { planned: plan.planned, ...(plan.note ? { note: plan.note } : {}) };
 }
+
+/** What an open run is told about the project (#1133): core's `openRunContext`. */
+type OpenRunContext = ReturnType<typeof core.openRunContext>["openRun"];
 
 /** Build the agent context for an overlay selection, like `POST /api/edit` does. */
 function contextFromSelection(root: string, raw: unknown): EditContext {
@@ -360,50 +371,6 @@ export function worktreePreview(start: DevServerStarter = frameworkDevServer()):
   };
 }
 
-/**
- * `flowReports` (#1379): the canvas's reports of the flows the session touched, for the PR body.
- * Only the report's own words are accepted for a state cell; anything else is a 400.
- */
-function flowReportList(v: unknown): core.FlowReportInput[] {
-  if (v === undefined || v === null) return [];
-  const bad = () => new HttpError(400, `"flowReports" must be a list of { name, summary, rows }`);
-  if (!Array.isArray(v)) throw bad();
-  const cells = core.FLOW_REPORT_CELLS as readonly string[];
-  const count = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : 0);
-  return (v as unknown[]).slice(0, core.MAX_FLOW_REPORTS).map((x) => {
-    const o = x as Record<string, unknown> | null;
-    if (!o || typeof o.name !== "string" || !Array.isArray(o.rows)) throw bad();
-    const s = (o.summary ?? {}) as Record<string, unknown>;
-    const rows = (o.rows as unknown[]).slice(0, core.MAX_FLOW_REPORT_ROWS + 1).map((y) => {
-      const r = y as Record<string, unknown> | null;
-      if (!r || typeof r.step !== "string") throw bad();
-      const cell = (c: unknown) => {
-        if (typeof c !== "string" || !cells.includes(c)) throw bad();
-        return c as core.FlowReportCellText;
-      };
-      return {
-        step: r.step,
-        live: cell(r.live),
-        loading: cell(r.loading),
-        empty: cell(r.empty),
-        error: cell(r.error),
-        offSystem: typeof r.offSystem === "number" && Number.isInteger(r.offSystem) && r.offSystem >= 0 ? r.offSystem : null,
-        changed: typeof r.changed === "string" ? r.changed : "—",
-        ...(r.deadEnd === true ? { deadEnd: true } : {}),
-      };
-    });
-    return { name: o.name, summary: { steps: count(s.steps), branches: count(s.branches), deadEnds: count(s.deadEnds) }, rows };
-  });
-}
-
-function excludeList(v: unknown): number[] {
-  if (v === undefined || v === null) return [];
-  if (!Array.isArray(v) || !v.every((n) => typeof n === "number" && Number.isInteger(n) && n > 0)) {
-    throw new HttpError(400, `"exclude" must be a list of step numbers`);
-  }
-  return v as number[];
-}
-
 export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   // Dev servers for options and previews pick `next dev` or Vite per worktree (#1083).
   const opts = { ...options, startDevServer: options.startDevServer ?? frameworkDevServer() };
@@ -431,8 +398,67 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   let lastContext: EditContext | undefined;
   /** Plan first (#736): the approved plan the live options carry out (kept for Retry / More like this). */
   let lastApproved: ApprovedPlan | undefined;
+  /** The last set's open run (#1308): nothing was selected; Retry, More like this and Combine stay open runs. */
+  let lastOpenRun: OpenRunContext | undefined;
   /** Decision memory (#686, E15 › RN-13): the criteria set in the composer before ×3, kept with the live set. */
   let lastCriteria: string[] | undefined;
+  /**
+   * OP-3 drafts (#1309): the live open set's name on the explore ref. Each option of an open ×3 is kept as an explore
+   * draft set (`core.keepOpenOptions`) as soon as it is made, so the decide strip can preview it across screens.
+   */
+  let lastOptionSet: string | undefined;
+  let lastOptionSetError: string | undefined;
+
+  /**
+   * Keep the live open options as explore draft sets (#1309), replacing the set's earlier drafts (after a Retry or a
+   * Combine). Best effort: a failure is reported with the options, never fails them. Never touches the working tree.
+   */
+  async function keepOpenSet(): Promise<void> {
+    lastOptionSetError = undefined;
+    if (!lastOpenRun || !opts.session || variants.length === 0) return;
+    try {
+      const session = await opts.session.ensure();
+      let name = lastOptionSet;
+      if (name) {
+        const old = await core.readOptionSet(opts.root, session.id, name);
+        const ids = (old?.options ?? []).map((o) => o.draft).filter((d): d is string => !!d);
+        if (ids.length) await core.deleteExploreDrafts(opts.root, session.id, ids);
+      } else {
+        const base = core.slugify(lastPrompt).slice(0, 40).replace(/-+$/, "") || "options";
+        name = base;
+        for (let i = 2; await core.readOptionSet(opts.root, session.id, name); i++) name = `${base}-${i}`;
+      }
+      await core.keepOpenOptions(opts.root, {
+        session: session.id,
+        name,
+        prompt: lastPrompt,
+        options: variants.map((v) => ({
+          letter: v.letter,
+          baseCommit: v.baseCommit,
+          branch: v.branch,
+          ...(v.openPlan ? { openPlan: v.openPlan } : {}),
+          ...(v.direction ? { direction: v.direction } : {}),
+          ...(v.summary ? { summary: v.summary } : {}),
+          ...(v.headline ? { headline: v.headline } : {}),
+          ...(v.metrics ? { metrics: v.metrics } : {}),
+        })),
+        ...(lastCriteria?.length ? { criteria: lastCriteria } : {}),
+      });
+      lastOptionSet = name;
+    } catch (e) {
+      lastOptionSetError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** `{ optionSet }` for the live open set (#1309): per option its label, screens with their takes, files and metrics. */
+  async function optionSetField(): Promise<Record<string, unknown>> {
+    if (lastOptionSetError) return { optionSetError: lastOptionSetError };
+    if (!lastOptionSet || !opts.session) return {};
+    const session = opts.session.current();
+    if (!session) return {};
+    const set = await core.readOptionSet(opts.root, session.id, lastOptionSet).catch(() => undefined);
+    return set ? { optionSet: set } : {};
+  }
   let busy = false;
   /** Options being retried / made more like (#444), by id: they run outside `busy`. */
   const regenerating = new Map<string, "retry" | "more">();
@@ -501,34 +527,91 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     await compareBase.stop();
   };
 
+  /**
+   * Nothing selected (#1308, OP-3): `target: { kind: "open" }` with no selection or context. The run is anchored on the
+   * app's entry (as `POST /api/edit`'s open run) and carries the open-run context; undefined for any other request.
+   */
+  function readOpenTarget(body: Record<string, unknown>): { openRun: OpenRunContext; anchor: string } | undefined {
+    if (body["selection"] !== undefined || body["context"] !== undefined || body["target"] === undefined) return undefined;
+    let target: OpenTarget | undefined;
+    try {
+      target = parseOpenTarget(body["target"]);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+    const { openRun, anchor } = core.openRunContext(opts.root, target);
+    if (!anchor) throw new HttpError(422, "Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
+    return { openRun, anchor };
+  }
+
+  /** An open run's `file:line` anchor as a server-made selection token (#1387); the plain location when none can be made. */
+  function openAnchorSrc(anchor: string): string {
+    const [, file = anchor, line = "1"] = /^(.+):(\d+)$/.exec(anchor) ?? [];
+    return core.screenSelectionSrc(opts.root, { page: { file, line: Number(line) } });
+  }
+
   function readRequest(body: Record<string, unknown>) {
     const prompt = str(body, "prompt", true)!;
-    const context = body["selection"] !== undefined ? contextFromSelection(opts.root, body["selection"]) : (body["context"] as EditContext | undefined);
+    const open = readOpenTarget(body);
+    // An open run's anchor is a selection token the server makes itself, as `POST /api/edit`'s is (#1387), so a
+    // zero-config app takes it.
+    const context = open
+      ? contextFromSelection(opts.root, { src: openAnchorSrc(open.anchor) })
+      : body["selection"] !== undefined
+        ? contextFromSelection(opts.root, body["selection"])
+        : (body["context"] as EditContext | undefined);
     if (!context || typeof context !== "object" || !context.target?.file || !context.target.line) {
       throw new HttpError(400, `"context.target" with file and line (or a "selection" with src) is required`);
     }
     // A ready-made context names its element as an object, which no token can come with: in a session
     // whose locations are read at run time it cannot be proven, and is refused (#1422).
-    if (body["selection"] === undefined) core.refuseUnprovable(opts.root, context.target);
+    if (body["selection"] === undefined && !open) core.refuseUnprovable(opts.root, context.target);
     const n = body["n"] === undefined ? 3 : Number(body["n"]);
     if (!Number.isInteger(n) || n < 1 || n > 26) throw new HttpError(400, `"n" must be an integer from 1 to 26`);
-    return { prompt, context, n };
+    return { prompt, context, n, ...(open ? { openRun: open.openRun } : {}) };
   }
 
   async function postPlan(body: Record<string, unknown>) {
-    const { prompt, context, n } = readRequest(body);
+    const { prompt, context, n, openRun } = readRequest(body);
+    // Nothing selected (#1308): no element to plan directions for; each option plans its own screens and files.
+    if (openRun) {
+      const directions = Array.from({ length: n }, (_, i) => ({ name: `Option ${String.fromCharCode(65 + (i % 26))}`, changes: [] as string[] }));
+      return { directions, planned: false, note: "Nothing was selected: each option picks the screens and files it changes." };
+    }
     const plan = await core.planVariants({ agent: agentFor("plan"), prompt, context, n, cwd: opts.root });
     return { directions: plan.directions, planned: plan.planned, ...(plan.note ? { note: plan.note } : {}) };
   }
 
   /** Plan first (#736): `POST /api/edit-plan { prompt, selection | context }` → `{ plan }`. Never edits. */
   async function postEditPlan(body: Record<string, unknown>) {
+    // Plan first with nothing selected (#1308, OP-3): the open run's plan step alone; approving sends `plan.files` to
+    // `POST /api/edit` with the same target, and that run edits only those files.
+    const open = readOpenTarget(body);
+    if (open) {
+      const prompt = str(body, "prompt", true)!;
+      const { openRun, anchor } = open;
+      try {
+        return { plan: await core.planOpenEdit({ agent: agentFor("plan"), prompt, openRun, anchor, cwd: opts.root }) };
+      } catch (e) {
+        if (e instanceof core.EditPlanError) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
     const { prompt, context } = readRequest(body);
     try {
       return { plan: await core.planEdit({ agent: agentFor("plan"), prompt, context, cwd: opts.root }) };
     } catch (e) {
       if (e instanceof core.EditPlanError) throw new HttpError(422, e.message);
       throw e;
+    }
+  }
+
+  /** An approved open plan's files (#1308) in a request body: root-relative, inside the project. */
+  function readPlanFiles(body: Record<string, unknown>): string[] {
+    try {
+      return parsePlanFiles((body["plan"] as { files?: unknown } | null)?.files);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
     }
   }
 
@@ -562,8 +645,22 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const slug = str(body, "slug") ?? core.slugify(prompt);
     const agent = agentFor("options");
     const approved = readApprovedPlan(body);
+    // Nothing selected (#1308, OP-3): every option is an open run in its own sandbox. It plans there (its screens and
+    // files) and edits only those; with an approved plan's `files`, every option keeps to those.
+    let openRun = req.openRun;
+    if (openRun && approved) {
+      const files = readPlanFiles(body);
+      if (files.length) openRun = { ...openRun, plan: { items: files.map((file) => ({ file })) } };
+    }
     let plan: VariantPlan;
-    if (approved && body["directions"] === undefined) {
+    if (openRun && !approved && body["directions"] === undefined) {
+      // No element to plan directions for: each option is its own take, planned in its own sandbox.
+      plan = {
+        directions: Array.from({ length: n }, (_, i) => ({ name: `Option ${String.fromCharCode(65 + (i % 26))}`, changes: [] })),
+        planned: false,
+        note: "Nothing was selected: each option picks the screens and files it changes.",
+      };
+    } else if (approved && body["directions"] === undefined) {
       // Plan first (#736): every option carries out the approved plan, each as a distinct take on it.
       plan = {
         directions: Array.from({ length: n }, (_, i) => ({ name: `Option ${String.fromCharCode(65 + (i % 26))}`, changes: [] })),
@@ -595,7 +692,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       root: opts.root,
       n,
       slug,
-      task: { prompt, context, ...(approved ? { plan: approved } : {}) },
+      task: { prompt, context, ...(approved ? { plan: approved } : {}), ...(openRun ? { openRun } : {}) },
       // Directions without changes (the fallback's "Option A", …) run as "a distinct take".
       directions: plan.directions,
       agent,
@@ -609,9 +706,17 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     lastSource = context.target;
     lastContext = context;
     lastApproved = approved;
+    lastOpenRun = openRun;
     lastCriteria = criteria;
+    lastOptionSet = undefined;
+    await keepOpenSet();
     publishMeasured("made");
-    return { variants: variants.map(publicVariant), plan: publicPlan(plan), ...uncommittedField(lastUncommitted, lastFrom) };
+    return {
+      variants: variants.map(publicVariant),
+      plan: publicPlan(plan),
+      ...uncommittedField(lastUncommitted, lastFrom),
+      ...(await optionSetField()),
+    };
   }
 
   /** Retry one option, or More like this (#444). Runs outside the board lock; see `handle`. */
@@ -635,7 +740,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         root: opts.root,
         variants,
         id,
-        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
+        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}), ...(lastOpenRun ? { openRun: lastOpenRun } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),
@@ -645,7 +750,15 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       const fresh = new Map(r.variants.map((v) => [v.id, v]));
       variants = variants.map((v) => (r.replaced[v.id] ? fresh.get(r.replaced[v.id]!)! : v));
       if (Object.keys(r.replaced).length) publishMeasured(mode === "retry" ? "retried" : "more");
-      return { variants: variants.map(publicVariant), replaced: r.replaced, failures: r.failures, plan: publicPlan(lastPlan) };
+      // OP-3 drafts (#1309): the open set's explore drafts follow the replaced options.
+      if (Object.keys(r.replaced).length) await keepOpenSet();
+      return {
+        variants: variants.map(publicVariant),
+        replaced: r.replaced,
+        failures: r.failures,
+        plan: publicPlan(lastPlan),
+        ...(await optionSetField()),
+      };
     } finally {
       for (const x of ids) regenerating.delete(x);
     }
@@ -669,7 +782,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         variants,
         picks,
         ...(note ? { note } : {}),
-        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
+        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}), ...(lastOpenRun ? { openRun: lastOpenRun } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),
@@ -677,7 +790,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       });
       variants = r.variants;
       publishMeasured("combined");
-      return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan) };
+      await keepOpenSet();
+      return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan), ...(await optionSetField()) };
     } catch (e) {
       if (e instanceof core.CombineError) throw new HttpError(400, e.message);
       throw e;
@@ -702,7 +816,9 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const pickConditions = shotConditions(parseShotView(body.view), pickRoute);
     // Flow-level options (#258): `keepRejected: true` (the session's name as the pick's name) or a name keeps
     // the options that lost as Rejected explore drafts on `refs/inspa/explore/<session>`, never in the tree.
-    const keepName = keepRejectedName(body["keepRejected"], session.name);
+    // OP-3 drafts (#1309): an open set's options are already explore drafts; the pick marks the losers below instead.
+    const openSet = lastOptionSet;
+    const keepName = openSet ? undefined : keepRejectedName(body["keepRejected"], session.name);
     const why = str(body, "why");
     // Decision memory (#686): criteria added at the pick replace the composer's; the votes and why each loser lost.
     const decision = decisionFields({ criteria: body["criteria"], votes: body["votes"], rejected: body["rejected"] });
@@ -710,10 +826,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     let kept: { ref: string; takes: core.KeptTake[] } | undefined;
     let keptError: string | undefined;
     try {
-      // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
+      // Ask first (#142, #848) and Visual only (#239): an option the ask-first rules stop (too many files, a new
+      // dependency, a locked element, a change to behaviour) is held for approval, not applied (approve lands it).
       // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
       const controls = core.readAgentControls(opts.root);
-      if (hold && (core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange) || core.holdsForFiles(controls.approval, picked.changedFiles))) {
+      const asked = hold ? await core.optionAskFirst(opts.root, picked, controls) : undefined;
+      if (asked?.verdict.needsApproval) {
         const needsApproval = await core.holdOption({
           session,
           variant: picked,
@@ -722,6 +840,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
           ...(lastSource?.component ? { component: lastSource.component } : {}),
           rules: controls.approval,
+          ...asked,
         });
         variants = [];
         lastPlan = undefined;
@@ -741,6 +860,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
                 ...(criteria?.length ? { criteria } : {}),
                 ...(decision.votes?.length ? { votes: decision.votes } : {}),
                 ...(decision.rejected ? { rejected: decision.rejected } : {}),
+                // DX-8 (#1313): the losers remember the screen they were options for, so its explore pile finds them.
+                ...(pickRoute ? { parent: { route: pickRoute } } : {}),
                 done: (k: core.KeepRejectedOptionsResult | undefined, e?: unknown) => {
                   if (k) kept = { ref: k.ref, takes: k.takes };
                   if (e !== undefined) keptError = e instanceof Error ? e.message : String(e);
@@ -778,6 +899,32 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       variants = [];
       lastPlan = undefined;
       lastCriteria = undefined;
+      if (openSet) {
+        // OP-3 drafts (#1309): the pick landed as one step; its explore draft goes, the others stay Rejected with the
+        // criteria and reasons, and the pick's record lists every take. Best effort: the pick already happened.
+        lastOptionSet = undefined;
+        try {
+          const set = await core.pickOpenOption(opts.root, session.id, openSet, {
+            picked: picked.letter,
+            ...(why ? { why } : {}),
+            ...(criteria?.length ? { criteria } : {}),
+            ...(decision.rejected ? { rejected: decision.rejected } : {}),
+            step: session.cur,
+          });
+          kept = {
+            ref: core.exploreRef(session.id),
+            takes: set.options.map((o) => ({
+              option: o.label,
+              letter: o.label,
+              verdict: o.verdict === "picked" ? "picked" : "rejected",
+              ...(o.draft && o.verdict !== "picked" ? { explore: o.draft } : {}),
+              files: o.verdict === "picked" ? [] : o.files,
+            })),
+          };
+        } catch (e) {
+          keptError = e instanceof Error ? e.message : String(e);
+        }
+      }
       const note = await keepPickNote(session, picked, str(body, "notes"));
       return {
         ok: true,
@@ -791,6 +938,21 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       throw e;
     }
+  }
+
+  /**
+   * Keep all (#1309, OP-3): every option of the live open set stays an explore draft set, none is picked, and the
+   * options' sandboxes are removed. The working tree is untouched. 404 when there is no live open set.
+   */
+  async function postKeepAll(_body: Record<string, unknown>) {
+    const name = lastOptionSet;
+    const session = opts.session?.current();
+    if (!name || !session || variants.length === 0) throw new HttpError(404, "No live options to keep. Create options with nothing selected first.");
+    const set = await core.keepAllOpenOptions(opts.root, session.id, name);
+    lastOptionSet = undefined;
+    lastCriteria = undefined;
+    await close();
+    return { ok: true, optionSet: set };
   }
 
   /** #258: the pick's name its losing options are kept under: a name as given, or the session's name for `true`. */
@@ -852,7 +1014,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   }
 
   async function postHandoff(body: Record<string, unknown>) {
-    const id = str(body, "id", true)!;
+    // The same rule the router's command check refuses with (handoff-body.ts, #12).
+    const idProblem = handoffIdProblem(body);
+    if (idProblem) throw new HttpError(400, idProblem);
+    const id = body.id as string;
     const picked = variants.find((v) => v.id === id);
     if (!picked) throw new HttpError(404, `No live variant "${id}". Create variants first.`);
     const handoff = opts.handoff ?? core.handoff;
@@ -893,20 +1058,20 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     if (state.isBusy() || core.isEditRunning(opts.root)) {
       throw new HttpError(409, "An edit is still running. Wait for it to finish, then try again.");
     }
-    const exclude = excludeList(body.exclude);
+    // The body's rules (session-handoff-body.ts) are the router's command check's too (#12): it refuses a body here
+    // in these words before the route runs. Which steps the session has is the route's alone.
+    let read: SessionHandoffBody;
+    try {
+      read = readSessionHandoffBody(body);
+    } catch (e) {
+      if (e instanceof SessionHandoffBodyError) throw new HttpError(400, e.message);
+      throw e;
+    }
+    const { exclude, notes, flowReports, prototypes } = read;
     const bad = exclude.filter((n) => n > session.cur);
     if (bad.length) throw new HttpError(400, `No step ${bad.join(", ")} in this session (steps 1..${session.cur}).`);
-    if (body.commitPerStep !== undefined && typeof body.commitPerStep !== "boolean") {
-      throw new HttpError(400, `"commitPerStep" must be true or false`);
-    }
-    const notes = str(body, "notes");
-    const flowReports = flowReportList(body.flowReports);
-    const prototypes = promotionList(body.prototypes);
     // Pinned designer notes (#290): all ticked by default; `excludeNotes` lists unticked note ids.
-    if (body.excludeNotes !== undefined && (!Array.isArray(body.excludeNotes) || body.excludeNotes.some((x) => typeof x !== "string"))) {
-      throw new HttpError(400, `"excludeNotes" must be a list of note ids`);
-    }
-    const skipNotes = new Set((body.excludeNotes as string[] | undefined) ?? []);
+    const skipNotes = new Set(read.excludeNotes);
     const pinnedNotes = (await core.listNotes(session)).filter((x) => !skipNotes.has(x.id));
     // A session opened from a pull request (#1668, launcher/pull-request.ts) adds to that PR's branch.
     const fromPr = await pullRequestOfBranch();
@@ -928,7 +1093,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         ...(pinnedNotes.length ? { pinnedNotes } : {}),
         ...(flowReports.length ? { flowReports } : {}),
         exclude,
-        ...(body.commitPerStep ? { commitPerStep: true } : {}),
+        ...(read.commitPerStep ? { commitPerStep: true } : {}),
+        ...(read.push ? { push: true } : {}),
         ...(prototypes.length ? { prototypes } : {}),
         ...(before && afterUrl ? { beforeUrl: before.url, afterUrl } : {}),
         // Tickets (#1359): a session started from an issue says `Closes #n` in its PR.
@@ -937,6 +1103,17 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       });
       if (fromPr && !fromPr.existingPr && !result.warning) {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
+      }
+      if (read.push) {
+        // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
+        const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;
+        if (result.pushed && openPr && !result.addedToPr) {
+          delete result.compareUrl;
+          Object.assign(result, { prUrl: openPr, addedToPr: openPr });
+        }
+        // Only a push that happened is a hand-off: a failed one leaves the card as it was.
+        if (result.pushed) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
+        return { handoff: result, kept: result.branch };
       }
       // Sessions view (#1378): the session remembers its handoff (branch, PR, step), so its status
       // is read from that and the PR, never typed. A failed write only leaves the card on "Draft".
@@ -949,25 +1126,6 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     } finally {
       await before?.stop().catch(() => undefined);
     }
-  }
-
-  /** `prototypes` (#437): `[{ slug, file, route }]`, the prototype screens to promote to real pages. */
-  function promotionList(v: unknown): core.PrototypePromotion[] {
-    if (v === undefined) return [];
-    if (!Array.isArray(v)) throw new HttpError(400, `"prototypes" must be a list of { slug, file, route }`);
-    const out: core.PrototypePromotion[] = [];
-    for (const x of v as unknown[]) {
-      const o = x as Record<string, unknown> | null;
-      if (!o || typeof o.slug !== "string" || typeof o.file !== "string" || typeof o.route !== "string")
-        throw new HttpError(400, `"prototypes" must be a list of { slug, file, route }`);
-      const file = o.file.trim().replace(/^\.\//, "");
-      const route = o.route.trim();
-      if (!core.validPromotionFile(file)) throw new HttpError(400, `"${o.file}" isn't a page file path (a .tsx or .jsx file inside the project).`);
-      if (!core.validPromotionRoute(route)) throw new HttpError(400, `"${o.route}" isn't a route like /billing.`);
-      if (out.some((p) => p.slug === o.slug || p.file === file)) throw new HttpError(400, `Each prototype and page file can be promoted once.`);
-      out.push({ slug: o.slug, file, route });
-    }
-    return out;
   }
 
   /**
@@ -1155,11 +1313,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       throw new HttpError(500, `Couldn't start a design session: ${e instanceof Error ? e.message : String(e)}`);
     }
     try {
-      // Visual only (#239): a preview whose edit changes behaviour is held for approval, not kept (approve lands it).
-      // Only when the client says it can show the held answer: otherwise it is kept flagged, as before.
+      // Ask first (#142, #848) and Visual only (#239): a preview the ask-first rules stop is held for approval, not
+      // kept (approve lands it). Only when the client says it can show the held answer: otherwise it is kept flagged.
       const controls = core.readAgentControls(opts.root);
-      if (hold && (core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange) || core.holdsForFiles(controls.approval, p.variant.changedFiles))) {
-        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval });
+      const asked = hold ? await core.optionAskFirst(opts.root, p.variant, controls) : undefined;
+      if (asked?.verdict.needsApproval) {
+        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval, ...asked });
         preview = undefined;
         return { ok: true, needsApproval, session: publicSession(session) };
       }
@@ -1234,6 +1393,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       "/api/variants/continue": postContinue,
       "/api/variants/regenerate": postRegenerate,
       "/api/variants/combine": postCombine,
+      "/api/variants/keep-all": postKeepAll,
       "/api/handoff": postHandoff,
       "/api/component-preview": postPreview,
       "/api/component-preview/keep": postPreviewKeep,
@@ -1247,6 +1407,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           variants: variants.map(publicVariant),
           plan: publicPlan(lastPlan),
           ...uncommittedField(variants.length ? lastUncommitted : 0, lastFrom),
+          ...(variants.length ? await optionSetField() : {}),
         });
         return true;
       }

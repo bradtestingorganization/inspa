@@ -401,11 +401,15 @@ export interface AgentSetup {
 export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, setup: AgentSetup | null, recheck?: () => void): ComposerCommands {
   // Kept in a ref, read when the @ list opens: their arrival re-renders nothing (the editor's commands stay the same
   // object, so nothing under them churns while the canvas loads).
+  // An @ list already open when they land is told (`onMentionables`), and re-reads them itself.
   const mentions = useRef<readonly Mention[]>([]);
+  const mentionsLanded = useRef(new Set<() => void>());
   useEffect(() => {
     let live = true;
     void hostMentionables(api).then((m) => {
-      if (live) mentions.current = m;
+      if (!live) return;
+      mentions.current = m;
+      for (const on of [...mentionsLanded.current]) on();
     });
     return () => {
       live = false;
@@ -464,7 +468,26 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
       ...(skills.length ? { skills } : {}),
       ...(spend !== null ? { agentSpend: { today: spend } } : {}),
       ...(signInFix && recheck ? { recheckAgent: recheck } : {}),
+      // #1442: Sign in runs the agent's own login through the daemon, then reads the sign-in again.
+      ...(signInFix && setup?.agent && api.signInAgent
+        ? {
+            signIn: async (apiKey?: string) => {
+              try {
+                await api.signInAgent!(setup.agent!, apiKey);
+              } finally {
+                recheck?.();
+              }
+            },
+          }
+        : {}),
       mentionables: () => mentions.current,
+      onMentionables: (changed: () => void) => {
+        const set = mentionsLanded.current;
+        set.add(changed);
+        return () => {
+          set.delete(changed);
+        };
+      },
       // CM-3a: the selection as rendered, shot by the daemon's screenshot browser (`POST /api/export-image`).
       ...(api.exportImage
         ? {
@@ -485,6 +508,6 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
           }
         : {}),
     }),
-    [prompt, agent, offline, signInFix, recheck, skills, spend, api, doc],
+    [prompt, agent, offline, signInFix, recheck, skills, spend, api, doc, setup?.agent],
   );
 }

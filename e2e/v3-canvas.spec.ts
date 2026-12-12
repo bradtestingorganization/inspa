@@ -62,6 +62,8 @@ async function open(page: Page, query = "") {
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
+      // The first-edit hint (#1393) would sit over the canvas top: these pictures are of a project already used.
+      localStorage.setItem("inspa.hint.first-edit.Ledgerly", "1");
     } catch {
       // Storage blocked: the toast just shows.
     }
@@ -185,6 +187,26 @@ test.describe("reduced motion", () => {
     expect(shift).toBeGreaterThan(50);
     expect(after.x - before.x).toBeCloseTo(shift, 0);
     expect(after.y).toBeCloseTo(before.y, 0);
+    // The inspector opening while Screens stays open keeps every frame clear of both (#1157), and closing it (Esc)
+    // keeps the camera (V3-07 MO-INS-2).
+    await selectFrame(page, "s1");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    const insp = await boxOf(page.getByTestId("editor-inspector"));
+    const side = await boxOf(page.getByTestId("editor-side"));
+    for (const id of ["s1", "s2", "s3", "s4"]) {
+      const f = await boxOf(frame(page, id));
+      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(insp.x);
+    }
+    const opened = await boxOf(frame(page, "s1"));
+    await page.keyboard.press("Escape");
+    // Closing, or gone once its exit fade ends.
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
+      .not.toBe("open");
+    await cameraStill(page);
+    expect((await boxOf(frame(page, "s1"))).x, "the camera stays where the inspector's open left it").toBeCloseTo(opened.x, 0);
     // Closing it pans back.
     await page.getByTestId("rail-screens").click();
     await expect(page.getByTestId("editor-panel")).toHaveCount(0);
@@ -192,12 +214,148 @@ test.describe("reduced motion", () => {
     expect((await boxOf(frame(page, "s1"))).x).toBeCloseTo(before.x, 0);
   });
 
+  test("T-CV-05 / MO-CV-3: selecting a frame opens the inspector, and no other frame ends under it, without ⇧1 (#1157)", async ({ page }) => {
+    // The audit's repro: first open's fit, then a click on a left-hand frame's header opens the inspector over the
+    // right-hand frames. The selected frame is clear already, so MO-INS-1 doesn't move; the canvas makes the room.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-1-first-open.png") });
+    await selectFrame(page, "s1");
+    const insp = page.getByTestId("editor-inspector");
+    await expect(insp).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-2-inspector-open.png") });
+    const i = await boxOf(insp);
+    const rail = await boxOf(page.getByTestId("editor-side"));
+    for (const id of ["s1", "s2", "s3", "s4"]) {
+      const f = await boxOf(frame(page, id));
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(i.x);
+      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(rail.x + rail.width);
+    }
+    // Deselecting keeps the camera (V3-07 MO-INS-2).
+    const s1 = await boxOf(frame(page, "s1"));
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
+      .not.toBe("open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-3-deselected.png") });
+    const back = await boxOf(frame(page, "s1"));
+    expect(back.x).toBeCloseTo(s1.x, 0);
+    expect(back.width).toBeCloseTo(s1.width, 0);
+  });
+
+  test("T-CV-05 / MO-LS-4: two frames selected, the second under where the Screens panel opens: the panel moves it clear (#1157 part 5)", async ({ page }) => {
+    // Invoices then Customers selected (Invoices is the first, view.selected), Customers parked at x 120 where the panel
+    // will open. The canvas yields to the chrome for a covered selection, so the rail's MO-LS-4 has to shift for
+    // Customers too, not only for the first selected frame.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    await selectFrame(page, "s2");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    await header(page, "s3").click({ position: { x: 24, y: 10 }, modifiers: ["Shift"] });
+    await expect(frame(page, "s3")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await cameraStill(page);
+    // Pan so Customers' left edge sits at x 120 (under where the panel opens) and Invoices stays right of it.
+    const s3 = await boxOf(frame(page, "s3"));
+    await page.mouse.move(700, 450);
+    await page.mouse.wheel(s3.x - 120, 0);
+    await cameraStill(page);
+    const before = await boxOf(frame(page, "s3"));
+    const first = await boxOf(frame(page, "s2"));
+    expect(before.x, "Customers parked where the panel opens").toBeCloseTo(120, 0);
+    expect(first.x, "Invoices, the first selected frame, is right of the panel's edge").toBeGreaterThan(305 + 24);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-6-two-selected-before.png") });
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-7-two-selected-panel-open.png") });
+    const side = await boxOf(page.getByTestId("editor-side"));
+    const after = await boxOf(frame(page, "s3"));
+    expect(after.x, "Customers clear of the Screens panel").toBeGreaterThanOrEqual(side.x + side.width);
+    expect(after.y, "a pan along x only").toBeCloseTo(before.y, 0);
+    await expect(frame(page, "s3")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  });
+
+  test("T-CV-05 / MO-INS-1: a marquee picks two frames, the second under where the inspector opens: the inspector moves it clear (#1157 part 5)", async ({
+    page,
+  }) => {
+    // Dashboard and Invoices marquee-picked with Invoices' right edge where the inspector will open: Dashboard (the first,
+    // view.selected) is clear of it, so MO-INS-1 has to measure Invoices too, as the canvas yields for it.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    // Zoom out over the middle (a ⌘-wheel) so the top row is narrow enough to clear the inspector with room to spare.
+    await page.mouse.move(720, 450);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 120);
+    await page.keyboard.up("Control");
+    await cameraStill(page);
+    // Pan so Invoices' right edge sits at x 1250, under where the inspector (left edge 1132) opens.
+    const s2 = await boxOf(frame(page, "s2"));
+    await page.mouse.wheel(s2.x + s2.width - 1250, 0);
+    await cameraStill(page);
+    const s1 = await boxOf(frame(page, "s1"));
+    const inv = await boxOf(frame(page, "s2"));
+    expect(inv.x + inv.width).toBeCloseTo(1250, 0);
+    expect(s1.x, "room left of Dashboard for the shift").toBeGreaterThan(68 + (1250 - 1132) + 24);
+    // A quick marquee from the empty canvas above-left of Dashboard to just past Invoices' bottom-right corner: its
+    // first move already touches both, so the inspector opens over the two. (A slow one that picks Dashboard first opens
+    // the inspector over Dashboard alone, mid-gesture; nothing makes room after its release yet, see #1157.)
+    await page.mouse.move(s1.x - 20, s1.y - 60);
+    await page.mouse.down();
+    await page.mouse.move(inv.x + inv.width - 20, inv.y + inv.height + 8);
+    await page.mouse.up();
+    await expect(frame(page, "s1")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s3")).not.toHaveAttribute("data-selected", "");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-8-marquee-inspector-open.png") });
+    const insp = await boxOf(page.getByTestId("editor-inspector"));
+    const after = await boxOf(frame(page, "s2"));
+    expect(after.x + after.width, "Invoices clear of the inspector").toBeLessThanOrEqual(insp.x);
+    expect(after.y, "a pan along x only").toBeCloseTo(inv.y, 0);
+    expect((await boxOf(frame(page, "s1"))).x, "Dashboard not pushed under the rail").toBeGreaterThanOrEqual(68 - 1);
+  });
+
+  test("T-CV-05 / MO-CV-3: with nothing selected, opening the Screens panel leaves no frame under it, without ⇧1 (#1157)", async ({ page }) => {
+    await open(page, "?debug=safe");
+    // A narrow window, so the fitted frames fill the safe area's width: a pan alone can't clear the panel.
+    await page.setViewportSize({ width: 900, height: 900 });
+    await page.getByTestId("editor-canvas").focus();
+    await page.keyboard.press("Shift+Digit1");
+    await cameraStill(page);
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    const side = await boxOf(page.getByTestId("editor-side"));
+    const safe = await safeRect(page);
+    for (const id of ["s1", "s2", "s3", "s4"]) {
+      const f = await boxOf(frame(page, id));
+      expect(f.x, `${id} clear of the panel`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x, `${id} inside the safe area`).toBeGreaterThanOrEqual(safe.x - 1);
+      expect(f.x + f.width, `${id} inside the safe area`).toBeLessThanOrEqual(safe.x + safe.width + 1);
+    }
+    // Closing it goes back to the fit it left.
+    const s1 = await boxOf(frame(page, "s1"));
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-panel")).toHaveCount(0);
+    await cameraStill(page);
+    expect((await boxOf(frame(page, "s1"))).width).toBeGreaterThan(s1.width);
+  });
+
   test("T-CV-06: no island, selection bar or chip covers a frame's header lane", async ({ page }) => {
     await open(page);
     await cameraStill(page);
     const check = async (when: string) => {
       const chrome = await chromeBoxes(page);
-      for (const sel of ['[data-testid="editor-selbar"]', '[data-testid="editor-selchip"]']) {
+      for (const sel of ['[data-testid="editor-selbar"]', '[data-testid="editor-selbar-tag"]']) {
         for (const l of await page.locator(sel).all()) if (await l.isVisible()) chrome.push({ name: sel, box: await boxOf(l) });
       }
       for (const id of ["s1", "s2", "s3", "s4"]) {
@@ -358,8 +516,18 @@ test.describe("motion on", () => {
     await cameraStill(page);
     await selectFrame(page, "s2");
     await cameraStill(page);
+    // The world layer says "moving" while the spring runs, which can be well under a second; on a busy runner the
+    // key lands seconds late and the spring's frames are hundreds of ms apart, so a poll of the attribute can miss it
+    // entirely (#1147: 23 reads of "still"). Record each state the layer takes in the page, from before the key.
+    await page.evaluate(() => {
+      const w = document.querySelector<HTMLElement>("[data-world]")!;
+      const states: string[] = [];
+      (window as unknown as { __worldStates: string[] }).__worldStates = states;
+      new MutationObserver(() => states.push(w.dataset.state ?? "")).observe(w, { attributes: true, attributeFilter: ["data-state"] });
+    });
     await page.keyboard.press("Shift+Digit2");
-    await expect(page.locator("[data-world]")).toHaveAttribute("data-state", "moving");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __worldStates: string[] }).__worldStates)).toContain("moving");
+    await expect(page.locator("[data-world]")).toHaveAttribute("data-state", "still");
     await cameraStill(page);
     const safe = await safeRect(page);
     const f = await boxOf(frame(page, "s2"));
@@ -416,8 +584,28 @@ test.describe("motion on", () => {
 test.describe("T-CV-11: the design stages, light and dark", () => {
   for (const scheme of ["light", "dark"] as const) {
     test(`${scheme}: rest, hover, selected and error; axe on the canvas`, async ({ page }) => {
+      // Four pictures, an error that may take 30 s to show and axe, on a loaded runner: more than the default 30 s
+      // harness timeout (locally under load the run ended inside axe, #1688). Not a budget: no step waits longer.
+      test.setTimeout(90_000);
+      // The frames' snapshot tiles (GET /api/canvas/shot, hostSnapshots.ts) are not under test here: they are masked
+      // like the apps. But whether a frame has one depends on the clock and on the tests before: for the first
+      // BOOT_MS only a shot this server already kept is asked for, then every frame asks for one. So the bodies were
+      // white blocks or masked tiles depending on how long the open took and on which tests ran first on this worker,
+      // and the pictures differed by whole frame bodies (CI: 1, 2 and 3 bodies, 0.13 / 0.25 / 0.37 of the page,
+      // #1688). Every shot answers "none" (the frame's tile hides itself and shows its block), as it does in the boot
+      // window the baselines were taken in, so each picture is the same whatever the timing.
+      await page.route("**/api/canvas/shot**", (route) => route.fulfill({ status: 404, body: "" }));
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-      await open(page);
+      // At the fit (under 40%) every frame is a snapshot tile. The daemon's tiles depend on timing: for its first 5 s
+      // the canvas only asks for a tile the daemon already kept (hostSnapshots.ts BOOT_MS), so a frame was white or a
+      // tile depending on whether an earlier test's page had lived long enough to get one shot (#1498: 37% of the
+      // picture differed). The fake source gives every frame its tile at once; the test waits until each has loaded.
+      await open(page, "?snapshots=fake");
+      const tiles = page.locator("[data-frame] img.ed-snap");
+      await expect(tiles).toHaveCount(4);
+      await expect
+        .poll(() => tiles.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0)))
+        .toBe(true);
       await cameraStill(page);
       // The apps inside the frames change as they load and their data moves, and the islands are other boards' (the
       // session name, the history count); the canvas is what is under test. Settings' crash is found only while it runs

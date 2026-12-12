@@ -67,7 +67,7 @@ import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
 import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
-import { draftCommands, useHostDrafts } from "./hostDrafts.js";
+import { bringBackExploration, draftCommands, useHostDrafts } from "./hostDrafts.js";
 import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
@@ -84,6 +84,7 @@ import { connectionsCommands } from "./connectionsHost.js";
 import { clientCommands, clientOf } from "./clientHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
+import { useAppStatusFeed } from "./hostAppStatus.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
@@ -356,7 +357,10 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
         // Another project's canvas state on this origin (a reused port) goes before this one's loads.
         if (c.project && claimProjectState(c.project)) return window.location.reload();
         if (!live) return;
-        store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+        // A draft renamed on Home (#1258) is shown by its name; the project key above stays the folder's.
+        store
+          .getState()
+          .mirror({ project: c.draftName ?? c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
         // The project popover's Switch to and Home's other projects: the launcher's recent projects (#1087).
         void loadRecent({ name: c.project ?? null, root: c.root }).then((recent) => live && store.getState().mirror({ recent }));
       },
@@ -421,6 +425,9 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       window.removeEventListener("focus", read);
     };
   }, [api, store]);
+
+  // V3-11 SF-8 (#1432): the app's dev server stopping, and inspa itself going away, reach the island and the banner.
+  useAppStatusFeed(store, SESSION_POLL_MS);
 
   // Depth follows the file (Decisions › "Files, not modes"; E14 SY-3): a canvas linked to a repo is a repo file,
   // any other a draft. The daemon reports the fact (GET /api/drafts/file); nobody picks it.
@@ -627,7 +634,17 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
     void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
   }, [query]);
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
-  const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
+  const editorCommands = useMemo(
+    () => ({
+      ...commands,
+      ...imports,
+      ...ops.commands,
+      showRejected: setShowRejected,
+      // DX-12: Screens › Explore › Earlier explorations › Bring back.
+      bringBackExploration: (key: string) => bringBackExploration(key, refreshDrafts),
+    }),
+    [commands, imports, ops.commands, refreshDrafts],
+  );
   useHostFrameStatus(frames.store);
   useHostDataGaps();
   useHostFrameUpdates(frames.store);

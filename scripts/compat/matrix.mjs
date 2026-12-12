@@ -50,13 +50,23 @@
 //                          `inspa --url <its dev server> --proxy`, a click that selects with a source,
 //                          and one direct text edit that must change only the entry's file (put back
 //                          after). This part needs `npm run build` and Playwright's Chromium.
+//                          Once the canvas passed, the prompt stage (lib/real-world-prompt.mjs, CP-5
+//                          #1610) sends two fake-agent prompts on the same app: one with the entry's
+//                          element selected, which must land in that element's file, show in the frame
+//                          and come back off with ⌘Z, and one with nothing selected and the first screen
+//                          focused, which must land in the screen's page and not the shell.
+//                          A failure before the dev server answers (checkout, install, setup, start) is
+//                          infrastructure and is retried once; a route, canvas or edit failure is the
+//                          product's and never is. <out>/real-world/bugs.json lists one bug per failing
+//                          app with its owning lane, for the workflow's notify job.
 //   --no-start             with --real-world: stop after the checkout
 //   --no-canvas            with --real-world: stop after the routes, even for an app with a `canvas` entry
+//   --no-prompts           with --real-world: stop after the canvas's direct edit, without the two prompts
 //
 // Exit code: 0 when the matrix ran to its end, whatever the cells did (report.mjs gives the verdict),
 // 1 when a --real-world app did not pass, 2 for a usage or configuration error, 129 / 130 / 143 when SIGHUP / SIGINT / SIGTERM stopped it.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -65,7 +75,8 @@ import { BROWSERS, cellDir, DEFAULT_BROWSER, findFixtures, loadBudgets, planMatr
 import { acquireLock, cacheRoot, killRegisteredGroups } from "./lib/prepare.mjs";
 import { checkoutApp, coverage, loadRealWorld, renderRealWorldPlan, selectApps } from "./lib/real-world.mjs";
 import { runCanvas } from "./lib/real-world-canvas.mjs";
-import { freePort, installApp, probeRoutes, renderRealWorldReport, startDev, stopDev } from "./lib/real-world-run.mjs";
+import { promptCell, runPrompts } from "./lib/real-world-prompt.mjs";
+import { failureKind, freePort, installApp, probeRoutes, realWorldBugs, renderRealWorldReport, startDev, stopDev } from "./lib/real-world-run.mjs";
 import { RESULT_SCHEMA_VERSION } from "./lib/result.mjs";
 
 export class UsageError extends Error {}
@@ -73,7 +84,7 @@ export class UsageError extends Error {}
 export const MATRIX_SCHEMA_VERSION = 1;
 const LIST_RE = /^[a-z0-9*-]+(,[a-z0-9*-]+)*$/;
 const USAGE =
-  "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers] [--real-world <apps|all> [--no-start] [--no-canvas]]";
+  "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers] [--real-world <apps|all> [--no-start] [--no-canvas] [--no-prompts]]";
 
 export function parseArgs(argv) {
   const opts = {
@@ -89,6 +100,7 @@ export function parseArgs(argv) {
     realWorld: null,
     start: true,
     canvas: true,
+    prompts: true,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -119,6 +131,7 @@ export function parseArgs(argv) {
     else if (arg === "--list-browsers") opts.listBrowsers = true;
     else if (arg === "--no-start") opts.start = false;
     else if (arg === "--no-canvas") opts.canvas = false;
+    else if (arg === "--no-prompts") opts.prompts = false;
     else if (arg === "--real-world") {
       const list = value();
       if (!LIST_RE.test(list))
@@ -128,6 +141,7 @@ export function parseArgs(argv) {
   }
   if (!opts.start && !opts.realWorld) throw new UsageError("--no-start only goes with --real-world (it stops after the checkout)");
   if (!opts.canvas && !opts.realWorld) throw new UsageError("--no-canvas only goes with --real-world (it stops after the routes)");
+  if (!opts.prompts && !opts.realWorld) throw new UsageError("--no-prompts only goes with --real-world (it stops after the canvas)");
   if (opts.realWorld && (opts.fixtures || opts.changedFile || opts.browsers || opts.listBrowsers))
     throw new UsageError(
       "--real-world runs the real-world apps, not the fixtures: it does not go with --fixtures, --changed-file, --browsers or --list-browsers",
@@ -154,6 +168,7 @@ export async function realWorldMain(opts, deps = {}) {
     stop = stopDev,
     probe = probeRoutes,
     canvas = runCanvas,
+    prompts = runPrompts,
     port = freePort,
     lock = acquireLock,
     env = process.env,
@@ -186,6 +201,85 @@ export async function realWorldMain(opts, deps = {}) {
   };
   if (opts.start && deps.handleSignals !== false) for (const sig of Object.keys(SIGNAL_NUMBERS)) process.once(sig, onSignal);
   const results = [];
+  /** One attempt at an app: checkout, install and setup, dev server, routes, canvas. Fills `record` in. */
+  const attemptApp = async (app, record, dir) => {
+    let co;
+    try {
+      co = checkout(app, { root: cache, log });
+      record.checkout = { ok: true, appDir: co.appDir, cached: co.cached, ms: co.durationMs };
+      log(`${app.name}: ${app.sha.slice(0, 12)} ${co.cached ? "already checked out" : `fetched in ${(co.durationMs / 1000).toFixed(0)}s`} at ${co.appDir}`);
+    } catch (err) {
+      record.checkout = { ok: false, appDir: null, cached: false, ms: null };
+      record.error = `checkout: ${err.message ?? err}`;
+      log(`${app.name}: FAILED: ${record.error}`);
+      return;
+    }
+    if (!opts.start) {
+      record.ok = true;
+      return;
+    }
+    record.install = install(app, { repoDir: co.repoDir, appDir: co.appDir, log, env });
+    if (!record.install.ok) {
+      record.error = record.install.error;
+      log(`${app.name}: FAILED: ${record.error}`);
+      return;
+    }
+    log(`${app.name}: ${record.install.cached ? "install: cached" : `installed in ${(record.install.ms / 1000).toFixed(0)}s`}`);
+    const devPort = await port();
+    let server = null;
+    try {
+      server = await start(app, co.appDir, { port: devPort, env, timeoutMs: opts.cellTimeoutMs, onSpawn: (child) => (running = child) });
+      record.dev = { ok: true, port: devPort, url: server.url, readyMs: server.readyMs };
+      log(`${app.name}: dev server up after ${(server.readyMs / 1000).toFixed(1)}s at ${server.url}`);
+      record.routes = await probe(server.url, app.routes);
+      const bad = record.routes.filter((r) => !r.ok);
+      record.ok = bad.length === 0;
+      if (bad.length) record.error = `route ${bad.map((r) => `${r.route}: ${r.error}`).join("; ")}`;
+      for (const r of record.routes) log(`${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`);
+      // The canvas (part 3): only for an app with a `canvas` entry, and only once its routes rendered.
+      if (record.ok && app.canvas && opts.canvas) {
+        const { log: inspaLog, ...seen } = await canvas(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
+        record.canvas = seen;
+        if (inspaLog) writeFileSync(join(dir, "inspa.log"), inspaLog);
+        record.ok = seen.ok;
+        if (!seen.ok) record.error = `canvas: ${seen.error}`;
+        log(
+          `${app.name}: canvas ${seen.ok ? `passed (selectable after ${(seen.firstSelectableMs / 1000).toFixed(1)}s, edit landed in ${app.canvas.edit.file})` : `FAILED (${seen.error})`}`,
+        );
+        // The prompts (CP-5, #1610): only once the direct edit landed. A wrong file is the product's, never retried.
+        if (seen.ok && opts.prompts !== false) {
+          const p = await prompts(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs, diagDir: dir });
+          record.prompts = { ok: p.ok, selected: p.selected, open: p.open, seen: p.seen };
+          record.ok = p.ok;
+          if (!p.ok) record.error = `prompt: ${promptCell(p, { max: Number.POSITIVE_INFINITY })}`;
+        }
+      }
+    } catch (err) {
+      const why = String(err.message ?? err);
+      log(`${app.name}: FAILED: ${why}`);
+      if (server) {
+        // The server was up: a throw from the routes or the canvas is the product's, never retried.
+        record.ok = false;
+        const routesOk = record.routes.length > 0 && record.routes.every((r) => r.ok);
+        if (record.canvas?.ok && opts.prompts !== false) {
+          const error = `inspa: ${why.split("\n")[0]}`;
+          record.prompts = { ok: false, selected: { ok: false, error }, open: { ok: false, error } };
+          record.error = `prompt: ${error}`;
+        } else if (routesOk && app.canvas && opts.canvas) {
+          record.canvas = { ...(record.canvas ?? {}), ok: false, error: why.split("\n")[0] };
+          record.error = `canvas: ${why.split("\n")[0]}`;
+        } else record.error = `route: ${why.split("\n")[0]}`;
+      } else {
+        record.dev = { ok: false, port: devPort, url: null, readyMs: null };
+        record.error = `dev: ${why.split("\n")[0]}`;
+        server = { child: err.child ?? running, log: () => why };
+      }
+    } finally {
+      if (server?.child ?? running) await stop(server?.child ?? running, { env });
+      running = null;
+      if (server?.log) writeFileSync(join(dir, "dev.log"), server.log());
+    }
+  };
   try {
     for (const app of apps) {
       const dir = join(outDir, "real-world", app.name);
@@ -199,74 +293,20 @@ export async function realWorldMain(opts, deps = {}) {
         sha: app.sha,
         licence: app.licence,
         startedAt: new Date(startedAt).toISOString(),
-        ok: false,
-        error: null,
-        checkout: null,
-        install: null,
-        dev: null,
-        routes: [],
-        canvas: null,
       };
-      const save = () => writeFileSync(join(dir, "result.json"), `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`);
       results.push(record);
-      let co;
-      try {
-        co = checkout(app, { root: cache, log });
-        record.checkout = { ok: true, appDir: co.appDir, cached: co.cached, ms: co.durationMs };
-        log(`${app.name}: ${app.sha.slice(0, 12)} ${co.cached ? "already checked out" : `fetched in ${(co.durationMs / 1000).toFixed(0)}s`} at ${co.appDir}`);
-      } catch (err) {
-        record.checkout = { ok: false, appDir: null, cached: false, ms: null };
-        record.error = `checkout: ${err.message ?? err}`;
-        log(`${app.name}: FAILED: ${record.error}`);
-        save();
-        continue;
+      // One retry, only for an infrastructure failure (checkout, install, setup, the dev server's
+      // start): a route, canvas, edit or prompt failure is the product's and is never retried.
+      for (let attempt = 1; ; attempt++) {
+        Object.assign(record, { ok: false, error: null, checkout: null, install: null, dev: null, routes: [], canvas: null, prompts: null });
+        await attemptApp(app, record, dir);
+        const failure = failureKind(record);
+        if (attempt > 1 || failure?.kind !== "infra") break;
+        record.retried = { stage: failure.stage, error: record.error };
+        for (const f of ["dev.log", "inspa.log"]) if (existsSync(join(dir, f))) renameSync(join(dir, f), join(dir, `attempt1-${f}`));
+        log(`${app.name}: infrastructure failure (${failure.stage}), retrying once`);
       }
-      if (!opts.start) {
-        record.ok = true;
-        save();
-        continue;
-      }
-      record.install = install(app, { repoDir: co.repoDir, appDir: co.appDir, log, env });
-      if (!record.install.ok) {
-        record.error = record.install.error;
-        log(`${app.name}: FAILED: ${record.error}`);
-        save();
-        continue;
-      }
-      log(`${app.name}: ${record.install.cached ? "install: cached" : `installed in ${(record.install.ms / 1000).toFixed(0)}s`}`);
-      const devPort = await port();
-      let server = null;
-      try {
-        server = await start(app, co.appDir, { port: devPort, env, timeoutMs: opts.cellTimeoutMs, onSpawn: (child) => (running = child) });
-        record.dev = { ok: true, port: devPort, url: server.url, readyMs: server.readyMs };
-        log(`${app.name}: dev server up after ${(server.readyMs / 1000).toFixed(1)}s at ${server.url}`);
-        record.routes = await probe(server.url, app.routes);
-        const bad = record.routes.filter((r) => !r.ok);
-        record.ok = bad.length === 0;
-        if (bad.length) record.error = `route ${bad.map((r) => `${r.route}: ${r.error}`).join("; ")}`;
-        for (const r of record.routes) log(`${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`);
-        // The canvas (part 3): only for an app with a `canvas` entry, and only once its routes rendered.
-        if (record.ok && app.canvas && opts.canvas) {
-          const { log: inspaLog, ...seen } = await canvas(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
-          record.canvas = seen;
-          if (inspaLog) writeFileSync(join(dir, "inspa.log"), inspaLog);
-          record.ok = seen.ok;
-          if (!seen.ok) record.error = `canvas: ${seen.error}`;
-          log(
-            `${app.name}: canvas ${seen.ok ? `passed (selectable after ${(seen.firstSelectableMs / 1000).toFixed(1)}s, edit landed in ${app.canvas.edit.file})` : `FAILED (${seen.error})`}`,
-          );
-        }
-      } catch (err) {
-        record.dev = { ok: false, port: devPort, url: null, readyMs: null };
-        record.error = `dev: ${String(err.message ?? err).split("\n")[0]}`;
-        log(`${app.name}: FAILED: ${String(err.message ?? err)}`);
-        server = { child: err.child ?? running, log: () => String(err.message ?? err) };
-      } finally {
-        if (server?.child ?? running) await stop(server?.child ?? running, { env });
-        running = null;
-        if (server?.log) writeFileSync(join(dir, "dev.log"), server.log());
-      }
-      save();
+      writeFileSync(join(dir, "result.json"), `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`);
     }
   } finally {
     for (const sig of Object.keys(SIGNAL_NUMBERS)) process.off(sig, onSignal);
@@ -277,6 +317,8 @@ export async function realWorldMain(opts, deps = {}) {
     const report = renderRealWorldReport(results, { missing });
     mkdirSync(join(outDir, "real-world"), { recursive: true });
     writeFileSync(join(outDir, "real-world", "report.md"), `${report}\n`);
+    // One bug per failing app, for the workflow's notify job (it files each in the owning lane).
+    writeFileSync(join(outDir, "real-world", "bugs.json"), `${JSON.stringify(realWorldBugs(results), null, 2)}\n`);
     process.stdout.write(`\n${report}\n\n`);
     log(`${passed}/${apps.length} app(s) passed; results in ${join(outDir, "real-world")}`);
   } else log(`${passed}/${apps.length} app(s) checked out; results in ${join(outDir, "real-world")}`);
@@ -441,7 +483,15 @@ const readJson = (file) => {
 
 export async function main(
   argv,
-  { log = (line) => console.log(`[matrix] ${line}`), run = runProcess, root = PRODUCT, graceMs = 20_000, handleSignals = true } = {},
+  {
+    log = (line) => console.log(`[matrix] ${line}`),
+    run = runProcess,
+    root = PRODUCT,
+    graceMs = 20_000,
+    handleSignals = true,
+    // The clock the time budget reads, so a test can spend the budget without depending on how fast the runner is.
+    now = Date.now,
+  } = {},
 ) {
   const opts = parseArgs(argv);
   if (opts.realWorld) return realWorldMain(opts, { log, root, handleSignals });
@@ -475,7 +525,7 @@ export async function main(
 
   const outDir = resolve(opts.out ?? join(root, "scripts", "compat", ".results"));
   const env = environment();
-  const startedAt = new Date();
+  const startedAt = new Date(now());
   const matrix = {
     schemaVersion: MATRIX_SCHEMA_VERSION,
     startedAt: startedAt.toISOString(),
@@ -494,7 +544,7 @@ export async function main(
   log(`${plan.cells.length} cell(s) and ${plan.checks.filter((c) => !c.skip).length} check(s), one at a time; results in ${outDir}`);
 
   const labels = new Map(fixtures.map((f) => [f.name, f.manifest.labels ?? {}]));
-  const outOfTime = () => opts.budgetMs != null && Date.now() - startedAt.getTime() > opts.budgetMs;
+  const outOfTime = () => opts.budgetMs != null && now() - startedAt.getTime() > opts.budgetMs;
   const limit = `${Math.round(opts.cellTimeoutMs / 1000)}s`;
   // Where each cell writes down the process groups it starts (lib/prepare.mjs registerGroup).
   const groupsDir = mkdtempSync(join(tmpdir(), "inspa-compat-groups-"));
@@ -637,7 +687,7 @@ export async function main(
   if (matrix.stopped) log(matrix.stopped);
   matrix.finishedAt = new Date().toISOString();
   writeMatrix();
-  log(`done in ${((Date.now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`);
+  log(`done in ${((now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`);
   return stoppedBy ? 128 + SIGNAL_NUMBERS[stoppedBy] : 0;
 }
 

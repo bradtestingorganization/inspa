@@ -19,7 +19,7 @@
  *   It uses a temporary index only: no checkout, no working-tree writes.
  */
 import { execFile } from "node:child_process";
-import { readdirSync, statSync, type Dirent } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Dirent } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,6 +28,9 @@ import { DRAFT_FIRST_TAKE, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, screenDr
 import { PICKED_MIX, pickedTake, readIntent, type IntentRecord, type IntentTake } from "./draft-intent.js";
 import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
+import { discoverRoutes } from "./routes.js";
+import { addRouteDeclaration, checkRoutePath, repointRouteDeclaration, RouteWireError, type RouteWireReason } from "./route-wire.js";
+import { screenScope } from "./screen-scope.js";
 import { clipText, safeText } from "./pr-body.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
@@ -73,10 +76,33 @@ const isDir = (p: string) => {
   }
 };
 
+/** A Next.js app: a `next.config.*` at the root, or `next` in its package.json. */
+function isNextApp(root: string): boolean {
+  if (["js", "mjs", "cjs", "ts"].some((ext) => existsSync(path.join(root, `next.config.${ext}`)))) return true;
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
+    return !!(pkg.dependencies?.next ?? pkg.devDependencies?.next);
+  } catch {
+    return false;
+  }
+}
+
+const hasFile = (dir: string, stem: string) => ["tsx", "jsx", "ts", "js"].some((ext) => existsSync(path.join(dir, `${stem}.${ext}`)));
+
+/** The TanStack Router file-routes folder (`src/routes` or `app/routes` with a `__root.*`), or null. */
+export function tanstackRoutesDir(root: string): string | null {
+  for (const dir of ["src/routes", "app/routes"]) if (hasFile(path.join(root, dir), "__root")) return dir;
+  return null;
+}
+
 /**
  * Where prototype `slug` goes when it's promoted, following the repo's conventions:
  *
  * - Next.js App Router (`app/` or `src/app/` with a `page.*`): `<app>/<slug>/page.tsx`.
+ * - Next.js Pages Router (a Next app with `pages/` or `src/pages/`): `<pages>/<slug>.tsx`, the route's own
+ *   lower-case name, since Next serves a page at its file name (SR-10).
+ * - TanStack Router file routes (`src/routes/__root.*`): `src/routes/<slug>.tsx`; its code gets
+ *   `createFileRoute` (see {@link fileRoutedPage}).
  * - A pages folder (`src/pages`, `src/routes`, `pages`): `<dir>/<Name>.tsx`, named like the
  *   files already there (PascalCase unless they are kebab/lower case).
  * - Otherwise: `src/pages/<PascalName>.tsx` (or `pages/` when there is no `src/`).
@@ -91,15 +117,132 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
       return { slug, file: `${app}/${slug}/page.tsx`, route };
     }
   }
+  if (isNextApp(root)) {
+    // Next prefers a root `pages/` over `src/pages/`.
+    for (const dir of ["pages", "src/pages"]) if (isDir(path.join(root, dir))) return { slug, file: `${dir}/${slug}.tsx`, route };
+  }
+  const tanstack = tanstackRoutesDir(root);
+  if (tanstack) return { slug, file: `${tanstack}/${slug}.tsx`, route };
   for (const dir of ["src/pages", "src/routes", "pages"]) {
     const abs = path.join(root, dir);
     if (!isDir(abs)) continue;
     const files = readdirSync(abs).filter((n) => /\.(?:tsx|jsx)$/.test(n) && !/\.(?:test|spec|stories)\./.test(n));
     const kebab = files.length > 0 && files.filter((n) => /^[a-z]/.test(n)).length > files.length / 2;
-    return { slug, file: `${dir}/${kebab ? slug : pascalCase(slug)}.tsx`, route };
+    return {
+      slug,
+      file: `${dir}/${kebab ? slug : pascalCase(slug)}.tsx`,
+      route,
+    };
   }
   const base = isDir(path.join(root, "src")) ? "src/pages" : "pages";
   return { slug, file: `${base}/${pascalCase(slug)}.tsx`, route };
+}
+
+/** A route file's TanStack route export. */
+const ROUTE_EXPORT = /\bexport\s+const\s+Route\s*=/;
+
+/**
+ * TanStack Router file routes serve a file only through its `export const Route = createFileRoute(...)`: wrap a page
+ * module that has none, using its default export as the route's component (a default-exported function becomes a
+ * plain function, so the route file exports only `Route`). Code that already has a `Route` export is left as it is.
+ * Throws a {@link PrototypePromotionError} when there's no default export to route.
+ */
+export function withFileRoute(code: string, route: string): string {
+  if (ROUTE_EXPORT.test(code)) return code;
+  let out = code;
+  let component: string | undefined;
+  const fn = /^export\s+default\s+function\s*([A-Za-z_$][\w$]*)?\s*\(/m.exec(out);
+  if (fn) {
+    component = fn[1] ?? "RoutePage";
+    out = out.slice(0, fn.index) + `function ${component}(` + out.slice(fn.index + fn[0].length);
+  } else {
+    const named =
+      /^export\s+default\s+([A-Za-z_$][\w$]*)\s*;?[ \t]*\n?/m.exec(out) ?? /^export\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}\s*;?[^\n]*\n?/m.exec(out);
+    if (named) {
+      component = named[1]!;
+      out = out.slice(0, named.index) + out.slice(named.index + named[0].length);
+    }
+  }
+  if (!component) throw new PrototypePromotionError(`This screen has no default export to serve at ${route}, so it can't be a TanStack route`);
+  const tanstackImport = /^import\s*\{([^}]*)\}\s*from\s*["']@tanstack\/react-router["'];?/m.exec(out);
+  if (tanstackImport) {
+    if (!/\bcreateFileRoute\b/.test(tanstackImport[1]!)) out = out.replace(tanstackImport[0], tanstackImport[0].replace("{", "{ createFileRoute,"));
+  } else out = `import { createFileRoute } from "@tanstack/react-router";\n${out}`;
+  return `${out.replace(/\n*$/, "\n")}\nexport const Route = createFileRoute(${JSON.stringify(route)})({ component: ${component} });\n`;
+}
+
+/** A TanStack setup that regenerates `routeTree.gen.ts` by itself: the router plugin in the Vite config, or a `tsr.config.json`. */
+function regeneratesRouteTree(root: string): boolean {
+  if (existsSync(path.join(root, "tsr.config.json"))) return true;
+  for (const ext of ["ts", "mts", "js", "mjs", "cjs"]) {
+    const f = path.join(root, `vite.config.${ext}`);
+    if (existsSync(f) && /@tanstack\/router-plugin|@tanstack\/router-vite-plugin|@tanstack\/react-start/.test(readFileSync(f, "utf8"))) return true;
+  }
+  return false;
+}
+
+/**
+ * The route tree with route file `file` (at `route`) added, for a TanStack app whose `routeTree.gen.ts` nothing
+ * regenerates (no router plugin): its import, its `.update(...)` and its place in the root's children, in the
+ * tree's own one-line shape. Undefined when the tree needs no change (the plugin writes it, or it has the file
+ * already). Throws a {@link PrototypePromotionError} when the tree can't be read, rather than guessing.
+ */
+export function routeTreeWithFile(root: string, routesDir: string, file: string, route: string): { file: string; data: string } | undefined {
+  if (regeneratesRouteTree(root)) return undefined;
+  const treeRel = `${path.posix.dirname(routesDir)}/routeTree.gen.ts`;
+  const treeAbs = path.join(root, treeRel);
+  const refuse = (why: string) => new PrototypePromotionError(`This app's TanStack route tree ${why}, so ${route} wasn't made a route`);
+  if (!existsSync(treeAbs)) throw refuse(`(${treeRel}) isn't there and no router plugin writes it`);
+  const tree = readFileSync(treeAbs, "utf8");
+  const stem = path.posix.relative(routesDir, file).replace(/\.(?:tsx|jsx|ts|js)$/, "");
+  const imports = [...tree.matchAll(/^import \{ Route as (\w+)RouteImport \} from (["'])\.\/[^"']*?\/?([^"'/]+?)(\.js)?\2;?$/gm)];
+  if (imports.some((m) => m[3] === stem)) return undefined;
+  const updates = [...tree.matchAll(/^const (\w+)Route = \1RouteImport\.update\(.*\);?$/gm)];
+  const children = /(_addFileChildren\(\{)([^}]*)(\}\))/.exec(tree);
+  const sample = updates.find((u) => u[0].includes("getParentRoute: () => rootRouteImport"));
+  const lastImport = imports.at(-1);
+  if (!lastImport || !sample || !children) throw refuse("isn't in a shape inspa can add to");
+  const name = /^[A-Z]/.test(pascalCase(stem)) ? pascalCase(stem) : `R${pascalCase(stem)}`;
+  if (new RegExp(`\\b${name}Route(?:Import)?\\b`).test(tree)) throw refuse(`already has a ${name} route`);
+  const quote = lastImport[2]!;
+  const importLine = `import { Route as ${name}RouteImport } from ${quote}./${path.posix.relative(path.posix.dirname(treeRel), file).replace(/\.(?:tsx|jsx|ts|js)$/, "")}${lastImport[4] ?? ""}${quote};`;
+  const sampleName = sample[1]!;
+  const updateLine = sample[0]
+    .replace(`const ${sampleName}Route = ${sampleName}RouteImport`, `const ${name}Route = ${name}RouteImport`)
+    .replace(/id: (["'])[^"']*\1/, `id: ${JSON.stringify(route)}`)
+    .replace(/path: (["'])[^"']*\1/, `path: ${JSON.stringify(route)}`);
+  let out = tree.replace(lastImport[0], `${lastImport[0]}\n${importLine}`);
+  const lastUpdate = updates.at(-1)![0];
+  out = out.replace(lastUpdate, `${lastUpdate}\n${updateLine}`);
+  out = out.replace(
+    /(_addFileChildren\(\{)([^}]*)(\}\))/,
+    (_m, a: string, list: string, b: string) => `${a}${list.replace(/\s*$/, "")}, ${name}Route${/\s$/.test(list) ? " " : ""}${b}`,
+  );
+  return { file: treeRel, data: out };
+}
+
+/**
+ * The page code and any other file a promoted page at `file` (served at `route`) needs so the app's router serves
+ * it (SR-10): on TanStack file routes, its `createFileRoute` export ({@link withFileRoute}) and, when nothing
+ * regenerates the route tree, the tree's new entry ({@link routeTreeWithFile}). Other routers: the code as it is.
+ */
+export function fileRoutedPage(root: string, file: string, route: string, code: string): { code: string; also: Array<{ file: string; data: string }> } {
+  const routesDir = tanstackRoutesDir(root);
+  if (!routesDir || !file.startsWith(`${routesDir}/`)) return { code, also: [] };
+  const routed = withFileRoute(code, route);
+  const tree = routeTreeWithFile(root, routesDir, file, route);
+  return { code: routed, also: tree ? [tree] : [] };
+}
+
+/**
+ * SR-8: the screen an explore draft is made beside, with the page file that draws it (SR-1's route → page, through
+ * {@link screenScope}) when the client named none, so Make it real can put a pick back onto that page. A screen with
+ * no page of its own (a links-only router, a placeholder screen) keeps no file. A file already named is kept as it is.
+ */
+export function withOriginPage<P extends { route: string; file?: string }>(root: string, parent: P | null | undefined): P | null | undefined {
+  if (!parent || parent.file) return parent;
+  const file = screenScope(root, { route: parent.route })?.page.file;
+  return file ? { ...parent, file } : parent;
 }
 
 /** A root-relative page path a promotion may use: inside the root, a `.tsx`/`.jsx` file, never in `.inspa/` or `inspa/drafts/`. */
@@ -160,10 +303,20 @@ export function promotePrototypeSource(
 
 function git(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile("git", args, { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env }, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
-      else resolve(stdout);
-    });
+    const child = execFile(
+      "git",
+      args,
+      {
+        cwd,
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, ...env },
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
+        else resolve(stdout);
+      },
+    );
     if (input !== undefined) {
       child.stdin?.end(input);
     }
@@ -342,7 +495,11 @@ export function screenDraftSlugs(root: string): string[] {
 
 /** Root-relative prototype files in the working tree (`inspa/drafts/<slug>/A.tsx`), as `{ slug, file, target }`. */
 export function prototypePromotions(root: string): Array<{ slug: string; file: string; target: PrototypePromotion }> {
-  return screenDraftSlugs(root).map((slug) => ({ slug, file: screenDraftFile(slug), target: promotionTarget(root, slug) }));
+  return screenDraftSlugs(root).map((slug) => ({
+    slug,
+    file: screenDraftFile(slug),
+    target: promotionTarget(root, slug),
+  }));
 }
 
 /** A prototype link's href: `/__inspa/proto/<slug>`. */
@@ -381,7 +538,440 @@ export interface ExploreDesignSystem {
  */
 export function exploreDesignSystem(root: string, config: InspaConfig = loadConfig(root)): ExploreDesignSystem {
   const components = discoverComponents(root, config);
-  const tokens = discoverTokens(root, config).tokens.map((t) => ({ name: t.name, value: t.value, file: t.file }));
+  const tokens = discoverTokens(root, config).tokens.map((t) => ({
+    name: t.name,
+    value: t.value,
+    file: t.file,
+  }));
   if (components.length > 0) return { source: "repo", components, tokens };
-  return { source: "starter", starterKit: EXPLORE_STARTER_KIT, components, tokens };
+  return {
+    source: "starter",
+    starterKit: EXPLORE_STARTER_KIT,
+    components,
+    tokens,
+  };
+}
+
+/**
+ * Screens are routes, SR-6 (#1142; master doc › PM-Specs-SR, Terms › Make it real): the route a new screen proposes
+ * from its name, `Pricing` → `/pricing`, `New screen` → `/new-screen`. Empty when the name has no letters or digits.
+ */
+export function proposedRoute(name: string): string {
+  const slug = String(name ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/, "");
+  return slug ? `/${slug}` : "";
+}
+
+/** Why Make it real couldn't make a page: a route-wire refusal (SR-5), or `taken` (the page file is there already). */
+export type DraftPageReason = RouteWireReason | "taken";
+
+export class DraftPageError extends Error {
+  constructor(
+    message: string,
+    readonly reason: DraftPageReason,
+  ) {
+    super(message);
+    this.name = "DraftPageError";
+  }
+}
+
+export interface DraftPageInput {
+  /** The screen's name as the designer typed it ("Pricing"): the page's title and component name. */
+  name: string;
+  /** Its route; {@link proposedRoute} of the name when left out. */
+  route?: string;
+  /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder page without one. */
+  draft?: string;
+  /**
+   * Make it a page (#1462; SR-3's "no page of its own yet" card): the route is declared already but draws no page of
+   * its own, so its declaration is pointed at the new page instead of a route being added. Needs `route`.
+   */
+  existing?: boolean;
+}
+
+export interface DraftPage {
+  route: string;
+  /** The page file, root-relative, at {@link promotionTarget}. */
+  file: string;
+  /** The component the router renders (the page's default export). */
+  component: string;
+  /** What kind of router the app has (SR-1's `discoverRoutes`). */
+  router: string;
+  /** The router file the route was added to; unset for a file router, where the page file is the route. */
+  routerFile?: string;
+  /** Root-relative files written: the page, and the router file when one changed. */
+  files: string[];
+}
+
+/** The placeholder page for a screen with nothing drawn in code yet: its title in a `<main>`, a default export. */
+export function draftPageSource(component: string, title: string): string {
+  const text = title.replace(/[{}<>]/g, "").trim() || component;
+  return [
+    `// Page made with Inspa (Make it real on the ${text} screen).`,
+    `export default function ${component}() {`,
+    "  return (",
+    "    <main>",
+    `      <h1>${text}</h1>`,
+    "    </main>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Make it real on a new screen (SR-6): writes its page at {@link promotionTarget} (the draft's code re-pointed for
+ * its new place, or a placeholder titled with the name) and wires its route with SR-5's `addRouteDeclaration`. Both
+ * or neither: when the route can't be added (no router config inspa can read, a duplicate, several router files),
+ * the page file and any folder made for it are removed again and the refusal is thrown as a {@link DraftPageError}
+ * with the route-wire reason. The caller records the writes as one session step, so one Undo takes back both.
+ * With `existing` (Make it a page, #1462) the route is one the app declares already with no page of its own: its
+ * declaration is pointed at the new page (`repointRouteDeclaration`) instead, refusing `not-found` / `has-page`.
+ */
+export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
+  const name = String(input.name ?? "").trim();
+  const route = input.route?.trim() || proposedRoute(name);
+  if (!route) throw new DraftPageError("Name the screen first: its route comes from its name", "invalid");
+  if (input.existing && !input.route?.trim()) throw new DraftPageError("Say which route gets the page, e.g. /settings", "invalid");
+  try {
+    checkRoutePath(route);
+  } catch (e) {
+    if (e instanceof RouteWireError) throw new DraftPageError(e.message, e.reason);
+    throw e;
+  }
+  if (!validPromotionRoute(route) || /[:*]/.test(route)) throw new DraftPageError(`Not a route for a new page: ${JSON.stringify(route)}`, "invalid");
+  const last = route.split("/").filter(Boolean).pop() ?? "";
+  const slug = proposedRoute(last).slice(1) || proposedRoute(name).slice(1) || "home";
+  const target = promotionTarget(root, slug);
+  const file = target.file;
+  const named = pascalCase(slug);
+  const component = /^[A-Z]/.test(named) ? named : `Page${named}`;
+  const abs = path.join(root, file);
+  if (existsSync(abs)) throw new DraftPageError(`${file} already exists, so the page wasn't made`, "taken");
+  // Asked before the page is written: a new pages folder can make a hand-rolled app look like a file router.
+  const router = discoverRoutes(root).router;
+  if (router === "links" || router === "none")
+    throw new DraftPageError("This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made", "no-router");
+
+  let code = draftPageSource(component, name || titleOfSlug(slug));
+  if (input.draft !== undefined) {
+    if (!isDraftName(input.draft)) throw new DraftPageError(`Not a draft name: ${JSON.stringify(input.draft)}`, "invalid");
+    const from = screenDraftFile(input.draft);
+    const src = path.join(root, from);
+    if (existsSync(src)) code = promotePrototypeSource(readFileSync(src, "utf8"), from, file, new Map()).code;
+  }
+
+  // The first folder this write makes, so a refusal takes it away again.
+  let made: string | undefined;
+  for (let dir = path.dirname(abs); dir.startsWith(root) && dir !== root && !existsSync(dir); dir = path.dirname(dir)) made = dir;
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, code);
+  try {
+    const wired = (input.existing ? repointRouteDeclaration : addRouteDeclaration)(root, route, file, component);
+    return {
+      route,
+      file,
+      component,
+      router: wired.router,
+      ...(wired.file ? { routerFile: wired.file } : {}),
+      files: wired.changed && wired.file ? [file, wired.file] : [file],
+    };
+  } catch (e) {
+    rmSync(abs, { force: true });
+    if (made) rmSync(made, { recursive: true, force: true });
+    if (e instanceof RouteWireError) throw new DraftPageError(e.message, e.reason);
+    throw e;
+  }
+}
+
+/** `new-screen` → `New screen`. */
+function titleOfSlug(slug: string): string {
+  const words = slug.replace(/-+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Page";
+}
+
+// ---- A state's branch of a page (DX-11, #1539) ----------------------------------------------------------------------
+
+/**
+ * Where a page draws frame state `state` (E04 FR-3): the arm of the conditional that tests it, as `[start, end)`
+ * offsets into `source`, or undefined when nothing in the page tests that state by name (a data-only state). The
+ * tests read are `<x> === "state"` (or `'state'`, `==`) followed by `?` or `&&`; the arm runs from just after the `?`
+ * or `&&` to the ternary's `:`, or to where the enclosing bracket closes, at the same depth. Strings, template
+ * literals and comments are skipped while scanning. Of several tests of the state (a subtitle's text, then the
+ * card's body), the first whose arm draws JSX wins; else the first. `subject` is the plain name tested
+ * (`state` in `state === "empty"`), a page prop a render can set.
+ */
+export function stateBranchOf(source: string, state: string): { start: number; end: number; subject?: string } | undefined {
+  const esc = state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tests = new RegExp(`([A-Za-z_$][\\w$]*)?\\s*([!=])==?\\s*(["'])${esc}\\3\\s*(\\?|&&)`, "g");
+  let first: { start: number; end: number; subject?: string } | undefined;
+  for (const test of source.matchAll(tests)) {
+    if (test[2] === "!") continue;
+    const start = test.index + test[0].length;
+    const end = armEnd(source, start);
+    if (end === undefined) continue;
+    const subject = test[1] && source[test.index - 1] !== "." ? test[1] : undefined;
+    const arm = { start, end, ...(subject ? { subject } : {}) };
+    if (/<[A-Za-z]/.test(source.slice(start, end))) return arm;
+    first ??= arm;
+  }
+  return first;
+}
+
+/** Where a conditional's arm that starts at `start` ends: the ternary's `:`, or the enclosing bracket's close. */
+function armEnd(source: string, start: number): number | undefined {
+  let depth = 0;
+  for (let i = start; i < source.length; i++) {
+    const c = source[i]!;
+    // A quote in JSX text ("Don't") is not a string: only one that follows an operator or bracket opens one.
+    if ((c === '"' || c === "'" || c === "`") && (c === '"' || /[=(,:?[{+&|!]\s*$/.test(source.slice(Math.max(0, i - 40), i)))) {
+      const close = source.indexOf(c, i + 1);
+      if (close < 0) return undefined;
+      i = close;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "/") {
+      const nl = source.indexOf("\n", i);
+      i = nl < 0 ? source.length : nl;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "*") {
+      const close = source.indexOf("*/", i + 2);
+      if (close < 0) return undefined;
+      i = close + 1;
+      continue;
+    }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return i;
+      depth--;
+    } else if (c === ":" && depth === 0) return i;
+  }
+  return undefined;
+}
+
+/**
+ * DX-11 (#1539): `page` with only its `state` branch taken from `take` (a take explored from the page pinned to that
+ * state). Every other byte of `page` stays as it is. Undefined when either file has no branch for the state.
+ */
+export function withStateBranch(page: string, take: string, state: string): string | undefined {
+  const mine = stateBranchOf(page, state);
+  const theirs = stateBranchOf(take, state);
+  if (!mine || !theirs) return undefined;
+  return page.slice(0, mine.start) + take.slice(theirs.start, theirs.end) + page.slice(mine.end);
+}
+
+/**
+ * C07 (#1452): Make it real in an HTML/CSS project, where pages are `.html` files next to each other (`index.html`,
+ * `pricing.html`, or under `pages/`). The page folder is where the project's other pages live: `pages/` when the pages
+ * are there, else the project folder.
+ */
+function htmlPages(root: string): string[] {
+  const at = (dir: string) => {
+    try {
+      return readdirSync(path.join(root, dir))
+        .filter((f) => /\.html?$/i.test(f))
+        .map((f) => (dir ? `${dir}/${f}` : f));
+    } catch {
+      return [];
+    }
+  };
+  // A page is a whole document; a partial (`components/site-header.html`) has no `<html>`.
+  return [...at(""), ...at("pages")]
+    .filter((f) => {
+      try {
+        return /<html[\s>]/i.test(readFileSync(path.join(root, f), "utf8"));
+      } catch {
+        return false;
+      }
+    })
+    .sort((a, b) => (a === "index.html" ? -1 : b === "index.html" ? 1 : a.localeCompare(b)));
+}
+
+/** Where an HTML/CSS project's new page `slug` goes: `<slug>.html` beside its other pages; its route is the file (`/pricing.html`). */
+export function htmlPromotionTarget(root: string, slug: string): PrototypePromotion {
+  const pages = htmlPages(root);
+  const inPages = pages.length > 0 && pages.every((f) => f.startsWith("pages/"));
+  const file = `${inPages ? "pages/" : ""}${slug}.html`;
+  return { slug, file, route: `/${file}` };
+}
+
+/** A root-relative page path an HTML promotion may use: like {@link validPromotionFile}, but an `.html` file. */
+export function validHtmlPromotionFile(file: string): boolean {
+  if (typeof file !== "string" || !/\.html$/.test(file)) return false;
+  return validPromotionFile(file.replace(/\.html$/, ".tsx"));
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** The body's top-level shared sections of a page: `<html-include …>` lines and whole `<header>`/`<nav>`/`<footer>` blocks, as written. */
+function bodySections(html: string): { before: string[]; after: string[] } {
+  const body = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ?? "";
+  const main = /<main[\s>]/i.exec(body);
+  const parts = (text: string) => {
+    const out: string[] = [];
+    const re = /<html-include\b[^>]*>\s*<\/html-include>|<(header|nav|footer)\b[\s\S]*?<\/\1>/gi;
+    for (let m = re.exec(text); m; m = re.exec(text)) out.push(m[0]);
+    return out;
+  };
+  if (!main) return { before: parts(body), after: [] };
+  const end = body.search(/<\/main>/i);
+  return {
+    before: parts(body.slice(0, main.index)),
+    after: end < 0 ? [] : parts(body.slice(end)),
+  };
+}
+
+/**
+ * The new page's HTML, made from a sibling page (`index.html` first): its `<head>` (the project's stylesheets and
+ * scripts) with the title in the siblings' pattern (`Pricing · Site`), the sections every page shares around `<main>`
+ * (header and footer includes, or the markup itself), and a titled `<main>` in place of the sibling's content.
+ */
+export function htmlPageSource(root: string, title: string, pages: readonly string[] = htmlPages(root), file?: string): string {
+  const text = escapeHtml(title.trim() || "Page");
+  const read = (f: string) => {
+    try {
+      return readFileSync(path.join(root, f), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const docs = pages.map(read).filter(Boolean);
+  const base = docs[0];
+  if (!base) {
+    return `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${text}</title>\n  </head>\n  <body>\n    <main>\n      <h1>${text}</h1>\n    </main>\n  </body>\n</html>\n`;
+  }
+  // Shared: in every page (with one page, all of it).
+  const all = docs.map(bodySections);
+  const shared = (pick: (s: { before: string[]; after: string[] }) => string[]) => pick(all[0]!).filter((part) => all.every((s) => pick(s).includes(part)));
+  const before = shared((s) => s.before);
+  const after = shared((s) => s.after);
+  // The sibling's title pattern: `Home · Site` → `Pricing · Site`.
+  const suffix =
+    docs
+      .map((d) => /<title[^>]*>([\s\S]*?)<\/title>/i.exec(d)?.[1]?.trim() ?? "")
+      .map((t) => /\s[·|\-–—]\s.+$/.exec(t)?.[0])
+      .find(Boolean) ?? "";
+  const head = (/<head[^>]*>[\s\S]*?<\/head>/i.exec(base)?.[0] ?? '<head>\n    <meta charset="UTF-8" />\n  </head>').replace(
+    /<title[^>]*>[\s\S]*?<\/title>/i,
+    `<title>${text}${suffix}</title>`,
+  );
+  // Assets are linked relative to the sibling; a page in another folder would need them re-pointed.
+  const fromDir = file ? path.posix.dirname(file) : ".";
+  const baseDir = path.posix.dirname(pages[0]!);
+  const repoint = (html: string) =>
+    fromDir === baseDir
+      ? html
+      : html.replace(
+          /\b(href|src)="([^":#?/][^":]*)"/g,
+          (all, attr: string, url: string) => `${attr}="${relativeSpecifier(fromDir, path.posix.join(baseDir, url)).replace(/^\.\//, "")}"`,
+        );
+  const htmlTag = /<html[^>]*>/i.exec(base)?.[0] ?? '<html lang="en">';
+  const mainClass = /<main(\s[^>]*)?>/i.exec(base)?.[1] ?? "";
+  const lines = [
+    "<!doctype html>",
+    htmlTag,
+    `  ${repoint(head)}`,
+    "  <body>",
+    ...before.map((p) => `    ${repoint(p)}`),
+    `    <main${mainClass}>`,
+    `      <h1>${text}</h1>`,
+    "    </main>",
+    ...after.map((p) => `    ${repoint(p)}`),
+    "  </body>",
+    "</html>",
+    "",
+  ];
+  return lines.join("\n");
+}
+
+/** The files that hold an HTML/CSS project's menu: the `<nav>` partial in `components/` when there is one, else each page with a `<nav>`. */
+function menuFiles(root: string, pages: readonly string[]): string[] {
+  const hasNav = (f: string) => {
+    try {
+      return /<nav[\s>][\s\S]*?<a\b[\s\S]*?<\/nav>/i.test(readFileSync(path.join(root, f), "utf8"));
+    } catch {
+      return false;
+    }
+  };
+  let partials: string[] = [];
+  try {
+    partials = readdirSync(path.join(root, "components"))
+      .filter((f) => /\.html?$/i.test(f))
+      .map((f) => `components/${f}`)
+      .filter(hasNav);
+  } catch {
+    /* no partials */
+  }
+  return partials.length ? partials : pages.filter(hasNav);
+}
+
+/**
+ * "Add to the menu" (C07, #1452): a link to the new page after the last link of every menu the pages share (the
+ * `<nav>` partial once, or each page's own `<nav>`). A menu that links the page already is left alone, and nothing
+ * else on a page changes. Returns the files it changed.
+ */
+export function addHtmlMenuLink(root: string, file: string, label: string, pages: readonly string[] = htmlPages(root)): string[] {
+  const changed: string[] = [];
+  for (const f of menuFiles(root, pages)) {
+    const abs = path.join(root, f);
+    const text = readFileSync(abs, "utf8");
+    const href = relativeSpecifier(path.posix.dirname(f.startsWith("components/") ? (pages[0] ?? f) : f), file).replace(/^\.\//, "");
+    const next = text.replace(/(<nav[\s>][\s\S]*?)(<a\b[^>]*>[^<]*<\/a>)(\s*)(<\/nav>)/i, (all, open: string, last: string, gap: string, close: string) => {
+      if (all.includes(`href="${href}"`)) return all;
+      // The last link and its indentation: the new one goes on its own line under it.
+      const before = open + last;
+      const indent = /\n([ \t]*)<a\b[^\n]*$/.exec(before)?.[1];
+      const link = `<a href="${href}">${escapeHtml(label.trim() || href)}</a>`;
+      return indent !== undefined ? `${before}\n${indent}${link}${gap}${close}` : `${before} ${link}${gap}${close}`;
+    });
+    if (next !== text) {
+      writeFileSync(abs, next);
+      changed.push(f);
+    }
+  }
+  return changed;
+}
+
+export interface HtmlPageInput extends DraftPageInput {
+  /** Also add a link to the page to the menu the pages share ({@link addHtmlMenuLink}), in the same step. */
+  menu?: boolean;
+}
+
+/**
+ * Make it real on a new screen in an HTML/CSS project (C07, #1452): writes `<slug>.html` at {@link htmlPromotionTarget},
+ * made by {@link htmlPageSource} from the project's own pages, and, with `menu`, adds it to the shared menu. The route
+ * is the page file (`/pricing.html`), as the project's server and Screens list it; the slug is the route's last
+ * segment (`/pricing` and `/pricing.html` both give `pricing.html`). Nothing else on any page changes.
+ */
+export function makeHtmlPage(root: string, input: HtmlPageInput): DraftPage {
+  // Make it a page (#1462) repoints a router's declaration; an HTML/CSS project's pages are its files, with no router.
+  if (input.existing) throw new DraftPageError("This project has no router to point at a new page: each page here is its own file", "no-router");
+  const name = String(input.name ?? "").trim();
+  const asked = input.route?.trim() || proposedRoute(name);
+  if (!asked) throw new DraftPageError("Name the screen first: its page comes from its name", "invalid");
+  const last = (asked.split("/").filter(Boolean).pop() ?? "").replace(/\.html?$/i, "");
+  const slug = proposedRoute(last).slice(1) || proposedRoute(name).slice(1);
+  if (!slug || slug === "index") throw new DraftPageError(`Not a page name for a new page: ${JSON.stringify(asked)}`, "invalid");
+  const pages = htmlPages(root);
+  const target = htmlPromotionTarget(root, slug);
+  if (!validHtmlPromotionFile(target.file)) throw new DraftPageError(`Not a page file: ${JSON.stringify(target.file)}`, "invalid");
+  const abs = path.join(root, target.file);
+  if (existsSync(abs)) throw new DraftPageError(`There is a ${titleOfSlug(slug)} page already, so a new one wasn't made`, "taken");
+  const title = name || titleOfSlug(slug);
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, htmlPageSource(root, title, pages, target.file));
+  const menu = input.menu ? addHtmlMenuLink(root, target.file, title, pages) : [];
+  return {
+    route: target.route,
+    file: target.file,
+    component: pascalCase(slug) || "Page",
+    router: "file-routes",
+    files: [target.file, ...menu],
+  };
 }

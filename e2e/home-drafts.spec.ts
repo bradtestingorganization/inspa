@@ -110,7 +110,7 @@ test.describe("Home › Drafts (#1182)", () => {
   test("3. context added to a draft lives in <draft>/inspa/context/ and the card counts it; ../x is refused", async ({ page }) => {
     await openDrafts(page);
     await expect(card(page, "moodboard")).toContainText("Context · 0");
-    const res = await api(page, "POST", "/api/context", { kind: "link", name: "Moodboard refs", url: "https://example.com/refs", draft: "moodboard" });
+    const res = await api(page, "POST", "/api/context", { kind: "link", name: "Moodboard refs", url: "https://example.test/refs", draft: "moodboard" });
     expect(res, JSON.stringify(res)).toMatchObject({ status: 200, json: { ok: true, count: 1 } });
     expect(readdirSync(join(projects, "moodboard", "inspa", "context"))).toEqual(["moodboard-refs.link.md"]);
     const escape = await api(page, "GET", "/api/context?draft=../x");

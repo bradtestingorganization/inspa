@@ -978,14 +978,17 @@ describe("matrix.mjs", () => {
     const root = sandbox();
     const out = fresh();
     let calls = 0;
+    // A fake clock: each cell takes two minutes of it, and setting up takes none, however slow the runner is.
+    // (With the wall clock and a 6 ms budget, a loaded runner spent the budget before the first cell: #1135.)
+    let clock = Date.parse("2026-12-11T10:00:00Z");
     const run = async () => {
       calls++;
-      await new Promise((r) => setTimeout(r, 30));
-      return { code: 0, signal: null, timedOut: false, output: "", durationMs: 30 };
+      clock += 2 * 60_000;
+      return { code: 0, signal: null, timedOut: false, output: "", durationMs: 2 * 60_000 };
     };
-    await matrixMain(["--out", out, "--budget-min", "0.0001"], { root, run, log: () => {} });
+    await matrixMain(["--out", out, "--budget-min", "1"], { root, run, log: () => {}, now: () => clock });
     expect(calls).toBe(1);
-    expect(readMatrix(out).stopped).toMatch(/the time budget of 0 min ran out before alpha\/zero-config\/chromium/);
+    expect(readMatrix(out).stopped).toMatch(/the time budget of 1 min ran out before alpha\/zero-config\/chromium/);
     expect(readMatrix(out).plan.cells.length).toBe(3);
   });
 

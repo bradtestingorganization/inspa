@@ -36,7 +36,7 @@ describe("lock keys and labels (OV-11)", () => {
   });
 
   it("labels the chip and the announcement", () => {
-    expect(lockChip("PageHeader")).toBe("PageHeader · locked");
+    expect(lockChip()).toBe("Locked");
     expect(lockAnnounce("PageHeader", true)).toBe("PageHeader locked from agents");
     expect(lockAnnounce("PageHeader", false)).toBe("PageHeader unlocked for agents");
   });

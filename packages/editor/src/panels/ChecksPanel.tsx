@@ -28,9 +28,11 @@ import "./library.css";
 import type { CheckRow } from "./commands.js";
 import { isLiveFrame, useBridgeFor, useFrameBridge } from "./frameBridge.js";
 import type { Frame } from "../doc.js";
+import { iframeOf } from "../layers/LayersPanel.js";
 import { tip } from "../surfaces/tips.js";
 import { railCounts } from "./counts.js";
 import { activeRows, dismissedChecks, useDismissed } from "./dismissed.js";
+import { forgetHidden, readHidden } from "./screenReader.js";
 import { PanelHeader } from "./PanelHeader.js";
 import { PanelError, PanelState, Skeleton } from "./PanelParts.js";
 
@@ -64,8 +66,19 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
   return <FrameChecks title={title} onClose={onClose} frame={frame} bridge={bridge} />;
 }
 
-/** The page's facts, asked on and kept current while the panel is open. */
+/** How long a loaded page has to answer before the panel says "No answer from the page". */
+const ANSWER_MS = 6000;
+/** How long a screen that is still loading may take before the panel gives up on it (its frame shows why). */
+const LOADING_MS = 30_000;
+
+/**
+ * The page's facts, asked on and kept current while the panel is open. Asked again whenever the screen's frame
+ * loads or its page says `inspa:ready` (#1343): an ask sent while the frame is still loading goes to a page that is
+ * about to be replaced, and a full reload starts a page that was never asked. Each ask restarts the wait for an
+ * answer, and a screen still loading gets its load's time before the panel says it has no answer.
+ */
 function useAuditRows(
+  frameId: string | null,
   bridge: ReturnType<typeof useBridgeFor>,
   auditPage: ((elements: unknown[]) => Promise<CheckRow[]>) | undefined,
   attempt: number,
@@ -75,37 +88,89 @@ function useAuditRows(
   useEffect(() => {
     if (!bridge || !auditPage) return setAudit({ status: "waiting" });
     let live = true;
+    let answered = false;
+    let stuck: ReturnType<typeof setTimeout> | undefined;
     setAudit((a) => (a.status === "ready" ? a : { status: "working" }));
+    const ask = () => {
+      bridge.post({ type: "inspa:get-audit", version: PROTOCOL_VERSION, on: true });
+      if (answered) return;
+      // A page that went quiet then reloaded gets its chance again: the error gives way to the skeleton.
+      setAudit((a) => (a.status === "error" ? { status: "working" } : a));
+      clearTimeout(stuck);
+      const frame = frameId ? iframeOf(frameId) : null;
+      const loading = !!frame && !frame.hasAttribute("data-loaded");
+      stuck = setTimeout(
+        () => live && !answered && setAudit((a) => (a.status === "ready" ? a : { status: "error", message: "No answer from the page" })),
+        loading ? LOADING_MS : ANSWER_MS,
+      );
+    };
     const off = bridge.onMessage((m) => {
       if (m.type === "inspa:audit") {
+        answered = true;
+        clearTimeout(stuck);
         auditPage(m.elements).then(
           (rows) => live && setAudit({ status: "ready", rows }),
           (e: unknown) => live && setAudit({ status: "error", message: e instanceof Error ? e.message : String(e) }),
         );
-      } else if (m.type === "inspa:stress-result") onStress?.(m.modes, m.broken);
+      } else if (m.type === "inspa:ready") ask();
+      else if (m.type === "inspa:stress-result") onStress?.(m.modes, m.broken);
     });
-    bridge.post({ type: "inspa:get-audit", version: PROTOCOL_VERSION, on: true });
-    const stuck = setTimeout(() => live && setAudit((a) => (a.status === "ready" ? a : { status: "error", message: "No answer from the page" })), 6000);
+    const onLoad = (e: Event) => {
+      if (frameId && e.target instanceof HTMLIFrameElement && e.target === iframeOf(frameId)) ask();
+    };
+    document.addEventListener("load", onLoad, true);
+    ask();
     return () => {
       live = false;
       clearTimeout(stuck);
+      document.removeEventListener("load", onLoad, true);
       off();
       bridge.post({ type: "inspa:get-audit", version: PROTOCOL_VERSION, on: false });
       bridge.post({ type: "inspa:stress", version: PROTOCOL_VERSION, modes: [] });
     };
-  }, [bridge, auditPage, attempt]);
+  }, [frameId, bridge, auditPage, attempt]);
   return audit;
 }
 
-/** One live screen's audit, reported up; draws nothing. */
-function Collect({ frame, report }: { frame: Frame; report: (id: string, audit: Audit, bridge: ReturnType<typeof useBridgeFor>) => void }) {
+type Report = (id: string, audit: Audit, bridge: ReturnType<typeof useBridgeFor>) => void;
+
+/**
+ * One screen's audit, reported up; draws nothing. A screen running live is asked on its own frame and kept current; a
+ * snapshot (every frame at the zoom the first open fits to) has no page to ask, so its page is read hidden (#1225).
+ */
+function Collect({ frame, report }: { frame: Frame; report: Report }) {
+  const [live] = useState(() => !!iframeOf(frame.id));
+  return live ? <CollectLive frame={frame} report={report} /> : <CollectHidden frame={frame} report={report} />;
+}
+
+function CollectLive({ frame, report }: { frame: Frame; report: Report }) {
   const bridge = useBridgeFor(frame);
-  const audit = useAuditRows(bridge, useCommands().panels?.auditPage, 0);
+  const audit = useAuditRows(frame.id, bridge, useCommands().panels?.auditPage, 0);
   useEffect(() => report(frame.id, audit, bridge), [report, frame.id, audit, bridge]);
   return null;
 }
 
-/** One finding as it reads across screens: the same kind, element, property and value is one item listing its screens. */
+function CollectHidden({ frame, report }: { frame: Frame; report: Report }) {
+  const auditPage = useCommands().panels?.auditPage;
+  const [audit, setAudit] = useState<Audit>({ status: "working" });
+  useEffect(() => {
+    if (!auditPage) return;
+    let on = true;
+    readHidden(frame)
+      .then((els) => (els ? auditPage(els) : Promise.reject(new Error("No answer from the page"))))
+      .then(
+        (rows) => on && setAudit({ status: "ready", rows }),
+        (e: unknown) => on && setAudit({ status: "error", message: e instanceof Error ? e.message : String(e) }),
+      );
+    return () => {
+      on = false;
+    };
+  }, [frame, auditPage]);
+  useEffect(() => report(frame.id, audit, null), [report, frame.id, audit]);
+  return null;
+}
+
+/** One finding as it reads across screens: the same kind, source and property is one item listing its screens. */
 interface Group {
   key: string;
   row: CheckRow;
@@ -132,7 +197,8 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
       const a = audits[fr.id]?.audit;
       if (a?.status !== "ready") continue;
       for (const r of a.rows) {
-        const key = [r.kind, r.component || r.tag, r.prop, r.from, r.token ?? ""].join("|");
+        // A finding's id (kind, source, property) is the same on every screen, and is what the rail counts (#1225).
+        const key = r.id;
         const g = by.get(key) ?? { key, row: r, rows: [], screens: [], frameId: fr.id };
         g.rows.push(r);
         if (!g.screens.includes(fr.name)) g.screens.push(fr.name);
@@ -155,7 +221,13 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
   const listRef = useRef<HTMLDivElement>(null);
   // A row put back (⌘Z after a Fix) comes in from 8 px left, where it left.
   useRowFlip(listRef, "[data-row-key]", "row-key", "translateX(-8px)");
-  const select = (g: Group) => audits[g.frameId]?.bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: g.row.src });
+  const viewApi = useViewApi();
+  const select = (g: Group) => {
+    const bridge = audits[g.frameId]?.bridge;
+    // A screen read hidden has no page on the canvas to select in: select the screen, so the camera brings it live.
+    if (bridge) bridge.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: g.row.src });
+    else viewApi.getState().select(g.frameId);
+  };
   const writeFixes = async (gs: readonly Group[]): Promise<boolean> => {
     if (!writeStyle) return false;
     setBusy(true);
@@ -175,6 +247,7 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
         });
         if (ok === false) throw new Error("This element's style can't be changed from here.");
         railCounts.getState().clearChecks(gs.filter((g) => g.row.src === src).flatMap((g) => g.rows.map(rowId)));
+        forgetHidden();
       }
       setNote(gs.length === 1 ? `Used ${gs[0]!.row.token}` : `Fixed ${gs.length} values`);
       return true;
@@ -234,7 +307,7 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
         live.every((fr) => audits[fr.id]?.audit.status === "error") ? (
           <PanelState
             title="No screen answered"
-            body="Zoom in or select a screen: one far away isn't running live, so its values can't be read."
+            body="The app's pages didn't load. Check that the app is running, then open Checks again."
             testid="checks-none-live"
           />
         ) : (
@@ -312,7 +385,7 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
     setModes(m);
     setBroken(b);
   }, []);
-  const audit = useAuditRows(bridge, auditPage, attempt, onStress);
+  const audit = useAuditRows(frame?.id ?? null, bridge, auditPage, attempt, onStress);
 
   const select = (src: string) => bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src });
 
@@ -330,6 +403,7 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
           if (ok === false) throw new Error("This element's style can't be changed from here.");
           // The element is the same on every screen: the rail loses the finding on each (MO-LS-12, the count rolls down).
           railCounts.getState().clearChecks(list.map(rowId));
+          forgetHidden();
         }
         setNote(rows.length === 1 ? `Used ${rows[0]!.token}` : `Fixed ${rows.length} values`);
         return true;
@@ -608,10 +682,9 @@ function CheckItem({
     ? `${row.ratio !== undefined ? `${row.ratio.toFixed(2)}:1, needs ${row.required}:1` : "Below AA"}${row.token ? ` · try ${row.token}` : ""}`
     : `${screen ? `${screen} · ` : ""}${row.token ? `nearest ${row.token.replace(/^--(color|space|radius)-/, "")}${row.far ? " (far)" : ""}` : "no token near"}`;
   return (
+    // A focusable row, not an option: it holds its own Fix and × buttons, which an option can't (#1225, axe).
     <div
       className={`v-chk${dismissed ? " ed-chk--dismissed" : ""}`}
-      role="option"
-      aria-selected={false}
       tabIndex={0}
       data-testid={dismissed ? "checks-dismissed-row" : "checks-row"}
       data-kind={row.kind}
@@ -726,11 +799,15 @@ function Suggestions() {
         <div
           key={f.id}
           className="v-chk"
-          role="option"
-          aria-selected={false}
           tabIndex={0}
           data-testid="checks-suggestion"
           onClick={() => view.getState().select(f.id)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              view.getState().select(f.id);
+            }
+          }}
         >
           <span className="v-sev" aria-hidden="true" />
           <span className="t">

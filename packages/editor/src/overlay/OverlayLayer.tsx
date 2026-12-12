@@ -12,10 +12,12 @@ import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
 import { liquid } from "@inspa/kit/motion";
-import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
+import { PROTOCOL_VERSION, type LayerNode, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { linkOverlay } from "../layers/overlayLink.js";
+import { useFrameTree } from "../layers/LayersPanel.js";
+import { likeThisCount } from "../layers/matchingCount.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
@@ -28,6 +30,7 @@ import {
   chipText,
   createOverlayStore,
   elementKey,
+  forgetLanded,
   landedPath,
   markHandled,
   OverlayContext,
@@ -39,6 +42,7 @@ import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { LikeRings, type MarqueePreview } from "./LikeRings.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
@@ -52,7 +56,7 @@ import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js
 import { indexOf, useOverlayKeys, walkTo } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
-import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
+import { EDITING_TEXT_CHIP, FINDING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
 import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
@@ -62,6 +66,8 @@ import { createShellCache, shellFiles } from "./shell.js";
 const ENTER_MS = 100;
 /** And while the pointer is over it, at most this often. */
 const STALE_MS = 1000;
+/** The selection bar's height before it has measured (selection-bar.css › .ed-sbar). */
+const BAR_HEIGHT = 36;
 type ScreenRect = { x: number; y: number; width: number; height: number };
 type BaseRect = { left: number; top: number; width: number; height: number };
 
@@ -117,6 +123,17 @@ interface FrameBoxes {
   asked: number;
 }
 
+/** A plain press that selected `ref` on a frame whose boxes were being asked again: where, in the frame's px. */
+interface PendingPress {
+  frameId: string;
+  x: number;
+  y: number;
+  deep: boolean;
+  ref: ElementRef;
+}
+
+const sameElement = (a: ElementRef, b: ElementRef) => a.frameId === b.frameId && a.src === b.src && a.nth === b.nth;
+
 /** The same element in a new tree (after a hot update or a reload): the `nth` element written at its source. */
 function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
   let nth = 0;
@@ -152,6 +169,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const viewSimple = useRef(simple);
   viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
+  // #1191 One like-this count: the selected frame's layers tree lists every instance (the box tree only the ones in
+  // the frame's viewport), so the bar, ⌘⇧A, the announcement and the inspector's Applies to all count from it.
+  // Kept for the last frame anything was selected on, so a new selection there counts at once (no reload per pick).
+  const selFrameId = selection[0]?.frameId ?? null;
+  const [likeFrameId, setLikeFrameId] = useState<string | null>(null);
+  if (selFrameId && selFrameId !== likeFrameId) setLikeFrameId(selFrameId);
+  const likeFrame = frames.find((f) => f.id === likeFrameId && !f.draft && !!f.src);
+  const { tree: likeTree } = useFrameTree(likeFrame?.id ?? null, likeFrame?.src ?? null, 0);
+  const likeTreeRef = useRef<{ frameId: string; nodes: LayerNode[]; truncated: boolean } | null>(null);
+  likeTreeRef.current = likeFrame && likeTree.status === "ready" ? { frameId: likeFrame.id, nodes: likeTree.nodes, truncated: likeTree.truncated } : null;
   const likeAll = useOverlay((s) => s.likeAll);
   const interact = useOverlay((s) => s.interact);
   const unsized = useOverlay((s) => s.unsized);
@@ -162,6 +189,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const prevSelCount = useRef(0);
   const [marqueePreview, setMarqueePreview] = useState<MarqueePreview | null>(null);
   const marqueeRectRef = useRef<ScreenRect | null>(null);
+  // MO-SEL-10 "rings appear on release only": a press the marquee may grow from holds its select (`pendingSelect`) until
+  // the marquee says it was a click; a drag drops it, so the element under the press never wears the ring mid-drag.
+  const marqueeArmed = useRef(false);
+  const pendingSelect = useRef<{ hit: ElementRef; add: boolean } | null>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const prev = prevSelCount.current;
@@ -196,6 +227,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useBoundaryKeys(store, boundary, simple);
   // OV-9: while text is being typed into, no handles and the chip says "Editing text".
   const typing = useStore(textEditingOf(store), (s) => s.editing) !== null;
+  // #1622: the host is still looking up where the text is written (past 300 ms): the chip says it is working.
+  const finding = useStore(textEditingOf(store), (s) => s.pending?.shows === true);
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLDivElement>(null);
   // OV-11: the host's locks (from agents), L toggles the selection's, and the live region says so.
@@ -261,6 +294,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     if (layer.current) layer.current.dataset.shell = String(shell.size);
   }, [frames, pageSrcs, layouts, shellCache]);
   const trees = useRef(new Map<string, FrameBoxes>());
+  // The one like-this count for `el` (layers/matchingCount.ts likeThisCount); until the layers tree is known, the
+  // matches in the box tree (same source and call site), which are the ones the like rings can draw.
+  const likeCountOf = useCallback((el: ElementRef): number => {
+    const lt = likeTreeRef.current;
+    const n = lt && lt.frameId === el.frameId ? likeThisCount(lt, el) : null;
+    if (n !== null) return n;
+    const bt = trees.current.get(el.frameId)?.tree;
+    return bt ? bt.nodes.reduce((k, x) => (x.box.src === el.src && (x.box.usage ?? "") === (el.usage ?? "") ? k + 1 : k), 0) : 0;
+  }, []);
   const [treeOf] = useState(() => (id: string) => trees.current.get(id)?.tree);
   const bridges = useRef(new Map<string, { src: string; bridge: Bridge }>());
   const schedule = useRef<() => void>(() => {});
@@ -291,8 +333,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     () => ({
       tree: (frameId: string) => trees.current.get(frameId)?.tree ?? null,
       ref: (frameId: string, tree: BoxTree, i: number) => confine(boundary.getState().inside, refOf(frameId, tree, i)),
+      likeCount: (el: ElementRef) => likeCountOf(el),
     }),
-    [boundary],
+    [boundary, likeCountOf],
   );
   useOverlayKeys(store, keyDeps);
   // DR-12: the selection bar's Select parent is ⇧↵'s walk (the frame's box tree, confined to an entered component).
@@ -333,11 +376,17 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       node.style.width = `${r.width}px`;
       node.style.height = `${r.height}px`;
     };
+    // OV-9: the selection bar while typing (a sibling of this layer): below the box or not, and its height.
+    const typingBar = () => {
+      const b = el.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
+      const shown = !!b && !b.hidden;
+      return { barBelow: shown && b.dataset.side !== "above", barHeight: (shown && b.offsetHeight) || BAR_HEIGHT };
+    };
     const draw = () => {
       raf = 0;
       const s = store.getState();
       const hover = el.querySelector<HTMLElement>("[data-testid=editor-hover]")!;
-      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
+      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selbar-tag]");
       const chipH = chip ? chip.offsetHeight || 18 : 18;
       const hr = s.hover && !s.interact ? toScreen(s.hover.frameId, s.hover.box) : null;
       hover.hidden = !hr;
@@ -362,7 +411,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         lockChipEl.style.display = lockChipEl.hidden ? "none" : "";
         if (hr && hoverLocked && !onSel) {
           const label = lockChipEl.querySelector<HTMLElement>(".k-label");
-          if (label) label.textContent = lockChip(s.hover!.name);
+          if (label) label.textContent = lockChip();
           const p = chipPlacement(hr, lockChipEl.offsetHeight || 20);
           lockChipEl.style.transform = `translate(${hr.x}px, ${p.y}px)`;
         }
@@ -452,13 +501,35 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const r = primaryRect;
         // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
-        const p = chipPlacement(r, chipH, 0, 4, frameTop);
+        // OV-9: while typing, the chip never covers the text: with no room above it goes below the box and the bar.
+        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
         if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows && !camMoved, reduced);
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
+      }
+      // OV-13 (V3-03 › Lock chip): a locked selection's "Locked" chip sits inside the ring's top-right; the tab keeps the name.
+      const selLock = el.querySelector<HTMLElement>("[data-testid=editor-lockchip]");
+      if (selLock && primaryRect) {
+        const r = primaryRect;
+        // Its right edge 4 px in from the ring's: the -100% is the chip's own width. A ring narrower than the chip (a
+        // Paid pill) can't hold it, and inside it would cover the element itself; the board is silent there (#1191), so it
+        // sits just outside the ring's right edge, top-aligned, clear of the tab above the ring's left; or outside its
+        // left edge when the right would run past the safe area (under the inspector).
+        const w = selLock.offsetWidth || 0;
+        if (r.width >= w + 8) {
+          delete selLock.dataset.outside;
+          selLock.style.transform = `translate(${Math.round(r.x + r.width - 4)}px, ${Math.round(r.y + 4)}px) translateX(-100%)`;
+        } else {
+          const rootEl = el.parentElement;
+          const canvas = rootEl?.closest<HTMLElement>(".ed-canvas") ?? rootEl?.querySelector<HTMLElement>(".ed-canvas") ?? rootEl;
+          const limit = rootEl && canvas ? rootEl.clientWidth - canvasSafeArea(canvas).right : Number.POSITIVE_INFINITY;
+          const right = r.x + r.width + 4 + w <= limit;
+          selLock.dataset.outside = right ? "right" : "left";
+          selLock.style.transform = `translate(${Math.round(right ? r.x + r.width + 4 : r.x - 4 - w)}px, ${Math.round(r.y)}px)`;
+        }
       }
       // OV-10: the clip at the entered instance's frame, its purple edge at the instance's box inside it.
       const clip = el.querySelector<HTMLElement>("[data-testid=editor-boundary-clip]");
@@ -496,6 +567,22 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useEffect(() => {
     schedule.current();
   }, [locks, typing, inside, selection]);
+  // OV-9: while typing, the chip sits under the selection bar when there is no room above; the bar morphs into text
+  // controls and may flip sides on its own frame, so a change to its side or size places the chip again.
+  useEffect(() => {
+    if (!typing) return;
+    const b = layer.current?.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
+    if (!b) return;
+    const again = () => schedule.current();
+    const mo = new MutationObserver(again);
+    mo.observe(b, { attributes: true, attributeFilter: ["data-side", "hidden"] });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
+    ro?.observe(b);
+    return () => {
+      mo.disconnect();
+      ro?.disconnect();
+    };
+  }, [typing]);
 
   // SY-2: the selection, said in a polite live region.
   useEffect(() => {
@@ -510,7 +597,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const frame = framesRef.current.find((f) => f.id === first?.frameId);
       // "3 like this": the elements on the frame written where the primary is (what ⌘⇧A selects).
       const tree = first ? trees.current.get(first.frameId)?.tree : undefined;
-      const likeThis = first && tree ? tree.nodes.reduce((n, x) => (x.box.src === first.src ? n + 1 : n), 0) : 0;
+      const likeThis = first && tree ? likeCountOf(first) : 0;
       // "md, light": the frame's size and theme, in the words its header chips use (announce.ts).
       const facts = framesStore.getState();
       const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current) : [];
@@ -519,7 +606,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       announce(msg);
       lost.current = false;
     });
-  }, [store, framesStore]);
+  }, [store, framesStore, likeCountOf]);
   useEffect(() => {
     const node = live.current;
     if (!node) return;
@@ -548,11 +635,22 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const entry = trees.current.get(id) ?? { tree: EMPTY_TREE, asked: 0 };
       entry.asked = performance.now();
       trees.current.set(id, entry);
+      asking.current.set(id, (asking.current.get(id) ?? 0) + 1);
       void b.bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes").then((m) => {
+        asking.current.set(id, Math.max(0, (asking.current.get(id) ?? 1) - 1));
+        const press = pressed.current?.frameId === id ? pressed.current : null;
+        if (press) pressed.current = null;
         if (!m) return;
         const tree = buildTree(m.boxes as MarkBox[]);
         trees.current.set(id, { tree, asked: entry.asked });
         el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
+        // A press that landed while these boxes were being asked (the pointer had just come into the frame, whose page
+        // changed with no message: its data arrived) was hit-tested on the old tree. If it still holds, it is pressed
+        // again on the fresh one: the row the person sees, not the loading text that was there before.
+        if (press) {
+          const now = store.getState().selection;
+          if (now.length === 1 && sameElement(now[0]!, press.ref)) store.getState().select(pressAgain.current(press, tree));
+        }
         // OV-2: the selection survives a hot reload by source location; if the element is gone, it clears.
         const s = store.getState();
         const want = restore.current;
@@ -572,6 +670,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         rehover.current();
       });
     };
+    const dropLanded = (id: string) => {
+      if (id in store.getState().landed) store.setState((s) => ({ landed: forgetLanded(s.landed, id) }));
+    };
     const keep = new Set<string>();
     for (const f of frames) {
       if (f.draft || !f.src) continue;
@@ -579,6 +680,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const had = bridges.current.get(f.id);
       if (had?.src === f.src) continue;
       had?.bridge.close();
+      // SR-3: a new page; where the old one landed no longer says anything about this frame.
+      dropLanded(f.id);
       const origin = frameOrigin(f.src, location.href);
       if (!origin) continue;
       const bridge = createBridge(window, () => iframeOf(f.id)?.contentWindow, origin);
@@ -621,6 +724,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       b.bridge.close();
       bridges.current.delete(id);
       trees.current.delete(id);
+      dropLanded(id);
       if (!frames.some((f) => f.id === id)) store.setState((s) => ({ srcs: Object.fromEntries(Object.entries(s.srcs).filter(([k]) => k !== id)) }));
     }
     // A frame's load (capture: load does not bubble) means a new page: ask for its boxes.
@@ -642,6 +746,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     return () => root.removeEventListener("load", onLoad, true);
   }, [frames, store, boundary]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
+  /** Box requests in flight per frame: a press while one is out is pressed again on its answer. */
+  const asking = useRef(new Map<string, number>());
+  const pressed = useRef<PendingPress | null>(null);
+  const pressAgain = useRef<(press: PendingPress, tree: BoxTree) => ElementRef | null>(() => null);
   const paintListeners = useRef(new Set<(frameId: string) => void>());
 
   // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
@@ -719,19 +827,24 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           inFrame = f.id;
         }
         const tree = trees.current.get(f.id)?.tree;
-        const hit = tree && hitTest(tree, wx - f.x, wy - f.y, deep);
-        if (!hit) return null;
-        const inside = boundary.getState().inside;
-        // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
-        const shared = !inside && shellCache.has(tree, hit.i);
-        if (shared && !deep) return null;
-        const ref = refOf(f.id, tree, hit.i);
-        // OV-10: inside a component, hover and selection stay within the instance.
-        return confine(inside, shared ? { ...ref, shared: true } : ref);
+        return tree ? hitIn(f.id, tree, wx - f.x, wy - f.y, deep) : null;
       }
       if (track) inFrame = null;
       return null;
     };
+    /** The element at a point of a frame's tree (in the frame's px), as a press or hover there sees it. */
+    const hitIn = (frameId: string, tree: BoxTree, fx: number, fy: number, deep: boolean): ElementRef | null => {
+      const hit = hitTest(tree, fx, fy, deep);
+      if (!hit) return null;
+      const inside = boundary.getState().inside;
+      // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
+      const shared = !inside && shellCache.has(tree, hit.i);
+      if (shared && !deep) return null;
+      const ref = refOf(frameId, tree, hit.i);
+      // OV-10: inside a component, hover and selection stay within the instance.
+      return confine(inside, shared ? { ...ref, shared: true } : ref);
+    };
+    pressAgain.current = (press, tree) => hitIn(press.frameId, tree, press.x, press.y, press.deep);
     let last: { frameId: string; i: number } | null = null;
     let lastMove: PointerEvent | null = null;
     /** Whether ⌘ (Ctrl) is down: from the last pointer move, and from the key itself when it changes with the pointer still. */
@@ -797,7 +910,26 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         return;
       }
       markHandled(e);
+      if (marqueeArmed.current) {
+        pendingSelect.current = { hit, add: e.shiftKey };
+        return;
+      }
       store.getState().select(hit, e.shiftKey);
+      // The frame's boxes are being asked again (the pointer just came into it): press again on the answer.
+      pressed.current = null;
+      if (!e.shiftKey && (asking.current.get(hit.frameId) ?? 0) > 0) {
+        const f = framesRef.current.find((x) => x.id === hit.frameId);
+        const r = root.getBoundingClientRect();
+        const { x, y, zoom } = view.getState().camera;
+        if (f)
+          pressed.current = {
+            frameId: f.id,
+            x: (e.clientX - r.left - x) / zoom - f.x,
+            y: (e.clientY - r.top - y) / zoom - f.y,
+            deep: e.metaKey || e.ctrlKey,
+            ref: hit,
+          };
+      }
     };
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);
@@ -862,6 +994,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       .filter((n) => n.box.src === first.src && (n.box.usage ?? "") === (first.usage ?? ""))
       .map((n) => refOf(first.frameId, firstTree, n.i));
   }, [first, multi, firstTree]);
+  // "Like this · n": the one count (every instance on the screen, the selection included), not just the rings drawn.
+  const likeCount = first && !multi ? likeCountOf(first) : 0;
   // OV-3 "Click: shows it in Layers": the rail's Layers panel opens to the selection. Not in Simple, which has no Layers.
   const showInLayers = useCallback(() => panelLink(view)?.getState().setOpen("layers"), [view]);
   const canShow = !simple && !!panelLink(view);
@@ -923,22 +1057,28 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           onCommitRect={(r) => {
             marqueeRectRef.current = r;
           }}
+          onArm={(armed) => {
+            marqueeArmed.current = armed;
+            pendingSelect.current = null;
+          }}
+          onRelease={(moved) => {
+            const p = pendingSelect.current;
+            marqueeArmed.current = false;
+            pendingSelect.current = null;
+            if (p && !moved) store.getState().select(p.hit, p.add);
+          }}
         />
         {activeSel.length > 0 &&
-          (typing ? (
-            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} state={ringState} />
-          ) : chipLocked && !chipInside ? (
+          (typing || finding ? (
+            // One chip from "Finding the text…" to "Editing text": its label crossfades (OV-3) instead of remounting.
             <SelectionChip
-              key="lock"
-              className="k-selchip k-selchip--lock ed-ov-at"
-              text={lockChip(multi ? chipText(activeSel, simple) : first!.name)}
+              key="typing"
+              className="k-selchip ed-ov-at"
+              text={typing ? EDITING_TEXT_CHIP : FINDING_TEXT_CHIP}
               instant={reducedMotion}
-              onShow={canShow ? showInLayers : null}
-              locked
+              onShow={null}
               state={ringState}
-            >
-              <LockGlyph />
-            </SelectionChip>
+            />
           ) : (
             <SelectionChip
               key={chipInside ? "inside" : "chip"}
@@ -949,6 +1089,17 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
               state={ringState}
             />
           ))}
+        {activeSel.length > 0 && !typing && chipLocked && !chipInside && (
+          <span
+            className="k-selchip k-selchip--lock ed-ov-at ed-sel-lock"
+            data-testid="editor-lockchip"
+            data-locked=""
+            data-state={ringState === "closing" ? "closing" : undefined}
+          >
+            <LockGlyph />
+            <span className="k-label">{lockChip()}</span>
+          </span>
+        )}
       </div>
       <SelectionBar
         store={store}
@@ -960,6 +1111,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         typing={typing}
         root={barRoot}
         likeMatches={likeMatches}
+        likeCount={likeCount}
         ringState={ringState}
         onDoneText={doneTextEdit}
       />

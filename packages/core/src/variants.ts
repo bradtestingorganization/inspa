@@ -11,7 +11,7 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rm } from "node:fs/prom
 import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "./agent/types.js";
-import { sumUsage } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
@@ -25,8 +25,9 @@ import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import type { BehaviourChange } from "./guardrails/visual-only.js";
 import { behaviourChangeOf } from "./edit/behaviour.js";
 import type { NeedsApproval } from "./edit/events.js";
-import { holdBehaviourStep, holdsForFiles } from "./edit/hold-step.js";
+import { holdBehaviourStep } from "./edit/hold-step.js";
 import type { AskFirstRules } from "./controls.js";
+import type { AskFirstVerdict, StepChangeSet } from "./guardrails/ask-first.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
 import { slugify, variantCommitMessage } from "./naming.js";
 import { outsideScope, type VariantDirection } from "./plan.js";
@@ -66,6 +67,11 @@ export interface Variant {
   headline?: string;
   /** The planned direction this variant was built from (#188), if any. */
   direction?: VariantDirection;
+  /**
+   * An option of an open run (#1308, OP-3): its own plan, made in its own sandbox: the screens (`*`: every one) and
+   * files it changes. Its agent run is scoped to those files.
+   */
+  openPlan?: { screens: string[]; files: string[]; items: OpenPlan["items"] };
   /** What this option's agent run cost (#995), as the provider reported it. */
   usage?: AgentUsage;
   /** Retry (#444): which attempt at this option it is (2 = retried once). Omitted for a first run. */
@@ -401,19 +407,31 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       const onEvent = (event: AgentEvent) => opts.onEvent?.(m.id, event);
       const { direction, attempt } = m.slot;
       const started = Date.now();
-      const result = await agent.run(
-        {
-          ...opts.task,
-          ...(houseRules && opts.task.rules === undefined ? { rules: houseRules.text } : {}),
-          variant: m.slot.index,
-          variantCount: opts.variantCount,
-          ...(direction ? { direction } : {}),
-          ...(attempt && attempt > 1 ? { attempt } : {}),
-        },
-        { cwd: m.appDir, signal: opts.signal, onEvent },
-      );
+      let task: EditTask = {
+        ...opts.task,
+        ...(houseRules && opts.task.rules === undefined ? { rules: houseRules.text } : {}),
+        variant: m.slot.index,
+        variantCount: opts.variantCount,
+        ...(direction ? { direction } : {}),
+        ...(attempt && attempt > 1 ? { attempt } : {}),
+      };
+      // Open run (#1308, OP-3): each option plans in its own sandbox first, then edits only its plan's files.
+      if (task.openRun) {
+        const planOpen = agent.planOpen?.bind(agent);
+        if (task.sandbox) throw new VariantError(OPEN_RUN_GUEST_REFUSAL);
+        if (!task.openRun.plan && !planOpen) throw new VariantError(openRunUnsupported(agent.name));
+        const planning = task;
+        task = await planOpenRun(
+          planning,
+          (prompt) => planOpen!(planning, prompt, { cwd: m.appDir, ...(opts.signal ? { signal: opts.signal } : {}) }),
+          (plan) => onEvent({ type: "status", message: `Plan: ${plan.items.map((i) => i.file).join(", ")}` }),
+        );
+      }
+      const result = await agent.run(task, { cwd: m.appDir, signal: opts.signal, onEvent });
+      const openPlan = task.openRun?.plan;
       const elapsedMs = Date.now() - started;
-      const report = await describeChanges(m.appDir, result.changedFiles, opts.task, direction, houseRules);
+      // An open option is described against its own plan (its first file), not the entry it was anchored on.
+      const report = await describeChanges(m.appDir, result.changedFiles, task, direction, houseRules);
       // Drafts (#28) are committed files in `inspa/drafts/`, so this stages the agent's edits to them too.
       await git(m.worktree, "add", "-A");
       const staged = (await exec("git", ["diff", "--cached", "--quiet"], m.worktree)).code !== 0;
@@ -448,6 +466,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         ...(result.headline ? { headline: result.headline } : {}),
         ...(result.usage ? { usage: result.usage } : {}),
         ...(direction ? { direction } : {}),
+        ...(openPlan ? { openPlan: { screens: planScreens(openPlan), files: [...new Set(openPlan.items.map((i) => i.file))], items: openPlan.items } } : {}),
         ...(attempt && attempt > 1 ? { attempt } : {}),
         ...(opts.task.basedOn ? { basedOn: opts.task.basedOn.letter } : {}),
         ...(opts.combinedFrom ? { combinedFrom: opts.combinedFrom, combinePrompt: opts.task.prompt } : {}),
@@ -764,6 +783,8 @@ export interface ContinueOptions {
     votes?: KeepInput["votes"];
     /** Why each losing option lost, by option letter. */
     rejected?: Record<string, string>;
+    /** The screen the options were made on (DX-8): the losers' explore pile sits on its frame. */
+    parent?: KeepInput["parent"];
     done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void;
   };
 }
@@ -790,7 +811,7 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     throw e;
   });
   if (opts.keepRejected) {
-    const { name, why, criteria, votes, rejected, done } = opts.keepRejected;
+    const { name, why, criteria, votes, rejected, parent, done } = opts.keepRejected;
     let kept: KeepRejectedOptionsResult | undefined;
     let error: unknown;
     try {
@@ -804,6 +825,7 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
         ...(criteria?.length ? { criteria } : {}),
         ...(votes?.length ? { votes } : {}),
         ...(rejected && Object.keys(rejected).length ? { rejected } : {}),
+        ...(parent ? { parent } : {}),
         at: new Date().toISOString(),
         step: session.cur,
       });
@@ -867,26 +889,30 @@ function optionStep(opts: Pick<ContinueOptions, "variant" | "variants" | "prompt
 export interface HoldOptionOptions extends Pick<ContinueOptions, "session" | "variant" | "variants" | "prompt" | "src" | "component" | "vote"> {
   /** The designer's ask-first rules (`readAgentControls(root).approval`). */
   rules: AskFirstRules;
+  /** Why it is held and what it changes (`optionAskFirst`, `edit/hold-step.ts`); `verdict.needsApproval` must be true. */
+  verdict: AskFirstVerdict;
+  change: StepChangeSet;
 }
 
 /**
- * Visual only (#239): with it on, a picked option that changes behaviour is held for approval (reason
- * `"behaviour"`, `edit/hold-step.ts`) instead of applied. The files and the session are not touched; approved
+ * Ask first (#142, #848) and Visual only (#239): a picked option the ask-first rules stop (`optionAskFirst`: more than
+ * `maxFiles` files, a new dependency, a changed locked element, or a change to behaviour with Visual only on) is held
+ * for approval (`edit/hold-step.ts`) instead of applied. The files and the session are not touched; approved
  * (`POST /api/runs/approve`), it lands as the `variant` step {@link continueWithVariant} would have made, with its
  * flag. Every option is then removed, as after a pick. On conflict it throws `SessionConflictError`, holds nothing
  * and keeps the options live.
  */
 export async function holdOption(opts: HoldOptionOptions): Promise<NeedsApproval> {
   const { session, variant } = opts;
-  if (!variant.behaviourChange && !holdsForFiles(opts.rules, variant.changedFiles))
-    throw new Error("Only an option that changes behaviour or more files than the ask-first rules allow is held.");
+  if (!opts.verdict.needsApproval) throw new Error("Only an option the ask-first rules stop is held.");
   const patch = await variantPatch(session.root, variant);
   const held = await holdBehaviourStep({
     root: session.root,
     patch,
     files: variant.changedFiles,
     step: optionStep(opts),
-    behaviourChange: variant.behaviourChange,
+    verdict: opts.verdict,
+    change: opts.change,
     rules: opts.rules,
     idPrefix: "pick",
   });

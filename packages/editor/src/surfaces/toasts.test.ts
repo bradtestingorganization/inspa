@@ -34,6 +34,16 @@ describe("SF-4 toasts", () => {
     expect(q.list().map((t) => t.text)).toEqual(["Two moved", "Three moved", "Four moved"]);
   });
 
+  it("keeps a toast as long as it asks (DX-6: a throw-away's Undo stays 10 s)", () => {
+    const { clock, advance } = fakeClock();
+    const q = createToastQueue(clock);
+    q.toast("Threw away plans-c", { undo: () => undefined, ms: 10_000 });
+    advance(TOAST_ACTION_MS);
+    expect(q.list()).toHaveLength(1);
+    advance(10_000 - TOAST_ACTION_MS);
+    expect(q.list()).toHaveLength(0);
+  });
+
   it("expires each toast after 5 s", () => {
     const { clock, advance } = fakeClock();
     const q = createToastQueue(clock);

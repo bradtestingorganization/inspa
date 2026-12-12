@@ -1,7 +1,7 @@
 /**
  * A frame's states (FR-3; master doc › E04 Frames, anatomy callout 2 and the "Every part, specified" row), pure so they
- * test without a DOM: the order the state menu lists them in (from fixtures, then pinned), the chip's words ("Data 5":
- * the state showing, then how many there are), the ← → cycle, and the Simple words ("Looks like": Normal, Empty,
+ * test without a DOM: the order the state menu lists them in (from fixtures, then pinned), the chip's words ("Overdue ·
+ * 2 of 3": the state showing, then its place among them), the ← → cycle, and the Simple words ("Looks like": Normal, Empty,
  * Loading, Problem; SY-3).
  *
  * The live app (no forced state) is the state with id "" and is called Data; `FrameFacts.current` is null for it.
@@ -49,15 +49,24 @@ export function menuStates(states: readonly FrameStateFact[], simple: boolean): 
   });
 }
 
-/** What the chip reads: the state showing, and how many states there are. Null when the frame has no states. */
-export function chipText(facts: Pick<FrameFacts, "states" | "current">, simple: boolean): { label: string; count: number } | null {
+/**
+ * What the chip reads (V3-02 › Header chips, AU-4 #1193): the state showing and where it sits among the states,
+ * "Overdue · 2 of 3", never "Data 5". `index` is 1-based in menu order. Null when the frame has no states.
+ */
+export function chipText(facts: Pick<FrameFacts, "states" | "current">, simple: boolean): { label: string; index: number; count: number } | null {
   const list = menuStates(facts.states, simple);
   if (!list.length) return null;
   const cur = currentState(facts);
   const shown = orderedStates(facts.states).find((s) => s.id === cur);
   const label = shown ? stateLabelOf(shown, simple) : simple ? "Normal" : "Data";
-  return { label, count: list.length };
+  let i = list.findIndex((s) => s.id === cur);
+  // Simple folds some states into one row ("Request error" under "Problem"): the position is that row's.
+  if (i < 0 && shown) i = list.findIndex((s) => simpleLabel(s) === simpleLabel(shown));
+  return { label, index: Math.max(i, 0) + 1, count: list.length };
 }
+
+/** The chip's words as one line: "Overdue · 2 of 3". */
+export const chipLine = (t: { label: string; index: number; count: number }): string => `${t.label} · ${t.index} of ${t.count}`;
 
 /**
  * The state ← (-1) or → (+1) moves to, wrapping round at either end; null when there is nothing to move to. Simple

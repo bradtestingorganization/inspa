@@ -136,6 +136,42 @@ describe("pick_option MCP tool (was pick_variant)", () => {
     expect(app).toContain("const fakeOverdueFirst = ");
   });
 
+  it("Ask first: holds an option that adds a dependency, leaves the files untouched, and approve lands it as the variant step (#848)", async () => {
+    const r0 = await variantsTool.run({ prompt: "Make the summary stand out fake:dep", src: "src/App.tsx:7:7", count: 2 }, { root: repo });
+    expect(r0.isError, text(r0)).toBeFalsy();
+    made = JSON.parse(r0.content[1]!.text!).variants as McpVariant[];
+    const app = readFileSync(path.join(repo, "src/App.tsx"), "utf8");
+    const pkg = readFileSync(path.join(repo, "package.json"), "utf8");
+    // Visual only also counts a package.json change as behaviour; off, the dependency rule alone holds it.
+    writeAgentControls(repo, { visualOnly: false });
+    const r = await tool.run({ branch: made[1]!.branch }, { root: repo });
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(text(r)).toContain("Held option B");
+    expect(text(r)).toContain("it adds a dependency: inspa-fake-dep");
+    const out = JSON.parse(r.content[1]!.text!);
+    expect(out).toMatchObject({
+      ok: true,
+      files: ["package.json", "src/App.tsx"],
+      needsApproval: { reasons: ["dependency"], dependencies: ["inspa-fake-dep"], maxFiles: 5 },
+    });
+    expect(out.step).toBeUndefined();
+    expect(readFileSync(path.join(repo, "src/App.tsx"), "utf8")).toBe(app);
+    expect(readFileSync(path.join(repo, "package.json"), "utf8")).toBe(pkg);
+    const [held] = await listHeldRuns(repo);
+    expect(held).toMatchObject({ id: out.needsApproval.id, reasons: ["dependency"], dependencies: ["inspa-fake-dep"], step: { kind: "variant" } });
+    await landHeldRun(repo, held!.id);
+    expect(JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8")).dependencies).toEqual({ "inspa-fake-dep": "1.0.0" });
+  });
+
+  it("Ask first: holds an option of more files than maxFiles, saying so (#848)", async () => {
+    const [, b] = await makeOptions(2);
+    writeAgentControls(repo, { approval: { maxFiles: 0 } });
+    const r = await tool.run({ branch: b!.branch }, { root: repo });
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(text(r)).toContain("it changes 1 file (more than 0)");
+    expect(JSON.parse(r.content[1]!.text!)).toMatchObject({ needsApproval: { reasons: ["files"], maxFiles: 0 } });
+  });
+
   it("refuses branch names outside inspa/ and branches that don't exist", async () => {
     await makeOptions(1);
     for (const branch of ["main", "feature/x", "inspa/make-the-summary-stand-out-z", "inspa/../main", ""]) {

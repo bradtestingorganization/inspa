@@ -98,7 +98,11 @@
 }
 
 /* Turn card (State 1, MO-HI-1/3/9) */
+/* #1178 (T-MO-08): a turn out of the timeline's view skips its own layout and paint, so a long History (~130 turns)
+   doesn't lay every card out on each forced layout while it opens, mounts its later turns and closes. */
 .ed-turn {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -380,10 +384,202 @@
 .ed-hist-kv .k {
   color: var(--muted);
 }
-.ed-hist-code {
-  max-height: 200px;
+/* One change opened › Code (#880): editor 1's diff viewer in the slot, on the kit's dark code ground. */
+.ed-cd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ed-cd-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ed-cd-total {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ed-cd-toggle {
+  flex: none;
+  width: 116px;
+}
+.ed-cd-toggle > button {
+  height: 22px;
+}
+.ed-cd-file {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--r-3);
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 1px var(--code-line);
+  color: var(--code-ink);
+  overflow: hidden;
+}
+.ed-cd-fh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--code-line);
+  font-size: 11px;
+}
+.ed-cd-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.ed-cd-stat {
+  flex: none;
+  font-family: var(--mono);
+}
+.ed-cd-stat .a,
+.ed-cd-add .ed-cd-sign {
+  color: var(--code-add);
+}
+.ed-cd-stat .r,
+.ed-cd-del .ed-cd-sign {
+  color: var(--code-del);
+}
+.ed-cd-scroll {
+  max-height: 240px;
   overflow: auto;
-  margin: 0;
+  container-type: inline-size;
+}
+.ed-cd-table {
+  border-collapse: collapse;
+  width: 100%;
+  font: var(--fw-regular) 11px / 18px var(--mono);
+}
+.ed-cd-split {
+  table-layout: fixed;
+}
+.ed-cd-split .ed-cd-col-no {
+  width: 3em;
+}
+.ed-cd-table td {
+  padding: 0 6px;
+  vertical-align: top;
+}
+.ed-cd-no {
+  width: 1%;
+  min-width: 2em;
+  text-align: right;
+  color: var(--code-comment);
+  user-select: none;
+  white-space: nowrap;
+}
+.ed-cd-code {
+  white-space: pre;
+}
+.ed-cd-split .ed-cd-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ed-cd-sign {
+  display: inline-block;
+  width: 1.2em;
+  color: var(--code-comment);
+  font-weight: var(--fw-semibold);
+  user-select: none;
+}
+.ed-cd-add {
+  background: color-mix(in srgb, var(--code-add) 16%, transparent);
+}
+.ed-cd-del {
+  background: color-mix(in srgb, var(--code-del) 16%, transparent);
+}
+.ed-cd-empty {
+  background: color-mix(in srgb, var(--code-line) 50%, transparent);
+}
+.ed-cd-hunk td {
+  color: var(--code-comment);
+  text-align: center;
+}
+.ed-cd-gap td {
+  padding: 0;
+}
+.ed-cd-gap button {
+  width: 100%;
+  border: 0;
+  background: color-mix(in srgb, var(--code-line) 60%, transparent);
+  color: var(--code-hl);
+  font: inherit;
+  text-align: left;
+  padding: 1px 10px;
+  cursor: pointer;
+}
+.ed-cd-gap button:hover {
+  background: var(--code-line);
+}
+.ed-cd-gap button:focus-visible {
+  outline: 2px solid var(--code-hl);
+  outline-offset: -2px;
+}
+/* Findings under the added line they flag (#880, editor 1's DiffViewer #117): on the code ground, a marker in the
+   code's accent for advice and in its removed colour for a blocking finding; the text stays in code ink. */
+.ed-cd-fi-row td {
+  padding: 0;
+}
+.ed-cd-fi {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 10px 3px calc(1.2em + 6px);
+  background: color-mix(in srgb, var(--code-hl) 10%, transparent);
+  color: var(--code-ink);
+  font: var(--fw-regular) 11px / 16px var(--sans);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* A long code line widens the table past the box; the finding stays in view and wraps at the box's width. */
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  max-width: calc(100cqi - 7em); /* the two line-number cells */
+}
+.ed-cd-split .ed-cd-fi {
+  padding-left: 6px;
+  position: static;
+  max-width: none;
+}
+.ed-cd-fi--block {
+  background: color-mix(in srgb, var(--code-del) 12%, transparent);
+}
+.ed-cd-fi-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--code-hl);
+  transform: translateY(-1px);
+}
+.ed-cd-fi--block .ed-cd-fi-mark {
+  background: var(--code-del);
+}
+.ed-cd-fi-by {
+  color: var(--code-comment);
+}
+.ed-cd-unplaced {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--code-line);
+}
+.ed-cd-unplaced .ed-cd-fi {
+  padding-left: 10px;
+}
+.ed-tok-comment,
+.ed-tok-punct {
+  color: var(--code-comment);
+}
+.ed-tok-keyword,
+.ed-tok-tag {
+  color: var(--code-hl);
 }
 .ed-hist-ft {
   display: flex;
@@ -426,7 +622,7 @@
   overflow: hidden;
   pointer-events: none;
 }
-.ed-hist-viewing:not([data-view="live"]) {
+.ed-hist-viewing[data-view="shot"] {
   background: var(--paper);
   display: flex;
   align-items: center;
@@ -440,6 +636,24 @@
   height: 100%;
   object-fit: cover;
   object-position: top left;
+}
+/* #1300: no picture of the frame then: no blank card; the frame shows through with this note at its bottom left
+   (clear of the compare split's Before and After tags at the top). */
+.ed-hist-viewing-note {
+  /* Canvas px: the note keeps its screen size at any zoom (--ed-px is one screen px in frame units). */
+  position: absolute;
+  left: calc(12 * var(--ed-px, 1px));
+  bottom: calc(12 * var(--ed-px, 1px));
+  max-width: calc(100% - 24 * var(--ed-px, 1px));
+  padding: calc(4 * var(--ed-px, 1px)) calc(10 * var(--ed-px, 1px));
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: calc(12 * var(--ed-px, 1px));
+  line-height: 1.33;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ed-hist-viewing-why {
   font-size: 13px;
@@ -509,4 +723,44 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ed-fr[data-changed-pulse]::after { animation: none; opacity: 0; }
+}
+/* One change opened › Style (#880, V3-10): what changed in words, tokens by name. */
+.ed-hist-style {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.ed-hist-style li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.ed-hist-style .p {
+  color: var(--ink);
+  margin-right: 2px;
+}
+.ed-hist-style .ar,
+.ed-hist-style .none {
+  color: var(--muted);
+}
+.ed-hist-tok {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-hist-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

@@ -1,0 +1,7 @@
+/* "Enter the address it runs on" (#1423): under the refusal on the launcher's home, laid out like the open-folder
+   field. Tokens only. */
+.ipl-ask-url { display: flex; flex-direction: column; gap: var(--ip-space-4); padding: var(--ip-space-16); background: var(--ip-bg-raised); border-radius: var(--ip-radius-xl); border: 1px solid var(--ip-border); }
+.ipl-ask-url-row { display: flex; gap: var(--ip-space-8); }
+.ipl-ask-url-field { flex: 1 1 auto; min-width: 0; font-family: var(--ip-mono); /* allow-mono: address */ }
+.ipl-ask-url-hint { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); }
+.ipl-ask-url-hint[role="alert"] { color: var(--ip-text); }

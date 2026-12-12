@@ -51,6 +51,7 @@ import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { ThumbsContext } from "./inspector/thumbs.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
+import { exposeCameraTrace } from "./cameraRequest.js";
 import { createViewStore, type ViewStore } from "./view.js";
 import { CloudSlotsContext, CloudUpdateNotice } from "./cloud/SlotHosts.js";
 import { useCloud, type CloudHost } from "./cloud/useCloud.js";
@@ -108,11 +109,15 @@ export function Editor({
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
+  // CS-1 test hook: the camera trace (every move with its request kind), for automated browsers only.
+  useEffect(() => exposeCameraTrace(view), [view]);
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
   // SF-10: viewing a History step is read-only; the inspector's and the canvas's writes are left out until Back to now.
   const viewing = useStore(view, (s) => s.historyViewing !== null);
   // Home is its own top level: while it shows, the project's chrome (composer, tools, panels, history) is hidden, not unloaded.
   const home = useStore(view, (s) => s.sheet === "home");
+  // ⌘\ (V3-04 MO-FO-5/6): the default chrome is hidden; each island runs its own exit, the wrapper only says so.
+  const chromeHidden = useStore(view, (s) => s.chromeHidden);
   const withStarts = useMemo<EditorCommands>(
     () =>
       readOnlyWhile(
@@ -143,12 +148,16 @@ export function Editor({
                 {runs && <RunsDecideBridge host={runs} />}
                 {runs && <RunNotifications store={runs.store} />}
                 <PeopleLayer />
-                <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
-                <PeopleIsland />
-                <Rail />
-                <FrameDeleteKey />
-                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
-                {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
+                {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
+                    lays nothing out (display: contents), so each island keeps its own place and motion. */}
+                <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
+                  <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
+                  <PeopleIsland />
+                  <Rail />
+                  <FrameDeleteKey />
+                  <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
+                  {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
+                </div>
                 <Popovers />
                 <Sheets settingsSections={settingsSections} />
                 <Surfaces />
