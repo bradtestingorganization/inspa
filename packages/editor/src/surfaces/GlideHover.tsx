@@ -16,10 +16,13 @@ export function FilterThumb({
   on: pick = '[aria-pressed="true"]',
   name = "filter",
   className = "ed-filter-hl",
+  attrs = ["aria-pressed", "aria-current"],
 }: {
   on?: string;
   name?: string;
   className?: string;
+  /** The attributes whose change moves it (the composer's / list: aria-selected). */
+  attrs?: string[];
 } = {}) {
   const thumb = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -36,7 +39,7 @@ export function FilterThumb({
     };
     place(true);
     const mo = new MutationObserver(() => place(false));
-    mo.observe(row, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "aria-current"], childList: true });
+    mo.observe(row, { subtree: true, attributes: true, attributeFilter: attrs, childList: true });
     return () => mo.disconnect();
   }, []);
   return <span ref={thumb} className={className} data-glide={name} aria-hidden="true" />;

@@ -203,6 +203,59 @@ test('T-CM-10 (#1310): "/st" narrows to /states, ≤ 6 rows, Tab inserts it; no 
   await expect(page.getByTestId("composer-sugg")).toHaveCount(0);
 });
 
+test("T-CM-10 (#1310): the / list is 300 px, grows from the caret's x, and one highlight pill glides with ↓ and hover", async ({ page }) => {
+  await open(page);
+  const input = page.getByTestId("composer-input");
+  await page.keyboard.press("ControlOrMeta+k");
+  // A leading space: the / (commands start the prompt) sits past the field's left edge, so the anchor is the caret.
+  await page.keyboard.type(" /");
+  const sugg = page.getByTestId("composer-sugg");
+  await expect(sugg).toBeVisible();
+  // Settled: the card's morph and the list's enter are done.
+  await page.waitForTimeout(700);
+  const caretX = await input.evaluate((el: HTMLTextAreaElement) => {
+    // Where the / is drawn: the text before it, measured in a span set in the field's font.
+    const css = getComputedStyle(el);
+    const probe = document.createElement("span");
+    probe.style.font = css.font;
+    probe.style.letterSpacing = css.letterSpacing;
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.whiteSpace = "pre";
+    probe.textContent = el.value.slice(0, el.value.indexOf("/"));
+    document.body.appendChild(probe);
+    const w = probe.getBoundingClientRect().width;
+    probe.remove();
+    return el.getBoundingClientRect().left + parseFloat(css.paddingLeft) + parseFloat(css.borderLeftWidth) + w;
+  });
+  const box = (await sugg.boundingBox())!;
+  expect(Math.abs(box.x - caretX)).toBeLessThanOrEqual(4);
+  expect(Math.round(box.width)).toBe(300);
+  expect(await sugg.locator('[role="option"]').count()).toBeLessThanOrEqual(6);
+  // One pill, on the highlighted row; ↓ moves aria-activedescendant and the pill follows.
+  const pill = sugg.locator('[data-glide="list-hover"]');
+  await expect(pill).toHaveCount(1);
+  const onRow = async () => {
+    const id = await input.getAttribute("aria-activedescendant");
+    return (await page.locator(`#${id}`).boundingBox())!;
+  };
+  await expect.poll(async () => Math.abs((await pill.boundingBox())!.y - (await onRow()).y)).toBeLessThanOrEqual(2);
+  const before = await input.getAttribute("aria-activedescendant");
+  await page.keyboard.press("ArrowDown");
+  await expect(input).not.toHaveAttribute("aria-activedescendant", before ?? "");
+  await expect.poll(async () => Math.abs((await pill.boundingBox())!.y - (await onRow()).y)).toBeLessThanOrEqual(2);
+  // Hover highlights the row under the pointer: still one pill, on that row.
+  const third = sugg.locator('[role="option"]').nth(2);
+  await third.hover();
+  await expect(third).toHaveAttribute("aria-selected", "true");
+  await expect.poll(async () => Math.abs((await pill.boundingBox())!.y - (await third.boundingBox())!.y)).toBeLessThanOrEqual(2);
+  await expect(sugg.locator('[data-glide="list-hover"]')).toHaveCount(1);
+  // Narrowing keeps the list where the / was typed.
+  await page.keyboard.type("st");
+  await expect(sugg.locator('[role="option"]')).toHaveCount(1);
+  expect(Math.abs((await sugg.boundingBox())!.x - box.x)).toBeLessThanOrEqual(1);
+});
+
 test("#1310: Ctrl+A then Backspace empties the input; a cleared /st never prefixes the next prompt", async ({ page }) => {
   await open(page);
   const input = page.getByTestId("composer-input");

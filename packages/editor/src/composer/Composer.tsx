@@ -49,6 +49,8 @@ import { chipsFor } from "./chip.js";
 import { decideBridge } from "./deciding.js";
 import { DecideStrip } from "./DecideStrip.js";
 import { toast } from "../surfaces/toasts.js";
+import { FilterThumb } from "../surfaces/GlideHover.js";
+import { caretOffset } from "./caret.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
@@ -283,6 +285,9 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const [right, setRight] = useState(0);
   const [busy, setBusy] = useState(0);
   const [caret, setCaret] = useState(0);
+  const colRef = useRef<HTMLDivElement>(null);
+  // V3-08 CM-6, MO-CM-7: where the / list starts, in px from the composer column's left edge (null: not a / list).
+  const [slashX, setSlashX] = useState<number | null>(null);
   // Esc on the @ list closes it for that @word (its start); typing another @ opens it again.
   const [dismissed, setDismissed] = useState(-1);
 
@@ -355,6 +360,16 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     [s.open, s.text, s.goTo, list, frames, mention, menu],
   );
   const active = activeIndex(rows, s.active, s.goTo, s.text);
+  // The / list (CM-6) grows out of the caret where the / was typed: it stays there while the word narrows it.
+  const slashAt = rows.length > 0 && rows[0]!.kind === "command" && !s.goTo ? s.text.indexOf("/") : -1;
+  useLayoutEffect(() => {
+    const field = inputRef.current;
+    const col = colRef.current;
+    if (slashAt < 0 || !field || !col) return setSlashX(null);
+    // Layout offsets, not screen rects: the card may still be morphing (scaled) when the / is typed.
+    const x = layoutLeft(field) - layoutLeft(col) + caretOffset(field, slashAt).left;
+    setSlashX(Math.round(Math.max(0, Math.min(x, col.offsetWidth - SLASH_W))));
+  }, [slashAt, s.open]);
   const mentionActive = mention ? Math.min(Math.max(s.active, 0), Math.max(mention.rows.length - 1, 0)) : -1;
 
   // A new selection brings its chip back.
@@ -984,7 +999,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       {/* V3-08: one island. The tools are the first segment of the composer itself (below), not an island beside it. */}
       {/* V3-04 › Regions: the last F6 region, the composer's own column (its glow fits the composer); it holds the
           suggestions and menus too, so focus there is still the composer's. */}
-      <div className="ed-ccol" role="region" aria-label="Composer" data-region="composer">
+      <div className="ed-ccol" ref={colRef} role="region" aria-label="Composer" data-region="composer">
         {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
         {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
         {open && menu === "mode" && !draftFile && (
@@ -1011,7 +1026,16 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
           />
         )}
         {open && rows.length > 0 && (
-          <div className="v-sugg ed-sugg" role="listbox" id="composer-sugg" aria-label="Suggestions" data-testid="composer-sugg">
+          <div
+            className={`v-sugg ed-sugg${slashX !== null ? " ed-sugg--slash" : ""}`}
+            role="listbox"
+            id="composer-sugg"
+            aria-label="Suggestions"
+            data-testid="composer-sugg"
+            style={slashX !== null ? { marginLeft: slashX } : undefined}
+          >
+            {/* V3-08 MO-CM-8: one highlight pill glides to the highlighted row (↑↓ or hover) while focus stays in the input. */}
+            <FilterThumb on='[aria-selected="true"]' name="list-hover" className="ed-list-hl" attrs={["aria-selected"]} />
             <ThumbsContext.Provider value={snapshots}>
               {rows.map((row, i) => (
                 <Fragment key={rowKey(row)}>
@@ -1020,7 +1044,13 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                       {groupOf(row)}
                     </div>
                   )}
-                  <SuggestionRow id={`composer-row-${i}`} row={row} on={i === active} onPick={() => pick(row)} />
+                  <SuggestionRow
+                    id={`composer-row-${i}`}
+                    row={row}
+                    on={i === active}
+                    onPick={() => pick(row)}
+                    onHover={() => i !== active && store.getState().setActive(i)}
+                  />
                 </Fragment>
               ))}
             </ThumbsContext.Provider>
@@ -1347,7 +1377,29 @@ function rowKey(row: Suggestion): string {
 /** The heading a suggestion sits under (CM-3b): Commands, Skills, Go to. */
 const groupOf = (row: Suggestion | undefined) => (!row ? null : row.kind === "place" ? "Go to" : row.command.skill ? "Skills" : "Commands");
 
-function SuggestionRow({ id, row, on, onPick }: { id: string; row: Suggestion; on: boolean; onPick: () => void }) {
+/** CM-6: the / list's width (300 px). */
+const SLASH_W = 300;
+
+/** An element's left edge in layout px (offsets up its offsetParent chain), unaffected by transforms. */
+function layoutLeft(el: HTMLElement): number {
+  let x = 0;
+  for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) x += at.offsetLeft;
+  return x;
+}
+
+function SuggestionRow({
+  id,
+  row,
+  on,
+  onPick,
+  onHover,
+}: {
+  id: string;
+  row: Suggestion;
+  on: boolean;
+  onPick: () => void;
+  onHover: () => void;
+}) {
   const props = {
     id,
     role: "option" as const,
@@ -1355,6 +1407,7 @@ function SuggestionRow({ id, row, on, onPick }: { id: string; row: Suggestion; o
     className: `v-li${on ? " v-li--on" : ""}`,
     "data-kind": row.kind,
     onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+    onMouseEnter: onHover,
     onClick: onPick,
   };
   if (row.kind === "command") {

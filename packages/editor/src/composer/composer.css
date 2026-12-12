@@ -34,6 +34,16 @@
 .ed-cline textarea { height: 19px; padding: 0; overflow: hidden; white-space: nowrap; line-height: 19px; }
 .ed-sugg { width: calc(var(--ed-capsule, 520px) + 60px); max-width: 100%; box-sizing: border-box; }
 .ed-sugg .ed-sdesc { color: var(--muted); }
+/* V3-08 MO-CM-8 (#1310): one highlight pill (data-glide=list-hover) glides under the highlighted row; the rows draw
+   no fill of their own over it. */
+.ed-sugg { position: relative; }
+.ed-sugg:has(> .ed-list-hl) .v-li { position: relative; z-index: 1; }
+/* (0,7,0): above the kit's dark-scope highlight and hover rules (up to (0,6,0)). */
+.ed-ccol > .ed-sugg.v-sugg:has(> .ed-list-hl) .v-li.v-li:is(.v-li--on, [aria-selected="true"], :hover, :active) { background: transparent; }
+/* CM-6, MO-CM-7: the / list is 300 px and grows out of the caret where the / was typed (its left edge, set inline),
+   origin bottom-left. */
+.ed-sugg.ed-sugg--slash { width: 300px; align-self: flex-start; transform-origin: 0 100%; }
+.ed-sugg--slash .ed-sdesc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* CM-11 places with thumbnails: the kit's 44 x 30 .v-tn, so the row is the menu's 38 px thumbnail row (kit menu.css),
    not the suggestions' 32; the tile is cropped to the thumbnail, never stretched. */
 .ed-sugg .v-li:has(> .v-tn) { height: 38px; }
