@@ -437,3 +437,58 @@ class RunnerMinutes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def group_run(rid, pr, status, conclusion, started=T(0), updated=T(10), base="main"):
+    return {"id": rid, "event": "merge_group", "status": status, "conclusion": conclusion, "created_at": started,
+            "run_started_at": started, "updated_at": updated,
+            "head_branch": f"gh-readonly-queue/{base}/pr-{pr}-{rid:040x}"}
+
+
+# #1737: #10 built three times (red, cancelled as stale, green), #11 twice (red, still running), #12 once on a base
+# with a slash in it (cancelled as stale while queued, 1 min).
+GROUP_RUNS = [group_run(1, 10, "completed", "failure"), group_run(2, 10, "completed", "cancelled", T(10), T(12)),
+              group_run(3, 10, "completed", "success", T(12), T(30)), group_run(4, 11, "completed", "failure"),
+              group_run(5, 11, "in_progress", None), group_run(6, 12, "completed", "cancelled", T(0), T(1), "rel/1")]
+
+
+class MergeGroup(unittest.TestCase):
+    def test_counts_outcomes_minutes_and_builds_per_pr(self):
+        m = cm.merge_group(GROUP_RUNS)
+        self.assertEqual(m["runs"], 6)
+        self.assertEqual(m["outcomes"], {"success": 1, "failure": 2, "cancelled": 2, "other": 0})
+        self.assertEqual(m["running"], 1)
+        self.assertEqual(m["wall_minutes"], 10 + 2 + 18 + 10 + 1)
+        self.assertIsNone(m["runner_minutes"])
+        self.assertEqual((m["prs"], m["prs_green"]), (3, 1))
+        self.assertEqual(m["builds_per_pr"], {1: 1, 2: 1, 3: 1})
+        self.assertEqual(m["most_built"][0], ("10", 3))
+
+    def test_runner_minutes_from_the_jobs_read(self):
+        jobs = {1: [job("check", "failure", T(1), T(9)), job("perf", "success", T(2), T(8))],
+                3: [job("check", "success", T(13), T(25))]}
+        m = cm.merge_group(GROUP_RUNS, jobs)
+        self.assertEqual((m["runner_minutes"], m["runner_minutes_runs"]), (8 + 6 + 12, 2))
+
+    def test_render(self):
+        text = cm.render_merge_group(cm.merge_group(GROUP_RUNS))
+        self.assertIn("merge-group runs (ci.yml): 6 (1 green, 2 red, 2 cancelled as stale, 1 still queued or running)",
+                      text)
+        self.assertIn("PRs built: 3 (1 with a green group)", text)
+        self.assertIn("most built: #10 3x", text)
+
+    def test_main_prints_the_section_from_one_unfiltered_list_call(self):
+        paths = []
+
+        def gh(method, path, body=None, ok404=False):
+            paths.append(path)
+            return {"workflow_runs": GROUP_RUNS if "event=merge_group" in path else []}
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(cm.board, "gh", gh), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--merge-group"]), 0)
+        group = [p for p in paths if "event=merge_group" in p]
+        self.assertEqual(len(group), 1)
+        self.assertNotIn("status=", group[0])  # queued and running runs count too
+        self.assertIn("merge-group runs (ci.yml): 6", out.getvalue())

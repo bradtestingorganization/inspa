@@ -40,11 +40,16 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   workflow's completed runs in the window (all events), with ci.yml PR runs' share of the total. On full-suite PR runs
   (all four e2e shards did work and ended green) the slowest shard over the mean shard: the e2e critical path that
   e2e/shards.mjs balances by e2e/durations.json.
+- merge groups (with --merge-group, #1737): ci.yml's `merge_group` runs created in the window, any status (one list
+  call per 100 runs): total, green, red, cancelled as stale (nothing but a gone group cancels a merge-group run: ci.yml's
+  self-cancel step, board.py's sweep, or a person), still queued or running; wall minutes (run start to end, queue
+  waits between jobs included) and, with --runner-minutes, the runner-minutes of the ones read; builds per PR (from
+  the gh-readonly-queue/<base>/pr-<n>-<sha> branch) and the PRs built most.
 - spec durations (--spec-durations RUN_ID): each e2e spec file's seconds summed from the `list` reporter lines of that
   run's e2e shard logs (every attempt, retries included), as JSON for e2e/durations.json. Run it on a full-suite run.
 
   python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--merge-check]
-                              [--runner-minutes [--max-runs 150]] [--json]
+                              [--runner-minutes [--max-runs 150]] [--merge-group] [--json]
   python3 tools/ci_metrics.py --spec-durations 48833705548 > e2e/durations.json
 
 It only reads: no rerun, no comment.
@@ -418,10 +423,58 @@ def render_merge_check(m: dict) -> str:
            for c in m.get("check_reds", [])])
 
 
-def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str = "pull_request") -> list[dict]:
+GROUP_PR = re.compile(r"^gh-readonly-queue/[^/]+(?:/[^/]+)*/pr-(\d+)-[0-9a-f]+$")
+
+
+def merge_group(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> dict:
+    """The merge-queue numbers for `runs` (ci.yml merge_group runs, any status) and optional `jobs` (run id -> its
+    jobs, for runner-minutes): see the module doc."""
+    done = [r for r in runs if r.get("status") == "completed"]
+    out = {k: sum(1 for r in done if r.get("conclusion") == k) for k in ("success", "failure", "cancelled")}
+    out["other"] = len(done) - sum(out.values())
+    dur = lambda r: minutes(r.get("run_started_at") or r.get("created_at"), r.get("updated_at"))  # noqa: E731
+    wall = [d for d in map(dur, done) if d is not None]
+    per_pr: dict[str, int] = {}
+    green: set[str] = set()
+    for r in runs:
+        m = GROUP_PR.match(r.get("head_branch") or "")
+        n = m.group(1) if m else "?"
+        per_pr[n] = per_pr.get(n, 0) + 1
+        if r.get("conclusion") == "success":
+            green.add(n)
+    dist: dict[int, int] = {}
+    for k in per_pr.values():
+        dist[k] = dist.get(k, 0) + 1
+    read = [r for r in runs if jobs and r["id"] in jobs]
+    return {
+        "runs": len(runs), "outcomes": out, "running": len(runs) - len(done),
+        "wall_minutes": round(sum(wall), 1),
+        "runner_minutes": round(sum(job_minutes(jobs[r["id"]]) for r in read), 1) if read else None,
+        "runner_minutes_runs": len(read),
+        "prs": len(per_pr), "prs_green": len(green), "builds_per_pr": dict(sorted(dist.items())),
+        "most_built": sorted(per_pr.items(), key=lambda kv: (-kv[1], kv[0]))[:5],
+    }
+
+
+def render_merge_group(m: dict) -> str:
+    o = m["outcomes"]
+    runner = (f"; runner-minutes {fmt(m['runner_minutes'])} over the {m['runner_minutes_runs']} runs read"
+              if m["runner_minutes"] is not None else "")
+    return "\n".join([
+        f"merge-group runs (ci.yml): {m['runs']} ({o['success']} green, {o['failure']} red, {o['cancelled']} cancelled "
+        f"as stale, {m['running']} still queued or running), {fmt(m['wall_minutes'])} wall time{runner}",
+        f"PRs built: {m['prs']} ({m['prs_green']} with a green group); builds per PR: "
+        + (", ".join(f"{k}x {v}" for k, v in m["builds_per_pr"].items()) or "-")
+        + "; most built: " + (", ".join(f"#{n} {k}x" for n, k in m["most_built"]) or "-"),
+    ])
+
+
+def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str = "pull_request",
+               status: str | None = "completed") -> list[dict]:
     out = []
     for page in range(1, pages + 1):
-        got = board.gh("GET", board.R(f"actions/workflows/{workflow}/runs?event={event}&status=completed"
+        st = f"&status={status}" if status else ""
+        got = board.gh("GET", board.R(f"actions/workflows/{workflow}/runs?event={event}{st}"
                                       f"&per_page=100&page={page}&created=>={since}")) or {}
         rs = got.get("workflow_runs", [])
         out += rs
@@ -475,6 +528,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="also read every completed run's jobs (all workflows): runner-minutes and e2e shard balance")
     ap.add_argument("--max-runs", type=int, default=150,
                     help="--runner-minutes reads the jobs of at most this many runs, newest first (default 150)")
+    ap.add_argument("--merge-group", action="store_true",
+                    help="also summarize ci.yml's merge_group runs: outcomes, stale cancels, minutes, builds per PR")
     ap.add_argument("--spec-durations", type=int, metavar="RUN_ID",
                     help="print each e2e spec's seconds in that run's shard logs as JSON (for e2e/durations.json)")
     ap.add_argument("--json", action="store_true")
@@ -521,6 +576,10 @@ def main(argv: list[str] | None = None) -> int:
         m["runner_minutes"] = runner_minutes([r for r in runs if r["id"] in pr_jobs], pr_jobs, all_runs, all_jobs)
         text += f"\n(runner-minutes over the newest {len(all_runs)} runs of the window, --max-runs {a.max_runs})"
         text += "\n" + render_runner_minutes(m["runner_minutes"])
+    if a.merge_group:
+        mg = fetch_runs(since, event="merge_group", status=None)
+        m["merge_group"] = merge_group(mg, (all_jobs if a.runner_minutes else None))
+        text += "\n" + render_merge_group(m["merge_group"])
     print(json.dumps(m, indent=2) if a.json else text)
     return 0
 
