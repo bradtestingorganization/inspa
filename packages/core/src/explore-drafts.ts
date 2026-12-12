@@ -34,7 +34,8 @@ import {
 } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig, parseCssTokens } from "./context.js";
-import { checkDiff, type Finding } from "./guardrails/offSystem.js";
+import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "./guardrails/offSystem.js";
+import { snapDraftToTokens, type SnappedValue } from "./draft-snap.js";
 import { DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
 import { formatIntent, parseIntent, withCriteria, withPick, withPickedAt, withPickedStep, withTake, type IntentRecord } from "./draft-intent.js";
 import type { OnSystemScore } from "@inspa/protocol";
@@ -868,6 +869,12 @@ export interface MadeReal {
   step: Checkpoint;
   /** False when the step landed but the explore draft could not be cleared (it is still listed). */
   cleared: boolean;
+  /**
+   * Its off-token values (DX-10, #1538): those snapped onto a token (a colour within ΔE 2, a length within 2 px) and
+   * those left as they are, each listed with its file and line, so the plan says what still needs a token.
+   * Files are relative to the draft (`A.tsx`).
+   */
+  offToken: { snapped: SnappedValue[]; left: Finding[] };
 }
 
 function folderHasFiles(dir: string): boolean {
@@ -876,6 +883,24 @@ function folderHasFiles(dir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Snap an explore draft's take files onto the project's tokens before Make it real writes them (DX-10, #1538): the
+ * same tokens as its check pass (the project's plus its own `kit/` stylesheets'), the kit's own files untouched.
+ */
+function snapExploreFiles(root: string, files: Map<string, Buffer>): { files: Map<string, Buffer>; offToken: MadeReal["offToken"] } {
+  const tokens = [...discoverTokens(root, loadConfig(root)).tokens];
+  const take: Record<string, string> = {};
+  for (const [file, data] of files) {
+    if (file.startsWith(`${KIT_DIR}/`)) {
+      if (file.endsWith(".css")) tokens.push(...parseCssTokens(data.toString("utf8")).map((t) => ({ ...t, file })));
+    } else if (CHECKED_EXTENSIONS.some((ext) => file.endsWith(ext))) take[file] = data.toString("utf8");
+  }
+  const snap = snapDraftToTokens(take, tokens);
+  const out = new Map(files);
+  for (const [file, text] of Object.entries(snap.files)) if (text !== take[file]) out.set(file, Buffer.from(text, "utf8"));
+  return { files: out, offToken: { snapped: snap.snapped, left: snap.left } };
 }
 
 /**
@@ -897,7 +922,8 @@ export async function makeExploreDraftReal(
   const from = opts.from ?? s.id;
   const found = await readExploreDraft(root, from, id);
   if (!found) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to make real`);
-  const { record, files } = found;
+  const { record } = found;
+  const { files, offToken } = snapExploreFiles(root, found.files);
   const writes: Array<{ file: string; data: Uint8Array | string }> = [];
   let made: Pick<MadeReal, "to" | "name" | "page">;
   let summary: string;
@@ -1052,7 +1078,7 @@ export async function makeExploreDraftReal(
     // sits on the draft's own ref; one from an earlier session's ref names the session whose step holds it.
     if (cleared)
       await noteMadeReal(root, from, { id, step: step.at, createdAt: record.createdAt, ...(from !== s.id ? { session: s.id } : {}) }).catch(() => undefined);
-    return { id, ...made, files: [...new Set(written)].sort(), step, cleared };
+    return { id, ...made, files: [...new Set(written)].sort(), step, cleared, offToken };
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
     if (newDir && !dirExisted) rmSync(newDir, { recursive: true, force: true });

@@ -39,6 +39,14 @@
       "types": "./dist/tickets.d.ts",
       "import": "./dist/tickets.js"
     },
+    "./draft-tokens": {
+      "types": "./dist/draft-scene-tokens.d.ts",
+      "import": "./dist/draft-scene-tokens.js"
+    },
+    "./draft-snap": {
+      "types": "./dist/draft-snap.d.ts",
+      "import": "./dist/draft-snap.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

@@ -30,6 +30,7 @@ export * from "./assets.js";
 export * from "./breakpoints.js";
 export * from "./client-workspaces.js";
 export * from "./compare-base.js";
+export * from "./component-catalogue.js";
 export * from "./component-preview.js";
 export * from "./components.js";
 export * from "./connectors.js";
