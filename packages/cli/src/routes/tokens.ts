@@ -5,10 +5,13 @@ import {
   findElementRule,
   findTokenRefs,
   loadConfig,
+  readTokenModel,
   resolveSource,
   StaleSourceError,
   tailwindTokens,
   tokenModeSources,
+  tokenUsage,
+  tokenUsageCounts,
   type CssElementRule,
   type ResolvedSource,
 } from "@inspa/core";
@@ -26,8 +29,8 @@ export function readTokens(projectRoot: string): {
   tokens: Array<{ name: string; value: string; file: string; themes?: Record<string, string> }>;
 } {
   const set = discoverTokens(projectRoot, loadConfig(projectRoot));
-  const tokens: Array<{ name: string; value: string; file: string; themes?: Record<string, string> }> = set.tokens.map(
-    ({ name, value, file, themes }) => (themes ? { name, value, file, themes } : { name, value, file }),
+  const tokens: Array<{ name: string; value: string; file: string; themes?: Record<string, string> }> = set.tokens.map(({ name, value, file, themes }) =>
+    themes ? { name, value, file, themes } : { name, value, file },
   );
   // Tailwind (#732): the theme scale, so pickers, steppers and nudge offer Tailwind's steps.
   // `file: "tailwind"` marks them. The project's own tokens (including the v4 `@theme` ones
@@ -48,15 +51,20 @@ export function readTokens(projectRoot: string): {
 export const TAILWIND_TOKEN_FILE = "tailwind";
 
 /**
- * `GET /api/tokens`, `GET /api/tokens/usage?name=` (Tokens "Where used", #356) and
+ * `GET /api/tokens`, `GET /api/tokens/usage?name=` (Tokens "Where used", #356), `GET /api/tokens/usage?token=` and
+ * `GET /api/tokens/usage` (where each token is used, with components and routes, and counts per token: TK-3, #1608) and
  * `GET /api/tokens/modes?name=`: where each mode (`base`, `dark`, …) of a token is declared,
  * `{ name, modes: [{ mode, value, file, line }] }` (what `POST /api/tokens/value { mode }` changes).
+ * `GET /api/tokens/model[?usages=1]` (#1505): one entry per token, wherever it lives (Tailwind v4
+ * `@theme`, CSS variables, token JSON): `{ tokens: [{ name, format, file, values, aliases,
+ * resolved, definitions, usages? }] }` (core `readTokenModel`).
  */
 export const createTokensRoutes: RouteFactory = (ctx) => (req, res, path) => {
-  if ((path !== "/api/tokens" && path !== "/api/tokens/usage" && path !== "/api/tokens/modes") || !isRead(req)) return false;
+  if ((path !== "/api/tokens" && path !== "/api/tokens/usage" && path !== "/api/tokens/modes" && path !== "/api/tokens/model") || !isRead(req)) return false;
   const root = ctx.projectRoot;
   if (!root) return reply(res, { error: "no project root" }, 404);
   if (path === "/api/tokens") return replyWith(res, () => readTokens(root));
+  if (path === "/api/tokens/model") return replyWith(res, () => ({ tokens: readTokenModel(root, { usages: query(req).get("usages") === "1" }) }));
   if (path === "/api/tokens/modes") {
     const name = query(req).get("name") ?? "";
     if (!/^--[A-Za-z0-9_-]{1,64}$/.test(name)) return reply(res, { error: `"name" is a custom property (--name)` }, 400);
@@ -66,8 +74,16 @@ export const createTokensRoutes: RouteFactory = (ctx) => (req, res, path) => {
     );
     return true;
   }
-  // Where used: the source lines that reference one token.
-  const name = query(req).get("name") ?? "";
+  // TK-3 (#1608): `?token=` → every use with its component and routes; no parameter → counts per token.
+  const q = query(req);
+  const token = q.get("token");
+  if (token !== null) {
+    if (!/^--[A-Za-z0-9_-]{1,128}$/.test(token)) return reply(res, { error: `"token" is a custom property (--name)` }, 400);
+    return replyWith(res, () => tokenUsage(root, token));
+  }
+  if (!q.has("name")) return replyWith(res, () => tokenUsageCounts(root));
+  // Where used (#356): the source lines that reference one token.
+  const name = q.get("name") ?? "";
   if (!name) return reply(res, { error: `"name" is required` }, 400);
   return replyWith(res, () => ({ name, ...findTokenRefs(root, name) }));
 };

@@ -19,8 +19,9 @@ import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { lockedRefusal } from "../locks.js";
 import { agentOfClient } from "./record-step.js";
+import { inspaHere } from "../../inspa-command.js";
 
-export const NOT_RUNNING = "Inspa isn't running here, so the comment can't be answered. Ask the designer to run `npx inspa`, then call reply_comment again.";
+export const NOT_RUNNING = `Inspa isn't running here, so the comment can't be answered. Ask the designer to run \`${inspaHere()}\`, then call reply_comment again.`;
 /** The longest reply kept (the rest is cut). */
 export const MAX_REPLY_CHARS = 2000;
 
@@ -59,7 +60,7 @@ async function call(info: ServerInfo, pathname: string, body?: unknown): Promise
 }
 
 function refused(what: string, status: number, answer: Answer): McpToolResult {
-  if (status === 403) return fail("Inspa refused the request (403): restart `npx inspa` so it writes a fresh .inspa/server.json, then try again.");
+  if (status === 403) return fail(`Inspa refused the request (403): restart \`${inspaHere()}\` so it writes a fresh .inspa/server.json, then try again.`);
   return fail(`Inspa couldn't ${what} (${status}): ${clip(answer.error ?? "no reason given")}`);
 }
 
