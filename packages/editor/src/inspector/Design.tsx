@@ -50,6 +50,7 @@ import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
 import { displayValue, isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
+import { tokenEditTarget } from "./tokenEdit.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
 import { MotionSection } from "./Motion.js";
@@ -340,12 +341,16 @@ export function DesignSections({
   const picker = () => {
     const open = pickPresence.shown ? specs.get(pickPresence.shown) : undefined;
     if (!open) return null;
+    const value = sharedStyles(all, open.spec.read);
+    // TK-2: a field on a token can change the token itself (every use), in the scope chip's mode, or just this element.
+    const edit = open.spec.kind === "raw" ? null : tokenEditTarget(value, scope.theme);
+    const setTokenValue = commands.panels?.setTokenValue;
     return (
       <TokenPicker
         closing={pickPresence.closing}
         anchor={anchors.current.get(open.spec.id) ?? null}
         name={open.spec.name}
-        value={sharedStyles(all, open.spec.read)}
+        value={value}
         tokens={open.spec.pick ?? open.list}
         kind={open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")}
         swatches={open.spec.kind === "colour"}
@@ -354,6 +359,23 @@ export function DesignSections({
           target.preview([{ prop: c.prop, value: c.preview }]);
         }}
         onPick={(v) => picked(open.spec, v)}
+        {...(edit && setTokenValue
+          ? {
+              edit,
+              onEditToken: async (next: string) => {
+                await setTokenValue(edit.token.name, next, edit.mode);
+                const id = open.spec.id;
+                setPicking(null);
+                reloadTokens();
+                anchors.current.get(id)?.querySelector("input")?.focus();
+                // The app's CSS reloads with the new value; until then the element keeps the preview.
+                setTimeout(() => {
+                  target.preview([]);
+                  target.refresh();
+                }, 400);
+              },
+            }
+          : {})}
         {...(commands.panels?.addToken
           ? {
               onMake: async (name: string, value: string) => {

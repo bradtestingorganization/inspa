@@ -14,12 +14,16 @@
  * - "Make a token from this colour" (or value) and "Use a raw value…" (flagged by Checks) after the tokens.
  * - Hovering or moving to a token previews it on the frame; ↵ or a click applies it; Esc closes and focus goes back to
  *   the field. Applying the value the field already has only closes: no write, no run.
+ * - TK-2 (#1534): on a field that holds a token, "Just this one | Edit token" sits on top. Just this one is the picker
+ *   above (the element changes). Edit token changes the token's own value (a colour input and its text for a colour, the
+ *   value for a length), in the scope chip's mode, so every place that uses it changes; ./tokenEdit.ts.
  */
 import "./tokenPicker.css";
 import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isMixed, resolvedText, sameValue, tokenLabel, type FieldValue, type Token } from "./fieldModel.js";
 import { placeThumb } from "./segThumb.js";
+import { hexForInput, tokenEditValue, type TokenChange, type TokenEditTarget } from "./tokenEdit.js";
 import { canLand, moveRow, moveSwatch, pickerModel, rowValue, startRow, swatchAt, swatchGrid, type PickerRow } from "./tokenPickerModel.js";
 
 export interface TokenPickerProps {
@@ -43,13 +47,36 @@ export interface TokenPickerProps {
   onPick: (v: FieldValue) => void;
   /** Esc, or a click outside: close, putting the frame back. */
   onClose: () => void;
+  /** TK-2: the token the field holds, when its value can be edited (./tokenEdit.ts). */
+  edit?: TokenEditTarget | null;
+  /** TK-2 Edit token: write the token's new value (in `edit.mode`) as one undoable step. Left out, only Just this one. */
+  onEditToken?: (value: string) => Promise<void>;
 }
 
 const WIDTH = 272;
 const GAP = 6;
 const EDGE = 8;
 
-export function TokenPicker({ anchor, name, value, tokens, kind, swatches, closing = false, onPreview, onPick, onMake, onClose }: TokenPickerProps) {
+export function TokenPicker({
+  anchor,
+  name,
+  value,
+  tokens,
+  kind,
+  swatches,
+  closing = false,
+  onPreview,
+  onPick,
+  onMake,
+  onClose,
+  edit,
+  onEditToken,
+}: TokenPickerProps) {
+  const editable = !!(edit && onEditToken);
+  const [change, setChange] = useState<TokenChange>("one");
+  const [editText, setEditText] = useState(edit?.token.value ?? "");
+  const [editNote, setEditNote] = useState<string | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
   const [making, setMaking] = useState(false);
   const [tokenName, setTokenName] = useState("");
   const [makeNote, setMakeNote] = useState<string | null>(null);
@@ -110,8 +137,8 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, closi
 
   // Focus starts in the search once the picker is placed (a hidden input can't take focus).
   useEffect(() => {
-    if (placed) search.current?.focus();
-  }, [placed]);
+    if (placed && change === "one") search.current?.focus();
+  }, [placed, change]);
   useEffect(() => {
     const down = (e: PointerEvent) => {
       if (box.current && !box.current.contains(e.target as Node)) onClose();
@@ -151,6 +178,8 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, closi
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement && e.target !== search.current) return;
+    // The Just this one | Edit token buttons take ↵ and Space themselves.
+    if (e.target instanceof HTMLButtonElement && e.key !== "Escape") return;
     if (sw && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
       e.preventDefault();
       focusSwatch(moveSwatch(at, e.key, sw.flat.length));
@@ -224,6 +253,94 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, closi
       inert={closing}
       onKeyDown={onKey}
     >
+      {editable && (
+        <div className="v-seg ed-tokpick-seg" role="group" aria-label="What to change" data-testid="editor-tokpick-change">
+          <button type="button" aria-pressed={change === "one"} data-testid="editor-tokpick-one" onClick={() => setChange("one")}>
+            Just this one
+          </button>
+          <button type="button" aria-pressed={change === "token"} title={edit!.label} data-testid="editor-tokpick-edit" onClick={() => setChange("token")}>
+            Edit token
+          </button>
+        </div>
+      )}
+      {editable && change === "token" ? editForm() : pickerBody()}
+    </div>
+  );
+
+  /** TK-2 Edit token: the token's value, previewed on the element as it is typed; ↵ or Change token writes it. */
+  function editForm() {
+    const t = edit!.token;
+    const next = tokenEditValue(editText, t, !!swatches);
+    const hex = hexForInput(next ?? editText) ?? hexForInput(t.value);
+    const type = (v: string) => {
+      setEditText(v);
+      setEditNote(null);
+      const ok = tokenEditValue(v, t, !!swatches);
+      onPreview?.(ok !== null ? { raw: ok } : { token: t });
+    };
+    return (
+      <form
+        className="ed-tokpick-edit"
+        data-testid="editor-tokpick-editform"
+        data-mode={edit!.mode ?? "base"}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (next === null || editBusy) return;
+          setEditBusy(true);
+          onEditToken!(next).then(
+            () => setEditBusy(false),
+            (err: unknown) => {
+              setEditBusy(false);
+              onPreview?.({ token: t });
+              setEditNote(err instanceof Error ? err.message : String(err));
+            },
+          );
+        }}
+      >
+        <p className="ed-tokpick-edit-n">
+          {swatches && <span className="v-sw" style={{ background: next ?? t.value }} aria-hidden="true" />}
+          <span className="n">{tokenLabel(t.name)}</span>
+          {edit!.mode && <span className="r">{edit!.mode}</span>}
+        </p>
+        <div className="ed-tokpick-edit-row">
+          {swatches && hex !== null && (
+            <input type="color" aria-label={`Pick a colour for ${tokenLabel(t.name)}`} data-testid="editor-tokpick-edit-colour" value={hex} onChange={(e) => type(e.target.value)} />
+          )}
+          <input
+            autoFocus
+            aria-label={`New value for ${tokenLabel(t.name)}`}
+            data-testid="editor-tokpick-edit-value"
+            spellCheck={false}
+            autoComplete="off"
+            value={editText}
+            aria-invalid={editText.trim() !== t.value.trim() && next === null ? true : undefined}
+            onChange={(e) => type(e.target.value)}
+          />
+        </div>
+        <p className="ed-tokpick-none" data-testid="editor-tokpick-edit-says">
+          {edit!.says}
+        </p>
+        {editNote && (
+          <p className="ed-tokpick-none" role="status" data-testid="editor-tokpick-edit-note">
+            {editNote}
+          </p>
+        )}
+        <button type="submit" className="ip-kit-btn ip-kit-btn--sm" disabled={next === null || editBusy} data-testid="editor-tokpick-edit-apply">
+          {editBusy ? "Changing…" : "Change token"}
+        </button>
+      </form>
+    );
+  }
+
+  function pickerBody() {
+    return (
+    <>
       <label className="q">
         <input
           ref={search}
@@ -300,8 +417,9 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, closi
       <p className="ed-tokpick-foot" aria-hidden="true">
         {sw ? "← → ↑ ↓ move · ↵ applies · Esc closes" : "↑ ↓ move · ↵ applies · Esc closes"}
       </p>
-    </div>
-  );
+    </>
+    );
+  }
 
   function makeRow() {
     if (making && makeValue !== null)
