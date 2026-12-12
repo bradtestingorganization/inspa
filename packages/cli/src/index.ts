@@ -387,7 +387,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   if (note) io.out(renderOpenNote(note));
   const uiDir = opts.uiDir ?? findUiDir();
   if (!existsSync(join(uiDir, "index.html"))) {
-    throw new CliError(`The Inspa UI isn't built (no ${join(uiDir, "index.html")}). Run \`npm run build\` in product/ first.`);
+    throw new CliError(`The Inspa UI isn't built (no ${join(uiDir, "index.html")}). Run \`npm run build\` in the Inspa folder first.`);
   }
 
   // One Inspa per project: two would let two agents edit the same files at once.
