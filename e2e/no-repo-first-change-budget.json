@@ -1,0 +1,17 @@
+{
+  "_readme": "Per-phase budgets for e2e/no-repo-first-change.spec.ts (#1604, DX-17), in ms, in ON-8's phase names (#1530). measuredMs is the median of 7 runs measured on 2026-12-12 (Linux cloud session, 1 worker, INSPA_AGENT=fake, `--repeat-each`, through the desktop launcher with the repo CLI; the ×3, Pick and Make it real steps through the canvas); the machine was busy (typecheck and lint ran during some runs), so the numbers lean high: tighten them from a quiet machine's runs. budgetMs is that median + 25%, rounded up to the next 100 ms, with a 1000 ms floor: the rule of e2e/first-accepted-budget.json. The total must also stay under 5 minutes, always (ON-8, DX-17). Totals measured, ms: [20211, 13715, 17301, 16587, 13149, 12137, 12967]. Raise a budget only in a PR that says why the phase got slower.",
+  "measuredMs": {
+    "launch": 839,
+    "open": 2909,
+    "first-draft": 2072,
+    "pick": 6876,
+    "accepted": 1596
+  },
+  "budgetMs": {
+    "launch": 1100,
+    "open": 3700,
+    "first-draft": 2600,
+    "pick": 8600,
+    "accepted": 2000
+  }
+}
