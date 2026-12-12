@@ -172,12 +172,6 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     // also need the shots sooner, perf-budgets.json says why).
     firstFrameCold: 1419,
     whiteBoxCold: 1419,
-    // ARCH-Target "direct edit written to the file ≤ 300 ms", "direct edit visible (optimistic) ≤ 100 ms" and "first
-    // sign an agent is working ≤ 1 s" (SY-6 "agent shows its plan or first step: 1 s"), rebuilt on the editor in #1414:
-    // reported only until main's perf runs give them a baseline.
-    written: 1414,
-    editVisible: 1414,
-    agentSign: 1414,
     // SY-6 "no main-thread task during hover, drag or camera: < 50 ms": over in 25 of 96 perf jobs (#1414's baseline).
     longTaskV2: 1431,
   };
