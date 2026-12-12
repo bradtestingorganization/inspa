@@ -17,7 +17,8 @@ env:
   TURBO_TELEMETRY_DISABLED: "1"
 
 # A new push to a PR replaces that PR's running check. A merge group keys on its own ref (one per queue entry) and is
-# never cancelled, so queue entries never cancel each other or a PR's run. Merge groups run only the required checks,
+# never cancelled here, so queue entries never cancel each other or a PR's run; a group the queue dropped cancels its
+# own run (`check` and `perf`'s first step, #1737). Merge groups run only the required checks,
 # `check` and `perf`: the PR already ran e2e (and desktop.yml when it touched the shell).
 concurrency:
   group: ci-${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.ref) || github.sha }}
@@ -27,7 +28,32 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # actions: write only for the step below, which cancels this run when its merge group is gone (#1737). A job's
+    # permissions replace the workflow's, so contents: read is repeated.
+    permissions:
+      contents: read
+      actions: write
     steps:
+      # #1737: a merge group the queue already dropped (a rebuild, a PR taken out, a group ahead that failed) keeps its
+      # run, since the concurrency group above never cancels merge groups. When its ref is gone, this run cancels itself
+      # before it spends the runner. `git ls-remote --exit-code` exits 2 only when the ref is missing (a public repo:
+      # no token); any other failure (the network) runs the job as usual. The cancel lands in seconds; the loop holds
+      # the job until it does. board.py's sweep (pr-merge, reap, ci-sweep) cancels the runs still queued.
+      - name: stop if the merge group is gone
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" > /dev/null; then
+            echo "merge group $GITHUB_REF is live"; exit 0
+          else
+            code=$?
+          fi
+          if [ "$code" != 2 ]; then echo "::warning::git ls-remote failed ($code); running the job anyway"; exit 0; fi
+          echo "merge group $GITHUB_REF is gone (the queue dropped it): cancelling run $GITHUB_RUN_ID"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" > /dev/null || exit 1
+          for _ in $(seq 60); do sleep 5; done
+          echo "::error::run $GITHUB_RUN_ID was not cancelled within 5 min"; exit 1
       - uses: actions/checkout@v4
         with:
           # The merge commit and its first parent, the base it was built on, for the format check below.
@@ -252,9 +278,34 @@ jobs:
   perf:
     runs-on: ubuntu-latest
     timeout-minutes: 16
+    # actions: write only for the step below, which cancels this run when its merge group is gone (#1737). A job's
+    # permissions replace the workflow's, so contents: read is repeated.
+    permissions:
+      contents: read
+      actions: write
     env:
       INSPA_AGENT: fake
     steps:
+      # #1737: a merge group the queue already dropped (a rebuild, a PR taken out, a group ahead that failed) keeps its
+      # run, since the concurrency group above never cancels merge groups. When its ref is gone, this run cancels itself
+      # before it spends the runner. `git ls-remote --exit-code` exits 2 only when the ref is missing (a public repo:
+      # no token); any other failure (the network) runs the job as usual. The cancel lands in seconds; the loop holds
+      # the job until it does. board.py's sweep (pr-merge, reap, ci-sweep) cancels the runs still queued.
+      - name: stop if the merge group is gone
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" > /dev/null; then
+            echo "merge group $GITHUB_REF is live"; exit 0
+          else
+            code=$?
+          fi
+          if [ "$code" != 2 ]; then echo "::warning::git ls-remote failed ($code); running the job anyway"; exit 0; fi
+          echo "merge group $GITHUB_REF is gone (the queue dropped it): cancelling run $GITHUB_RUN_ID"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" > /dev/null || exit 1
+          for _ in $(seq 60); do sleep 5; done
+          echo "::error::run $GITHUB_RUN_ID was not cancelled within 5 min"; exit 1
       # The merge commit and its first parent, for the PR's changed paths (as the e2e shards plan).
       - uses: actions/checkout@v4
         with:
