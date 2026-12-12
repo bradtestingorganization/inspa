@@ -8,7 +8,7 @@
 import { posix, win32 } from "node:path";
 import { AGENT_NAMES } from "../agent/index.js";
 import { CURSOR_BINS } from "../agent/cursor.js";
-import { CURSOR_INSTALL_HINT } from "@inspa/agents";
+import { CURSOR_INSTALL_HINT, signInHint } from "@inspa/agents";
 import { providerEnv, providerFor, providerLabel, ProviderConfigError } from "@inspa/agents";
 import { readAgentProvider, type ProviderSetting } from "../user-settings.js";
 import { SCREENSHOT_BROWSER_FIX, type BrowserStatus } from "../screenshot-browser.js";
@@ -247,14 +247,14 @@ export function checkAgent(cwd: string, deps: DoctorDeps, moduleDirs: readonly s
       ok: false,
       severity: "error",
       message: `Agent: ${name}, but ${sdk} (which ships with Inspa) is missing, so the install is incomplete.`,
-      fix: "Reinstall Inspa: run `npm ci` in the Inspa folder.",
+      fix: "Reinstall Inspa, then check again.",
     };
   }
   return { id: "agent", ok: true, message: `Agent: ${name === "openai" ? "openai (OpenAI Codex)" : name} (${sdk} found)` };
 }
 
-/** The one thing a designer must do by hand: sign in to their own Claude Code. */
-export const SIGN_IN_FIX = "Run `claude` in a terminal and sign in (once), or set ANTHROPIC_API_KEY.";
+/** The one thing a designer must do by hand: sign in to their own Claude Code (#1390: one wording, agents `signInHint`). */
+export const SIGN_IN_FIX = signInHint("claude");
 
 /**
  * `provider`: the cloud provider the agent runs through (#241), when one is picked: "Amazon Bedrock (eu-west-1)".
@@ -315,7 +315,7 @@ export function claudeSignInStatus(deps: DoctorDeps): SignInStatus {
 }
 
 /** The one thing a designer must do by hand for the OpenAI provider (#530). */
-export const OPENAI_SIGN_IN_FIX = "Run `npx codex login` in the Inspa folder and sign in with ChatGPT (once), or set OPENAI_API_KEY.";
+export const OPENAI_SIGN_IN_FIX = signInHint("openai");
 
 /**
  * Is OpenAI Codex usable? Checked from files and env only, never by calling the agent:
@@ -356,7 +356,7 @@ export function openaiSignInStatus(deps: DoctorDeps): SignInStatus {
 }
 
 /** The one thing a designer must do by hand for the cursor agent (#884). */
-export const CURSOR_SIGN_IN_FIX = "Run `cursor-agent login` in a terminal and sign in (once), or set CURSOR_API_KEY.";
+export const CURSOR_SIGN_IN_FIX = signInHint("cursor");
 
 /**
  * Is the Cursor CLI signed in? `CURSOR_API_KEY`, else `<bin> status` reports a login
