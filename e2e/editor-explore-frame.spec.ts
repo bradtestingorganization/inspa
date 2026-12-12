@@ -103,6 +103,10 @@ test.describe("Make this on a drawing", () => {
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.locator('[data-frame="s1"]')).toHaveCount(1, { timeout: 30_000 });
     await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
+    // CS-1: the pages bar arriving after the first open's fit no longer refits it (discovery never moves the camera), so
+    // ask for the fit (⇧1) once the chrome is in: the layout these steps measure is then the same on every run.
+    await page.keyboard.press("Shift+!");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   }
 
   // Empty the drawing everywhere the editor may load it from: the canvas document behind `/api/draft-scene` (the explore

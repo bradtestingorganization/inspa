@@ -57,6 +57,15 @@ test("Make it real on a new screen makes it a routed page, live where it was; �
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
   const draft = frame(page, "bd:p1");
   await expect(draft).toHaveCount(1, { timeout: 30_000 });
+  // CS-1: chrome or a screen arriving after the first open's fit never moves the camera, so the draft can start out of
+  // view; ask for the fit (⇧1) once the pages bar is in (if this app gets one), the way a designer would, so its header
+  // is on screen.
+  await page
+    .getByTestId("editor-pages-bar")
+    .waitFor({ timeout: 5_000 })
+    .catch(() => {});
+  await page.keyboard.press("Shift+!");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
 
   // Zoom to the draft (⇧2) so its header is wide enough for its chips and menu.
   await draft.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
