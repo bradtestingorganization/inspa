@@ -5,8 +5,10 @@
 // dev and prod each get their own server on a free port (webServer below).
 // `npm run e2e` builds the packages and the demo before Playwright starts the servers.
 import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { oneProjectRun, playwrightProjects } from "./e2e/projects.mjs";
+import { TAG, worktreeRootOf } from "./scripts/stop-servers.mjs";
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -20,6 +22,11 @@ function freePort(): Promise<number> {
     });
   });
 }
+
+// Tag every process this run starts with its worktree (#1672): the webServers, each spec's `inspa`, its dev server
+// and the browsers inherit it, so `npm run stop:servers` in this worktree stops them and leaves sibling worktrees'
+// servers alone. Always this config's own worktree, even if the shell exported another one.
+process.env[TAG] = worktreeRootOf(fileURLToPath(new URL(".", import.meta.url)));
 
 // The config is re-evaluated in every worker; workers inherit the runner's env,
 // so storing the ports there keeps them identical across processes.
@@ -40,6 +47,8 @@ const demo = "./examples/ledgerly";
 
 export default defineConfig({
   testDir: "./e2e",
+  // Prints where to find `npm run stop:servers` when the run ends (#1672).
+  globalTeardown: "./e2e/stop-hint.mjs",
   testMatch: "**/*.spec.ts",
   // The speed budgets get their own CI job (#4, `perf` in .github/workflows/ci.yml), alone on a runner: the e2e
   // shards set INSPA_E2E_SKIP_PERF so perf.spec.ts never measures next to other specs.
