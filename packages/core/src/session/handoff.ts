@@ -15,6 +15,8 @@
  * (prompt, element, files), the designer's notes, before (base) / after (final)
  * screenshots per page and element touched, and the design check of the whole diff.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   behaviourChangeText,
@@ -59,6 +61,7 @@ import type { Decision, OnSystemScore } from "@inspa/protocol";
 import { sumOnSystem } from "../edit/check-pass.js";
 import { listDecisions } from "../decisions.js";
 import { decisionsSection, handoffDecisions } from "./handoff-decisions.js";
+import { pickSummaryForHandoff, type PickHandoffSummary } from "../explore-drafts.js";
 
 /** One before/after screenshot pair in the PR. */
 export interface SessionShot {
@@ -348,6 +351,8 @@ export interface SessionPrBodyInput extends PrBodyParts {
    * put right after "## New pages". Each draft's block is cut from the end when the body is too long.
    */
   intentSection?: string[];
+  /** The explore picks the hand-off makes real (DX-15, from `pickSummaryForHandoff`): the "## Explored" section's lines. */
+  explored?: string[];
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -481,6 +486,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
   }
   lines.push("**Designer's notes**", "", input.notes?.trim() ? safeText(clipText(input.notes.trim(), MAX_NOTES_CHARS)) : "_None._", "");
   lines.push(...decisionsSection(input.decisions));
+  if (input.explored?.length) lines.push(...input.explored);
   lines.push(...designCheckSection(input.designCheck), "");
   lines.push(...flowReportSection(input.flowReports));
   lines.push("## Before / after", "");
@@ -698,6 +704,16 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
     promoted.map((p) => p.slug),
   );
 
+  // The explore picks these steps made real (DX-15): their takes, criteria and reasons, and each take's thumbnail,
+  // pushed with the screenshots. Reading them never fails a hand-off.
+  const exploredDir = await mkdtemp(path.join(tmpdir(), "inspa-explored-"));
+  const explored: PickHandoffSummary = await pickSummaryForHandoff(
+    root,
+    session.id,
+    copy.checkpoints.slice(1, copy.cur + 1).map((cp) => cp.at),
+    { shotsDir: exploredDir },
+  ).catch(() => ({ trails: [], shots: [], section: () => [] }));
+
   const result = await deliver({
     root,
     branch,
@@ -705,7 +721,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
     remote,
     run,
     shoot: shots.length
-      ? shoot
+      ? async (reqs) => [...(await shoot(reqs)), ...explored.shots.map((s) => s.file)]
       : async () => {
           throw new ScreenshotsUnavailableError("no preview URLs were given");
         },
@@ -745,8 +761,17 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
         ...(opts.closes !== undefined ? { closes: opts.closes } : {}),
         ...(decisions.length ? { decisions } : {}),
         ...(intentSection.length ? { intentSection } : {}),
+        ...(explored.trails.length
+          ? {
+              explored: explored.section((name, alt) =>
+                parts.repoUrl && parts.screenshotsNotUploaded === undefined && parts.screenshots.includes(name)
+                  ? `![${alt}](${parts.repoUrl}/blob/${encodeURI(parts.rev ?? branch)}/${encodeURI(name)}?raw=true)`
+                  : undefined,
+              ),
+            }
+          : {}),
       }),
-  });
+  }).finally(() => rm(exploredDir, { recursive: true, force: true }));
   // The drafts are marked handed-off (#564) only once the branch reached the remote: a failed push leaves them as they were.
   if (promoted.length && reachedRemote(result))
     recordDraftsHandedOff(
