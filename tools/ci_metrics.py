@@ -47,6 +47,11 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   caught a real break needs no manual log reading. Merge-check runs per merged PR (#1642): the window's runs over the
   PRs merged in it (closed pulls, newest updated first, read until one was updated before the window), and how many
   of those merged PRs any run checked, and in a batch run: what batching first checks (#1642) saves shows up here.
+  Queued-to-start (#1871): per run that got a runner (green or red), the minutes from its dispatch (created_at) to
+  its start: with --jobs, its job's started_at (one jobs call per such run: the runner wait); without, the run's
+  run_started_at (only the wait in merge-check.yml's concurrency group, which holds one waiting run). Cancelled as
+  stale: cancelled runs whose main sha (from the run-name) is not the one the next run dispatched after it was on,
+  i.e. main had moved before it finished; board.py pr-merge cancels such runs while they wait (#1871).
 
 - runner-minutes (with --runner-minutes [--max-runs 150], #1522; one jobs call per run, newest runs first): the minutes each job held a runner (started_at -> completed_at of
   every job of the run's latest attempt), summed per ci.yml PR run (p50/p75/total) and per workflow over every
@@ -523,11 +528,12 @@ def red_kind(step: str | None) -> str:
 
 
 def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None,
-                red_tests: dict[int, list[str]] | None = None, merged: list[int] | None = None) -> dict:
+                red_tests: dict[int, list[str]] | None = None, merged: list[int] | None = None,
+                job_starts: dict[int, str] | None = None) -> dict:
     """The merge-check numbers for `runs` (merge-check.yml workflow_dispatch runs, any order), `red_steps` (red run
     id -> the name of its failing step, None when no step failed, e.g. a timeout), `red_tests` (red run id -> the
     tests that failed in it, for `check` reds) and `merged` (the PR numbers merged in the window, None when not
-    read): see the module doc."""
+    read), `job_starts` (run id -> its job's started_at, with --jobs; None: run_started_at): see the module doc."""
     red_steps, red_tests = red_steps or {}, red_tests or {}
     check_reds: list[dict] = []
     reds = {"first": {"stale": 0, "conflict": 0, "check": 0}, "recheck": {"stale": 0, "conflict": 0, "check": 0}}
@@ -574,6 +580,18 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
     dist: dict[int, int] = {}
     for k in per_pr.values():
         dist[k] = dist.get(k, 0) + 1
+    by_time = sorted(runs, key=lambda r: (r.get("created_at") or "", r.get("id") or 0))
+    waits = [w for w in (minutes(r.get("created_at"), (job_starts or {}).get(r["id"]) if job_starts is not None
+                                 else r.get("run_started_at")) for r in done) if w is not None]
+    stale = 0
+    for i, r in enumerate(by_time):
+        if r.get("conclusion") != "cancelled":
+            continue
+        base = board.CHECK_BASE.match(r.get("display_title") or "")
+        nxt = next((board.CHECK_BASE.match(x.get("display_title") or "") for x in by_time[i + 1:]
+                    if board.CHECK_BASE.match(x.get("display_title") or "")), None)
+        if base and nxt and nxt.group(1) != base.group(1):
+            stale += 1
     landed = {str(n) for n in merged or []}
     per_merged = None
     if merged is not None:
@@ -590,6 +608,9 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
         "reds_by_kind": reds,
         "check_reds": check_reds,
         "per_merged_pr": per_merged,
+        "queued_to_start": {"runs": len(waits), "p50": pct(waits, 50), "p75": pct(waits, 75),
+                            "to": "job start" if job_starts is not None else "run start"},
+        "cancelled_stale": stale,
     }
 
 
@@ -604,7 +625,14 @@ def render_merge_check(m: dict) -> str:
         f"rechecks after a green (every PR in the run already had a green merge-check): {m['rechecks_after_green']} "
         f"runs ({share}), {fmt(m['rechecks_after_green_minutes'])}; {ro['success']} green, {ro['failure']} red, "
         f"{ro['cancelled']} cancelled",
-    ] + ([] if not m.get("per_merged_pr") else [
+    ] + ([] if "queued_to_start" not in m else [
+        "queued to start ({to}; {runs} runs that got a runner): p50 {p50}, p75 {p75}; cancelled as stale (main moved "
+        "before it finished): {stale} of {c} cancelled".format(
+            p50=fmt(m["queued_to_start"]["p50"]), p75=fmt(m["queued_to_start"]["p75"]), stale=m["cancelled_stale"],
+            c=o["cancelled"], to=m["queued_to_start"]["to"]
+            + ("" if m["queued_to_start"]["to"] == "job start" else ", concurrency wait only: --jobs for the runner"),
+            runs=m["queued_to_start"]["runs"])
+    ]) + ([] if not m.get("per_merged_pr") else [
         "merge-check runs per merged PR: {r} ({runs} runs, {merged} PRs merged; {checked} of them checked in a run, "
         "{batched} in a batch)".format(r=m["per_merged_pr"]["runs_per_merged"] if m["per_merged_pr"]["merged"] else "-",
                                        runs=m["runs"], **m["per_merged_pr"])
@@ -808,11 +836,16 @@ def main(argv: list[str] | None = None) -> int:
         text += "\n" + render_reds(m["reds"])
     if a.merge_check:
         mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch")
-        failed = {r["id"]: failing_job(fetch_jobs(r["id"])) for r in mc if r.get("conclusion") == "failure"}
+        # #1871: with --jobs, each run that got a runner is read once (for its job's start: the runner wait), reds too.
+        js = {r["id"]: fetch_jobs(r["id"]) for r in mc
+              if r.get("conclusion") == "failure" or (a.jobs and r.get("conclusion") == "success")}
+        failed = {r["id"]: failing_job(js[r["id"]]) for r in mc if r.get("conclusion") == "failure"}
         steps = {rid: step for rid, (_, step) in failed.items()}
         tests = {rid: vitest_failures(board.job_log(jid)) for rid, (jid, step) in failed.items()
                  if jid and red_kind(step) == "check"}
-        m["merge_check"] = merge_check(mc, steps, tests, fetch_merged(since))
+        starts = {rid: min((j["started_at"] for j in jl if j.get("started_at")), default=None)
+                  for rid, jl in js.items()} if a.jobs else None
+        m["merge_check"] = merge_check(mc, steps, tests, fetch_merged(since), starts)
         text += "\n" + render_merge_check(m["merge_check"])
     if a.runner_minutes:
         # Bounded REST use: one jobs call per run, for the newest --max-runs runs only (the shared token's quota is
