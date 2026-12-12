@@ -20,6 +20,11 @@
  * `lanes` (#144, AG-Runtime › Lease rules › Limits): lanes on, at most this many at once (1 to `MAX_LANES`). A run
  * whose files another run holds then works in its own worktree and lands after; left out, it queues. The daemon's run
  * scheduler reads it each time a run may take a lane, so a change needs no restart.
+ *
+ * `sessionBudget` (#14, AG-Features › Staying in control › Budgets per run: "per run and per session"): a ceiling on
+ * what all the runs of one design session use together, in tokens (a whole number, at least 1) and/or dollars (more
+ * than 0, at most `MAX_COST_CAP`). Saved as a whole: a patch replaces it, `null` or `""` removes it. The daemon's run
+ * scheduler reads it on every step, so a change needs no restart.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -95,6 +100,27 @@ export interface AgentSettings {
   liveUrl?: string;
   /** #144: lanes on, at most this many at once. Left out: lanes off (an overlapping run queues). */
   lanes?: number;
+  /** #14: the ceiling on all of a design session's runs together. Left out: none. */
+  sessionBudget?: { tokens?: number; usd?: number };
+}
+
+/** `v` as a session ceiling, or undefined for none; throws for anything else. */
+function cleanSessionBudget(v: unknown): AgentSettings["sessionBudget"] {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error('"sessionBudget" must be an object like { "tokens": 200000, "usd": 5 }');
+  const o = v as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (k !== "tokens" && k !== "usd") throw new Error('"sessionBudget" takes only "tokens" and "usd"');
+  const out: NonNullable<AgentSettings["sessionBudget"]> = {};
+  if (o.tokens !== undefined && o.tokens !== null) {
+    if (typeof o.tokens !== "number" || !Number.isSafeInteger(o.tokens) || o.tokens < 1) throw new Error('"sessionBudget.tokens" must be a whole number of at least 1');
+    out.tokens = o.tokens;
+  }
+  if (o.usd !== undefined && o.usd !== null) {
+    if (typeof o.usd !== "number" || !Number.isFinite(o.usd) || o.usd <= 0 || o.usd > MAX_COST_CAP)
+      throw new Error(`"sessionBudget.usd" must be more than $0 and at most $${MAX_COST_CAP}`);
+    out.usd = o.usd;
+  }
+  return out.tokens !== undefined || out.usd !== undefined ? out : undefined;
 }
 
 /** The most lanes the setting allows (protocol `MAX_LANES`). */
@@ -173,6 +199,8 @@ export function parseSettings(v: unknown): AgentSettings {
   if (live) out.liveUrl = live;
   const lanes = cleanLanes(o.lanes);
   if (lanes) out.lanes = lanes;
+  const sessionBudget = cleanSessionBudget(o.sessionBudget);
+  if (sessionBudget) out.sessionBudget = sessionBudget;
   return out;
 }
 

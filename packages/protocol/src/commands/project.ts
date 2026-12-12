@@ -50,6 +50,9 @@ const costCapsOf = <T extends z.ZodType>(cap: T) => z.object({ claude: cap.optio
 export const MAX_LANES = 8;
 const LaneCountSchema = z.number().int().min(1).max(MAX_LANES);
 
+/** A design session's ceiling (core `AgentSettings.sessionBudget`): tokens and/or dollars over all its runs. */
+export const SessionBudgetSchema = z.object({ tokens: z.number().int().min(1).optional(), usd: CostCapSchema.optional() }).strict();
+
 /** `.inspa/settings.json` (core `AgentSettings`). A field left out is the provider's default. */
 export const AgentSettingsSchema = z.object({
   schemaVersion: z.literal(1),
@@ -66,6 +69,11 @@ export const AgentSettingsSchema = z.object({
    * (AG-Runtime › Lease rules › Limits: 3). Left out: lanes are off and an overlapping run queues.
    */
   lanes: LaneCountSchema.optional(),
+  /**
+   * #14 Budgets per run "and per session": the ceiling on what all of one design session's runs use together. Left
+   * out: none. At the ceiling the run that reached it stops (`stopReason: "budget"`) and no queued run starts.
+   */
+  sessionBudget: SessionBudgetSchema.optional(),
 });
 
 /** What each agent call runs on after the environment, the file and the defaults (core `ResolvedAgentSettings`). */
@@ -139,6 +147,8 @@ export const putSettingsCommand = defineCommand({
     liveUrl: z.union([z.string().max(500), reset]).optional(),
     /** #144: lanes on, at most this many at once; `""` or `null` turns lanes off. 400 for anything but 1 to 8. */
     lanes: z.union([LaneCountSchema, reset]).optional(),
+    /** #14: the session's ceiling, replaced as a whole; `""` or `null` removes it. 400 for a bad amount. */
+    sessionBudget: z.union([SessionBudgetSchema, reset]).optional(),
   }),
   response: AgentSettingsReplySchema,
 });

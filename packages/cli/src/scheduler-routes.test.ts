@@ -170,6 +170,47 @@ describe("the daemon's run scheduler (#556)", () => {
     expect(scheduler.get(run!.id)).toMatchObject({ stopReason: "budget" });
   });
 
+  it("Settings' sessionBudget caps all of the session's runs together: at it the run stops and the queue holds until it is raised", async () => {
+    const { scheduler } = server.runs!;
+    const put = async (body: unknown) => {
+      const res = await fetch(new URL("/api/settings", server.url), {
+        method: "PUT",
+        headers: { "content-type": "application/json", "x-inspa-token": server.token },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, json: (await res.json()) as { settings?: { sessionBudget?: unknown } } };
+    };
+    expect((await put({ sessionBudget: { tokens: 0 } })).status).toBe(400);
+    const saved = await put({ sessionBudget: { tokens: 200 } });
+    expect(saved.status).toBe(200);
+    expect(saved.json.settings?.sessionBudget).toEqual({ tokens: 200 });
+    const enqueue = async (target: string) => {
+      const res = await post("/api/runs/enqueue", { prompt: "make it bolder", targets: [target] });
+      expect(res.status).toBe(200);
+      return enqueueRunsCommand.response.parse(res.json).runs[0]!;
+    };
+    // The fake agent uses 120 tokens a run: A lands (120 of 200), B takes the session to 240 and stops there.
+    const a = await enqueue("src/A.tsx:2");
+    await until(() => scheduler.get(a.id)?.state === "landed");
+    const b = await enqueue("src/B.tsx:2");
+    await until(() => scheduler.get(b.id)?.state === "stopped");
+    expect(scheduler.get(b.id)).toMatchObject({ stopReason: "budget" });
+    expect(scheduler.get(b.id)?.error).toMatch(/session reached its budget of 200 tokens \(240 used/);
+    // Its step is kept on its ref; it did not land.
+    expect(git(root, "rev-parse", `refs/inspa/runs/${b.id}`)).toBe(scheduler.get(b.id)?.head);
+    // C, on a free file with a free slot, stays queued while the session is at its ceiling.
+    const c = await enqueue("src/C.tsx:2");
+    expect(c.state).toBe("queued");
+    await new Promise((ok) => setTimeout(ok, 300));
+    expect(scheduler.get(c.id)?.state).toBe("queued");
+    expect(scheduler.get(c.id)?.waitingOn).toBeUndefined();
+    // Removing the ceiling in Settings starts it, with no restart.
+    expect((await put({ sessionBudget: null })).status).toBe(200);
+    await until(() => scheduler.get(c.id)?.state === "landed");
+    expect(scheduler.sessionUsage().tokens).toBe(360);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success, JSON.stringify(e)).toBe(true);
+  });
+
   it("runs.enqueue refuses a bad target and asks none", async () => {
     const { scheduler } = server.runs!;
     for (const target of ["../outside.tsx:1", "src/Missing.tsx:3", "src/A.tsx", "src:1", "/etc/passwd:1"]) {
