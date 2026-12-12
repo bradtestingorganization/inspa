@@ -97,8 +97,7 @@ function safeCssValue(v: string): string | null {
 }
 
 const STYLE = `
-:root{--bg:#fff;--fg:#1a1a1a;--muted:#6b6b6b;--line:#e6e6e6;--card:#fafafa;--ok:#1f7a3a;--no:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#eee;--muted:#9a9a9a;--line:#2c2c2c;--card:#1c1c1c;--ok:#6fcf8f;--no:#f28b82}}
+:root{color-scheme:light dark;--bg:Canvas;--fg:CanvasText;--muted:GrayText;--line:color-mix(in srgb,CanvasText 12%,Canvas);--card:color-mix(in srgb,CanvasText 3%,Canvas);--ok:seagreen;--no:crimson}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,sans-serif}
 main{max-width:960px;margin:0 auto;padding:24px 16px 64px}a{color:inherit}nav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:24px;color:var(--muted)}
 h1{font-size:28px;margin:0 0 8px}h2{font-size:20px;margin:32px 0 12px}h3{font-size:16px;margin:20px 0 8px}
