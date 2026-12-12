@@ -438,10 +438,7 @@ interface CommitHook {
  * (React 19) so `caught` hears every later catch, and after each commit tells `committed` the boundaries that caught
  * in it. Returns a function that stops listening and puts the hook back (unless something wrapped it since).
  */
-function hookBoundaryCommits(
-  win: Window,
-  on: { caught: (thrown: unknown) => void; committed: (boundaries: unknown[]) => void },
-): () => void {
+function hookBoundaryCommits(win: Window, on: { caught: (thrown: unknown) => void; committed: (boundaries: unknown[]) => void }): () => void {
   let hook: CommitHook | undefined;
   try {
     hook = (win as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: CommitHook }).__REACT_DEVTOOLS_GLOBAL_HOOK__;
