@@ -205,7 +205,9 @@ describe("tokens-resolver (Resolver Module 2025.10)", () => {
   it("lists the brand x theme resolver as read-only, over files that exist", () => {
     const brand = JSON.parse(read("tokens-resolver", "brand.resolver.json"));
     expect(Object.keys(brand.modifiers).length).toBeGreaterThan(1);
-    expect(golden.readOnly).toEqual([expect.objectContaining({ resolver: "brand.resolver.json", modifiers: { brand: ["tidewater", "harbour"], theme: ["light", "dark"] } })]);
+    expect(golden.readOnly).toEqual([
+      expect.objectContaining({ resolver: "brand.resolver.json", modifiers: { brand: ["tidewater", "harbour"], theme: ["light", "dark"] } }),
+    ]);
     for (const f of golden.readOnly[0].files) expect(read("tokens-resolver", f).length).toBeGreaterThan(0);
   });
 });
