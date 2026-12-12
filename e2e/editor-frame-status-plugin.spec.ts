@@ -64,14 +64,14 @@ const appFrames = (page: Page): Frame[] => page.frames().filter((f) => f !== pag
 const overlayShown = (frames: Frame[]) =>
   Promise.all(
     frames.map((f) =>
-      f
-        .evaluate(() => Array.from(document.querySelectorAll("vite-error-overlay")).some((el) => getComputedStyle(el).display !== "none"))
-        .catch(() => false),
+      f.evaluate(() => Array.from(document.querySelectorAll("vite-error-overlay")).some((el) => getComputedStyle(el).display !== "none")).catch(() => false),
     ),
   ).then((all) => all.some(Boolean));
 
 const overlayPresent = (frames: Frame[]) =>
-  Promise.all(frames.map((f) => f.evaluate(() => document.querySelectorAll("vite-error-overlay").length).catch(() => 0))).then((n) => n.reduce((a, b) => a + b, 0));
+  Promise.all(frames.map((f) => f.evaluate(() => document.querySelectorAll("vite-error-overlay").length).catch(() => 0))).then((n) =>
+    n.reduce((a, b) => a + b, 0),
+  );
 
 test("a syntax error in InvoicesPage.tsx says build broken with its file and line within 5 s, with no Vite overlay in the frames; fixing it says ok", async ({
   page,
