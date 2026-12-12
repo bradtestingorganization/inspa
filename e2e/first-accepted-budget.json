@@ -1,11 +1,11 @@
 {
-  "_readme": "Install-to-first-accepted-change budgets for e2e/first-accepted.spec.ts (#1530, ON-8), one row per stack, per phase in ms: the median measured when the spec landed (2026-12-11, Linux cloud session, the spec's 2 workers in parallel, repo CLI: there is no desktop bundle on Linux; vite 4 runs) + 25%, rounded up to the next 100 ms, with a 1000 ms floor, the rule of e2e/first-change-budget.json. The prompt, landed and accepted phases were measured with the fix proposed on #1586 applied locally: without it every stack's prompt is refused (409 no-token) and the spec marks the stack an expected failure naming #1586. next16 is null: with #1586's fix its run is held for Allow and did not land after Allow in the 120 s wait (see #1530); measure it and fill the row in once it lands. A stack's total must also stay under 90 s. Raise a budget only in a PR that says why the phase got slower.",
+  "_readme": "Install-to-first-accepted-change budgets for e2e/first-accepted.spec.ts (#1530, ON-8), one row per stack, per phase in ms: the median measured when the spec landed (2026-12-11, Linux cloud session, the spec's 2 workers in parallel, repo CLI: there is no desktop bundle on Linux; vite 4 runs) + 25%, rounded up to the next 100 ms, with a 1000 ms floor, the rule of e2e/first-change-budget.json. The prompt, landed and accepted phases were measured with the fix proposed on #1586 applied locally: without it every stack's prompt is refused (409 no-token) and the spec marks the stack an expected failure naming #1586. next16 (added in #1530 part 2, 2026-12-12) is the median of 5 runs measured the same way, on a busy machine (load 1.5 to 3.4 per core), so it leans high: tighten it from a quiet machine's runs. Before part 2 its run never landed: the fixture had no .gitignore, so the dev server's .next/ log counted as a changed file, the run was held, and Allow was refused as a conflict. A stack's total must also stay under 90 s. Raise a budget only in a PR that says why the phase got slower.",
   "measuredMs": {
     "vite": { "launch": 694, "open": 531, "dev": 1669, "frame": 1377, "prompt": 1664, "landed": 435, "accepted": 19 },
-    "next16": null
+    "next16": { "launch": 887, "open": 1915, "dev": 6237, "frame": 2214, "prompt": 1231, "landed": 437, "accepted": 22 }
   },
   "budgetMs": {
     "vite": { "launch": 1000, "open": 1000, "dev": 2100, "frame": 1800, "prompt": 2100, "landed": 1000, "accepted": 1000 },
-    "next16": null
+    "next16": { "launch": 1200, "open": 2400, "dev": 7800, "frame": 2800, "prompt": 1600, "landed": 1000, "accepted": 1000 }
   }
 }
