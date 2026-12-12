@@ -102,6 +102,26 @@ async function menuRows(page: Page) {
   );
 }
 
+test("the chip's count never jumps while the app loads: no count until its states are known, then 1 of 5 (AU-14, #1450)", async ({ page }) => {
+  // Record every count any state chip shows, from the first paint (before a frame has said inspa:ready).
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __chipCounts: string[] }).__chipCounts = seen;
+    const look = () => {
+      for (const el of document.querySelectorAll('[data-frame="s2"] [data-testid="editor-frame-state"]')) {
+        const t = el.querySelector(".c")?.textContent?.trim() ?? "(none)";
+        if (seen.at(-1) !== t) seen.push(t);
+      }
+    };
+    new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  await open(page);
+  const seen = await page.evaluate(() => (window as unknown as { __chipCounts: string[] }).__chipCounts);
+  // The chip may first show no count; once it shows one, it is the whole list's.
+  expect(seen.filter((t) => t !== "(none)")).toEqual(["· 1 of 5"]);
+  expect(seen.at(-1)).toBe("· 1 of 5");
+});
+
 test("the chip shows the state and the count; the menu lists fixtures first and marks the current one", async ({ page }) => {
   await open(page);
   const c = chip(page, "s2");
