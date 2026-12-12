@@ -170,8 +170,14 @@ describe("an open run's step is on the screen its plan changes (#1582, V3-10 His
     expect(before.length).toBeGreaterThan(0);
     expect(after.length).toBeGreaterThan(0);
     for (const s of [...before, ...after]) expect(new URL(s.url).pathname, JSON.stringify(shots)).toBe("/customers");
-    expect(before.every((s) => !s.changed), JSON.stringify(before)).toBe(true);
-    expect(after.every((s) => s.changed), JSON.stringify(after)).toBe(true);
+    expect(
+      before.every((s) => !s.changed),
+      JSON.stringify(before),
+    ).toBe(true);
+    expect(
+      after.every((s) => s.changed),
+      JSON.stringify(after),
+    ).toBe(true);
   });
 
   it("an app with no router records no route and is pictured at the app's own URL", async () => {

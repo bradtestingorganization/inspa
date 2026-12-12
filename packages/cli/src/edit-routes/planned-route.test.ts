@@ -12,7 +12,16 @@ describe("plannedRoute (#1582)", () => {
   it("is the first screen the plan names", () => {
     expect(plannedRoute({ items: [{ file: "src/customers/CustomersPage.tsx", screen: "/customers" }] }, screens)).toBe("/customers");
     expect(
-      plannedRoute({ items: [{ file: "src/App.tsx", screen: "*" }, { file: "src/billing/InvoicesPage.tsx", screen: "/invoices" }] }, screens, "/customers"),
+      plannedRoute(
+        {
+          items: [
+            { file: "src/App.tsx", screen: "*" },
+            { file: "src/billing/InvoicesPage.tsx", screen: "/invoices" },
+          ],
+        },
+        screens,
+        "/customers",
+      ),
     ).toBe("/invoices");
   });
 

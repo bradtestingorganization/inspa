@@ -47,10 +47,13 @@ test("#1582: an open run that changes Customers is shown on Customers in History
   // A first run warms the daemon's screenshot browser (a cold one skips the before picture: "wasn't set up yet").
   await openRun(page, "tighten the invoices table");
   await expect
-    .poll(async () => {
-      const r = (await (await page.request.get(new URL("/api/session/shots", baseUrl).toString())).json()) as { steps: Array<{ after?: { page?: string } }> };
-      return r.steps.some((s) => !!s.after?.page);
-    }, { timeout: 60_000 })
+    .poll(
+      async () => {
+        const r = (await (await page.request.get(new URL("/api/session/shots", baseUrl).toString())).json()) as { steps: Array<{ after?: { page?: string } }> };
+        return r.steps.some((s) => !!s.after?.page);
+      },
+      { timeout: 60_000 },
+    )
     .toBe(true);
   await openRun(page, "tighten the customers table");
   await openRun(page, "tighten the invoices table");

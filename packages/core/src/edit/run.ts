@@ -1479,7 +1479,12 @@ async function execute(
         if (plan && opts.onOpenPlan) {
           const hook = opts.onOpenPlan;
           try {
-            await withAbort(Promise.resolve().then(() => hook(plan)).catch(() => undefined), signal);
+            await withAbort(
+              Promise.resolve()
+                .then(() => hook(plan))
+                .catch(() => undefined),
+              signal,
+            );
           } catch (err) {
             const c = getCancelReason();
             if (c) throw new EditFailure(c.reason, c.message);
