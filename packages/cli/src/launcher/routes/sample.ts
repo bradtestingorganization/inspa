@@ -27,12 +27,20 @@ export const routes: LauncherRoute[] = [
     path: "/api/launcher/sample",
     handle({ launcher }) {
       const sample = findSample();
-      if (!sample) throw new OpenError(404, "There is no sample app on this computer.");
+      if (!sample)
+        throw new OpenError(404, "There is no sample app on this computer.");
       try {
-        const copy = ensureSampleCopy(sample, projectsRoot(), `^${launcher.version}`);
+        const copy = ensureSampleCopy(
+          sample,
+          projectsRoot(),
+          `^${launcher.version}`,
+        );
         return { body: { path: copy.path, name: copy.name } };
       } catch (err) {
-        throw new OpenError(500, `Inspa couldn't make a copy of the sample app in ${projectsRoot()}: ${(err as Error).message.split("\n")[0]}`);
+        throw new OpenError(
+          500,
+          `Inspa couldn't make a copy of the sample app in ${projectsRoot()}: ${(err as Error).message.split("\n")[0]}`,
+        );
       }
     },
   },
