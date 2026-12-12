@@ -3,7 +3,8 @@
  * tokens, components and house rules (cli `routes/design-system.ts` over core `design-system-site.ts`).
  *
  * `project.designSystem`: whether the site is built locally, and its files.
- * `project.buildDesignSystem`: "Publish design system": (re)build it into `.inspa/design-system/`.
+ * `project.buildDesignSystem`: (re)build it into `.inspa/design-system/`.
+ * `project.publishDesignSystem`: "Publish design system": rebuild it and publish it as a snapshot link.
  */
 
 import { z } from "zod";
@@ -29,4 +30,15 @@ export const projectBuildDesignSystemCommand = defineCommand({
   response: z.object({ ok: z.literal(true), dir: z.string(), files: z.array(z.string()) }),
 });
 
-export const designSystemCommands = [projectDesignSystemCommand, projectBuildDesignSystemCommand] as const;
+export const projectPublishDesignSystemCommand = defineCommand({
+  name: "project.publishDesignSystem",
+  group: "project",
+  method: "POST",
+  path: "/api/design-system/publish",
+  summary:
+    "Rebuild the design-system site and publish it as a snapshot link on the Share snapshot path (public notice, Pages lookup, credential scan, inspa-pages); the link stays the same across republishes.",
+  request: z.object({ publicAcknowledged: z.boolean().optional() }),
+  response: z.looseObject({ ok: z.boolean() }),
+});
+
+export const designSystemCommands = [projectDesignSystemCommand, projectBuildDesignSystemCommand, projectPublishDesignSystemCommand] as const;

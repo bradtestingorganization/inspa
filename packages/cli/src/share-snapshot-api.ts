@@ -44,7 +44,7 @@
  * Mounted through `startInspaServer`'s `api` option (index.ts), like frame-status-api.ts; writes pass guard.ts first.
  */
 import { execFile } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -56,6 +56,7 @@ import {
   type GitHubPost,
   type GitHubRepoRef,
   isSyntheticFixture,
+  newSnapshotId,
   notGitHubSupport,
   PAGES_FALLBACKS,
   PAGES_PUBLIC_NOTICE,
@@ -72,8 +73,10 @@ import {
   SnapshotBuildError,
   SnapshotRefusedError,
   snapshotUrl,
+  warmComponentScan,
+  writeDesignSystemSite,
 } from "@inspa/core";
-import { shareSnapshotPublishCommand } from "@inspa/protocol";
+import { projectPublishDesignSystemCommand, shareSnapshotPublishCommand } from "@inspa/protocol";
 import type { Env } from "./cloud-auth.js";
 import { describeIssues } from "./command-check.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
@@ -313,12 +316,56 @@ export function readPublicAcknowledged(root: string): boolean {
   }
 }
 
-function writePublicAcknowledged(root: string): void {
+/** `.inspa/share.json` as it is on disk (`{}` when missing or unreadable). */
+function readShareState(root: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(readFileSync(path.join(root, SHARE_STATE_FILE), "utf8")) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Merge `patch` into `.inspa/share.json`, keeping what else it holds. */
+function writeShareState(root: string, patch: Record<string, unknown>): void {
   const file = path.join(root, SHARE_STATE_FILE);
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ pagesPublicAcknowledged: true }, null, 2)}\n`);
+  writeFileSync(tmp, `${JSON.stringify({ ...readShareState(root), ...patch }, null, 2)}\n`);
   renameSync(tmp, file);
+}
+
+function writePublicAcknowledged(root: string): void {
+  writeShareState(root, { pagesPublicAcknowledged: true });
+}
+
+/** Where "Publish design system" (#1509, DS-1) publishes the design-system site as a snapshot link. */
+export const DESIGN_SYSTEM_PUBLISH_PATH = "/api/design-system/publish";
+/** The local copy of the site, root-relative (cli `routes/design-system.ts` builds the same folder). */
+const DESIGN_SYSTEM_LOCAL_DIR = ".inspa/design-system";
+
+/**
+ * The design-system site's snapshot id: one per project, kept in `.inspa/share.json`, so republishing (after Send to
+ * dev) replaces `s/<id>/` on `inspa-pages` and the link stays the same. Made like every snapshot id (unguessable).
+ */
+export function designSystemSnapshotId(root: string): string {
+  const known = readShareState(root).designSystemId;
+  if (typeof known === "string" && /^[a-z2-7]{20}$/.test(known)) return known;
+  const id = newSnapshotId();
+  writeShareState(root, { designSystemId: id });
+  return id;
+}
+
+/** The design-system site's published link, when it has been published with a known address. */
+export function readDesignSystemUrl(root: string): string | null {
+  const url = readShareState(root).designSystemUrl;
+  return typeof url === "string" && /^https:\/\//.test(url) ? url : null;
+}
+
+/** Copy a built site folder into `outDir` (the snapshot's `app/`). */
+function copySite(from: string, outDir: string): void {
+  mkdirSync(outDir, { recursive: true });
+  cpSync(from, outDir, { recursive: true });
 }
 
 /** The handler for `startInspaServer`'s `api`: true when it answered the request. */
@@ -453,12 +500,83 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     }
   }
 
+  /**
+   * "Publish design system" (#1509, DS-1; master doc › Decisions › Sharing): build the design-system site from the
+   * repo's tokens, components and house rules, refresh the local copy in `.inspa/design-system/`, and publish it on the
+   * Share snapshot path: the same public notice, Pages lookup, credential scan and `inspa-pages` push as a frame
+   * snapshot, as an HTML site (`pages`) with no fixtures (the site renders from the repo's fixtures as pictures and
+   * text only, never recorded data). Where Pages can't serve it, the reply is the snapshot path's `unsupported`
+   * block, which offers Live and Private links. The id is the project's own ({@link designSystemSnapshotId}), so a
+   * republish keeps the link.
+   */
+  async function handleDesignSystemPublish(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    let body: unknown;
+    try {
+      body = await readJsonBody(req, { maxBytes: 4096, empty: {} });
+    } catch (e) {
+      return sendJson(res, bodyErrorStatus(e), { ok: false, reason: "invalid-request", error: (e as Error).message });
+    }
+    const parsed = projectPublishDesignSystemCommand.request.safeParse(body);
+    if (!parsed.success) {
+      return sendJson(res, 400, { ok: false, reason: "invalid-request", error: `${projectPublishDesignSystemCommand.name}: ${describeIssues(parsed.error)}` });
+    }
+    if (busy) return sendJson(res, 409, { ok: false, reason: "busy", error: "A snapshot is already publishing. Wait for it, then publish again." });
+    busy = true;
+    try {
+      const { publicAcknowledged } = parsed.data;
+      if (publicAcknowledged === true) writePublicAcknowledged(opts.root);
+      const acknowledged = publicAcknowledged ?? readPublicAcknowledged(opts.root);
+      const title = `${path.basename(path.resolve(opts.root))} design system`;
+      const base = { root: opts.root, remote: SNAPSHOT_REMOTE, title, frames: [{ name: "Design system", route: "/" }] };
+      if (!acknowledged) return sendJson(res, 200, await publish({ ...base, publicAcknowledged: false }));
+      const { support, url, repo } = await lookup();
+      if (!support.ok && !("canPublish" in support && support.canPublish))
+        return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
+      // The local copy first: what is published is what the designer can open in .inspa/design-system/.
+      await warmComponentScan(opts.root);
+      const local = path.join(opts.root, DESIGN_SYSTEM_LOCAL_DIR);
+      rmSync(local, { recursive: true, force: true });
+      writeDesignSystemSite(opts.root, local, path.basename(path.resolve(opts.root)));
+      const result = await publish({
+        ...base,
+        id: designSystemSnapshotId(opts.root),
+        publicAcknowledged: true,
+        support: support as PagesSupport,
+        ...(repo ? { repo } : {}),
+        kind: "pages",
+        build: async (outDir) => copySite(local, outDir),
+        fixtures: [],
+        gitEnv: snapshotGitEnv(url, token(), env),
+      });
+      if (!result.ok) return sendJson(res, 200, result);
+      const done = await turnPagesOn(result, repo);
+      const link = done.ok ? (done.url ?? (done.pagesSetup?.url ?? null)) : null;
+      if (link) writeShareState(opts.root, { designSystemUrl: link });
+      sendJson(res, 200, { ...done, dir: DESIGN_SYSTEM_LOCAL_DIR });
+    } catch (e) {
+      const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
+      const reason = e instanceof PagesPushError ? "push-failed" : known ? "refused" : "failed";
+      sendJson(res, known ? 422 : 500, { ok: false, reason, error: blank(known ? (e as Error).message : "The design system couldn't be published.") });
+    } finally {
+      busy = false;
+    }
+  }
+
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     let p: string;
     try {
       p = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     } catch {
       return false;
+    }
+    if (p === DESIGN_SYSTEM_PUBLISH_PATH) {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "content-type": "application/json; charset=utf-8", allow: "POST" });
+        res.end(JSON.stringify({ error: "method not allowed" }));
+        return true;
+      }
+      await handleDesignSystemPublish(req, res);
+      return true;
     }
     if (p !== SHARE_SNAPSHOT_PATH) return false;
     if (req.method === "GET" || req.method === "HEAD") {
