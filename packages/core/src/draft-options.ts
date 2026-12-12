@@ -1,7 +1,8 @@
 /**
- * Flow-level options (#232, #594; master doc › Decisions › "Losing options", P1-2, P0-11, FR-19): when a designer
- * asks for ×3 on a whole flow and picks one option, or mixes sections of several ("header from A, table from B"), the
- * options that lost are not thrown away. Each is kept as an **explore draft** on `refs/inspa/explore/<session>`
+ * Flow-level options (#232, #594, #1073; master doc › Decisions › "Losing options", Screens › C06 Options, P1-2, P0-11,
+ * FR-19): when a designer asks for ×3 on a whole flow and picks one option, or mixes sections of several ("header from
+ * A, table from B"), the options are not thrown away. A pick keeps every other option; a mix keeps every option (A, B
+ * and C), since the mix lands as its own result and no option is in the session as it was. Each is kept as an **explore draft** on `refs/inspa/explore/<session>`
  * (`explore-drafts.ts`), Rejected, with the vote's reasons and the metrics the check pass measured. They never enter
  * the working tree, the session branch or a hand-off; Make it real (`makeExploreDraftReal`) brings one back. The
  * pick's intent record, kept on the same ref, lists every take, the winner and why each loser lost.
@@ -10,7 +11,7 @@
  * keeps, behind {@link keepRejectedOptions}. It reads the option branches with git and never changes them, their
  * worktrees, the session or the working tree: cleanup stays with the caller.
  *
- * The format is in `docs/drafts.md` ("Flow-level options").
+ * The format is written down on {@link keepRejectedOptions} (it was in `docs/drafts.md`, gone since #1088).
  */
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -93,10 +94,14 @@ export interface KeptTake {
   option: string;
   /** The take's letter in the pick's record (the option's letter, or the next free one on a re-run). */
   letter: string;
+  /** `picked` for the winner of a single pick and for every option a mix took sections from; else `rejected`. */
   verdict: "picked" | "rejected";
-  /** For a rejected take: the explore draft it now lives at (none when the option changed no file to keep). */
+  /**
+   * The explore draft the option now lives at, Rejected: every take but a single pick's winner (that one is in the
+   * session). None when the option changed no file to keep.
+   */
   explore?: string;
-  /** For a rejected take: the explore draft's files, relative to it (`src/flow/Welcome.tsx`). Empty for a picked one. */
+  /** The explore draft's files, relative to it (`src/flow/Welcome.tsx`). Empty when nothing was kept. */
   files: string[];
 }
 
@@ -123,15 +128,19 @@ const AS_IF_IN = `${DRAFTS_PATH}/explore`;
  * Keep the options that lost as explore drafts on the session's explore ref, and record the run in the pick's intent
  * record on the same ref. Nothing is written to the working tree or `inspa/drafts/`.
  *
- * - A single pick keeps every other option. A mix keeps each option none of whose sections were used.
+ * - A single pick keeps every other option; the winner is in the session, so it is not copied. A mix keeps every
+ *   option, the ones it took sections from included (C06 "Keep the mix": A, B and C stay as explore drafts marked
+ *   Rejected): the mix lands as its own result, so none of them is in the session as it was. Each kept option's
+ *   `rejected.won` is the mix (`header from A, table from B`).
  * - A loser is the files its option changed (`git diff --name-only base..branch`, deletions and anything under
  *   `inspa/` or `.inspa/` left out), read from the branch (`git show`), kept at their repo-relative paths in one
  *   explore draft (`<name>-<letter>`, fidelity `real`), with a `rejected` block: the pick, the winner, the vote's
  *   reasons, its votes, the criteria and the metrics given. Relative imports are re-pointed as if the draft lived in
  *   `inspa/drafts/<id>/`, except imports of files the same option holds.
  * - The pick's intent: `## Asked` is the prompt; one `## Takes` line per option, its direction and
- *   `rejected: <reasons> · explore/<id>` or `picked` (a mix: `picked: header from A, table from B`); `status: picked
- *   <letter>` or `picked mix`; the why after the pick. It is kept at `_picks/<name>/intent.md` on the ref
+ *   `rejected: <reasons> · explore/<id>` or `picked` (a mix: `picked: header from A, table from B · explore/<id>` on
+ *   each option it took from, so the record links every take); `status: picked <letter>` or `picked mix`; the why
+ *   after the pick (a mix: after the sections, before the link). It is kept at `_picks/<name>/intent.md` on the ref
  *   (`readPickIntent`).
  * - Running it again for the same pick adds takes and never drops earlier ones: an option whose letter the record
  *   already has gets the next free letter.
@@ -183,11 +192,11 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
   const mixNote = mix ? mix.map((p) => `${p.section.trim()} from ${letterOf.get(normLetter(p.letter))}`).join(", ") : undefined;
   const won = mixNote ?? letterOf.get(normLetter(picked as string))!;
 
-  // Read every rejected option's files first.
+  // Read every kept option's files first: all of them for a mix, all but the winner for a single pick.
   const reads: Array<{ option: FlowOption; letter: string; files: Array<{ rel: string; data: Buffer }> }> = [];
   for (const option of options) {
     const l = normLetter(option.letter);
-    if (used.has(l)) continue;
+    if (!mix && used.has(l)) continue;
     reads.push({ option, letter: letterOf.get(l)!, files: await changedFiles(top, option) });
   }
 
@@ -235,10 +244,10 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
     const letter = letterOf.get(l)!;
     const summary = summaryOf(option, letter);
     let note: string | undefined;
-    if (used.has(l)) note = mix ? `picked: ${mixNote}${why?.trim() ? `, ${why.trim()}` : ""}` : undefined;
+    const where = kept.get(l) ? ` · explore/${kept.get(l)!.id}` : " · no changes to keep";
+    if (used.has(l)) note = mix ? `picked: ${mixNote}${why?.trim() ? `, ${why.trim()}` : ""}${where}` : undefined;
     else {
       const reasons = (option.reasons ?? (option.why ? [option.why] : [])).map((r) => r.trim()).filter(Boolean);
-      const where = kept.get(l) ? ` · explore/${kept.get(l)!.id}` : " · no changes to keep";
       note = `rejected${reasons.length ? `: ${reasons.join("; ")}` : ""}${where}`;
     }
     record = withTake(record, note ? { letter, summary, note } : { letter, summary });
