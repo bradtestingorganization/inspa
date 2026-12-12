@@ -12,14 +12,44 @@
 //      ref, with git status clean (#1150, DR-7 "Stored").
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { type APIRequestContext, expect, type Request, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import {
+  type APIRequestContext,
+  expect,
+  type Request,
+  test,
+  type Page,
+} from "@playwright/test";
+import {
+  killTree,
+  makeDemoCopy,
+  removeDir,
+  seedWorkspace,
+  startInspa,
+} from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
   screens: [
-    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
-    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    {
+      id: "s1",
+      route: "/dashboard",
+      label: "Dashboard",
+      viewport: "desktop",
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+    },
+    {
+      id: "s2",
+      route: "/invoices",
+      label: "Invoices",
+      viewport: "desktop",
+      x: 1440,
+      y: 0,
+      w: 1280,
+      h: 800,
+    },
   ],
 };
 
@@ -42,24 +72,35 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+  expect(
+    app && existsSync(app),
+    `demo copy ${app} should be removed`,
+  ).toBeFalsy();
 });
 
 const layers = (page: Page) => page.locator("[data-layer]");
 /** A click on the empty canvas between the two frames, at y 575 (where the fit puts the gap depends on the safe area, V3-02). */
 async function clickGap(page: Page) {
-  const [a, b] = [await page.locator('[data-frame="s1"]').boundingBox(), await page.locator('[data-frame="s2"]').boundingBox()];
+  const [a, b] = [
+    await page.locator('[data-frame="s1"]').boundingBox(),
+    await page.locator('[data-frame="s2"]').boundingBox(),
+  ];
   if (!a || !b) throw new Error("no frames");
   await page.mouse.click((a.x + a.width + b.x) / 2, 575);
 }
 const chips = (page: Page) => page.getByTestId("composer-draw-chip");
-const mode = (page: Page) => page.getByTestId("editor-canvas").getAttribute("data-draw");
+const mode = (page: Page) =>
+  page.getByTestId("editor-canvas").getAttribute("data-draw");
 
 async function open(page: Page) {
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
+    timeout: 30_000,
+  });
   // Wait for the late pages bar to mount and trigger refit before measuring frame screen coordinates.
-  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({
+    timeout: 15_000,
+  });
 }
 
 /** A drag on the canvas, in a few steps so the draw handler sees it as one gesture. */
@@ -76,7 +117,8 @@ async function drag(page: Page, a: [number, number], b: [number, number]) {
 // race on a loaded runner (#1700). So each page is let go only once the daemon holds what it draws, with no save in
 // flight, and is closed so no later save can follow.
 const saves = new WeakMap<Page, Set<Request>>();
-const isSave = (r: Request) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/draft-scene";
+const isSave = (r: Request) =>
+  r.method() === "PUT" && new URL(r.url()).pathname === "/api/draft-scene";
 function trackSaves(page: Page) {
   const inFlight = new Set<Request>();
   saves.set(page, inFlight);
@@ -85,15 +127,23 @@ function trackSaves(page: Page) {
   page.on("requestfailed", (r) => inFlight.delete(r));
 }
 const savedLayers = async (request: APIRequestContext): Promise<number> =>
-  ((await (await request.get(new URL("/api/draft-scene", baseUrl).toString())).json()) as { scene?: { layers?: unknown[] } | null }).scene?.layers?.length ?? 0;
+  (
+    (await (
+      await request.get(new URL("/api/draft-scene", baseUrl).toString())
+    ).json()) as { scene?: { layers?: unknown[] } | null }
+  ).scene?.layers?.length ?? 0;
 test.afterEach(async ({ page, request }) => {
   if (page.isClosed()) return;
   const drawn = await layers(page).count();
   await expect
-    .poll(async () => (saves.get(page)?.size ? "saving" : await savedLayers(request)), {
-      message: "the daemon holds the page's drawing, with no save in flight",
-      timeout: 15_000,
-    })
+    .poll(
+      async () =>
+        saves.get(page)?.size ? "saving" : await savedLayers(request),
+      {
+        message: "the daemon holds the page's drawing, with no save in flight",
+        timeout: 15_000,
+      },
+    )
     .toBe(drawn);
   await page.close();
 });
@@ -102,31 +152,47 @@ test.afterEach(async ({ page, request }) => {
 test.beforeEach(async ({ page, request }) => {
   trackSaves(page);
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
-  const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
+  const ws = ((await r.json()) as { workspace: Record<string, unknown> })
+    .workspace;
   delete ws.scene;
-  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin: new URL(baseUrl).origin } });
-  expect(put.ok(), await put.text()).toBe(true);
-  const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
-    data: { scene: { version: 1, layers: [] } },
+  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), {
+    data: ws,
     headers: { origin: new URL(baseUrl).origin },
   });
+  expect(put.ok(), await put.text()).toBe(true);
+  const cleared = await request.put(
+    new URL("/api/draft-scene", baseUrl).toString(),
+    {
+      data: { scene: { version: 1, layers: [] } },
+      headers: { origin: new URL(baseUrl).origin },
+    },
+  );
   expect(cleared.ok(), await cleared.text()).toBe(true);
   await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
 });
 
-test("the strip is Frame, Note, then the shapes, with Pencil and no Move", async ({ page }) => {
+test("the strip is Frame, Note, then the shapes, with Pencil and no Move", async ({
+  page,
+}) => {
   await open(page);
   await clickGap(page);
   await page.keyboard.press("r");
   const strip = page.getByTestId("composer-draw-strip");
   await expect(strip).toBeVisible();
-  const ids = await strip.locator("button[data-testid^=composer-draw-]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid));
-  expect(ids.slice(0, 2)).toEqual(["composer-draw-frame", "composer-draw-note"]);
+  const ids = await strip
+    .locator("button[data-testid^=composer-draw-]")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid));
+  expect(ids.slice(0, 2)).toEqual([
+    "composer-draw-frame",
+    "composer-draw-note",
+  ]);
   expect(ids).toContain("composer-draw-pencil");
   expect(ids).not.toContain("composer-draw-move");
 });
 
-test("a Pencil stroke leaves its layer selected, with a chip and no box; the tool stays; V leaves draw mode", async ({ page }) => {
+test("a Pencil stroke leaves its layer selected, with a chip and no box; the tool stays; V leaves draw mode", async ({
+  page,
+}) => {
   await open(page);
   await clickGap(page);
   await page.keyboard.press("Shift+P");
@@ -146,7 +212,9 @@ test("a Pencil stroke leaves its layer selected, with a chip and no box; the too
   expect(await mode(page)).toBeNull();
 });
 
-test("a one-shot tool ends with its gesture, back in select mode, with the layer selected; a locked tool stays", async ({ page }) => {
+test("a one-shot tool ends with its gesture, back in select mode, with the layer selected; a locked tool stays", async ({
+  page,
+}) => {
   await open(page);
   await clickGap(page);
   await page.keyboard.press("r");
@@ -164,7 +232,9 @@ test("a one-shot tool ends with its gesture, back in select mode, with the layer
   await expect.poll(() => mode(page)).toBeNull();
 });
 
-test("a tool picked with a frame selected and composer text keeps both; Esc goes back to Select with both", async ({ page }) => {
+test("a tool picked with a frame selected and composer text keeps both; Esc goes back to Select with both", async ({
+  page,
+}) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   await page.mouse.click(f!.x + f!.width / 2, f!.y + f!.height / 2);
@@ -182,7 +252,9 @@ test("a tool picked with a frame selected and composer text keeps both; Esc goes
   await expect(input).toHaveValue("tighten the header");
 });
 
-test("a drawn shape is clickable, movable and deletable in select mode, also over an app frame", async ({ page }) => {
+test("a drawn shape is clickable, movable and deletable in select mode, also over an app frame", async ({
+  page,
+}) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   const cx = f!.x + f!.width / 2;
@@ -213,7 +285,10 @@ test("a note drawn over a frame stays top level", async ({ page }) => {
   await page.keyboard.type("hello");
   await page.keyboard.press("Control+Enter");
   const nested = await layers(page).evaluateAll((els) =>
-    els.map((e) => ({ kind: (e as HTMLElement).dataset.kind, nested: !!e.parentElement?.closest("[data-layer]") })),
+    els.map((e) => ({
+      kind: (e as HTMLElement).dataset.kind,
+      nested: !!e.parentElement?.closest("[data-layer]"),
+    })),
   );
   expect(nested.find((p) => p.kind === "note")?.nested).toBe(false);
 });
@@ -229,7 +304,10 @@ test("⌘Z undoes one stroke", async ({ page }) => {
   await expect(layers(page)).toHaveCount(1);
 });
 
-test("the drawing is kept in the canvas document across a reload, in a fresh browser, with git status clean", async ({ page, browser }) => {
+test("the drawing is kept in the canvas document across a reload, in a fresh browser, with git status clean", async ({
+  page,
+  browser,
+}) => {
   await open(page);
   await clickGap(page);
   await page.keyboard.press("r");
@@ -237,8 +315,13 @@ test("the drawing is kept in the canvas document across a reload, in a fresh bro
   await expect
     .poll(
       async () =>
-        ((await (await page.request.get(new URL("/api/draft-scene", baseUrl).toString())).json()) as { scene?: { layers?: unknown[] } }).scene?.layers
-          ?.length ?? 0,
+        (
+          (await (
+            await page.request.get(
+              new URL("/api/draft-scene", baseUrl).toString(),
+            )
+          ).json()) as { scene?: { layers?: unknown[] } }
+        ).scene?.layers?.length ?? 0,
       { timeout: 10_000 },
     )
     .toBeGreaterThan(0);
@@ -254,15 +337,22 @@ test("the drawing is kept in the canvas document across a reload, in a fresh bro
     await fresh.close();
   }
   // Kept on the explore ref, never in the working tree.
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: app, encoding: "utf8" }).trim();
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: app, encoding: "utf8" }).trim();
   expect(git("status", "--porcelain")).toBe("");
-  const refs = git("for-each-ref", "--format=%(refname)", "refs/inspa/explore/").split("\n").filter(Boolean);
+  const refs = git("for-each-ref", "--format=%(refname)", "refs/inspa/explore/")
+    .split("\n")
+    .filter(Boolean);
   expect(refs.length).toBeGreaterThan(0);
-  const onRef = JSON.parse(git("cat-file", "blob", `${refs[0]}:_canvas/canvas.json`)) as { scene: { layers: unknown[] } };
+  const onRef = JSON.parse(
+    git("cat-file", "blob", `${refs[0]}:_canvas/canvas.json`),
+  ) as { scene: { layers: unknown[] } };
   expect(onRef.scene.layers.length).toBe(1);
 });
 
-test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async ({ page }) => {
+test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async ({
+  page,
+}) => {
   await open(page);
   await clickGap(page);
   // Under the frames, whatever the fit's zoom (V3-02 fits them in the safe area): the shapes start 20 px below them.
@@ -291,7 +381,9 @@ test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async 
   await expect(chips(page)).toHaveCount(2);
 });
 
-test("the Layers panel lists the drawn layers and picks them; ⇧ adds", async ({ page }) => {
+test("the Layers panel lists the drawn layers and picks them; ⇧ adds", async ({
+  page,
+}) => {
   await open(page);
   await clickGap(page);
   await page.keyboard.press("r");
@@ -309,22 +401,33 @@ test("the Layers panel lists the drawn layers and picks them; ⇧ adds", async (
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(2);
 });
 
-test("a Library card dropped on the empty canvas becomes a component layer", async ({ page }) => {
+test("a Library card dropped on the empty canvas becomes a component layer", async ({
+  page,
+}) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+4");
-  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  const card = page
+    .getByTestId("editor-panel")
+    .locator('[data-testid="library-card"][data-name="Button"]');
   await expect(card).toBeVisible({ timeout: 15_000 });
   // Drop on empty canvas below s1 (s1/s2 positions depend on the V3-02 safe-area fit once Library is open).
   const fb = await page.locator('[data-frame="s1"]').boundingBox();
   if (!fb) throw new Error("no frame");
   await card.dragTo(page.getByTestId("editor-canvas"), {
-    targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 },
+    targetPosition: {
+      x: Math.round(fb.x + fb.width / 2),
+      y: Math.round(fb.y + fb.height) + 32,
+    },
   });
-  await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
+  await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(
+    1,
+  );
   await expect(chips(page)).toHaveCount(1);
 });
 
-test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the group only", async ({ page }) => {
+test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the group only", async ({
+  page,
+}) => {
   await open(page);
   await clickGap(page);
   // Below the frames, whatever the fit's zoom, right of the welcome toast: three rectangles at uneven gaps and heights.
@@ -346,8 +449,16 @@ test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the gr
     await expect(chips(page)).toHaveCount(0);
   }
   await expect(layers(page)).toHaveCount(3);
-  const ids = await layers(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.layer!));
-  const boxes = async () => Promise.all(ids.map(async (id) => (await page.locator(`[data-layer="${id}"]`).boundingBox())!));
+  const ids = await layers(page).evaluateAll((els) =>
+    els.map((e) => (e as HTMLElement).dataset.layer!),
+  );
+  const boxes = async () =>
+    Promise.all(
+      ids.map(
+        async (id) =>
+          (await page.locator(`[data-layer="${id}"]`).boundingBox())!,
+      ),
+    );
   await drag(page, [780, y - 35], [1100, y + 70]); // a marquee over all three
   await expect(chips(page)).toHaveCount(3);
 
@@ -359,13 +470,16 @@ test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the gr
     })
     .toBeLessThan(1);
   await page.keyboard.press("Alt+w");
-  await expect.poll(async () => new Set((await boxes()).map((b) => Math.round(b.y))).size).toBe(1);
+  await expect
+    .poll(async () => new Set((await boxes()).map((b) => Math.round(b.y))).size)
+    .toBe(1);
   const arranged = await boxes();
 
   await page.keyboard.press("Control+g");
   const group = page.locator('[data-layer][data-kind="frame"]');
   await expect(group).toHaveCount(1);
-  for (const id of ids) await expect(group.locator(`[data-layer="${id}"]`)).toHaveCount(1);
+  for (const id of ids)
+    await expect(group.locator(`[data-layer="${id}"]`)).toHaveCount(1);
   await expect(chips(page)).toHaveCount(1); // the group is picked
 
   await page.keyboard.press("Control+z");
@@ -382,11 +496,16 @@ test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the gr
 // WF-2 (DR-3): a moved drawing snaps to its siblings with pink guides and a distance label; ⌘ (Ctrl) held does not snap;
 // a drop into a drawn frame reparents, and ⌘Z undoes the whole move in one step.
 async function centreX(page: Page, kind: string, i: number) {
-  const b = await page.locator(`[data-layer][data-kind="${kind}"]`).nth(i).boundingBox();
+  const b = await page
+    .locator(`[data-layer][data-kind="${kind}"]`)
+    .nth(i)
+    .boundingBox();
   return b!.x + b!.width / 2;
 }
 
-test("a dragged rectangle snaps to a sibling's centre with a guide and distance label; Ctrl held does not snap", async ({ page }) => {
+test("a dragged rectangle snaps to a sibling's centre with a guide and distance label; Ctrl held does not snap", async ({
+  page,
+}) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   const cx = f!.x + f!.width / 2;
@@ -406,8 +525,12 @@ test("a dragged rectangle snaps to a sibling's centre with a guide and distance 
   await page.mouse.move(cx, cy + 40, { steps: 4 });
   await page.mouse.move(cx - 67, cy + 40, { steps: 4 });
   await expect(page.getByTestId("editor-guide").first()).toBeVisible();
-  expect(await page.locator('[data-testid="editor-guide"][data-axis="x"]').count()).toBeGreaterThan(0);
-  await expect(page.getByTestId("editor-guide-gap").first()).toHaveText(/^\d+$/);
+  expect(
+    await page.locator('[data-testid="editor-guide"][data-axis="x"]').count(),
+  ).toBeGreaterThan(0);
+  await expect(page.getByTestId("editor-guide-gap").first()).toHaveText(
+    /^\d+$/,
+  );
   await page.mouse.up();
   await expect(page.getByTestId("editor-guides")).toHaveCount(0);
   expect(Math.abs((await centreX(page, "rect", 1)) - a)).toBeLessThan(1);
@@ -422,10 +545,14 @@ test("a dragged rectangle snaps to a sibling's centre with a guide and distance 
   await expect(page.getByTestId("editor-guides")).toHaveCount(0);
   await page.mouse.up();
   await page.keyboard.up("Control");
-  expect(Math.round((await centreX(page, "rect", 1)) - a)).toBeGreaterThanOrEqual(3);
+  expect(
+    Math.round((await centreX(page, "rect", 1)) - a),
+  ).toBeGreaterThanOrEqual(3);
 });
 
-test("dragging a rectangle into a drawn frame reparents it, highlighted on the way; ⌘Z undoes it in one step", async ({ page }) => {
+test("dragging a rectangle into a drawn frame reparents it, highlighted on the way; ⌘Z undoes it in one step", async ({
+  page,
+}) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   const cx = f!.x + f!.width / 2;
@@ -437,7 +564,10 @@ test("dragging a rectangle into a drawn frame reparents it, highlighted on the w
   await drag(page, [cx + 100, cy - 20], [cx + 140, cy + 20]);
   await page.keyboard.press("Escape");
   const rect = page.locator('[data-layer][data-kind="rect"]');
-  const nested = () => rect.evaluate((e) => !!e.parentElement?.closest('[data-layer][data-kind="frame"]'));
+  const nested = () =>
+    rect.evaluate(
+      (e) => !!e.parentElement?.closest('[data-layer][data-kind="frame"]'),
+    );
   expect(await nested()).toBe(false);
   const before = await rect.boundingBox();
 
@@ -460,7 +590,9 @@ test("dragging a rectangle into a drawn frame reparents it, highlighted on the w
   await expect(page.locator('[data-layer][data-kind="frame"]')).toHaveCount(1);
 });
 
-test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes one edge, arrows nudge 1 and 10 px", async ({ page }) => {
+test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes one edge, arrows nudge 1 and 10 px", async ({
+  page,
+}) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   const cx = f!.x + f!.width / 2;
@@ -469,7 +601,9 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
   await page.keyboard.press("r");
   await drag(page, [cx - 60, cy - 30], [cx + 60, cy + 30]); // 120 × 60 on screen, left selected
   const rect = page.locator('[data-layer][data-kind="rect"]');
-  await expect(page.locator("[data-draw-handle]:not([data-draw-handle=rotate])")).toHaveCount(8);
+  await expect(
+    page.locator("[data-draw-handle]:not([data-draw-handle=rotate])"),
+  ).toHaveCount(8);
   await expect(page.getByTestId("editor-draw-handle-rotate")).toHaveCount(1);
   const b0 = (await rect.boundingBox())!;
 
@@ -484,34 +618,50 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
   await page.keyboard.up("Shift");
   const b1 = (await rect.boundingBox())!;
   expect(b1.width).toBeGreaterThan(b0.width + 40);
-  expect(Math.abs(b1.width / b1.height - b0.width / b0.height)).toBeLessThan(0.05);
+  expect(Math.abs(b1.width / b1.height - b0.width / b0.height)).toBeLessThan(
+    0.05,
+  );
   expect(Math.abs(b1.x - b0.x)).toBeLessThan(1);
   expect(Math.abs(b1.y - b0.y)).toBeLessThan(1);
 
   // The right side alone: the height stays.
   const e = (await page.getByTestId("editor-draw-handle-e").boundingBox())!;
-  await drag(page, [e.x + e.width / 2, e.y + e.height / 2], [e.x + e.width / 2 - 30, e.y + 40]);
+  await drag(
+    page,
+    [e.x + e.width / 2, e.y + e.height / 2],
+    [e.x + e.width / 2 - 30, e.y + 40],
+  );
   const b2 = (await rect.boundingBox())!;
   expect(b2.width).toBeLessThan(b1.width - 20);
   expect(Math.abs(b2.height - b1.height)).toBeLessThan(1);
 
   // ⌘Z undoes the side resize in one step.
   await page.keyboard.press("Control+z");
-  await expect.poll(async () => Math.round((await rect.boundingBox())!.width)).toBe(Math.round(b1.width));
+  await expect
+    .poll(async () => Math.round((await rect.boundingBox())!.width))
+    .toBe(Math.round(b1.width));
 
   // Arrows: 1 canvas px, ⇧ 10.
   const zoom = await page.evaluate(() => {
-    const w = document.querySelector('[data-layer][data-kind="rect"]') as HTMLElement;
+    const w = document.querySelector(
+      '[data-layer][data-kind="rect"]',
+    ) as HTMLElement;
     return w.getBoundingClientRect().width / w.offsetWidth;
   });
   const x0 = (await rect.boundingBox())!.x;
   await page.keyboard.press("ArrowRight");
-  await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(1);
+  await expect
+    .poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom))
+    .toBe(1);
   await page.keyboard.press("Shift+ArrowRight");
-  await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(11);
+  await expect
+    .poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom))
+    .toBe(11);
 
   // The rotate knob above the box: a quarter turn round its centre, ⇧ in 15° steps, one undo step.
-  const knob = (await page.getByTestId("editor-draw-handle-rotate").boundingBox())!;
+  const knob = (await page
+    .getByTestId("editor-draw-handle-rotate")
+    .boundingBox())!;
   const r = (await rect.boundingBox())!;
   const c = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
@@ -521,13 +671,18 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
   await page.mouse.move(c.x + 80, c.y + 2, { steps: 4 });
   await page.mouse.up();
   await page.keyboard.up("Shift");
-  await expect(rect).toHaveCSS("transform", /matrix\(6\.12[0-9e-]+, 1, -1, 6\.12[0-9e-]+|matrix\(0, 1, -1, 0/);
+  await expect(rect).toHaveCSS(
+    "transform",
+    /matrix\(6\.12[0-9e-]+, 1, -1, 6\.12[0-9e-]+|matrix\(0, 1, -1, 0/,
+  );
   await page.keyboard.press("Control+z");
   await expect(rect).toHaveCSS("transform", "none");
 });
 
 // WF-3 (DR-3): the Layers panel's drawn tree: drag a row into another frame, hide, lock, rename, walk it by keyboard.
-test("Layers (WF-3): a row dragged into another frame moves there under one parent; hide, lock, rename, Tab and Enter", async ({ page }) => {
+test("Layers (WF-3): a row dragged into another frame moves there under one parent; hide, lock, rename, Tab and Enter", async ({
+  page,
+}) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   const cx = f!.x + f!.width / 2;
@@ -543,9 +698,18 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
   await page.keyboard.press("Escape");
   const frames = page.locator('[data-layer][data-kind="frame"]');
   await expect(frames).toHaveCount(2);
-  const [a, b] = [await frames.nth(0).getAttribute("data-layer"), await frames.nth(1).getAttribute("data-layer")];
+  const [a, b] = [
+    await frames.nth(0).getAttribute("data-layer"),
+    await frames.nth(1).getAttribute("data-layer"),
+  ];
   const rect = page.locator('[data-layer][data-kind="rect"]');
-  const parentOf = () => rect.evaluate((e) => e.parentElement?.closest('[data-layer][data-kind="frame"]')?.getAttribute("data-layer") ?? null);
+  const parentOf = () =>
+    rect.evaluate(
+      (e) =>
+        e.parentElement
+          ?.closest('[data-layer][data-kind="frame"]')
+          ?.getAttribute("data-layer") ?? null,
+    );
   await expect.poll(parentOf).toBe(a);
 
   await page.keyboard.press("ControlOrMeta+3");
@@ -561,14 +725,20 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
       return still;
     })
     .toBe(true);
-  const row = (id: string | null) => page.locator(`[data-testid="layers-drawn-row"][data-layer-id="${id}"]`);
-  const rectRow = page.locator('[data-testid="layers-drawn-row"][data-kind="rect"]');
+  const row = (id: string | null) =>
+    page.locator(`[data-testid="layers-drawn-row"][data-layer-id="${id}"]`);
+  const rectRow = page.locator(
+    '[data-testid="layers-drawn-row"][data-kind="rect"]',
+  );
 
   // AC2: drag the rectangle's row onto the second frame's row: it moves on the canvas too, under exactly one parent.
   await rectRow.dragTo(row(b));
   await expect.poll(parentOf).toBe(b);
   await expect(rect).toHaveCount(1);
-  await expect(row(b).locator("xpath=following-sibling::*[1]")).toHaveAttribute("data-kind", "rect");
+  await expect(row(b).locator("xpath=following-sibling::*[1]")).toHaveAttribute(
+    "data-kind",
+    "rect",
+  );
   await expect(rectRow).toHaveAttribute("aria-level", "2");
   const after = await rect.boundingBox();
   expect(Math.abs(after!.x - before!.x)).toBeLessThan(1); // it keeps its place on the canvas
@@ -608,9 +778,151 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
   const ring = () =>
     rows.nth(1).evaluate((e) => ({
       visible: e.matches(":focus-visible"),
-      ring: getComputedStyle(e).boxShadow !== "none" || getComputedStyle(e).outlineStyle !== "none",
+      ring:
+        getComputedStyle(e).boxShadow !== "none" ||
+        getComputedStyle(e).outlineStyle !== "none",
     }));
   await expect.poll(ring).toEqual({ visible: true, ring: true });
   await page.keyboard.press("Enter");
   await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+});
+
+// WF-3 part 2: the canvas walks the drawn tree by keyboard, ⌘C/⌘V carries layers between frames, ⌥-drag copies, and every
+// arrange command is in ⌘K with its key.
+test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into another frame, ⌥-drag copies, arrange from ⌘K", async ({
+  page,
+}) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await clickGap(page);
+  await page.keyboard.press("f");
+  await drag(page, [cx - 200, cy - 100], [cx, cy + 100]);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 150, cy - 60], [cx - 110, cy - 20]);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 90, cy - 30], [cx - 50, cy + 10]);
+  await page.keyboard.press("f");
+  await drag(page, [cx + 60, cy - 100], [cx + 200, cy + 100]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const frames = page.locator('[data-layer][data-kind="frame"]');
+  await expect(frames).toHaveCount(2);
+  const [a, b] = [
+    await frames.nth(0).getAttribute("data-layer"),
+    await frames.nth(1).getAttribute("data-layer"),
+  ];
+  const rects = page.locator('[data-layer][data-kind="rect"]');
+  await expect(rects).toHaveCount(2);
+  const [r1, r2] = await rects.evaluateAll((els) =>
+    els.map((e) => (e as HTMLElement).dataset.layer!),
+  );
+  const el = (id: string | null | undefined) =>
+    page.locator(`[data-layer="${id}"]`);
+  const picked = () =>
+    page
+      .locator('[data-layer][data-selected="true"]')
+      .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.layer));
+
+  // AC4: Enter goes into the frame (its top layer), Tab and ⇧Tab walk the siblings, ⇧Enter goes back up; handles show where.
+  const fa = await el(a).boundingBox();
+  await page.mouse.click(fa!.x + 10, fa!.y + fa!.height - 10);
+  await expect.poll(picked).toEqual([a]);
+  await page.keyboard.press("Enter");
+  await expect.poll(picked).toEqual([r2]);
+  await expect(page.getByTestId("editor-draw-handles")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect.poll(picked).toEqual([r1]);
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(picked).toEqual([r2]);
+  await page.keyboard.press("Shift+Enter");
+  await expect.poll(picked).toEqual([a]);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect.poll(picked).toEqual([r1]);
+
+  // ⌘C, pick the other frame, ⌘V: a copy in that frame, at the same place in it; one ⌘Z takes it away.
+  await page.keyboard.press("ControlOrMeta+c");
+  const fb = await el(b).boundingBox();
+  await page.mouse.click(fb!.x + fb!.width - 10, fb!.y + fb!.height - 10);
+  await expect.poll(picked).toEqual([b]);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(rects).toHaveCount(3);
+  const pasted = (await picked())[0];
+  expect(pasted).not.toBe(r1);
+  expect(
+    await el(pasted).evaluate((e) =>
+      e.parentElement
+        ?.closest('[data-kind="frame"]')
+        ?.getAttribute("data-layer"),
+    ),
+  ).toBe(b);
+  const [o, c] = [
+    (await el(r1).boundingBox())!,
+    (await el(pasted).boundingBox())!,
+  ];
+  expect(Math.abs(c.x - fb!.x - (o.x - fa!.x))).toBeLessThan(1);
+  expect(Math.abs(c.y - fb!.y - (o.y - fa!.y))).toBeLessThan(1);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rects).toHaveCount(2);
+
+  // ⌥-drag: a copy goes where the pointer lets go, the original stays; one ⌘Z takes the copy away.
+  const at = (await el(r1).boundingBox())!;
+  await page.keyboard.down("Alt");
+  await drag(
+    page,
+    [at.x + at.width / 2, at.y + at.height / 2],
+    [at.x + at.width / 2, at.y + at.height / 2 + 80],
+  );
+  await page.keyboard.up("Alt");
+  await expect(rects).toHaveCount(3);
+  expect(Math.abs((await el(r1).boundingBox())!.y - at.y)).toBeLessThan(1);
+  const copy = (await picked())[0];
+  expect([r1, r2]).not.toContain(copy);
+  expect(Math.abs((await el(copy).boundingBox())!.y - at.y - 80)).toBeLessThan(
+    2,
+  );
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rects).toHaveCount(2);
+
+  // Every arrange command in ⌘K with its key on its row and in its tooltip; running one arranges the picked layers.
+  await page.mouse.click(at.x + 5, at.y + 5);
+  await expect.poll(picked).toEqual([r1]);
+  const at2 = (await el(r2).boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.click(at2.x + at2.width / 2, at2.y + at2.height / 2);
+  await page.keyboard.up("Shift");
+  await expect
+    .poll(async () => (await picked()).sort())
+    .toEqual([r1, r2].sort());
+  await page.keyboard.press("ControlOrMeta+k");
+  // The list shows a few rows at a time: each command is found by typing its name.
+  for (const [name, key] of [
+    ["align-left", "⌥A"],
+    ["distribute-across", "⌃⌥H"],
+    ["bring-to-front", "⌥⌘]"],
+    ["group-layers", "⌘G"],
+    ["duplicate-layers", "⌘D"],
+    ["paste-layers", "⌘V"],
+  ]) {
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(`/${name}`);
+    const row = page.getByTestId(`composer-row-command-${name}`);
+    await expect(row).toContainText(key!);
+    await expect(row).toHaveAttribute(
+      "title",
+      new RegExp(`\\(${key!.replace(/[\]\[]/g, "\\$&")}\\)$`),
+    );
+  }
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("/align-left");
+  await page.getByTestId("composer-row-command-align-left").click();
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await el(r1).boundingBox())!.x - (await el(r2).boundingBox())!.x,
+      ),
+    )
+    .toBeLessThan(1);
 });
