@@ -9,7 +9,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { git, installClock, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa, stillAfter } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -80,6 +80,8 @@ test.describe.configure({ mode: "serial" });
 
 test("Throw away takes option C off the canvas and out of the explore drafts; Undo brings the same C back", async ({ page, request }, info) => {
   test.setTimeout(90_000);
+  // The 10 s Undo window runs on the page clock (e2e/clock.ts), so a loaded runner can't eat into it (#1603).
+  await installClock(page);
   await open(page, "plans-c");
   const before = untouched();
   const c = await (await api(request, "get", "/api/explore-drafts/plans-c")).json();
@@ -91,19 +93,25 @@ test("Throw away takes option C off the canvas and out of the explore drafts; Un
   await expect(menu(page).locator('[data-item="throwAwaySet"]')).toHaveText(/Throw away the set \(3\)/);
   await expect(rows).not.toContainText([/\b(delete|ref|branch)\b/i]);
   await page.screenshot({ path: info.outputPath("throw-away-menu.png") });
+  // Hold the page clock from the click on: the toast's timer then only moves when the spec moves it, however long the
+  // round trip, the screenshot and the git checks take in real time. (pauseAt jumps forward to its time and refuses
+  // one in the past, so aim a little ahead; no toast exists yet for the jump to touch.)
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await menu(page).locator('[data-item="remove"]').click();
 
-  await expect(frame(page, "plans-c")).toHaveCount(0, { timeout: 15_000 });
   const t = toast(page).filter({ hasText: "Threw away plans-c" });
-  await expect(t).toBeVisible();
+  await expect(t).toBeVisible({ timeout: 15_000 });
+  // One page second for the frame's exit to finish: the toast has 9 s of its 10 left.
+  await page.clock.runFor(1_000);
+  await expect(frame(page, "plans-c")).toHaveCount(0, { timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("throw-away-toast.png") });
   // AC1: the explore ref no longer reaches C; nothing in the project moved.
   expect(exploreTree()).not.toContain("plans-c");
   expect(untouched()).toEqual(before);
 
-  // AC2: Undo within 10 s brings the same C back. Past the default 8 s the toast is still there.
-  await page.waitForTimeout(8_500);
-  await expect(t).toBeVisible();
+  // AC2: Undo within 10 s brings the same C back. Past the default 8 s (1 + 7.5 s of page time) the toast is still there.
+  await stillAfter(page, 7_500, () => expect(t).toBeVisible({ timeout: 1_000 }));
+  await page.clock.resume();
   await t.getByRole("button", { name: "Undo" }).click();
   await expect(frame(page, "plans-c")).toHaveCount(1, { timeout: 15_000 });
   await expect(toast(page).filter({ hasText: "Brought back plans-c" })).toBeVisible();
