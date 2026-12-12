@@ -146,9 +146,7 @@ export function checkPluginShape(files) {
         for (const e of list)
           if (!Array.isArray(e.hooks) || e.hooks.some((h) => h.type !== "command" || !h.command))
             problems.push(`hooks.json: a ${event} entry has a hook without type "command" and a command`);
-          else
-            for (const h of e.hooks)
-              if (!/\binspa hook\b/.test(h.command)) problems.push(`hooks.json: a ${event} hook runs "${h.command}", not inspa hook`);
+          else for (const h of e.hooks) if (!/\binspa hook\b/.test(h.command)) problems.push(`hooks.json: a ${event} hook runs "${h.command}", not inspa hook`);
     }
   }
   const skills = Object.keys(files).filter((r) => /^skills\/[^/]+\/SKILL\.md$/.test(r));
