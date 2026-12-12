@@ -797,6 +797,8 @@ def cmd_pr_open(a):
     owner = repo().split("/")[0]
     existing = gh("GET", R(f"pulls?state=open&head={owner}:{branch}"))
     pr = existing[0] if existing else gh("POST", R("pulls"), {"title": a.title, "head": branch, "base": "main", "body": body})
+    if skip and existing:  # #1802: the body is already written; the skip goes on the PR as a comment instead
+        comment(pr["number"], f"**Local gate skipped** (`pr-open --skip-local-gate`) for this push: {skip}")
     keep = [l for l in labels_of(t) if l.startswith("lane:") or l in PRIO or l in ("bug", "docs")]
     if keep:
         gh("POST", R(f"issues/{pr['number']}/labels"), {"labels": keep})

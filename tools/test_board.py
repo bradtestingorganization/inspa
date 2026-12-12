@@ -3210,6 +3210,26 @@ class PrOpenLocalGate(unittest.TestCase):
         self.assertIn("**Local gate skipped** (`pr-open --skip-local-gate`): main is red on lint, fixed in #1800",
                       self.opened[0]["body"])
 
+    def test_skip_local_gate_on_an_open_pr_comments_the_reason_on_it(self):
+        comments = []
+        gh = self.gh
+
+        def gh_existing(method, path, body=None, ok404=False):
+            if method == "GET" and "/pulls?" in path:
+                return [{"number": 9, "html_url": "https://example.test/pull/9"}]
+            return gh(method, path, body, ok404)
+
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate="flaky build cache")
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", self.fake_run()), mock.patch.object(board, "gh", gh_existing), \
+                mock.patch.object(board, "comment", lambda n, text: comments.append((n, text))), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_pr_open(args)
+        self.assertEqual(self.opened, [])
+        self.assertIn((9, "**Local gate skipped** (`pr-open --skip-local-gate`) for this push: flaky build cache"),
+                      comments)
+
     def test_skip_local_gate_needs_a_reason(self):
         with self.assertRaises(SystemExit) as e:
             self.pr_open(skip="  ")
