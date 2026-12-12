@@ -5,6 +5,7 @@
 import { OVERLAY_ATTRIBUTE } from "./constants.js";
 import type { MessageHandlers } from "./features.js";
 import { FORCED_STATES, FORCE_ATTRIBUTE, type ForcedState, type OverlayToUiMessage, PROTOCOL_VERSION, THEME_ATTRIBUTES, type ThemesMessage } from "./protocol.js";
+import { type ForceTarget, findForInspect } from "./selection-key.js";
 import { type AriaIndex, type ForcedSheet, type SheetLike, ariaIndex, canForce, forcedCss } from "./states.js";
 import { type ThemeDetection, ThemeForcer, currentTheme, detectThemes, readProperties } from "./theme.js";
 
@@ -34,6 +35,8 @@ export function createForceTheme(host: ForceThemeHost) {
   let forceSheet: ForcedSheet | null = null;
   let forceStyle: HTMLStyleElement | null = null;
   let forcedEls: Element[] = [];
+  /** The element the UI named with the state (#1685): editor 2 keeps the selection itself, so the overlay has none. */
+  let forceTarget: ForceTarget | null = null;
   let forceTimer: ReturnType<typeof setTimeout> | undefined;
   /** The app's ARIA/form state rules (#368), to offer those states; dropped when the app's styles change. */
   let ariaRules: AriaIndex | null = null;
@@ -75,16 +78,30 @@ export function createForceTheme(host: ForceThemeHost) {
     forceStyle.textContent = forceSheet.css;
   }
 
+  /**
+   * The elements to force: the element the UI named (found again each time, so one hot reload re-rendered is
+   * followed), else the overlay's own selection, the primary last.
+   */
+  function targets(): Element[] {
+    if (forceTarget) {
+      const el = findForInspect(doc, forceTarget);
+      return el ? [el] : [];
+    }
+    const sel = host.selected();
+    return sel ? [...host.extras(), sel] : [];
+  }
+
   /** Put the force attribute on the selected elements (only), for the current state. */
   function applyForce() {
-    const want = forced && host.selected() ? [...host.extras(), host.selected()!].filter((e) => canForce(e, forced!)) : [];
+    const want = forced ? targets().filter((e) => canForce(e, forced!)) : [];
     for (const el of forcedEls) if (!want.includes(el)) el.removeAttribute(FORCE_ATTRIBUTE);
     for (const el of want) el.setAttribute(FORCE_ATTRIBUTE, forced!);
     forcedEls = want;
   }
 
-  function setForced(state: ForcedState | null) {
+  function setForced(state: ForcedState | null, target: ForceTarget | null = null) {
     forced = state;
+    forceTarget = state ? target : null;
     buildForceSheet();
     applyForce();
     postSelection();
@@ -100,8 +117,7 @@ export function createForceTheme(host: ForceThemeHost) {
       if (!forced) return;
       buildForceSheet();
       applyForce();
-      const sel = host.selected();
-      if (sel) host.postComputed(sel);
+      postSelection();
     }, settleMs);
   }
 
@@ -188,7 +204,11 @@ export function createForceTheme(host: ForceThemeHost) {
   /** Computed style again for every selected element (its values change in another state or theme). */
   function postSelection() {
     const sel = host.selected();
-    if (!sel) return;
+    if (!sel) {
+      // A target the UI named (#1685): its values in the forced state.
+      for (const el of forcedEls) host.postComputed(el);
+      return;
+    }
     for (const el of host.extras()) host.postComputed(el);
     host.postComputed(sel);
   }
@@ -196,7 +216,18 @@ export function createForceTheme(host: ForceThemeHost) {
   const onMessage: MessageHandlers = {
     "inspa:force-state": (data) => {
       const st = data.state;
-      if (st === null || (FORCED_STATES as readonly unknown[]).includes(st)) setForced(st);
+      if (st !== null && !(FORCED_STATES as readonly unknown[]).includes(st)) return;
+      const src = typeof data.src === "string" && data.src ? data.src : null;
+      const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+      const target: ForceTarget | null = src
+        ? {
+            src,
+            ...(str(data.usage) ? { usage: str(data.usage) } : {}),
+            ...(str(data.component) ? { component: str(data.component) } : {}),
+            ...(str(data.tag) ? { tag: str(data.tag) } : {}),
+          }
+        : null;
+      setForced(st, target);
     },
     "inspa:force-theme": (data) => {
       const t = data.theme;

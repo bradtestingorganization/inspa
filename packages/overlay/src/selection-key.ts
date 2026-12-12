@@ -64,7 +64,10 @@ export function findThreadElements(
 }
 
 /** The element an `inspa:inspect` asks about: the exact stamp, else the same component + tag nearest its line. */
-export function findForInspect(doc: Document, req: Pick<InspectMessage, "src" | "usage" | "component" | "tag">): Element | null {
+/** An element the UI names by its stamp (`inspa:inspect`, and `inspa:force-state`'s target, #1685). */
+export type ForceTarget = Pick<InspectMessage, "src" | "usage" | "component" | "tag">;
+
+export function findForInspect(doc: Document, req: ForceTarget): Element | null {
   const exact = stampedElements(doc).find((el) => sameStamp(el, req.src, req.usage));
   if (exact) return exact;
   if (!req.component || !req.tag) return null;

@@ -30,11 +30,20 @@ export type StateRule = z.infer<typeof StateRuleSchema>;
 /**
  * UI → app (#265): force an interaction state on the selected element(s), or
  * `null` to restore normal rendering. Answered with `inspa:computed-style`.
+ *
+ * `src` (+ `usage`, `component`, `tag`, found as for `inspa:inspect`) names the
+ * element to force when the selection lives in the editor rather than in the
+ * overlay (editor 2 selects through `inspa:get-boxes`, so the overlay has no
+ * selection of its own, #1685). Left out, the overlay's own selection is forced.
  */
 export const ForceStateMessageSchema = z.object({
   type: z.literal("inspa:force-state"),
   version: VersionSchema,
   state: ForcedStateSchema.nullable(),
+  src: z.string().optional(),
+  usage: z.string().optional(),
+  component: z.string().optional(),
+  tag: z.string().optional(),
 });
 export type ForceStateMessage = z.infer<typeof ForceStateMessageSchema>;
 

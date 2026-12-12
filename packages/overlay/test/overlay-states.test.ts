@@ -136,6 +136,34 @@ describe("overlay inspa:force-state (#265)", () => {
     expect(document.querySelector('[data-inspa-overlay="force"]')).toBeNull();
   });
 
+  it("forces the element the UI names when the selection lives in the editor, and follows a rule hot reload adds (#1685)", async () => {
+    // Editor 2 keeps the selection itself: the overlay has none, the message names the element by its stamp.
+    const forceOn = (state: string | null, src?: string) => fromParent({ type: "inspa:force-state", version: 1, state, ...(src ? { src } : {}) });
+    messages = [];
+    forceOn("active", "src/App.tsx:3:5");
+    expect($("d").getAttribute(FORCE_ATTRIBUTE)).toBe("active");
+    expect($("b").hasAttribute(FORCE_ATTRIBUTE)).toBe(false);
+    expect(computed().at(-1)).toMatchObject({ src: "src/App.tsx:3:5", state: "active" });
+    // A :active rule written while Press is pinned arrives by hot reload (Vite replaces the <style>'s text).
+    const sheet = document.querySelector("style[data-vite-dev-id]")!;
+    sheet.textContent += "\n.btn:active { opacity: 0.25; }\n";
+    await new Promise((r) => setTimeout(r, 120));
+    expect($("d").getAttribute(FORCE_ATTRIBUTE)).toBe("active");
+    expect(document.querySelector('[data-inspa-overlay="force"]')!.textContent).toContain('.btn[data-inspa-force~="active"] { opacity: 0.25; }');
+    expect(getComputedStyle($("d")).opacity).toBe("0.25");
+    expect(getComputedStyle($("b")).opacity).not.toBe("0.25");
+    // Letting go clears it.
+    forceOn(null);
+    expect($("d").hasAttribute(FORCE_ATTRIBUTE)).toBe(false);
+    expect(getComputedStyle($("d")).opacity).not.toBe("0.25");
+  });
+
+  it("forces nothing when nothing is selected and the UI names no element", () => {
+    force("active");
+    expect(document.querySelectorAll(`[${FORCE_ATTRIBUTE}]`)).toHaveLength(0);
+    force(null);
+  });
+
   it("moves the forced state with the selection and drops it on deselect", () => {
     overlay.select($("b"));
     force("hover");
