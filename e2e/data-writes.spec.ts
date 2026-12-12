@@ -37,8 +37,9 @@ let vite: ChildProcess | undefined;
 let baseUrl = "";
 const USER = { id: "u-1", name: "Ada Lovelace", email: "ada@example.com" };
 
-test.beforeAll(async () => {
-  test.setTimeout(120_000);
+test.beforeAll(async ({ browser }) => {
+  // Starting Vite and inspa (up to about 60 s each on a busy runner), then the warm-up load below.
+  test.setTimeout(240_000);
   app = makeDemoCopy(".e2e-data-writes-");
   const config = join(app, "vite.config.ts");
   const source = readFileSync(config, "utf8");
@@ -68,6 +69,18 @@ test.beforeAll(async () => {
   const started = await startInspa(app, {}, { args: ["--url", `http://127.0.0.1:${devPort}`, "--proxy"] });
   inspa = started.child;
   baseUrl = started.url;
+  // Warm-up (#1519), like check-pass's: each run has a fresh copy of the demo, so the first load of the app's frame pays
+  // Vite's cold start (pre-bundling the dependencies, then transforming every module of the app for the first time).
+  // Under load that alone took more than the first step's 30 s, or used up the test's budget before its last step.
+  // One throwaway load here, with no writes, pays it before the test; every step in the test keeps its timeout.
+  const warm = await browser.newPage();
+  try {
+    await warm.goto(baseUrl);
+    await expect(warm.locator(APP_FRAME).first()).toBeVisible({ timeout: 60_000 });
+    await expect((await show(warm, null)).getByText("2 invoices")).toBeVisible({ timeout: 120_000 });
+  } finally {
+    await warm.close();
+  }
 });
 
 test.afterAll(async () => {
