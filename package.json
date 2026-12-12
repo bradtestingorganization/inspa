@@ -30,6 +30,7 @@
     "e2e": "playwright test",
     "test:e2e": "npm run e2e",
     "e2e:record": "npm run pree2e && node e2e/record.mjs",
+    "stop:servers": "node scripts/stop-servers.mjs",
     "theme:shots": "node scripts/theme-shots.mjs",
     "pack:install": "node scripts/compat/from-tarballs.mjs",
     "lockfile:libc": "node scripts/lockfile-libc.mjs",
