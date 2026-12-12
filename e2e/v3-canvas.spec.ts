@@ -14,21 +14,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
-const screen = (
-  id: string,
-  route: string,
-  label: string,
-  x: number,
-  y: number,
-) => ({ id, route, label, viewport: "desktop", x, y, w: 1280, h: 800 });
+const screen = (id: string, route: string, label: string, x: number, y: number) => ({ id, route, label, viewport: "desktop", x, y, w: 1280, h: 800 });
 const WORKSPACE = {
   schemaVersion: 2,
   screens: [
@@ -53,17 +41,8 @@ test.beforeAll(async () => {
   const file = join(app, "src/App.tsx");
   const src = readFileSync(file, "utf8");
   const at = "  const pageState = parsePageState(window.location.search);";
-  expect(
-    src.includes(at),
-    "App.tsx still has the line the throw goes before",
-  ).toBe(true);
-  writeFileSync(
-    file,
-    src.replace(
-      at,
-      `  if (path === "/settings") throw new TypeError(${JSON.stringify(THROWS)});\n${at}`,
-    ),
-  );
+  expect(src.includes(at), "App.tsx still has the line the throw goes before").toBe(true);
+  writeFileSync(file, src.replace(at, `  if (path === "/settings") throw new TypeError(${JSON.stringify(THROWS)});\n${at}`));
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
@@ -72,10 +51,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -87,9 +63,7 @@ async function open(page: Page, query = "") {
   if (rate > 1) {
     // Every step takes about `rate` times as long: the test gets three times its time.
     test.slow();
-    await (
-      await page.context().newCDPSession(page)
-    ).send("Emulation.setCPUThrottlingRate", { rate });
+    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
   }
   // The first-run welcome toast would sit over the canvas's corner for 5 s.
   await page.addInitScript(() => {
@@ -102,19 +76,12 @@ async function open(page: Page, query = "") {
     }
   });
   await page.goto(new URL(`/${query}`, baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(4, {
-    timeout: 30_000,
-  });
-  await expect(page.getByTestId("editor-canvas")).toHaveAttribute(
-    "data-placed",
-    "",
-    { timeout: 15_000 },
-  );
+  await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
 }
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
-const header = (page: Page, id: string) =>
-  frame(page, id).getByTestId("editor-frame-header");
+const header = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-header");
 
 async function boxOf(l: Locator): Promise<Box> {
   const b = await l.boundingBox();
@@ -122,11 +89,7 @@ async function boxOf(l: Locator): Promise<Box> {
   return b!;
 }
 
-const meets = (a: Box, b: Box) =>
-  a.x < b.x + b.width - 0.5 &&
-  a.x + a.width > b.x + 0.5 &&
-  a.y < b.y + b.height - 0.5 &&
-  a.y + a.height > b.y + 0.5;
+const meets = (a: Box, b: Box) => a.x < b.x + b.width - 0.5 && a.x + a.width > b.x + 0.5 && a.y < b.y + b.height - 0.5 && a.y + a.height > b.y + 0.5;
 
 /** The safe area the canvas computed (rendered under ?debug=safe), in page px. */
 async function safeRect(page: Page): Promise<Box> {
@@ -180,9 +143,7 @@ async function chromeBoxes(page: Page): Promise<{ name: string; box: Box }[]> {
 }
 
 test.describe("reduced motion", () => {
-  test("T-CV-05: first open and ⇧1 keep every frame inside the safe area, clear of the side island and the inspector", async ({
-    page,
-  }) => {
+  test("T-CV-05: first open and ⇧1 keep every frame inside the safe area, clear of the side island and the inspector", async ({ page }) => {
     await open(page, "?debug=safe");
     await cameraStill(page);
     // First open: nothing is open beside the rail; every frame (and its header lane) is inside the safe area.
@@ -191,27 +152,17 @@ test.describe("reduced motion", () => {
       const f = await boxOf(frame(page, id));
       const h = await boxOf(header(page, id));
       expect(f.x, `${id} left`).toBeGreaterThanOrEqual(safe.x - 1);
-      expect(f.x + f.width, `${id} right`).toBeLessThanOrEqual(
-        safe.x + safe.width + 1,
-      );
+      expect(f.x + f.width, `${id} right`).toBeLessThanOrEqual(safe.x + safe.width + 1);
       expect(h.y, `${id} header top`).toBeGreaterThanOrEqual(safe.y - 1);
-      expect(f.y + f.height, `${id} bottom`).toBeLessThanOrEqual(
-        safe.y + safe.height + 1,
-      );
+      expect(f.y + f.height, `${id} bottom`).toBeLessThanOrEqual(safe.y + safe.height + 1);
     }
 
     // The inspector (a selection) and the Screens panel open, then ⇧1: every frame between the rail's right edge and
     // the inspector's left edge, and none under either.
     await selectFrame(page, "s1");
-    await expect(page.getByTestId("editor-inspector")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-side")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await page.getByTestId("editor-canvas").focus();
     await page.keyboard.press("Shift+Digit1");
     await cameraStill(page);
@@ -222,29 +173,20 @@ test.describe("reduced motion", () => {
     expect(safe.x + safe.width).toBeCloseTo(insp.x - 24, 0);
     for (const id of ["s1", "s2", "s3", "s4"]) {
       const f = await boxOf(frame(page, id));
-      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(
-        rail.x + rail.width,
-      );
-      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(
-        insp.x,
-      );
+      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(rail.x + rail.width);
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(insp.x);
       expect(f.x).toBeGreaterThanOrEqual(safe.x - 1);
       expect(f.x + f.width).toBeLessThanOrEqual(safe.x + safe.width + 1);
     }
   });
 
-  test("MO-CV-3: opening the Screens panel pans the camera by the change in the safe area's centre", async ({
-    page,
-  }) => {
+  test("MO-CV-3: opening the Screens panel pans the camera by the change in the safe area's centre", async ({ page }) => {
     await open(page, "?debug=safe");
     await cameraStill(page);
     const before = await boxOf(frame(page, "s1"));
     const safe0 = await safeRect(page);
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-side")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     const safe1 = await safeRect(page);
     const after = await boxOf(frame(page, "s1"));
@@ -255,40 +197,23 @@ test.describe("reduced motion", () => {
     // The inspector opening while Screens stays open keeps every frame clear of both (#1157), and closing it (Esc)
     // keeps the camera (V3-07 MO-INS-2).
     await selectFrame(page, "s1");
-    await expect(page.getByTestId("editor-inspector")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     const insp = await boxOf(page.getByTestId("editor-inspector"));
     const side = await boxOf(page.getByTestId("editor-side"));
     for (const id of ["s1", "s2", "s3", "s4"]) {
       const f = await boxOf(frame(page, id));
-      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(
-        side.x + side.width,
-      );
-      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(
-        insp.x,
-      );
+      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(insp.x);
     }
     const opened = await boxOf(frame(page, "s1"));
     await page.keyboard.press("Escape");
     // Closing, or gone once its exit fade ends.
     await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .querySelector('[data-testid="editor-inspector"]')
-              ?.getAttribute("data-state") ?? "gone",
-        ),
-      )
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
       .not.toBe("open");
     await cameraStill(page);
-    expect(
-      (await boxOf(frame(page, "s1"))).x,
-      "the camera stays where the inspector's open left it",
-    ).toBeCloseTo(opened.x, 0);
+    expect((await boxOf(frame(page, "s1"))).x, "the camera stays where the inspector's open left it").toBeCloseTo(opened.x, 0);
     // Closing it pans back.
     await page.getByTestId("rail-screens").click();
     await expect(page.getByTestId("editor-panel")).toHaveCount(0);
@@ -296,51 +221,33 @@ test.describe("reduced motion", () => {
     expect((await boxOf(frame(page, "s1"))).x).toBeCloseTo(before.x, 0);
   });
 
-  test("T-CV-05 / MO-CV-3: selecting a frame opens the inspector, and no other frame ends under it, without ⇧1 (#1157)", async ({
-    page,
-  }) => {
+  test("T-CV-05 / MO-CV-3: selecting a frame opens the inspector, and no other frame ends under it, without ⇧1 (#1157)", async ({ page }) => {
     // The audit's repro: first open's fit, then a click on a left-hand frame's header opens the inspector over the
     // right-hand frames. The selected frame is clear already, so MO-INS-1 doesn't move; the canvas makes the room.
     const dir = process.env.INSPA_POLISH_DIR;
     await open(page, "?debug=safe");
     await cameraStill(page);
-    if (dir)
-      await page.screenshot({ path: join(dir, "cv-1157-1-first-open.png") });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-1-first-open.png") });
     await selectFrame(page, "s1");
     const insp = page.getByTestId("editor-inspector");
     await expect(insp).toHaveAttribute("data-state", "open");
     await cameraStill(page);
-    if (dir)
-      await page.screenshot({
-        path: join(dir, "cv-1157-2-inspector-open.png"),
-      });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-2-inspector-open.png") });
     const i = await boxOf(insp);
     const rail = await boxOf(page.getByTestId("editor-side"));
     for (const id of ["s1", "s2", "s3", "s4"]) {
       const f = await boxOf(frame(page, id));
-      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(
-        i.x,
-      );
-      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(
-        rail.x + rail.width,
-      );
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(i.x);
+      expect(f.x, `${id} clear of the side island`).toBeGreaterThanOrEqual(rail.x + rail.width);
     }
     // Deselecting keeps the camera (V3-07 MO-INS-2).
     const s1 = await boxOf(frame(page, "s1"));
     await page.keyboard.press("Escape");
     await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .querySelector('[data-testid="editor-inspector"]')
-              ?.getAttribute("data-state") ?? "gone",
-        ),
-      )
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="editor-inspector"]')?.getAttribute("data-state") ?? "gone"))
       .not.toBe("open");
     await cameraStill(page);
-    if (dir)
-      await page.screenshot({ path: join(dir, "cv-1157-3-deselected.png") });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-3-deselected.png") });
     const back = await boxOf(frame(page, "s1"));
     expect(back.x).toBeCloseTo(s1.x, 0);
     expect(back.width).toBeCloseTo(s1.width, 0);
@@ -359,26 +266,16 @@ test.describe("reduced motion", () => {
     await expect(insp).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-side")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await expect(insp).toHaveAttribute("data-state", "open");
     await cameraStill(page);
-    if (dir)
-      await page.screenshot({
-        path: join(dir, "cv-1157-4-inspector-then-screens.png"),
-      });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-4-inspector-then-screens.png") });
     const i = await boxOf(insp);
     const side = await boxOf(page.getByTestId("editor-side"));
     for (const id of ["s1", "s2", "s3", "s4"]) {
       const f = await boxOf(frame(page, id));
-      expect(f.x, `${id} clear of the Screens panel`).toBeGreaterThanOrEqual(
-        side.x + side.width,
-      );
-      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(
-        i.x,
-      );
+      expect(f.x, `${id} clear of the Screens panel`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(i.x);
     }
   });
 
@@ -391,10 +288,7 @@ test.describe("reduced motion", () => {
     await open(page, "?debug=safe");
     await cameraStill(page);
     await selectFrame(page, "s1");
-    await expect(page.getByTestId("editor-inspector")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     // Zoom in to about 50 % over Dashboard (a ⌘-wheel), so the gap between the rows is wide enough to park in.
     const z0 = await boxOf(frame(page, "s1"));
@@ -411,50 +305,25 @@ test.describe("reduced motion", () => {
     const safe = await safeRect(page);
     const top = await boxOf(frame(page, "s1"));
     const below = await boxOf(frame(page, "s3"));
-    expect(
-      top.y + top.height,
-      "Dashboard ends above the panel's rows",
-    ).toBeLessThan(63);
-    expect(
-      below.y - 28,
-      "Customers is whole: its header lane in the safe area",
-    ).toBeGreaterThanOrEqual(safe.y - 1);
-    expect(below.y + below.height).toBeLessThanOrEqual(
-      safe.y + safe.height + 1,
-    );
+    expect(top.y + top.height, "Dashboard ends above the panel's rows").toBeLessThan(63);
+    expect(below.y - 28, "Customers is whole: its header lane in the safe area").toBeGreaterThanOrEqual(safe.y - 1);
+    expect(below.y + below.height).toBeLessThanOrEqual(safe.y + safe.height + 1);
     expect(below.x).toBeGreaterThanOrEqual(safe.x - 1);
-    if (dir)
-      await page.screenshot({
-        path: join(dir, "cv-1157-4-selection-above-before.png"),
-      });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-4-selection-above-before.png") });
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-side")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
-    if (dir)
-      await page.screenshot({
-        path: join(dir, "cv-1157-5-selection-above-panel-open.png"),
-      });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-5-selection-above-panel-open.png") });
     const side = await boxOf(page.getByTestId("editor-side"));
     const insp = await boxOf(page.getByTestId("editor-inspector"));
     const after = await boxOf(frame(page, "s3"));
-    expect(
-      after.x,
-      "Customers clear of the Screens panel",
-    ).toBeGreaterThanOrEqual(side.x + side.width);
-    expect(
-      after.x + after.width,
-      "Customers clear of the inspector",
-    ).toBeLessThanOrEqual(insp.x);
+    expect(after.x, "Customers clear of the Screens panel").toBeGreaterThanOrEqual(side.x + side.width);
+    expect(after.x + after.width, "Customers clear of the inspector").toBeLessThanOrEqual(insp.x);
     expect(after.y, "a pan along x only").toBeCloseTo(below.y, 0);
     await expect(frame(page, "s1")).toHaveAttribute("data-selected", "");
   });
 
-  test("T-CV-05 / MO-LS-4: two frames selected, the second under where the Screens panel opens: the panel moves it clear (#1157 part 5)", async ({
-    page,
-  }) => {
+  test("T-CV-05 / MO-LS-4: two frames selected, the second under where the Screens panel opens: the panel moves it clear (#1157 part 5)", async ({ page }) => {
     // Invoices then Customers selected (Invoices is the first, view.selected), Customers parked at x 120 where the panel
     // will open. The canvas yields to the chrome for a covered selection, so the rail's MO-LS-4 has to shift for
     // Customers too, not only for the first selected frame.
@@ -462,15 +331,9 @@ test.describe("reduced motion", () => {
     await open(page, "?debug=safe");
     await cameraStill(page);
     await selectFrame(page, "s2");
-    await expect(page.getByTestId("editor-inspector")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
-    await header(page, "s3").click({
-      position: { x: 24, y: 10 },
-      modifiers: ["Shift"],
-    });
+    await header(page, "s3").click({ position: { x: 24, y: 10 }, modifiers: ["Shift"] });
     await expect(frame(page, "s3")).toHaveAttribute("data-selected", "");
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
     await cameraStill(page);
@@ -481,34 +344,16 @@ test.describe("reduced motion", () => {
     await cameraStill(page);
     const before = await boxOf(frame(page, "s3"));
     const first = await boxOf(frame(page, "s2"));
-    expect(before.x, "Customers parked where the panel opens").toBeCloseTo(
-      120,
-      0,
-    );
-    expect(
-      first.x,
-      "Invoices, the first selected frame, is right of the panel's edge",
-    ).toBeGreaterThan(305 + 24);
-    if (dir)
-      await page.screenshot({
-        path: join(dir, "cv-1157-6-two-selected-before.png"),
-      });
+    expect(before.x, "Customers parked where the panel opens").toBeCloseTo(120, 0);
+    expect(first.x, "Invoices, the first selected frame, is right of the panel's edge").toBeGreaterThan(305 + 24);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-6-two-selected-before.png") });
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-side")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
-    if (dir)
-      await page.screenshot({
-        path: join(dir, "cv-1157-7-two-selected-panel-open.png"),
-      });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-7-two-selected-panel-open.png") });
     const side = await boxOf(page.getByTestId("editor-side"));
     const after = await boxOf(frame(page, "s3"));
-    expect(
-      after.x,
-      "Customers clear of the Screens panel",
-    ).toBeGreaterThanOrEqual(side.x + side.width);
+    expect(after.x, "Customers clear of the Screens panel").toBeGreaterThanOrEqual(side.x + side.width);
     expect(after.y, "a pan along x only").toBeCloseTo(before.y, 0);
     await expect(frame(page, "s3")).toHaveAttribute("data-selected", "");
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
@@ -535,9 +380,7 @@ test.describe("reduced motion", () => {
     const s1 = await boxOf(frame(page, "s1"));
     const inv = await boxOf(frame(page, "s2"));
     expect(inv.x + inv.width).toBeCloseTo(1250, 0);
-    expect(s1.x, "room left of Dashboard for the shift").toBeGreaterThan(
-      68 + (1250 - 1132) + 24,
-    );
+    expect(s1.x, "room left of Dashboard for the shift").toBeGreaterThan(68 + (1250 - 1132) + 24);
     // A quick marquee from the empty canvas above-left of Dashboard to just past Invoices' bottom-right corner: its
     // first move already touches both, so the inspector opens over the two. (A slow one that picks Dashboard first opens
     // the inspector over Dashboard alone, mid-gesture; nothing makes room after its release yet, see #1157.)
@@ -548,31 +391,17 @@ test.describe("reduced motion", () => {
     await expect(frame(page, "s1")).toHaveAttribute("data-selected", "");
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
     await expect(frame(page, "s3")).not.toHaveAttribute("data-selected", "");
-    await expect(page.getByTestId("editor-inspector")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
-    if (dir)
-      await page.screenshot({
-        path: join(dir, "cv-1157-8-marquee-inspector-open.png"),
-      });
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-8-marquee-inspector-open.png") });
     const insp = await boxOf(page.getByTestId("editor-inspector"));
     const after = await boxOf(frame(page, "s2"));
-    expect(
-      after.x + after.width,
-      "Invoices clear of the inspector",
-    ).toBeLessThanOrEqual(insp.x);
+    expect(after.x + after.width, "Invoices clear of the inspector").toBeLessThanOrEqual(insp.x);
     expect(after.y, "a pan along x only").toBeCloseTo(inv.y, 0);
-    expect(
-      (await boxOf(frame(page, "s1"))).x,
-      "Dashboard not pushed under the rail",
-    ).toBeGreaterThanOrEqual(68 - 1);
+    expect((await boxOf(frame(page, "s1"))).x, "Dashboard not pushed under the rail").toBeGreaterThanOrEqual(68 - 1);
   });
 
-  test("T-CV-05 / MO-CV-3: with nothing selected, opening the Screens panel leaves no frame under it, without ⇧1 (#1157)", async ({
-    page,
-  }) => {
+  test("T-CV-05 / MO-CV-3: with nothing selected, opening the Screens panel leaves no frame under it, without ⇧1 (#1157)", async ({ page }) => {
     await open(page, "?debug=safe");
     // A narrow window, so the fitted frames fill the safe area's width: a pan alone can't clear the panel.
     await page.setViewportSize({ width: 900, height: 900 });
@@ -580,24 +409,15 @@ test.describe("reduced motion", () => {
     await page.keyboard.press("Shift+Digit1");
     await cameraStill(page);
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-side")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     const side = await boxOf(page.getByTestId("editor-side"));
     const safe = await safeRect(page);
     for (const id of ["s1", "s2", "s3", "s4"]) {
       const f = await boxOf(frame(page, id));
-      expect(f.x, `${id} clear of the panel`).toBeGreaterThanOrEqual(
-        side.x + side.width,
-      );
-      expect(f.x, `${id} inside the safe area`).toBeGreaterThanOrEqual(
-        safe.x - 1,
-      );
-      expect(f.x + f.width, `${id} inside the safe area`).toBeLessThanOrEqual(
-        safe.x + safe.width + 1,
-      );
+      expect(f.x, `${id} clear of the panel`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x, `${id} inside the safe area`).toBeGreaterThanOrEqual(safe.x - 1);
+      expect(f.x + f.width, `${id} inside the safe area`).toBeLessThanOrEqual(safe.x + safe.width + 1);
     }
     // Closing it goes back to the fit it left.
     const s1 = await boxOf(frame(page, "s1"));
@@ -607,41 +427,23 @@ test.describe("reduced motion", () => {
     expect((await boxOf(frame(page, "s1"))).width).toBeGreaterThan(s1.width);
   });
 
-  test("T-CV-06: no island, selection bar or chip covers a frame's header lane", async ({
-    page,
-  }) => {
+  test("T-CV-06: no island, selection bar or chip covers a frame's header lane", async ({ page }) => {
     await open(page);
     await cameraStill(page);
     const check = async (when: string) => {
       const chrome = await chromeBoxes(page);
-      for (const sel of [
-        '[data-testid="editor-selbar"]',
-        '[data-testid="editor-selbar-tag"]',
-      ]) {
-        for (const l of await page.locator(sel).all())
-          if (await l.isVisible())
-            chrome.push({ name: sel, box: await boxOf(l) });
+      for (const sel of ['[data-testid="editor-selbar"]', '[data-testid="editor-selbar-tag"]']) {
+        for (const l of await page.locator(sel).all()) if (await l.isVisible()) chrome.push({ name: sel, box: await boxOf(l) });
       }
       for (const id of ["s1", "s2", "s3", "s4"]) {
         const h = await boxOf(header(page, id));
-        for (const c of chrome)
-          expect(
-            meets(h, c.box),
-            `${when}: ${id}'s header under ${c.name}`,
-          ).toBe(false);
+        for (const c of chrome) expect(meets(h, c.box), `${when}: ${id}'s header under ${c.name}`).toBe(false);
         // And the header is what is on top at its centre.
         const hit = await page.evaluate(
-          ({ x, y, id }) =>
-            !!document
-              .elementFromPoint(x, y)
-              ?.closest(
-                `[data-frame="${id}"] [data-testid="editor-frame-header"]`,
-              ),
+          ({ x, y, id }) => !!document.elementFromPoint(x, y)?.closest(`[data-frame="${id}"] [data-testid="editor-frame-header"]`),
           { x: h.x + Math.min(h.width / 2, 40), y: h.y + h.height / 2, id },
         );
-        expect(hit, `${when}: ${id}'s header is on top at its centre`).toBe(
-          true,
-        );
+        expect(hit, `${when}: ${id}'s header is on top at its centre`).toBe(true);
       }
     };
     await check("at rest");
@@ -649,10 +451,7 @@ test.describe("reduced motion", () => {
     // by panning, which at fit-all pushes its left-hand neighbour under the side island (a refit-on-open would not;
     // a founder call on #1089).
     await selectFrame(page, "s1");
-    await expect(page.getByTestId("editor-inspector")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     await check("a frame selected");
     // An element at the very top edge of a frame: the app's sidebar logo on Dashboard. It is part of the app's shell,
@@ -665,22 +464,16 @@ test.describe("reduced motion", () => {
     await page.mouse.up();
     await page.keyboard.up("ControlOrMeta");
     await expect(page.getByTestId("editor-sel")).toBeVisible();
-    await expect(page.getByTestId("editor-selbar-tag")).toContainText(
-      "on every screen",
-    );
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("on every screen");
     await cameraStill(page);
     await check("an element at a frame's top edge selected");
   });
 
-  test("T-CV-07: header chips are hidden at rest, quiet on hover and islands on selection", async ({
-    page,
-  }) => {
+  test("T-CV-07: header chips are hidden at rest, quiet on hover and islands on selection", async ({ page }) => {
     await open(page);
     await cameraStill(page);
     const chips = (id: string) =>
-      header(page, id).locator(
-        '[data-testid="editor-frame-state"], [data-testid="editor-frame-size"], [data-testid="editor-frame-theme"]',
-      );
+      header(page, id).locator('[data-testid="editor-frame-state"], [data-testid="editor-frame-size"], [data-testid="editor-frame-theme"]');
     // At rest (nothing hovered or selected): none of the chips shows.
     await page.mouse.move(5, 450);
     for (const id of ["s1", "s2"]) {
@@ -701,14 +494,10 @@ test.describe("reduced motion", () => {
       await expect(c).toBeVisible();
       await expect(c).toHaveAttribute("data-tone", "island");
     }
-    await expect(
-      header(page, "s2").getByTestId("editor-frame-menu-chip"),
-    ).toHaveAttribute("data-tone", "island");
+    await expect(header(page, "s2").getByTestId("editor-frame-menu-chip")).toHaveAttribute("data-tone", "island");
   });
 
-  test("T-CV-10: a screen that throws says Error in its header; Ask to fix puts the error in the composer", async ({
-    page,
-  }) => {
+  test("T-CV-10: a screen that throws says Error in its header; Ask to fix puts the error in the composer", async ({ page }) => {
     await open(page);
     // Settings live (at the fit all four are snapshots under 40%): ⇧2 to it.
     await selectFrame(page, "s4");
@@ -716,42 +505,25 @@ test.describe("reduced motion", () => {
     const status = header(page, "s4").getByTestId("editor-frame-status");
     await expect(status).toHaveText("Error", { timeout: 30_000 });
     // Status always comes with a word, never only a colour; the other screens say nothing.
-    await expect(
-      header(page, "s1").getByTestId("editor-frame-status"),
-    ).toHaveCount(0);
+    await expect(header(page, "s1").getByTestId("editor-frame-status")).toHaveCount(0);
     await frame(page, "s4").getByRole("button", { name: "Ask to fix" }).click();
-    await expect(
-      page
-        .getByTestId("composer")
-        .locator("textarea, [contenteditable=true]")
-        .first(),
-    ).toContainText(THROWS);
+    await expect(page.getByTestId("composer").locator("textarea, [contenteditable=true]").first()).toContainText(THROWS);
   });
 
-  test("the canvas is a region named for its screens, and the frames are a list", async ({
-    page,
-  }) => {
+  test("the canvas is a region named for its screens, and the frames are a list", async ({ page }) => {
     await open(page);
-    await expect(page.getByTestId("editor-canvas")).toHaveAttribute(
-      "aria-label",
-      "Canvas, 4 screens",
-    );
+    await expect(page.getByTestId("editor-canvas")).toHaveAttribute("aria-label", "Canvas, 4 screens");
     const list = page.getByRole("list", { name: "Screens" });
     await expect(list.getByRole("listitem")).toHaveCount(4);
     await expect(frame(page, "s2")).toHaveAttribute("role", "listitem");
-    await expect(frame(page, "s2")).toHaveAttribute(
-      "aria-label",
-      /^Invoices, \/invoices/,
-    );
+    await expect(frame(page, "s2")).toHaveAttribute("aria-label", /^Invoices, \/invoices/);
   });
 });
 
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
-  test("T-CV-08: ⇧1 runs the camera spring on the world layer; ⇧2 100 ms later retargets with no jump", async ({
-    page,
-  }) => {
+  test("T-CV-08: ⇧1 runs the camera spring on the world layer; ⇧2 100 ms later retargets with no jump", async ({ page }) => {
     await open(page);
     await cameraStill(page);
     const world = page.locator("[data-testid=editor-canvas] [data-world]");
@@ -765,32 +537,10 @@ test.describe("motion on", () => {
     // One evaluate: press ⇧1, ⇧2 100 ms later, and sample Invoices' box and the world's animations on every frame.
     const samples = await page.evaluate(
       () =>
-        new Promise<
-          {
-            t: number;
-            x: number;
-            y: number;
-            anims: string[];
-            flying: boolean;
-          }[]
-        >((resolve) => {
-          const out: {
-            t: number;
-            x: number;
-            y: number;
-            anims: string[];
-            flying: boolean;
-          }[] = [];
+        new Promise<{ t: number; x: number; y: number; anims: string[]; flying: boolean }[]>((resolve) => {
+          const out: { t: number; x: number; y: number; anims: string[]; flying: boolean }[] = [];
           const key = (code: string, key: string) =>
-            document.dispatchEvent(
-              new KeyboardEvent("keydown", {
-                key,
-                code,
-                shiftKey: true,
-                bubbles: true,
-                cancelable: true,
-              }),
-            );
+            document.dispatchEvent(new KeyboardEvent("keydown", { key, code, shiftKey: true, bubbles: true, cancelable: true }));
           const world = document.querySelector<HTMLElement>("[data-world]")!;
           const inv = document.querySelector<HTMLElement>('[data-frame="s2"]')!;
           const t0 = performance.now();
@@ -809,24 +559,9 @@ test.describe("motion on", () => {
             for (const a of world.getAnimations()) {
               const eff = a.effect as KeyframeEffect | null;
               for (const k of eff?.getKeyframes() ?? [])
-                for (const p of Object.keys(k))
-                  if (
-                    ![
-                      "offset",
-                      "easing",
-                      "composite",
-                      "computedOffset",
-                    ].includes(p)
-                  )
-                    anims.push(p);
+                for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) anims.push(p);
             }
-            out.push({
-              t: now,
-              x: r.x + r.width / 2,
-              y: r.y + r.height / 2,
-              anims,
-              flying: world.dataset.state === "moving",
-            });
+            out.push({ t: now, x: r.x + r.width / 2, y: r.y + r.height / 2, anims, flying: world.dataset.state === "moving" });
             still = second && world.style.transform === lastT ? still + 1 : 0;
             lastT = world.style.transform;
             if (still >= 10 || now > 4000) return resolve(out);
@@ -839,8 +574,7 @@ test.describe("motion on", () => {
       samples.some((s) => s.flying),
       "the world layer says it is moving while the spring runs",
     ).toBe(true);
-    for (const s of samples)
-      for (const p of s.anims) expect(["transform"]).toContain(p);
+    for (const s of samples) for (const p of s.anims) expect(["transform"]).toContain(p);
     // No jump: per 16.7 ms of time, Invoices' centre moves at most 40 px. A dropped frame on a busy machine is a longer
     // gap, not a jump; the camera is stepped in one rAF callback and drawn in the next (Canvas.tsx useCameraWriter),
     // so a sample can show the step of a frame up to two frames before it: the time is the longest of those gaps.
@@ -850,16 +584,11 @@ test.describe("motion on", () => {
       const b = samples[i]!;
       const d = Math.hypot(b.x - a.x, b.y - a.y);
       const per = (d * 16.7) / Math.max(16.7, gap(i), gap(i - 1), gap(i - 2));
-      expect(
-        per,
-        `sample ${i} at ${Math.round(b.t)} ms moved ${d.toFixed(1)} px in ${(b.t - a.t).toFixed(1)} ms`,
-      ).toBeLessThanOrEqual(40);
+      expect(per, `sample ${i} at ${Math.round(b.t)} ms moved ${d.toFixed(1)} px in ${(b.t - a.t).toFixed(1)} ms`).toBeLessThanOrEqual(40);
     }
   });
 
-  test("T-CV-08: ⇧2 lands on the selection fitted in the safe area", async ({
-    page,
-  }) => {
+  test("T-CV-08: ⇧2 lands on the selection fitted in the safe area", async ({ page }) => {
     await open(page, "?debug=safe");
     await cameraStill(page);
     await selectFrame(page, "s2");
@@ -871,24 +600,11 @@ test.describe("motion on", () => {
       const w = document.querySelector<HTMLElement>("[data-world]")!;
       const states: string[] = [];
       (window as unknown as { __worldStates: string[] }).__worldStates = states;
-      new MutationObserver(() => states.push(w.dataset.state ?? "")).observe(
-        w,
-        { attributes: true, attributeFilter: ["data-state"] },
-      );
+      new MutationObserver(() => states.push(w.dataset.state ?? "")).observe(w, { attributes: true, attributeFilter: ["data-state"] });
     });
     await page.keyboard.press("Shift+Digit2");
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (window as unknown as { __worldStates: string[] }).__worldStates,
-        ),
-      )
-      .toContain("moving");
-    await expect(page.locator("[data-world]")).toHaveAttribute(
-      "data-state",
-      "still",
-    );
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __worldStates: string[] }).__worldStates)).toContain("moving");
+    await expect(page.locator("[data-world]")).toHaveAttribute("data-state", "still");
     await cameraStill(page);
     const safe = await safeRect(page);
     const f = await boxOf(frame(page, "s2"));
@@ -897,9 +613,7 @@ test.describe("motion on", () => {
     expect(f.x + f.width).toBeLessThanOrEqual(safe.x + safe.width + 1);
   });
 
-  test("T-CV-09: on first open the frames rise in flow order, each after its first paint, 40 ms apart", async ({
-    page,
-  }) => {
+  test("T-CV-09: on first open the frames rise in flow order, each after its first paint, 40 ms apart", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     // Record when each frame is painted and when it starts to open, from before the editor's first render.
     await page.addInitScript(() => {
@@ -908,62 +622,20 @@ test.describe("motion on", () => {
       new MutationObserver((muts) => {
         for (const m of muts) {
           const el = m.target as HTMLElement;
-          if (
-            m.type !== "attributes" ||
-            !el.dataset?.frame ||
-            el.dataset.testid !== "editor-frame"
-          )
-            continue;
-          if (
-            m.attributeName === "data-painted" &&
-            el.hasAttribute("data-painted")
-          )
-            log.push({
-              id: el.dataset.frame,
-              what: "painted",
-              t: performance.now(),
-            });
+          if (m.type !== "attributes" || !el.dataset?.frame || el.dataset.testid !== "editor-frame") continue;
+          if (m.attributeName === "data-painted" && el.hasAttribute("data-painted")) log.push({ id: el.dataset.frame, what: "painted", t: performance.now() });
           if (m.attributeName === "data-state") {
-            const anim = el
-              .getAnimations()
-              .find((a) => (a as CSSAnimation).animationName);
-            log.push({
-              id: el.dataset.frame,
-              what: el.dataset.state ?? "",
-              t: performance.now(),
-              delay: Number(anim?.effect?.getTiming().delay ?? 0),
-            });
+            const anim = el.getAnimations().find((a) => (a as CSSAnimation).animationName);
+            log.push({ id: el.dataset.frame, what: el.dataset.state ?? "", t: performance.now(), delay: Number(anim?.effect?.getTiming().delay ?? 0) });
           }
         }
-      }).observe(document, {
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["data-painted", "data-state"],
-      });
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-painted", "data-state"] });
     });
     await page.goto(baseUrl);
-    await expect(page.getByTestId("editor-frame")).toHaveCount(4, {
-      timeout: 30_000,
-    });
-    for (const id of ["s1", "s2", "s3", "s4"])
-      await expect(frame(page, id)).toHaveAttribute("data-state", "open", {
-        timeout: 15_000,
-      });
-    const log = await page.evaluate(
-      () =>
-        (
-          window as unknown as {
-            __arrival: {
-              id: string;
-              what: string;
-              t: number;
-              delay?: number;
-            }[];
-          }
-        ).__arrival,
-    );
-    const first = (id: string, what: string) =>
-      log.find((e) => e.id === id && e.what === what);
+    await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
+    for (const id of ["s1", "s2", "s3", "s4"]) await expect(frame(page, id)).toHaveAttribute("data-state", "open", { timeout: 15_000 });
+    const log = await page.evaluate(() => (window as unknown as { __arrival: { id: string; what: string; t: number; delay?: number }[] }).__arrival);
+    const first = (id: string, what: string) => log.find((e) => e.id === id && e.what === what);
     const order = ["s1", "s2", "s3", "s4"];
     const opening = order.map((id) => first(id, "opening"));
     for (const [i, id] of order.entries()) {
@@ -977,24 +649,18 @@ test.describe("motion on", () => {
     // In flow order, 40 ms apart (±10).
     const starts = opening.map((o) => o!.t + (o!.delay ?? 0));
     for (let i = 1; i < starts.length; i++) {
-      expect(
-        starts[i]! - starts[i - 1]!,
-        `frame ${i} starts 40 ms after frame ${i - 1}`,
-      ).toBeGreaterThanOrEqual(30);
+      expect(starts[i]! - starts[i - 1]!, `frame ${i} starts 40 ms after frame ${i - 1}`).toBeGreaterThanOrEqual(30);
       expect(starts[i]! - starts[i - 1]!).toBeLessThanOrEqual(50);
     }
     const opened = order.map((id) => first(id, "open")!.t);
-    for (let i = 1; i < opened.length; i++)
-      expect(opened[i]!).toBeGreaterThanOrEqual(opened[i - 1]!);
+    for (let i = 1; i < opened.length; i++) expect(opened[i]!).toBeGreaterThanOrEqual(opened[i - 1]!);
   });
 });
 
 // T-CV-11 here: rest, hover, selected and error, light and dark. Loading, empty and draft are not covered yet (#1089).
 test.describe("T-CV-11: the design stages, light and dark", () => {
   for (const scheme of ["light", "dark"] as const) {
-    test(`${scheme}: rest, hover, selected and error; axe on the canvas`, async ({
-      page,
-    }) => {
+    test(`${scheme}: rest, hover, selected and error; axe on the canvas`, async ({ page }) => {
       // Four pictures, an error that may take 30 s to show and axe, on a loaded runner: more than the default 30 s
       // harness timeout (locally under load the run ended inside axe, #1688). Not a budget: no step waits longer.
       test.setTimeout(90_000);
@@ -1005,9 +671,7 @@ test.describe("T-CV-11: the design stages, light and dark", () => {
       // and the pictures differed by whole frame bodies (CI: 1, 2 and 3 bodies, 0.13 / 0.25 / 0.37 of the page,
       // #1688). Every shot answers "none" (the frame's tile hides itself and shows its block), as it does in the boot
       // window the baselines were taken in, so each picture is the same whatever the timing.
-      await page.route("**/api/canvas/shot**", (route) =>
-        route.fulfill({ status: 404, body: "" }),
-      );
+      await page.route("**/api/canvas/shot**", (route) => route.fulfill({ status: 404, body: "" }));
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       // At the fit (under 40%) every frame is a snapshot tile. The daemon's tiles depend on timing: for its first 5 s
       // the canvas only asks for a tile the daemon already kept (hostSnapshots.ts BOOT_MS), so a frame was white or a
@@ -1017,27 +681,14 @@ test.describe("T-CV-11: the design stages, light and dark", () => {
       const tiles = page.locator("[data-frame] img.ed-snap");
       await expect(tiles).toHaveCount(4);
       await expect
-        .poll(() =>
-          tiles.evaluateAll((els) =>
-            els.every(
-              (e) =>
-                (e as HTMLImageElement).complete &&
-                (e as HTMLImageElement).naturalWidth > 0,
-            ),
-          ),
-        )
+        .poll(() => tiles.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0)))
         .toBe(true);
       await cameraStill(page);
       // The apps inside the frames change as they load and their data moves, and the islands are other boards' (the
       // session name, the history count); the canvas is what is under test. Settings' crash is found only while it runs
       // live, so it is in the error picture (zoomed to it, live) and masked in the others.
-      const apps = page.locator(
-        '[data-frame]:not([data-frame="s4"]) :is(iframe.ed-app, .ed-snap)',
-      );
-      const settings = [
-        frame(page, "s4").getByTestId("editor-frame-body"),
-        header(page, "s4").getByTestId("editor-frame-status"),
-      ];
+      const apps = page.locator('[data-frame]:not([data-frame="s4"]) :is(iframe.ed-app, .ed-snap)');
+      const settings = [frame(page, "s4").getByTestId("editor-frame-body"), header(page, "s4").getByTestId("editor-frame-status")];
       const shot = (name: string, error = false) =>
         expect(page).toHaveScreenshot(`v3-canvas-${name}-${scheme}.png`, {
           mask: [apps, page.locator(".ed-isl"), ...(error ? [] : settings)],
@@ -1053,15 +704,10 @@ test.describe("T-CV-11: the design stages, light and dark", () => {
       await shot("selected");
       await selectFrame(page, "s4");
       await page.keyboard.press("Shift+Digit2");
-      await expect(
-        header(page, "s4").getByTestId("editor-frame-status"),
-      ).toHaveText("Error", { timeout: 30_000 });
+      await expect(header(page, "s4").getByTestId("editor-frame-status")).toHaveText("Error", { timeout: 30_000 });
       await cameraStill(page);
       await shot("error", true);
-      const axe = await new AxeBuilder({ page })
-        .include('[data-testid="editor-canvas"]')
-        .exclude("iframe")
-        .analyze();
+      const axe = await new AxeBuilder({ page }).include('[data-testid="editor-canvas"]').exclude("iframe").analyze();
       expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
     });
   }
