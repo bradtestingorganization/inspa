@@ -230,6 +230,94 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
   });
 });
 
+describe("#1586: with no tokens held, the composer's prompt on a project without the build plugin is proven by the page and lands (editor 2)", () => {
+  /** Frames that answer `inspa:select-src` as `answer` says, recording what they were asked. */
+  const withFrames = async <T>(answer: (src: string) => unknown, run: (posted: unknown[]) => Promise<T>): Promise<T> => {
+    const posted: unknown[] = [];
+    const frame = {
+      contentWindow: {
+        postMessage: (m: { type: string; src: string }) => {
+          posted.push(m);
+          queueMicrotask(() => noteFrameMessage(answer(m.src)));
+        },
+      },
+    };
+    const real = document.querySelectorAll.bind(document);
+    (document as unknown as { querySelectorAll: unknown }).querySelectorAll = () => [frame];
+    try {
+      return await run(posted);
+    } finally {
+      (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
+    }
+  };
+  const recording = () => {
+    const sent: { body?: string; headers?: HeadersInit }[] = [];
+    const fetchImpl = (async (_i: unknown, init?: { body?: string; headers?: HeadersInit }) => {
+      sent.push(init ?? {});
+      // A project without the build plugin: a location is refused unless the body or the header carries its token.
+      return init?.body?.includes("#") || new Headers(init?.headers).get(SELECTION_TOKENS_HEADER)?.includes("%23")
+        ? json(200, { ok: true })
+        : json(409, NO_TOKEN);
+    }) as unknown as typeof fetch;
+    return { sent, fetchImpl };
+  };
+
+  it("the first prompt, refused for want of a token, is proven by the page once and goes again bound: it lands", async () => {
+    expect(tokenFor(THREE)).toBeUndefined();
+    const { sent, fetchImpl } = recording();
+    const given = { method: "POST", body: JSON.stringify({ prompt: "make it red", selection: { src: THREE } }) };
+    const res = await withFrames(
+      (src) => select(src, R1),
+      async (posted) => {
+        const res = await withSelection(fetchImpl)("/api/edit", given);
+        expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
+        return res;
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(sent).toHaveLength(2);
+    // Nothing was held: the first went exactly as it was given, with no tokens header.
+    expect(sent[0]).toEqual(given);
+    // Then with the page's proof, in the body and in the header.
+    expect(JSON.parse(sent[1]!.body!)).toEqual({ prompt: "make it red", selection: { src: token(THREE, R1) } });
+    expect(new Headers(sent[1]!.headers).get(SELECTION_TOKENS_HEADER)).toBe(encodeURIComponent(JSON.stringify({ [THREE]: token(THREE, R1) })));
+    // The proof is the selection's token from then on.
+    expect(tokenFor(THREE)).toBe(token(THREE, R1));
+  });
+
+  it("a later prompt with nothing held again is proven before it goes, and lands with one request", async () => {
+    const { sent, fetchImpl } = recording();
+    const prompt = (src: string) => ({ method: "POST", body: JSON.stringify({ prompt: "and bigger", selection: { src } }) });
+    await withFrames(
+      (src) => select(src, R1),
+      async (posted) => {
+        await withSelection(fetchImpl)("/api/edit", prompt(THREE));
+        // The canvas deselects, then selects another element through the overlay's boxes (no inspa:select).
+        noteFrameMessage({ type: "inspa:deselect", version: 1 });
+        expect(tokenFor(THREE)).toBeUndefined();
+        sent.length = 0;
+        expect((await withSelection(fetchImpl)("/api/edit", prompt(TWO))).status).toBe(200);
+        expect(posted.at(-1)).toEqual({ type: "inspa:select-src", version: 1, src: TWO });
+      },
+    );
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!.body!).selection).toEqual({ src: token(TWO, R1) });
+  });
+
+  it("a request the server takes as it is (a route that only stores a location, a page of the build plugin) asks no frame and goes as it was given", async () => {
+    const seen: unknown[] = [];
+    const given = { method: "POST", body: JSON.stringify({ src: THREE, text: "a note" }) };
+    const posted = await withFrames(
+      (src) => select(src, R1),
+      async (posted) => (
+        await withSelection(async (input: RequestInfo | URL, i?: RequestInit) => (seen.push([input, i]), json(200, {})))("/api/notes", given), posted
+      ),
+    );
+    expect(posted).toEqual([]);
+    expect(seen).toEqual([["/api/notes", given]]);
+  });
+});
+
 describe("a token belongs to the selection it came with", () => {
   it("is taken with inspa:select, and nothing the frame says later about that location replaces it", () => {
     noteFrameMessage(select(TWO, R1));
