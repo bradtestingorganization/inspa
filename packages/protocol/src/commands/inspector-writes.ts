@@ -61,7 +61,7 @@ export const styleEditCommand = defineCommand({
   method: "POST",
   path: "/api/style-edit",
   summary:
-    "Write CSS property changes into the element's own stylesheet rule (a CSS-token project), or the scope chip's `@media` / dark rule, as one `inspector` step. 422 `no-class`, `no-rule`, `ambiguous`, `shared`, `mismatch`, `not-found`, `no-dark` (with `agent: true`), `unchanged`.",
+    "Write CSS property changes into the element's own stylesheet rule (a CSS-token project), or the scope chip's `@media` / dark rule, or for a component instance (`usage`) a rule of its own, as one `inspector` step. 422 `no-class`, `no-rule`, `ambiguous`, `shared`, `mismatch`, `not-found`, `no-dark` (with `agent: true`), `unchanged`.",
   request: z.object({
     /** The element (its JSX start). */
     src: SourceLocationSchema,
@@ -82,6 +82,12 @@ export const styleEditCommand = defineCommand({
       .min(1)
       .max(2)
       .optional(),
+    /**
+     * #995: the call site of the component instance (`data-inspa-usage`). When `src`'s className is built at run time
+     * from a `className` the component forwards (`<Button>`), the change is written for this instance only: the call
+     * site's own class rule, or a new class on the call site with a rule of its own; never the component's shared rule.
+     */
+    usage: SourceLocationSchema.optional(),
     direct: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),
