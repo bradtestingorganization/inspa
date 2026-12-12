@@ -167,8 +167,7 @@ test("P0-8 on a run: the Plan first card shows Changes 2 screens; a tile flies t
   const tiles = strip.getByTestId("run-blast-screen");
   await expect(tiles).toHaveCount(2);
   expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("data-frame-id")).sort())).toEqual(["s1", "s2"]);
-  // Each tile's name is its tooltip (tip(): data-tip, since #1783), not a native title.
-  expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("data-tip")).sort())).toEqual(["Invoices", "Invoices · narrow"]);
+  expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("title")).sort())).toEqual(["Invoices", "Invoices · narrow"]);
   await expect(strip.getByTestId("run-blast-thumb")).toHaveCount(2);
   await expect(strip).not.toContainText(".tsx");
   await expect(card.getByTestId("run-plan-run")).toBeInViewport();
@@ -205,8 +204,7 @@ test("P0-8 on a run: a held step's approval card shows the screens it changes; S
   await expect(card).toBeVisible();
   await expect(card.getByTestId("run-blast-changes")).toHaveText("Changes 2 screens", { timeout: 15_000 });
   const tiles = card.getByTestId("run-blast-screen");
-  // Each tile's name is its tooltip (tip(): data-tip, since #1783), not a native title.
-  expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("data-tip")).sort())).toEqual(["Invoices", "Invoices · narrow"]);
+  expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("title")).sort())).toEqual(["Invoices", "Invoices · narrow"]);
   await expect(card.getByTestId("run-blast")).not.toContainText(".tsx");
   await card.screenshot({ path: test.info().outputPath("run-blast-approval-light.png") });
   await card.getByTestId("run-skip").click();
