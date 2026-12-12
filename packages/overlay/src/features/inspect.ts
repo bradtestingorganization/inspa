@@ -9,6 +9,7 @@ import { readStyles } from "../element.js";
 import type { OverlayFeature } from "../features.js";
 import { type InspectMessage, PROTOCOL_VERSION, type StylesMessage } from "../protocol.js";
 import { findForInspect } from "../selection-key.js";
+import { readStyleScope } from "../styles.js";
 
 export function installInspect({ win, doc, post }: OverlayContext): OverlayFeature {
   /** Answer `inspa:inspect` (#188) to the asking origin, retrying while the app renders. */
@@ -33,6 +34,12 @@ export function installInspect({ win, doc, post }: OverlayContext): OverlayFeatu
       } catch {
         a11y = undefined;
       }
+      let scoped: ReturnType<typeof readStyleScope>;
+      try {
+        scoped = el ? readStyleScope(el) : undefined;
+      } catch {
+        scoped = undefined;
+      }
       const msg: StylesMessage = {
         type: "inspa:styles",
         version: PROTOCOL_VERSION,
@@ -41,6 +48,7 @@ export function installInspect({ win, doc, post }: OverlayContext): OverlayFeatu
         ...(el ? { src: el.getAttribute(SRC_ATTRIBUTE) ?? "" } : {}),
         ...(styles ? { styles } : {}),
         ...(a11y ? { a11y } : {}),
+        ...(scoped ? { scoped } : {}),
       };
       post(msg, origin);
     };

@@ -190,6 +190,13 @@ export const StylesMessageSchema = z.object({
   styles: InspaStylesSchema.optional(),
   /** Accessibility facts of the element found (#281), so the board can flag a contrast regression. */
   a11y: A11yFactsSchema.optional(),
+  /**
+   * #1800 (master doc › V3-07: the scope chip shows "only when they matter"): whether the rules that style
+   * the element differ across sizes (a width `@media` rule or a Tailwind size variant) and themes (a
+   * theme-scoped or `prefers-color-scheme` rule, or a `dark:` class). A token that swaps per theme is not a
+   * difference. Absent when the page's stylesheets couldn't be read.
+   */
+  scoped: z.object({ size: z.boolean(), theme: z.boolean() }).optional(),
 });
 export type StylesMessage = z.infer<typeof StylesMessageSchema>;
 
