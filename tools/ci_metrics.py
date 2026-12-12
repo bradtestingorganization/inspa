@@ -76,7 +76,8 @@ SUMMARY_TEST = re.compile(r"^\S+Z\s+\[[^\]]+\] › (\S+?):\d+:\d+ › (.*?)[\s�
 # (✘ for a failed attempt, a retry included; a skipped test, "-", has no duration).
 TEST_LINE = re.compile(r"^\S+Z\s+[✓✘]\s+\d+ \[[^\]]+\] › (e2e/[\w.-]+\.spec\.ts):\d+:\d+ › .*\((\d+(?:\.\d+)?)(ms|s|m)\)\s*$")
 TEST_UNIT = {"ms": 0.001, "s": 1.0, "m": 60.0}
-E2E_SHARDS = [c for c in board.REQUIRED_CHECKS if c.startswith("e2e (")]
+E2E_SHARDS = [f"{board.E2E} ({i})" for i in range(1, 5)]  # ci.yml's 4 shards (#1687: only planned ones start)
+CI_JOBS = [*board.REQUIRED_CHECKS, *E2E_SHARDS]  # ci.yml's jobs on a PR (#1687: the shards are no longer required by name)
 
 
 def ts(s: str | None) -> dt.datetime | None:
@@ -133,23 +134,23 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
         by_id = {r["id"]: r for r in runs}
         for rid, js in jobs.items():
             run = by_id.get(rid, {})
-            starts = [j["started_at"] for j in js if j.get("name") in board.REQUIRED_CHECKS and j.get("started_at")]
+            starts = [j["started_at"] for j in js if j.get("name") in CI_JOBS and j.get("started_at")]
             if starts:
                 waits.append(minutes(run.get("run_started_at") or run.get("created_at"), max(starts)))
             if run.get("conclusion") == "failure":
                 for name in {j.get("name") for j in js
-                             if j.get("name") in board.REQUIRED_CHECKS and j.get("conclusion") not in RAN_OK}:
+                             if j.get("name") in CI_JOBS and j.get("conclusion") not in RAN_OK}:
                     red[name] = red.get(name, 0) + 1
             n = 0
             for j in js:
-                if j.get("name") not in board.REQUIRED_CHECKS:
+                if j.get("name") not in CI_JOBS:
                     continue
                 m = minutes(j.get("started_at"), j.get("completed_at"))
                 if m is not None and m * 60 > SKIP_SECONDS:  # green or red: a job that ran its steps held a runner
                     n += 1
                     if j.get("conclusion") == "success":
                         per_job.setdefault(j["name"], []).append(m)
-            if any(j.get("name") in board.REQUIRED_CHECKS for j in js):
+            if any(j.get("name") in CI_JOBS for j in js):
                 worked.append(n)
         out["required_jobs_that_worked_avg"] = sum(worked) / len(worked) if worked else None
         out["green_job_p75"] = {k: pct(v, 75) for k, v in sorted(per_job.items())}

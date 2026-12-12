@@ -57,10 +57,16 @@ PRIO = {"P1": 1, "P2": 2, "P3": 3}
 WIP_LIMIT = int(os.environ.get("INSPA_WIP_LIMIT") or 20)
 # The CI verdict (#265) covers every check run on the head, not only these: any run that concluded red makes it RED,
 # any still queued or running makes it PENDING. These must also be there and succeed, so a head whose ci workflow has
-# not started yet, or whose e2e shards are not created yet, is PENDING rather than GREEN. They are the ci jobs that
-# run on every PR and merge group; `desktop` (skipped on merge groups) and any other run count when present.
-# `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded (e2e/perf-budgets.json).
-REQUIRED_CHECKS = ["check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)"]
+# not started yet is PENDING rather than GREEN. `desktop` (skipped on merge groups) and any other run count when
+# present. `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded
+# (e2e/perf-budgets.json). Since #1687 ci.yml's `plan` job decides which e2e shards and whether perf start: a job with
+# nothing to run is skipped at job level and takes no runner, so `perf` may conclude `skipped` (SKIP_OK; the ruleset
+# counts a skipped job as passing too), and the shards are `e2e (N)` for the planned ones only, or one skipped `e2e`
+# (a skipped matrix job keeps its unexpanded name) when none runs. GitHub creates them all when `plan` finishes, so
+# at least one run named E2E or `E2E (N)` must be there (else PENDING) and every one that is there must pass.
+REQUIRED_CHECKS = ["check", "plan", "perf"]
+SKIP_OK = {"perf"}
+E2E = "e2e"
 WAITING = {None, "missing", "queued", "in_progress", "pending", "requested", "waiting"}
 PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes when skipped or neutral too
 FAST = {"P3", "bug", "docs"}  # kept for older callers; since 29 Nov every PR merges on green CI, no QA review
@@ -620,8 +626,10 @@ def verdict(c: dict) -> tuple[str, dict]:
     bad = {}
     for k in sorted(set(c) | set(REQUIRED_CHECKS)):
         v = c.get(k) or "missing"
-        if v != "success" and (k in REQUIRED_CHECKS or v not in PASSED):
+        if v != "success" and (k in REQUIRED_CHECKS or v not in PASSED) and not (k in SKIP_OK and v == "skipped"):
             bad[k] = v
+    if not any(k == E2E or k.startswith(f"{E2E} (") for k in c):
+        bad[E2E] = "missing"
     if any(v not in WAITING for v in bad.values()):
         return "RED", bad
     return ("PENDING" if bad else "GREEN"), bad

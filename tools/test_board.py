@@ -350,7 +350,7 @@ def run(id_, name, status, conclusion=None):
 
 
 def all_green_runs():
-    names = ["check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)", "desktop"]
+    names = ["check", "plan", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)", "desktop"]
     return [run(100 + i, n, "completed", "success") for i, n in enumerate(names)]
 
 
@@ -442,11 +442,25 @@ class CheckVerdict(unittest.TestCase):
         self.assertEqual(self.pr_wait([r for r in all_green_runs() if r["name"] != "desktop"])[-1], "GREEN")
 
     def test_a_missing_required_check_is_pending_and_a_skipped_one_is_red(self):
-        lines = self.pr_wait([r for r in all_green_runs() if r["name"] != "e2e (3)"])
+        lines = self.pr_wait([r for r in all_green_runs() if r["name"] != "plan"])
         self.assertEqual(lines[-1], "PENDING")
-        self.assertIn("e2e (3): missing", lines)
+        self.assertIn("plan: missing", lines)
         self.assertEqual(self.pr_wait([])[-1], "PENDING")
-        self.assertEqual(self.pr_wait(with_run(all_green_runs(), "perf", "completed", "skipped"))[-1], "RED")
+        self.assertEqual(self.pr_wait(with_run(all_green_runs(), "check", "completed", "skipped"))[-1], "RED")
+        self.assertEqual(self.pr_wait(with_run(all_green_runs(), "plan", "completed", "skipped"))[-1], "RED")
+
+    def test_the_plan_starts_only_the_shards_and_perf_it_needs(self):
+        # #1687: ci.yml's plan job starts only the planned shards; an unneeded one never exists, and perf may be skipped.
+        base = [r for r in all_green_runs() if r["name"] not in ("e2e (2)", "e2e (3)", "e2e (4)")]
+        self.assertEqual(self.pr_wait(base)[-1], "GREEN")
+        self.assertEqual(self.pr_wait(with_run(base, "perf", "completed", "skipped"))[-1], "GREEN")
+        # No shard planned: one skipped matrix job under its unexpanded name.
+        none = [r for r in all_green_runs() if not r["name"].startswith("e2e")] + [run(902, "e2e", "completed", "skipped")]
+        self.assertEqual(self.pr_wait(with_run(none, "perf", "completed", "skipped"))[-1], "GREEN")
+        # The plan is green but no e2e run is there yet: not GREEN until GitHub has created them.
+        lines = self.pr_wait([r for r in all_green_runs() if not r["name"].startswith("e2e")])
+        self.assertEqual(lines[-1], "PENDING")
+        self.assertEqual(self.pr_wait(with_run(base, "e2e (1)", "completed", "failure"))[-1], "RED")
 
     def test_the_newest_run_of_a_name_wins(self):
         # A rerun of a failed shard is a newer run: queued until it finishes, then its own conclusion.
