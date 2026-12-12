@@ -146,7 +146,6 @@ for (const f of FIXTURES) {
       git("checkout", "--", ".");
 
       // Alias: point --color-accent's light value at --color-brand-500; the frame previews it, Keep writes one line.
-      await expect(sheet.getByTestId("system-token").filter({ has: page.locator(".ed-sys-name", { hasText: /^brand-700$/ }) })).toHaveCount(0, { timeout: 20_000 }).catch(() => undefined);
       await sheet.getByTestId("system-token").filter({ has: page.locator(".ed-sys-name", { hasText: /^accent$/ }) }).click();
       const detail = sheet.getByTestId("system-token-detail");
       await expect(detail).toContainText("--color-accent");
