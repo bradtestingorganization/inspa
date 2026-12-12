@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { discoverRoutes, sharedSections, type RouteDiscovery } from "@inspa/core";
+import { discoverRoutes, sharedSections, type RouteDiscovery, warmRouteScan } from "@inspa/core";
 import { listPages } from "../static/handoff.js";
 import { isStaticProject } from "../static/project.js";
 import { isRead, reply, replyWith, type RouteFactory } from "./types.js";
@@ -43,5 +43,9 @@ export const createAppRoutesRoutes: RouteFactory = (ctx) => (req, res, path) => 
   if (path !== "/api/routes" || !isRead(req)) return false;
   const root = ctx.projectRoot;
   if (!root) return reply(res, { router: "none", routes: [] });
-  return replyWith(res, () => (isStaticProject(root) ? staticPageRoutes(root) : discoverRoutes(root)));
+  if (isStaticProject(root)) return replyWith(res, () => staticPageRoutes(root));
+  // #1285: parse the project's files in slices first (cached per file after that), so a cold scan never holds the
+  // server up; a designer's first text lookup waits behind it otherwise.
+  void warmRouteScan(root).then(() => replyWith(res, () => discoverRoutes(root)));
+  return true;
 };

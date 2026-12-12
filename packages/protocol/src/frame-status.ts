@@ -157,12 +157,27 @@ export const FramesStatusSchema = z.object({
 export type FramesStatus = z.infer<typeof FramesStatusSchema>;
 
 /**
+ * A frame's page moved itself to another route after it loaded, with no reload (`history.pushState` or `replaceState`:
+ * the overlay's `inspa:route` with its `from`, relayed with the frame it came from). Not a status: the daemon decides
+ * from the two routes whether the frame was sent to sign in (`sign-in { from, to }`) or came back from it (`live`).
+ */
+export const FrameNavigatedReportSchema = z.object({
+  kind: z.literal("navigated"),
+  /** The route the page left. */
+  from: RouteSchema,
+  /** The route it went to. */
+  to: RouteSchema,
+});
+export type FrameNavigatedReport = z.infer<typeof FrameNavigatedReportSchema>;
+
+/**
  * What the editor saw a frame's page do, for the daemon to publish: it `crashed` (the overlay's `inspa:frame-error`,
- * relayed with the frame it came from), or it is `live` again (it loaded, or reloaded, after a crash). Only these two:
- * `sign-in` and `snapshot` are the daemon's to find, and a `live` report never clears them.
+ * relayed with the frame it came from), it is `live` again (it loaded, or reloaded, after a crash), or it `navigated`
+ * client-side ({@link FrameNavigatedReportSchema}, FR-8's client-side sign-in redirects). `sign-in` and `snapshot` are
+ * the daemon's to find, and a `live` report never clears them.
  */
 export const FrameStatusReportSchema = z.object({
   frameId: FrameIdSchema,
-  status: z.discriminatedUnion("kind", [FrameCrashedStatusSchema, FrameLiveStatusSchema]),
+  status: z.discriminatedUnion("kind", [FrameCrashedStatusSchema, FrameLiveStatusSchema, FrameNavigatedReportSchema]),
 });
 export type FrameStatusReport = z.infer<typeof FrameStatusReportSchema>;
