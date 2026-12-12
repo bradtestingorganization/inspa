@@ -1055,11 +1055,7 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
       {/* #1461: each step is a kit field (.f) that wraps, so a long step reads from its start; × sits on its first line. */}
       {steps.map((x, i) => (
         <div key={i} className="ed-plan-step">
-          <PlanStepField
-            label={`Plan step ${i + 1}`}
-            value={x}
-            onChange={(v) => setSteps((all) => all.map((old, k) => (k === i ? v : old)))}
-          />
+          <PlanStepField label={`Plan step ${i + 1}`} value={x} onChange={(v) => setSteps((all) => all.map((old, k) => (k === i ? v : old)))} />
           <button
             type="button"
             className="v-act v-act--ghost ed-plan-step-x"
