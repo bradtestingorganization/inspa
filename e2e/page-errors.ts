@@ -12,7 +12,13 @@ import { expect, type ConsoleMessage, type Frame, type Locator, type Page } from
  * ticket (#1674) says to allow the known 404s only while their tickets are open, and #1014 (`/api/workspaces`) and
  * #1296 (`/api/home/recents`) are both closed, so nothing is allowed today.
  */
-export const KNOWN_ERRORS: ReadonlyArray<{ ticket: number; match: RegExp }> = [];
+export const KNOWN_ERRORS: ReadonlyArray<KnownError> = [];
+
+/** An error a fixture is allowed while `ticket` is open: `match` is tested on the error's text and on its URL. */
+export interface KnownError {
+  ticket: number;
+  match: RegExp;
+}
 
 export interface PageErrorHit {
   /** Where the sweep was: "<frame> › <state>", "canvas load" or "Library › <card>". */
@@ -47,7 +53,8 @@ export async function staticRoutes(page: Page, baseUrl: string): Promise<string[
   expect(res.status()).toBe(200);
   const body = (await res.json()) as { routes: Array<{ path: string }> };
   const paths = body.routes.map((r) => r.path).filter((p) => p && !/[:$[*]/.test(p));
-  return [...new Set(paths)];
+  // An app with no router (and no nav links) has one screen: its root.
+  return paths.length ? [...new Set(paths)] : ["/"];
 }
 
 /**
@@ -60,7 +67,12 @@ export class PageErrors {
   step = "canvas load";
   private readonly editorOrigin: string;
 
-  constructor(page: Page, baseUrl: string) {
+  /** `known`: this fixture's own known errors, each named with its open ticket, on top of KNOWN_ERRORS. */
+  constructor(
+    page: Page,
+    baseUrl: string,
+    private readonly known: readonly KnownError[] = [],
+  ) {
     this.editorOrigin = new URL(baseUrl).origin;
     this.watch(page);
   }
@@ -94,8 +106,8 @@ export class PageErrors {
   }
 
   private add(kind: PageErrorHit["kind"], url: string, text: string) {
-    const first = text.split("\n")[0].trim();
-    if (KNOWN_ERRORS.some((k) => k.match.test(text) || k.match.test(url))) return;
+    const first = (text.split("\n")[0] ?? "").trim();
+    if ([...KNOWN_ERRORS, ...this.known].some((k) => k.match.test(text) || k.match.test(url))) return;
     this.hits.push({ step: this.step, kind, url, first });
   }
 
@@ -110,9 +122,7 @@ async function textOf(msg: ConsoleMessage): Promise<string> {
   const text = msg.text();
   if (!/%[osdifcO]/.test(text)) return text;
   const args = await Promise.all(
-    msg.args().map((a) =>
-      a.evaluate((v) => (v instanceof Error ? `${v.name}: ${v.message}` : typeof v === "string" ? v : JSON.stringify(v))).catch(() => ""),
-    ),
+    msg.args().map((a) => a.evaluate((v) => (v instanceof Error ? `${v.name}: ${v.message}` : typeof v === "string" ? v : JSON.stringify(v))).catch(() => "")),
   );
   // The first argument is the format string itself ("%o\n\n%s\n\n%s\n", React's caught-error log).
   return args.slice(1).filter(Boolean).join(" ") || text;
@@ -159,12 +169,12 @@ async function settled(iframe: Locator, want?: (src: string) => boolean, sameUrl
         if (!frame) return "no document";
         if (sameUrl && stripHash(frame.url()) !== stripHash(new URL(src, iframe.page().url()).toString())) return `on ${frame.url()}`;
         return frame
-          .evaluate(
-            () =>
-              document.readyState === "complete" &&
-              new Promise<string>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done("ready")))),
+          .evaluate(() =>
+            document.readyState !== "complete"
+              ? document.readyState
+              : new Promise<string>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done("ready")))),
           )
-          .catch((e: Error) => e.message.split("\n")[0]);
+          .catch((e: Error) => e.message.split("\n")[0] ?? "");
       },
       { timeout: 60_000 },
     )
@@ -235,7 +245,8 @@ export async function visitStates(page: Page, errors: PageErrors, ids: readonly 
   let visited = 0;
   for (const [i, id] of ids.entries()) {
     const rows = await stateRows(page, id);
-    for (const row of [...rows.slice(1), rows[0]]) {
+    // Every other state first, then back to the first (the live data).
+    for (const row of [...rows.slice(1), ...rows.slice(0, 1)]) {
       errors.step = `${labels[i]} › ${row.text || row.id || "Data"}`;
       const before = (await appIframe(page, id).getAttribute("src")) ?? "";
       await openStateMenu(page, id);
