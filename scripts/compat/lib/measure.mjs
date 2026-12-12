@@ -243,6 +243,46 @@ export function changedFiles(before, after) {
  * `diagDir`: where a run that did not pass leaves `failure.png` (the editor page as it was); what the canvas held then
  * is `diagnostics` in the returned object (#1007: a hosted runner's failures could not be read from text alone).
  */
+const TEXT_APIS = new Set(["/api/text", "/api/text-edit"]);
+const pathOf = (url) => {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "";
+  }
+};
+/** Whether a response is the Inspa server's answer to a text inspection or a text edit. */
+export function isTextApi(url) {
+  return TEXT_APIS.has(pathOf(url));
+}
+
+/**
+ * One trace entry for the Inspa server's answer to `/api/text` or `/api/text-edit` (#969, #1523): its status; for a
+ * refusal its reason, `why`, `at` and the start of its error; whether the request carried the selection's tokens (an
+ * edit without the build plugin needs them, #1615); and, for `/api/text`, which element the editor asked about (`src`,
+ * `usage`) and whether its text is editable. A gesture on one element that asks about another (an ancestor, the
+ * route's `<Outlet />`) then shows in the trace. `headers`: the request's, lower-case names (Playwright's).
+ */
+export function textAnswer({ t, url, status, body, headers = {} }) {
+  const api = pathOf(url);
+  const asked = {};
+  if (api === "/api/text") {
+    const q = new URL(url).searchParams;
+    if (q.get("src")) asked.src = q.get("src").slice(0, 160);
+    if (q.get("usage")) asked.usage = q.get("usage").slice(0, 160);
+  }
+  const answer = {
+    t,
+    api,
+    status,
+    ...asked,
+    ...(body?.ok === false || status >= 400 ? { reason: body?.reason, why: body?.why, at: body?.at, error: String(body?.error ?? "").slice(0, 200) } : {}),
+    tokens: Boolean(headers["x-inspa-selection-tokens"]),
+  };
+  if (api === "/api/text") answer.editable = body?.editable;
+  return answer;
+}
+
 /**
  * Why a committed direct edit left every file as it was, from the Inspa server's answers to the page (#969): the text
  * edit it refused (409 busy, 422 stale, ...), or none sent at all. Empty when it said yes, which points at the file
@@ -700,27 +740,16 @@ export async function measure({
       // 422 stale, ...); the answer goes in the trace and in the error.
       const answers = [];
       onTextAnswer = (response) => {
-        const path = (() => {
-          try {
-            return new URL(response.url()).pathname;
-          } catch {
-            return "";
-          }
-        })();
-        if (path !== "/api/text" && path !== "/api/text-edit") return;
         const t = Date.now();
+        const url = response.url();
+        if (!isTextApi(url)) return;
         const status = response.status();
+        const headers = response.request().headers();
         void response
           .json()
           .catch(() => ({}))
           .then((body) => {
-            const answer = {
-              t,
-              api: path,
-              status,
-              ...(body?.ok === false || status >= 400 ? { reason: body?.reason, error: String(body?.error ?? "").slice(0, 200) } : {}),
-            };
-            if (path === "/api/text") answer.editable = body?.editable;
+            const answer = textAnswer({ t, url, status, body, headers });
             answers.push(answer);
             editTrace.push(answer);
           });
