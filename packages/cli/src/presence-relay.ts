@@ -17,7 +17,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename } from "node:path";
-import { credentialsPath, readCredentials, type CloudDeps } from "./cloud-auth.js";
+import { credentialsPath, readCredentials, SIGN_IN_ENDED, type CloudDeps } from "./cloud-auth.js";
 import type { EventBus } from "./event-bus.js";
 import { createPresenceMirror } from "./presence-events.js";
 
@@ -109,14 +109,14 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
   async function upstream(): Promise<Upstream | { off: "signed-out" | "no-workspace" | "error"; message: string }> {
     const env = deps.env ?? process.env;
     const creds = readCredentials(credentialsPath(env));
-    if (!creds) return { off: "signed-out", message: "Sign in to Inspa Cloud (`inspa login`) to see who else is here." };
+    if (!creds) return { off: "signed-out", message: "Sign in to inspa Cloud to see who else is here." };
     let slug = env.INSPA_CLOUD_WORKSPACE || (slugCache?.cloud === creds.cloud ? slugCache.slug : undefined);
     if (slug === undefined) {
       const r = await doFetch(`${creds.cloud}/api/me`, {
         headers: { authorization: `Bearer ${creds.token}`, accept: "application/json" },
         signal: AbortSignal.timeout(10_000),
       });
-      if (r.status === 401) return { off: "signed-out", message: "Your Inspa Cloud sign-in expired. Run `inspa login` again." };
+      if (r.status === 401) return { off: "signed-out", message: SIGN_IN_ENDED };
       if (!r.ok) return { off: "error", message: `Inspa Cloud answered ${r.status}` };
       const body = (await r.json()) as { workspaces?: Array<{ slug?: string }> };
       slug = body.workspaces?.find((w) => typeof w.slug === "string")?.slug ?? null;
@@ -163,7 +163,7 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
       if (ctl.signal.aborted) return;
       return off("error", `Can't reach Inspa Cloud (${e instanceof Error ? e.message : String(e)}).`);
     }
-    if (r.status === 401) return off("signed-out", "Your Inspa Cloud sign-in expired. Run `inspa login` again.");
+    if (r.status === 401) return off("signed-out", SIGN_IN_ENDED);
     if (!r.ok || !r.body) return off("error", `Inspa Cloud answered ${r.status}`);
     const u = up;
     const parse = sseParser((event, data) => {

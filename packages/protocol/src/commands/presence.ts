@@ -207,7 +207,8 @@ export const cloudStatusCommand = defineCommand({
     "Whether this computer is signed in to Inspa Cloud, as whom, and the account's workspaces (cached a minute; `fresh=1` asks again). `error` when the account couldn't be read: the sign-in still shows.",
   request: z.object({ fresh: z.literal("1").optional() }),
   response: z.discriminatedUnion("signedIn", [
-    z.object({ signedIn: z.literal(false) }),
+    /** `signIn`: the editor's own Sign in fixes it (`POST /api/cloud/sign-in`, #1789). */
+    z.object({ signedIn: z.literal(false), signIn: z.literal(true).optional() }),
     z.object({
       signedIn: z.literal(true),
       /** The Cloud's base URL. */
@@ -217,8 +218,67 @@ export const cloudStatusCommand = defineCommand({
       /** The account's plan as Cloud says it (#1062): only "paid" mounts the Cloud bundle. Absent when Cloud didn't answer. */
       plan: z.enum(["free", "paid"]).optional(),
       error: z.string().optional(),
+      /** The token was revoked or expired: signing in again (`POST /api/cloud/sign-in`) fixes it (#1789). */
+      signIn: z.literal(true).optional(),
     }),
   ]),
+});
+
+/**
+ * Where a sign-in from the editor got to (#1789; master doc › E15 FR-17): `signed-out`, `pending` (waiting for Allow in
+ * the browser), `signed-in` (with the account), `expired` (the link ran out) or `error` (cancelled, Cloud refused). Plain
+ * words in `message`; never the token.
+ */
+export const CloudSignInStateSchema = z.enum(["signed-out", "pending", "signed-in", "expired", "error"]);
+export type CloudSignInState = z.infer<typeof CloudSignInStateSchema>;
+
+export const CloudSignInStatusSchema = z.object({
+  state: CloudSignInStateSchema,
+  account: z.object({ cloud: z.string().min(1), name: z.string().nullable(), email: z.string().nullable() }).optional(),
+  message: z.string().optional(),
+});
+export type CloudSignInStatus = z.infer<typeof CloudSignInStatusSchema>;
+
+export const CloudSignInStartedSchema = z.object({
+  /** The page where the person clicks Allow: the editor opens it (the daemon opens nothing). */
+  url: z.string().min(1),
+  /** The code that page shows, for the editor to show beside it. */
+  code: z.string().min(1),
+  /** When the link stops working (ISO 8601). */
+  expiresAt: z.string().min(1),
+});
+export type CloudSignInStarted = z.infer<typeof CloudSignInStartedSchema>;
+
+export const startCloudSignInCommand = defineCommand({
+  name: "presence.startCloudSignIn",
+  group: "presence",
+  method: "POST",
+  path: "/api/cloud/sign-in",
+  summary:
+    "Start signing this computer in to inspa Cloud (the device flow `inspa login` uses): returns the link for the editor to open; the server then waits for Allow and saves the sign-in where `inspa login` does. 502 when Cloud can't be reached or refuses.",
+  request: NoRequestSchema,
+  response: CloudSignInStartedSchema,
+});
+
+export const cloudSignInStatusCommand = defineCommand({
+  name: "presence.cloudSignIn",
+  group: "presence",
+  method: "GET",
+  path: "/api/cloud/sign-in",
+  summary: "Where signing in to inspa Cloud got to: signed-out, pending, signed-in (with the account), expired or error, with a plain-words message.",
+  request: NoRequestSchema,
+  response: CloudSignInStatusSchema,
+});
+
+export const cloudSignOutCommand = defineCommand({
+  name: "presence.cloudSignOut",
+  group: "presence",
+  method: "POST",
+  path: "/api/cloud/sign-out",
+  summary:
+    "Sign this computer out of inspa Cloud: revoke the token on Cloud and delete it here (as `inspa logout`). `message` when Cloud couldn't be told; the sign-in is gone here either way.",
+  request: NoRequestSchema,
+  response: z.object({ ok: z.literal(true), message: z.string().optional() }),
 });
 
 /** At most this many bytes of bundle JSON are taken from Cloud or kept on disk (cli `cloud-bundle.ts`). */
@@ -274,6 +334,9 @@ export const presenceCommands = [
   getSelectionCommand,
   putSelectionCommand,
   cloudStatusCommand,
+  startCloudSignInCommand,
+  cloudSignInStatusCommand,
+  cloudSignOutCommand,
   cloudBundleCommand,
   cloudBundleCacheCommand,
   saveCloudBundleCacheCommand,

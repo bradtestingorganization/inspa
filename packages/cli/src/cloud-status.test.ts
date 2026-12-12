@@ -16,7 +16,7 @@ const reply = (status: number, body: unknown) => (async () => new Response(JSON.
 
 describe("cloudStatus", () => {
   it("is signed out without credentials", async () => {
-    expect(await cloudStatus({ env: env(), fetch: reply(500, {}) })).toEqual({ signedIn: false });
+    expect(await cloudStatus({ env: env(), fetch: reply(500, {}) })).toEqual({ signedIn: false, signIn: true });
   });
 
   it("names the account and its workspaces, and never returns the token", async () => {
@@ -42,6 +42,7 @@ describe("cloudStatus", () => {
     });
     expect(JSON.stringify(status)).not.toContain(token);
     const revoked = await cloudStatus({ env: env(), fetch: reply(401, {}) });
-    expect(revoked).toMatchObject({ signedIn: true, error: expect.stringMatching(/inspa login/) });
+    expect(revoked).toMatchObject({ signedIn: true, signIn: true, error: expect.stringMatching(/Sign in again/) });
+    expect(JSON.stringify(revoked)).not.toMatch(/inspa login/);
   });
 });

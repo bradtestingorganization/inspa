@@ -1,4 +1,5 @@
-import { cloudStatus, type CloudDeps } from "../cloud-auth.js";
+import { cloudStatus, CloudError, type CloudDeps } from "../cloud-auth.js";
+import { createCloudSignIn } from "../cloud-sign-in.js";
 import { asBundle, bundleCachePath, CLOUD_BUNDLE_MAX_BYTES, fetchCloudBundle, readBundleCache, writeBundleCache } from "../cloud-bundle.js";
 import { bodyErrorStatus, readJsonBody } from "../http.js";
 import { isRead, reply, type RouteFactory } from "./types.js";
@@ -17,13 +18,36 @@ const BUNDLE_BODY_MAX = CLOUD_BUNDLE_MAX_BYTES + 64 * 1024;
  * `/api/cloud/bundle` (#1062; master doc › E15 SY-8 "Cloud bundle"): the signed UI bundle from Cloud, passed on
  * unverified (`GET`), and the last verified one kept in the per-user config dir (`GET`/`POST .../cache`). The editor
  * verifies every bundle against the key built into the app; this side never runs one.
+ *
+ * `/api/cloud/sign-in` and `/api/cloud/sign-out` (#1789; master doc › E15 FR-17): sign in from the editor with the
+ * same device flow and credentials file as `inspa login` (`../cloud-sign-in.ts`). `POST` starts it and returns the link
+ * for the editor to open, `GET` is where it got to, `POST .../sign-out` revokes the token and deletes the file.
  */
 export const createCloudRoutes =
   (deps: CloudDeps = {}): RouteFactory =>
   () => {
     let cached: { at: number; body: unknown } | null = null;
     const cacheFile = () => bundleCachePath(deps.env ?? process.env);
+    const signIn = createCloudSignIn(deps);
+    const failed = (res: Parameters<typeof reply>[0]) => (e: unknown) =>
+      reply(res, { error: e instanceof Error ? e.message : String(e) }, e instanceof CloudError ? 502 : 500);
     return (req, res, path) => {
+      if (path === "/api/cloud/sign-in") {
+        cached = null;
+        if (isRead(req)) {
+          void signIn.status().then((body) => reply(res, body), failed(res));
+          return true;
+        }
+        if (req.method !== "POST") return reply(res, { error: "method not allowed" }, 405);
+        void signIn.start().then((body) => reply(res, body), failed(res));
+        return true;
+      }
+      if (path === "/api/cloud/sign-out") {
+        if (req.method !== "POST") return reply(res, { error: "method not allowed" }, 405);
+        cached = null;
+        void signIn.signOut().then((body) => reply(res, body), failed(res));
+        return true;
+      }
       if (path === "/api/cloud/bundle") {
         if (!isRead(req)) return reply(res, { error: "method not allowed" }, 405);
         void fetchCloudBundle(deps).then(

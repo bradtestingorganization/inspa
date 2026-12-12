@@ -233,80 +233,140 @@ async function command(name: CloudCommand, help: string, argv: readonly string[]
   }
 }
 
+/** A device-flow sign-in Cloud started (`POST /api/cli/login/start`): the link to open, its code, how often to poll and when it ends. */
+export interface LoginStart {
+  cloud: string;
+  code: string;
+  url: string;
+  expiresAt: string;
+  intervalMs: number;
+  /** When the code stops working (ms since epoch). */
+  deadline: number;
+}
+
+/** One poll of a sign-in (`POST /api/cli/login/poll`). On `approved` the token is already saved. */
+export type LoginPoll =
+  | { status: "pending" }
+  | { status: "approved"; creds: Credentials; file: string }
+  /** The code ran out: past its deadline (`message` absent) or Cloud said so (410/404, its `message`). */
+  | { status: "expired"; message?: string }
+  | { status: "cancelled" }
+  | { status: "failed"; message: string };
+
+/** The Cloud `inspa login` talks to by default: $INSPA_CLOUD_URL, else {@link DEFAULT_CLOUD_URL}. */
+export const defaultCloud = (env: Env = process.env) => normalizeCloudUrl(env.INSPA_CLOUD_URL || DEFAULT_CLOUD_URL);
+
+/** Start a sign-in on `cloud` for this computer. Throws {@link CloudError} when Cloud can't be reached or refuses. */
+export async function startLogin(deps: CloudDeps, cloud: string): Promise<LoginStart> {
+  const host = (deps.hostname ?? osHostname)() || "unknown computer";
+  const started = await api(deps, cloud, "POST", "/api/cli/login/start", { body: { hostname: host.slice(0, 64) } });
+  if (started.status !== 201 || typeof started.body?.code !== "string") {
+    throw new CloudError(`Inspa Cloud at ${cloud} couldn't start a sign-in: ${messageOf(started)}`);
+  }
+  const { code, url, expiresAt } = started.body as { code: string; url: string; expiresAt: string };
+  const deadline = new Date(expiresAt).getTime() || Date.now() + 10 * 60_000;
+  return { cloud, code, url, expiresAt: new Date(deadline).toISOString(), intervalMs: Math.max(1, Number(started.body.interval) || 2) * 1000, deadline };
+}
+
+/**
+ * Ask Cloud once whether the sign-in was allowed. When it was, write the credentials file (replacing, and revoking best
+ * effort, an older login's token). Throws {@link CloudError} only when Cloud can't be reached.
+ */
+export async function pollLogin(deps: CloudDeps, start: LoginStart): Promise<LoginPoll> {
+  const env = deps.env ?? process.env;
+  const r = await api(deps, start.cloud, "POST", "/api/cli/login/poll", { body: { code: start.code } });
+  if (r.status === 200 && r.body?.status === "approved") {
+    const file = credentialsPath(env);
+    const previous = readCredentials(file);
+    const creds: Credentials = {
+      cloud: start.cloud,
+      token: r.body.secret,
+      tokenId: r.body.token.id,
+      tokenName: r.body.token.name,
+      user: r.body.user,
+      createdAt: new Date().toISOString(),
+    };
+    writeCredentials(file, creds);
+    // Replacing an older login: revoke its token too, best effort, so it doesn't linger.
+    if (previous && previous.token !== creds.token) {
+      await api(deps, previous.cloud, "DELETE", "/api/tokens/current", { token: previous.token }).catch(() => undefined);
+    }
+    return { status: "approved", creds, file };
+  }
+  if (r.status === 200 && r.body?.status === "pending") return Date.now() > start.deadline + 30_000 ? { status: "expired" } : { status: "pending" };
+  if (r.status === 403) return { status: "cancelled" };
+  if (r.status === 410 || r.status === 404) return { status: "expired", message: messageOf(r) };
+  return { status: "failed", message: messageOf(r) };
+}
+
 export function runLogin(argv: readonly string[], io: CloudIO, deps: CloudDeps = {}): Promise<number> {
   return command("login", LOGIN_HELP, argv, io, async (args) => {
     const env = deps.env ?? process.env;
-    const cloud = args.cloud ?? normalizeCloudUrl(env.INSPA_CLOUD_URL || DEFAULT_CLOUD_URL);
-    const host = (deps.hostname ?? osHostname)() || "unknown computer";
-    const started = await api(deps, cloud, "POST", "/api/cli/login/start", { body: { hostname: host.slice(0, 64) } });
-    if (started.status !== 201 || typeof started.body?.code !== "string") {
-      throw new CloudError(`Inspa Cloud at ${cloud} couldn't start a sign-in: ${messageOf(started)}`);
-    }
-    const { code, url } = started.body as { code: string; url: string; interval?: number; expiresAt: string };
-    const intervalMs = Math.max(1, Number(started.body.interval) || 2) * 1000;
-    const deadline = new Date(started.body.expiresAt).getTime() || Date.now() + 10 * 60_000;
+    const start = await startLogin(deps, args.cloud ?? defaultCloud(env));
+    const { cloud, url } = start;
     io.out(`${args.open ? "Opening this link in your browser" : "Open this link in your browser"} to sign in:\n\n  ${url}\n\n`);
     if (args.open) (deps.openBrowser ?? (() => {}))(url);
     io.out(`Waiting for you to click Allow (the link works for 10 minutes)...\n`);
     const sleep = deps.sleep ?? sleepMs;
     for (;;) {
-      const r = await api(deps, cloud, "POST", "/api/cli/login/poll", { body: { code } });
-      if (r.status === 200 && r.body?.status === "approved") {
-        const file = credentialsPath(env);
-        const previous = readCredentials(file);
-        const creds: Credentials = {
-          cloud,
-          token: r.body.secret,
-          tokenId: r.body.token.id,
-          tokenName: r.body.token.name,
-          user: r.body.user,
-          createdAt: new Date().toISOString(),
-        };
-        writeCredentials(file, creds);
-        // Replacing an older login: revoke its token too, best effort, so it doesn't linger.
-        if (previous && previous.token !== creds.token) {
-          await api(deps, previous.cloud, "DELETE", "/api/tokens/current", { token: previous.token }).catch(() => undefined);
-        }
-        io.out(`Signed in to ${cloud} as ${display(creds.user)}.\nToken "${creds.tokenName}" saved to ${file}.\n`);
-        return 0;
+      const r = await pollLogin(deps, start);
+      switch (r.status) {
+        case "approved":
+          io.out(`Signed in to ${cloud} as ${display(r.creds.user)}.\nToken "${r.creds.tokenName}" saved to ${r.file}.\n`);
+          return 0;
+        case "pending":
+          await sleep(start.intervalMs);
+          continue;
+        case "cancelled":
+          throw new CloudError("Sign-in was cancelled in the browser. Nothing was saved.");
+        case "expired":
+          throw new CloudError(r.message ? `${r.message} Nothing was saved.` : "The sign-in link expired. Run `inspa login` again.");
+        case "failed":
+          throw new CloudError(`Sign-in failed: ${r.message}`);
       }
-      if (r.status === 200 && r.body?.status === "pending") {
-        if (Date.now() > deadline + 30_000) throw new CloudError("The sign-in link expired. Run `inspa login` again.");
-        await sleep(intervalMs);
-        continue;
-      }
-      if (r.status === 403) throw new CloudError("Sign-in was cancelled in the browser. Nothing was saved.");
-      if (r.status === 410 || r.status === 404) throw new CloudError(`${messageOf(r)} Nothing was saved.`);
-      throw new CloudError(`Sign-in failed: ${messageOf(r)}`);
     }
   });
 }
 
+/** What signing out did: nothing to do, the token revoked (or already revoked), or the file deleted but the token not revoked. */
+export type SignOutResult =
+  | { status: "not-signed-in" }
+  | { status: "revoked" | "already-revoked"; creds: Credentials; file: string }
+  | { status: "not-revoked"; creds: Credentials; file: string; why: string };
+
+/** Revoke this computer's token on Cloud (`DELETE /api/tokens/current`) and delete the credentials file either way. */
+export async function signOut(deps: CloudDeps = {}): Promise<SignOutResult> {
+  const file = credentialsPath(deps.env ?? process.env);
+  const creds = readCredentials(file);
+  if (!creds) return { status: "not-signed-in" };
+  let revoked: ApiReply | null = null;
+  let unreachable = "";
+  try {
+    revoked = await api(deps, creds.cloud, "DELETE", "/api/tokens/current", { token: creds.token });
+  } catch (e) {
+    if (!(e instanceof CloudError)) throw e;
+    unreachable = e.message;
+  }
+  rmSync(file, { force: true });
+  if (revoked?.status === 204) return { status: "revoked", creds, file };
+  if (revoked?.status === 401) return { status: "already-revoked", creds, file };
+  return { status: "not-revoked", creds, file, why: unreachable || messageOf(revoked!) };
+}
+
 export function runLogout(argv: readonly string[], io: CloudIO, deps: CloudDeps = {}): Promise<number> {
   return command("logout", LOGOUT_HELP, argv, io, async () => {
-    const file = credentialsPath(deps.env ?? process.env);
-    const creds = readCredentials(file);
-    if (!creds) {
+    const r = await signOut(deps);
+    if (r.status === "not-signed-in") {
       io.out("Not signed in to Inspa Cloud. Nothing to do.\n");
       return 0;
     }
-    let revoked: ApiReply | null = null;
-    let unreachable = "";
-    try {
-      revoked = await api(deps, creds.cloud, "DELETE", "/api/tokens/current", { token: creds.token });
-    } catch (e) {
-      if (!(e instanceof CloudError)) throw e;
-      unreachable = e.message;
-    }
-    rmSync(file, { force: true });
-    if (revoked && (revoked.status === 204 || revoked.status === 401)) {
-      io.out(
-        `Signed out of ${creds.cloud}: token "${creds.tokenName}" ${revoked.status === 204 ? "revoked" : "was already revoked"} and deleted from ${file}.\n`,
-      );
+    const { creds, file } = r;
+    if (r.status !== "not-revoked") {
+      io.out(`Signed out of ${creds.cloud}: token "${creds.tokenName}" ${r.status === "revoked" ? "revoked" : "was already revoked"} and deleted from ${file}.\n`);
       return 0;
     }
     io.err(
-      `inspa logout: deleted ${file}, but couldn't revoke the token on ${creds.cloud} (${unreachable || messageOf(revoked!)}).\n` +
+      `inspa logout: deleted ${file}, but couldn't revoke the token on ${creds.cloud} (${r.why}).\n` +
         `It keeps working until it is revoked: delete "${creds.tokenName}" (${creds.tokenId}) with DELETE /api/tokens/${creds.tokenId} while signed in.\n`,
     );
     return 1;
@@ -345,7 +405,15 @@ export interface CloudStatus {
   plan?: "free" | "paid";
   /** Set when the account couldn't be read (offline, revoked): the editor says so, the sign-in still shows. */
   error?: string;
+  /**
+   * Set when signing in would fix it (#1789): signed out, or the token was revoked or expired. The editor offers its own
+   * Sign in (`POST /api/cloud/sign-in`); no message here names a terminal command.
+   */
+  signIn?: true;
 }
+
+/** Plain words for a token Cloud no longer accepts (revoked, or expired), for the editor. */
+export const SIGN_IN_ENDED = "Your inspa Cloud sign-in was revoked or has expired. Sign in again.";
 
 /** Plan names Cloud may use that are not paid. Anything else Cloud names (paid, team, trial, enterprise…) is paid. */
 const FREE_PLANS = new Set(["", "free", "none", "expired", "canceled", "cancelled"]);
@@ -370,11 +438,11 @@ export function planOf(me: unknown): "free" | "paid" {
 /** The sign-in from the credentials file, and the account's workspaces from Cloud (`GET /api/me`) when it answers. */
 export async function cloudStatus(deps: CloudDeps = {}): Promise<CloudStatus> {
   const creds = readCredentials(credentialsPath(deps.env ?? process.env));
-  if (!creds) return { signedIn: false };
+  if (!creds) return { signedIn: false, signIn: true };
   const base: CloudStatus = { signedIn: true, cloud: creds.cloud, user: { name: creds.user?.name ?? null, email: creds.user?.email ?? null } };
   try {
     const r = await api(deps, creds.cloud, "GET", "/api/me", { token: creds.token });
-    if (r.status === 401) return { ...base, error: "Your Inspa Cloud token was revoked or expired. Run `inspa login` again." };
+    if (r.status === 401) return { ...base, error: SIGN_IN_ENDED, signIn: true };
     if (r.status !== 200 || !r.body?.user) return { ...base, error: `Inspa Cloud answered ${r.status}` };
     const u = r.body.user as Credentials["user"];
     const ws = Array.isArray(r.body.workspaces) ? (r.body.workspaces as Array<{ slug?: unknown; name?: unknown; role?: unknown }>) : [];
