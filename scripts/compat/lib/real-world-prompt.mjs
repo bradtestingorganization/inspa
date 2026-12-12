@@ -148,6 +148,22 @@ async function runCounts(page) {
 }
 
 /** Wait until one more run than `base` landed, or one more failed; returns the failure text or null. */
+/**
+ * A prompt request the server refused because of the location the editor sent (`409 { reason: "stale-source" }`,
+ * #1422): which location, and why (`no-token`, `rev`, `mark`...). The run card only says it in words; this names the
+ * place, so the lane bug says which request was refused (#1755). `null` for any other answer.
+ */
+export function editRefusal(status, body) {
+  if (status !== 409 || !body || typeof body !== "object" || body.reason !== "stale-source") return null;
+  return { at: typeof body.at === "string" ? body.at : "", why: typeof body.why === "string" ? body.why : "" };
+}
+
+/** `the run failed: ...` with the refused location in front, when the server refused the prompt's request. */
+export function withRefusal(error, refused) {
+  if (!refused) return error;
+  return `the prompt was refused 409 ${refused.why || "stale-source"}${refused.at ? ` at ${refused.at}` : ""}${error ? ` (${error})` : ""}`;
+}
+
 async function waitLanded(page, base, until) {
   for (; Date.now() < until; await sleep(500)) {
     const now = await runCounts(page);
@@ -236,6 +252,13 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
     });
     // Past the first run: its welcome toast would sit over the composer.
     await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+    // The latest prompt request the server refused over its location (reset before each prompt).
+    let refused = null;
+    page.on("response", async (r) => {
+      if (r.request().method() !== "POST" || new URL(r.url()).pathname !== "/api/edit") return;
+      const found = editRefusal(r.status(), await r.json().catch(() => null));
+      if (found) refused = found;
+    });
     await page.goto(new URL("/?view=editor", url).toString(), {
       waitUntil: "domcontentloaded",
     });
@@ -261,10 +284,12 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       const base = await runCounts(page);
       await page.locator('[data-testid="composer-input"]').first().click();
       await page.keyboard.type(SELECTED_PROMPT);
+      refused = null;
       await page.keyboard.press("Enter");
       const failed = await waitLanded(page, base, deadline);
       await shot("selected-landed");
-      if (failed) throw new Error(failed);
+      if (refused) s.refused = refused;
+      if (failed) throw new Error(withRefusal(failed, refused));
       await until(async () => changedSources(before, snapshotSources(appDir)).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
       s.changedFiles = changedSources(before, snapshotSources(appDir));
       s.shownInFrame = await until(
@@ -320,10 +345,12 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       const base = await runCounts(page);
       await page.keyboard.press("ControlOrMeta+k");
       await page.keyboard.type(OPEN_PROMPT);
+      refused = null;
       await page.keyboard.press("Enter");
       const failed = await waitLanded(page, base, deadline);
       await shot("open-landed");
-      if (failed) throw new Error(failed);
+      if (refused) o.refused = refused;
+      if (failed) throw new Error(withRefusal(failed, refused));
       await until(async () => changedSources(before, snapshotSources(appDir)).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
       o.changedFiles = changedSources(before, snapshotSources(appDir));
       const file = join(appDir, targets.openFile);

@@ -321,3 +321,22 @@ describe("failure text", () => {
     expect(cell.length).toBeLessThanOrEqual(160); // the report cuts a cell at 160
   });
 });
+
+describe("a refused prompt names the location (#1755)", () => {
+  it("reads a 409 stale-source answer to POST /api/edit, and nothing else", async () => {
+    const { editRefusal } = await import("./compat/lib/real-world-prompt.mjs");
+    const body = { ok: false, reason: "stale-source", why: "no-token", at: "src/dashboard/DashboardPage.tsx:14:7", error: "This project runs..." };
+    expect(editRefusal(409, body)).toEqual({ at: "src/dashboard/DashboardPage.tsx:14:7", why: "no-token" });
+    expect(editRefusal(200, body)).toBeNull();
+    expect(editRefusal(409, { ok: false, error: "busy" })).toBeNull();
+    expect(editRefusal(409, null)).toBeNull();
+  });
+  it("puts the refused location in front of the run card's reason, so the report cell keeps it", async () => {
+    const { withRefusal } = await import("./compat/lib/real-world-prompt.mjs");
+    expect(withRefusal("the run failed: busy", null)).toBe("the run failed: busy");
+    const error = withRefusal("the run failed: This project runs without the Inspa build plugin", { at: "src/A.tsx:3:5", why: "no-token" });
+    expect(error).toBe("the prompt was refused 409 no-token at src/A.tsx:3:5 (the run failed: This project runs without the Inspa build plugin)");
+    const cell = promptCell({ ok: false, selected: { ok: false, error }, open: { ok: true } });
+    expect(cell).toContain("409 no-token at src/A.tsx");
+  });
+});
