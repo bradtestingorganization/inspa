@@ -3,7 +3,7 @@
 // `GET /api/events`. Saving a source file hot-updates both tabs (no reload) and the socket says it once, as
 // `hmr.applied` naming that file. Opening the app alone (Vite's greeting) says nothing.
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
@@ -96,6 +96,8 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
       if (ws.url().startsWith(appWs)) ws.on("framereceived", (f) => into.push(String(f.payload)));
     });
   const said = (i: number, type: string) => heard[i]!.filter((m) => m.includes(`"type":"${type}"`)).length;
+  /** "ok" once both tabs heard `n` updates; else what they heard, so a failure shows it. */
+  const bothHeard = (n: number) => () => (said(0, "update") === n && said(1, "update") === n ? "ok" : JSON.stringify(heard));
   const tabs = [await context.newPage(), await context.newPage()];
   for (const [i, tab] of tabs.entries()) {
     heard.push([]);
@@ -113,14 +115,27 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(await hmrEvents()).toEqual([]);
 
   const file = join(app, REL);
-  writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">Status</th>', '<th scope="col">State</th>'));
+  // Saved as one write in place, the same length, so the dev server hears one change. A plain write is a truncate and
+  // then a write, which a busy dev server can hear as two changes and send as two updates. (Not a temp file renamed
+  // over it: on Linux the project watcher stops hearing a file once it is replaced that way, an engine bug filed from #1701.)
+  const save = (from: string, to: string) => {
+    const next = Buffer.from(readFileSync(file, "utf8").replace(from, to));
+    expect(next.length, "a same-length edit").toBe(statSync(file).size);
+    const fd = openSync(file, "r+");
+    try {
+      writeSync(fd, next, 0, next.length, 0);
+    } finally {
+      closeSync(fd);
+    }
+  };
+  save('<th scope="col">Status</th>', '<th scope="col">State </th>');
 
   for (const tab of tabs) {
     await expect(tab.getByRole("columnheader", { name: "State" })).toBeVisible({ timeout: 30_000 });
     expect(await tab.evaluate(() => (window as unknown as { kept_?: boolean }).kept_), "hot update, not a reload").toBe(true);
   }
   // Both tabs heard the update, so the daemon has had both copies; past the fence, every event for them is here.
-  await expect.poll(() => [said(0, "update"), said(1, "update")], { timeout: 10_000, message: log }).toEqual([1, 1]);
+  await expect.poll(bothHeard(1), { timeout: 10_000 }).toBe("ok");
   await fence();
   const events = await hmrEvents();
   expect(events, JSON.stringify(await hmrSaid())).toHaveLength(1);
@@ -131,9 +146,9 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(changed.map((f) => f.event!.by)).toEqual(["outside"]);
 
   // A second save is a second update.
-  writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">State</th>', '<th scope="col">Status</th>'));
+  save('<th scope="col">State </th>', '<th scope="col">Status</th>');
   for (const tab of tabs) await expect(tab.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => [said(0, "update"), said(1, "update")], { timeout: 10_000, message: log }).toEqual([2, 2]);
+  await expect.poll(bothHeard(2), { timeout: 10_000 }).toBe("ok");
   await fence();
   const after = await hmrEvents();
   expect(after, JSON.stringify(await hmrSaid())).toHaveLength(2);
