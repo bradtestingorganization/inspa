@@ -22,7 +22,10 @@ Label it `drain` to stop new claims: open PRs still land.
                                                       # merge-check.yml (one `check` job on main plus the PR's head) and
                                                       # return PENDING; a later pr-merge merges that head when the run is
                                                       # green (#402). INSPA_MERGE_OVERLAP=off (env var or repo Actions
-                                                      # variable) turns that check off
+                                                      # variable) turns that check off. With a merge queue it prints
+                                                      # QUEUED only once GitHub shows the entry (auto-merge on, a queue
+                                                      # event or a merge group of its own), else STUCK or DROPPED with
+                                                      # the evidence, and MAIN_RED_FIX for a bug PR while main is red
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"   # its holder (or the holder's orchestrator) only, else NOT_HOLDER
   python3 tools/board.py move 12 todo --note "why"   # same terms as release (#1459); also: move 12 in-review
@@ -33,18 +36,29 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py create --title "..." --body "..." --lane engine --priority P2
   python3 tools/board.py show 12 | pr-diff 40 | unlabel 40 changes-requested | merged --lane kit | held | ci-log 40 | ci-log main
 
+  python3 tools/board.py api-calls --hours 24          # top REST callers (by subcommand, by endpoint) from the call log
+
 Use these instead of `gh issue ...` / `gh pr ...`: those subcommands use GraphQL, which cloud sessions block.
+
+REST quota (#1605): the token is shared by every session (5000 calls/h). Every GET stores its ETag and sends it back
+as If-None-Match; a 304 Not Modified costs no quota and returns the cached body. Cache and call log live in
+INSPA_BOARD_CACHE (default $TMPDIR/inspa-board-<uid>); the log file is INSPA_BOARD_LOG (default calls.jsonl there).
+pr-wait / pr-merge poll a pending head every 30 s twice, then every 2 min three times, then every 5 min, up to
+--minutes. Under 500 calls remaining pr-wait and pr-merge refuse with one line (single reads still work); under 100
+every command waits for the quota's reset instead of failing mid-way.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 LANES = ["platform", "engine", "editor", "kit", "drafts"]
@@ -57,10 +71,16 @@ PRIO = {"P1": 1, "P2": 2, "P3": 3}
 WIP_LIMIT = int(os.environ.get("INSPA_WIP_LIMIT") or 20)
 # The CI verdict (#265) covers every check run on the head, not only these: any run that concluded red makes it RED,
 # any still queued or running makes it PENDING. These must also be there and succeed, so a head whose ci workflow has
-# not started yet, or whose e2e shards are not created yet, is PENDING rather than GREEN. They are the ci jobs that
-# run on every PR and merge group; `desktop` (skipped on merge groups) and any other run count when present.
-# `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded (e2e/perf-budgets.json).
-REQUIRED_CHECKS = ["check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)"]
+# not started yet is PENDING rather than GREEN. `desktop` (skipped on merge groups) and any other run count when
+# present. `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded
+# (e2e/perf-budgets.json). Since #1687 ci.yml's `plan` job decides which e2e shards and whether perf start: a job with
+# nothing to run is skipped at job level and takes no runner, so `perf` may conclude `skipped` (SKIP_OK; the ruleset
+# counts a skipped job as passing too), and the shards are `e2e (N)` for the planned ones only, or one skipped `e2e`
+# (a skipped matrix job keeps its unexpanded name) when none runs. GitHub creates them all when `plan` finishes, so
+# at least one run named E2E or `E2E (N)` must be there (else PENDING) and every one that is there must pass.
+REQUIRED_CHECKS = ["check", "plan", "perf"]
+SKIP_OK = {"perf"}
+E2E = "e2e"
 WAITING = {None, "missing", "queued", "in_progress", "pending", "requested", "waiting"}
 PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes when skipped or neutral too
 FAST = {"P3", "bug", "docs"}  # kept for older callers; since 29 Nov every PR merges on green CI, no QA review
@@ -74,8 +94,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # red was the decisions.test.ts timing flake #1316 fixed. That window is open again. What slips through it shows up in
 # main-e2e (every 2 h: e2e, unit, perf) and in the next overlapping PR's merge-check on main plus that PR, which is
 # held, not sent back, while base_red says main is red. With one run per head, a green PR that main outran has no
-# budget left, so it is never a batch mate (#655) and batches no longer form; the batch code stays for a higher cap.
-# Raise this back to 2 if `--merge-check` shows a red on main that a recheck would have caught.
+# budget left, so it is never a batch mate (#655). Since #1642 a head's FIRST check is the batch instead: a green PR
+# that needs a check and has none yet is a batch mate, so two or more such PRs on the same main share one run (up to
+# MAX_BATCH) without raising this cap. A red batch sends its members back to a run of their own (red_last below),
+# which the budget never blocks. Raise this back to 2 if `--merge-check` shows a red on main that a recheck would have
+# caught.
 MAX_CHECKS = 1
 COMPARE_FILE_CAP = 300  # GitHub's compare reply lists at most this many files; a full list may be cut, so it overlaps
 LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
@@ -114,20 +137,166 @@ def repo() -> str:
     return f"{m.group(1)}/{m.group(2)}"
 
 
+# #1605: board.py stays inside the shared token's REST quota (5000/h). Every GET keeps its ETag and sends it back as
+# If-None-Match: a 304 does not count against the primary rate limit and returns the cached body. Every call is logged
+# (one JSONL line: when, who, which subcommand, endpoint, status, remaining) so `api-calls` can name the top callers.
+# Under QUOTA_POLL_FLOOR remaining, polling commands (pr-wait, pr-merge) refuse to start and a running poll stops;
+# under QUOTA_WAIT_FLOOR every command waits for the reset instead of failing mid-way.
+QUOTA_POLL_FLOOR = 500
+QUOTA_WAIT_FLOOR = 100
+POLLING_COMMANDS = {"pr-wait", "pr-merge"}
+QUOTA = {"remaining": None, "reset": None, "warned": False}
+COMMAND = {"name": None}
+HEAD_SPLIT = re.compile(r"\r?\n\r?\n")
+
+
+def cache_dir() -> pathlib.Path:
+    d = os.environ.get("INSPA_BOARD_CACHE") or os.path.join(tempfile.gettempdir(), f"inspa-board-{os.getuid()}")
+    p = pathlib.Path(d)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def call_log() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("INSPA_BOARD_LOG") or cache_dir() / "calls.jsonl")
+
+
+def split_response(raw: str) -> tuple[int | None, dict, str]:
+    """`gh api -i` output: status line, headers, blank line, body. Returns (status, {lowercased header: value}, body).
+    Output without a status line (a stub, an old gh) is all body."""
+    if not raw.startswith("HTTP/"):
+        return None, {}, raw
+    m = HEAD_SPLIT.search(raw)
+    head, body = (raw[:m.start()], raw[m.end():]) if m else (raw, "")
+    lines = head.splitlines()
+    try:
+        status = int(lines[0].split()[1])
+    except (IndexError, ValueError):
+        status = None
+    headers = {}
+    for line in lines[1:]:
+        k, sep, v = line.partition(":")
+        if sep:
+            headers[k.strip().lower()] = v.strip()
+    return status, headers, body
+
+
+def etag_file(path: str) -> pathlib.Path:
+    return cache_dir() / (hashlib.sha1(f"{repo_key()}|{path}".encode()).hexdigest() + ".json")
+
+
+def repo_key() -> str:
+    return os.environ.get("INSPA_REPO") or ""
+
+
+def read_etag(path: str) -> dict | None:
+    try:
+        return json.loads(etag_file(path).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def write_etag(path: str, etag: str, body: str) -> None:
+    f = etag_file(path)
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps({"etag": etag, "body": body}))
+        os.replace(tmp, f)
+    except OSError:
+        pass
+
+
+def log_call(method: str, path: str, status: int | None, headers: dict) -> None:
+    rec = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "agent": agent_id(),
+           "cmd": COMMAND["name"], "method": method, "endpoint": endpoint_of(path), "status": status,
+           "remaining": headers.get("x-ratelimit-remaining")}
+    try:
+        with open(call_log(), "a") as f:
+            f.write(json.dumps(rec) + "\n")
+    except OSError:
+        pass
+
+
+def endpoint_of(path: str) -> str:
+    """The endpoint shape of a path, for counting: numbers and shas become placeholders, the query is dropped."""
+    p = re.sub(r"^repos/[^/]+/[^/]+/", "", path.split("?")[0])
+    p = re.sub(r"/[0-9a-f]{40}(?=/|$)", "/{sha}", p)
+    return re.sub(r"/\d+(?=/|$)", "/{n}", p)
+
+
+def note_quota(headers: dict) -> None:
+    try:
+        QUOTA["remaining"] = int(headers["x-ratelimit-remaining"])
+        QUOTA["reset"] = int(headers["x-ratelimit-reset"])
+    except (KeyError, ValueError):
+        pass
+
+
+def guard_quota() -> None:
+    """Before a call: under QUOTA_WAIT_FLOOR wait for the reset (with one line saying so); under QUOTA_POLL_FLOOR say
+    once that polling is off. Only knows the quota after the first call of the run."""
+    left, reset = QUOTA["remaining"], QUOTA["reset"]
+    if left is None:
+        return
+    if left < QUOTA_WAIT_FLOOR and reset:
+        wait = max(0, reset - int(time.time())) + 1
+        print(f"board: GitHub REST quota at {left} (< {QUOTA_WAIT_FLOOR}); waiting {wait}s for the reset at "
+              f"{dt.datetime.fromtimestamp(reset, dt.timezone.utc):%H:%M:%S} UTC (#1605)", file=sys.stderr)
+        time.sleep(wait)
+        QUOTA["remaining"] = None
+        return
+    if left < QUOTA_POLL_FLOOR and not QUOTA["warned"]:
+        QUOTA["warned"] = True
+        print(f"board: GitHub REST quota at {left} (< {QUOTA_POLL_FLOOR}); polling commands refuse until the reset "
+              f"(#1605)", file=sys.stderr)
+
+
+def low_quota() -> bool:
+    return QUOTA["remaining"] is not None and QUOTA["remaining"] < QUOTA_POLL_FLOOR
+
+
+def refuse_polling(cmd: str) -> None:
+    """Before pr-wait / pr-merge start: read /rate_limit (it costs no quota) and stop with one line when under
+    QUOTA_POLL_FLOOR, so a polling command never starts on a token other sessions need for single reads."""
+    try:
+        core = (gh("GET", "rate_limit") or {}).get("resources", {}).get("core", {})
+        QUOTA["remaining"], QUOTA["reset"] = int(core["remaining"]), int(core["reset"])
+    except (RuntimeError, KeyError, TypeError, ValueError):
+        return
+    if low_quota():
+        reset = dt.datetime.fromtimestamp(QUOTA["reset"], dt.timezone.utc)
+        sys.exit(f"board: GitHub REST quota at {QUOTA['remaining']} (< {QUOTA_POLL_FLOOR}); `{cmd}` polls, so it "
+                 f"refuses until the reset at {reset:%H:%M} UTC. Single reads (show, list, status-get) still work (#1605)")
+
+
 def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
-    args = ["gh", "api", "-X", method, path, "-H", "Accept: application/vnd.github+json"]
+    args = ["gh", "api", "-i", "-X", method, path, "-H", "Accept: application/vnd.github+json"]
+    cached = read_etag(path) if method == "GET" and body is None else None
+    if cached and cached.get("etag"):
+        args += ["-H", f"If-None-Match: {cached['etag']}"]
     if body is not None:
         args += ["--input", "-"]
     for attempt in range(4):
+        guard_quota()
         r = subprocess.run(args, input=json.dumps(body) if body is not None else None, capture_output=True, text=True)
-        if r.returncode == 0:
-            return json.loads(r.stdout) if r.stdout.strip() else None
-        if ok404 and ("404" in r.stderr or "Not Found" in r.stderr):
+        status, headers, text = split_response(r.stdout)
+        note_quota(headers)
+        log_call(method, path, status, headers)
+        if status == 304 and cached:
+            text = cached["body"]
+        elif r.returncode == 0 and status is not None and headers.get("etag") and method == "GET" and body is None:
+            write_etag(path, headers["etag"], text)
+        if r.returncode == 0 or (status == 304 and cached):
+            return json.loads(text) if text.strip() else None
+        if ok404 and (status == 404 or "404" in r.stderr or "Not Found" in r.stderr):
             return None
+        limited = status in (403, 429) and headers.get("x-ratelimit-remaining") == "0"
+        if limited and attempt < 3:
+            continue  # guard_quota waits for the reset before the retry
         if any(s in r.stderr for s in ("502", "503", "timeout", "rate limit")) and attempt < 3:
             time.sleep(2 ** attempt * 3)
             continue
-        raise RuntimeError(f"gh api {method} {path}: {r.stderr.strip() or r.stdout.strip()}")
+        raise RuntimeError(f"gh api {method} {path}: {r.stderr.strip() or text.strip()}")
 
 
 def R(path: str) -> str:
@@ -620,8 +789,10 @@ def verdict(c: dict) -> tuple[str, dict]:
     bad = {}
     for k in sorted(set(c) | set(REQUIRED_CHECKS)):
         v = c.get(k) or "missing"
-        if v != "success" and (k in REQUIRED_CHECKS or v not in PASSED):
+        if v != "success" and (k in REQUIRED_CHECKS or v not in PASSED) and not (k in SKIP_OK and v == "skipped"):
             bad[k] = v
+    if not any(k == E2E or k.startswith(f"{E2E} (") for k in c):
+        bad[E2E] = "missing"
     if any(v not in WAITING for v in bad.values()):
         return "RED", bad
     return ("PENDING" if bad else "GREEN"), bad
@@ -643,12 +814,25 @@ def wait_head(n: int, minutes: int, sha: str | None = None) -> tuple[str, dict]:
     """Wait until a head has a verdict (or the time is up); returns (that head's sha, its check runs). With `sha` it
     judges that commit only, never whatever the PR's head is by then (#402: a branch just updated onto main)."""
     deadline = time.time() + minutes * 60
+    polls = 0
     while True:
         head = sha or gh("GET", R(f"pulls/{n}"))["head"]["sha"]
         c = checks_of(head)
-        if verdict(c)[0] != "PENDING" or time.time() > deadline:
+        left = deadline - time.time()
+        if verdict(c)[0] != "PENDING" or left <= 0:
             return head, c
-        time.sleep(30)
+        if low_quota():
+            print(f"board: GitHub REST quota at {QUOTA['remaining']} (< {QUOTA_POLL_FLOOR}); stopped polling #{n}, "
+                  "still PENDING (#1605)", file=sys.stderr)
+            return head, c
+        time.sleep(min(poll_delay(polls), left))
+        polls += 1
+
+
+def poll_delay(polls: int) -> int:
+    """#1605: seconds before the next poll of a head that is still PENDING: 30 s twice, then 2 min three times, then
+    every 5 min. CI takes 15-40 min, so a 30 s loop mostly read the same pending runs (with ETags, as cheap 304s)."""
+    return 30 if polls < 2 else 120 if polls < 5 else 300
 
 
 def wait_checks(n: int, minutes: int) -> dict:
@@ -686,16 +870,9 @@ def cmd_pr_merge(a):
         print(f"{state}: {bad}")
         return
     if merge_queue_required(base):
-        how = enqueue(pr)
-        if how:
-            print(f"path: merge queue on {base} ({how})")
-            t = ticket_of_pr(pr)
-            if t:
-                comment(t, f"PR #{a.number} added to the merge queue; it merges when its merge group's checks pass.")
-            print(f"QUEUED #{a.number}")
+        sweep_stale_groups()  # #1737: runs of dropped groups give their runners back before this PR's group queues
+        if queue_merge(a, pr, base):
             return
-        print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
-              "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
     # #402: with no queue, the PR's checks ran on the branch alone. If main moved since the PR's base in a package the
     # PR touches or depends on (or the other way round), run `check` once more on main plus the PR: the one job of
     # merge-check.yml, not the PR's whole CI, on the PR's head as it is (no update-branch, so no new push and no second
@@ -931,7 +1108,7 @@ def still_free(mates: list[tuple[int, str]], base: str, tip: str) -> list[tuple[
             k = latest_check(check_history(m), head)
         except RuntimeError:
             continue
-        if k and k["base"] != tip:
+        if not k or k["base"] != tip:  # #1642: a mate with no check yet is free until a marker names it
             out.append((m, head))
     return out
 
@@ -1017,9 +1194,11 @@ def taken(n: int, sha: str, base: str, tip: str) -> bool:
 
 def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
     """The other open PRs that wait on a check now (#655), [(pr, head)], at most MAX_BATCH - 1, lowest numbers first:
-    green on their own CI, their head's latest merge-check green but on an older main than `tip`, something
-    overlapping has landed since, budget left, and no red batch for that head. Those would each dispatch a run of
-    their own on their next pr-merge; one batch run covers them all. Anything unreadable leaves that PR out."""
+    green on their own CI, no red batch for that head, and either (#1642) no merge-check for that head yet while
+    `base` moved since its base in a package it touches or depends on (its first pr-merge would dispatch a run of its
+    own), or its head's latest merge-check green but on an older main than `tip`, something overlapping has landed
+    since, and budget left. Those would each dispatch a run of their own on their next pr-merge; one batch run covers
+    them all. Anything unreadable leaves that PR out."""
     out = []
     try:
         open_prs = sorted(prs(), key=lambda p: p["number"])
@@ -1038,7 +1217,18 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
         try:
             hist = check_history(m)
             k = latest_check(hist, head)
-            if not k or k["base"] == tip or head in hist["batch_red_heads"]:
+            if head in hist["batch_red_heads"]:
+                continue
+            if not k:
+                # #1642: no check of its own yet. It is a mate when it is green and its first pr-merge would dispatch
+                # a run (main moved since its base where it overlaps): the batch is that first run, so the one-run
+                # budget (MAX_CHECKS) is not raised. Only a red batch hides a run from latest_check: left out above.
+                if verdict(checks_of(head))[0] != "GREEN" or not overlap_with_base(m, head, base)[1] \
+                        or gh("GET", R(f"pulls/{m}")).get("mergeable") is False:  # its own pr-merge sends it back
+                    continue
+                out.append((m, head))
+                continue
+            if k["base"] == tip:
                 continue
             used = [c for c in hist["checks"] if c["head"] == head and (c["head"], c["base"]) not in hist["main_red"]]
             if len(used) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
@@ -1668,6 +1858,84 @@ def merge_queue_required(branch: str) -> bool:
     return any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
 
 
+QUEUE_PREFIX = "gh-readonly-queue/"  # a merge group's branch: gh-readonly-queue/<base>/pr-<n>-<sha>
+ACTIVE_RUN = {"queued", "in_progress", "waiting", "pending", "requested"}
+SWEEP_QUOTA_FLOOR = 300  # REST calls left this hour below which the sweep does nothing (#1605: the quota is shared)
+SWEEP_MAX_CANCELS = 40  # cancels in one sweep at most
+
+
+def rest_left() -> int | None:
+    """REST core calls left this hour, or None when unknown. GET /rate_limit does not count against the quota."""
+    try:
+        return int(((gh("GET", "rate_limit") or {}).get("resources") or {}).get("core", {}).get("remaining"))
+    except (RuntimeError, TypeError, ValueError):
+        return None
+
+
+def stale_group_runs(runs: list[dict], live: set[str]) -> list[dict]:
+    """The merge-group runs in `runs` still queued or running whose branch is not in `live` (live queue branch names,
+    without refs/heads/): the queue dropped their group, so their result can never be used (#1737)."""
+    return [r for r in runs if r.get("event") == "merge_group" and r.get("status") in ACTIVE_RUN
+            and (r.get("head_branch") or "").startswith(QUEUE_PREFIX) and r["head_branch"] not in live]
+
+
+def live_queue_branches() -> set[str] | None:
+    """The merge-queue branches that exist now, from one matching-refs call; None when the answer can't be trusted
+    (an error, or a full page that may be cut)."""
+    try:
+        refs = gh("GET", R("git/matching-refs/heads/" + QUEUE_PREFIX.rstrip("/") + "?per_page=100"))
+    except RuntimeError as e:
+        print(f"ci-sweep: queue refs unreadable, nothing cancelled: {str(e)[:200]}")
+        return None
+    if not isinstance(refs, list) or len(refs) >= 100:
+        print("ci-sweep: queue refs answer was not a full list, nothing cancelled")
+        return None
+    return {r["ref"].removeprefix("refs/heads/") for r in refs if isinstance(r, dict) and r.get("ref")}
+
+
+def sweep_stale_groups(dry_run: bool = False, floor: int = SWEEP_QUOTA_FLOOR, cap: int = SWEEP_MAX_CANCELS) -> list[int]:
+    """#1737: cancel ci.yml merge-group runs that are queued or running for a merge group the queue already dropped
+    (ci.yml keys merge groups on their own ref, so nothing else cancels them; a queued one never reaches its own
+    self-cancel step). Two REST calls (the newest 100 merge-group runs, then the live queue refs, in that order, so
+    a ref missing after the list really is gone) plus one cancel per stale run, at most `cap`; nothing at all when
+    fewer than `floor` calls are left this hour. Never raises: pr-merge and reap call it on their way. Returns the
+    run ids cancelled (or, with dry_run, that would be)."""
+    try:
+        left = rest_left()
+        if left is not None and left < floor:
+            print(f"ci-sweep: skipped, {left} REST calls left this hour (floor {floor})")
+            return []
+        got = gh("GET", R("actions/workflows/ci.yml/runs?event=merge_group&per_page=100")) or {}
+        runs = [r for r in got.get("workflow_runs", []) if r.get("status") in ACTIVE_RUN]
+        if not runs:
+            return []
+        live = live_queue_branches()
+        if live is None:
+            return []
+        stale = stale_group_runs(runs, live)[:cap]
+        done = []
+        for r in stale:
+            if dry_run:
+                done.append(r["id"])
+                continue
+            try:
+                gh("POST", R(f"actions/runs/{r['id']}/cancel"))
+                done.append(r["id"])
+            except RuntimeError as e:  # 409: it finished meanwhile
+                print(f"ci-sweep: run {r['id']} not cancelled: {str(e)[:160]}")
+        verb = "would cancel" if dry_run else "cancelled"
+        print(f"ci-sweep: {len(runs)} merge-group runs queued or running, {len(live)} live groups; {verb} "
+              f"{len(done)} for gone groups" + (f": {', '.join(map(str, done))}" if done else ""))
+        return done
+    except Exception as e:  # noqa: BLE001 (the sweep must never break the command it rides on)
+        print(f"ci-sweep: failed, nothing more cancelled: {str(e)[:200]}")
+        return []
+
+
+def cmd_ci_sweep(a):
+    sweep_stale_groups(dry_run=a.dry_run)
+
+
 def graphql(query: str, **variables) -> dict:
     args = ["gh", "api", "graphql", "-f", f"query={query}"]
     for k, v in variables.items():
@@ -1697,6 +1965,216 @@ def enqueue(pr) -> str | None:
     except RuntimeError as e:
         print(f"enqueue: auto-merge route refused: {str(e)[:200]}")
     return None
+
+
+# #1744: an enqueue call that returns OK is not proof that the queue will run the PR. #1698 was "QUEUED" three times
+# while no merge group was ever built for it, and auto-merge was null. pr-merge now reads what GitHub shows (REST only:
+# the PR's auto_merge, its timeline's queue events, and the merge_group workflow runs, whose branch names the PR) and
+# says QUEUED only with that evidence.
+QUEUE_EVENTS = {"added_to_merge_queue", "removed_from_merge_queue", "auto_merge_enabled", "auto_merge_disabled"}
+QUEUE_BRANCH = re.compile(r"gh-readonly-queue/.+/pr-(\d+)-\w+$")
+STUCK_MINUTES = 15  # in the queue this long with no merge group of its own: STUCK
+REBUILD_MINUTES = 5  # the queue rebuilds a group within a minute when an entry ahead fails; after this it is dropped
+LOOKBACK_HOURS = 3  # how far back to look for merge groups when nothing says when the PR entered
+CONFIRM_MINUTES = 2  # pr-merge's default wait for GitHub to show an entry after it enqueued
+RED_GROUPS = 3  # this many newest finished groups of other PRs all red reads as "main is red"
+PAGES = 3  # at most this many pages of 100 per listing, to spare the shared token's quota
+
+
+def iso(t: dt.datetime) -> str:
+    return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def queue_events(n: int) -> list:
+    """PR n's merge-queue and auto-merge timeline events, oldest first."""
+    out = []
+    for page in range(1, PAGES + 1):
+        got = gh("GET", R(f"issues/{n}/timeline?per_page=100&page={page}")) or []
+        out += [e for e in got if e.get("event") in QUEUE_EVENTS]
+        if len(got) < 100:
+            break
+    return out
+
+
+def group_runs(since: dt.datetime) -> list:
+    """merge_group workflow runs created since `since`, newest first."""
+    out = []
+    for page in range(1, PAGES + 1):
+        got = gh("GET", R(f"actions/runs?event=merge_group&created=>={iso(since)}&per_page=100&page={page}")) or {}
+        runs = got.get("workflow_runs") or []
+        out += runs
+        if len(runs) < 100:
+            break
+    return out
+
+
+def group_pr(run: dict) -> int | None:
+    m = QUEUE_BRANCH.match(run.get("head_branch") or "")
+    return int(m.group(1)) if m else None
+
+
+def minutes_since(t: dt.datetime) -> int:
+    return int((now() - t).total_seconds() // 60)
+
+
+def queue_state(n: int, base: str, since: dt.datetime | None = None) -> dict:
+    """What GitHub shows of PR n in `base`'s merge queue: {state, why, groups (every merge group run read)}. With
+    `since` (when pr-merge just enqueued it), only evidence from then on counts as the entry. States:
+    MERGED; IN_GROUP (a merge group of its own is running, or passed); WAITING (entered less than STUCK_MINUTES ago,
+    or its last group failed less than REBUILD_MINUTES ago, no group yet); STUCK (entered longer ago and no group of
+    its own since); DROPPED (its last group failed and none followed, or removed / auto-merge turned off); ABSENT."""
+    pull = gh("GET", R(f"pulls/{n}"))
+    if pull.get("merged"):
+        return {"state": "MERGED", "why": "GitHub shows it merged", "groups": []}
+    events = queue_events(n)
+    last = {}
+    for e in events:
+        last[e["event"]] = e
+    added, removed = last.get("added_to_merge_queue"), last.get("removed_from_merge_queue")
+    am_on, am_off = last.get("auto_merge_enabled"), last.get("auto_merge_disabled")
+    at = lambda e: parse_time(e["created_at"])  # noqa: E731
+    who = lambda e: (e.get("actor") or {}).get("login") or "?"  # noqa: E731
+    fresh = lambda e: e is not None and (since is None or at(e) >= since)  # noqa: E731
+    entered, how = None, ""
+    if fresh(added) and not (removed and at(removed) >= at(added)):
+        entered, how = at(added), f"added_to_merge_queue at {added['created_at']} by {who(added)}"
+    elif pull.get("auto_merge"):
+        by = ((pull["auto_merge"] or {}).get("enabled_by") or {}).get("login") or "?"
+        entered = at(am_on) if fresh(am_on) else (since or now())
+        how = f"auto-merge on (enabled by {by})"
+    known = [t for t in (entered, since) if t is not None]
+    window = min(known) if known else now() - dt.timedelta(hours=LOOKBACK_HOURS)
+    groups = group_runs(window - dt.timedelta(minutes=1))
+    floor = since or entered
+    mine = [r for r in groups if group_pr(r) == n and (floor is None or parse_time(r["created_at"]) >= floor
+                                                        - dt.timedelta(minutes=1))]
+    mine.sort(key=lambda r: r["created_at"], reverse=True)
+    out = lambda state, why: {"state": state, "why": why, "groups": groups}  # noqa: E731
+    live = [r for r in mine if r.get("status") != "completed"]
+    if live:
+        return out("IN_GROUP", f"its merge group is {live[0].get('status')}: {live[0].get('html_url')} "
+                               f"(created {live[0]['created_at']})")
+    if mine and mine[0].get("conclusion") in PASSED:
+        return out("IN_GROUP", f"its merge group passed: {mine[0].get('html_url')}; GitHub merges it")
+    am = "on" if pull.get("auto_merge") else "null"
+    if mine:  # its newest group finished red and no group of its own follows it
+        g = mine[0]
+        age = minutes_since(parse_time(g["created_at"]))
+        why = (f"its last merge group failed ({g.get('conclusion')}, {g.get('html_url')}, created {g['created_at']}, "
+               f"{age} min ago) and none has run for it since; auto_merge is {am}")
+        return out("WAITING" if age < REBUILD_MINUTES else "DROPPED", why)
+    if entered:
+        age = minutes_since(entered)
+        if age < STUCK_MINUTES:
+            return out("WAITING", f"in the queue: {how}, {age} min ago; no merge group yet")
+        others = [r for r in groups if parse_time(r["created_at"]) >= entered and group_pr(r) not in (None, n)]
+        prs = sorted({group_pr(r) for r in others})
+        shown = ", ".join(f"#{p}" for p in prs[:8]) + (", ..." if len(prs) > 8 else "")
+        return out("STUCK", f"{how}, {age} min ago, and no merge group has run for it since; {len(others)} merge "
+                            f"group runs for {len(prs)} other PRs ran meanwhile ({shown or 'none'}); "
+                            f"auto_merge is {am}")
+    if fresh(removed) and added and at(removed) >= at(added):
+        return out("DROPPED", f"removed_from_merge_queue at {removed['created_at']} by {who(removed)}")
+    if fresh(am_off) and not pull.get("auto_merge"):
+        return out("DROPPED", f"auto-merge turned off at {am_off['created_at']} by {who(am_off)}")
+    return out("ABSENT", "not in the queue: auto_merge is null, no merge queue entry in its timeline"
+                         + (f" since {iso(since)}" if since else "") + ", and no merge group of its own")
+
+
+def main_red_fix(pr, base: str, groups: list) -> str | None:
+    """#1744: when `base` is red and this PR is labelled bug, its own green checks (which ran on base plus the PR)
+    say it likely fixes base, and every other PR's merge group fails until it lands. Says so, or None."""
+    if "bug" not in labels_of(pr):
+        return None
+    why, seems = base_red(base), "is"
+    if not why:
+        seems, seen, red = "looks", set(), []
+        for r in sorted(groups, key=lambda r: r["created_at"], reverse=True):
+            p = group_pr(r)
+            if p in (None, pr["number"]) or p in seen or r.get("status") != "completed" \
+                    or r.get("conclusion") in ("cancelled", "skipped"):
+                continue
+            seen.add(p)
+            red.append(r)
+            if len(red) == RED_GROUPS:
+                break
+        if len(red) == RED_GROUPS and all(r.get("conclusion") not in PASSED for r in red):
+            why = (f"the last {RED_GROUPS} finished merge groups of other PRs all failed: "
+                   + ", ".join(f"#{group_pr(r)} {r.get('html_url')}" for r in red))
+    if not why:
+        return None
+    return (f"MAIN_RED_FIX: {base} {seems} red ({why}). #{pr['number']} is labelled bug and its own checks, which ran on "
+            f"{base} plus this PR, are green, so it likely fixes {base}; other PRs' merge groups fail until it lands. "
+            f"Recommend: merge it directly (an admin can bypass the queue rule) or jump the queue (GraphQL "
+            f"enqueuePullRequest with jump: true, or Jump the queue in the GitHub UI).")
+
+
+def confirm_entry(n: int, base: str, since: dt.datetime, minutes: float) -> dict:
+    """After an enqueue: wait up to `minutes` for GitHub to show the entry (MERGED, IN_GROUP or a fresh WAITING)."""
+    deadline = time.time() + minutes * 60
+    while True:
+        q = queue_state(n, base, since)
+        if q["state"] in ("MERGED", "IN_GROUP", "WAITING") or time.time() >= deadline:
+            return q
+        time.sleep(30)
+
+
+def queue_merge(a, pr, base: str) -> bool:
+    """The merge-queue path of pr-merge (#128, #1744). Prints what GitHub shows, never just that the call went
+    through: QUEUED (with the evidence), MERGED, STUCK or DROPPED (with the reason). False when no enqueue route
+    works here, so the caller tries a direct merge."""
+    n = pr["number"]
+    t = ticket_of_pr(pr)
+    q = queue_state(n, base)
+    if q["state"] == "MERGED":
+        print(f"MERGED #{n} (by the merge queue)")
+        return True
+    if q["state"] in ("IN_GROUP", "WAITING"):
+        print(f"path: merge queue on {base} (already in it, not enqueued again)")
+        print(f"QUEUED #{n}: {q['why']}")
+        fix = main_red_fix(pr, base, q["groups"])
+        if fix:
+            print(fix)
+        return True
+    if q["state"] == "STUCK":
+        stuck(a, pr, base, q, t, "")
+        return True
+    if q["state"] == "DROPPED":
+        print(f"DROPPED #{n}: {q['why']}; enqueueing it again")
+    start = now()
+    how = enqueue(pr)
+    if not how:
+        print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
+              "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
+        return False
+    print(f"path: merge queue on {base} ({how})")
+    c = confirm_entry(n, base, start, getattr(a, "confirm_minutes", CONFIRM_MINUTES))
+    if c["state"] == "MERGED":
+        print(f"MERGED #{n} (by the merge queue)")
+        return True
+    if c["state"] in ("IN_GROUP", "WAITING"):
+        if t:
+            comment(t, f"PR #{n} is in the merge queue ({c['why']}); it merges when its merge group's checks pass.")
+        print(f"QUEUED #{n}: {c['why']}")
+        fix = main_red_fix(pr, base, q["groups"] + c["groups"])
+        if fix:
+            print(fix)
+        return True
+    c["groups"] = q["groups"] + c["groups"]
+    stuck(a, pr, base, c, t, f"{how} returned OK, but after {getattr(a, 'confirm_minutes', CONFIRM_MINUTES)} min "
+                             "GitHub shows no entry: ")
+    return True
+
+
+def stuck(a, pr, base: str, q: dict, t: int | None, lead: str) -> None:
+    n = pr["number"]
+    fix = main_red_fix(pr, base, q["groups"])
+    print(f"STUCK #{n}: {lead}{q['why']}")
+    if fix:
+        print(fix)
+    note = (f"pr-merge: PR #{n} is STUCK in the merge queue, not queued: {lead}{q['why']}. Remove it from the queue "
+            "and add it again (GitHub UI), or merge it directly." + (f"\n\n{fix}" if fix else ""))
+    comment(t or n, note)
 
 
 SENT_BACK = "<!-- sent-back -->"
@@ -1860,6 +2338,8 @@ def cmd_reap(a):
                        "(its PR merged as a part, or closed); back to todo.")
             set_labels(n, add=["todo"], remove=["in-review", "in-progress"])
             print(f"reaped #{n} (in-review, no open PR)")
+    # #1737: every orchestrator reaps at the start of its run, so stale merge-group runs are swept at least that often.
+    sweep_stale_groups()
 
 
 def cmd_status_get(a):
@@ -1961,6 +2441,39 @@ def cmd_ci_log(a):
     print(failed_logs(sha, a.lines))
 
 
+def cmd_api_calls(a):
+    """#1605: count the logged REST calls of the last --hours by subcommand and by endpoint, and the peak hour."""
+    since = now() - dt.timedelta(hours=a.hours)
+    recs = []
+    try:
+        for line in call_log().read_text().splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if parse_time(rec["ts"]) >= since:
+                recs.append(rec)
+    except OSError:
+        pass
+    print(f"{len(recs)} REST calls in the last {a.hours:g} h ({call_log()}); 304s (free): "
+          f"{sum(1 for r in recs if r.get('status') == 304)}")
+    for key in ("cmd", "endpoint"):
+        counts: dict[str, int] = {}
+        for r in recs:
+            k = f"{r.get('method', '')} {r.get(key)}" if key == "endpoint" else str(r.get(key))
+            counts[k] = counts.get(k, 0) + 1
+        print(f"top {key}s:")
+        for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:a.top]:
+            print(f"  {v:6d}  {k}")
+    hours: dict[str, int] = {}
+    for r in recs:
+        if r.get("status") != 304:
+            hours[r["ts"][:13]] = hours.get(r["ts"][:13], 0) + 1
+    if hours:
+        h, v = max(hours.items(), key=lambda kv: kv[1])
+        print(f"peak hour {h}:00Z: {v} counted calls from this machine ({v / 50:.0f}% of 5000/h)")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1974,7 +2487,7 @@ def main():
     s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
     s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)
-    s = sub.add_parser("pr-merge"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_merge)
+    s = sub.add_parser("pr-merge"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.add_argument("--confirm-minutes", type=float, default=CONFIRM_MINUTES, help="wait this long for GitHub to show the merge-queue entry before saying STUCK (#1744)"); s.set_defaults(f=cmd_pr_merge)
     s = sub.add_parser("pr-reject"); s.add_argument("number", type=int); s.add_argument("reason"); s.set_defaults(f=cmd_pr_reject)
     s = sub.add_parser("lock"); s.add_argument("action", choices=["acquire", "release"]); s.add_argument("--lane", choices=LANES + ROLES, required=True); s.add_argument("--slot", default="1"); s.add_argument("--note"); s.set_defaults(f=cmd_lock)
     s = sub.add_parser("reap"); s.add_argument("--hours", type=float, default=2); s.add_argument("--review-hours", type=float, default=1, help="release in-review tickets with no open PR after this long (#787)"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_reap)
@@ -1985,8 +2498,13 @@ def main():
     s = sub.add_parser("unlabel"); s.add_argument("number", type=int); s.add_argument("label"); s.set_defaults(f=cmd_unlabel)
     s = sub.add_parser("merged"); s.add_argument("--hours", type=float, default=24); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_merged)
     s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.add_argument("--recount", action="store_true", help="read-only: would the #675 rule have placed each hold"); s.set_defaults(f=cmd_held)
+    s = sub.add_parser("ci-sweep", help="cancel merge-group runs whose group is gone (#1737)"); s.add_argument("--dry-run", action="store_true"); s.set_defaults(f=cmd_ci_sweep)
     s = sub.add_parser("ci-log"); s.add_argument("target", help="a PR number, or main"); s.add_argument("--lines", type=int, default=80); s.set_defaults(f=cmd_ci_log)
+    s = sub.add_parser("api-calls", help="top REST callers from the call log (#1605)"); s.add_argument("--hours", type=float, default=24); s.add_argument("--top", type=int, default=5); s.set_defaults(f=cmd_api_calls)
     a = p.parse_args()
+    COMMAND["name"] = a.cmd
+    if a.cmd in POLLING_COMMANDS:
+        refuse_polling(a.cmd)
     a.f(a)
 
 

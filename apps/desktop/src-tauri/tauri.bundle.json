@@ -3,7 +3,8 @@
   "bundle": {
     "resources": {
       "resources/runtime/": "runtime/",
-      "resources/app/": "app/"
+      "resources/app/": "app/",
+      "resources/sample/": "sample/"
     }
   }
 }

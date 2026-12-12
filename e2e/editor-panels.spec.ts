@@ -67,6 +67,19 @@ async function open(page: Page) {
 const panel = (page: Page) => page.getByTestId("editor-panel");
 const rows = (page: Page) => page.getByRole("listbox", { name: "Screens" }).getByRole("option");
 
+/**
+ * The x centre of the canvas's safe area (V3-06 MO-LS-16, camera.ts `safeArea`): 24 px clear of the side island on the
+ * left and of the inspector (which the selection opens) on the right, or of the window's edge with it shut. A row's
+ * click fits its frame there, so the frame's centre lands on it.
+ */
+async function safeCentreX(page: Page): Promise<number> {
+  const side = await box(page.getByTestId("editor-side"));
+  const insp = page.getByTestId("editor-inspector");
+  const inspOpen = (await insp.count()) > 0 && ["open", "opening"].includes((await insp.getAttribute("data-state")) ?? "");
+  const right = inspOpen ? (await box(insp)).x : page.viewportSize()!.width;
+  return (side.x + side.width + 24 + right - 24) / 2;
+}
+
 test("the rail: six buttons at 12 / 64 (V3-06: 44 wide); ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
   const rail = await open(page);
   const r = await box(rail);
@@ -264,12 +277,11 @@ test("a row's click flies to its frame and selects it; Find a screen filters and
   await rows(page).filter({ hasText: "Customers" }).click();
   await expect(customers).toHaveAttribute("data-selected", "");
   await expect(rows(page).filter({ hasText: "Customers" })).toHaveAttribute("aria-selected", "true");
-  // The flight ends with the frame centred in the canvas right of the panel.
-  const free = { left: 12 + 44 + 1 + 248 + 24, right: 1440 - 48 };
+  // The flight ends with the frame fitted in the safe area (MO-LS-16): centred between the panel and the inspector.
   await expect
     .poll(async () => {
       const b = await box(customers);
-      return Math.round(b.x + b.width / 2 - (free.left + free.right) / 2);
+      return Math.round(b.x + b.width / 2 - (await safeCentreX(page)));
     })
     .toBe(0);
   expect((await box(customers)).x).not.toBe(before.x);
@@ -524,8 +536,7 @@ test.describe("reduced motion, at 2x", () => {
     // Two frames later the camera is already where it lands.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const b = await box(customers);
-    const free = { left: 12 + 44 + 1 + 248 + 24, right: 1440 - 48 };
-    expect(Math.abs(b.x + b.width / 2 - (free.left + free.right) / 2)).toBeLessThan(1);
+    expect(Math.abs(b.x + b.width / 2 - (await safeCentreX(page)))).toBeLessThan(1);
     await page.screenshot({ path: info.outputPath("screens-panel-reduced-2x.png") });
   });
 });

@@ -10,15 +10,19 @@
  */
 import {
   type DocStore,
+  type EarlierExploration,
   type ExploreOrigin,
   type Frame,
   type FrameCommands,
   type FrameFacts,
   type FramesStore,
+  setEarlierExplorations,
   setExplorePiles,
   sketchDraftName,
   type SketchDraftMark,
+  type SessionStore,
   type SketchPage,
+  type Step,
   toast,
 } from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -31,7 +35,7 @@ import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
-import { exploreApi } from "../modes/explore-api.js";
+import { exploreApi, type SessionExploreDraft } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
 import { ownPage, srcFile } from "./hostComposer.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
@@ -264,23 +268,123 @@ export async function readDrafts(
   explore: ExploreDraftRecord[];
   exploreSrc: Record<string, string | null>;
   proposals: ProposalInfo[];
+  /** DX-12: the explore sets of earlier sessions that are not on the canvas, newest session first. */
+  earlier: EarlierExploration[];
 }> {
   const api = exploreApi({ base: "", fetchImpl });
   let listed = false;
-  const [prototypes, explore] = await Promise.all([
+  const [prototypes, sessions] = await Promise.all([
     listPrototypes?.().then(
       (p) => ((listed = true), p),
       () => [],
     ) ?? [],
-    api.listExploreDrafts().catch(() => []),
+    // DX-12: every session's explore drafts; a daemon without `?sessions=all` answers the current session's only.
+    api.listAllExploreDrafts().catch(() =>
+      api.listExploreDrafts().then(
+        (drafts) => ({ session: null, drafts }),
+        () => ({ session: null, drafts: [] }),
+      ),
+    ),
   ]);
+  const { current, brought, earlier } = splitExploreSessions(sessions, broughtBack());
+  earlierSessionOf.clear();
+  for (const d of brought) if (d.session) earlierSessionOf.set(d.id, d.session);
+  const explore: ExploreDraftRecord[] = [...current, ...brought.map(({ session: _, ...rec }) => rec)];
   const exploreSrc: Record<string, string | null> = {};
   await Promise.all(
     explore.map(async (e) => {
-      exploreSrc[e.id] = await api.exploreDraftPage(e.id).catch(() => null);
+      exploreSrc[e.id] = await api.exploreDraftPage(e.id, earlierSessionOf.get(e.id)).catch(() => null);
     }),
   );
-  return { prototypes, listed, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
+  return { prototypes, listed, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [], earlier };
+}
+
+/**
+ * DX-12: the explore drafts brought back from an earlier session, by draft id → that session. Every route on one of
+ * them carries `?session=`, so throw away, restore, pick and Make it real work on that session's own ref.
+ */
+const earlierSessionOf = new Map<string, string>();
+
+/** The `?session=` an explore draft's routes take: empty for the current session's own drafts. */
+export function exploreSessionQuery(id: string): string {
+  const from = earlierSessionOf.get(id);
+  return from ? `?${new URLSearchParams({ session: from })}` : "";
+}
+
+const BROUGHT_BACK_KEY = "inspa:explore-brought-back";
+/** Brought back in this window, kept here too for when storage is off. */
+const memoryBroughtBack = new Set<string>();
+
+/** The earlier sets brought back onto the canvas (`<session>/<set>` keys), kept so a reload keeps them there. */
+function broughtBack(): Set<string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(BROUGHT_BACK_KEY) ?? "[]") as unknown;
+    return new Set([...memoryBroughtBack, ...(Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : [])]);
+  } catch {
+    return new Set(memoryBroughtBack);
+  }
+}
+
+/** Bring an earlier session's explore set back onto the canvas (DX-12). Nothing on any ref changes. */
+export function bringBackExploration(key: string, refresh: () => void): void {
+  const keys = broughtBack();
+  keys.add(key);
+  try {
+    window.localStorage.setItem(BROUGHT_BACK_KEY, JSON.stringify([...keys]));
+  } catch {
+    // no storage: it stays brought back until the next read
+  }
+  memoryBroughtBack.add(key);
+  refresh();
+  toast("Brought it back onto the canvas");
+}
+
+/**
+ * DX-12: every session's explore drafts (`GET /api/explore-drafts?sessions=all`, the most recently changed session
+ * first) split three ways: the current session's own (on the canvas as today), the earlier sets brought back onto the
+ * canvas (`back` holds their `<session>/<set>` keys), and the earlier sets listed under Screens › Explore › Earlier
+ * explorations, newest first. A brought-back draft whose id the current session also uses stays listed: the canvas
+ * shows one frame per id.
+ */
+export function splitExploreSessions(
+  all: { session: string | null; drafts: readonly SessionExploreDraft[] },
+  back: ReadonlySet<string>,
+): { current: ExploreDraftRecord[]; brought: SessionExploreDraft[]; earlier: EarlierExploration[] } {
+  const current: ExploreDraftRecord[] = [];
+  const bySession = new Map<string, SessionExploreDraft[]>();
+  for (const d of all.drafts) {
+    if (!d.session || d.session === all.session) {
+      const { session: _, ...rec } = d;
+      current.push(rec);
+    } else bySession.set(d.session, [...(bySession.get(d.session) ?? []), d]);
+  }
+  const taken = new Set(current.map((d) => d.id));
+  const brought: SessionExploreDraft[] = [];
+  const earlier: EarlierExploration[] = [];
+  for (const [session, drafts] of bySession) {
+    const sets = new Map<string, SessionExploreDraft[]>();
+    for (const d of drafts) {
+      const name = exploreSetOf(drafts, d)?.name ?? d.id;
+      sets.set(name, [...(sets.get(name) ?? []), d]);
+    }
+    const listed: EarlierExploration[] = [];
+    for (const [name, set] of sets) {
+      const key = `${session}/${name}`;
+      if (back.has(key) && !set.some((d) => taken.has(d.id))) {
+        for (const d of set) taken.add(d.id);
+        brought.push(...set);
+        continue;
+      }
+      const at =
+        set
+          .map((d) => d.createdAt)
+          .sort()
+          .at(-1) ?? "";
+      listed.push({ key, name, count: set.length, at, ...(set[0]?.intent.asked ? { asked: set[0].intent.asked } : {}) });
+    }
+    earlier.push(...listed.sort((a, b) => b.at.localeCompare(a.at)));
+  }
+  return { current, brought, earlier };
 }
 
 /** The frames showing a screen draft (`/__inspa/proto/<slug>`) that is no longer in inspa/drafts/. */
@@ -383,7 +487,8 @@ async function call(method: "POST" | "DELETE", path: string, body?: unknown): Pr
 }
 
 const EXPLORE_PATH = "/api/explore-drafts";
-const explorePath = (id: string, action?: string) => `${EXPLORE_PATH}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
+// DX-12: a draft brought back from an earlier session works on that session's own ref (`?session=`).
+const explorePath = (id: string, action?: string) => `${EXPLORE_PATH}/${encodeURIComponent(id)}${action ? `/${action}` : ""}${exploreSessionQuery(id)}`;
 const sentence = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "That didn't work");
 
 /** How long a throw-away's Undo stays (DX-6: "a toast offers Undo for 10 s"). */
@@ -402,11 +507,11 @@ export function exploreSetOf(all: readonly ExploreDraftRecord[], rec: ExploreDra
 }
 
 /** The toast after a throw-away: Undo for 10 s brings back exactly what went, in one change (`POST …/_restore`). */
-function thrownToast(text: string, ids: readonly string[], refresh: () => void): void {
+function thrownToast(text: string, ids: readonly string[], refresh: () => void, from = ""): void {
   toast(text, {
     ms: THROW_AWAY_UNDO_MS,
     undo: () =>
-      void call("POST", `${EXPLORE_PATH}/_restore`, { ids }).then(
+      void call("POST", `${EXPLORE_PATH}/_restore${from}`, { ids }).then(
         () => {
           refresh();
           toast(ids.length === 1 ? `Brought back ${ids[0]}` : `Brought back ${ids.length} drafts`);
@@ -421,6 +526,8 @@ function thrownToast(text: string, ids: readonly string[], refresh: () => void):
  * Undo (10 s) puts it back from the ref. Each says what happened in a toast; a refusal says why in its own words.
  */
 export async function removeExploreDraft(id: string, refresh: () => void): Promise<void> {
+  // Read before the throw-away: the refresh after it no longer lists the draft, so it would lose its session.
+  const from = exploreSessionQuery(id);
   try {
     await call("DELETE", explorePath(id));
   } catch (e) {
@@ -428,24 +535,26 @@ export async function removeExploreDraft(id: string, refresh: () => void): Promi
     return;
   }
   refresh();
-  thrownToast(`Threw away ${id}`, [id], refresh);
+  thrownToast(`Threw away ${id}`, [id], refresh, from);
 }
 
 /**
  * Throws a whole explore set away (DX-6: the takes of one ask, or one pick's options), in one change: `DELETE
  * /api/explore-drafts?set=`. A pick's reasons stay in Decisions; the toast's Undo (10 s) brings every one back.
  */
-export async function throwAwayExploreSet(set: string, refresh: () => void): Promise<void> {
+export async function throwAwayExploreSet(set: string, refresh: () => void, member = set): Promise<void> {
   let ids: string[];
+  // DX-12: a set brought back from an earlier session goes from that session's own ref (`member` is one of its drafts).
+  const session = earlierSessionOf.get(member);
   try {
-    const reply = await call("DELETE", `${EXPLORE_PATH}?${new URLSearchParams({ set })}`);
+    const reply = await call("DELETE", `${EXPLORE_PATH}?${new URLSearchParams({ set, ...(session ? { session } : {}) })}`);
     ids = Array.isArray(reply.ids) ? (reply.ids as string[]) : [];
   } catch (e) {
     toast(`Couldn't throw away ${set}: ${sentence(e)}`);
     return;
   }
   refresh();
-  thrownToast(`Threw away ${set}: ${ids.length} drafts`, ids, refresh);
+  thrownToast(`Threw away ${set}: ${ids.length} drafts`, ids, refresh, session ? `?${new URLSearchParams({ session })}` : "");
 }
 
 /**
@@ -478,8 +587,34 @@ export async function makeExploreDraftReal(
   }
   await land?.(reply).catch(() => undefined);
   refresh();
-  const { made } = reply as { made?: { name?: string; page?: { route?: string } } };
-  toast(made?.page?.route ? `Made ${id} real at ${made.page.route}` : `Made ${id} real as the draft ${made?.name ?? id}`);
+  const { made } = reply as { made?: { name?: string; page?: { route?: string }; offToken?: MadeOffToken } };
+  const where = made?.page?.route ? `Made ${id} real at ${made.page.route}` : `Made ${id} real as the draft ${made?.name ?? id}`;
+  // Values left off-token are named, so the toast stays long enough to read them (as a throw-away's Undo does).
+  toast(where + offTokenNote(made?.offToken), made?.offToken?.left?.length ? { ms: 10_000 } : undefined);
+}
+
+/** Make it real's off-token report (DX-10, `made.offToken`): values snapped onto a token, and the ones left as written. */
+export type MadeOffToken = { snapped?: ReadonlyArray<{ value: string; token: string }>; left?: ReadonlyArray<{ value: string }> };
+
+/** How many values the toast names before "and N more". */
+const OFF_TOKEN_SHOWN = 3;
+
+/**
+ * What Make it real's toast adds about tokens (DX-10, master doc › PM-Specs-DX: "Make it real lands with 0 off-token
+ * values"): how many values it snapped onto the project's tokens, and each value it could not snap (no token within
+ * ΔE 2 / 2 px), so nothing off-token lands unsaid. Nothing when the draft was already on tokens.
+ */
+export function offTokenNote(off: MadeOffToken | undefined): string {
+  const snapped = off?.snapped?.length ?? 0;
+  const left = [...new Set((off?.left ?? []).map((v) => v.value))];
+  const parts: string[] = [];
+  if (snapped) parts.push(`${snapped} value${snapped === 1 ? "" : "s"} snapped to tokens`);
+  if (left.length) {
+    const shown = left.slice(0, OFF_TOKEN_SHOWN).join(", ");
+    const more = left.length > OFF_TOKEN_SHOWN ? ` and ${left.length - OFF_TOKEN_SHOWN} more` : "";
+    parts.push(`${left.length} off-token value${left.length === 1 ? "" : "s"} left: ${shown}${more}`);
+  }
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
 /**
@@ -494,12 +629,12 @@ export async function makeExploreDraftReal(
  */
 export async function makeSketchDraft(
   marks: readonly SketchDraftMark[],
-  over: { name: string; route?: string; file?: string },
+  over: { name: string; route?: string; file?: string; state?: string },
   refresh: () => void,
   takes: 1 | 3 = 1,
 ): Promise<boolean> {
-  const name = sketchDraftName(over.name);
-  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}) } } : {};
+  const name = sketchDraftName(over.state ? `${over.name}-${over.state}` : over.name);
+  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}), ...(over.state ? { state: over.state } : {}) } } : {};
   let reply: Record<string, unknown>;
   try {
     reply = await call("POST", "/api/sketch-drafts", { marks, name, takes, ...parent });
@@ -511,6 +646,18 @@ export async function makeSketchDraft(
   const made = typeof reply.name === "string" ? reply.name : name;
   toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}` : `Made a lo-fi draft, ${made}`);
   return true;
+}
+
+/**
+ * The frame state a screen is pinned to, as a sketch over it names it (DX-11, #1539): the fixture state showing
+ * (`empty`, `error`, `loading`, `request-error`, a fixtures file), or undefined for the live data. A pinned recipe
+ * (FR-10, `pin-…`) is replayed clicks, not data, so it explores the default state.
+ */
+export function pinnedStateOf(facts: Pick<FrameFacts, "current" | "states"> | undefined): string | undefined {
+  const id = facts?.current;
+  if (!id || id.startsWith("pin-") || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return undefined;
+  const row = facts.states.find((s) => s.id === id);
+  return row?.kind === "pinned" ? undefined : id;
 }
 
 /**
@@ -559,7 +706,14 @@ export function draftCommands(
       // other live screens tell its own files from the shell. One take stays as it was (#1149).
       const live = () => (place?.doc.getState().frames ?? []).filter((x) => !x.draft && x.route && isRoute(x.id)).map((x) => x.id);
       const file = over && f && route && takes === 3 ? await pageFileOf(api, { id: over, name: f.name, route }, live(), page) : undefined;
-      return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}) }, refresh, takes);
+      // DX-11 (#1539): a screen pinned to a state (empty, error, loading) explores that state, not its default.
+      const state = route && over ? pinnedStateOf(facts.getState().frames[over]) : undefined;
+      return makeSketchDraft(
+        marks,
+        { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}), ...(state ? { state } : {}) },
+        refresh,
+        takes,
+      );
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     remove: (id: string) => {
@@ -570,7 +724,7 @@ export function draftCommands(
     },
     throwAwaySet: (id: string) => {
       const set = facts.getState().frames[id]?.exploreSet;
-      if (id.startsWith("explore:") && set) void throwAwayExploreSet(set.name, refresh);
+      if (id.startsWith("explore:") && set) void throwAwayExploreSet(set.name, refresh, id.slice("explore:".length));
     },
     pickTake: (id) => {
       const take = facts.getState().frames[id]?.take;
@@ -579,7 +733,7 @@ export function draftCommands(
     pickExplore: (id) => {
       const peers = facts.getState().frames[id]?.pick?.peers ?? [];
       const strip = (x: string) => x.slice("explore:".length);
-      if (peers.length) void post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
+      if (peers.length) void post(explorePath(strip(id), "pick"), { losers: peers.map(strip) }).then(refresh, refresh);
     },
     makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {
@@ -689,7 +843,22 @@ export async function makeDraftReal(
     else toast(made.error);
     return made;
   }
-  if (api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));
+  if (api?.getWorkspace && api.saveWorkspace) {
+    const placed = await placeMadeReal(api, facts, place, made.route, { ...at, name }, (ws) => withoutDraftScreen(ws, at.id));
+    // #1517: the layout swap is not in the step History takes back, so it is remembered with the step's number: Undo of
+    // that step puts the draft back, Redo makes it live again (`useMadeRealUndo`).
+    const step = (made as { step?: unknown }).step;
+    if (placed && typeof step === "number")
+      madeReal.set(placed.screen.id, {
+        step,
+        file: made.file,
+        route: made.route,
+        screen: placed.screen,
+        draftId: at.id,
+        draft: draftOf(placed.before, at.id),
+        live: true,
+      });
+  }
   typedRoutes.delete(at.id);
   toast(made.message);
   refresh();
@@ -714,10 +883,10 @@ async function placeMadeReal(
   route: string,
   at: Frame,
   before: (ws: WorkspaceDoc) => WorkspaceDoc = (ws) => ws,
-): Promise<void> {
+): Promise<{ before: WorkspaceDoc; screen: Screen } | null> {
   const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
   const made = withMadeReal(before(workspace), route, at);
-  if (!made.screen) return;
+  if (!made.screen) return null;
   const saved = await api.saveWorkspace!(made.ws);
   // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
   // It goes after the layout's frames, where the refresh's `withDrafts` puts it: an iframe moved in the page reloads.
@@ -725,6 +894,189 @@ async function placeMadeReal(
   if (next) place.doc.getState().mirror({ frames: withLayoutFrame(place.doc.getState().frames, at.id, next) });
   const mine = factsOf(saved)[made.screen.id];
   if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [made.screen.id]: mine } });
+  return { before: workspace, screen: made.screen };
+}
+
+/**
+ * A Make it real on a new screen as the layout swap it made (#1517): the live screen it added and the draft it took
+ * away, with the session step that wrote the page. The page and the route are in that step, so History's Undo and Redo
+ * take them back and bring them again; the layout is not, so `useMadeRealUndo` swaps it to match.
+ */
+export interface MadeRealSwap {
+  /** The session step that wrote the page and the route (make-page's `step`). */
+  step: number;
+  /** The page file it wrote: that step's own, told apart from a later step with the same number. */
+  file: string;
+  route: string;
+  /** The live screen it put where the draft was. */
+  screen: Screen;
+  /** The draft's frame id: `bd:<id>`, or the layout screen that showed a one-take screen draft. */
+  draftId: string;
+  /** What the layout lost for it: the blank draft's entry or the draft's screen; null when it kept it. */
+  draft: { kind: "blank"; entry: BlankDraft } | { kind: "screen"; screen: Screen } | null;
+  /** The live screen is on the canvas (the step is in the files). */
+  live: boolean;
+}
+
+/** This editor's made-real swaps, by the live screen's id. Held for the editor session only, like `typedRoutes`. */
+const madeReal = new Map<string, MadeRealSwap>();
+
+/** The made-real swaps this editor remembers (tests). */
+export const madeRealSwaps = (): ReadonlyMap<string, MadeRealSwap> => madeReal;
+
+/** What `withoutDraftScreen(ws, frameId)` takes out of `ws`: the draft's entry or screen, null when it keeps it. */
+export function draftOf(ws: WorkspaceDoc, frameId: string): MadeRealSwap["draft"] {
+  if (frameId.startsWith("bd:")) {
+    const entry = blankDraftsOf(ws).find((d) => d.id === frameId.slice("bd:".length));
+    return entry && !entry.items.length ? { kind: "blank", entry } : null;
+  }
+  const screen = ws.screens.find((s) => s.id === frameId);
+  return screen ? { kind: "screen", screen } : null;
+}
+
+type Box = Pick<Screen, "x" | "y" | "w" | "h">;
+const boxOf = (b: Box): Box => ({ x: b.x, y: b.y, w: b.w, h: b.h });
+
+/**
+ * The layout with a made-real swap taken back (#1517): its live screen gone and the draft where that screen is now
+ * (so a move made while it was live is kept). The same layout when there is nothing to take back.
+ */
+export function withMadeRealUndone(ws: WorkspaceDoc, rec: Pick<MadeRealSwap, "screen" | "draft">): WorkspaceDoc {
+  const live = ws.screens.find((s) => s.id === rec.screen.id);
+  if (!live) return ws;
+  const box = boxOf(live);
+  const next: WorkspaceDoc = { ...ws, screens: ws.screens.filter((s) => s.id !== rec.screen.id) };
+  if (rec.draft?.kind === "blank") {
+    const drafts = blankDraftsOf(next);
+    const id = rec.draft.entry.id;
+    return drafts.some((d) => d.id === id) ? next : withBlankDrafts(next, [...drafts, { ...rec.draft.entry, ...box }]);
+  }
+  if (rec.draft?.kind === "screen") {
+    const id = rec.draft.screen.id;
+    return next.screens.some((s) => s.id === id) ? next : { ...next, screens: [...next.screens, { ...rec.draft.screen, ...box }] };
+  }
+  return next;
+}
+
+/**
+ * The layout with a made-real swap made again (#1517, Redo): the draft taken out and the live screen, with its own id,
+ * where the draft is now. The same layout when the screen is there already or a screen already shows its route.
+ */
+export function withMadeRealRedone(ws: WorkspaceDoc, rec: Pick<MadeRealSwap, "screen" | "draftId">): WorkspaceDoc {
+  if (ws.screens.some((s) => s.id === rec.screen.id || (s.route === rec.screen.route && !s.branch))) return ws;
+  const blank = rec.draftId.startsWith("bd:") ? blankDraftsOf(ws).find((d) => d.id === rec.draftId.slice("bd:".length)) : undefined;
+  const at = blank ?? ws.screens.find((s) => s.id === rec.draftId);
+  const without = withoutDraftScreen(ws, rec.draftId);
+  return { ...without, screens: [...without.screens, { ...rec.screen, ...(at ? boxOf(at) : {}) }] };
+}
+
+/**
+ * Whether a made-real swap's step is in the files (#1517): History is at or past it (a History move back takes it out),
+ * no step since has reverted it (History's ⌘Z is a new Undo step, and that step's own Undo brings it back), and the
+ * step there is still its own (a new change made after a move back replaces the steps that were undone). Undefined
+ * while the session doesn't list the step yet.
+ */
+export function madeRealLive(
+  rec: Pick<MadeRealSwap, "step" | "file">,
+  cur: number,
+  steps: readonly Pick<Step, "n" | "files" | "reverts">[],
+): boolean | undefined {
+  const step = steps.find((s) => s.n === rec.step);
+  if (!step) return undefined;
+  if (step.files && !step.files.includes(rec.file)) return false;
+  if (cur < rec.step) return false;
+  // Newest first: a step is in the files unless a later step that is in the files reverted it.
+  const reverted = new Set<number>();
+  for (const s of [...steps].filter((x) => x.n > rec.step && x.n <= cur).sort((a, b) => b.n - a.n)) {
+    if (!reverted.has(s.n)) for (const n of s.reverts ?? []) reverted.add(n);
+  }
+  return !reverted.has(rec.step);
+}
+
+/**
+ * Puts the canvas in line with History for each made-real swap (#1517): an Undo of its step swaps the live screen back
+ * for the draft, where the screen was; a Redo makes it live again. Each swap is one layout read and save, then the
+ * frame is swapped in the doc at once and the drafts are read again (a blank draft's frame comes from the layout).
+ */
+export async function reconcileMadeReal(
+  api: InspaApi,
+  doc: DocStore,
+  facts: FramesStore,
+  session: { cur: number; steps: readonly Pick<Step, "n" | "files" | "reverts">[] },
+  appUrl: () => Promise<string | null>,
+  refresh: () => void,
+): Promise<void> {
+  if (!api.getWorkspace || !api.saveWorkspace) return;
+  let changed = false;
+  for (const [id, rec] of [...madeReal]) {
+    const live = madeRealLive(rec, session.cur, session.steps);
+    if (live === undefined) continue;
+    // Another step has its number now (a new change after a move back): the draft stays, and nothing brings it back.
+    const step = session.steps.find((s) => s.n === rec.step);
+    if (step?.files && !step.files.includes(rec.file)) madeReal.delete(id);
+    if (live === rec.live) continue;
+    rec.live = live;
+    const [{ workspace }, url] = await Promise.all([api.getWorkspace(), appUrl()]);
+    const ws = live ? withMadeRealRedone(workspace, rec) : withMadeRealUndone(workspace, rec);
+    if (ws === workspace) continue;
+    const saved = await api.saveWorkspace(ws);
+    const drawn = docOf(saved, url).frames;
+    const now = factsOf(saved);
+    if (live) {
+      const next = drawn.find((f) => f.id === rec.screen.id);
+      if (next) doc.getState().mirror({ frames: withLayoutFrame(doc.getState().frames, rec.draftId, next) });
+      if (now[rec.screen.id]) facts.getState().mirror({ frames: { ...facts.getState().frames, [rec.screen.id]: now[rec.screen.id]! } });
+      typedRoutes.delete(rec.draftId);
+    } else {
+      // The live frame goes at once (it would show the app's Not found); a draft screen comes back as its layout frame.
+      const back = drawn.find((f) => f.id === rec.draftId);
+      const frames = doc.getState().frames;
+      doc.getState().mirror({ frames: back ? withLayoutFrame(frames, rec.screen.id, back) : frames.filter((f) => f.id !== rec.screen.id) });
+      const others = Object.fromEntries(Object.entries(facts.getState().frames).filter(([k]) => k !== rec.screen.id));
+      facts.getState().mirror({ frames: now[rec.draftId] ? { ...others, [rec.draftId]: now[rec.draftId]! } : others });
+      // Its header proposes the route it was made at again.
+      typedRoutes.set(rec.draftId, rec.route);
+    }
+    changed = true;
+  }
+  if (changed) refresh();
+}
+
+/**
+ * Keeps made-real swaps in line with History (#1517): whenever the session's position or steps change (⌘Z, Redo, a
+ * History move, the poll), `reconcileMadeReal` runs, one at a time.
+ */
+export function useMadeRealUndo(
+  api: InspaApi,
+  doc: DocStore,
+  facts: FramesStore,
+  session: Pick<SessionStore, "getState" | "subscribe">,
+  appUrl: () => Promise<string | null>,
+  refresh: () => void,
+): void {
+  useEffect(() => {
+    let busy = false;
+    let again = false;
+    const run = async () => {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      try {
+        do {
+          again = false;
+          const { cur, steps } = session.getState();
+          await reconcileMadeReal(api, doc, facts, { cur, steps }, appUrl, refresh).catch(() => undefined);
+        } while (again);
+      } finally {
+        busy = false;
+      }
+    };
+    return session.subscribe((s, prev) => {
+      if (madeReal.size && (s.cur !== prev.cur || s.steps !== prev.steps)) void run();
+    });
+  }, [api, doc, facts, session, appUrl, refresh]);
 }
 
 /**
@@ -848,6 +1200,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       );
       mine.current = d.facts;
       setExplorePiles(d.piles);
+      setEarlierExplorations(read.earlier);
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
     };

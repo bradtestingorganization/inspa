@@ -23,7 +23,7 @@ A debug build falls back to `node` on PATH and `packages/cli/bin/inspa.js`; `INS
 
 ```sh
 cd product
-node apps/desktop/scripts/bundle-runtime.mjs   # writes src-tauri/resources/{runtime,app,macho.txt}
+node apps/desktop/scripts/bundle-runtime.mjs   # writes src-tauri/resources/{runtime,app,sample,macho.txt}
 cd apps/desktop/src-tauri
 CARGO_BUILD_JOBS=2 cargo tauri build --bundles app --config tauri.bundle.json
 codesign --force --deep -s - target/release/bundle/macos/Inspa.app   # ad-hoc, runs on this Mac only
@@ -43,9 +43,14 @@ What `bundle-runtime.mjs` guarantees (#1468; tests: `npx vitest run apps/desktop
   source maps and `.d.ts` files are removed.
 - **Inventory and budget.**
   `resources/macho.txt` lists every Mach-O file (what #1486 signs: today only `runtime/bin/node`), and any Mach-O other than `runtime/bin/node` fails the build, whatever package it came in;
-  sizes are printed per folder and the script fails over 280 MiB for `runtime/` and `app/` together.
+  sizes are printed per folder and the script fails over 280 MiB for `runtime/`, `app/` and `sample/` together.
+- **The sample app, source only.**
+  `resources/sample/` holds examples/ledgerly's source as a template (no tests, dependencies pinned to the lockfile's versions), `setup.mjs` and `sample.json` (#1396, ON-5; `scripts/sample.mjs`).
+  By the founder's call on #1396 its run dependencies (40-45 MiB, mostly Vite's native bundler) are not shipped: on first use `setup.mjs --to <folder>` copies the template to a folder the user can write to, installs them there with the bundled npm (network, once), copies `@inspa/vite-plugin` in from `app/`, and prints its progress as JSON lines.
+  The shell passes the folder to the launcher as `INSPA_DESKTOP_SAMPLE`. `--no-sample` leaves it out.
 - **Checked outside the repo.**
   The result is copied to a temp folder and `node`, `npm`, `npx`, `corepack` and `inspa --version` run there under `env -i PATH=/usr/bin:/bin` (inside the repo, Node would find a missing package in `product/node_modules`).
+  There the sample is set up and started with only the runtime on PATH, and its page and `/api/invoices` must answer (`apps/desktop/test/sample.test.ts` does the same on every CI run, from this repo's packages).
 - **Targets.**
   `--target aarch64-apple-darwin` (the default on Apple silicon) or `x86_64-apple-darwin` (built on any Mac; checked only on an Intel one).
   `x86_64-pc-windows-msvc` (the default on Windows) is the next section.

@@ -9,6 +9,7 @@ import {
   entriesOf,
   entryAt,
   fileLine,
+  stepFile,
   filterEntries,
   followUpTarget,
   frameAtStep,
@@ -190,6 +191,17 @@ describe("History and changes: the conversation (C11)", () => {
   it("the File line drops the column", () => {
     expect(fileLine("src/InvoiceTable.tsx:42:7")).toBe("src/InvoiceTable.tsx:42");
     expect(fileLine(undefined)).toBeNull();
+  });
+
+  it("a change's File line is a file it changed, never an open run's entry anchor (#1300)", () => {
+    // An open run: anchored on the app's entry with a selection token, but it changed another file.
+    expect(stepFile({ src: "src/main.tsx:9:3#ce9134f1.b7c78ff2", files: ["src/customers/CustomersPage.tsx"] })).toBe("src/customers/CustomersPage.tsx");
+    expect(stepFile({ src: "src/main.tsx:1", files: ["src/a/A.tsx", "src/b/B.tsx"] })).toBe("src/a/A.tsx +1");
+    // An element edit: where it is written, line kept, column and token dropped.
+    expect(stepFile({ src: "src/billing/InvoiceTable.tsx:42:7#tok", files: ["src/billing/InvoiceTable.tsx"] })).toBe("src/billing/InvoiceTable.tsx:42");
+    expect(stepFile({ src: "src/App.tsx:12:5" })).toBe("src/App.tsx:12");
+    expect(stepFile({ files: ["src/App.tsx"] })).toBe("src/App.tsx");
+    expect(stepFile({})).toBeNull();
   });
 
   it("the landed toast names the prompt in a line", () => {

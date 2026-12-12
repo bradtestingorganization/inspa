@@ -132,7 +132,21 @@ export function cssOf(v: FieldValue): string {
  * The Design tab's sections (master doc › V3-07 Inspector › Sections): each folds under a 44 px header. Applies to and
  * Props belong to a component instance; an element has neither.
  */
-export type SectionId = "applies" | "props" | "text" | "layout" | "spacing" | "margin" | "type" | "colour" | "border" | "a11y" | "image" | "swap" | "slots";
+export type SectionId =
+  | "applies"
+  | "props"
+  | "text"
+  | "layout"
+  | "spacing"
+  | "margin"
+  | "type"
+  | "colour"
+  | "border"
+  | "a11y"
+  | "image"
+  | "swap"
+  | "slots"
+  | "motion";
 export type SectionKind = "component" | "element";
 
 /**
@@ -144,6 +158,20 @@ export function defaultOpen(kind: SectionKind, lastEdited?: SectionId | null): S
   const open = new Set<SectionId>(kind === "component" ? ["applies", "props"] : ["spacing"]);
   if (lastEdited) open.add(lastEdited);
   return open;
+}
+
+/** How a folded summary joins its tokens; a token never contains it. */
+export const SUMMARY_SEP = " · ";
+
+/**
+ * A folded summary that fits (AU-6, #1255): the first `keep` tokens, then "+n" for the ones left out, so it always
+ * ends on a whole token or "+n", never mid-word. `keep` 0 is "+n" alone.
+ */
+export function fitSummary(tokens: readonly string[], keep: number): string {
+  const k = Math.max(0, Math.min(keep, tokens.length));
+  const shown = tokens.slice(0, k);
+  if (k < tokens.length) shown.push(`+${tokens.length - k}`);
+  return shown.join(SUMMARY_SEP);
 }
 
 /** A folded header's summary of its values (V3-07 › Sections): up to three, joined with " · " ("space-2 · space-0"). */
@@ -211,6 +239,8 @@ export interface DesignTarget {
   refresh: () => void;
   /** After a write lands: drops the preview once the frame has had time to show the code (unless previewed again). */
   settle: () => void;
+  /** MO-1: pin an interaction state on the selection for preview (`inspa:force-state`; null lets it go). Writes nothing. */
+  forceState: (state: "hover" | "active" | "focus-visible" | null) => void;
 }
 
 /** V3-01 / docs/polish.md --dur-settle: how long the frame's hot update gets before the preview steps aside. */
@@ -269,6 +299,9 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       styles,
       a11y,
       preview,
+      // Names the element (#1685): the editor keeps the selection, so the overlay has none of its own to force.
+      forceState: (state: "hover" | "active" | "focus-visible" | null) =>
+        bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state, ...(targets.at(-1) ?? {}) }),
       refresh: () => setTick((n) => n + 1),
       settle: () => {
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
