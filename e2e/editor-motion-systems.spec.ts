@@ -48,10 +48,7 @@ function addFixtures(dir: string) {
     )}`,
   );
   const vite = readFileSync(join(dir, "vite.config.ts"), "utf8");
-  w(
-    "vite.config.ts",
-    `import tailwindcss from "@tailwindcss/vite";\n${vite.replace("plugins: [react(), ", "plugins: [tailwindcss(), react(), ")}`,
-  );
+  w("vite.config.ts", `import tailwindcss from "@tailwindcss/vite";\n${vite.replace("plugins: [react(), ", "plugins: [tailwindcss(), react(), ")}`);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], { cwd: dir });
   git("add", "-A");
   git("commit", "-q", "-m", "motion fixtures", "--no-gpg-sign");
