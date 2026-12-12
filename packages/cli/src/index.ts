@@ -159,6 +159,7 @@ export const HELP = `Usage: inspa [options]
        inspa handoff "<title>" [--to owner/repo] [--draft-pr] [--dry-run]
        inspa export --zip [<out.zip>] [--web-components]
        inspa fixtures import <file.har> [--name <name>] [--origin <url>] | fixtures export-msw [--name <name>] [--out <file>]
+       inspa eval [--agent fake|claude|openai|cursor] [--fake-mode <mode>] [--out <dir>] [--baseline <file>]  (inspa eval --help)
 
 Run it from your React app's folder (Vite, Next.js and other common setups are detected),
 or from a folder of HTML and CSS (an index.html, no build step), which Inspa serves itself.
@@ -412,6 +413,23 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   }
   // Only a server Inspa started is ever stopped: `dev` stays undefined for one it attached to.
   let dev: DevServer | undefined = connected.started;
+  // How the dev server inspa started last exited on its own (#1356); a stop inspa asked for (restart, quit) is not one.
+  let devExit: { code: number | null; signal: string | null; at: string } | undefined;
+  const stopped = new WeakSet<DevServer>();
+  const stopDev = async () => {
+    if (!dev) return;
+    stopped.add(dev);
+    await dev.stop();
+  };
+  const watchDev = (d: DevServer | undefined) =>
+    d?.child.once("exit", (code, signal) => {
+      if (stopped.has(d) || d !== dev) return;
+      devExit = { code, signal, at: new Date().toISOString() };
+      io.err(
+        `inspa: your dev server exited (${code !== null ? `code ${code}` : `signal ${signal}`}). Inspa keeps running: Restart app in the editor starts it again.\n`,
+      );
+    });
+  watchDev(dev);
   let appUrl = connected.url;
   // A deployed preview (`--url https://…` in a clone, #851): edits are written to the clone, and the frame shows them
   // after the preview is deployed again, or the clone could run a local dev server. Said once here and in /api/config.
@@ -453,7 +471,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     });
   } catch (e) {
     frameStatus.close();
-    await dev?.stop();
+    await stopDev();
     unlock();
     throw new CliError((e as Error).message);
   }
@@ -509,15 +527,31 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const agentAsksApi = createAgentAsksApi(opts.cwd, async () => session.current());
   const branchApi = createBranchApi(opts.cwd);
   // Start / Restart app (SH-10): only a dev server Inspa started itself (./app-control-api.ts).
+  // The app's dev server exiting on its own (#1356, V3-11 SF-8) no longer stops inspa: it says so here and in
+  // `GET /api/app/status`, and the editor shows the error banner whose Restart app starts it again.
+  const running = () => !!dev && dev.child.exitCode === null && dev.child.signalCode === null;
   const appControlApi = createAppControlApi({
     managed: () => connected.how === "started",
-    running: () => !!dev && dev.child.exitCode === null && dev.child.signalCode === null,
+    running,
     start: async (restart) => {
-      if (restart || !dev || dev.child.exitCode !== null) await dev?.stop();
+      if (restart || !dev || !running()) await stopDev();
       else return dev.url;
       const again = await plan.connect();
       dev = again.started;
+      devExit = undefined;
+      watchDev(dev);
       return again.url;
+    },
+    status: async () => {
+      const managed = connected.how === "started";
+      // A server inspa attached to is not its child: it is up when something answers at its address.
+      const up = managed ? running() : await probeTcp(connected.url);
+      return {
+        state: up ? "running" : "stopped",
+        managed,
+        url: dev?.url ?? connected.url,
+        ...(devExit && !up ? { exit: devExit } : {}),
+      };
     },
   });
   // Fixtures (#242): record, replay or fall back to inspa/fixtures/ through the app's proxy (./fixtures-api.ts).
@@ -601,7 +635,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     stopCrashClearing();
     frameStatus.close();
     setup.close();
-    await Promise.all([dev?.stop(), localFrame.close(), app.close()]);
+    await Promise.all([stopDev(), localFrame.close(), app.close()]);
     unlock();
     throw new CliError(`Could not start the Inspa server: ${(e as Error).message}`);
   }
@@ -623,7 +657,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   let stopping: Promise<void> | undefined;
   // Stopping (incl. Ctrl+C) also stops variant dev servers and removes unpicked worktrees/branches.
   const stop = () =>
-    (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), localFrame.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
+    (stopping ??= Promise.all([inspa.close(), stopDev(), variantsApi.close(), localFrame.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
       stopStepEvents();
       stopCrashClearing();
       frameStatus.close();
@@ -643,6 +677,8 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   if (argv[0] === "check") return runCheck(argv.slice(1), io, cwd);
   // HAR → inspa/fixtures/<name>.json (#242). Lazy, like the other one-off commands.
   if (argv[0] === "fixtures") return (await import("./fixtures-cli.js")).runFixtures(argv.slice(1), io, cwd);
+  // Score an agent on the fixed task set (#1504, QH-2). Lazy: only an eval loads the runner.
+  if (argv[0] === "eval") return (await import("./eval/run.js")).runEval(argv.slice(1), io, cwd);
   // The agent hooks `init --agent` installs (#1380). Lazy: only a hook run loads the module.
   if (argv[0] === "hook") return (await import("./agent-hooks.js")).runHook(argv.slice(1), io, cwd);
   // Inspa no longer hosts whole projects (https://inspa.app/docs/no-project-hosting.html): `inspa share <folder>` and `inspa pull` say so.
@@ -761,12 +797,8 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
       shutdown(0);
     };
     // Ctrl+C, kill, and a closed terminal window (SIGHUP, #1568): all stop the session the same way.
+    // The dev server exiting on its own does not stop inspa (#1356): the editor shows it stopped, with Restart app.
     const offSignals = onExitSignal(onSignal);
-    session.dev?.child.once("exit", (code) => {
-      if (shuttingDown) return;
-      io.err(`inspa: your dev server exited (code ${code}). Stopping.\n`);
-      shutdown(1);
-    });
   });
 }
 
