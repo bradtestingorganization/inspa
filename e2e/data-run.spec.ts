@@ -111,7 +111,7 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
   await page.keyboard.press("ControlOrMeta+j");
   await page.getByTestId("runs-group-ended").click();
   await expect(stack.getByTestId("runs-list").getByText(label).first()).toBeVisible();
-  await expect(stack.getByTestId("runs-list")).toContainText("fake");
+  await expect(stack.getByTestId("runs-list")).toContainText("Fake agent");
   await page.screenshot({ path: info.outputPath("tray.png") });
   await page.keyboard.press("ControlOrMeta+j");
 

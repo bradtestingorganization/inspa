@@ -6,8 +6,11 @@
  *
  * Inherited values (`color`, `font-size`) are only reported where they differ
  * from the parent's, so one hard-coded colour on a wrapper is one finding, not
- * one per descendant. Horizontal margins that are equal on both sides are
- * treated as `auto` (the browser reports the used px for `margin: 0 auto`).
+ * one per descendant. `getComputedStyle` reports the used px for an `auto`
+ * margin (`margin-top: auto` in a flex column, `margin: 0 auto`), so a margin
+ * side is reported as `auto` when the Typed OM (`computedStyleMap`) says it is
+ * (#1464). Where the Typed OM is missing, horizontal margins that are equal on
+ * both sides are still treated as `auto`.
  * Identical elements from the same source location are reported once, with a
  * count (20 rows of one `<td>` are one entry with `count: 20`).
  */
@@ -23,6 +26,26 @@ const COMPONENT = "data-inspa-component";
 const USAGE = "data-inspa-usage";
 
 const INHERITED: ReadonlySet<AuditProperty> = new Set(["color", "font-size"]);
+
+const MARGINS = ["margin-top", "margin-right", "margin-bottom", "margin-left"] as const satisfies readonly AuditProperty[];
+
+type TypedOmElement = Element & { computedStyleMap?: () => { get(prop: string): unknown } };
+
+/** Report each non-zero margin side the Typed OM computes as `auto` as `auto` (no-op where the Typed OM is missing). */
+function markAutoMargins(el: Element, values: Partial<Record<AuditProperty, string>>): void {
+  const sides = MARGINS.filter((side) => {
+    const v = values[side];
+    return v !== undefined && v !== "0px";
+  });
+  const styleMap = (el as TypedOmElement).computedStyleMap;
+  if (!sides.length || typeof styleMap !== "function") return;
+  try {
+    const map = styleMap.call(el);
+    for (const side of sides) if (String(map.get(side)) === "auto") values[side] = "auto";
+  } catch {
+    // Typed OM unavailable for this element: keep the computed px.
+  }
+}
 
 /** Has a non-whitespace text node of its own (so its text colour is actually painted). */
 function hasOwnText(el: Element): boolean {
@@ -56,6 +79,7 @@ export function readAuditFacts(el: Element, win: Window): Omit<AuditElement, "co
     if (INHERITED.has(prop) && parent && parent.getPropertyValue(prop).trim() === v) continue;
     values[prop] = v;
   }
+  markAutoMargins(el, values);
   const ml = values["margin-left"];
   if (ml && ml === values["margin-right"] && ml !== "0px") {
     values["margin-left"] = "auto";

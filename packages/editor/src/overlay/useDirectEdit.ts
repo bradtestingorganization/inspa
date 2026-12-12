@@ -16,6 +16,7 @@ import type { Bridge, FrameMessage } from "./bridge.js";
 import type { NoticeOffer, OverlayCommands } from "./commands.js";
 import type { BoxTree } from "./hit.js";
 import type { ElementRef, OverlayStore } from "./selection.js";
+import { canvasHasKeys } from "./useOverlayKeys.js";
 import { textEditingOf } from "./text-editing.js";
 
 export interface DirectEditDeps {
@@ -76,16 +77,33 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
       } else if (m.type === "inspa:text-request" && m.src === src) {
         answered = true;
         off();
+        // The lookup can take seconds on a busy dev server (#1285): past 300 ms the selection says it is working (#1622).
+        const text = textEditingOf(d.current.store);
+        text.getState().wait(frameId, src);
+        // The selection moved to another element while the lookup ran: the designer has moved on, so this lookup's
+        // answer neither takes the keyboard nor raises a notice.
+        const ours = () => {
+          const p = text.getState().pending;
+          return !!p && p.frameId === frameId && p.src === src;
+        };
         void read(frameId, src, usage ?? m.usage, m.text).then(
           (info) => {
-            if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true, info.offer);
+            if (!ours()) return;
+            if (!info.editable) {
+              text.getState().settle(frameId, src);
+              return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true, info.offer);
+            }
             editing.current.set(src, info.at);
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
             // OV-9: no handles while typing, and the chip says so (the layer reads this).
-            textEditingOf(d.current.store).getState().begin(frameId, src);
+            text.getState().begin(frameId, src);
             iframe(frameId)?.focus();
           },
-          (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
+          (e) => {
+            if (!ours()) return;
+            text.getState().settle(frameId, src);
+            notify(`Couldn't read the text's source: ${reason(e)}`, true);
+          },
         );
       }
     });
@@ -185,8 +203,9 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
       } else if (mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         e.preventDefault();
         reorder(e.key === "ArrowUp");
-      } else if (e.key === "Enter" && !mod && !e.shiftKey && !e.altKey && isText(first)) {
-        // A leaf (nothing inside it to step into) is text: ↵ edits it, where ↵ on a container enters it (OV-2).
+      } else if (e.key === "Enter" && !mod && !e.shiftKey && !e.altKey && canvasHasKeys(e.target) && isText(first)) {
+        // A leaf (nothing inside it to step into) is text: ↵ edits it, where ↵ on a container enters it (OV-2). Only when
+        // the canvas has the keys: on a focused control (the selection bar's ⋯) ↵ presses the control (V3-04, #1333).
         e.preventDefault();
         editText(first.frameId, first.src, first.usage);
       }

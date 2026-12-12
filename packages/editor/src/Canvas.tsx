@@ -25,13 +25,14 @@
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
 import { targetsNow } from "./present/targets.js";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { FirstEditHint } from "./FirstEditHint.js";
 import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
@@ -43,12 +44,14 @@ import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from 
 import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
-import { cameraNudge } from "./panels/geometry.js";
+import { cameraNudge, frameBox, RAIL_BOTTOM, RAIL_TOP } from "./panels/geometry.js";
+import { BOTTOM as SHEET_BOTTOM, TOP as SHEET_TOP } from "./inspector/glide.js";
+import type { CameraRequest } from "./cameraRequest.js";
 import type { ViewStore } from "./view.js";
 import {
   boundCamera,
   boxesInMarquee,
-  clearOnX,
+  clearOfChrome,
   fitFrames,
   gridSpacing,
   keepInSafe,
@@ -57,12 +60,16 @@ import {
   toCanvas,
   zoomCameraTo,
   type Camera as CamState,
+  type ChromeRows,
   type Insets,
 } from "./camera.js";
 import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
 import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
+import { addDraftAt, pasteTextAt } from "./scene/canvasMenu.js";
+import { can } from "./people/roles.js";
+import { useRole } from "./people/useRole.js";
 import { layersIn } from "./scene/draw.js";
 import { canvasScene } from "./scene/canvasScene.js";
 import { readScene } from "./scene/yscene.js";
@@ -90,6 +97,8 @@ import { useFrameCommands } from "./frames/facts.js";
 const CLICK_SLOP = 4;
 /** Zooms this close (relative) draw the connectors the same: a settled zoom that moved less is not written again. */
 const SAME_ZOOM = 1e-3;
+/** CS-1: how long the first fit waits for the project's name (and so its saved camera) before it fits all the same. */
+const FIRST_FIT_WAIT_MS = 600;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
@@ -144,25 +153,28 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
   const lastFit = useRef<CamState | null>(null);
-  // First open (and the pages' own fit): the camera starts at the fit, no motion.
-  const fit = useCallback(() => {
-    const el = root.current;
-    if (!el) return;
-    const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
-    lastFit.current = next;
-    view.getState().setCamera(next);
-  }, [frames, view, safe]);
-  // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
-  // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
-  const refit = useRef(() => {});
-  refit.current = () => {
-    if (touched.current) return;
+  // First open (and the pages' own fit): the camera starts at the fit, no motion (MO-CV-5).
+  // `kind` (CS-1): "open" for the first open and the pages' own fit while untouched, "fit" when the person asked (⇧1).
+  const fit = useCallback(
+    (kind: CameraRequest = "open") => {
+      const el = root.current;
+      if (!el) return;
+      const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
+      lastFit.current = next;
+      view.getState().setCamera(next, kind);
+    },
+    [frames, view, safe],
+  );
+  // CS-1: only the first open's own fit is fit again (by the pages' fit key). A camera put back on reload ("restore")
+  // was never a fit, so nothing refits it: reload never moves the camera. Chrome that arrives after the first open (the
+  // pages bar, seconds after a cold open) never refits it either: that is discovery moving the camera (product, #1526).
+  const stillOpenFit = useCallback(() => {
+    if (touched.current) return false;
     const cur = view.getState().camera;
     const prev = lastFit.current;
-    if (prev && (Math.abs(cur.x - prev.x) > 0.5 || Math.abs(cur.y - prev.y) > 0.5 || Math.abs(cur.zoom - prev.zoom) > 1e-4)) return;
-    fit();
-  };
-  useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext), refit);
+    return !!prev && Math.abs(cur.x - prev.x) <= 0.5 && Math.abs(cur.y - prev.y) <= 0.5 && Math.abs(cur.zoom - prev.zoom) <= 1e-4;
+  }, [view]);
+  useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext));
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).
   const glideFit = useCallback(() => {
     const el = root.current;
@@ -199,28 +211,62 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     };
   }, [commands, view]);
 
-  // The frames' first arrival fits them in the window, once: after that the camera is the person's.
+  // The frames' first arrival fits them in the window, once: after that the camera is the person's. CS-1: reload never
+  // moves the camera, so the fit waits for the project's name (its saved camera, put back by useCameraMemory above,
+  // places the camera first and the fit never runs), or FIRST_FIT_WAIT_MS for a host that never names one.
+  const [waited, setWaited] = useState(false);
+  const hasFrames = frames.length > 0;
+  // One wait from the frames' first arrival (not restarted by each later batch of frames).
+  useEffect(() => {
+    if (!loaded || !hasFrames || project || waited) return;
+    const t = setTimeout(() => setWaited(true), FIRST_FIT_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [loaded, hasFrames, project, waited]);
   useEffect(() => {
     if (!loaded || !frames.length || view.getState().placed) return;
-    fit();
-  }, [loaded, frames, fit, view]);
+    if (project || waited) fit();
+  }, [loaded, frames, fit, view, project, waited]);
 
   usePinKey();
   const fitKey = useDoc((s) => s.pages.fit ?? 0);
   useEffect(() => {
-    if (fitKey && !touched.current) fit();
-  }, [fitKey, fit]);
+    if (fitKey && stillOpenFit()) fit();
+  }, [fitKey, fit, stillOpenFit]);
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
   // Show connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
   // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
   const { arrange, rearrange } = useArrange(docApi, frameCommands, root);
+  // Paste and Add a draft (SH-1) draw into the canvas scene where the menu opened, one undo step each, like F and T;
+  // the new layer is picked, so Delete or the inspector acts on it next. A viewer's menu has neither.
+  const editable = can(useRole(), "edit");
+  const drawVerbs = useMemo(() => {
+    if (!editable) return {};
+    const where = () => {
+      const el = root.current;
+      return pointer.current ?? (el ? toCanvas(view.getState().camera, el.clientWidth / 2, el.clientHeight / 2) : { x: 0, y: 0 });
+    };
+    const pick = (l: ReturnType<typeof addDraftAt>) => {
+      if (l) view.getState().setDrawSelection([refOf(l)]);
+    };
+    return {
+      addDraft: () => pick(addDraftAt(where())),
+      paste: () => {
+        const at = where();
+        navigator.clipboard?.readText?.().then(
+          (text) => pick(pasteTextAt(text, at)),
+          () => undefined,
+        );
+      },
+    };
+  }, [editable, view]);
   useEffect(
     () =>
       registerMenu(
         "canvas",
         emptyCanvasItems({
+          ...drawVerbs,
           addNote: placeNote,
           arrange,
           rearrange,
@@ -230,7 +276,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           fitAll: personFit,
         }),
       ),
-    [arrange, rearrange, personFit, placeNote, view, docApi],
+    [arrange, rearrange, personFit, placeNote, view, docApi, drawVerbs],
   );
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
   useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
@@ -278,6 +324,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <FlowRecorder />
       <BuildBanner />
       <EmptyCanvas />
+      <FirstEditHint />
       <PagesBar />
       <PinDialog />
       <ChromeNotice />
@@ -321,7 +368,8 @@ function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivEle
  *
  * Making room for a selection is the chrome's own: the rail's MO-LS-4 (a panel opening over the selected frame) and
  * the inspector's MO-INS-1 (opening over the selection). With frames selected, the canvas moves only when the
- * selection is already clear of the new chrome (so the chrome doesn't move), keeping the other whole frames clear too
+ * selection is already clear of the new chrome itself (so the chrome doesn't move; in the safe area's 24 px band counts
+ * as clear, #1157 part 3), keeping the other whole frames clear too
  * (the audit's /invoices selected, then the inspector opening over /settings); an element selected inside a frame
  * leaves the camera to the inspector. Such a move has no way back on close (MO-INS-2 keeps the camera).
  */
@@ -332,7 +380,6 @@ function useSafeAreaCamera(
   motion: CameraMotion,
   safe: () => Insets,
   overlay: OverlayStore | null,
-  refit: React.RefObject<() => void>,
 ) {
   useEffect(() => {
     const el = root.current;
@@ -341,6 +388,13 @@ function useSafeAreaCamera(
     let size = { w: el.clientWidth, h: el.clientHeight };
     // The camera before and after an opening moved it (its close goes back, if nobody moved the camera since).
     let moved: { before: CamState; from: Insets; after: CamState } | null = null;
+    // ⌘\ (V3-05 MO-ISL-2/3) is not a panel opening or closing (MO-CV-3): the islands leave and come back the way they
+    // left, and the camera stays. While the default chrome is hidden the canvas keeps the safe area it had when it
+    // left; showing it again compares with that, so the same chrome coming back moves nothing (#1226), and a panel
+    // opened by the same key (a panel's digit, ⇧H) still makes its room.
+    const chromeHidden = () => !!el.ownerDocument.querySelector('[data-testid="editor-chrome-default"]')?.hasAttribute("data-hidden");
+    let hidden = chromeHidden();
+    let shown: Insets | null = null;
     // Where the canvas's last glide over a selection is going (a covered selection's chrome shift stops only that one).
     let selGlide: CamState | null = null;
     // A press on the canvas is down (it may select a frame and become a drag), whether it has dragged, and the safe area
@@ -355,6 +409,15 @@ function useSafeAreaCamera(
       if (t && selGlide && near(t, selGlide)) motion.stop();
       selGlide = null;
     };
+    // The safe area's margin band counts as clear of the chrome only at xl, where the chrome is drawn at its stores'
+    // widths (camera.ts clearOfChrome); at lg and md (windowSize's data-size) the gate stays strict.
+    const band = () => (el.closest<HTMLElement>('[data-testid="editor"]')?.dataset.size ?? "xl") === "xl";
+    // The rows the side panel (MO-LS-4) and the inspector (MO-INS-1) cover: a selection above or below one is never
+    // under it, so it is the canvas's to make room around, as the chrome won't move for it (#1157 part 4).
+    const rows = (h: number): ChromeRows => ({
+      left: { top: RAIL_TOP, bottom: h - RAIL_BOTTOM },
+      right: { top: SHEET_TOP, bottom: h - SHEET_BOTTOM },
+    });
     // A marquee in progress (useCanvasInput marks the root), or a frame dragged by its header.
     const gesture = () => el.dataset.marquee !== undefined || !!view.getState().dragging;
     // The opening's move, from the safe area `prev` to `s`: keep the whole frames clear of the new chrome (MO-CV-3).
@@ -365,20 +428,24 @@ function useSafeAreaCamera(
       if ((overlay?.getState().selection.length ?? 0) > 0) return;
       const ids = new Set(v.selection);
       if (v.selected) ids.add(v.selected);
-      const keep = framesRef.current.filter((f) => ids.has(f.id));
+      // With their header lanes, as the chrome measures the selection (frameRect, frameBox).
+      const keep = framesRef.current.filter((f) => ids.has(f.id)).map(frameBox);
       if (ids.size > 0 && keep.length === 0) return;
       // The selection is covered: the chrome shifts the camera for it (MO-LS-4, MO-INS-1), so the canvas's own glide,
       // if one still runs (the inspector's open a moment ago), stops where it is rather than race that shift. Nor does
       // the canvas move under a drag that made or carries the selection (a marquee, a frame dragged by its header): the
       // frames would slide away from the pointer mid-gesture.
-      if (keep.length && (gesture() || pressing || !clearOnX(cam, keep, s, w))) {
+      if (keep.length && (gesture() || pressing || !clearOfChrome(cam, keep, s, w, band(), rows(h)))) {
         if (gesture() && pressing) dragged = true;
         stopSelGlide();
         // A press that may still become a drag: decide on its release (a click makes the room then, a drag never).
-        if (pressing && !gesture() && clearOnX(cam, keep, s, w)) held ??= prev;
+        if (pressing && !gesture() && clearOfChrome(cam, keep, s, w, band(), rows(h))) held ??= prev;
         return;
       }
-      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep);
+      // A panel that leaves frames wider than the new safe area fits them in it, zooming out (V3-02 MO-CV-3, #1157).
+      // CS-1 States say a panel never zooms: the two disagree, so the shipped #1157 behaviour stays until product
+      // settles it (#1526 comment).
+      const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep, band(), rows(h));
       if (!to) return;
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts
       // no way back of its own; it only carries on one a panel's earlier open started (that panel's close still goes back).
@@ -390,12 +457,21 @@ function useSafeAreaCamera(
     };
     const check = () => {
       const s = safe();
-      const prev = last;
+      let prev = last;
       last = s;
       const w = el.clientWidth;
       const h = el.clientHeight;
       const resized = w !== size.w || h !== size.h;
       size = { w, h };
+      const nowHidden = chromeHidden();
+      const hiding = nowHidden && !hidden;
+      const showing = !nowHidden && hidden;
+      hidden = nowHidden;
+      if (hiding) shown = prev;
+      if (showing) {
+        prev = shown ?? prev;
+        shown = null;
+      }
       if (!prev || !view.getState().placed) return;
       if (resized) {
         // V3-12 MO-TH-2/6: when a resize narrows or widens the safe area with a selected frame, keep it clear inside the safe area.
@@ -405,12 +481,12 @@ function useSafeAreaCamera(
           const fl = f.x * v.camera.zoom + v.camera.x;
           const fr = (f.x + f.w) * v.camera.zoom + v.camera.x;
           const dx = cameraNudge({ left: fl, right: fr }, { left: s.left, right: w - s.right });
-          if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera");
+          if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera", "chrome");
         }
         return;
       }
-      // The top chrome changed (the pages bar came or went): the first open's fit, again, if the camera is still its.
-      if (Math.abs(s.top - prev.top) >= 0.5) refit.current?.();
+      // Hiding the chrome, or anything while it is hidden: the camera stays where it is.
+      if (hidden) return;
       const dl = s.left - prev.left;
       const dr = s.right - prev.right;
       if (Math.abs(dl) < 0.5 && Math.abs(dr) < 0.5) return;
@@ -494,7 +570,7 @@ function useSafeAreaCamera(
       window.removeEventListener("pointerup", onRelease);
       window.removeEventListener("pointercancel", onRelease);
     };
-  }, [root, view, framesRef, motion, safe, overlay, refit]);
+  }, [root, view, framesRef, motion, safe, overlay]);
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
@@ -581,14 +657,12 @@ function FrameAura({ frame: f }: { frame: Frame }) {
       {aura.state === "open" && aura.tags.length > 0 && (
         <div className="ed-agenttags">
           {aura.tags.map((t) => {
-            const parts: string[] = t.who ? [t.who] : [];
+            // V3-09 agent tag: "Claude Code · step 2 of 4". A teammate's run names them; your own says nothing more.
+            const parts: string[] = t.who && t.who !== "You" ? [t.who] : [];
             if (t.simple) {
               const label = t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
               parts.push(`Working on ${label}`);
-            } else {
-              if (t.target) parts.push(t.target);
-              if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
-            }
+            } else if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
             const rest = parts.join(" · ");
             return (
               <button
@@ -796,7 +870,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     const cam = () => view.getState().camera;
     const set = (c: Camera) => {
       touched.current = true;
-      view.getState().setCamera(c);
+      view.getState().setCamera(c, "user");
     };
     const local = (e: { clientX: number; clientY: number }) => {
       const r = el.getBoundingClientRect();

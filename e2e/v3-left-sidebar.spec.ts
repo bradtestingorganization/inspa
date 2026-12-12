@@ -479,7 +479,8 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   // Fix clears the finding on every screen at once (clearChecks), and the rail counts a finding several screens share
   // once, so the count drops by one; a later sweep that still found it would put it back.
   await expect.poll(() => issues(page), { timeout: 60_000 }).toBe(before - 1);
-  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - 1} issues?$`));
+  // With nothing left the button is plain "Checks" (Ledgerly's only other finding was a false auto margin, #1464).
+  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", before - 1 ? new RegExp(`, ${before - 1} issues?$`) : "Checks");
 });
 
 test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {
@@ -688,7 +689,7 @@ test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it b
   await card.dragTo(page.locator('[data-frame="s2"]'), { targetPosition: { x: frame.width / 2, y: 40 } });
   await expect.poll(diff, { timeout: 30_000 }).not.toBe(before);
   expect(execFileSync("git", ["diff"], { cwd: app, encoding: "utf8" })).toContain("<Button");
-  await expect(page.getByTestId("editor-selchip").first()).toContainText("Button", { timeout: 30_000 });
+  await expect(page.getByTestId("editor-selbar-tag").first()).toContainText("Button", { timeout: 30_000 });
 });
 
 test("V3-06 Keys: Enter on a Library card places it with the keyboard: arrows pick the slot, Esc cancels, Enter drops and says where", async ({ page }) => {

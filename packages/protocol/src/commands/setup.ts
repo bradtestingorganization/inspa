@@ -62,12 +62,26 @@ export const BrowserStatusSchema = z.discriminatedUnion("state", [
 ]);
 export type BrowserStatus = z.infer<typeof BrowserStatusSchema>;
 
+/** The "Get Claude Code" action (#1390). */
+const GetAgentActionSchema = z.object({ id: z.literal("get-claude-code"), label: z.string() });
+
+/** Is the agent's program on this computer (#1390, cli `AgentInstall`). */
+export const AgentInstallSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("installed"), source: z.enum(["override", "path", "folder", "fetched", "bundled"]), path: z.string().optional() }),
+  z.object({ state: z.literal("not-installed"), message: z.string(), action: GetAgentActionSchema.optional() }),
+  z.object({ state: z.literal("downloading"), message: z.string(), received: z.number(), total: z.number().optional(), version: z.string().optional() }),
+  z.object({ state: z.literal("failed"), message: z.string(), action: GetAgentActionSchema.optional() }),
+]);
+export type AgentInstall = z.infer<typeof AgentInstallSchema>;
+
 /** `GET /api/setup` (cli `SetupInfo`). */
 export const SetupInfoSchema = z.object({
   agent: z.string(),
   /** Null when the agent needs no sign-in (the fake agent). */
   signIn: z.object({ signedIn: z.boolean(), message: z.string(), fix: z.string().optional() }).nullable(),
   browser: BrowserStatusSchema,
+  /** #1390: null for agents inspa doesn't look for (fake, cursor). Optional for servers from before it. */
+  install: AgentInstallSchema.nullable().optional(),
 });
 export type SetupInfo = z.infer<typeof SetupInfoSchema>;
 
@@ -79,6 +93,29 @@ export const setupCommand = defineCommand({
   summary: "First-run setup: is the agent signed in, is there a screenshot browser. 404 when the CLI gave the server none.",
   request: NoRequestSchema,
   response: SetupInfoSchema,
+});
+
+/**
+ * Sign the agent in (#1442, PM-Specs-ON › ON-4: "a Sign in button that runs the agent's own login"). inspa never mints,
+ * stores or proxies tokens: the daemon runs the agent's own login (a browser login, the agent writes its own
+ * credentials), or hands the agent the user's API key on its stdin so the agent stores it. The key is never written to
+ * inspa's files or logs and never echoed back. Progress goes out as `agent.signin` events; the reply is the sign-in
+ * status once the login ended (as `setup.status` reports it). `:agent` is the selected agent (`claude`, `openai`,
+ * `fake`); another agent is 409. 400 when the agent can't take a key this way.
+ */
+export const AgentSignInRequestSchema = z.object({ apiKey: z.string().min(1).max(4096).optional() }).strict();
+export type AgentSignInRequest = z.infer<typeof AgentSignInRequestSchema>;
+export const AgentSignInResultSchema = z.object({ signedIn: z.boolean(), message: z.string(), fix: z.string().optional() });
+export type AgentSignInResult = z.infer<typeof AgentSignInResultSchema>;
+
+export const agentSignInCommand = defineCommand({
+  name: "setup.agentSignIn",
+  group: "setup",
+  method: "POST",
+  path: "/api/agents/:agent/sign-in",
+  summary: "Run the agent's own login (or give it an API key to store), then report whether it is signed in.",
+  request: AgentSignInRequestSchema,
+  response: AgentSignInResultSchema,
 });
 
 /**
@@ -106,4 +143,34 @@ export const localFrameStatusCommand = defineCommand({
   response: z.discriminatedUnion("running", [z.object({ running: z.literal(false) }), z.object({ running: z.literal(true), url: z.string() })]),
 });
 
-export const setupCommands = [healthCommand, configCommand, setupCommand, localFrameStartCommand, localFrameStatusCommand] as const;
+/** "Get Claude Code" (#1390): download the vendor's build with progress (poll `setup.status`); 409 for another agent. */
+export const getAgentCommand = defineCommand({
+  name: "setup.agent.get",
+  group: "setup",
+  method: "POST",
+  path: "/api/setup/agent/get",
+  summary: "Download Claude Code (the vendor's build, checksum checked) into inspa's data folder; progress shows in setup.status.",
+  request: NoRequestSchema,
+  response: z.object({ install: AgentInstallSchema.nullable() }),
+});
+
+export const cancelGetAgentCommand = defineCommand({
+  name: "setup.agent.cancel",
+  group: "setup",
+  method: "POST",
+  path: "/api/setup/agent/cancel",
+  summary: "Stop a Claude Code download; nothing half-downloaded is kept.",
+  request: NoRequestSchema,
+  response: z.object({ install: AgentInstallSchema.nullable() }),
+});
+
+export const setupCommands = [
+  healthCommand,
+  configCommand,
+  setupCommand,
+  agentSignInCommand,
+  getAgentCommand,
+  cancelGetAgentCommand,
+  localFrameStartCommand,
+  localFrameStatusCommand,
+] as const;

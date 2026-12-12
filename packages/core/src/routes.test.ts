@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,8 @@ import {
   labelFromPath,
   nextAppRoutePath,
   nextPagesRoutePath,
+  routeScanParses,
+  warmRouteScan,
 } from "./routes.js";
 
 const EXAMPLE = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
@@ -241,5 +243,95 @@ describe("Next.js route discovery (#1173)", () => {
     expect(nextPagesRoutePath("api/index.ts")).toBeNull();
     expect(nextPagesRoutePath("_error.tsx")).toBeNull();
     expect(nextPagesRoutePath("styles.css")).toBeNull();
+  });
+});
+
+describe("route scan cache (#1285)", () => {
+  const routerApp = () =>
+    project({
+      "package.json": "{}",
+      "src/App.tsx": `import { BrowserRouter, Routes, Route } from "react-router-dom";
+        import { Invoices } from "./Invoices";
+        export function App() { return <BrowserRouter><Routes><Route path="/invoices" element={<Invoices />} /></Routes></BrowserRouter>; }`,
+      "src/Invoices.tsx": `export function Invoices() { return <a href="/customers">Customers</a>; }`,
+      "src/Nav.tsx": `export const nav = [{ href: "/reports", label: "Reports" }];`,
+    });
+  /** Rewrite a file and move its mtime on, so a change is seen even within the same millisecond. */
+  const rewrite = (root: string, rel: string, text: string) => {
+    const f = path.join(root, rel);
+    const before = statSync(f).mtimeMs;
+    writeFileSync(f, text);
+    const t = new Date(before + 2000);
+    utimesSync(f, t, t);
+  };
+
+  it("parses each file once; a second discovery re-parses nothing and gives the same routes", () => {
+    const root = routerApp();
+    const first = discoverRoutes(root);
+    const parses = routeScanParses(root);
+    expect(parses).toBe(3);
+    expect(discoverRoutes(root)).toEqual(first);
+    expect(routeScanParses(root)).toBe(parses);
+  });
+
+  it("re-parses only a changed file, and sees added and deleted files", () => {
+    const root = routerApp();
+    discoverRoutes(root);
+    const parses = routeScanParses(root);
+    rewrite(root, "src/Nav.tsx", `export const nav = [{ href: "/reports", label: "All reports" }, { href: "/team", label: "Team" }];`);
+    let found = discoverRoutes(root);
+    expect(routeScanParses(root)).toBe(parses + 1);
+    expect(found.routes.map((r) => r.path)).toContain("/team");
+    expect(found.routes.find((r) => r.path === "/reports")?.label).toBe("All reports");
+
+    writeFileSync(path.join(root, "src/Footer.tsx"), `export const Footer = () => <a href="/help">Help</a>;`);
+    rmSync(path.join(root, "src/Nav.tsx"));
+    found = discoverRoutes(root);
+    expect(routeScanParses(root)).toBe(parses + 2);
+    expect(found.routes.map((r) => r.path).sort()).toEqual(["/customers", "/help", "/invoices"]);
+  });
+
+  it("a caller changing the result does not change the next one", () => {
+    const root = routerApp();
+    const first = discoverRoutes(root);
+    const copy = JSON.parse(JSON.stringify(first));
+    for (const r of first.routes) {
+      r.label = "changed";
+      if (r.page) r.page.file = "changed.tsx";
+      r.layouts?.push("changed.tsx");
+    }
+    expect(discoverRoutes(root)).toEqual(copy);
+  });
+
+  it("an RR 7 routes.ts sees its root layout appear without the routes file changing", () => {
+    const root = project({
+      "package.json": "{}",
+      "app/routes.ts": `import { type RouteConfig, index, route } from "@react-router/dev/routes";
+        export default [index("routes/home.tsx"), route("about", "routes/about.tsx")] satisfies RouteConfig;`,
+      "app/routes/home.tsx": "export default function Home() { return <h1>Home</h1>; }",
+      "app/routes/about.tsx": "export default function About() { return <h1>About</h1>; }",
+    });
+    const before = discoverRoutes(root).routes.find((r) => r.path === "/about");
+    expect(before?.layouts ?? []).not.toContain("app/root.tsx");
+    writeFileSync(path.join(root, "app/root.tsx"), "export default function Root() { return <main />; }");
+    const after = discoverRoutes(root).routes.find((r) => r.path === "/about");
+    expect(after?.layouts ?? []).toContain("app/root.tsx");
+  });
+
+  it("warmRouteScan fills the cache in slices; discovery then parses nothing and matches a cold one", async () => {
+    const files: Record<string, string> = { "package.json": "{}" };
+    for (let i = 0; i < 60; i++) files[`src/screens/Screen${i}.tsx`] = `export const S${i} = () => <a href="/s${i}">Screen ${i}</a>;`;
+    const root = project(files);
+    let ticks = 0;
+    const tick = setInterval(() => ticks++, 0);
+    await warmRouteScan(root, 0);
+    clearInterval(tick);
+    expect(ticks).toBeGreaterThan(0);
+    const parses = routeScanParses(root);
+    expect(parses).toBe(60);
+    const warm = discoverRoutes(root);
+    expect(routeScanParses(root)).toBe(parses);
+    expect(warm.routes).toHaveLength(60);
+    await expect(warmRouteScan(path.join(root, "missing"))).resolves.toBeUndefined();
   });
 });
