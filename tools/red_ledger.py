@@ -97,10 +97,24 @@ def homes(open_issues: list[dict]) -> list[dict]:
     return [i for i in open_issues if i.get("number") not in NOT_A_HOME and "company-status" not in board.labels_of(i)]
 
 
+# A spec family a ticket claims, as the CS-3 tickets write them: "e2e/v3-*.spec.ts", "launcher-*", "made-real*".
+SPEC_GLOB = re.compile(r"(?<![\w*/-])(?:e2e/)?([a-z0-9][a-z0-9-]*-[a-z0-9-]*\*)(?!\*)")
+
+
+def covers(i: dict, file: str) -> bool:
+    """Whether e2e ticket `i` (its title says e2e, flake, red or fails) claims spec `file` by a family glob in its
+    body. Only a glob with a hyphen counts, so Markdown bold (`**editor**`) never reads as one."""
+    if not FLAKY_TITLE.search(i.get("title") or ""):
+        return False
+    base = os.path.basename(file)
+    return any(base.startswith(g[:-1]) for g in SPEC_GLOB.findall(i.get("body") or ""))
+
+
 def find_ticket(t: dict, open_issues: list[dict]) -> dict | None:
     """The open ticket that already covers test `t`: one carrying its marker; else one whose title or body names the
     test's title (long enough not to be generic) or one of its IDs (T-CV-06); else the ledger's ticket for its spec
-    file. The test's lane first, then the oldest."""
+    file; else a lane's e2e ticket that claims the spec's family (`e2e/v3-*.spec.ts`). The test's lane first, then
+    the oldest."""
     mark = KEY_MARK.format(key(t["test"]))
     for i in open_issues:
         if mark in (i.get("body") or ""):
@@ -119,6 +133,9 @@ def find_ticket(t: dict, open_issues: list[dict]) -> dict | None:
     if not hits:
         fmark = FILE_MARK.format(t["file"])
         hits = [i for i in open_issues if fmark in (i.get("body") or "")]
+    if not hits:
+        # A lane's "every v3-* spec 20/20" ticket (CS-3: #1699, #1700, #1701, #1603) owns its spec family.
+        hits = [i for i in homes(open_issues) if covers(i, t["file"])]
     hits.sort(key=lambda i: (board.lane_of(i) != ticket_lane(t), i["number"]))
     return hits[0] if hits else None
 

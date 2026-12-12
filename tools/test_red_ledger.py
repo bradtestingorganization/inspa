@@ -126,6 +126,24 @@ class Filing(unittest.TestCase):
         self.assertEqual(len(self.posts), 1)
 
 
+    def test_a_lane_ticket_claiming_the_spec_family_takes_it_before_a_new_ticket(self):
+        # CS-3's 20/20 tickets name families, not tests: v3-* to #1699, editor-* to #1700. A feature ticket that
+        # mentions the glob, Markdown bold, and a hyphenless glob claim nothing.
+        open_issues = [
+            {"number": 1699, "title": "Canvas e2e specs pass first time: every v3-* spec 20/20",
+             "body": "**Specs in scope:** e2e/v3-*.spec.ts (canvas, history)", "labels": [{"name": "lane:editor"}]},
+            {"number": 1700, "title": "Editor e2e specs pass first time",
+             "body": "**Specs in scope:** e2e/editor-*.spec.ts", "labels": [{"name": "lane:editor"}]},
+            {"number": 40, "title": "Surfaces polish", "body": "touches e2e/editor-*.spec.ts", "labels": []},
+            {"number": 41, "title": "home e2e is red", "body": "**home** and home* specs", "labels": []}]
+        out = rl.file_reds(reds(), open_issues, "2026-12-11")
+        self.assertEqual(out, {X: "#1699 (commented)", Y: "#1700 (commented)"})
+        self.assertEqual(self.posts, [])
+        self.assertEqual(sorted(n for n, _ in self.comments), [1699, 1700])
+        r = cm.red_tests([red(i, br, [Z]) for i, br in enumerate("abc")], lane=LANES.get)
+        self.assertEqual(rl.file_reds(r, open_issues, "2026-12-11", dry_run=True), {Z: "new in platform (dry run)"})
+
+
 class Summary(unittest.TestCase):
     def test_five_lines_with_rate_trend_and_top_tests(self):
         day = {"first_pass_green_rate": 0.5, "outcomes": {"success": 6, "failure": 4, "cancelled": 1},
