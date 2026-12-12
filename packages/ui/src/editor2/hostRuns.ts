@@ -680,6 +680,12 @@ export function createRunsController(
       arriveOptions(placed.filter((f) => !had.has(f.id)).map((f) => f.id));
     } else if (orig && doc) {
       const mine = new Set(items.map((it) => it.frameId));
+      // Beside the original, clear of every other screen and its header (#1310).
+      const slots = optionSlots(
+        orig,
+        doc.getState().frames.filter((f) => !mine.has(f.id)),
+        items.filter((it) => !it.failed).length,
+      );
       const frames = items
         .map((it, i) => ({ it, v: set[i]! }))
         .filter(({ it }) => !it.failed)
@@ -687,7 +693,7 @@ export function createRunsController(
           id: it.frameId,
           name: `Option ${it.letter}`,
           route: orig.route,
-          x: orig.x + (orig.w + 80) * (k + 1),
+          x: slots[k]!,
           y: orig.y,
           w: orig.w,
           h: orig.h,
@@ -1247,6 +1253,38 @@ type CanvasFrame = { id: string; route?: string; draft?: unknown; x: number; y: 
  * (`openPlan.screens`, `*`: every screen; none: the first screen), one row per option under the canvas's screens, each
  * frame in its screen's column, so nothing covers a screen. Sets `frameIds` on each item (the first is its `frameId`).
  */
+type Box = Pick<CanvasFrame, "x" | "y" | "w" | "h">;
+
+/** The gap between option frames, as between screens in a row. */
+const OPTION_GAP = 80;
+/** A frame's header (name, route, chips) sits this far above its box: two frames this close vertically overprint. */
+const HEADER_ROOM = 48;
+
+/**
+ * V3-08 MO-CM-11 (#1310): the x of each of `n` option frames beside `orig`, in a row at its y. A slot never covers
+ * another frame or its header (audit #1299 saw "Option A" printed over the Settings screen beside Invoices): a slot
+ * that would is moved past that frame, so the options keep their order, left to right, clear of every screen.
+ */
+export function optionSlots(orig: Box, others: readonly Box[], n: number): number[] {
+  const hits = (x: number) =>
+    others.find(
+      (f) =>
+        f !== orig &&
+        x < f.x + f.w + OPTION_GAP &&
+        f.x < x + orig.w + OPTION_GAP &&
+        orig.y - HEADER_ROOM < f.y + f.h &&
+        f.y - HEADER_ROOM < orig.y + orig.h,
+    );
+  const out: number[] = [];
+  let x = orig.x + orig.w + OPTION_GAP;
+  for (let k = 0; k < n; k++) {
+    for (let hit = hits(x), guard = 0; hit && guard < others.length; hit = hits(x), guard++) x = hit.x + hit.w + OPTION_GAP;
+    out.push(x);
+    x += orig.w + OPTION_GAP;
+  }
+  return out;
+}
+
 export function openOptionFrames(
   frames: readonly CanvasFrame[],
   set: readonly VariantInfo[],

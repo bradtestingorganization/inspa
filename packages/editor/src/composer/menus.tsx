@@ -161,12 +161,20 @@ const autoAllowed = () => {
   }
 };
 
+/**
+ * V3-08 CM-8: the menu reads Visual only · Ask first · Anything, top to bottom. ⇧Tab keeps its own cycle
+ * (store.ts nextMode), which the e2e specs and muscle memory rely on.
+ */
+const MENU_ORDER: readonly PermissionMode[] = ["visual", "ask", "auto"].filter((m): m is PermissionMode =>
+  PERMISSION_MODES.includes(m as PermissionMode),
+);
+
 /** CM-3e: the permission mode as a menu. Auto asks once (amber), then remembers on this computer. */
 export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: PermissionMode) => void }) {
   const [asking, setAsking] = useState(false);
   return (
     <div className="v-menu v-cmenu ed-cmenu ed-cmenu--mode" role="menu" aria-label="Permission mode" data-testid="composer-mode-menu">
-      {PERMISSION_MODES.map((m) => (
+      {MENU_ORDER.map((m) => (
         <button
           key={m}
           type="button"

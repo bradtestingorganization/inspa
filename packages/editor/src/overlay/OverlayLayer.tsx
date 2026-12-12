@@ -1016,6 +1016,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   }, [first, multi, firstTree]);
   // "Like this · n": the one count (every instance on the screen, the selection included), not just the rings drawn.
   const likeCount = first && !multi ? likeCountOf(first) : 0;
+  // The composer's selection chip says the same number (V3-08 CM-3, #1310): one count, published on the store.
+  useEffect(() => store.getState().setLikeCount(likeCount), [store, likeCount]);
   // OV-3 "Click: shows it in Layers": the rail's Layers panel opens to the selection. Not in Simple, which has no Layers.
   const showInLayers = useCallback(() => panelLink(view)?.getState().setOpen("layers"), [view]);
   const canShow = !simple && !!panelLink(view);

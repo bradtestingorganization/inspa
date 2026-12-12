@@ -21,6 +21,15 @@ describe("T-CM-03 the selection chip", () => {
     expect(chipFor(three, FRAMES)).toEqual({ label: "StatusPill · 3", kind: "component" });
   });
 
+  it("one component selected reads the like-this count the selection bar shows (#1310, AU-2/AU-6)", () => {
+    expect(chipsFor([el("StatusPill", true)], FRAMES, null, undefined, 3)).toEqual([{ label: "StatusPill · 3", kind: "component", indexes: [0] }]);
+    expect(chipsFor([el("StatusPill", true)], FRAMES, null, undefined, 57)[0]!.label).toBe("StatusPill · 40+");
+    // One of its kind, unknown, a plain element or a frame: no count.
+    expect(chipsFor([el("StatusPill", true)], FRAMES, null, undefined, 1)[0]!.label).toBe("StatusPill");
+    expect(chipsFor([el("StatusPill", true)], FRAMES)[0]!.label).toBe("StatusPill");
+    expect(chipsFor([el("td", false)], FRAMES, null, undefined, 4)[0]!.label).toBe("Invoices");
+  });
+
   it("a frame root is the frame, never App or a tag", () => {
     const root = el("App", true, { x: 0, y: 0, width: 1280, height: 800 });
     expect(isFrameRoot(root, INV)).toBe(true);

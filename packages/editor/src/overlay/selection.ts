@@ -54,6 +54,11 @@ export interface OverlayData {
   unsized: string | null;
   /** V3-03 All like this: rings bloom across every match while the primary ring holds one element. */
   likeAll: LikeAll | null;
+  /**
+   * The one like-this count for the primary selection (#1191, layers/matchingCount.ts likeThisCount, as the selection
+   * bar shows it); 0 when unknown or with several selected. The composer's selection chip reads it (V3-08 CM-3, #1310).
+   */
+  likeCount: number;
 }
 
 export interface OverlayState extends OverlayData {
@@ -64,6 +69,7 @@ export interface OverlayState extends OverlayData {
   setSelection: (els: readonly ElementRef[]) => void;
   setInteract: (on: boolean) => void;
   setLikeAll: (like: LikeAll | null) => void;
+  setLikeCount: (n: number) => void;
 }
 
 export type OverlayStore = StoreApi<OverlayState>;
@@ -89,6 +95,7 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     landed: {},
     unsized: null,
     likeAll: null,
+    likeCount: 0,
     setHover: (e) => set((s) => (s.hover === e || (s.hover && e && sameElement(s.hover, e) && s.hover.box === e.box) ? s : { hover: e })),
     select: (e, add = false) => {
       if (!e) {
@@ -110,6 +117,7 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     },
     setInteract: (on) => set((s) => (s.interact === on ? s : { interact: on, hover: on ? null : s.hover, likeAll: on ? null : s.likeAll })),
     setLikeAll: (likeAll) => set({ likeAll }),
+    setLikeCount: (likeCount) => set((s) => (s.likeCount === likeCount ? s : { likeCount })),
   }));
   view.subscribe((v, prev) => {
     if (v.selected === prev.selected) return;

@@ -294,6 +294,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const elements = useElementSelection();
   const overlay = useContext(OverlayContext);
+  // CM-3: the like-this count the overlay publishes for the primary selection ("StatusPill · 3").
+  const likeCount = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().likeCount ?? 0);
   // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
   // In draw mode the composer shows only the drawn layers' chips: no screen or element targets.
   const drawing = useView((v) => v.draw !== null);
@@ -1068,7 +1070,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 targets.length > 0 &&
                 // V3-08 CM-3: one chip per kind of target ("StatusPill · 3"), never "App" or a tag (chip.ts); each comes
                 // off alone; a count chip past four. The glyph is the chip's kind (data-kind, drawn by CSS).
-                chipsFor(targets, frames, focused, focusedLanded)
+                chipsFor(targets, frames, focused, focusedLanded, likeCount)
                   .map((c) => ({ chip: c.label, label: c.label, i: c.indexes.length === 1 ? c.indexes[0]! : -1, kind: c.kind, indexes: c.indexes }))
                   .map(({ chip, label, i, kind, indexes }) => (
                     <span

@@ -63,7 +63,15 @@ export function chipsFor(
   frames: readonly Frame[],
   focused?: string | null,
   landed?: string,
+  likeCount = 0,
 ): Array<Chip & { indexes: number[] }> {
+  // CM-3 "◇ StatusPill · 3": one component selected reads its like-this count, the number the selection bar shows
+  // (layers/matchingCount.ts likeThisCount, published by the overlay), 40+ past forty as there.
+  const lone = targets.length === 1 ? targets[0]! : null;
+  if (lone && likeCount > 1) {
+    const c = one(lone, frames, focused, landed);
+    if (c.kind === "component") return [{ ...c, label: `${c.label} · ${likeCount > 40 ? "40+" : likeCount}`, indexes: [0] }];
+  }
   const out: Array<Chip & { indexes: number[] }> = [];
   targets.forEach((t, i) => {
     const c = one(t, frames, focused, landed);
