@@ -27,6 +27,10 @@
  *    to run outside the project is not waited for.
  * 4. Otherwise the detected dev script is run with the detected package manager (`startDevServer`).
  *    One line names the exact command first. `stop()` ends that process tree, and only that one.
+ *    A Create React App whose port nothing sets (no `PORT` in the environment, its .env files or its script)
+ *    gets a free port in `PORT`, as the launcher gives every app (#1690): `react-scripts start` with no
+ *    terminal quits ("Something is already running on port 3000", code 0) when 3000 is taken, where Vite
+ *    and Next move to the next port, so another app on 3000, or one that takes it a moment later, made the start fail.
  *
  * Step 3 also accepts a server that `findRunningDevServer` turned down only because its process runs
  * above the project folder, in the same repo: `nx serve web` and `vite apps/web` run at the repo root.
@@ -41,6 +45,7 @@
  * as step 3. The server's own "ready" banner is not affected.
  */
 import path from "node:path";
+import { getFreePort } from "@inspa/core";
 import { detectProject, nodeDetectFs, type DetectedProject, type DetectFs } from "../detect/index.js";
 import { findWorkspace, listApps, nodeWorkspaceFs } from "../workspace/index.js";
 import { findRunningDevServer, fingerprint, isInside, type AttachedDevServer, type FindOptions, type FindResult } from "./find.js";
@@ -112,6 +117,8 @@ export interface ConnectDeps {
   hold?: (urls: readonly string[], timeoutMs: number) => HeldRequests;
   /** How long an address has to refuse or break the connection before Inspa says it is waiting for it (default 300 ms). */
   silentGraceMs?: number;
+  /** A free port for a Create React App Inspa starts with no port set (step 4, #1690). Default: the OS's (`getFreePort`). */
+  freePort?: () => Promise<number>;
 }
 
 export interface ConnectOptions extends ConnectDeps {
@@ -363,10 +370,13 @@ export function planDevServer(opts: ConnectOptions): DevServerPlan {
     } else if (run) {
       out(`Starting your dev server (${run.label}, in ${run.cwd})...\n`);
     }
+    // A CRA with no port of its own gets a free one (see step 4 in the header, #1690), and only that port is watched.
+    const ownPort = !run && project.framework === "cra" && project.portSource === "default" && !process.env.PORT ? await (opts.freePort ?? getFreePort)() : null;
     let started: StartedDevServer;
     try {
       started = await (opts.start ?? startDevServer)(project, {
         ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
+        ...(ownPort !== null ? { env: { PORT: String(ownPort) }, ports: [ownPort] } : {}),
         probe: ownedProbe(project, find, opts.probe),
         ...(run ? { run: { command: run.command, args: run.args, cwd: run.cwd } } : {}),
       });

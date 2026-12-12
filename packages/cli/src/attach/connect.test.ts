@@ -195,6 +195,65 @@ describe("planDevServer", () => {
     expect(lines[1]).toContain("Starting your dev server");
   });
 
+  describe("a Create React App with no port of its own (#1690)", () => {
+    const cra = (over: Partial<DetectedProject> = {}) =>
+      project({ framework: "cra", vite: null, packageManager: "npm", devScript: { name: "start", command: "react-scripts start" }, port: 3000, portSource: "default", ...over });
+    const startWith = async (detected: DetectedProject, env: string | undefined = undefined) => {
+      const seen: (Parameters<NonNullable<ConnectDeps["start"]>>[1] | undefined)[] = [];
+      const saved = process.env.PORT;
+      if (env === undefined) delete process.env.PORT;
+      else process.env.PORT = env;
+      try {
+        const other: ServerCheck = {
+          url: "http://localhost:3000",
+          host: "localhost",
+          port: 3000,
+          verdict: "other-project",
+          reason: "http://localhost:3000 is served by process 9, which runs in /else, outside " + DIR,
+          verifiedBy: "cwd",
+          pid: 9,
+          cwd: path.resolve("/else"),
+        };
+        const plan = planDevServer({
+          cwd: DIR,
+          out: () => undefined,
+          ...deps({
+            detect: () => detected,
+            find: async () => ({ server: null, reason: "", checked: [other] }),
+            freePort: async () => 41234,
+            start: async (_p, o) => {
+              seen.push(o);
+              return started("http://localhost:41234");
+            },
+          }),
+        });
+        expect((await plan.connect()).how).toBe("started");
+      } finally {
+        if (saved === undefined) delete process.env.PORT;
+        else process.env.PORT = saved;
+      }
+      return seen[0];
+    };
+
+    it("starts on a free port in PORT and watches only that port, so another app on 3000 cannot make react-scripts quit", async () => {
+      const o = await startWith(cra());
+      expect(o?.env).toEqual({ PORT: "41234" });
+      expect(o?.ports).toEqual([41234]);
+    });
+
+    it("keeps a port the project or the user sets: .env, the script, or PORT in the environment", async () => {
+      expect((await startWith(cra({ port: 4000, portSource: "env" })))?.env).toBeUndefined();
+      expect((await startWith(cra({ port: 4001, portSource: "script" })))?.env).toBeUndefined();
+      expect((await startWith(cra(), "4002"))?.env).toBeUndefined();
+    });
+
+    it("leaves other frameworks on their usual port (Vite and Next move up by themselves)", async () => {
+      const o = await startWith(project({ framework: "next", vite: null, port: 3000 }));
+      expect(o?.env).toBeUndefined();
+      expect(o?.ports).toBeUndefined();
+    });
+  });
+
   it("--url wins: nothing is searched or started, even for an unknown project", async () => {
     for (const detected of [project(), project({ framework: "unknown", reason: "no package.json in " + DIR, devScript: null, port: null })]) {
       const { lines, out } = sink();
