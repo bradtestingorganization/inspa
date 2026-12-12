@@ -148,7 +148,22 @@ jobs:
       # Retries apt and goes on without system packages (with a warning) if it keeps failing (#1135).
       - timeout-minutes: 8
         run: bash .github/scripts/playwright-install.sh chromium
-      - run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=list,./e2e/flaky-reporter.mjs
+      # Duration-balanced shards (#1522), as ci.yml's e2e shards run them: e2e/shards.mjs gives this shard its spec
+      # files (every spec put into 4 bins by e2e/durations.json, each spec in exactly one) instead of `--shard`, which
+      # splits by test count and left shard 3 at 13-14 min while the others took 8-10. If it fails, every shard fails
+      # the same way (same inputs) and falls back to `--shard` together, so every spec still runs once.
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if node e2e/shards.mjs "$SHARD" 4 > "$RUNNER_TEMP/specs.txt"; then
+            mapfile -t specs < "$RUNNER_TEMP/specs.txt"
+            if [ "${#specs[@]}" -eq 0 ]; then echo "No spec on shard $SHARD of 4."; exit 0; fi
+            printf 'Shard %s of 4 runs %s spec files.\n' "$SHARD" "${#specs[@]}"
+            npx playwright test "${specs[@]}" --reporter=list,./e2e/flaky-reporter.mjs
+          else
+            echo "::warning::e2e/shards.mjs failed; splitting by test count (--shard)"
+            npx playwright test --shard="$SHARD/4" --reporter=list,./e2e/flaky-reporter.mjs
+          fi
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
       - uses: actions/upload-artifact@v4
         if: always()
