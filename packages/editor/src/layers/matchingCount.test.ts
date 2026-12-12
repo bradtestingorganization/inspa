@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LayerNode } from "@inspa/protocol";
-import { matchingComponent, matchingCount, matchingText, plainName } from "./matchingCount.js";
+import { likeThisCount, matchingComponent, matchingCount, matchingText, plainName } from "./matchingCount.js";
 
 const PILL = "src/components/StatusPill.tsx:7:5";
 const pill = (id: string, usage: string): LayerNode => ({
@@ -93,5 +93,35 @@ describe("plainName (mirrors @inspa/ui)", () => {
     expect(plainName("StatusPill")).toBe("Status pill");
     expect(plainName("HTMLPreview")).toBe("HTML preview");
     expect(plainName("button")).toBe("button");
+  });
+});
+
+describe("likeThisCount (#1191: one like-this count for the bar and the inspector)", () => {
+  const tree = { nodes: TREE, truncated: false };
+  it("counts every instance with the selection's source and call site, the selection included", () => {
+    expect(likeThisCount(tree, { src: PILL, usage: "src/InvoiceTable.tsx:22:11" })).toBe(3);
+    expect(likeThisCount(tree, { src: PILL, usage: "src/Page.tsx:5:7" })).toBe(1);
+    expect(likeThisCount(tree, { src: "src/Toolbar.tsx:4:3" })).toBe(2);
+  });
+
+  it("takes the call site from the selection's row when the selection carries none (the nth with its source)", () => {
+    expect(likeThisCount(tree, { src: PILL, nth: 1 })).toBe(3);
+    expect(likeThisCount(tree, { src: PILL, nth: 3 })).toBe(1);
+  });
+
+  it("agrees with the layers panel's on-this-screen count", () => {
+    for (const id of ["a", "b", "c", "d", "x"]) {
+      const c = matchingCount(TREE, id)!;
+      const n = TREE.flatMap(function all(x: LayerNode): LayerNode[] {
+        return [x, ...x.children.flatMap(all)];
+      }).find((x) => x.id === id)!;
+      expect(likeThisCount(tree, { src: n.src!, ...(n.usage ? { usage: n.usage } : {}) })).toBe(c.onScreen);
+    }
+  });
+
+  it("is null when it isn't known: no tree, a truncated tree, or the selection not in it", () => {
+    expect(likeThisCount(null, { src: PILL })).toBeNull();
+    expect(likeThisCount({ nodes: TREE, truncated: true }, { src: PILL, nth: 0 })).toBeNull();
+    expect(likeThisCount(tree, { src: "src/Other.tsx:1:1" })).toBeNull();
   });
 });

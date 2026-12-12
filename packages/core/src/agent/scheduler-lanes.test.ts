@@ -267,6 +267,49 @@ describe("RunScheduler lanes (#144)", () => {
     expect(extraWorktrees()).toEqual([]);
   });
 
+  it("reads a `max` function each time: lanes turned on while a run waits apply to the next run, and Run in a lane starts the waiting one", async () => {
+    let max = 0;
+    const s = scheduler({ lanes: { max: () => max } });
+    const g1 = gate();
+    const first = s.submit(ask(3, fakeWork(3, 0, g1.promise)));
+    const second = s.submit(ask(13, fakeWork(13, 1)));
+    await until(() => first.record().state === "running", "the first run");
+    expect(second.record().state).toBe("queued");
+    expect(second.record().waitingOn?.runId).toBe(first.id);
+    // Lanes off: Run in a lane changes nothing.
+    expect(s.runInLane(second.id)).toBe(false);
+    expect(second.record().state).toBe("queued");
+    max = 1;
+    expect(s.runInLane(first.id)).toBe(false); // not queued
+    expect(s.runInLane("no-such-run")).toBe(false);
+    expect(s.runInLane(second.id)).toBe(true);
+    expect(second.record().state).toBe("running");
+    expect(second.record().lane).toBe(join(lanes(), second.id));
+    g1.open();
+    const [ra, rb] = await Promise.all([first.done, second.done]);
+    expect([ra.state, rb.state]).toEqual(["landed", "landed"]);
+    expect(onSession()).toContain('data-inspa-edit="b"');
+    expect(extraWorktrees()).toEqual([]);
+  });
+
+  it("a `max` function that throws opens no lane: the overlapping run queues", async () => {
+    const s = scheduler({
+      lanes: {
+        max: () => {
+          throw new Error("settings unreadable");
+        },
+      },
+    });
+    const g1 = gate();
+    const first = s.submit(ask(3, fakeWork(3, 0, g1.promise)));
+    const second = s.submit(ask(13, fakeWork(13, 1)));
+    await until(() => first.record().state === "running", "the first run");
+    await new Promise((r) => setTimeout(r, 50));
+    expect([second.record().state, second.record().lane]).toEqual(["queued", "main"]);
+    g1.open();
+    await Promise.all([first.done, second.done]);
+  });
+
   it("removes a lane a crash left behind when the next scheduler starts, keeping its commits", async () => {
     const dir = join(lanes(), "crashed-run");
     mkdirSync(lanes(), { recursive: true });

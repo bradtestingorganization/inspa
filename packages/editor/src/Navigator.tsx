@@ -85,7 +85,7 @@ export function Navigator({
       const c = view.getState().camera;
       if (!el) return;
       onInput();
-      view.getState().setCamera(zoomAt(c, zoom / c.zoom, el.clientWidth / 2, el.clientHeight / 2));
+      view.getState().setCamera(zoomAt(c, zoom / c.zoom, el.clientWidth / 2, el.clientHeight / 2), "user");
       onSettle();
     },
     [canvas, view, onInput, onSettle],
@@ -201,8 +201,10 @@ function Row({
 
 const zoomAnchor = () => document.querySelector<HTMLElement>('[data-testid="editor-zoom-pct"]');
 const moreAnchor = () => document.querySelector<HTMLElement>('[data-testid="editor-more"]');
+/** V3-05 › Anatomy: the share island's menus line up with its right edge, not their button's. */
+const shareIsland = () => document.querySelector<HTMLElement>('[data-testid="people-island"]');
 
-/** The zoom menu (or md overflow ⋯ menu, MO-TH-4) under its anchor, right edges aligned. */
+/** The zoom menu (or md overflow ⋯ menu, MO-TH-4) 6 px under its button, its right edge on the share island's (V3-05). */
 function ZoomMenu({
   kind,
   closing,
@@ -230,12 +232,13 @@ function ZoomMenu({
     const el = canvas.current;
     if (!el || !frame) return;
     onInput();
-    view.getState().setCamera(fitCamera([frame], el.clientWidth, el.clientHeight));
+    view.getState().setCamera(fitCamera([frame], el.clientWidth, el.clientHeight), "fit");
   };
   const more = kind === "more";
   return (
     <Popover
       anchor={more ? moreAnchor : zoomAnchor}
+      alignTo={shareIsland}
       label={more ? "Zoom and share" : "Zoom"}
       role="menu"
       onClose={onClose}

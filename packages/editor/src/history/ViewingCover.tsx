@@ -1,8 +1,9 @@
 /**
  * Viewing a History step (E12 SF-10: "Click: the canvas shows the app as it was then, read-only, with a Viewing 13:30 ·
  * Back to now banner"). Every frame gets a read-only cover while viewing. A frame whose screen no later step changed is
- * already as it was, so it stays live under the cover; any other shows its picture from then (`frameAtStep`), or says
- * plainly that there is none (a step that recorded no screen may have changed any of them). Rebuilt from the steps' pictures, not from an engine checkout of the files.
+ * already as it was, so it stays live under the cover; any other shows its picture from then (`frameAtStep`). With no
+ * picture (a step that recorded no screen may have changed any of them), the cover stays see-through, so the frame shows as
+ * it is, with a note that there is no picture from then (#1300): never a blank card. Rebuilt from the steps' pictures, not from an engine checkout of the files.
  */
 import { useEffect, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -36,16 +37,19 @@ function Cover({ frame, n, at }: { frame: Frame; n: number; at: string }) {
       live = false;
     };
   }, [shotN, side, loadStepShots]);
+  // #1300: with no picture of the frame then, the cover never paints a blank card over it. The frame shows through,
+  // stepped back like an untouched one, with a small note that there is no picture from then.
+  const noPic = how.kind === "missing" || how.kind === "none" || (how.kind === "shot" && pic === null);
+  const view = noPic ? "missing" : how.kind;
   return (
-    <div className="ed-hist-viewing" data-view={how.kind} data-testid="history-viewing-cover" aria-label={`${frame.name} at ${at}, read-only`}>
-      {how.kind === "shot" &&
-        (pic ? (
-          <img src={pic} alt={`${frame.name} at ${at}`} data-testid="history-viewing-shot" />
-        ) : (
-          <span className="ed-hist-viewing-why">{pic === undefined ? "Finding the picture…" : `No picture of this screen at ${at}`}</span>
-        ))}
-      {how.kind === "none" && <span className="ed-hist-viewing-why">History doesn't keep pictures of this frame</span>}
-      {how.kind === "missing" && <span className="ed-hist-viewing-why">No picture of this screen at {at}</span>}
+    <div className="ed-hist-viewing" data-view={view} data-testid="history-viewing-cover" aria-label={`${frame.name} at ${at}, read-only`}>
+      {how.kind === "shot" && pic && <img src={pic} alt={`${frame.name} at ${at}`} data-testid="history-viewing-shot" />}
+      {how.kind === "shot" && pic === undefined && <span className="ed-hist-viewing-why">Finding the picture…</span>}
+      {noPic && (
+        <span className="ed-hist-viewing-note" data-testid="history-viewing-note">
+          {how.kind === "none" ? "History doesn't keep pictures of this frame" : `No picture from ${at}`}
+        </span>
+      )}
     </div>
   );
 }

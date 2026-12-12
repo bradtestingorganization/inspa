@@ -254,3 +254,36 @@ export function fileChanges(text: string): FileChange[] {
   flush();
   return out;
 }
+
+/** What a finding needs to sit in the code: where it is, and what it says (`@inspa/protocol`'s CheckFinding). */
+export interface LineFinding {
+  message: string;
+  file?: string;
+  line?: number;
+  blocking: boolean;
+  /** The critic that found it; absent for inspa's own checks. */
+  by?: string;
+}
+
+const normPath = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
+
+/**
+ * One file's check findings (#880, editor 1's DiffViewer #117): `under` keys the findings that flag one of the file's
+ * added lines by that line's new number, so the view draws them right under it; `unplaced` are the file's other
+ * findings (a line the step didn't add, or no line), shown above the file's lines. Paths compare with forward slashes
+ * and no `./`; a finding with no file is not the code view's.
+ */
+export function placeFindings<F extends LineFinding>(f: FileChange, findings: readonly F[] | undefined): { under: Map<number, F[]>; unplaced: F[] } {
+  const under = new Map<number, F[]>();
+  const unplaced: F[] = [];
+  if (!f.file) return { under, unplaced };
+  const added = new Set<number>();
+  for (const h of f.hunks) for (const l of h.lines) if (l.kind === "add" && l.newNo !== undefined) added.add(l.newNo);
+  const file = normPath(f.file);
+  for (const x of findings ?? []) {
+    if (!x.file || normPath(x.file) !== file) continue;
+    if (x.line !== undefined && added.has(x.line)) under.set(x.line, [...(under.get(x.line) ?? []), x]);
+    else unplaced.push(x);
+  }
+  return { under, unplaced };
+}

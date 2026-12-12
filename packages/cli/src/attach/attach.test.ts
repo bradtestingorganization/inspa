@@ -65,7 +65,8 @@ async function listen(handler: RequestListener, host = "127.0.0.1", port = 0, pr
     if (proves && req.url?.startsWith("/@fs/") && req.url.endsWith("/package.json?url&import")) {
       return void res.writeHead(200, { "content-type": "text/javascript" }).end('export default "/package.json"');
     }
-    if (proves && req.url?.startsWith("/@fs/") && req.url.endsWith("/package.json")) return void res.writeHead(200, { "content-type": "application/json" }).end(PKG);
+    if (proves && req.url?.startsWith("/@fs/") && req.url.endsWith("/package.json"))
+      return void res.writeHead(200, { "content-type": "application/json" }).end(PKG);
     return handler(req, res);
   });
   await new Promise<void>((resolve, reject) => {
@@ -80,13 +81,17 @@ const page = (body: string) => `<!doctype html><html><head><title>App</title></h
 const VITE_PAGE = page(`<script type="module" src="/@vite/client"></script><script type="module" src="/src/main.tsx"></script>`);
 
 /** A stand-in for a Vite dev server: an HTML page and the client module. */
-const viteLike = (html = VITE_PAGE): RequestListener => (req, res) => {
-  if (req.url === "/@vite/client") res.writeHead(200, { "content-type": "text/javascript" }).end("export {}");
-  else res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
-};
-const htmlOnly = (html: string, status = 200): RequestListener => (_req, res) => {
-  res.writeHead(status, { "content-type": "text/html" }).end(html);
-};
+const viteLike =
+  (html = VITE_PAGE): RequestListener =>
+  (req, res) => {
+    if (req.url === "/@vite/client") res.writeHead(200, { "content-type": "text/javascript" }).end("export {}");
+    else res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+  };
+const htmlOnly =
+  (html: string, status = 200): RequestListener =>
+  (_req, res) => {
+    res.writeHead(status, { "content-type": "text/html" }).end(html);
+  };
 
 /** An owner lookup that says every listener on a port is `pid`, running in `cwd`. */
 const ownedBy = (cwd: string | null, pid = 4242): OwnerLookup => ({
@@ -317,6 +322,28 @@ describe("findRunningDevServer: the fingerprint, where the directory cannot be r
     const other = await listen(htmlOnly(page("not vite")));
     expect((await findRunningDevServer(project({ port: other }), { ports: [other], owners: blind, fs: noFiles })).server).toBeNull();
   });
+
+  // #1381: every Next dev server answers /_next/, so where the lookup cannot name the process, another Next app's
+  // server looked like this one's, and two Next projects side by side each opened the other's app.
+  it("does not take a Next server on its page alone when the lookup cannot name its process", async () => {
+    const port = await listen(htmlOnly(page(`<script src="/_next/static/chunks/main.js"></script>`), 404));
+    const next = project({ framework: "next", vite: null, port });
+    const blind: OwnerLookup = { listeners: async () => [], cwdOf: async () => null };
+    const broken: OwnerLookup = {
+      listeners: async () => {
+        throw new Error("lsof: not found");
+      },
+      cwdOf: async () => null,
+    };
+    for (const owners of [blind, broken, ownedBy(null)]) {
+      const found = await findRunningDevServer(next, { ports: [port], owners, fs: noFiles });
+      expect(found.server).toBeNull();
+      expect(found.checked.find((c) => c.port === port)).toMatchObject({ verdict: "unconfirmed", verifiedBy: "fingerprint" });
+    }
+    // Still the cwd decides where the lookup names the process: this project's server is attached to, another's is not.
+    expect((await findRunningDevServer(next, { ports: [port], owners: ownedBy(PROJECT_DIR), fs: noFiles })).server).toMatchObject({ port, verifiedBy: "cwd" });
+    expect((await findRunningDevServer(next, { ports: [port], owners: ownedBy(path.resolve("/work/other-app")), fs: noFiles })).server).toBeNull();
+  });
 });
 
 describe("findRunningDevServer: what counts as a dev server", () => {
@@ -432,12 +459,18 @@ describe("devCommand and parseReadyBanner", () => {
 
   it("finds the URL in each framework's ready banner", () => {
     const banners: Array<[string, string]> = [
-      ["  VITE v6.0.3  ready in 312 ms\n\n  \u001b[32m➜\u001b[39m  \u001b[1mLocal\u001b[22m:   \u001b[36mhttp://localhost:5173/\u001b[39m\n", "http://localhost:5173"],
+      [
+        "  VITE v6.0.3  ready in 312 ms\n\n  \u001b[32m➜\u001b[39m  \u001b[1mLocal\u001b[22m:   \u001b[36mhttp://localhost:5173/\u001b[39m\n",
+        "http://localhost:5173",
+      ],
       ["   ▲ Next.js 15.1.0\n   - Local:        http://localhost:3000\n   - Network:      http://192.168.1.4:3000\n", "http://localhost:3000"],
       ["ready - started server on 0.0.0.0:3000, url: http://localhost:3000\n", "http://localhost:3000"],
       [" astro  v5.1.1 ready in 204 ms\n\n┃ Local    http://localhost:4321/\n┃ Network  use --host to expose\n", "http://localhost:4321"],
       ["Compiled successfully!\n\nYou can now view shop in the browser.\n\n  Local:            http://localhost:3000\n", "http://localhost:3000"],
-      ["<i> [webpack-dev-server] Project is running at:\n<i> [webpack-dev-server] Loopback: http://localhost:8080/, http://[::1]:8080/\n", "http://localhost:8080"],
+      [
+        "<i> [webpack-dev-server] Project is running at:\n<i> [webpack-dev-server] Loopback: http://localhost:8080/, http://[::1]:8080/\n",
+        "http://localhost:8080",
+      ],
       ["ℹ ｢wds｣: Project is running at http://localhost:8081/\n", "http://localhost:8081"],
       ["  ➜  Local:   http://localhost:5174/\n  ➜  press h + enter to show help\n", "http://localhost:5174"],
       ["[remix-serve] http://localhost:3000 (http://192.168.1.4:3000)\n", "http://localhost:3000"],

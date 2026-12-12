@@ -86,6 +86,19 @@ export function pluginConfigured(cwd: string): boolean {
   }
 }
 
+/**
+ * Whether the daemon clears a crash when its file changes (FR-8, ./frame-status.ts `filesChanged`). Only when the app
+ * is opened directly with a build plugin whose overlay forgets its errors on a hot update, so a page that still throws
+ * posts again: a Vite config (the plugin fires `inspa:hot-update` on `vite:afterUpdate`), or a Next config that loads
+ * `@inspa/next` (its overlay fires it on each Fast Refresh, packages/next/src/fast-refresh.ts, #950). Behind the proxy
+ * the daemon hears the dev server's own socket instead; with neither, nothing would post the crash again.
+ */
+export function clearsCrashOnFileChange(cwd: string, proxied: boolean): boolean {
+  if (proxied) return false;
+  if (findViteConfig(cwd)) return true;
+  return Boolean(findNextConfig(cwd)) && pluginConfigured(cwd);
+}
+
 export interface AppProxyChoice {
   proxy: boolean;
   /** Why: a flag decided, the plugin was found, or the default applied. */

@@ -168,6 +168,16 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     expect(steps()[0]?.author).toMatchObject({ person: GUEST, agent: "fake" });
   });
 
+  it("a guest's `mode` never loosens the host's controls (#1009): the run is held by the host's Ask first all the same", async () => {
+    writeAgentControls(repo, { approval: { maxFiles: 0 }, guests: { approveEachRun: false } });
+    const saved = await readFile(path.join(repo, ".inspa", "controls.json"), "utf8");
+    const res = await guest("editor", "runs.enqueue", { selection: LEDE, prompt: "make it pop", mode: "auto" });
+    expect(res.status).toBe(200);
+    expect(res.body["needsApproval"]).toMatchObject({ reasons: ["files"], maxFiles: 0 });
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    expect(await readFile(path.join(repo, ".inspa", "controls.json"), "utf8")).toBe(saved);
+  });
+
   it("a guest run held by Ask first is the guest's on its card, and its approval card names the guest and the sandbox (RN-5)", async () => {
     writeAgentControls(repo, { approval: { maxFiles: 0 }, guests: { approveEachRun: false } });
     const res = await guest();

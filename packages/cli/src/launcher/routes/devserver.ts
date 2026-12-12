@@ -17,7 +17,7 @@
  * - `POST /api/launcher/devserver/session`   make sure the dev server runs, then start the project's Inspa
  *                                            session attached to it (`inspa --url <managed url>`), so the
  *                                            editor never spawns a dev server of its own. Answers
- *                                            `{ editorUrl, server }`. A later `POST /api/launcher/open` for the
+ *                                            `{ editorUrl, server, note? }` (`note`: open.ts, #1532). A later `POST /api/launcher/open` for the
  *                                            same folder finds that session. When the editor fails to start
  *                                            and this app never had one, the app is stopped and forgotten
  *                                            (nothing is left running behind a failed open) and the reason
@@ -46,6 +46,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ENV_TARGET } from "../env.js";
 import { detectProject, nodeDetectFs } from "../../detect/index.js";
+import { openNote } from "../../support-note.js";
 import { createRedactor, diagnoseStartFailure, nodeProjectFiles } from "../../diagnose/index.js";
 import { createDevServerManager, devCommand, type DevServerManager, type DevServerStatus } from "../devserver-manager.js";
 import { detectPackageManager } from "../package-manager.js";
@@ -330,7 +331,9 @@ export const routes: LauncherRoute[] = [
       }
       entry.opening--;
       entry.attached = true;
-      return { body: { editorUrl: session.editorUrl, server: view(launcher, root, entry) } };
+      // What the support matrix says about the app's stack (#1532): the note `/api/launcher/open` answers too.
+      const note = openNote(root);
+      return { body: { editorUrl: session.editorUrl, server: view(launcher, root, entry), ...(note ? { note } : {}) } };
     },
   },
   {

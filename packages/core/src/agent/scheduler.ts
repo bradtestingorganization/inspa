@@ -303,8 +303,11 @@ export interface RunSchedulerOptions {
 
 /** {@link RunSchedulerOptions.lanes}. */
 export interface RunLaneOptions {
-  /** Lanes at once. Default 3. The next overlapping run queues. */
-  max?: number;
+  /**
+   * Lanes at once. Default 3. The next overlapping run queues. A function is read each time a run may take a lane,
+   * so a setting changed while the scheduler runs applies to the next run (0: lanes off for now).
+   */
+  max?: number | (() => number);
   /** Starts a lane's dev server in its app root on a free port; stopped when the lane closes. Absent: none. */
   startDevServer?: DevServerStarter;
 }
@@ -401,8 +404,18 @@ export function runRef(id: string): string {
 export class RunScheduler {
   readonly root: string;
   readonly maxRuns: number;
-  /** Lanes at once; 0 when lanes are not allowed. */
-  readonly maxLanes: number;
+  /** Lanes at once now; 0 when lanes are not allowed. */
+  get maxLanes(): number {
+    if (!this.opts.lanes) return 0;
+    const max = this.opts.lanes.max ?? DEFAULT_MAX_LANES;
+    let n: number;
+    try {
+      n = typeof max === "function" ? max() : max;
+    } catch {
+      n = 0; // a setting that can't be read: no new lane
+    }
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  }
   private readonly leases: LeaseTable;
   /** Removing lanes a crash left behind: new lanes wait for it. */
   private readonly laneSweep: Promise<void>;
@@ -418,8 +431,8 @@ export class RunScheduler {
   constructor(private readonly opts: RunSchedulerOptions) {
     this.root = resolve(opts.root);
     this.maxRuns = Math.max(1, Math.floor(opts.maxRuns ?? DEFAULT_MAX_RUNS));
-    this.maxLanes = opts.lanes ? Math.max(0, Math.floor(opts.lanes.max ?? DEFAULT_MAX_LANES)) : 0;
-    this.laneSweep = this.maxLanes
+    // Lanes a crash left behind go whenever lanes may be used at all (the setting may turn them on later).
+    this.laneSweep = opts.lanes
       ? cleanupLanes(this.root).then(
           () => undefined,
           () => undefined,
@@ -519,6 +532,19 @@ export class RunScheduler {
     return true;
   }
 
+  /**
+   * Run in a lane (`runs.runInLane`): a queued run waiting on another run's files starts now in its own worktree, ahead
+   * of the queue, when lanes are allowed and one is free. False, and nothing changes, otherwise (not queued, not
+   * waiting on a run, an MCP client's run, or no lane free).
+   */
+  runInLane(id: string): boolean {
+    const e = this.entries.get(id);
+    if (!e || e.over || e.run.state !== "queued" || !e.run.waitingOn || !this.laneFor(e)) return false;
+    this.openLaneNow(e);
+    this.pump();
+    return true;
+  }
+
   /** Listen to the queue: the queued ids in order, after every change of it. Returns the unsubscribe. */
   subscribeQueue(fn: (queued: string[]) => void): () => void {
     this.queueListeners.add(fn);
@@ -608,6 +634,11 @@ export class RunScheduler {
   /** Cancel a run (`runs.cancel`): the same as {@link stop}, with its own reason. */
   cancel(id: string): boolean {
     return this.stop(id, "Cancelled");
+  }
+
+  /** Settles once every run asked so far has ended and its end is done (a lane's worktree and dev server gone). */
+  settled(): Promise<void> {
+    return Promise.all([...this.entries.values()].map((e) => e.done)).then(() => undefined);
   }
 
   /** Stop every run and the lease sweep. */
@@ -719,11 +750,8 @@ export class RunScheduler {
       const holders = [...this.leases.blockers(e.scope, id), ...overlapping(lanesWorking, e.scope)];
       const held = holders.length > 0;
       if (!held && this.going() < this.maxRuns && this.leases.acquire(id, e.scope).ok) this.start(e);
-      else if (held && this.laneFor(e)) {
-        e.lane = { dir: join(this.root, SCRATCH_DIR, "worktrees", id), closed: false };
-        e.run.lane = e.lane.dir;
-        this.start(e);
-      } else {
+      else if (held && this.laneFor(e)) this.openLaneNow(e);
+      else {
         // Held: it names the run in its way. Not held: it only waits for a free slot (Queued, no holder).
         this.waitOn(e, holders);
         ahead.push({ id, scope: e.scope });
@@ -760,9 +788,18 @@ export class RunScheduler {
     return { runId: other.run.id, holder: holder.slice(0, MAX_WAIT_LINE), scope: scope.slice(0, MAX_WAIT_LINE) };
   }
 
+  /** Start a run in its own lane (its worktree is made when it starts). */
+  private openLaneNow(e: Entry): void {
+    e.lane = { dir: join(this.root, SCRATCH_DIR, "worktrees", e.run.id), closed: false };
+    e.run.lane = e.lane.dir;
+    this.start(e);
+  }
+
   /** Whether a run whose files are held may open a lane now. */
   private laneFor(e: Entry): boolean {
-    return this.maxLanes > 0 && (e.req.heartbeat ?? "auto") === "auto" && this.lanesOpen() < this.maxLanes;
+    if ((e.req.heartbeat ?? "auto") !== "auto") return false;
+    const max = this.maxLanes;
+    return max > 0 && this.lanesOpen() < max;
   }
 
   private start(e: Entry): void {
@@ -843,7 +880,8 @@ export class RunScheduler {
       }
       lane.root = root;
       const start = this.opts.lanes?.startDevServer;
-      if (start && !e.over) lane.server = await start({ cwd: root, port: await getFreePort() });
+      // A dev server that can't start leaves the lane without one: the run's work and landing don't need it.
+      if (start && !e.over) lane.server = await start({ cwd: root, port: await getFreePort() }).catch(() => undefined);
       return root;
     })();
     lane.ready = ready.catch(() => undefined);

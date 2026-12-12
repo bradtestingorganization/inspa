@@ -62,6 +62,23 @@ function scripted(calls: Array<{ text: string; fails?: Error }>): AgentAdapter &
 const broken = (n: number) => new Error(`TypeError: broken${n} is not defined`);
 
 describe("RN-10: the agent tries one fix itself first (#443)", () => {
+  it("the fix is given what the designer answered during the first try, so it doesn't ask again (#1201)", async () => {
+    const first = scripted([{ text: "{broken1.}", fails: broken(1) }, { text: "4 invoices due" }]);
+    const agent: AgentAdapter & { tasks: EditTask[] } = {
+      ...first,
+      async run(task, opts) {
+        if (!first.tasks.length) await opts.ask?.({ text: "Bold or caps?", quickAnswers: ["Yes", "No"] });
+        return first.run(task, opts);
+      },
+    };
+    const ask = async () => "Caps";
+    const events = await collect(runEdit({ root: dir, selection, prompt: "make it pop", agent, oneFix: true, ask }));
+    expect(events.at(-1)!.type).toBe("done");
+    expect(agent.tasks).toHaveLength(2);
+    expect(agent.tasks[0]!.answers).toBeUndefined();
+    expect(agent.tasks[1]!.answers).toEqual([{ question: "Bold or caps?", answer: "Caps" }]);
+  });
+
   it("a fix that works lands as the one step, with no failure, after exactly two calls", async () => {
     const agent = scripted([{ text: "{broken1.}", fails: broken(1) }, { text: "4 invoices due" }]);
     const events = await collect(runEdit({ root: dir, selection, prompt: "make it pop", agent, oneFix: true }));

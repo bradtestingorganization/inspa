@@ -43,6 +43,22 @@ export interface LauncherOptions {
   env?: Record<string, string | undefined>;
   /** Give git a name and email (default true). False is a machine that has none. */
   identity?: boolean;
+  /**
+   * Run a built desktop bundle's runtime instead of this repo's Node and CLI (#1530): `node` and `cli` the way the
+   * Tauri shell finds them (apps/desktop/src-tauri/src/launcher.rs, `Runtime::locate`), and `bin` its
+   * `INSPA_BUNDLED_BIN`. See {@link desktopBundleRuntime}.
+   */
+  runtime?: { node: string; cli: string; bin?: string };
+}
+
+/**
+ * The runtime of a built desktop bundle's resources folder (`apps/desktop/src-tauri/resources`, written by
+ * apps/desktop/scripts/bundle-runtime.mjs), laid out as the Tauri shell reads it: `runtime/bin/node` (Windows:
+ * `runtime/node.exe`) and `app/node_modules/inspa/bin/inspa.js`.
+ */
+export function desktopBundleRuntime(resources: string): { node: string; cli: string; bin: string } {
+  const bin = isWindows ? join(resources, "runtime") : join(resources, "runtime", "bin");
+  return { node: join(bin, isWindows ? "node.exe" : "node"), cli: join(resources, "app", "node_modules", "inspa", "bin", "inspa.js"), bin };
 }
 
 export interface E2eLauncher {
@@ -102,7 +118,7 @@ export async function startLauncher(opts: LauncherOptions = {}): Promise<E2eLaun
     async start() {
       await launcher.stop();
       let log = "";
-      const started = spawn(process.execPath, [cliBin, "desktop", "--port", "0", "--no-open", "--json"], {
+      const started = spawn(opts.runtime?.node ?? process.execPath, [opts.runtime?.cli ?? cliBin, "desktop", "--port", "0", "--no-open", "--json"], {
         cwd: product,
         // The fake agent and no screenshot browser, for the launcher and the projects it opens. A git identity given
         // through the environment would win over the config file, so none is passed on.
@@ -116,6 +132,7 @@ export async function startLauncher(opts: LauncherOptions = {}): Promise<E2eLaun
           NO_COLOR: "1",
           FORCE_COLOR: "0",
           INSPA_SKIP_BROWSER_CHECK: "1",
+          ...(opts.runtime?.bin ? { INSPA_BUNDLED_BIN: opts.runtime.bin } : {}),
           ...opts.env,
           ...gitEnv,
           INSPA_CONFIG_DIR: configDir,

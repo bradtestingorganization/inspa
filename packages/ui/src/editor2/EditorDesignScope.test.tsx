@@ -51,6 +51,7 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
   await act(async () => new Promise((r) => setTimeout(r, 0)));
   const body = document.querySelector(`[data-frame="inv"] .ed-frame`)!;
   act(() => void body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: INV.x + 310, clientY: INV.y + 48 })));
+  act(() => void body.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: INV.x + 310, clientY: INV.y + 48 })));
   return writes;
 }
 

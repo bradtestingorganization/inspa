@@ -245,7 +245,8 @@ export function SizeChip({ frame }: { frame: Frame }) {
   );
 }
 
-function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number; simple: boolean; close: (refocus: boolean) => void }) {
+/** The size menu's rows; the size chip's menu and the frame menu's Size (when the header has no room for the chip, #1412). */
+export function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number; simple: boolean; close: (refocus: boolean) => void }) {
   const viewports = useAppViewports();
   const commands = useFrameCommands();
   const rows = sizeRows(viewports, simple, frame.h);

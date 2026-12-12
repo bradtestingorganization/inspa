@@ -162,10 +162,7 @@ function rendersJsx(node: ts.Node): boolean {
 type FnLike = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 
 /** The function and props type behind `const X = …` (arrow, function, forwardRef/memo wrapper). */
-function unwrap(
-  init: ts.Expression,
-  sf: ts.SourceFile,
-): { fn: FnLike; propsType?: ts.TypeNode; wrapped: boolean } | undefined {
+function unwrap(init: ts.Expression, sf: ts.SourceFile): { fn: FnLike; propsType?: ts.TypeNode; wrapped: boolean } | undefined {
   let e: ts.Expression = init;
   while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
   if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return { fn: e, wrapped: false };
@@ -649,10 +646,33 @@ function scan(root: string, config: InspaConfig): Scan {
     }
   }
   cache.prune(seen);
-  components.sort(
-    (a, b) => Number(b.shared) - Number(a.shared) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name),
-  );
+  components.sort((a, b) => Number(b.shared) - Number(a.shared) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
   return { components, callSites };
+}
+
+/**
+ * Fill the component scan's per-file cache, yielding to the event loop every few milliseconds (#1285), so the first
+ * catalog read of a project (the editor asks for it while the app's screens load) does not hold the server up for the
+ * whole parse: on a busy hosted runner that held a designer's first text lookup for seconds. {@link componentCatalog}
+ * and {@link componentDetail} then answer from the cache. Same files and results as their own scan; never throws.
+ */
+export async function warmComponentScan(root: string, sliceMs = 8): Promise<void> {
+  const abs = path.resolve(root);
+  const cache = scanCache(abs);
+  let since = performance.now();
+  try {
+    for (const f of walkProjectFiles(abs)) {
+      if (!SOURCE_FILE.test(f) || SKIP_FILE.test(f)) continue;
+      const rel = toPosix(path.relative(abs, f));
+      cache.get(f, (dep) => scanFile(abs, f, rel, dep));
+      if (performance.now() - since >= sliceMs) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        since = performance.now();
+      }
+    }
+  } catch {
+    /* best effort: the synchronous scan reports any real error */
+  }
 }
 
 /** All components in the app with props and usage counts; shared components first, then by folder and name. */
@@ -660,6 +680,15 @@ export function componentCatalog(root: string, config: InspaConfig = loadConfig(
   const { components, callSites } = scan(root, config);
   // Copies, so a caller that mutates the result cannot corrupt the cache.
   return structuredClone(components.map((c) => ({ ...c, uses: callSites.get(c.name)?.length ?? 0 })));
+}
+
+/** The components (without `uses`) and every call site by tag, as copies: what the catalogue (#1607) builds on. */
+export function componentScan(
+  root: string,
+  config: InspaConfig = loadConfig(root),
+): { components: Omit<CatalogComponent, "uses">[]; callSites: Map<string, CallSite[]> } {
+  const { components, callSites } = scan(root, config);
+  return structuredClone({ components, callSites });
 }
 
 /**

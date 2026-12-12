@@ -136,11 +136,11 @@ test.describe("reduced motion", () => {
     }
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "App");
     const ring = await rectOf(page, "editor-sel");
-    const tab = await rectOf(page, "editor-selchip");
+    const tab = await rectOf(page, "editor-selbar-tag");
     const header = await rectOf(page, "editor-frame-header");
     expect(tab.y, "tab inside the ring").toBeGreaterThanOrEqual(ring.y - 0.5);
     expect(meets(tab, header)).toBe(false);
-    await expect(page.getByTestId("editor-selchip")).toHaveAttribute("data-inside", "");
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveAttribute("data-inside", "");
     const bar = await rectOf(page, "editor-selbar");
     expect(meets(bar, header)).toBe(false);
     await expect(page.getByTestId("editor-selbar")).toHaveAttribute("data-side", "below");
@@ -168,7 +168,7 @@ test.describe("reduced motion", () => {
     await likeBtn.click();
     await expect(page.getByTestId("editor-sel")).toHaveCount(1);
     await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(visible);
-    await expect(page.getByTestId("editor-selchip")).toContainText(`· ${n}`);
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText(`· ${n}`);
     await page.getByTestId("editor-selbar-just-one").click();
     await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
     await expect(page.getByTestId("editor-sel")).toHaveCount(1);
@@ -178,6 +178,28 @@ test.describe("reduced motion", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("editor-sel")).toHaveCount(0);
     await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
+  });
+
+  // #1191 AC3: one like-this count. The bar, the ⌘⇧A ring's count and the inspector's Applies to say the same number:
+  // every pill on the screen with this one's source and call site, the selection included, the ones below the frame's
+  // fold too (audit #1156 saw 11 in the bar and 12 in the inspector). Rings can only be drawn for the visible ones.
+  test("one like-this count: the bar, ⌘⇧A and the inspector's Applies to agree, and count the pills below the fold", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    const like = page.getByTestId("editor-applies-like");
+    await expect(like.locator(".c")).toHaveText(/^\d+$/, { timeout: 15_000 });
+    const inspector = Number(await like.locator(".c").textContent());
+    const likeBtn = page.getByTestId("editor-selbar-like");
+    await expect(likeBtn).toHaveText(`Like this · ${inspector}`);
+    // Every pill the table renders is one call site here, so the count is the table's pills, not the visible ones.
+    const all = await page.frameLocator("iframe.ed-app").locator(".invoice-table .pill").count();
+    expect(inspector).toBe(all);
+    await page.keyboard.press("ControlOrMeta+Shift+a");
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-count", String(inspector));
+    await expect(page.getByTestId("editor-selbar-like-count")).toHaveText(`${inspector} StatusPill`);
+    // "Like this · n" lives in the bar; the name tab is the one tab (V3-03 DOM contract), no floating selchip.
+    await expect(page.getByTestId("editor-selchip")).toHaveCount(0);
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveCount(1);
   });
 
   test("T-SEL-10: double-click heading: contenteditable with soft halo, bar morphs to Done, typing + Enter writes source, Esc ladder", async ({ page }) => {
@@ -229,6 +251,9 @@ test.describe("reduced motion", () => {
     await page.mouse.down();
     await page.mouse.move(x2, y2, { steps: 6 });
     await expect(page.getByTestId("editor-element-marquee")).toBeVisible();
+    // MO-SEL-10 "rings appear on release only": the row under the press is not selected mid-drag (#1191).
+    await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+    await expect(page.getByTestId("editor-selbar")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("marquee-plain-drag.png") });
     await page.mouse.up();
     await expect(page.getByTestId("editor-element-marquee")).toBeHidden();
@@ -247,6 +272,86 @@ test.describe("reduced motion", () => {
     await expect(page.locator('[data-testid="editor-sel-bounds"][data-member]')).toHaveCount(3);
     await expect(page.getByTestId("editor-selbar-tag")).toContainText("3 layers");
     await page.screenshot({ path: test.info().outputPath("marquee-shift-added.png") });
+  });
+
+  test("OV-9: a click with no drag still selects what is under it, and a drag over nothing leaves the selection", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill", 1);
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("StatusPill");
+    // A short drag on the row's blank area right of another pill, holding no whole element: the press didn't select the
+    // row, and the empty marquee changes nothing, so the pill stays selected.
+    const p = await inApp(page, ".pill", 3);
+    await page.mouse.move(p.x + p.width + 12, p.y + p.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(p.x + p.width + 32, p.y + p.height / 2 + 2, { steps: 4 });
+    await expect(page.getByTestId("editor-element-marquee")).toBeVisible();
+    await page.mouse.up();
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("StatusPill");
+  });
+
+  test("OV-13: on a pill narrower than the Locked chip, the chip sits outside the ring, clear of the tab", async ({ page }) => {
+    await open(page);
+    // The narrowest of the first rows' pills (a Paid pill at 75%).
+    const widths: number[] = [];
+    for (let i = 0; i < 6; i++) widths.push((await inApp(page, ".pill", i)).width);
+    const n = widths.indexOf(Math.min(...widths));
+    await select(page, ".pill", "StatusPill", n);
+    await page.keyboard.press("l");
+    await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
+    const tabClear = async () => {
+      const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
+      const tab = (await page.getByTestId("editor-selbar-tag").boundingBox())!;
+      return !(lock.x < tab.x + tab.width && tab.x < lock.x + lock.width && lock.y < tab.y + tab.height && tab.y < lock.y + lock.height);
+    };
+    // The inspector is open over the pill's right: the chip's right side would run under it, so it sits outside the
+    // ring's left edge instead.
+    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", "left");
+    await expect
+      .poll(async () => {
+        const ring = (await page.getByTestId("editor-sel").boundingBox())!;
+        const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
+        expect(ring.width, "the pill really is narrower than the chip").toBeLessThan(lock.width + 8);
+        return Math.max(Math.abs(ring.x - (lock.x + lock.width) - 4), Math.abs(lock.y - ring.y));
+      })
+      .toBeLessThan(2);
+    expect(await tabClear(), "the chip and the tab don't overlap").toBe(true);
+    await page.screenshot({ path: test.info().outputPath("lock-narrow-left.png") });
+    // Panned clear of the inspector there is room: just outside the ring's right edge, nothing over the pill or its left.
+    await page.mouse.move(700, 120);
+    await page.mouse.wheel(400, 0);
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", "right");
+    await expect
+      .poll(async () => {
+        const ring = (await page.getByTestId("editor-sel").boundingBox())!;
+        const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
+        return Math.max(Math.abs(lock.x - (ring.x + ring.width) - 4), Math.abs(lock.y - ring.y));
+      })
+      .toBeLessThan(2);
+    expect(await tabClear(), "the chip and the tab don't overlap").toBe(true);
+    await page.screenshot({ path: test.info().outputPath("lock-narrow.png") });
+    await page.keyboard.press("l");
+    await expect(page.getByTestId("editor-lockchip")).toHaveCount(0);
+    // A ring wide enough holds the chip inside its top-right, 4 px in (board OV-13).
+    await page.keyboard.press("Escape");
+    await page.mouse.move(700, 120);
+    await page.mouse.wheel(-400, 0);
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    await select(page, ".sidebar__brand", "Sidebar");
+    await page.keyboard.press("l");
+    await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
+    await expect(page.getByTestId("editor-lockchip")).not.toHaveAttribute("data-outside", "");
+    await expect
+      .poll(async () => {
+        const r = (await page.getByTestId("editor-sel").boundingBox())!;
+        const l = (await page.getByTestId("editor-lockchip").boundingBox())!;
+        return Math.max(Math.abs(r.x + r.width - (l.x + l.width) - 4), Math.abs(l.y - r.y - 4));
+      })
+      .toBeLessThan(2);
+    await page.screenshot({ path: test.info().outputPath("lock-inside.png") });
+    await page.keyboard.press("l");
+    await expect(page.getByTestId("editor-lockchip")).toHaveCount(0);
   });
 
   test("OV-6: a selected StatusPill shows 4 corner handles, no edge handles drawn", async ({ page }) => {
@@ -365,9 +470,22 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", /^(entering|open)$/);
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", "open", { timeout: 2000 });
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
+    await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
+    // OV-13: the tab keeps the name. The first pill at 75% is narrower than the chip, so the chip sits just outside the
+    // ring's right edge (#1191; the inside placement is the OV-13 narrow-pill test's second half).
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveText("◇ StatusPill");
+    await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", /^(right|left)$/);
+    // Polled: the chip enters on scale(.9) → 1 (MO-SEL-12). Outside the ring, 4 px off its right or left edge.
+    await expect
+      .poll(async () => {
+        const ring = (await page.getByTestId("editor-sel").boundingBox())!;
+        const lock = (await page.getByTestId("editor-lockchip").boundingBox())!;
+        const gap = Math.min(Math.abs(lock.x - (ring.x + ring.width) - 4), Math.abs(ring.x - (lock.x + lock.width) - 4));
+        return Math.max(gap, Math.abs(lock.y - ring.y));
+      })
+      .toBeLessThan(2);
     await page.keyboard.press("l");
-    await expect(page.getByTestId("editor-selchip")).not.toHaveText("Locked");
+    await expect(page.getByTestId("editor-lockchip")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+Shift+a");
     await expect(page.getByTestId("editor-overlay").locator("[data-like]").first()).toBeVisible();
     const delays = await page
@@ -412,7 +530,7 @@ test.describe("motion on", () => {
       await page.getByTestId("editor-selbar-just-one").click();
       // 4. locked
       await page.keyboard.press("l");
-      await expect(page.getByTestId("editor-selchip")).toHaveText("Locked");
+      await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
       await page.screenshot({ path: info.outputPath(`sel-${theme}-4-locked.png`) });
       await page.keyboard.press("l");
       // 5. measure (hold Alt over second pill)
@@ -429,7 +547,7 @@ test.describe("motion on", () => {
         if ((await page.getByTestId("editor-sel").getAttribute("data-name")) === "App") break;
         await page.keyboard.press("Shift+Enter");
       }
-      await expect(page.getByTestId("editor-selchip")).toHaveAttribute("data-inside", "");
+      await expect(page.getByTestId("editor-selbar-tag")).toHaveAttribute("data-inside", "");
       await page.screenshot({ path: info.outputPath(`sel-${theme}-6-root.png`) });
       // 7. marquee
       await page.keyboard.press("Escape");

@@ -300,16 +300,30 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
       ),
     );
 
-  /** A point on the empty canvas: no frame, island or connector under it. */
-  const emptyPoint = (page: Page) =>
-    page.evaluate(() => {
-      for (let y = 120; y < innerHeight - 120; y += 40)
-        for (let x = 120; x < innerWidth - 120; x += 40) {
-          const el = document.elementFromPoint(x, y) as HTMLElement | null;
-          if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
-        }
-      throw new Error("no empty canvas point");
-    });
+  /**
+   * A point on the empty canvas: no frame, island or connector under it. The first open fits the camera once the frames
+   * are there (CS-1): until it has, the first frame can fill the window, so this waits for the fit (or a camera at rest
+   * that shows some canvas), not for a fixed time.
+   */
+  const emptyPoint = async (page: Page) => {
+    let at: { x: number; y: number } | null = null;
+    await expect
+      .poll(
+        async () =>
+          (at = await page.evaluate(() => {
+            if (document.querySelector("[data-testid=editor-canvas][data-flying]")) return null;
+            for (let y = 120; y < innerHeight - 120; y += 40)
+              for (let x = 120; x < innerWidth - 120; x += 40) {
+                const el = document.elementFromPoint(x, y) as HTMLElement | null;
+                if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
+              }
+            return null;
+          })),
+        { message: "no empty canvas point", timeout: 15_000 },
+      )
+      .not.toBeNull();
+    return at!;
+  };
 
   async function openCanvasMenu(page: Page) {
     const at = await emptyPoint(page);
@@ -359,6 +373,8 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
     // Rearrange everything is offered now, and moves it into its place.
     menu = await openCanvasMenu(page);
     await expect(menu.getByRole("menuitem")).toHaveText([
+      "Paste⌘V",
+      "Add a draft",
       "Add a noteN",
       "Arrange by flow",
       "Rearrange everything",
@@ -461,16 +477,30 @@ test.describe("Arrange by flow (FR-15)", () => {
       ),
     );
 
-  /** A point on the empty canvas: no frame, island or connector under it. */
-  const emptyPoint = (page: Page) =>
-    page.evaluate(() => {
-      for (let y = 120; y < innerHeight - 120; y += 40)
-        for (let x = 120; x < innerWidth - 120; x += 40) {
-          const el = document.elementFromPoint(x, y) as HTMLElement | null;
-          if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
-        }
-      throw new Error("no empty canvas point");
-    });
+  /**
+   * A point on the empty canvas: no frame, island or connector under it. The first open fits the camera once the frames
+   * are there (CS-1): until it has, the first frame can fill the window, so this waits for the fit (or a camera at rest
+   * that shows some canvas), not for a fixed time.
+   */
+  const emptyPoint = async (page: Page) => {
+    let at: { x: number; y: number } | null = null;
+    await expect
+      .poll(
+        async () =>
+          (at = await page.evaluate(() => {
+            if (document.querySelector("[data-testid=editor-canvas][data-flying]")) return null;
+            for (let y = 120; y < innerHeight - 120; y += 40)
+              for (let x = 120; x < innerWidth - 120; x += 40) {
+                const el = document.elementFromPoint(x, y) as HTMLElement | null;
+                if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
+              }
+            return null;
+          })),
+        { message: "no empty canvas point", timeout: 15_000 },
+      )
+      .not.toBeNull();
+    return at!;
+  };
 
   async function arrangeFromMenu(page: Page) {
     const at = await emptyPoint(page);
@@ -814,9 +844,13 @@ test.describe("Canvas notes (FR-16)", () => {
     const dash = page.locator('[data-frame="s1"]');
     const fb = (await dash.boundingBox())!;
     // N is the Draw tool's sticky note now; this note is the menu's "Add a note", put where the pointer last was: the
-    // menu opens on empty canvas, the pointer moves onto Dashboard, and ↵ runs its first item.
+    // menu opens on empty canvas (Paste, Add a draft, Add a note: E03 SH-1), ↓ ↓ ↓ highlights Add a note, the pointer
+    // moves onto Dashboard, and ↵ runs it.
     await page.mouse.click(5, 895, { button: "right" });
-    await expect(page.getByTestId("editor-context-menu").getByRole("menuitem").first()).toHaveText(/^Add a note/);
+    const ctx = page.getByTestId("editor-context-menu");
+    await expect(ctx.getByRole("menuitem").nth(2)).toHaveText(/^Add a note/);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await expect(ctx.getByTestId("editor-ctx-note")).toHaveAttribute("data-highlighted", "");
     await page.mouse.move(fb.x + 30, fb.y + 30);
     await page.keyboard.press("Enter");
     const note = page.getByTestId("editor-note");

@@ -3,6 +3,7 @@
  * overlay layer links its store, and a way to find an element's box, to the window's view store; the panel looks it
  * up by the view store it already has. A WeakMap, so a window's link goes with its stores.
  */
+import type { SharedSection } from "../doc.js";
 import type { ElementRef, OverlayStore } from "../overlay/selection.js";
 import type { ViewStore } from "../view.js";
 
@@ -12,6 +13,8 @@ export interface OverlayLink {
   resolve: (frameId: string, src: string, nth: number) => ElementRef | null;
   /** Every stamped element on `frameId` matching any `file` / `src` (for run skeletons and landing ripples). */
   boxesFor?: (frameId: string, sources: readonly string[]) => ElementRef[];
+  /** #1413 (C07): the root of `section`'s first use on `frameId`, selected as the section, or null until it drew. */
+  sectionRef?: (frameId: string, section: SharedSection) => ElementRef | null;
   /** Called whenever a frame paints / reloads (`inspa:ready`, `inspa:hot-update`, `load`). */
   onFramePaint?: (fn: (frameId: string) => void) => () => void;
 }

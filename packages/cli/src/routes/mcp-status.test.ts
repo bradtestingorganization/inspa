@@ -11,7 +11,8 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { findCommand, getMcpStatusCommand, getSettingsCommand } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MCP_SERVER } from "../init-agent.js";
+import { mcpServerEntry } from "../init-agent.js";
+import { inspaHere } from "../inspa-command.js";
 import { mcpPresenceDir, readMcpPresence, writeMcpPresence } from "../mcp/presence.js";
 import { runMcpServer } from "../mcp/server.js";
 import { startInspaServer, type InspaServer } from "../server.js";
@@ -53,7 +54,7 @@ describe("GET /api/mcp/status (#314, C10)", () => {
     expect(findCommand("GET", "/api/mcp/status")?.name).toBe("project.mcpStatus");
     const { status: code, body } = await status();
     expect(code).toBe(200);
-    expect(body).toEqual({ state: "stopped", clients: [], processes: [], configured: [], command: "npx inspa mcp" });
+    expect(body).toEqual({ state: "stopped", clients: [], processes: [], configured: [], command: inspaHere("mcp") });
     expect(
       (
         await fetch(new URL("/api/mcp/status", server.url), {
@@ -90,7 +91,7 @@ describe("GET /api/mcp/status (#314, C10)", () => {
   });
 
   it("lists the agent config files that start inspa mcp, as inspa init writes them", async () => {
-    const entry = { command: MCP_SERVER.command, args: [...MCP_SERVER.args] };
+    const entry = mcpServerEntry();
     writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { inspa: entry } }));
     mkdirSync(join(dir, ".cursor"));
     writeFileSync(join(dir, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { other: { command: "node", args: ["x.js"] } } }));

@@ -43,11 +43,27 @@ export function setupNotices(info: SetupInfo): Array<{ kind: "warn" | "info"; te
 export interface SetupApi {
   /** First-run status: agent sign-in and the screenshot browser (`GET /api/setup`, #184). */
   getSetup?(): Promise<SetupInfo>;
+  /**
+   * Sign the agent in (#1442, `POST /api/agents/:agent/sign-in`): the daemon runs the agent's own login, or hands it
+   * `apiKey` to store; resolves with the sign-in status once the login ended. Never keep the key after this call.
+   */
+  signInAgent?(agent: string, apiKey?: string): Promise<{ signedIn: boolean; message: string; fix?: string }>;
   getConfig(): Promise<InspaConfig>;
 }
 
-export function setupApi({ call }: Http): SetupApi {
+export function setupApi({ call, postJson }: Http): SetupApi {
   return {
+    async signInAgent(agent, apiKey) {
+      const body = await postJson<{ signedIn?: unknown; message?: unknown; fix?: unknown }>(
+        `/api/agents/${encodeURIComponent(agent)}/sign-in`,
+        apiKey ? { apiKey } : {},
+      );
+      return {
+        signedIn: body.signedIn === true,
+        message: typeof body.message === "string" ? body.message : "",
+        ...(typeof body.fix === "string" ? { fix: body.fix } : {}),
+      };
+    },
     async getSetup() {
       const body = await call<Partial<SetupInfo>>("/api/setup");
       const signIn = body.signIn && typeof body.signIn === "object" ? body.signIn : null;

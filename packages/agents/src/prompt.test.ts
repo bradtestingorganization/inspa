@@ -39,6 +39,18 @@ describe("edit prompt (#1081)", () => {
     expect(buildEditPrompt(FULL)).toMatchSnapshot();
   });
 
+  it("lists the designer's answers from earlier in the run and says not to ask again (#1201)", () => {
+    const base: EditTask = { prompt: "bolder header", context: { target: { file: "src/App.tsx", line: 6 } } };
+    expect(buildEditPrompt(base)).not.toContain("do not ask these questions again");
+    const prompt = buildEditPrompt({ ...base, answers: [{ question: "Bold or caps?", answer: "Caps" }] });
+    expect(prompt).toContain("Earlier in this run you asked the designer, and they answered. Use these answers; do not ask these questions again:");
+    expect(prompt).toContain("- Q: Bold or caps?\n  A: Caps");
+    // Before the element, right after the request: the agent reads it before it decides to ask.
+    expect(prompt.indexOf("Q: Bold or caps?")).toBeLessThan(prompt.indexOf("Selected element"));
+    // A warm session's follow-up message carries it too (the retry may be a new call in the same conversation).
+    expect(buildEditPrompt({ ...base, answers: [{ question: "Bold or caps?", answer: "Caps" }] }, { followUp: { tokensChanged: false } })).toContain("A: Caps");
+  });
+
   it("builds a prompt with the element context, tokens and variant", () => {
     const prompt = buildEditPrompt({
       prompt: "make the title bigger",

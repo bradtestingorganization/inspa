@@ -97,14 +97,26 @@ export function cardProps(c: LibComponent): Record<string, string | number> {
   return props;
 }
 
+/**
+ * The props a card's preview renders with (#1256: InvoiceTable's preview threw "reading 'map'" on first open): the
+ * insert's (cardProps). `needsData` when a required prop is still missing (a list or an object: the app's harness takes
+ * only strings, numbers and booleans): the card then shows "Needs data" instead of a preview that would throw.
+ */
+export function previewProps(c: LibComponent): { props: Record<string, string | number>; needsData: boolean } {
+  const props = cardProps(c);
+  const needsData = c.props.some((p) => !p.optional && p.default === undefined && p.name !== "children" && !/^on[A-Z]/.test(p.name) && !(p.name in props));
+  return { props, needsData };
+}
+
 function harnessUrl(appUrl: string | null, c: LibComponent): string | null {
   if (!appUrl) return null;
+  const { props, needsData } = previewProps(c);
+  if (needsData) return null;
   try {
     const u = new URL("/__inspa/component", new URL(appUrl).origin);
     u.searchParams.set("name", c.name);
     u.searchParams.set("file", c.file);
     u.searchParams.set("single", "1");
-    const props = cardProps(c);
     if (Object.keys(props).length) u.searchParams.set("props", JSON.stringify(props));
     return u.toString();
   } catch {
@@ -187,7 +199,7 @@ function ComponentsTab() {
           canvas,
           frames: () => doc.getState().frames,
           camera: () => view.getState().camera,
-          setCamera: (c) => view.getState().setCamera(c),
+          setCamera: (c) => view.getState().setCamera(c, "follow"),
           reduced: () => view.getState().reducedMotion,
         }
       : null;
@@ -407,6 +419,7 @@ function ComponentsTab() {
               <div className="v-lib">
                 {g.components.map((c) => {
                   const url = harness ? harnessUrl(appUrl, c) : null;
+                  const needsData = harness && !!appUrl && previewProps(c).needsData;
                   const on = placing?.name === c.name && placing.file === c.file;
                   const line = variantLine(c);
                   return (
@@ -452,6 +465,11 @@ function ComponentsTab() {
                       >
                         <span className="pv" aria-hidden="true">
                           {url && <iframe src={url} title="" loading="lazy" tabIndex={-1} className="ed-lib-pv" />}
+                          {needsData && (
+                            <span className="ed-lib-nodata" data-testid="library-needs-data">
+                              Needs data
+                            </span>
+                          )}
                         </span>
                         <b>
                           <Marked text={c.name} query={query} />
