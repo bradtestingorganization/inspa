@@ -105,12 +105,16 @@ function linuxProcesses() {
       let tag;
       try {
         cwd = readlinkSync(`/proc/${pid}/cwd`);
-      } catch {}
+      } catch {
+        // not readable: skip it
+      }
       try {
         const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
         const hit = env.find((e) => e.startsWith(`${TAG}=`));
         if (hit) tag = hit.slice(TAG.length + 1);
-      } catch {}
+      } catch {
+        // not readable: skip it
+      }
       procs.push({ pid, ppid, cmd, cwd, tag });
     } catch {
       // gone, or not ours to read
@@ -138,7 +142,9 @@ function macProcesses() {
       else if (l.startsWith("n")) cwd.set(pid, l.slice(1));
     }
     for (const p of procs) p.cwd = cwd.get(p.pid);
-  } catch {}
+  } catch {
+    // not readable: skip it
+  }
   return procs;
 }
 
@@ -183,7 +189,9 @@ async function main(argv) {
   for (const p of found) {
     try {
       process.kill(p.pid, "SIGTERM");
-    } catch {}
+    } catch {
+      // not readable: skip it
+    }
   }
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline && found.some((p) => alive(p.pid))) await new Promise((r) => setTimeout(r, 100));
@@ -191,7 +199,9 @@ async function main(argv) {
   for (const p of left) {
     try {
       process.kill(p.pid, "SIGKILL");
-    } catch {}
+    } catch {
+      // not readable: skip it
+    }
   }
   console.log(`stop:servers: stopped ${found.length}${left.length ? ` (${left.length} needed SIGKILL)` : ""}`);
   return 0;
