@@ -319,6 +319,40 @@ class MergeCheck(unittest.TestCase):
             "packages/ui/src/broken.test.ts",
         ])
 
+    def test_runs_per_merged_pr(self):
+        # #1642: 6 runs over 4 merged PRs; #10, #11, #12 were checked in a run, #10 and #11 in a batch, #99 in none.
+        m = cm.merge_check(MC_RUNS, MC_STEPS, merged=[10, 11, 12, 99])
+        self.assertEqual(m["per_merged_pr"], {"merged": 4, "runs_per_merged": 1.5, "checked": 3, "batched": 2})
+        self.assertIn("merge-check runs per merged PR: 1.5 (6 runs, 4 PRs merged; 3 of them checked in a run, 2 in a "
+                      "batch)", cm.render_merge_check(m))
+        self.assertIsNone(self.m["per_merged_pr"])  # not read: no line
+        self.assertNotIn("per merged PR", cm.render_merge_check(self.m))
+        none = cm.merge_check(MC_RUNS, MC_STEPS, merged=[])
+        self.assertIn("merge-check runs per merged PR: - (6 runs, 0 PRs merged", cm.render_merge_check(none))
+
+    def test_fetch_merged_reads_closed_pulls_until_one_was_updated_before_the_window(self):
+        calls = []
+
+        def pr(n, merged, updated):
+            return {"number": n, "merged_at": merged, "updated_at": updated}
+
+        page1 = [pr(i, "2026-12-11T12:00:00Z", "2026-12-11T12:00:00Z") for i in range(100)]
+        page1[5]["merged_at"] = None  # closed without merging
+        page2 = [pr(200, "2026-12-11T10:30:00Z", "2026-12-11T10:30:00Z"),
+                 pr(201, "2026-12-11T09:00:00Z", "2026-12-11T11:00:00Z"),  # merged before the window, updated in it
+                 pr(202, "2026-12-10T09:00:00Z", "2026-12-10T09:00:00Z")] + \
+            [pr(300 + i, "2026-12-10T08:00:00Z", "2026-12-10T08:00:00Z") for i in range(97)]
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            return {1: page1, 2: page2}.get(int(path.rsplit("page=", 1)[1]), [])
+
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"):
+            got = cm.fetch_merged("2026-12-11T10:00:00Z")
+        self.assertEqual(got, [i for i in range(100) if i != 5] + [200])
+        self.assertEqual(len(calls), 2)  # page 2 ends before the window: no page 3
+        self.assertIn("pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1", calls[0])
+
     def test_main_reads_the_log_of_check_reds_only(self):
         logs = []
 

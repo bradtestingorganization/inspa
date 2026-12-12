@@ -7,6 +7,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tokenModelCommand } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startInspaServer, type InspaServer } from "../server.js";
 import { createRoutes, ROUTES } from "./index.js";
@@ -44,6 +45,24 @@ describe("route registry (#962)", () => {
     const res = await send("GET", "/api/tokens", { host: `127.0.0.1:${server.port}` });
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body).tokens).toContainEqual(expect.objectContaining({ name: "--brand", value: "#123456" }));
+  });
+
+  it("answers the token model, with usages on request (#1505)", async () => {
+    writeFileSync(join(dir, "a.css"), ".a { color: var(--brand); }\n");
+    const res = await send("GET", "/api/tokens/model?usages=1", { host: `127.0.0.1:${server.port}` });
+    expect(res.status).toBe(200);
+    expect(tokenModelCommand.response.safeParse(JSON.parse(res.body)).success, "reply matches the tokens.model command").toBe(true);
+    expect(JSON.parse(res.body).tokens).toEqual([
+      expect.objectContaining({
+        name: "--brand",
+        format: "css",
+        file: "tokens.css",
+        values: { base: "#123456" },
+        aliases: { base: [] },
+        definitions: [expect.objectContaining({ file: "tokens.css", line: 1, mode: "base" })],
+        usages: [expect.objectContaining({ file: "a.css", line: 1 })],
+      }),
+    ]);
   });
 
   it("keeps a registered route unreachable when the guard refuses the request", async () => {

@@ -43,6 +43,47 @@ describe("page audit facts (#351)", () => {
     expect(readAuditFacts($("center"), window).values).toMatchObject({ "margin-left": "auto", "margin-right": "auto" });
   });
 
+  describe("auto margins from the Typed OM (#1464)", () => {
+    /** Stub `computedStyleMap` (happy-dom has no Typed OM): `typed` is what it computes per margin side. */
+    const typedOm = (el: Element, typed: Record<string, string>) =>
+      Object.defineProperty(el, "computedStyleMap", { configurable: true, value: () => ({ get: (prop: string) => typed[prop] ?? "0px" }) });
+
+    it("reports a margin the Typed OM computes as auto as auto, on any side", () => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div id="help" data-inspa-src="src/Sidebar.tsx:20:5" style="margin-top: 706px; margin-left: 12px; margin-right: 24px"></div>`,
+      );
+      typedOm($("help"), { "margin-top": "auto", "margin-left": "auto", "margin-right": "24px" });
+      expect(readAuditFacts($("help"), window).values).toMatchObject({
+        "margin-top": "auto",
+        "margin-left": "auto",
+        "margin-right": "24px",
+      });
+    });
+
+    it("leaves an explicit px margin unchanged", () => {
+      document.body.insertAdjacentHTML("beforeend", `<div id="gap" data-inspa-src="src/App.tsx:12:5" style="margin-top: 13px"></div>`);
+      typedOm($("gap"), { "margin-top": "13px" });
+      expect(readAuditFacts($("gap"), window).values["margin-top"]).toBe("13px");
+    });
+
+    it("keeps the computed px when the Typed OM throws", () => {
+      document.body.insertAdjacentHTML("beforeend", `<div id="odd" data-inspa-src="src/App.tsx:13:5" style="margin-top: 13px"></div>`);
+      Object.defineProperty($("odd"), "computedStyleMap", {
+        value: () => {
+          throw new Error("no Typed OM");
+        },
+      });
+      expect(readAuditFacts($("odd"), window).values["margin-top"]).toBe("13px");
+    });
+
+    it("without the Typed OM, reports the computed px", () => {
+      document.body.insertAdjacentHTML("beforeend", `<div id="plain" data-inspa-src="src/App.tsx:14:5" style="margin-top: 13px"></div>`);
+      expect("computedStyleMap" in $("plain")).toBe(false);
+      expect(readAuditFacts($("plain"), window).values["margin-top"]).toBe("13px");
+    });
+  });
+
   it("merges identical elements from one source location, skips hidden and overlay elements", () => {
     const { elements, truncated } = readAudit(document, window);
     expect(truncated).toBe(false);
