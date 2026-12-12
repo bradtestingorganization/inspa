@@ -24,7 +24,9 @@ import { useLiquid } from "../useLiquid.js";
 import { useGlidePill } from "./useGlidePill.js";
 import { useLeaving } from "./useLeaving.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
-import { pickBanner, sessionSignals } from "./banners.js";
+import { BUILD_SIMPLE_TEXT, buildLine, fixBuildText, pickBanner, sessionSignals } from "./banners.js";
+import { useBuildFact } from "../frames/facts.js";
+import { attachToComposer } from "../composer/attach.js";
 import { bannerMove } from "./bannerMorph.js";
 import { filterItems, menuItems, stepIndex, submenuItems, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
@@ -91,8 +93,13 @@ function BannerSlot() {
       : viewingObj.at
     : null;
   const view = useViewApi();
+  // FR-8 / SF-6 (#1728): a broken build from the frames' facts is the build banner's line, first in priority.
+  const build = useBuildFact();
+  const depth = useView((s) => s.depth);
+  const line = buildLine(build, depth);
   const banner = pickBanner({
     ...sessionSignals({ banners: signals, app: { state: appState } }, following),
+    ...(line ? { build: line } : {}),
     ...(viewingLabel ? { viewing: viewingLabel } : {}),
   });
   // Esc while viewing (SF-6): Back to now, only while the Viewing banner is the one showing (a build broken or Following
@@ -160,12 +167,19 @@ function BannerSlot() {
           closing={closing}
           {...(b.kind === "viewing" ? VIEWING_ENTER : {})}
           className={`v-banner v-banner--${b.tone}`}
-          role={closing ? undefined : "status"}
+          role={closing ? undefined : b.tone === "err" ? "alert" : "status"}
           data-testid={closing ? "editor-banner-leaving" : "editor-banner"}
           data-surface="banner"
           data-kind={b.kind}
         >
-          {b.kind === "viewing" ? <BannerText text={b.text} testId={closing ? undefined : "history-viewing"} /> : b.text}
+          {b.kind === "viewing" ? (
+            <BannerText text={b.text} testId={closing ? undefined : "history-viewing"} />
+          ) : b.kind === "build" && depth === "draft" ? (
+            BUILD_SIMPLE_TEXT
+          ) : (
+            b.text
+          )}
+          {b.kind === "build" && !closing && <BuildActions build={build} depth={depth} />}
           {b.kind === "viewing" && (
             <button
               type="button"
@@ -185,6 +199,73 @@ function BannerSlot() {
           )}
         </Soft>
       ))}
+      {kind === "build" && !build.ok && depth !== "draft" && <BuildDetail build={build} />}
+    </div>
+  );
+}
+
+/** Whether the build banner's detail is open (Show), shared by its button and the detail itself. */
+const buildDetail = { open: false, listeners: new Set<() => void>() };
+const setBuildDetail = (open: boolean) => {
+  buildDetail.open = open;
+  buildDetail.listeners.forEach((l) => l());
+};
+const subscribeBuildDetail = (l: () => void) => {
+  buildDetail.listeners.add(l);
+  return () => void buildDetail.listeners.delete(l);
+};
+const useBuildDetailOpen = () => useSyncExternalStore(subscribeBuildDetail, () => buildDetail.open, () => buildDetail.open);
+
+/**
+ * The build banner's buttons (E12 SF-6: "Build broken · TypeError in useInvoices.ts:18 · Show · Fix it"). Show opens
+ * the whole error under the banner (a project-level error has no frame to open a file from); Fix it puts the error and
+ * its file and line into the composer for the person to send (the crashed card's seam, AU-4). Simple: Fix it only.
+ */
+function BuildActions({ build, depth }: { build: ReturnType<typeof useBuildFact>; depth: "draft" | "repo" }) {
+  const open = useBuildDetailOpen();
+  // A new error (or the build fixed and broken again) starts closed.
+  const message = build.ok ? "" : build.message;
+  useEffect(() => () => setBuildDetail(false), [message]);
+  return (
+    <>
+      {depth !== "draft" && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="ed-build-detail"
+          onClick={() => setBuildDetail(!open)}
+          data-testid="editor-build-show"
+        >
+          {open ? "Hide" : "Show"}
+        </button>
+      )}
+      <button
+        type="button"
+        className="p"
+        onClick={() => {
+          setBuildDetail(false);
+          attachToComposer(fixBuildText(build, depth));
+        }}
+        data-testid="editor-build-fix"
+      >
+        Fix it
+      </button>
+    </>
+  );
+}
+
+/** The whole build error under the banner, while Show is on: the message as the dev server said it, then file:line. */
+function BuildDetail({ build }: { build: ReturnType<typeof useBuildFact> }) {
+  const open = useBuildDetailOpen();
+  if (!open || build.ok) return null;
+  return (
+    <div id="ed-build-detail" className="ed-build-detail" role="region" aria-label="Build error" data-testid="editor-build-detail">
+      <pre>{build.message}</pre>
+      {build.source && (
+        <span className="ed-build-detail-where">
+          {build.source.file}:{build.source.line}
+        </span>
+      )}
     </div>
   );
 }

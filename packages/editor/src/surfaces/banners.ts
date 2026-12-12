@@ -60,3 +60,46 @@ export function sessionSignals(s: { banners?: BannerSignals | undefined; app: { 
 export function pickBanner(s: BannerSignals): Banner | null {
   return banners(s)[0] ?? null;
 }
+
+/** A broken build as the frames' facts carry it (FR-8, `FramesData.build`). */
+export interface BrokenBuild {
+  ok: boolean;
+  message?: string;
+  source?: { file: string; line: number } | undefined;
+}
+
+/** The longest line the 34 px pill carries for a build error with no file and line. */
+const BUILD_LINE_MAX = 60;
+
+/**
+ * The broken build's one line for the SF-6 banner (master doc › E12 Surfaces: "Build broken · TypeError in
+ * useInvoices.ts:18"): the error's kind and where, never the dev server's whole multi-line message. The kind is the
+ * first `SomethingError` the first line names, else "Error". No file and line: the first line, cut. Null when the build
+ * is fine. In Simple (a draft file) no file, no message: `true`, and the banner says {@link BUILD_SIMPLE_TEXT}.
+ */
+export function buildLine(build: BrokenBuild, depth: "draft" | "repo" = "repo"): string | true | null {
+  if (build.ok) return null;
+  if (depth === "draft") return true;
+  const first = (build.message ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  if (build.source) {
+    const kind = /\b([A-Z][A-Za-z]*Error)\b/.exec(first)?.[1] ?? "Error";
+    const base = build.source.file.split("/").pop() || build.source.file;
+    return `${kind} in ${base}:${build.source.line}`;
+  }
+  if (!first) return true;
+  return first.length > BUILD_LINE_MAX ? `${first.slice(0, BUILD_LINE_MAX - 1)}…` : first;
+}
+
+/** The SF-6 build banner in Simple: a plain sentence, no file, no stack (E04 FR-8 Simple column). */
+export const BUILD_SIMPLE_TEXT = "Something broke · your screens are paused until it works again";
+
+/**
+ * What the build banner's Fix it puts into the composer (E12 SF-6; the same seam as a crashed frame's Ask to fix,
+ * PM-Specs-AU AU-4): the error and its file and line, for the person to read and send. Simple: the problem only.
+ */
+export function fixBuildText(build: BrokenBuild, depth: "draft" | "repo" = "repo"): string {
+  if (depth === "draft") return "Fix the problem that stops the app from showing.";
+  const where = build.source ? ` in ${build.source.file}:${build.source.line}` : "";
+  const message = (build.message ?? "").trim();
+  return message ? `Fix the build error${where}:\n${message}` : `Fix the build error${where}.`;
+}
