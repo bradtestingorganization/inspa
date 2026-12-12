@@ -33,7 +33,7 @@ export function tokenEditTarget(value: FieldValue, theme: Theme): TokenEditTarge
     token,
     ...(theme === "dark" ? { mode: "dark" } : {}),
     label: `Edit token ${name}`,
-    says: `Changes ${name}${where} everywhere it is used${token.uses !== undefined ? ` (${token.uses} ${token.uses === 1 ? "place" : "places"})` : ""}.`,
+    says: `Changes ${name}${where} on every screen that uses it.`,
   };
 }
 

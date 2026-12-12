@@ -103,7 +103,7 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("title", `Edit token ${label}`);
   const form = page.getByTestId("editor-tokpick-editform");
   await expect(form).toBeVisible();
-  await expect(page.getByTestId("editor-tokpick-edit-says")).toContainText(`Changes ${label} everywhere it is used`);
+  await expect(page.getByTestId("editor-tokpick-edit-says")).toHaveText(`Changes ${label} on every screen that uses it.`);
   const valueInput = page.getByTestId("editor-tokpick-edit-value");
   await expect(valueInput).toBeFocused();
   // An unchanged or unusable value can't be written.
@@ -112,6 +112,16 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   await expect(page.getByTestId("editor-tokpick-edit-apply")).toBeDisabled();
   await valueInput.fill("#123456");
   await expect(page.getByTestId("editor-tokpick-edit-apply")).toBeEnabled();
+  // Instant preview, before the write: every pill on this token shows the new value on the frame; the pills on other
+  // tokens don't, and nothing is written yet.
+  const app$ = page.frameLocator(`[data-frame="s1"] iframe.ed-app`);
+  const status = token.replace(/^--color-|-bg$/g, "");
+  const cls = status === "success" ? "paid" : status === "warning" ? "pending" : "overdue";
+  const bgs = (sel: string) => app$.locator(sel).evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el).backgroundColor))]);
+  await expect.poll(() => bgs(`.invoice-table .pill--${cls}`), { timeout: 5_000 }).toEqual(["rgb(18, 52, 86)"]);
+  const others = await bgs(`.invoice-table .pill:not(.pill--${cls})`);
+  expect(others).not.toContain("rgb(18, 52, 86)");
+  expect(readFileSync(tokensCss, "utf8")).toBe(tokensBefore);
   if (process.env.INSPA_POLISH_DIR) await page.screenshot({ path: join(process.env.INSPA_POLISH_DIR, "tk2-edit-token.png") });
   await page.getByTestId("editor-tokpick-edit-apply").click();
   await expect(picker).toBeHidden({ timeout: 15_000 });
@@ -130,10 +140,9 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   expect(after[darkLine]).toBe(before[darkLine]);
   expect(readFileSync(pillCss, "utf8")).toBe(pillBefore);
 
-  // Every pill on that token changes on the frame, not only the selected one.
-  const status = token.replace(/^--color-|-bg$/g, "");
-  const pills = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(`.invoice-table .pill--${status === "success" ? "paid" : status === "warning" ? "pending" : "overdue"}`);
-  await expect
-    .poll(async () => pills.evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el).backgroundColor))]), { timeout: 15_000 })
-    .toEqual(["rgb(18, 52, 86)"]);
+  // After the write (and once the preview is cleared), the source's value holds: every pill on that token keeps it, the
+  // others are as they were.
+  await expect.poll(() => app$.locator("html").evaluate((el) => el.style.length), { timeout: 5_000 }).toBe(0);
+  await expect.poll(() => bgs(`.invoice-table .pill--${cls}`), { timeout: 15_000 }).toEqual(["rgb(18, 52, 86)"]);
+  expect(await bgs(`.invoice-table .pill:not(.pill--${cls})`)).toEqual(others);
 });

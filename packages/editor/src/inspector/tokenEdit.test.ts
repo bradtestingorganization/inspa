@@ -11,13 +11,13 @@ describe("tokenEditTarget (TK-2 Edit token vs Just this one)", () => {
     expect(t!.token.name).toBe("--brand-500");
     expect(t!.mode).toBeUndefined();
     expect(t!.label).toBe("Edit token brand-500");
-    expect(t!.says).toBe("Changes brand-500 everywhere it is used (12 places).");
+    expect(t!.says).toBe("Changes brand-500 on every screen that uses it.");
   });
 
   it("writes the dark mode when the scope chip is on dark", () => {
     const t = tokenEditTarget({ token: { name: "--brand-500", value: "#2448d8", uses: 1 } }, "dark");
     expect(t!.mode).toBe("dark");
-    expect(t!.says).toBe("Changes brand-500 in dark mode everywhere it is used (1 place).");
+    expect(t!.says).toBe("Changes brand-500 in dark mode on every screen that uses it.");
   });
 
   it("offers nothing for a raw value, a plain CSS variable or Mixed", () => {

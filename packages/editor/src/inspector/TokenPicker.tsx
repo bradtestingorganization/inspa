@@ -51,6 +51,11 @@ export interface TokenPickerProps {
   edit?: TokenEditTarget | null;
   /** TK-2 Edit token: write the token's new value (in `edit.mode`) as one undoable step. Left out, only Just this one. */
   onEditToken?: (value: string) => Promise<void>;
+  /**
+   * TK-2 Edit token: show the typed value as the token on every live frame (`null` puts the frames back). The element's
+   * own preview from the picker is dropped, so it follows the token.
+   */
+  onPreviewToken?: (value: string | null) => void;
 }
 
 const WIDTH = 272;
@@ -71,6 +76,7 @@ export function TokenPicker({
   onClose,
   edit,
   onEditToken,
+  onPreviewToken,
 }: TokenPickerProps) {
   const editable = !!(edit && onEditToken);
   const [change, setChange] = useState<TokenChange>("one");
@@ -255,10 +261,10 @@ export function TokenPicker({
     >
       {editable && (
         <div className="v-seg ed-tokpick-seg" role="group" aria-label="What to change" data-testid="editor-tokpick-change">
-          <button type="button" aria-pressed={change === "one"} data-testid="editor-tokpick-one" onClick={() => setChange("one")}>
+          <button type="button" aria-pressed={change === "one"} data-testid="editor-tokpick-one" onClick={() => choose("one")}>
             Just this one
           </button>
-          <button type="button" aria-pressed={change === "token"} title={edit!.label} data-testid="editor-tokpick-edit" onClick={() => setChange("token")}>
+          <button type="button" aria-pressed={change === "token"} title={edit!.label} data-testid="editor-tokpick-edit" onClick={() => choose("token")}>
             Edit token
           </button>
         </div>
@@ -267,7 +273,21 @@ export function TokenPicker({
     </div>
   );
 
-  /** TK-2 Edit token: the token's value, previewed on the element as it is typed; ↵ or Change token writes it. */
+  /**
+   * TK-2: switching puts the frames back as they are: the element's own value, and the token unchanged; typing in
+   * Edit token then previews the token itself (every screen), Just this one previews the element.
+   */
+  function choose(next: TokenChange) {
+    if (next === change) return;
+    setChange(next);
+    if (next === "one") onPreviewToken?.(null);
+    else {
+      const ok = tokenEditValue(editText, edit!.token, !!swatches);
+      onPreviewToken?.(ok);
+    }
+  }
+
+  /** TK-2 Edit token: the token's value, previewed as the token on every live frame as it is typed; ↵ or Change token writes it. */
   function editForm() {
     const t = edit!.token;
     const next = tokenEditValue(editText, t, !!swatches);
@@ -275,8 +295,7 @@ export function TokenPicker({
     const type = (v: string) => {
       setEditText(v);
       setEditNote(null);
-      const ok = tokenEditValue(v, t, !!swatches);
-      onPreview?.(ok !== null ? { raw: ok } : { token: t });
+      onPreviewToken?.(tokenEditValue(v, t, !!swatches));
     };
     return (
       <form
@@ -297,7 +316,7 @@ export function TokenPicker({
             () => setEditBusy(false),
             (err: unknown) => {
               setEditBusy(false);
-              onPreview?.({ token: t });
+              onPreviewToken?.(null);
               setEditNote(err instanceof Error ? err.message : String(err));
             },
           );

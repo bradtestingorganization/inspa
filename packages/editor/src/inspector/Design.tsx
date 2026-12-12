@@ -51,6 +51,7 @@ import { Field } from "./Field.js";
 import { displayValue, isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
 import { tokenEditTarget } from "./tokenEdit.js";
+import { useLiveTokenPreview } from "../system/livePreview.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
 import { MotionSection } from "./Motion.js";
@@ -155,6 +156,8 @@ export function DesignSections({
 }) {
   const commands = useCommands();
   const [tokens, reloadTokens] = useTokens();
+  // TK-2 Edit token: the typed value shows as the token on every live frame before the write (research T5).
+  const tokenPreview = useLiveTokenPreview();
   const clip = useInspector((s) => s.clip);
   const inspector = useInspectorApi();
   const target = useDesignTarget(frame, els);
@@ -362,17 +365,22 @@ export function DesignSections({
         {...(edit && setTokenValue
           ? {
               edit,
+              onPreviewToken: (v: string | null) => {
+                target.preview([]);
+                tokenPreview(edit.token.name, v);
+              },
               onEditToken: async (next: string) => {
                 await setTokenValue(edit.token.name, next, edit.mode);
                 const id = open.spec.id;
                 setPicking(null);
                 reloadTokens();
                 anchors.current.get(id)?.querySelector("input")?.focus();
-                // The app's CSS reloads with the new value; until then the element keeps the preview.
+                // The app's CSS reloads with the new value; until then the frames keep the preview.
                 setTimeout(() => {
+                  tokenPreview(edit.token.name, null);
                   target.preview([]);
                   target.refresh();
-                }, 400);
+                }, 600);
               },
             }
           : {})}
@@ -390,6 +398,7 @@ export function DesignSections({
           const id = open.spec.id;
           setPicking(null);
           target.preview([]);
+          if (edit) tokenPreview(edit.token.name, null);
           anchors.current.get(id)?.querySelector("input")?.focus();
         }}
       />
