@@ -70,11 +70,13 @@ const ask = (name: string, work: RunWork) => ({
 });
 
 /** Writes `text` into the run's copy of `src/<name>.tsx` and records it as a step. */
-const write = (name: string, text: string): RunWork => async (ctx) => {
-  writeFileSync(join(ctx.root, `src/${name}.tsx`), component(name).replace(`>${name}<`, `>${text}<`));
-  await ctx.commit(text, { provider: "fake", inputTokens: 10, outputTokens: 2 });
-  return { summary: text };
-};
+const write =
+  (name: string, text: string): RunWork =>
+  async (ctx) => {
+    writeFileSync(join(ctx.root, `src/${name}.tsx`), component(name).replace(`>${name}<`, `>${text}<`));
+    await ctx.commit(text, { provider: "fake", inputTokens: 10, outputTokens: 2 });
+    return { summary: text };
+  };
 
 describe("the run record is the protocol's (#1287)", () => {
   it("types the scheduler's record, author and state from the protocol's schemas", () => {
