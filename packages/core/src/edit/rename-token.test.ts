@@ -85,7 +85,12 @@ describe("renameToken", () => {
     const plan = planTokenRename(root, { from: "--space-1", to: "--space-xs" });
     expect(plan.truncated).toBe(false);
     expect(plan.files).toEqual(["src/Card.css", "src/theme.ts", "src/tokens.css", "src/tokens.json"]);
-    expect(plan.changes).toContainEqual({ file: "src/Card.css", line: 1, before: ".card { padding: var(--space-1); margin: var(--space-10); }", after: ".card { padding: var(--space-xs); margin: var(--space-10); }" });
+    expect(plan.changes).toContainEqual({
+      file: "src/Card.css",
+      line: 1,
+      before: ".card { padding: var(--space-1); margin: var(--space-10); }",
+      after: ".card { padding: var(--space-xs); margin: var(--space-10); }",
+    });
     expect(plan.changes.filter((c) => c.file === "src/tokens.css").map((c) => c.line)).toEqual([1, 3, 7, 10]);
     expect(read("src/Card.css")).toContain("var(--space-1)"); // the preview writes nothing
 
@@ -125,9 +130,15 @@ describe("renameToken", () => {
     expect(read("src/tokens.css")).toBe(TOKENS_CSS);
   });
 
-  it("refuses a token from a nested JSON group it can't follow", async () => {
-    const root = project({ "tokens.json": `{ "color": { "ink": "#111" } }\n`, "a.css": `.a { color: var(--color-ink); }\n` });
-    await expect(renameToken(root, { from: "--color-ink", to: "--color-text" })).rejects.toMatchObject({ reason: "unsupported" });
+  it("renames a nested JSON token's key and its aliases, but refuses moving it out of its group (#1505)", async () => {
+    const json = `{ "color": { "ink": "#111", "text": { "$value": "{color.ink}" } } }\n`;
+    const root = project({ "tokens.json": json, "a.css": `.a { color: var(--color-ink); }\n` });
+    await expect(renameToken(root, { from: "--color-ink", to: "--brand-ink" })).rejects.toMatchObject({ reason: "unsupported" });
     expect(read("a.css")).toContain("var(--color-ink)");
+    expect(read("tokens.json")).toBe(json);
+    const r = await renameToken(root, { from: "--color-ink", to: "--color-body" });
+    expect(r.files.sort()).toEqual(["a.css", "tokens.json"]);
+    expect(read("tokens.json")).toBe(`{ "color": { "body": "#111", "text": { "$value": "{color.body}" } } }\n`);
+    expect(read("a.css")).toContain("var(--color-body)");
   });
 });
