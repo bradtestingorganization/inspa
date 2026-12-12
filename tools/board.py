@@ -898,6 +898,13 @@ def cmd_pr_merge(a):
     if pr["state"] != "open":
         print(f"#{a.number} is {pr['state']}")
         return
+    if "changes-requested" in labels_of(pr):
+        # #1777: a sent-back PR is never merged or queued (#1723 merged red), and leaves the queue in this run if the
+        # send-back could not take it out (#1762). Its fixer runs `unlabel <PR> changes-requested` after the fix.
+        leave_queue(pr)
+        print(f"CHANGES_REQUESTED: #{a.number} is labelled changes-requested; not merged or queued until its fixer "
+              "removes the label")
+        return
     if pr.get("mergeable") is False:
         reject(a.number, CONFLICT)
         print("CONFLICT")
@@ -1445,6 +1452,8 @@ def batch_block(m: int, head: str, k: dict, base: str, done: dict[int, str],
     on top of those, so without them m was checked only if they meet nowhere), and nothing else that landed on `base`
     since the batch's main overlaps it."""
     pr = gh("GET", R(f"pulls/{m}"))
+    if "changes-requested" in labels_of(pr):  # #1777: sent back since the batch ran
+        return {f"#{m}"}, f"#{m}, checked in a batch, has been sent back (changes-requested) since"
     if pr.get("state") != "open" or pr["head"]["sha"] != head or verdict(checks_of(head))[0] != "GREEN":
         return {f"#{m}"}, f"#{m}, checked in a batch, is not open on `{head[:7]}` with green CI any more"
     if stopped:
@@ -1991,7 +2000,11 @@ def graphql(query: str, **variables) -> dict:
 def enqueue(pr) -> str | None:
     """Add a PR to its base branch's merge queue; returns which route did it, or None when none works here. GitHub has
     no REST endpoint for the queue: GraphQL `enqueuePullRequest` is the API. Cloud sessions block GraphQL but offer a
-    REST route that turns on auto-merge, which on a queue-required branch means "enqueue when ready"."""
+    REST route that turns on auto-merge, which on a queue-required branch means "enqueue when ready". Never for a PR
+    labelled changes-requested (#1777)."""
+    if "changes-requested" in labels_of(pr):
+        print(f"enqueue: #{pr['number']} is labelled changes-requested; not enqueued (#1777)")
+        return None
     try:
         graphql("mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { position } } }",
                 id=pr["node_id"])
@@ -2305,7 +2318,8 @@ def reject(n: int, reason: str) -> None:
     gh("POST", R(f"issues/{n}/labels"), {"labels": ["changes-requested"]})
     conflict = reason == CONFLICT or names_conflict(reason) or pr_dirty(n, pr)
     mark = SENT_BACK + (CONFLICT_MARK if conflict else "")
-    comment(n, f"{mark}\nSent back by `{agent_id()}`:\n\n{reason}")
+    left = leave_queue(pr)
+    comment(n, f"{mark}\nSent back by `{agent_id()}`:\n\n{reason}" + (f"\n\n{left}" if left else ""))
     t = ticket_of_pr(pr)
     if t:
         # A merge conflict is not a quality problem: it never counts toward the needs-human limit. Neither does a
@@ -2319,6 +2333,44 @@ def reject(n: int, reason: str) -> None:
         else:
             comment(t, f"<!-- release -->\nPR #{n} sent back: {reason}\nContinue on branch `{pr['head']['ref']}`.")
             set_labels(t, add=["todo"], remove=["in-review", "in-progress"])
+
+
+def leave_queue(pr: dict) -> str | None:
+    """#1777: take a sent-back PR out of auto-merge and its base's merge queue, so a PR labelled changes-requested
+    never merges red (#1723) and its fixer can push (a queued branch refuses pushes, GH006). Auto-merge off is REST
+    (`ccr/auto_merge` DELETE, the route enqueue uses); a queue entry from its timeline is left with GraphQL
+    `dequeuePullRequest`, which cloud sessions block. Returns a line for the send-back comment (what it did, or that
+    it could not and a human must remove it in the GitHub UI), or None when the PR was in neither."""
+    n = pr["number"]
+    if pr.get("state") not in (None, "open") or pr.get("merged"):
+        return None
+    done, failed = [], []
+    if pr.get("auto_merge"):
+        try:
+            gh("DELETE", R(f"pulls/{n}/ccr/auto_merge"), ok404=True)
+            done.append("auto-merge turned off")
+        except RuntimeError as e:
+            failed.append(f"auto-merge could not be turned off ({str(e)[:200]})")
+    last = {}
+    for e in queue_events(n):
+        last[e["event"]] = e
+    added, removed = last.get("added_to_merge_queue"), last.get("removed_from_merge_queue")
+    if added and not (removed and parse_time(removed["created_at"]) >= parse_time(added["created_at"])):
+        try:
+            graphql("mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { position } } }",
+                    id=pr["node_id"])
+            done.append("removed from the merge queue")
+        except RuntimeError as e:
+            failed.append(f"it is still in the merge queue: GraphQL dequeuePullRequest was refused ({str(e)[:200]})")
+    if failed:
+        print(f"DEQUEUE_FAILED #{n}: {'; '.join(failed)}")
+        return (f"pr-merge could not take it out of the queue (#1777): {'; '.join(failed)}. Until someone removes it "
+                "(Remove from queue in the GitHub UI), the queue can still merge it and a push to its branch is "
+                "refused (GH006).")
+    if done:
+        print(f"DEQUEUED #{n}: {', '.join(done)}")
+        return f"Taken out of the queue (#1777): {', '.join(done)}."
+    return None
 
 
 def cmd_pr_reject(a):

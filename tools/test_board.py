@@ -60,6 +60,7 @@ class NoQaGate(unittest.TestCase):
         with mock.patch.object(board, "gh", lambda *a, **k: pr or fake_pr()), \
                 mock.patch.object(board, "ticket_of_pr", lambda pr: 128), \
                 mock.patch.object(board, "last_unhold", lambda t, before=None: unhold), \
+                mock.patch.object(board, "leave_queue", lambda pr: None), \
                 mock.patch.object(board.time, "sleep", lambda s: None), \
                 mock.patch.object(board, "comments", lambda n, since=None: got), \
                 mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
@@ -200,6 +201,16 @@ class FakeQueue:
                 self.timeline.append({"event": "auto_merge_enabled", "created_at": self.stamp(),
                                       "actor": {"login": "bot"}})
             return {}
+        if method == "DELETE" and path.endswith("/ccr/auto_merge"):  # #1777: a send-back turns auto-merge off
+            if self.ccr == "refused":
+                raise RuntimeError("404 Not Found")
+            if self.pr.get("auto_merge"):
+                self.pr["auto_merge"] = None
+                self.timeline.append({"event": "auto_merge_disabled", "created_at": self.stamp(),
+                                      "actor": {"login": "bot"}})
+            return None
+        if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
+            return None
         if method == "PUT" and path.endswith(f"/pulls/{n}/merge"):
             return {"merged": True}
         if method == "GET" and "/compare/" in path:
@@ -212,6 +223,11 @@ class FakeQueue:
         self.calls.append(("GRAPHQL", variables.get("id")))
         if not self.graphql_ok:
             raise RuntimeError("GraphQL is not available (HTTP 403)")
+        if "dequeuePullRequest" in query:  # #1777
+            self.calls.append(("DEQUEUE", variables.get("id")))
+            self.timeline.append({"event": "removed_from_merge_queue", "created_at": self.stamp(),
+                                  "actor": {"login": "bot"}})
+            return {"data": {"dequeuePullRequest": {"mergeQueueEntry": None}}}
         self.timeline.append({"event": "added_to_merge_queue", "created_at": self.stamp(), "actor": {"login": "bot"}})
         return {"data": {"enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}}
 
@@ -219,14 +235,15 @@ class FakeQueue:
         self.slept += 1
         self.clock += dt.timedelta(seconds=s)
 
-    def pr_merge(self, confirm=None):
+    def pr_merge(self, confirm=None, checks=None):
         out = io.StringIO()
         a = argparse.Namespace(number=self.pr["number"], minutes=1)
         if confirm is not None:
             a.confirm_minutes = confirm
+        got = dict(GREEN) if checks is None else checks
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
                 mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "graphql", self.graphql), \
-                mock.patch.object(board, "wait_head", lambda n, m, sha=None: (self.pr["head"]["sha"], dict(GREEN))), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: (self.pr["head"]["sha"], dict(got))), \
                 mock.patch.object(board, "comment", lambda n, text: self.notes.append((n, text))), \
                 mock.patch.object(board, "now", lambda: self.clock), \
                 mock.patch.object(board.time, "time", lambda: self.clock.timestamp()), \
@@ -235,11 +252,21 @@ class FakeQueue:
         return out.getvalue()
 
     def enqueued(self):
-        return [c for c in self.calls if c[0] == "GRAPHQL" or c[1].endswith("/ccr/auto_merge")]
+        return [c for c in self.calls if c[0] == "GRAPHQL" or (c[0] == "PUT" and c[1].endswith("/ccr/auto_merge"))]
+
+    def reject(self, reason="the desktop job is red"):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "graphql", self.graphql), \
+                mock.patch.object(board, "ticket_of_pr", lambda pr: None), \
+                mock.patch.object(board, "comment", lambda n, text: self.notes.append((n, text))), \
+                mock.patch.object(board, "now", lambda: self.clock), contextlib.redirect_stdout(out):
+            board.reject(self.pr["number"], reason)
+        return out.getvalue()
 
 
 def queue_pr(**kw):
-    return dict(fake_pr(), auto_merge=None, merged=False, **kw)
+    return {**fake_pr(), "auto_merge": None, "merged": False, **kw}
 
 
 class PrMergeQueue(unittest.TestCase):
@@ -317,6 +344,96 @@ class PrMergeQueue(unittest.TestCase):
         self.assertIn("DROPPED #40: removed_from_merge_queue at 2026-12-12T02:20:00Z by b; enqueueing it again", out)
         self.assertIn("QUEUED #40: in the queue: added_to_merge_queue at 2026-12-12T03:00:00Z", out)
         self.assertEqual(len(f.enqueued()), 1)
+
+
+class SentBackLeavesQueue(unittest.TestCase):
+    """#1777: a send-back takes the PR out of auto-merge and the merge queue (#1762 entered the queue red), pr-merge
+    never merges or queues a PR labelled changes-requested (#1723 merged red), and a red job nobody requires (desktop,
+    bundle) on the PR's own head keeps it out of the queue."""
+    AT = "2026-12-12T05:20:00Z"
+    ON = {"enabled_by": {"login": "bot"}, "merge_method": "squash"}
+
+    def test_send_back_turns_auto_merge_off_and_says_so(self):
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False,
+                      timeline=[{"event": "auto_merge_enabled", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.reject()
+        self.assertIn(("DELETE", "repos/o/r/pulls/40/ccr/auto_merge"), f.calls)
+        self.assertIsNone(f.pr["auto_merge"])
+        self.assertIn("DEQUEUED #40: auto-merge turned off", out)
+        back = [t for n, t in f.notes if n == 40 and board.SENT_BACK in t][0]
+        self.assertIn("Taken out of the queue (#1777): auto-merge turned off", back)
+
+    def test_send_back_dequeues_a_queue_entry(self):
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=True,
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:26:00Z"}])
+        f.clock = board.parse_time("2026-12-12T05:30:00Z")
+        out = f.reject()
+        self.assertIn(("DEQUEUE", "PR_kwDOtest"), f.calls)
+        self.assertIn("removed from the merge queue", out)
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", f.gh), \
+                mock.patch.object(board, "now", lambda: f.clock):
+            self.assertIn(board.queue_state(40, "main")["state"], ("DROPPED", "ABSENT"))
+
+    def test_send_back_that_cannot_dequeue_says_so(self):
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False, ccr="refused",
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.reject()
+        self.assertIn("DEQUEUE_FAILED #40", out)
+        back = [t for n, t in f.notes if n == 40 and board.SENT_BACK in t][0]
+        self.assertIn("could not take it out of the queue", back)
+        self.assertIn("still in the merge queue", back)
+        self.assertIn("Remove from queue", back)
+
+    def test_send_back_of_a_pr_in_no_queue_touches_nothing(self):
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=True)
+        out = f.reject()
+        self.assertNotIn("DEQUEUE", out)
+        self.assertFalse([c for c in f.calls if c[0] in ("DEQUEUE", "GRAPHQL") or c[1].endswith("/ccr/auto_merge")])
+
+    def test_pr_merge_never_queues_a_changes_requested_pr(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, graphql_ok=True)
+        out = f.pr_merge(confirm=0)
+        self.assertIn("CHANGES_REQUESTED: #40", out)
+        self.assertEqual(f.enqueued(), [])
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_pr_merge_never_merges_a_changes_requested_pr_directly(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, rules=[])
+        out = f.pr_merge(confirm=0)
+        self.assertIn("CHANGES_REQUESTED", out)
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_pr_merge_takes_a_queued_changes_requested_pr_out_within_one_run(self):
+        # #1762: sent back, then auto-merge turned on and queued. The next pr-merge takes it out.
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}], auto_merge=dict(self.ON)), self.AT,
+                      graphql_ok=False, timeline=[{"event": "auto_merge_enabled", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.pr_merge(confirm=0)
+        self.assertIn("DEQUEUED #40", out)
+        self.assertIsNone(f.pr["auto_merge"])
+        self.assertEqual(f.enqueued(), [])
+
+    def test_enqueue_refuses_a_changes_requested_pr(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, graphql_ok=True)
+        with mock.patch.object(board, "gh", f.gh), mock.patch.object(board, "graphql", f.graphql), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(board.enqueue(f.pr))
+        self.assertEqual(f.enqueued(), [])
+
+    def test_red_job_nobody_requires_is_red_before_queueing(self):
+        for name in ("desktop", "bundle"):
+            for state in ("failure", "cancelled", "timed_out"):
+                f = FakeQueue(queue_pr(), self.AT, graphql_ok=True)
+                out = f.pr_merge(confirm=0, checks={**GREEN, name: state})
+                self.assertIn("RED", out, (name, state))
+                self.assertEqual(f.enqueued(), [], (name, state))
+
+    def test_batch_member_sent_back_since_its_batch_does_not_land(self):
+        pr = dict(fake_pr(41), labels=[{"name": "changes-requested"}], head={"sha": "h41", "ref": "b"})
+        with mock.patch.object(board, "gh", lambda *a, **k: pr), \
+                mock.patch.object(board, "checks_of", lambda sha: dict(GREEN)):
+            block = board.batch_block(41, "h41", {"base": "m0", "batch": [(41, "h41")]}, "main", {}, {})
+        self.assertIsNotNone(block)
+        self.assertIn("sent back", block[1])
 
 
 class RecordedQueue1698(unittest.TestCase):
@@ -1024,6 +1141,8 @@ class FakeRepo:
             return None
         if method == "GET" and path.endswith("/issues/40/comments?per_page=100"):
             return [{"body": b, "created_at": at} for b, at in self.pr_comments]
+        if method == "GET" and "/timeline?" in path:  # #1777: a send-back reads the PR's queue events
+            return []
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def comment(self, n, text):
@@ -1699,6 +1818,8 @@ class BatchRepo:
         m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
         if method == "GET" and m:
             return [{"body": b, "created_at": at} for b, at in self.comments.get(int(m.group(1)), [])]
+        if method == "GET" and "/timeline?" in path:  # #1777: a send-back reads the PR's queue events
+            return []
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def comment(self, n, text):
