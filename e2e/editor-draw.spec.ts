@@ -12,7 +12,7 @@
 //      ref, with git status clean (#1150, DR-7 "Stored").
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, type Request, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -71,9 +71,36 @@ async function drag(page: Page, a: [number, number], b: [number, number]) {
   await page.mouse.up();
 }
 
-// A drawing is saved a moment after it is made: let the last test's land, then clear the scene so each test starts empty.
+// A drawing is saved a moment after it is made (`PUT /api/draft-scene`). A save still on its way when the next test
+// clears the scene lands after the clear and puts the last test's shapes back; a fixed wait before the clear lost that
+// race on a loaded runner (#1700). So each page is let go only once the daemon holds what it draws, with no save in
+// flight, and is closed so no later save can follow.
+const saves = new WeakMap<Page, Set<Request>>();
+const isSave = (r: Request) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/draft-scene";
+function trackSaves(page: Page) {
+  const inFlight = new Set<Request>();
+  saves.set(page, inFlight);
+  page.on("request", (r) => isSave(r) && inFlight.add(r));
+  page.on("requestfinished", (r) => inFlight.delete(r));
+  page.on("requestfailed", (r) => inFlight.delete(r));
+}
+const savedLayers = async (request: APIRequestContext): Promise<number> =>
+  ((await (await request.get(new URL("/api/draft-scene", baseUrl).toString())).json()) as { scene?: { layers?: unknown[] } | null }).scene?.layers?.length ?? 0;
+test.afterEach(async ({ page, request }) => {
+  if (page.isClosed()) return;
+  const drawn = await layers(page).count();
+  await expect
+    .poll(async () => (saves.get(page)?.size ? "saving" : await savedLayers(request)), {
+      message: "the daemon holds the page's drawing, with no save in flight",
+      timeout: 15_000,
+    })
+    .toBe(drawn);
+  await page.close();
+});
+
+// Each test starts on an empty scene.
 test.beforeEach(async ({ page, request }) => {
-  await page.waitForTimeout(1500);
+  trackSaves(page);
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
   const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
   delete ws.scene;

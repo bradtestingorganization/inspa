@@ -3,7 +3,6 @@
   "e2e/draft-scene.spec.ts": 1,
   "e2e/editor-connectors.spec.ts": 1,
   "e2e/editor-draft-share.spec.ts": 1,
-  "e2e/editor-draw.spec.ts": 1,
   "e2e/editor-explore-actions.spec.ts": 1,
   "e2e/editor-export-menu.spec.ts": 1,
   "e2e/editor-frame-menu.spec.ts": 1,
