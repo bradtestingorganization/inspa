@@ -263,7 +263,7 @@
   font: inherit;
   cursor: pointer;
 }
-.ed-turn-why-toggle[aria-expanded="true"] {
+.ed-turn-why-toggle[data-expanded="true"] {
   color: var(--ink);
   border-color: var(--ink-3);
 }

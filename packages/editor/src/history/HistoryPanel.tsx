@@ -11,7 +11,7 @@
  * - Esc walks back one level at a time: opened change -> clear viewing back to now -> close History.
  */
 import { flipTo, liquid, prefersReducedMotion, springs } from "@inspa/kit/motion";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
@@ -696,11 +696,44 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 }
 
 /**
- * A turn is a listbox option (V3-10 Screen readers), and an option's content is presentational: a button inside it
- * stays clickable but out of the Tab order (axe nested-interactive). The keyboard reaches the same actions from the
- * option: ↑ ↓ previews a turn (the Viewing banner's Restore to here, Back to now), ↵ opens its change.
+ * A card action inside a turn. A turn is a listbox option (V3-10 Screen readers) and an option's content is
+ * presentational, so no focusable widget may sit inside it, not even one with tabindex -1 (axe nested-interactive,
+ * #1312). The action is drawn as a kit button and clicked with the pointer; the keyboard and screen readers reach the
+ * same actions the way V3-10's Keyboard rows say: ↑ ↓ previews a turn and the Viewing banner holds Restore to here and
+ * Back to now; ↵ opens the turn's change, where Tab reaches its buttons.
  */
-const IN_OPTION = -1;
+function Act({
+  testId,
+  className = "ip-kit-btn ip-kit-btn--sm",
+  disabled = false,
+  expanded,
+  onAct,
+  children,
+}: {
+  testId: string;
+  className?: string;
+  disabled?: boolean;
+  expanded?: boolean;
+  onAct?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={className}
+      aria-hidden="true"
+      data-act=""
+      data-disabled={disabled || !onAct ? "" : undefined}
+      data-expanded={expanded === undefined ? undefined : String(expanded)}
+      data-testid={testId}
+      onClick={(ev) => {
+        ev.stopPropagation();
+        if (!disabled && onAct) onAct();
+      }}
+    >
+      {children}
+    </span>
+  );
+}
 
 function TurnCard({
   entry: e,
@@ -840,18 +873,9 @@ function TurnCard({
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                tabIndex={IN_OPTION}
-                className="ip-kit-btn ip-kit-btn--sm"
-                data-testid="history-open-change"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  onOpenChange(s.n);
-                }}
-              >
+              <Act testId="history-open-change" onAct={() => onOpenChange(s.n)}>
                 Open
-              </button>
+              </Act>
             </div>
           ))}
         </div>
@@ -863,19 +887,9 @@ function TurnCard({
 
       {canRestore && (
         <div className="ed-turn-acts">
-          <button
-            type="button"
-            tabIndex={IN_OPTION}
-            className="ip-kit-btn ip-kit-btn--sm"
-            disabled={restoring}
-            data-testid="history-revert-turn"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              onRestore();
-            }}
-          >
+          <Act testId="history-revert-turn" disabled={restoring} onAct={onRestore}>
             {restoring ? "Restoring…" : "Restore to here"}
-          </button>
+          </Act>
         </div>
       )}
     </div>
@@ -907,9 +921,9 @@ function SkippedRow({ entry: e, run: k, repo, onRan }: { entry: HistoryEntry; ru
     <div className="ed-turn-skipped" data-testid="history-skipped">
       <span className="e-flag">Behaviour change · skipped</span>
       <span>{said(k.rerun.prompt || k.title, repo)}</span>
-      <button type="button" tabIndex={IN_OPTION} className="ip-kit-btn ip-kit-btn--sm" disabled={!runNow || busy} onClick={runNow} data-testid="history-run-now">
+      <Act testId="history-run-now" disabled={busy} onAct={runNow}>
         {busy ? "Running…" : "Run it now"}
-      </button>
+      </Act>
     </div>
   );
 }
@@ -954,19 +968,9 @@ function PickLine({ decision: d }: { decision: Decision }) {
   return (
     <div className="ed-turn-pick" data-testid="history-pick">
       Picked <b>{name}</b>
-      <button
-        type="button"
-        tabIndex={IN_OPTION}
-        className="ed-turn-why-toggle"
-        aria-expanded={open}
-        data-testid="history-why-toggle"
-        onClick={(ev) => {
-          ev.stopPropagation();
-          setOpen((o) => !o);
-        }}
-      >
+      <Act testId="history-why-toggle" className="ed-turn-why-toggle" expanded={open} onAct={() => setOpen((o) => !o)}>
         Why
-      </button>
+      </Act>
       {open && (
         <dl className="ed-turn-why" data-testid="history-why">
           {whyRows(d).map((r) => (

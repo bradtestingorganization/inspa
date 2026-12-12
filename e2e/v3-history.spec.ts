@@ -654,8 +654,12 @@ for (const motion of ["reduce", "no-preference"] as const) {
     await oldest.click();
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 
-    // Keyboard only (AC6): the Restore is pressed with Enter from its focused button.
-    await oldest.getByTestId("history-revert-turn").focus();
+    // Keyboard only (AC6): the turn's actions are not focusable inside its listbox option (axe nested-interactive,
+    // #1312), so the keyboard restores the way V3-10 draws it: the selected turn is viewed and the Viewing banner's
+    // Restore to here is pressed with Enter.
+    await oldest.focus();
+    const restore = page.getByTestId("editor-banner").getByRole("button", { name: "Restore to here" });
+    await restore.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("history-entry")).toHaveCount(4);
     const first = page.getByTestId("history-entry").first();
