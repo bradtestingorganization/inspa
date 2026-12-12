@@ -5,9 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   editMotion,
   formatTransition,
+  MOTION_PRESETS,
+  motionEditSummary,
   MotionError,
   parseMotionPatch,
   parseTransition,
+  presetOf,
   readCssMotion,
   readMotion,
   readTailwindMotion,
@@ -204,5 +207,148 @@ describe("readMotion / editMotion on a project", () => {
     expect(await readMotion(dir, "src/T.tsx:1:24")).toMatchObject({ system: "tailwind", writable: true, transition: [] });
     await editMotion(dir, { src: "src/T.tsx:1:24", patch: { transition: [{ property: "colors", durationMs: 200, easing: "ease-out", delayMs: 0 }] } });
     expect(await file("src/T.tsx")).toBe(`export const T = () => <button className="px-4 rounded transition-colors duration-200 ease-out">x</button>;\n`);
+  });
+});
+
+describe("enter and exit (MO-3)", () => {
+  let dir: string;
+  const file = (rel: string) => readFile(path.join(dir, rel), "utf8");
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-motion-anim-"));
+    await mkdir(path.join(dir, "src"), { recursive: true });
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const DIALOG_TSX = `import "./InvoiceDialog.css";\nexport const InvoiceDialog = () => (\n  <dialog className="invoice-dialog">Invoice</dialog>\n);\n`;
+  const DIALOG_CSS = `.invoice-dialog {\n  padding: 24px;\n  transition: background-color 120ms ease;\n}\n\n.other {\n  color: red;\n}\n`;
+
+  it("allow-discrete round-trips through the transition shorthand", () => {
+    const v = "opacity 220ms ease-out, display 220ms ease-out allow-discrete, overlay 220ms ease-out allow-discrete";
+    const list = parseTransition(v);
+    expect(list[1]).toEqual({ property: "display", durationMs: 220, easing: "ease-out", delayMs: 0, behavior: "allow-discrete" });
+    expect(formatTransition(list)).toBe(v);
+  });
+
+  it("presets map to values, and values back to presets", () => {
+    expect(MOTION_PRESETS.rise).toEqual({ opacity: 0, transform: "translateY(8px)" });
+    expect(presetOf({ opacity: 0, transform: "translateY( 8px )" })).toBe("rise");
+    expect(presetOf({ opacity: 0, transform: "scale(0.97)" })).toBe("scale");
+    expect(presetOf({ opacity: 0 })).toBe("fade");
+    expect(presetOf({ opacity: 0.5 })).toBe("custom");
+  });
+
+  it("refuses enter values that could break out of a declaration", () => {
+    expect(() => parseMotionPatch({ enter: { from: { transform: "scale(1)} body{color:red" }, duration: 1, easing: "ease" } })).toThrow(MotionError);
+    expect(() => parseMotionPatch({ enter: { preset: "bounce", duration: 1, easing: "ease" } })).toThrow(/preset/);
+    expect(() => parseMotionPatch({ enter: { duration: 1, easing: "ease" } })).toThrow(/preset or/);
+    expect(parseMotionPatch({ enter: { preset: "rise", duration: 220, easing: "ease-out" } }).enter).toMatchObject({ preset: "rise", duration: 220 });
+  });
+
+  it("CSS dialog: Enter = rise, 220ms, ease-out writes @starting-style next to the rule; a repeat is byte-identical", async () => {
+    await writeFile(path.join(dir, "src/InvoiceDialog.tsx"), DIALOG_TSX);
+    await writeFile(path.join(dir, "src/InvoiceDialog.css"), DIALOG_CSS);
+    const sel = "src/InvoiceDialog.tsx:3:3";
+    const before = await readMotion(dir, sel);
+    expect(before.enter).toMatchObject({ preset: "none", writable: true });
+    expect(before.exit).toMatchObject({ preset: "none", supported: true, writable: true });
+
+    const r = await editMotion(dir, { src: sel, patch: { enter: { preset: "rise", duration: 220, easing: "ease-out" } } });
+    expect(r.files).toEqual(["src/InvoiceDialog.css"]);
+    expect(await file("src/InvoiceDialog.css")).toBe(
+      `.invoice-dialog {\n  padding: 24px;\n  transition: background-color 120ms ease, opacity 220ms ease-out, transform 220ms ease-out;\n}\n\n` +
+        `@starting-style {\n  .invoice-dialog {\n    opacity: 0;\n    transform: translateY(8px);\n  }\n}\n\n.other {\n  color: red;\n}\n`,
+    );
+    expect(r.after.enter).toEqual({ preset: "rise", from: { opacity: 0, transform: "translateY(8px)" }, duration: 220, easing: "ease-out", delay: 0, writable: true });
+    expect(motionEditSummary(r, { enter: { preset: "rise", duration: 220, easing: "ease-out" } })).toBe("Changed enter animation on <dialog>");
+    // The rule stays un-nested, so MO-2's writer still finds it.
+    expect(readCssMotion(await file("src/InvoiceDialog.css"), "invoice-dialog")?.transition).toHaveLength(3);
+
+    const written = await file("src/InvoiceDialog.css");
+    await expect(editMotion(dir, { src: sel, patch: { enter: { preset: "rise", duration: 220, easing: "ease-out" } } })).rejects.toMatchObject({ reason: "unchanged" });
+    expect(await file("src/InvoiceDialog.css")).toBe(written);
+
+    // Changing the preset updates the block in place.
+    await editMotion(dir, { src: sel, patch: { enter: { preset: "scale", duration: 220, easing: "ease-out" } } });
+    expect(await file("src/InvoiceDialog.css")).toContain(`@starting-style {\n  .invoice-dialog {\n    opacity: 0;\n    transform: scale(.97);\n  }\n}`);
+    expect((await readMotion(dir, sel)).enter.preset).toBe("scale");
+  });
+
+  it("CSS dialog: exit writes allow-discrete for display and overlay and the closed state's values", async () => {
+    await writeFile(path.join(dir, "src/InvoiceDialog.tsx"), DIALOG_TSX);
+    await writeFile(path.join(dir, "src/InvoiceDialog.css"), DIALOG_CSS);
+    const sel = "src/InvoiceDialog.tsx:3:3";
+    const r = await editMotion(dir, { src: sel, patch: { exit: { preset: "fade", duration: 160, easing: "ease-in" } } });
+    const css = await file("src/InvoiceDialog.css");
+    expect(css).toContain(
+      "transition: background-color 120ms ease, opacity 160ms ease-in, display 160ms ease-in allow-discrete, overlay 160ms ease-in allow-discrete;",
+    );
+    expect(css).toContain(`}\n\n.invoice-dialog:not([open]) {\n  opacity: 0;\n}\n\n.other`);
+    expect(r.after.exit).toMatchObject({ preset: "fade", supported: true, duration: 160, easing: "ease-in" });
+    expect(motionEditSummary(r, { exit: { preset: "fade", duration: 160, easing: "ease-in" } })).toBe("Changed exit animation on <dialog>");
+    await expect(editMotion(dir, { src: sel, patch: { exit: { preset: "fade", duration: 160, easing: "ease-in" } } })).rejects.toMatchObject({ reason: "unchanged" });
+    expect(await file("src/InvoiceDialog.css")).toBe(css);
+  });
+
+  it("toast hidden by a display:none rule: exit writes into that rule; [hidden] and popover pick their own state", async () => {
+    await writeFile(path.join(dir, "src/Toast.css"), `.toast {\n  position: fixed;\n}\n\n.toast.toast--hidden {\n  display: none;\n}\n\n.tip {\n  color: red;\n}\n\n.pop {\n  color: blue;\n}\n`);
+    // The app adds `toast--hidden` to hide the toast; the exit is written on that rule.
+    await writeFile(
+      path.join(dir, "src/Toast.tsx"),
+      `import "./Toast.css";\nexport const Toast = () => (\n  <div className="toast">Saved</div>\n);\nexport const Tip = () => <div className="tip" hidden>Tip</div>;\nexport const Pop = () => <div className="pop" popover="auto">Pop</div>;\n`,
+    );
+    await editMotion(dir, { src: "src/Toast.tsx:3:3", patch: { exit: { preset: "rise", duration: 200, easing: "ease-out" }, enter: { preset: "rise", duration: 200, easing: "ease-out" } } });
+    const css = await file("src/Toast.css");
+    expect(css).toContain(".toast.toast--hidden {\n  display: none;\n  opacity: 0;\n  transform: translateY(8px);\n}");
+    expect(css).toContain("display 200ms ease-out allow-discrete");
+    expect(css).not.toContain("overlay 200ms");
+    expect(css).toContain("@starting-style {\n  .toast {");
+    const read = await readMotion(dir, "src/Toast.tsx:3:3");
+    expect(read.enter.preset).toBe("rise");
+    expect(read.exit).toMatchObject({ preset: "rise", supported: true });
+
+    await editMotion(dir, { src: "src/Toast.tsx:5:26", patch: { exit: { preset: "fade", duration: 150, easing: "ease" } } });
+    expect(await file("src/Toast.css")).toContain(".tip[hidden] {\n  opacity: 0;\n}");
+    await editMotion(dir, { src: "src/Toast.tsx:6:26", patch: { exit: { preset: "fade", duration: 150, easing: "ease" } } });
+    expect(await file("src/Toast.css")).toContain(".pop:not(:popover-open) {\n  opacity: 0;\n}");
+    expect(await file("src/Toast.css")).toContain("overlay 150ms ease allow-discrete");
+  });
+
+  it("an element React unmounts reports exit supported:false with why, and the write is refused untouched", async () => {
+    await writeFile(path.join(dir, "src/Toast.tsx"), `import "./Toast.css";\nexport const Toast = ({ open }: { open: boolean }) => (\n  <>{open && <div className="toast">Saved</div>}</>\n);\n`);
+    await writeFile(path.join(dir, "src/Toast.css"), `.toast {\n  position: fixed;\n}\n`);
+    const read = await readMotion(dir, "src/Toast.tsx:3:14");
+    expect(read.exit).toMatchObject({ supported: false, reason: expect.stringMatching(/removed by React/) });
+    expect(read.enter.writable).toBe(true);
+    await expect(editMotion(dir, { src: "src/Toast.tsx:3:14", patch: { exit: { preset: "fade", duration: 1, easing: "ease" } } })).rejects.toMatchObject({
+      reason: "unsupported",
+    });
+    expect(await file("src/Toast.css")).toBe(`.toast {\n  position: fixed;\n}\n`);
+    // Nothing hides a plain element either.
+    await writeFile(path.join(dir, "src/Card.tsx"), `import "./Toast.css";\nexport const Card = () => <div className="toast">x</div>;\n`);
+    expect((await readMotion(dir, "src/Card.tsx:2:27")).exit).toMatchObject({ supported: false, reason: expect.stringMatching(/Nothing in CSS hides/) });
+  });
+
+  it("inline style refuses enter with why; Tailwind is read-only for now", async () => {
+    await writeFile(path.join(dir, "src/C.tsx"), `export const C = () => <div style={{ color: "red" }}>x</div>;\n`);
+    const inline = await readMotion(dir, "src/C.tsx:1:24");
+    expect(inline.enter).toMatchObject({ writable: false, reason: expect.stringMatching(/@starting-style/) });
+    await expect(editMotion(dir, { src: "src/C.tsx:1:24", patch: { enter: { preset: "fade", duration: 200, easing: "ease" } } })).rejects.toMatchObject({
+      reason: "unsupported",
+    });
+  });
+
+  it("Framer Motion: initial and exit are shown read-only", async () => {
+    const src = `import { motion } from "framer-motion";\nexport const D = () => <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22, ease: "easeOut" }}>x</motion.div>;\n`;
+    await writeFile(path.join(dir, "src/D.tsx"), src);
+    const read = await readMotion(dir, "src/D.tsx:2:24");
+    expect(read.enter).toMatchObject({ preset: "rise", from: { opacity: 0, transform: "translateY(8px)" }, duration: 220, easing: "ease-out", writable: false });
+    expect(read.enter.reason).toMatch(/Framer Motion/);
+    expect(read.exit).toMatchObject({ preset: "fade", supported: true, writable: false });
+    await expect(editMotion(dir, { src: "src/D.tsx:2:24", patch: { enter: { preset: "fade", duration: 1, easing: "ease" } } })).rejects.toMatchObject({
+      reason: "library",
+    });
+    expect(await file("src/D.tsx")).toBe(src);
   });
 });

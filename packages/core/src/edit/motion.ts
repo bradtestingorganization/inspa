@@ -269,7 +269,7 @@ export function validateMotionPatch(patch: MotionPatch): void {
     if (!a) continue;
     if (a.preset !== undefined && a.preset !== "custom" && !(a.preset in MOTION_PRESETS)) throw new MotionError("invalid", `Not a ${which} preset: ${a.preset}`);
     if (!a.from && (a.preset === undefined || a.preset === "custom")) throw new MotionError("invalid", `\`${which}\` needs a preset or \`from\` values.`);
-    const from = a.from ?? {};
+    const from = a.from ?? MOTION_PRESETS[a.preset as MotionPreset] ?? {};
     if (from.opacity !== undefined && (!Number.isFinite(from.opacity) || from.opacity < 0 || from.opacity > 1)) {
       throw new MotionError("invalid", `Not an opacity: ${from.opacity}`);
     }
