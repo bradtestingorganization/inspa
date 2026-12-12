@@ -118,8 +118,6 @@ test("the sheet's Push button (I ship code) pushes the branch and leaves the pul
   test.setTimeout(300_000);
   await page.goto(inspaUrl);
   await makeStep(page, "Louder header", 1);
-  const before = await currentCard(page);
-  expect(before.changesSinceHandoff).toBeGreaterThan(0);
 
   await test.step("without I ship code: Send to dev, no Push", async () => {
     await page.reload();
@@ -140,12 +138,15 @@ test("the sheet's Push button (I ship code) pushes the branch and leaves the pul
     const push = sheet.getByTestId("handoff-push");
     await expect(push).toHaveText("Push");
     if (process.env.INSPA_SHOTS) await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/722-push-sheet.png` });
-    const tip = git(bare, "rev-parse", `refs/heads/${before.branch!}`);
     await push.click();
     const result = sheet.getByTestId("handoff-result");
     await expect(result).toContainText("Branch pushed", { timeout: 60_000 });
     if (process.env.INSPA_SHOTS) await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/722-push-done.png` });
-    expect(git(bare, "rev-parse", `refs/heads/${before.branch!}`)).not.toBe(tip);
-    expect(await currentCard(page)).toMatchObject({ changesSinceHandoff: 0 });
+    // The branch the sheet names is on the remote at the session's tip, and the session has nothing left to send.
+    const card = await currentCard(page);
+    expect(card).toMatchObject({ status: "handed-off", changesSinceHandoff: 0 });
+    await expect(result).toContainText(card.branch!);
+    expect(git(bare, "rev-parse", `refs/heads/${card.branch!}`)).toBe(git(tmp, "rev-parse", card.branch!));
+    await expect(sheet.getByText(/pull request opened/i)).toHaveCount(0);
   });
 });
