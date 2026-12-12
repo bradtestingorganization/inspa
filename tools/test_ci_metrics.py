@@ -99,7 +99,7 @@ class Jobs(unittest.TestCase):
     def test_render_says_each_number(self):
         out = cm.render(self.m, "last 7 days")
         for want in ("push to green p75: 30.0 min", "success-path p75: 18.0 min", "all-runs p75: 14.0 min",
-                     "first-pass green rate: 25%", "required jobs: 6", "job queue wait p75: 4.0 min",
+                     "first-pass green rate: 25%", "required jobs: 3", "job queue wait p75: 4.0 min",
                      "red runs by failing required job: perf 2, e2e (3) 1"):
             self.assertIn(want, out)
 
@@ -121,8 +121,115 @@ class Main(unittest.TestCase):
         self.assertTrue(all(m == "GET" for m, _ in calls))
         self.assertIn("created=>=2026-12-10T23:30:00Z", calls[0][1])
         self.assertIn("event=pull_request", calls[0][1])
-        self.assertEqual([p for _, p in calls[1:]], ["repos/o/r/actions/runs/5/jobs?per_page=100"])  # not cancelled
+        # The green run's jobs (--jobs), and the cancelled run's (always, #1606: was it stopped by a red check?).
+        self.assertEqual([p for _, p in calls[1:]], ["repos/o/r/actions/runs/5/jobs?per_page=100",
+                                                    "repos/o/r/actions/runs/4/jobs?per_page=100"])
         self.assertIn("since 2026-12-10T23:30:00Z: 2 completed", out.getvalue())
+
+
+def step_job(name, conclusion, started, completed, steps=()):
+    return {**job(name, conclusion, started, completed),
+            "steps": [{"name": n, "conclusion": c} for n, c in steps]}
+
+
+# #1606: run 6 (head e) went red on check at 10:05 (lint), and ci.yml's last check step cancelled the rest: e2e (1)
+# had run 3 min, e2e (2) and perf were still queued. Run 4 (head c) was cancelled by a newer push while check was
+# still running: it stays cancelled.
+STOP_E = run(6, "e", "cancelled", T(0), T(0), T(5))
+STOP_JOBS = [step_job("check", "failure", T(0), T(5), [("npm run lint", "failure"), ("stop the run (check failed)",
+                                                                                     "success")]),
+             step_job("e2e (1)", "cancelled", T(2), T(5), [("npm ci", "success")]),
+             # Never got a runner: no steps, and started_at is when it was queued (as on #1612).
+             step_job("e2e (2)", "cancelled", T(0), T(5)), step_job("perf", "cancelled", None, T(5))]
+PUSHED_JOBS = [step_job("check", "cancelled", T(0), T(3), [("npm ci", "success"), ("npm run build", "cancelled")]),
+               step_job("e2e (1)", "cancelled", T(1), T(3))]
+
+
+class CheckStopped(unittest.TestCase):
+    def test_a_run_whose_check_failed_is_red_not_cancelled(self):
+        runs = cm.classify(RUNS + [STOP_E], {6: STOP_JOBS, 4: PUSHED_JOBS})
+        by_id = {r["id"]: r for r in runs}
+        self.assertEqual(by_id[6]["conclusion"], "failure")
+        self.assertTrue(by_id[6]["stopped_by_check"])
+        self.assertEqual(by_id[4]["conclusion"], "cancelled")  # a newer push: no verdict
+        self.assertNotIn("stopped_by_check", by_id[4])
+        m = cm.summarize(runs)
+        self.assertEqual(m["outcomes"], {"success": 2, "failure": 3, "cancelled": 1})
+        self.assertEqual((m["heads_green"], m["heads_never_green"]), (2, 2))  # e is only red
+        self.assertEqual(m["all_p75"], 14.0)  # 5, 8, 10, 14, 18
+        self.assertEqual(m["check_stopped"]["runs"], 1)
+
+    def test_check_cancelled_by_the_stop_but_with_a_failed_step_still_counts(self):
+        # Should the cancel reach the check job before it reported, its failed step still says check went red.
+        js = [step_job("check", "cancelled", T(0), T(5), [("npm run lint", "failure")])] + STOP_JOBS[1:]
+        runs = cm.classify([STOP_E], {6: js})
+        self.assertTrue(runs[0]["stopped_by_check"])
+        self.assertEqual(cm.summarize(runs, {6: js})["red_runs_by_job"], {"check": 1})  # as seen on #1612
+        self.assertFalse(cm.check_failed(PUSHED_JOBS))
+
+    def test_red_job_is_check_and_saved_minutes(self):
+        runs = cm.classify(RUNS + [STOP_E], {6: STOP_JOBS})
+        jobs = {5: [job("check", "success", T(0), T(5)), job("perf", "success", T(0), T(7)),
+                    job("e2e (1)", "success", T(1), T(8)), job("e2e (2)", "success", T(1), T(10))],
+                6: STOP_JOBS}
+        m = cm.summarize(runs, jobs)
+        self.assertEqual(m["red_runs_by_job"], {"check": 1})  # not the cancelled shards
+        # Typical from the green run: e2e (1) 7 - 3 ran = 4, e2e (2) 9, perf 7: 20.
+        self.assertEqual(m["check_stopped"], {"runs": 1, "jobs_stopped": 3, "minutes_saved": 20.0,
+                                              "typical_from_window": ["e2e (1)", "e2e (2)", "perf"]})
+        self.assertEqual(m["job_queue_p75"], 1.0)  # the stopped run's unstarted shards are no queue wait
+        out = cm.render(m, "x")
+        self.assertIn("check-stopped runs (#1606): 1 (red on check, counted as failure); 3 e2e/perf jobs cancelled, "
+                      "~20.0 runner-minutes saved", out)
+        self.assertIn("red runs by failing required job: check 1", out)
+
+    def test_main_reads_non_green_runs_jobs_without_jobs_flag(self):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            if path.endswith("/runs/6/jobs?per_page=100"):
+                return {"jobs": STOP_JOBS}
+            if path.endswith("/runs/4/jobs?per_page=100"):
+                return {"jobs": PUSHED_JOBS}
+            if "/jobs" in path:
+                return {"jobs": []}
+            return {"workflow_runs": [GREEN_D, CANCEL_C, STOP_E]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--since", "2026-12-10T23:30:00Z"]), 0)
+        self.assertEqual(sorted(p for p in calls if "/jobs" in p), ["repos/o/r/actions/runs/4/jobs?per_page=100",
+                                                                    "repos/o/r/actions/runs/6/jobs?per_page=100"])
+        text = out.getvalue()
+        self.assertIn("3 completed (1 success, 1 failure, 1 cancelled)", text)
+        # No --jobs: 8 min a job, e2e (1) ran 3: 5 + 8 + 8.
+        self.assertIn("1 (red on check, counted as failure); 3 e2e/perf jobs cancelled, ~21.0 runner-minutes saved", text)
+        self.assertIn("typical = 8 min, no --jobs", text)
+
+    def test_reds_skips_stopped_shards_and_jobs_skips_a_pushed_over_run(self):
+        logs = []
+
+        def gh(method, path, body=None, ok404=False):
+            if path.endswith("/runs/6/jobs?per_page=100"):
+                return {"jobs": [{**j, "id": 60 + i} for i, j in enumerate(STOP_JOBS)]}
+            if path.endswith("/runs/4/jobs?per_page=100"):
+                return {"jobs": [{**j, "id": 40 + i} for i, j in enumerate(PUSHED_JOBS)]}
+            if "/jobs" in path:
+                return {"jobs": [{**job("e2e (1)", "success", T(1), T(8)), "id": 50}]}
+            return {"workflow_runs": [GREEN_D, CANCEL_C, STOP_E]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", lambda jid: logs.append(jid) or ""), redirect_stdout(out):
+            self.assertEqual(cm.main(["--since", "2026-12-10T23:30:00Z", "--reds", "--json"]), 0)
+        self.assertEqual(logs, [])  # the stopped run's cancelled shards are not e2e reds; run 4's are not read at all
+        m = __import__("json").loads(out.getvalue())
+        self.assertEqual(m["job_queue_p75"], 1.0)  # run 5 only: run 4 (a newer push) and 6 (stopped) are left out
+        self.assertEqual(m["red_runs_by_job"], {"check": 1})
+        # e2e (1): p50 7 from run 5, minus the 3 it ran; e2e (2) and perf: no green time in the window, 8 each.
+        self.assertEqual(m["check_stopped"]["minutes_saved"], 4.0 + 8.0 + 8.0)
 
 
 # Playwright's list-reporter tail: numbered headers for every red test (flaky ones too), then the summary blocks.
@@ -319,6 +426,40 @@ class MergeCheck(unittest.TestCase):
             "packages/ui/src/broken.test.ts",
         ])
 
+    def test_runs_per_merged_pr(self):
+        # #1642: 6 runs over 4 merged PRs; #10, #11, #12 were checked in a run, #10 and #11 in a batch, #99 in none.
+        m = cm.merge_check(MC_RUNS, MC_STEPS, merged=[10, 11, 12, 99])
+        self.assertEqual(m["per_merged_pr"], {"merged": 4, "runs_per_merged": 1.5, "checked": 3, "batched": 2})
+        self.assertIn("merge-check runs per merged PR: 1.5 (6 runs, 4 PRs merged; 3 of them checked in a run, 2 in a "
+                      "batch)", cm.render_merge_check(m))
+        self.assertIsNone(self.m["per_merged_pr"])  # not read: no line
+        self.assertNotIn("per merged PR", cm.render_merge_check(self.m))
+        none = cm.merge_check(MC_RUNS, MC_STEPS, merged=[])
+        self.assertIn("merge-check runs per merged PR: - (6 runs, 0 PRs merged", cm.render_merge_check(none))
+
+    def test_fetch_merged_reads_closed_pulls_until_one_was_updated_before_the_window(self):
+        calls = []
+
+        def pr(n, merged, updated):
+            return {"number": n, "merged_at": merged, "updated_at": updated}
+
+        page1 = [pr(i, "2026-12-11T12:00:00Z", "2026-12-11T12:00:00Z") for i in range(100)]
+        page1[5]["merged_at"] = None  # closed without merging
+        page2 = [pr(200, "2026-12-11T10:30:00Z", "2026-12-11T10:30:00Z"),
+                 pr(201, "2026-12-11T09:00:00Z", "2026-12-11T11:00:00Z"),  # merged before the window, updated in it
+                 pr(202, "2026-12-10T09:00:00Z", "2026-12-10T09:00:00Z")] + \
+            [pr(300 + i, "2026-12-10T08:00:00Z", "2026-12-10T08:00:00Z") for i in range(97)]
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            return {1: page1, 2: page2}.get(int(path.rsplit("page=", 1)[1]), [])
+
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"):
+            got = cm.fetch_merged("2026-12-11T10:00:00Z")
+        self.assertEqual(got, [i for i in range(100) if i != 5] + [200])
+        self.assertEqual(len(calls), 2)  # page 2 ends before the window: no page 3
+        self.assertIn("pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1", calls[0])
+
     def test_main_reads_the_log_of_check_reds_only(self):
         logs = []
 
@@ -437,3 +578,58 @@ class RunnerMinutes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def group_run(rid, pr, status, conclusion, started=T(0), updated=T(10), base="main"):
+    return {"id": rid, "event": "merge_group", "status": status, "conclusion": conclusion, "created_at": started,
+            "run_started_at": started, "updated_at": updated,
+            "head_branch": f"gh-readonly-queue/{base}/pr-{pr}-{rid:040x}"}
+
+
+# #1737: #10 built three times (red, cancelled as stale, green), #11 twice (red, still running), #12 once on a base
+# with a slash in it (cancelled as stale while queued, 1 min).
+GROUP_RUNS = [group_run(1, 10, "completed", "failure"), group_run(2, 10, "completed", "cancelled", T(10), T(12)),
+              group_run(3, 10, "completed", "success", T(12), T(30)), group_run(4, 11, "completed", "failure"),
+              group_run(5, 11, "in_progress", None), group_run(6, 12, "completed", "cancelled", T(0), T(1), "rel/1")]
+
+
+class MergeGroup(unittest.TestCase):
+    def test_counts_outcomes_minutes_and_builds_per_pr(self):
+        m = cm.merge_group(GROUP_RUNS)
+        self.assertEqual(m["runs"], 6)
+        self.assertEqual(m["outcomes"], {"success": 1, "failure": 2, "cancelled": 2, "other": 0})
+        self.assertEqual(m["running"], 1)
+        self.assertEqual(m["wall_minutes"], 10 + 2 + 18 + 10 + 1)
+        self.assertIsNone(m["runner_minutes"])
+        self.assertEqual((m["prs"], m["prs_green"]), (3, 1))
+        self.assertEqual(m["builds_per_pr"], {1: 1, 2: 1, 3: 1})
+        self.assertEqual(m["most_built"][0], ("10", 3))
+
+    def test_runner_minutes_from_the_jobs_read(self):
+        jobs = {1: [job("check", "failure", T(1), T(9)), job("perf", "success", T(2), T(8))],
+                3: [job("check", "success", T(13), T(25))]}
+        m = cm.merge_group(GROUP_RUNS, jobs)
+        self.assertEqual((m["runner_minutes"], m["runner_minutes_runs"]), (8 + 6 + 12, 2))
+
+    def test_render(self):
+        text = cm.render_merge_group(cm.merge_group(GROUP_RUNS))
+        self.assertIn("merge-group runs (ci.yml): 6 (1 green, 2 red, 2 cancelled as stale, 1 still queued or running)",
+                      text)
+        self.assertIn("PRs built: 3 (1 with a green group)", text)
+        self.assertIn("most built: #10 3x", text)
+
+    def test_main_prints_the_section_from_one_unfiltered_list_call(self):
+        paths = []
+
+        def gh(method, path, body=None, ok404=False):
+            paths.append(path)
+            return {"workflow_runs": GROUP_RUNS if "event=merge_group" in path else []}
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(cm.board, "gh", gh), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--merge-group"]), 0)
+        group = [p for p in paths if "event=merge_group" in p]
+        self.assertEqual(len(group), 1)
+        self.assertNotIn("status=", group[0])  # queued and running runs count too
+        self.assertIn("merge-group runs (ci.yml): 6", out.getvalue())

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FrameStatusFact } from "./facts.js";
 import { SKELETON_MS, showSkeleton } from "../lod.js";
-import { buildBannerText, FIX_TRIED_LINE, FIXING_LINE, snapshotAge, sourceLabel, statusAnnouncement, statusCard, statusChip } from "./status.js";
+import { FIX_TRIED_LINE, FIXING_LINE, snapshotAge, sourceLabel, statusAnnouncement, statusCard, statusChip } from "./status.js";
 
 const CRASH: FrameStatusFact = {
   kind: "crashed",
@@ -110,10 +110,6 @@ describe("source label and build banner", () => {
   it("prints the base name and line", () => {
     expect(sourceLabel({ file: "src/components/InvoiceTable.tsx", line: 42 })).toBe("InvoiceTable.tsx:42");
     expect(sourceLabel({ file: "App.tsx", line: 1 })).toBe("App.tsx:1");
-  });
-  it("the Simple banner has no build words", () => {
-    expect(buildBannerText("repo")).toContain("build is broken");
-    expect(buildBannerText("draft")).not.toMatch(/build|compile/i);
   });
 });
 

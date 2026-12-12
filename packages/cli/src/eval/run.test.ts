@@ -126,6 +126,9 @@ describe("runEval with a scripted core", () => {
     expect(report.summary).toMatchObject({ tasks: 2, passed: 2, score: 1 });
     expect(readFileSync(join(out, "report.md"), "utf8")).toContain("Every task passed.");
     expect(core.prompts).toEqual(["red\n- color: red", "blue\n- color: blue"]);
+    // The run directory takes files from git in the task's copy, not from the agent's report (it changed nothing here).
+    const one = JSON.parse(readFileSync(join(out, "runs", "one", "result.json"), "utf8"));
+    expect(one).toMatchObject({ schemaVersion: 1, task: "one", agent: "fake", landed: true, files: [], checkPass: "clean", onSystem: 1, tokens: null });
 
     const second = io();
     const worse = scriptedCore({ one: () => onTarget, two: () => elsewhere });
@@ -153,6 +156,21 @@ describe("runEval with the fake agent", () => {
     expect(await runEval([...only, "--out", join(dir, "good")], good.io, dir, { env: {} })).toBe(0);
     const g = JSON.parse(readFileSync(join(dir, "good", "report.json"), "utf8")) as EvalReport;
     expect(g.summary).toMatchObject({ tasks: 3, passed: 3, score: 1, onTarget: 3, marked: 0 });
+    // One run directory per task (#1528's contract): result.json from git, and each changed file's two sides.
+    for (const id of ["colour-title-danger", "token-stateTitle-danger", "spacing-sidebar-padding"]) {
+      const runDir = join(dir, "good", "runs", id);
+      const result = JSON.parse(readFileSync(join(runDir, "result.json"), "utf8"));
+      expect(result).toMatchObject({ schemaVersion: 1, task: id, agent: "fake", landed: true, error: null });
+      expect(["clean", "retried"]).toContain(result.checkPass);
+      expect(typeof result.ms).toBe("number");
+      expect(result.files.length).toBeGreaterThan(0);
+      expect(result.files.some((f: string) => f.startsWith("inspa/") || f.startsWith(".inspa/"))).toBe(false);
+      for (const f of result.files as string[]) {
+        const before = readFileSync(join(runDir, "before", f), "utf8");
+        const after = readFileSync(join(runDir, "after", f), "utf8");
+        expect(after).not.toBe(before);
+      }
+    }
 
     const wrong = io();
     await runEval([...only, "--fake-mode", "wrong-element", "--out", join(dir, "wrong")], wrong.io, dir, { env: {} });
@@ -167,4 +185,81 @@ describe("runEval with the fake agent", () => {
     expect(o.tasks.filter((t) => !t.pass).map((t) => t.id)).toEqual(["colour-title-danger", "spacing-sidebar-padding"]);
     expect(off.out.join("")).toMatch(/Failing tasks \(2\): `colour-title-danger` \(marked: off-token\)/);
   }, 60_000);
+});
+
+/** A platform-format task set (`scripts/eval/tasks.json`, #1528) on the tiny app, plus a real-world app it can't fetch. */
+function writePlatformSet(): string {
+  writeSet();
+  const file = join(dir, "eval", "tasks.json");
+  mkdirSync(join(dir, "eval"), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      schemaVersion: 1,
+      apps: { tiny: { dir: "app" }, far: { realWorld: "far-rw", repo: "https://example.invalid/far", dir: "examples/far", sha: "abc" } },
+      tasks: [
+        {
+          id: "tiny-style",
+          app: "tiny",
+          category: "direct-styling",
+          prompt: "red\n- color: red",
+          target: { element: "src/A.tsx:2:3" },
+          expect: { landed: true, allow: ["src/A.tsx"] },
+        },
+        { id: "tiny-none", app: "tiny", category: "nothing-selected", prompt: "blue everywhere", target: null, expect: { landed: true } },
+        { id: "tiny-refuse", app: "tiny", category: "should-refuse", prompt: "delete the data", target: null, expect: { landed: false } },
+        { id: "far-copy", app: "far", category: "copy", prompt: "say hi", target: { element: "src/B.tsx:1:1" }, expect: { landed: true } },
+      ],
+    }),
+  );
+  return file;
+}
+
+describe("the platform's task set (scripts/eval/tasks.json, #1528)", () => {
+  it("loads under its own ids, finds a repo app from the file up, and skips a real-world app that isn't fetched", () => {
+    const set = loadTaskSet(writePlatformSet(), {});
+    expect(set.tasks.map((t) => [t.id, t.set, t.kind, t.target?.element ?? null, t.expectLanded ?? true])).toEqual([
+      ["tiny-style", "tiny", "direct-styling", "src/A.tsx:2:3", true],
+      ["tiny-none", "tiny", "nothing-selected", null, true],
+      ["tiny-refuse", "tiny", "should-refuse", null, false],
+    ]);
+    expect(set.tasks[0]!.allow).toEqual(["src/A.tsx"]);
+    expect(set.apps.get("tiny")).toBe(join(dir, "app"));
+    expect(set.skipped).toEqual([{ app: "far", tasks: 1, why: expect.stringMatching(/set INSPA_EVAL_APPS/) }]);
+  });
+  it("reads a real-world app from INSPA_EVAL_APPS/<realWorld name>", () => {
+    const file = writePlatformSet();
+    mkdirSync(join(dir, "apps", "far-rw"), { recursive: true });
+    const set = loadTaskSet(file, { INSPA_EVAL_APPS: join(dir, "apps") });
+    expect(set.skipped).toEqual([]);
+    expect(set.apps.get("far")).toBe(join(dir, "apps", "far-rw"));
+    expect(set.tasks.map((t) => t.id)).toContain("far-copy");
+  });
+  it("runs nothing-selected tasks as open runs, scores should-refuse, and writes checkPass skipped", async () => {
+    const file = writePlatformSet();
+    const calls: Array<{ src: string; openRun: unknown }> = [];
+    const core: EvalCore = {
+      getAgent: (name) => ({ name }),
+      openRunContext: () => ({ openRun: { screens: [] }, anchor: "src/A.tsx:1" }),
+      runEdit: (o) => {
+        calls.push({ src: o.selection.src, openRun: o.openRun });
+        if (o.prompt.startsWith("delete")) return { result: Promise.resolve({ type: "error", message: "won't delete data" }) };
+        if (o.prompt.startsWith("blue")) return { result: Promise.resolve({ ...onTarget, check: undefined }) };
+        return { result: Promise.resolve(onTarget) };
+      },
+    };
+    const r = io();
+    expect(await runEval(["--tasks", file, "--out", join(dir, "out"), "--no-baseline"], r.io, dir, { core, env: {} })).toBe(0);
+    expect(calls).toEqual([
+      { src: "src/A.tsx:2:3", openRun: undefined },
+      { src: "src/A.tsx:1", openRun: { screens: [] } },
+      { src: "src/A.tsx:1", openRun: { screens: [] } },
+    ]);
+    const report = JSON.parse(readFileSync(join(dir, "out", "report.json"), "utf8")) as EvalReport;
+    expect(report.summary).toMatchObject({ tasks: 3, passed: 3 });
+    expect(r.err.join("")).toMatch(/skipped 1 task\(s\) on far/);
+    const result = (id: string) => JSON.parse(readFileSync(join(dir, "out", "runs", id, "result.json"), "utf8"));
+    expect(result("tiny-none")).toMatchObject({ landed: true, checkPass: "skipped" });
+    expect(result("tiny-refuse")).toMatchObject({ landed: false, checkPass: null, error: "won't delete data" });
+  });
 });

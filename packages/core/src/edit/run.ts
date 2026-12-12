@@ -18,6 +18,7 @@ import type {
   AgentEvent,
   AgentMark,
   AlsoTarget,
+  DesignerAnswer,
   DrawnMark,
   EditContext,
   EditHistoryStep,
@@ -40,7 +41,7 @@ import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSy
 import { checkRebuilt, componentsWithSource, sortFindings, type RebuiltComponent } from "../guardrails/rebuilt.js";
 import { applyHouseRules, readHouseRules } from "../rules.js";
 import { listContextFiles } from "../context-files.js";
-import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
+import { applyLeash, describeControls, lockedAmong, readAgentControls, type RunLeash } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
 import { criticsCheck } from "./check-critics.js";
 import { typeCheck } from "./check-types.js";
@@ -124,6 +125,11 @@ export interface RunEditOptions {
    * the error and freeing the root. Default 2000 ms.
    */
   cancelGraceMs?: number;
+  /**
+   * CM-3e (#1009): this run's leash over the project's `.inspa/controls.json` (Visual only, Ask first's `maxFiles`), for
+   * this run only: the agent's prompt and the hold before it lands follow it. Nothing is written to disk.
+   */
+  leash?: RunLeash;
   /** Variant index/count, passed through to the agent (used by the variants flow). */
   variant?: number;
   variantCount?: number;
@@ -715,7 +721,8 @@ async function execute(
     }
     if (opts.selection.component) target.component = opts.selection.component;
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
-    const controls = readAgentControls(root);
+    // CM-3e (#1009): the run's own leash, when it came with one, is over the project's controls for this run only.
+    const controls = applyLeash(readAgentControls(root), opts.leash);
     // #198: locations are compared resolved (`./src/App.tsx:7` meets the lock on `src/App.tsx:7`), as guest admission does.
     const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
     if (locked)
@@ -1327,12 +1334,27 @@ async function execute(
         ...(opts.mode === "open" || opts.seed ? { mode: "open" as const } : {}),
         ...(opts.openRun ? { openRun: opts.openRun } : {}),
       };
+      /**
+       * RN-6 (#1201): what the designer answered during this run, in the order asked. The check pass's retry and the one
+       * fix are fresh agent calls, so they are given these (`task.answers`) and are not to ask the same question again.
+       */
+      const answers: DesignerAnswer[] = [];
+      const ask = opts.ask ? parked(root, jobId, opts.ask) : undefined;
+      const recordedAsk: RunEditOptions["ask"] = ask
+        ? async (q) => {
+            const answer = await ask(q);
+            answers.push({ question: q.text, answer });
+            return answer;
+          }
+        : undefined;
+      /** The task again for a fresh call later in this run: with the designer's answers so far (#1201). */
+      const withAnswers = (t: EditTask): EditTask => (answers.length ? { ...t, answers: [...answers] } : t);
       /** How one agent call is run: its landing guard, and the set its writes go into. */
       const runOptions = (guard: LandingGuard, into: Set<string>) => ({
         cwd: root,
         signal,
         runId: jobId,
-        ...(opts.ask ? { ask: parked(root, jobId, opts.ask) } : {}),
+        ...(recordedAsk ? { ask: recordedAsk } : {}),
         beforeWrite: guard.beforeWrite,
         afterWrite: guard.afterWrite,
         onMark,
@@ -1408,7 +1430,7 @@ async function execute(
         for (const f of await changedSoFar()) {
           if (wrote.has(f) || agentWrote.has(f)) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
         }
-        const fixTask: EditTask = { ...task, prompt: `${agentPrompt}\n\n${oneFixNote(error)}`, context: fixContext };
+        const fixTask: EditTask = withAnswers({ ...task, prompt: `${agentPrompt}\n\n${oneFixNote(error)}`, context: fixContext });
         const fixRun = opts.agent.run(fixTask, runOptions(guard, wrote));
         try {
           return { result: await withAbort(fixRun, signal), guard };
@@ -1535,12 +1557,12 @@ async function execute(
               firstTexts.set(f, text);
             }
             const rewrote = new Set<string>();
-            const retryTask: EditTask = {
+            const retryTask: EditTask = withAnswers({
               ...task,
               prompt: `${agentPrompt}\n\n${retryNote(looked)}`,
               context: retryContext,
               check: { attempt: 2, findings: looked.findings.filter((f) => f.blocking), ...(looked.shots ? { shots: looked.shots } : {}) },
-            };
+            });
             const retryRun = opts.agent.run(retryTask, runOptions(guard, rewrote));
             try {
               const again = await withAbort(retryRun, signal);

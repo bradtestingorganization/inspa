@@ -17,12 +17,12 @@ function mount(canCarry: boolean, value?: AppliesToChoice) {
 const seg = (id: string) => screen.getByTestId(`editor-applies-${id}`);
 
 describe("AppliesTo", () => {
-  it("shows This one, Like this and Everywhere (V3-07; the Component choice) with their counts, the default checked", () => {
+  it("shows This one, Like this and Everywhere (V3-07; the Component choice) with their counts, the default (Like this) checked", () => {
     mount(true);
     const group = screen.getByRole("radiogroup", { name: "Applies to" });
     expect([...group.querySelectorAll("[role=radio]")].map((r) => r.textContent)).toEqual(["This one", "Like this3", "Everywhere11"]);
-    expect(seg("one").getAttribute("aria-checked")).toBe("true");
-    expect(seg("one").tabIndex).toBe(0);
+    expect(seg("like").getAttribute("aria-checked")).toBe("true");
+    expect(seg("like").tabIndex).toBe(0);
     expect(seg("component").tabIndex).toBe(-1);
   });
 

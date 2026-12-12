@@ -16,10 +16,13 @@ import type {
   HomeFolderListing,
   HomeInfo,
   HomeItem,
+  HomeProject,
   RecentProject,
   SessionStore,
   ThrownAwayDraft,
 } from "@inspa/editor";
+
+type ContextEntries = NonNullable<HomeProject["contextEntries"]>;
 
 type Fetch = typeof fetch;
 
@@ -66,10 +69,11 @@ export async function loadRecent(current: { name: string | null; root?: string |
 
 export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...a)): EditorCommands {
   const folders = () => call<HomeFolderListing>(f, "/api/home/folders").then(listing, () => EMPTY);
+  // The open project's context: its count and its entries (with excerpts, #1242) for search.
   const context = () =>
-    call<{ count: number }>(f, "/api/context").then(
-      (r) => r.count ?? 0,
-      () => 0,
+    call<{ count: number; entries?: ContextEntries }>(f, "/api/context").then(
+      (r) => ({ count: r.count ?? 0, entries: r.entries ?? [] }),
+      () => ({ count: 0, entries: [] as ContextEntries }),
     );
   type WireDraft = {
     id: string;
@@ -78,6 +82,7 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
     lastOpened: string;
     frames: number;
     context: number;
+    contextEntries?: ContextEntries;
   };
   const toDraft = (d: WireDraft): HomeDraft => ({
     project: d.path,
@@ -86,6 +91,7 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
     detail: `${d.frames} ${d.frames === 1 ? "frame" : "frames"} · Context · ${d.context}`,
     lastOpened: d.lastOpened,
     context: d.context,
+    contextEntries: d.contextEntries ?? [],
   });
   // A missing route (an older daemon) reads as no drafts.
   const drafts = () =>
@@ -112,14 +118,16 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
   return {
     loadHome: async (): Promise<HomeInfo> => {
       const s = store.getState();
-      const [list, count, draftList] = await Promise.all([folders(), context(), drafts()]);
+      const [list, ctx, draftList] = await Promise.all([folders(), context(), drafts()]);
       const open = s.project
         ? [
             {
               id: s.project,
               name: s.project,
               detail: [s.app.url?.replace(/^https?:\/\//, ""), s.facts.framework].filter(Boolean).join(" · ") || undefined,
-              context: count,
+              context: ctx.count,
+              contextEntries: ctx.entries,
+              canAddContext: true,
               // The design open now: the session, or the project's own canvas before one starts.
               designs: [
                 {
@@ -170,7 +178,8 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
           body: JSON.stringify({ item, folder }),
         }),
       ),
-    // The route takes the open project's context; another project's needs a project field on it (#314).
+    // The route takes the open project's context, or a draft's own with `input.draft` (#1182). Home only offers those
+    // (`canAddContext`); another project's needs a project field on the route (#314).
     addContext: async (_project, input: ContextInput) => {
       const r = await call<{ count: number; entry?: AddedContext }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
       window.dispatchEvent(new Event("inspa:context-changed"));

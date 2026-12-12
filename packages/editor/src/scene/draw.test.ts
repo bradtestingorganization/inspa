@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
-import { absOrigin, createFor, frameAt, hitTest, rectBetween, type Tool } from "./draw.js";
+import { absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, rectBetween, resizeBox, resizeOps, rotateBy, rotateOps, type Tool } from "./draw.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 // frame f (100,100 200x200) holding frame g (20,20 100x100, so 120..220 on the draft) holding rect r (10,10 30x30, so 130..160)
@@ -76,5 +76,92 @@ describe("drawing", () => {
       ],
       box: { w: 80, h: 50 },
     });
+  });
+});
+
+describe("dragging layers into and out of frames (WF-2)", () => {
+  // A rect on the canvas at 400,300 beside frame f (100..300).
+  const s2 = applySceneOps(scene, [{ op: "create", layer: { id: "q", kind: "rect", parent: null, box: box(400, 300, 20, 20) } }]);
+  it("drops into the deepest frame under the pointer, never into itself or its own children", () => {
+    expect(dropTarget(s2, ["q"], { x: 140, y: 140 })).toBe("g");
+    expect(dropTarget(s2, ["g"], { x: 140, y: 140 })).toBe("f");
+    expect(dropTarget(s2, ["f"], { x: 140, y: 140 })).toBeNull();
+    expect(dropTarget(s2, ["q"], { x: 10, y: 10 })).toBeNull();
+    expect(dropTarget(s2, ["n"], { x: 140, y: 140 })).toBeNull(); // a note stays on the canvas
+  });
+  it("reparents through the atomic move and keeps the layer's place on the canvas", () => {
+    const ops = moveOps(s2, ["q"], { x: -250, y: -170 }, "g"); // to 150,130 on the canvas, inside g (120,120)
+    expect(ops).toEqual([
+      { op: "move", id: "q", parent: "g" },
+      { op: "update", id: "q", patch: { box: box(30, 10, 20, 20) } },
+    ]);
+    const after = applySceneOps(s2, ops);
+    expect(after.layers.q!.parent).toBe("g");
+    expect(absOrigin(after, "q")).toEqual({ x: 150, y: 130 });
+  });
+  it("dragging out of a frame onto the canvas brings it to the top level", () => {
+    const after = applySceneOps(s2, moveOps(s2, ["r"], { x: 400, y: 0 }, null));
+    expect(after.layers.r!.parent ?? null).toBeNull();
+    expect(absOrigin(after, "r")).toEqual({ x: 530, y: 130 });
+  });
+  it("a move inside the same parent only moves, and a child rides with its dragged parent", () => {
+    expect(moveOps(s2, ["r", "g"], { x: 5, y: 0 }, "f")).toEqual([{ op: "update", id: "g", patch: { box: box(25, 20, 100, 100) } }]);
+  });
+});
+
+describe("resizing drawn layers (WF-2)", () => {
+  const b = box(100, 100, 200, 100);
+  it("a corner moves its two edges; the opposite corner stays", () => {
+    expect(resizeBox(b, "se", { x: 20, y: 10 })).toEqual(box(100, 100, 220, 110));
+    expect(resizeBox(b, "nw", { x: 20, y: 10 })).toEqual(box(120, 110, 180, 90));
+  });
+  it("a side moves one edge only", () => {
+    expect(resizeBox(b, "e", { x: 30, y: 50 })).toEqual(box(100, 100, 230, 100));
+    expect(resizeBox(b, "n", { x: 30, y: -50 })).toEqual(box(100, 50, 200, 150));
+  });
+  it("⇧ keeps the aspect, following the larger change", () => {
+    const r = resizeBox(b, "se", { x: 100, y: 10 }, { aspect: true });
+    expect(r).toEqual(box(100, 100, 300, 150));
+    expect(r.w / r.h).toBe(b.w / b.h);
+    // A side handle with ⇧ grows the other axis about its centre.
+    expect(resizeBox(b, "e", { x: 200, y: 0 }, { aspect: true })).toEqual(box(100, 50, 400, 200));
+  });
+  it("⌥ resizes from the centre", () => {
+    expect(resizeBox(b, "e", { x: 10, y: 0 }, { centre: true })).toEqual(box(90, 100, 220, 100));
+    expect(resizeBox(b, "se", { x: 10, y: 10 }, { centre: true })).toEqual(box(90, 90, 220, 120));
+  });
+  it("never goes below 1 px", () => {
+    expect(resizeBox(b, "e", { x: -500, y: 0 })).toMatchObject({ w: 1 });
+  });
+  it("scales each picked layer with the union box, in its parent's coordinates", () => {
+    // r is at 130,130 (30×30) inside g: doubling a box anchored at 130,130 doubles r in place.
+    const ops = resizeOps(scene, ["r"], box(130, 130, 30, 30), box(130, 130, 60, 60));
+    expect(ops).toEqual([{ op: "update", id: "r", patch: { box: box(10, 10, 60, 60) } }]);
+  });
+  it("an arrow-key nudge keeps each layer in its parent", () => {
+    expect(moveOps(scene, ["r", "n"], { x: 1, y: 0 }, undefined)).toEqual([
+      { op: "update", id: "r", patch: { box: box(11, 10, 30, 30) } },
+      { op: "update", id: "n", patch: { box: { ...box(401, 0, 50, 50) } } },
+    ]);
+  });
+});
+
+describe("rotating drawn layers (WF-2)", () => {
+  it("⇧ snaps the angle to 15° steps, and it stays in -180..180", () => {
+    expect(rotateBy(0, 22, true)).toBe(15);
+    expect(rotateBy(0, 23, true)).toBe(30);
+    expect(rotateBy(170, -170, false)).toBe(20);
+  });
+  it("one layer turns in place; two swing round their union's centre", () => {
+    expect(rotateOps(scene, ["r"], { x: 145, y: 145 }, 90)).toEqual([{ op: "update", id: "r", patch: { box: { ...box(10, 10, 30, 30), rotation: 90 } } }]);
+    const two = applySceneOps(emptyScene(), [
+      { op: "create", layer: { id: "a", kind: "rect", parent: null, box: box(0, 0, 10, 10) } },
+      { op: "create", layer: { id: "b", kind: "rect", parent: null, box: box(90, 0, 10, 10) } },
+    ]);
+    const ops = rotateOps(two, ["a", "b"], { x: 50, y: 5 }, 90);
+    expect(ops.map((o) => (o.op === "update" ? o.patch.box : null))).toEqual([
+      { ...box(45, -45, 10, 10), rotation: 90 },
+      { ...box(45, 45, 10, 10), rotation: 90 },
+    ]);
   });
 });

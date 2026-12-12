@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collapseContext, fileChanges, langFor, parseHunks, splitPairs, tokenize } from "./diff.js";
+import { collapseContext, fileChanges, langFor, parseHunks, placeFindings, splitPairs, tokenize } from "./diff.js";
 
 // Ported from editor 1's DiffViewer.test.tsx (#213): the pure helpers behind the diff viewer.
 const ctx = (from: number, n: number) => Array.from({ length: n }, (_, i) => ` line ${from + i}`);
@@ -113,5 +113,31 @@ describe("fileChanges (#880)", () => {
     expect(fileChanges("")).toEqual([]);
     expect(fileChanges("# src/a.ts\n")).toEqual([]);
     expect(fileChanges("@@ -1 +1 @@\n-a\n+b").map((f) => f.file)).toEqual([""]);
+  });
+});
+
+describe("placeFindings (#880, editor 1's findings under added lines)", () => {
+  const [f] = fileChanges("# ./src/A.tsx\n@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n");
+  const at = (file: string | undefined, line: number | undefined, message = "m") => ({ message, file, line, blocking: false });
+
+  it("puts a finding on an added line under that line, keyed by its new number", () => {
+    const { under, unplaced } = placeFindings(f!, [at("src/A.tsx", 2, "one"), at("src/A.tsx", 2, "two"), at("src/A.tsx", 3)]);
+    expect([...under.keys()]).toEqual([2, 3]);
+    expect(under.get(2)!.map((x) => x.message)).toEqual(["one", "two"]);
+    expect(unplaced).toEqual([]);
+  });
+
+  it("keeps the file's findings on lines the step didn't add, or with no line, as unplaced", () => {
+    const { under, unplaced } = placeFindings(f!, [at("src/A.tsx", 1, "context line"), at("src/A.tsx", undefined, "no line")]);
+    expect(under.size).toBe(0);
+    expect(unplaced.map((x) => x.message)).toEqual(["context line", "no line"]);
+  });
+
+  it("matches paths with or without ./ and backslashes, and leaves other files' and fileless findings out", () => {
+    const { under, unplaced } = placeFindings(f!, [at("src\\A.tsx", 3, "win"), at("src/B.tsx", 3), at(undefined, 3)]);
+    expect(under.get(3)!.map((x) => x.message)).toEqual(["win"]);
+    expect(unplaced).toEqual([]);
+    expect(placeFindings(f!, undefined).under.size).toBe(0);
+    expect(placeFindings({ ...f!, file: "" }, [at("", 3)]).under.size).toBe(0);
   });
 });

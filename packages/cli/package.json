@@ -41,7 +41,7 @@
     "@inspa/ui": "0.2.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "hono": "4.13.17",
-    "ws": "8.22.1"
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@inspa/overlay": "0.2.0",

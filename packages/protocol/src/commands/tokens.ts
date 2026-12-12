@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { TokenUsageCountsSchema, TokenUsageSchema } from "../token-usage.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 
 /**
@@ -46,9 +47,16 @@ export const tokenUsageCommand = defineCommand({
   group: "tokens",
   method: "GET",
   path: "/api/tokens/usage",
-  summary: "Where used: the source lines that reference one token.",
-  request: z.object({ name: z.string().min(1) }),
-  response: z.object({ name: z.string(), refs: z.array(TokenRefSchema), truncated: z.boolean() }),
+  summary:
+    "Where each token is used (TK-3, #1608): `token` gives its uses with component and routes, no query gives counts per token (unused ones 0); `name` gives the source lines that reference it (#356).",
+  request: z.object({
+    name: z.string().min(1).optional(),
+    token: z
+      .string()
+      .regex(/^--[A-Za-z0-9_-]{1,128}$/)
+      .optional(),
+  }),
+  response: z.union([TokenUsageSchema, TokenUsageCountsSchema, z.object({ name: z.string(), refs: z.array(TokenRefSchema), truncated: z.boolean() })]),
 });
 
 /** Where one mode (`base` or a theme id) of a token is declared (core `TokenModeSource`). */
@@ -63,6 +71,52 @@ export const tokenModesCommand = defineCommand({
   summary: "Where each mode of a token is declared: what `tokens.setValue` with a `mode` changes.",
   request: z.object({ name: z.string().regex(/^--[A-Za-z0-9_-]{1,64}$/) }),
   response: z.object({ name: z.string(), modes: z.array(TokenModeSourceSchema) }),
+});
+
+/** The format of a token's source file (core `TokenFormat`). */
+export const TokenFormatSchema = z.enum(["tailwind", "css", "json"]);
+export type TokenFormat = z.infer<typeof TokenFormatSchema>;
+
+/** One place a token's value is written (core `TokenDefinition`). `mode` is `base` or a theme id. */
+export const TokenModelDefinitionSchema = z.object({
+  file: z.string(),
+  line: z.number(),
+  mode: z.string(),
+  value: z.string(),
+  format: TokenFormatSchema,
+});
+export type TokenModelDefinition = z.infer<typeof TokenModelDefinitionSchema>;
+
+/** One line that uses a token, not a definition (core `TokenUsage`). */
+export const TokenModelUsageSchema = z.object({ file: z.string(), line: z.number(), text: z.string() });
+export type TokenModelUsage = z.infer<typeof TokenModelUsageSchema>;
+
+/** One token wherever it lives (core `TokenModelEntry`): values, alias chains and resolved values per mode. */
+export const TokenModelEntrySchema = z.object({
+  name: z.string(),
+  format: TokenFormatSchema,
+  /** The file that holds its base value, root-relative. */
+  file: z.string(),
+  /** The value as written, per mode: `base` first, then theme ids. */
+  values: z.record(z.string(), z.string()),
+  /** Per mode, the tokens its value points through, nearest first. Empty: a literal. */
+  aliases: z.record(z.string(), z.array(z.string())),
+  /** Per mode, the value at the end of the alias chain. */
+  resolved: z.record(z.string(), z.string()),
+  definitions: z.array(TokenModelDefinitionSchema),
+  /** Only with `usages=1`. */
+  usages: z.array(TokenModelUsageSchema).optional(),
+});
+export type TokenModelEntry = z.infer<typeof TokenModelEntrySchema>;
+
+export const tokenModelCommand = defineCommand({
+  name: "tokens.model",
+  group: "tokens",
+  method: "GET",
+  path: "/api/tokens/model",
+  summary: "One entry per token wherever it lives (Tailwind v4 `@theme`, CSS custom properties, token JSON); `usages=1` adds where each is used.",
+  request: z.object({ usages: z.literal("1").optional() }),
+  response: z.object({ tokens: z.array(TokenModelEntrySchema) }),
 });
 
 /** A breakpoint width found in the project's CSS (core `CssBreakpoint`). */
@@ -92,7 +146,10 @@ export const breakpointsCommand = defineCommand({
 export const NewTokenSchema = z.object({
   name: z.string(),
   value: z.string(),
-  kind: z.string().regex(/^[a-z-]{1,32}$/).optional(),
+  kind: z
+    .string()
+    .regex(/^[a-z-]{1,32}$/)
+    .optional(),
 });
 export type NewToken = z.infer<typeof NewTokenSchema>;
 
@@ -189,6 +246,7 @@ export const tokensCommands = [
   listTokensCommand,
   tokenUsageCommand,
   tokenModesCommand,
+  tokenModelCommand,
   breakpointsCommand,
   checkNewTokenCommand,
   newTokenCommand,

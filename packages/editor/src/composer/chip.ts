@@ -38,6 +38,8 @@ function one(t: PromptTarget, frames: readonly Frame[], focused?: string | null,
   const frame = frames.find((f) => f.id === t.frameId);
   const screen = frame?.name ?? t.name;
   if (!t.element) return { label: focusLabel(t, frames, focused, landed) ?? t.name, kind: "frame" };
+  // C07 (#1413): a shared section reads as itself (`site-header`, a diamond), though it spans its frame's top edge.
+  if (t.section) return { label: t.section, kind: "component" };
   if (isFrameRoot(t, frame) || !t.element.isComponent) return { label: screen, kind: "frame" };
   return { label: t.element.name, kind: "component" };
 }

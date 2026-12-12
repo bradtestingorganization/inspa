@@ -1,0 +1,55 @@
+# The red-test ledger (#1527, master doc › PM-Specs-CS CS-2). Once a day, tools/red_ledger.py reads the last day's
+# ci.yml PR runs and main-e2e runs on main (actions REST only), lists every e2e test that failed after its retry with
+# its branches, fails on main, first seen and owning lane, files or updates a lane ticket for each test red on 3+
+# branches or on main (never a duplicate), and posts a five-line summary to #1135. It only reports and files: nothing
+# is skipped, quarantined or retried. A dispatch with dry_run prints what it would file and post, and writes nothing.
+name: red-ledger
+
+on:
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the ledger, the tickets and the summary; file and post nothing"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: red-ledger
+  cancel-in-progress: false
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INSPA_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # `inputs` is empty on a schedule, so only a dispatch can ask for the dry run.
+      DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ledger, tickets and summary
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            python3 tools/red_ledger.py --days 1 --ledger red-ledger.md --dry-run --url "$RUN_URL"
+          else
+            python3 tools/red_ledger.py --days 1 --ledger red-ledger.md --file --post --url "$RUN_URL"
+          fi
+          cat red-ledger.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: red-ledger
+          path: red-ledger.md
+          if-no-files-found: ignore
+          retention-days: 30

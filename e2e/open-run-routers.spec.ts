@@ -174,6 +174,9 @@ for (const fx of FIXTURES) {
       await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
       await expect(page.locator("iframe.ed-app").first()).toHaveAttribute("data-loaded", "", { timeout: 90_000 });
       await expect(page.frameLocator("iframe.ed-app").first().getByRole("heading", { level: 1, name: "Tally" })).toBeVisible({ timeout: 60_000 });
+      // SH-6 (#1543): the first open of an app with no routes says so over its one screen; closed, it stays away.
+      await expect(page.getByTestId("editor-canvas-empty")).toHaveAttribute("data-card", "no-routes");
+      await page.getByTestId("editor-canvas-empty-close").click();
       await expect(page.getByTestId("editor-canvas-empty")).toHaveCount(0);
       await page.keyboard.press("ControlOrMeta+k");
       await expect(page.getByTestId("composer-target")).toHaveCount(0);

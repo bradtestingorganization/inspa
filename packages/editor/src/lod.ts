@@ -179,3 +179,13 @@ export function planDetail(input: LodInput): LodPlan {
 export function showSkeleton(elapsed: number, loaded: boolean, snapshot: boolean): boolean {
   return !loaded && !snapshot && elapsed >= SKELETON_MS;
 }
+
+/**
+ * Whether a frame at the snapshot tier shows the skeleton (SH-3, SH-6): its tile was asked for but has not loaded
+ * (`pending`: the engine is still rendering it, or it is not kept yet), and SKELETON_MS have passed, so a quick tile
+ * shows none; or the tile has just loaded over a skeleton and is crossfading in (`fading`, CROSSFADE_MS). Never a bare
+ * white box while the first picture is on its way.
+ */
+export function showSnapshotSkeleton(elapsed: number, pending: boolean, fading: boolean): boolean {
+  return (pending && elapsed >= SKELETON_MS) || fading;
+}

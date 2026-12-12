@@ -26,6 +26,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { walkProjectFiles } from "./context.js";
+import { FileCache } from "./file-cache.js";
 import { PageResolver, type RouteTarget } from "./route-pages.js";
 
 export type RouteSource = "router" | "file" | "link";
@@ -582,6 +583,95 @@ export function fileRouteLayouts(root: string, rel: string, next: boolean): stri
   return out.filter((f) => LAYOUT_FILE.test(f.split("/").pop()!));
 }
 
+/** What one source file declares: router routes and in-app links (before page resolution). */
+interface FileRoutes {
+  router: Found[];
+  links: Found[];
+}
+
+/**
+ * One cache per project root (#1285): a file is re-read and re-parsed only when it changed (or, for an RR 7
+ * `routes.ts`, when its `root.*` layout appeared or went). Every `/api/routes` call used to parse every source
+ * file again, which held the server (and a designer's first text lookup) up on a busy machine.
+ */
+const routeCaches = new Map<string, FileCache<FileRoutes>>();
+
+function routeCache(abs: string): FileCache<FileRoutes> {
+  let c = routeCaches.get(abs);
+  if (!c) routeCaches.set(abs, (c = new FileCache<FileRoutes>()));
+  return c;
+}
+
+/** Files parsed (cache misses) for `root` since its route cache was created; for tests and benchmarks. */
+export function routeScanParses(root: string): number {
+  return routeCaches.get(path.resolve(root))?.computed ?? 0;
+}
+
+/** Forget cached route scans (one root, or all). */
+export function clearRouteCache(root?: string): void {
+  if (root === undefined) routeCaches.clear();
+  else routeCaches.delete(path.resolve(root));
+}
+
+/** A file route discovery reads: a source file, not a test, story or declaration, outside node_modules. */
+const isRouteSource = (rel: string) => SOURCE_FILE.test(rel) && !SKIP_FILE.test(rel) && !rel.split("/").includes("node_modules");
+
+function scanRouteFile(abs: string, f: string, rel: string, dep: (p: string) => void): FileRoutes {
+  const out: FileRoutes = { router: [], links: [] };
+  let text: string;
+  try {
+    text = readFileSync(f, "utf8");
+  } catch {
+    return out;
+  }
+  try {
+    if (ROUTER_IMPORT.test(text)) out.router.push(...extractRouterRoutes(text, rel));
+    else if (RR_DEV_IMPORT.test(text)) {
+      const dir = path.posix.dirname(rel);
+      const candidates = ["tsx", "jsx", "ts", "js"].map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`));
+      for (const c of candidates) dep(path.join(abs, c));
+      const rootLayout = candidates.find((c) => existsSync(path.join(abs, c)));
+      out.router.push(...extractRouteConfig(text, rel, rootLayout));
+    } else if (TANSTACK_IMPORT.test(text) && text.includes("createRoute")) out.router.push(...extractTanStackRoutes(text, rel));
+    out.links.push(...extractLinks(text, rel));
+  } catch {
+    /* unparsable file: skip */
+  }
+  return out;
+}
+
+/** A copy of a cached route a caller may change (discoverRoutes sets `page` and `layouts` on its routes). */
+const copyFound = (r: Found): Found => ({
+  ...r,
+  ...(r.page ? { page: { ...r.page } } : {}),
+  ...(r.parents ? { parents: [...r.parents] } : {}),
+  ...(r.layouts ? { layouts: [...r.layouts] } : {}),
+});
+
+/**
+ * Fill the route scan's per-file cache, yielding to the event loop every few milliseconds (#1285), so the first
+ * `/api/routes` of a project (the editor asks for it while the app's screens load) does not hold the server up for
+ * the whole parse. {@link discoverRoutes} then answers from the cache. Same files and results; never throws.
+ */
+export async function warmRouteScan(root: string, sliceMs = 8): Promise<void> {
+  const abs = path.resolve(root);
+  const cache = routeCache(abs);
+  let since = performance.now();
+  try {
+    for (const f of walkProjectFiles(abs)) {
+      const rel = toPosix(path.relative(abs, f));
+      if (!isRouteSource(rel)) continue;
+      cache.get(f, (dep) => scanRouteFile(abs, f, rel, dep));
+      if (performance.now() - since >= sliceMs) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        since = performance.now();
+      }
+    }
+  } catch {
+    /* best effort: discoverRoutes reports nothing worse */
+  }
+}
+
 /**
  * Find the app's routes under `root` (see the module doc). Never throws on a file it
  * can't parse; returns `{ router: "none", routes: [] }` when nothing is found.
@@ -593,6 +683,8 @@ export function discoverRoutes(root: string): RouteDiscovery {
   const links: Found[] = [];
   const fileDirs = FILE_ROUTE_DIRS.map((d) => `${d}/`);
   const next = isNextProject(abs);
+  const cache = routeCache(abs);
+  const seen = new Set<string>();
 
   for (const f of walkProjectFiles(abs)) {
     const rel = toPosix(path.relative(abs, f));
@@ -601,23 +693,12 @@ export function discoverRoutes(root: string): RouteDiscovery {
       const p = nextDir?.[1](rel.slice(nextDir[0].length));
       if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
     }
-    if (!SOURCE_FILE.test(rel) || SKIP_FILE.test(rel) || rel.split("/").includes("node_modules")) continue;
-    let text: string;
-    try {
-      text = readFileSync(f, "utf8");
-    } catch {
-      continue;
-    }
-    try {
-      if (ROUTER_IMPORT.test(text)) router.push(...extractRouterRoutes(text, rel));
-      else if (RR_DEV_IMPORT.test(text)) {
-        const dir = path.posix.dirname(rel);
-        const rootLayout = ["tsx", "jsx", "ts", "js"].map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`)).find((f) => existsSync(path.join(abs, f)));
-        router.push(...extractRouteConfig(text, rel, rootLayout));
-      } else if (TANSTACK_IMPORT.test(text) && text.includes("createRoute")) router.push(...extractTanStackRoutes(text, rel));
-      links.push(...extractLinks(text, rel));
-    } catch {
-      /* unparsable file: skip */
+    if (!isRouteSource(rel)) continue;
+    seen.add(f);
+    const found = cache.get(f, (dep) => scanRouteFile(abs, f, rel, dep));
+    if (found) {
+      router.push(...found.router.map(copyFound));
+      links.push(...found.links.map(copyFound));
     }
     const dir = next ? undefined : fileDirs.find((d) => rel.startsWith(d));
     if (dir && /\.(?:tsx|jsx)$/.test(rel)) {
@@ -625,6 +706,8 @@ export function discoverRoutes(root: string): RouteDiscovery {
       if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
     }
   }
+
+  cache.prune(seen);
 
   // SR-1: what draws each route. Router routes follow their element's import; file
   // routes are their own page, wrapped by the layout files their folder has.

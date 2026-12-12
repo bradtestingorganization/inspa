@@ -65,6 +65,18 @@ export function describeHistory(history: EditTask["history"]): string[] {
   return lines;
 }
 
+/**
+ * RN-6 (#1201): the designer's answers from earlier in this run, so a fresh agent call (the check pass's retry, RN-10's
+ * one fix) builds on them instead of asking the same question again. Empty when nothing was asked.
+ */
+export function describeAnswers(answers: EditTask["answers"]): string[] {
+  if (!answers?.length) return [];
+  const lines = ["Earlier in this run you asked the designer, and they answered. Use these answers; do not ask these questions again:"];
+  for (const a of answers) lines.push(`- Q: ${a.question}`, `  A: ${a.answer}`);
+  lines.push("");
+  return lines;
+}
+
 /** The line of `source` (which starts at line `startLine`) that is line `line` of the file, trimmed; undefined when it is not there or blank. */
 function shownLine(source: string | undefined, startLine: number | undefined, line: number): string | undefined {
   const text = source?.split(/\r?\n/)[line - (startLine ?? 1)]?.trim();
@@ -285,6 +297,7 @@ export function buildEditPrompt(task: EditTask, opts: EditPromptOptions = {}): s
     parts.push("The design tokens changed since they were first listed in this conversation; the list below is the current one.", "");
   }
   parts.push(...describeHistory(task.history));
+  parts.push(...describeAnswers(task.answers));
   if (task.openRun) {
     // Open run (#1133): nothing was selected, so there is no element: the screens, then the plan it stated.
     parts.push(...describeOpenRun(task.openRun));

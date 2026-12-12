@@ -64,7 +64,8 @@ test("#1300: scrubbing past open runs never paints a blank card over a frame, an
 
   const covers = page.getByTestId("history-viewing-cover");
   await expect(covers.first()).toBeVisible();
-  await page.waitForTimeout(600);
+  // Every cover has its answer: a picture lookup still running shows "Finding the picture…" (data-view "shot", no img).
+  await expect(covers.locator(".ed-hist-viewing-why")).toHaveCount(0);
   // No cover paints a blank card: a cover without a picture is see-through and carries the note.
   const looks = await covers.evaluateAll((els) =>
     els.map((el) => ({

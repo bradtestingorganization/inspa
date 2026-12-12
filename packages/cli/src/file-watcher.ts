@@ -19,7 +19,7 @@
  *   Anything else is `outside`; a file changed both ways in one batch is `outside`. Files of one batch with both kinds
  *   are split into two events.
  */
-import { type FSWatcher, readdirSync, realpathSync, watch } from "node:fs";
+import { type Dirent, type FSWatcher, lstatSync, readdirSync, realpathSync, watch } from "node:fs";
 import path from "node:path";
 import { inspaWroteAt } from "@inspa/core";
 import type { DaemonEvent } from "@inspa/protocol";
@@ -64,6 +64,8 @@ export interface ProjectWatcherOptions {
   now?: () => number;
   /** When Inspa last wrote an absolute path (default: `@inspa/core`'s write marks). */
   wroteAt?: (abs: string) => number | undefined;
+  /** Watch each folder with its own plain watch instead of the platform's recursive one (default: on Linux; #1741). */
+  perFolder?: boolean;
 }
 
 export interface ProjectWatcher {
@@ -79,7 +81,8 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
   const debounceMs = opts.debounceMs ?? 80;
   const attributeMs = opts.attributeMs ?? 1500;
   const now = opts.now ?? Date.now;
-  const wroteAt = opts.wroteAt ?? ((abs: string) => inspaWroteAt(abs));
+  const wroteAt = opts.wroteAt ?? ((file: string) => inspaWroteAt(file));
+  const perFolder = opts.perFolder ?? process.platform === "linux";
   // The root as given and through its symlinks: a write's mark is under whichever path the writer used.
   let realRoot = root;
   try {
@@ -143,6 +146,95 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
     timer ??= setTimeout(flush, debounceMs);
   };
 
+  /** Watches by folder, relative to the root ("" is the root), with the inode each was armed on. */
+  const inodes = new Map<string, number>();
+  const abs = (rel: string) => (rel ? path.join(root, rel) : root);
+  const quietDir = (rel: string) => (!rel.includes("/") && IGNORED_DIRS.has(rel)) || QUIET_DIR.test(rel);
+
+  /** Stop watching a folder and every folder under it. */
+  const unwatch = (rel: string) => {
+    for (const [key, w] of watchers) {
+      if (rel === "" || key === rel || key.startsWith(`${rel}/`)) {
+        w.close();
+        watchers.delete(key);
+        inodes.delete(key);
+      }
+    }
+  };
+
+  const ino = (rel: string): number | undefined => {
+    try {
+      const st = lstatSync(abs(rel));
+      return st.isDirectory() ? st.ino : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * A change to `name` in the watched folder `dir`. A folder is watched (and, when it is new, what is in it is
+   * reported); a folder that went away is no longer watched; anything else is a changed file.
+   */
+  const entryChanged = (dir: string, name: string) => {
+    const rel = dir ? `${dir}/${name}` : name;
+    if (quietDir(rel)) return;
+    const node = ino(rel);
+    if (node !== undefined) {
+      if (inodes.get(rel) !== node) {
+        unwatch(rel);
+        watchTree(rel, true);
+      }
+      return;
+    }
+    if (watchers.has(rel)) {
+      unwatch(rel);
+      return;
+    }
+    note(rel);
+  };
+
+  /**
+   * Linux: one plain watch per folder, never Node's `recursive`. There Node emulates it with a watch on every file's
+   * inode, so a file replaced by rename (an atomic save: editors', and Inspa's own) is never heard again (#1741); a
+   * folder's own watch hears the rename and every write after it, and costs one inotify watch per folder, not per file.
+   * The watch is armed before the folder is read, so nothing made in between is missed. `fresh`: the folder appeared
+   * after start, so the files already in it are changes too.
+   */
+  const watchTree = (rel: string, fresh: boolean) => {
+    if (closed || watchers.has(rel) || (rel && quietDir(rel))) return;
+    const node = ino(rel);
+    if (node === undefined) return;
+    try {
+      const w = watch(abs(rel), { persistent: false }, (_event, changed) => {
+        const name = changed ? String(changed) : "";
+        if (!name) return;
+        // An event about the folder itself (it was removed or moved) carries its own name: stop watching it.
+        if (rel && name === path.posix.basename(rel) && ino(rel) !== inodes.get(rel)) {
+          unwatch(rel);
+          return;
+        }
+        entryChanged(rel, name);
+      });
+      w.on("error", () => unwatch(rel));
+      watchers.set(rel, w);
+      inodes.set(rel, node);
+    } catch {
+      return; // gone already: the rest is still watched
+    }
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(abs(rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const d of entries) {
+      const child = rel ? `${rel}/${d.name}` : d.name;
+      if (d.isDirectory()) watchTree(child, fresh);
+      else if (fresh) note(child);
+    }
+  };
+
+  /** Elsewhere: the root's own files, and each top-level folder with the platform's native recursive watch. */
   const watchDir = (name: string) => {
     if (closed || watchers.has(name) || IGNORED_DIRS.has(name)) return;
     try {
@@ -167,28 +259,32 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
     }
   };
 
-  try {
-    const top = watch(root, { persistent: false }, (_event, changed) => {
-      const name = changed ? String(changed) : "";
-      if (!name || IGNORED_DIRS.has(name)) return;
-      // A new top-level folder: watch it. A folder itself is not a changed file; what lands in it is.
-      try {
-        const entry = readdirSync(root, { withFileTypes: true }).find((d) => d.name === name);
-        if (entry?.isDirectory()) {
-          watchDir(name);
-          return;
+  if (perFolder) {
+    watchTree("", false);
+  } else {
+    try {
+      const top = watch(root, { persistent: false }, (_event, changed) => {
+        const name = changed ? String(changed) : "";
+        if (!name || IGNORED_DIRS.has(name)) return;
+        // A new top-level folder: watch it. A folder itself is not a changed file; what lands in it is.
+        try {
+          const entry = readdirSync(root, { withFileTypes: true }).find((d) => d.name === name);
+          if (entry?.isDirectory()) {
+            watchDir(name);
+            return;
+          }
+        } catch {
+          // fall through: report it
         }
-      } catch {
-        // fall through: report it
-      }
-      if (!watchers.has(name)) note(name);
-    });
-    top.on("error", () => undefined);
-    watchers.set("", top);
-  } catch {
-    // no watch on the root: no file.changed events
+        if (!watchers.has(name)) note(name);
+      });
+      top.on("error", () => undefined);
+      watchers.set("", top);
+    } catch {
+      // no watch on the root: no file.changed events
+    }
+    scanRoot();
   }
-  scanRoot();
 
   return {
     watching: () => watchers.size > 0,
@@ -201,6 +297,7 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
       unsubscribe();
       for (const w of watchers.values()) w.close();
       watchers.clear();
+      inodes.clear();
     },
   };
 }

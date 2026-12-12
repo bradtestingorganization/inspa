@@ -259,8 +259,19 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await open(page);
     // Invoices' frame menu › Share link… (FR-17) selects Invoices and opens the Share popover (SH-16).
     const invoices = page.locator('[data-frame="s2"]');
-    await invoices.getByTestId("editor-frame-header").hover();
-    await invoices.getByTestId("editor-frame-menu-chip").click();
+    // ⋯ shows only while its header is hovered (V3-02 T-CV-07). On a busy runner the camera can still be settling
+    // after the pages bar's refit, moving the header from under a hover made too early, and ⋯ hides again (#1519: a
+    // 30 s timeout on "element is not visible"). Wait for the camera to rest, then hover and press ⋯ until its menu opens.
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    const chip = invoices.getByTestId("editor-frame-menu-chip");
+    await expect(async () => {
+      // A press on an open menu's ⋯ closes it again: press only while it is shut.
+      if ((await chip.getAttribute("aria-expanded")) !== "true") {
+        await invoices.getByTestId("editor-frame-header").hover();
+        await chip.click({ timeout: 2_000 });
+      }
+      await expect(page.getByTestId("editor-frame-menu")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await page.getByTestId("editor-frame-menu").getByRole("menuitem", { name: "Share link…" }).click();
     await expect(invoices).toHaveAttribute("data-selected", "");
     await expect(page.getByTestId("editor-share-links")).toBeVisible();

@@ -615,8 +615,77 @@ test("with nothing selected, ×3 asks for three open options and the run doesn't
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
 });
 
+test("with nothing selected, ×3 draws each option on its own screens; 2 previews B across them; ↵ picks B as one step (#1270 AC3, OP-3)", async ({
+  page,
+}, info) => {
+  test.setTimeout(300_000);
+  await open(page);
+  await expect(page.getByTestId("composer-target")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-x3").click();
+  await page.getByTestId("composer-input").focus();
+  await page.keyboard.type("Add a footer to every screen");
+  const made = page.waitForResponse((r) => r.url().endsWith("/api/variants") && r.request().method() === "POST", { timeout: 180_000 });
+  await page.keyboard.press("Enter");
+  const res = await made;
+  const { variants } = (await res.json()) as { variants: Array<{ id: string; openPlan?: { screens: string[] } }> };
+  expect(variants).toHaveLength(3);
+  // The fake agent plans the shared shell for "every screen": each option changed both screens.
+  for (const v of variants) expect(v.openPlan?.screens).toEqual(["*"]);
+  const strip = page.getByTestId("composer-decide");
+  await expect(strip).toBeVisible({ timeout: 60_000 });
+  const options = strip.getByTestId("composer-decide-option");
+  await expect(options).toHaveCount(3);
+  // Each option is drawn on every screen its plan changed (`*`: both screens), and on none it didn't.
+  const screensOf = (v: (typeof variants)[number]) => {
+    const s = v.openPlan?.screens ?? [];
+    return s.includes("*") ? ["/dashboard", "/invoices"] : ["/dashboard", "/invoices"].filter((r) => s.includes(r));
+  };
+  const counts = variants.map((v) => Math.max(1, screensOf(v).length));
+  const total = counts.reduce((a, b) => a + b, 0);
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(total, { timeout: 60_000 });
+  for (const v of variants) await expect(page.locator(`[data-frame^="option-${v.id}"]`)).toHaveCount(Math.max(1, screensOf(v).length));
+  // 2 previews B: every one of B's frames is lit, A's and C's are dimmed.
+  await page.mouse.click(5, 450);
+  await page.keyboard.press("2");
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
+  const b = variants[1]!.id;
+  await expect(page.locator(`[data-frame^="option-${b}"]:not([data-dim])`)).toHaveCount(counts[1]!);
+  await expect(page.locator('[data-frame^="option-"][data-dim]')).toHaveCount(total - counts[1]!);
+  await expect(page.getByTestId("composer-decide-live")).toHaveText(/^Previewing B/);
+  // B shows on both screens, each in its screen's column (under it, covering neither).
+  const shots = await page.locator(`[data-frame^="option-${b}"]`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().x));
+  expect(shots).toHaveLength(2);
+  expect(Math.abs(shots[0]! - shots[1]!)).toBeGreaterThan(100);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: info.outputPath("composer-unselected-decide.png") });
+  // ↵ picks B as one step: the pick goes to the server, the run lands and every option frame goes.
+  const continued = page.waitForResponse((r) => r.url().endsWith("/api/variants/continue") && r.request().method() === "POST", { timeout: 180_000 });
+  await page.keyboard.press("Enter");
+  expect((await continued).ok()).toBe(true);
+  await expect(page.getByTestId("composer-decide")).toHaveCount(0);
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(0, { timeout: 10_000 });
+});
+
 test("with nothing selected, an image dropped on the composer rides the open run's request to the agent (#1270, OP-3)", async ({ page }, info) => {
   test.setTimeout(120_000);
+  // #1521: keep a copy of each /api/edit stream as the editor reads it. Asking the browser for a streamed body
+  // afterwards (`res.text()`) fails under load with "No data found for resource" once it has dropped the buffer.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __editStreams?: Promise<string>[] };
+    w.__editStreams = [];
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await real(input, init);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.endsWith("/api/edit") || !res.body) return res;
+      const [mine, copy] = res.body.tee();
+      w.__editStreams!.push(new Response(copy).text());
+      return new Response(mine, { status: res.status, statusText: res.statusText, headers: res.headers });
+    };
+  });
   await open(page);
   await expect(page.getByTestId("composer-target")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+k");
@@ -643,14 +712,16 @@ test("with nothing selected, an image dropped on the composer rides the open run
   expect(body.images).toHaveLength(1);
   expect(body.images?.[0]?.mediaType).toBe("image/png");
   expect(body.images?.[0]?.data).toBe(png);
-  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
-  expect(await res.text()).toContain("received 1 image");
-  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count).
+  // This run's own line lands (earlier runs in this daemon have landed too, so not the stack's count). Watched before
+  // the stream is read to its end: a landed line folds away after a while, and under load that came first (#1521).
   const line = page
     .getByTestId("runs-stack")
     .getByTestId("runs-lines")
     .locator('[data-testid="run-card"][aria-label*="Match the overdue rows to this reference"]');
   await expect(line).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  // The agent got it: the fake agent says how many reference images reached it, in the run's stream.
+  const stream = await page.evaluate(() => Promise.all((window as unknown as { __editStreams: Promise<string>[] }).__editStreams));
+  expect(stream.join("\n")).toContain("received 1 image");
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("composer-unselected-image-landed.png") });
 });

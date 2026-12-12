@@ -66,7 +66,7 @@ export function stepIndex(at: number, count: number, dir: 1 | -1): number {
 }
 
 /**
- * The empty canvas's menu, in the board's order: Paste, Add a draft frame, Add a note, then Arrange by flow (and
+ * The empty canvas's menu, in the board's order: Paste, Add a draft (a drawn frame, E16), Add a note, then Arrange by flow (and
  * Rearrange everything, once a frame was moved by hand since the last arrange), Show all
  * connectors, Show hidden connectors, Fit all. Only the ones given a handler show.
  */
@@ -84,7 +84,7 @@ export function emptyCanvasItems(h: {
 }): MenuItem[] {
   return [
     { id: "paste", label: "Paste", keys: "⌘V", run: h.paste },
-    { id: "draft", label: "Add a draft frame", keys: "D", run: h.addDraft },
+    { id: "draft", label: "Add a draft", run: h.addDraft },
     { id: "note", label: "Add a note", keys: "N", run: h.addNote },
     { id: "arrange", label: "Arrange by flow", group: true, run: h.arrange },
     { id: "rearrange", label: "Rearrange everything", run: h.rearrange },

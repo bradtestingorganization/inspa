@@ -52,6 +52,7 @@ import { displayValue, isMixed, parseLength, type FieldValue, type Token } from 
 import { TokenPicker } from "./TokenPicker.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
+import { MotionSection } from "./Motion.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
@@ -265,11 +266,13 @@ export function DesignSections({
 
   const specs = new Map<string, { spec: FieldSpec; list: readonly Token[] }>();
   /** A folded header's summary: its fields' values as they show (token names without dashes, px without the unit). */
-  const sum = (list: readonly FieldSpec[]) =>
+  // `labelled`: a raw number reads as its field's key ("W 51 · H 24", never a bare "51 · 24"; AU-6).
+  const sum = (list: readonly FieldSpec[], labelled = false) =>
     foldSummary(
       list.map((s) => {
         const v = sharedStyles(all, s.read);
-        return isMixed(v) ? "Mixed" : displayValue(v).replace(/^(-?\d*\.?\d+)px$/, "$1");
+        const shown = isMixed(v) ? "Mixed" : displayValue(v).replace(/^(-?\d*\.?\d+)px$/, "$1");
+        return labelled && shown && /^-?\d/.test(shown) ? `${s.label} ${shown}` : shown;
       }),
     );
   const field = (spec: FieldSpec, list: readonly Token[], section: SectionId) => {
@@ -465,7 +468,7 @@ export function DesignSections({
   return (
     <>
       {els.length === 1 && <TextSection el={els[0]!} frame={frame} onDone={target.refresh} />}
-      <Fold section="layout" title="Layout" summary={sum(sizes)} open={folds.isOpen("layout")} onToggle={() => folds.toggle("layout")}>
+      <Fold section="layout" title="Layout" summary={sum(sizes, true)} open={folds.isOpen("layout")} onToggle={() => folds.toggle("layout")}>
         <div className="v-g2">{sizes.map((s) => field(s, NO_TOKENS, "layout"))}</div>
         {flex && (
           <div className="v-g3">
@@ -569,6 +572,16 @@ export function DesignSections({
           )}
         </div>
       </Fold>
+      {els.length === 1 && (
+        <MotionSection
+          el={els[0]!}
+          frame={frame}
+          target={target}
+          open={folds.isOpen("motion")}
+          onToggle={() => folds.toggle("motion")}
+          onEdited={() => folds.edited("motion")}
+        />
+      )}
       {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
       {els.length === 1 && <ImageSection el={els[0]!} onDone={target.refresh} />}
       {els.length === 1 && <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />}

@@ -3,7 +3,20 @@
 // the selection by rewriting the app's pseudo-class rules, without touching source.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installOverlay, previewCss, type OverlayHandle } from "../src/client.js";
-import { ariaIndex, baseRule, canForce, forceSelector, forcedCss, offeredStates, roleOf, scopeProbe, sheetFile, splitSelectors, statePreviewSelector, type SheetLike } from "../src/states.js";
+import {
+  ariaIndex,
+  baseRule,
+  canForce,
+  forceSelector,
+  forcedCss,
+  offeredStates,
+  roleOf,
+  scopeProbe,
+  sheetFile,
+  splitSelectors,
+  statePreviewSelector,
+  type SheetLike,
+} from "../src/states.js";
 import { FORCE_ATTRIBUTE, supportsState, type ComputedStyleMessage, type OverlayToUiMessage } from "../src/protocol.js";
 
 describe("forceSelector (#265)", () => {
@@ -14,9 +27,7 @@ describe("forceSelector (#265)", () => {
   });
 
   it("keeps only the parts of a selector list that use the state", () => {
-    expect(forceSelector(".a:hover, .b, .c:hover .d", "hover")).toBe(
-      '.a[data-inspa-force~="hover"], .c[data-inspa-force~="hover"] .d',
-    );
+    expect(forceSelector(".a:hover, .b, .c:hover .d", "hover")).toBe('.a[data-inspa-force~="hover"], .c[data-inspa-force~="hover"] .d');
     expect(forceSelector(".a, .b", "hover")).toBeNull();
   });
 
@@ -33,13 +44,11 @@ describe("forceSelector (#265)", () => {
   });
 
   it("disabled also turns :enabled off", () => {
-    expect(forceSelector("button:enabled:disabled", "disabled")).toBe(
-      'button:not([data-inspa-force~="disabled"])[data-inspa-force~="disabled"]',
-    );
+    expect(forceSelector("button:enabled:disabled", "disabled")).toBe('button:not([data-inspa-force~="disabled"])[data-inspa-force~="disabled"]');
   });
 
   it("splits selector lists on top-level commas only", () => {
-    expect(splitSelectors(':is(.a, .b):hover, [title="x,y"], .c')).toEqual([':is(.a, .b):hover', '[title="x,y"]', ".c"]);
+    expect(splitSelectors(':is(.a, .b):hover, [title="x,y"], .c')).toEqual([":is(.a, .b):hover", '[title="x,y"]', ".c"]);
   });
 
   it("previews a state's changes only in that state", () => {
@@ -49,9 +58,7 @@ describe("forceSelector (#265)", () => {
       { prop: "background-color", value: "var(--x)", state: "hover" },
     ]);
     expect(css).toContain('[data-inspa-preview="p1"] { padding: 8px !important; }');
-    expect(css).toContain(
-      '[data-inspa-preview="p1"]:hover, [data-inspa-preview="p1"][data-inspa-force~="hover"] { background-color: var(--x) !important; }',
-    );
+    expect(css).toContain('[data-inspa-preview="p1"]:hover, [data-inspa-preview="p1"][data-inspa-force~="hover"] { background-color: var(--x) !important; }');
   });
 
   it("offers disabled only where the element can be disabled", () => {
@@ -76,9 +83,7 @@ describe("forceSelector (#265)", () => {
       ],
     };
     const out = forcedCss([sheet], "hover");
-    expect(out.css).toBe(
-      '.a[data-inspa-force~="hover"] { color: blue; }\n@media (min-width: 600px) { .b[data-inspa-force~="hover"] { color: green; } }',
-    );
+    expect(out.css).toBe('.a[data-inspa-force~="hover"] { color: blue; }\n@media (min-width: 600px) { .b[data-inspa-force~="hover"] { color: green; } }');
     expect(out.rules.map((r) => r.original)).toEqual([".a:hover", ".b:hover"]);
   });
 });
@@ -136,6 +141,34 @@ describe("overlay inspa:force-state (#265)", () => {
     expect(document.querySelector('[data-inspa-overlay="force"]')).toBeNull();
   });
 
+  it("forces the element the UI names when the selection lives in the editor, and follows a rule hot reload adds (#1685)", async () => {
+    // Editor 2 keeps the selection itself: the overlay has none, the message names the element by its stamp.
+    const forceOn = (state: string | null, src?: string) => fromParent({ type: "inspa:force-state", version: 1, state, ...(src ? { src } : {}) });
+    messages = [];
+    forceOn("active", "src/App.tsx:3:5");
+    expect($("d").getAttribute(FORCE_ATTRIBUTE)).toBe("active");
+    expect($("b").hasAttribute(FORCE_ATTRIBUTE)).toBe(false);
+    expect(computed().at(-1)).toMatchObject({ src: "src/App.tsx:3:5", state: "active" });
+    // A :active rule written while Press is pinned arrives by hot reload (Vite replaces the <style>'s text).
+    const sheet = document.querySelector("style[data-vite-dev-id]")!;
+    sheet.textContent += "\n.btn:active { opacity: 0.25; }\n";
+    await new Promise((r) => setTimeout(r, 120));
+    expect($("d").getAttribute(FORCE_ATTRIBUTE)).toBe("active");
+    expect(document.querySelector('[data-inspa-overlay="force"]')!.textContent).toContain('.btn[data-inspa-force~="active"] { opacity: 0.25; }');
+    expect(getComputedStyle($("d")).opacity).toBe("0.25");
+    expect(getComputedStyle($("b")).opacity).not.toBe("0.25");
+    // Letting go clears it.
+    forceOn(null);
+    expect($("d").hasAttribute(FORCE_ATTRIBUTE)).toBe(false);
+    expect(getComputedStyle($("d")).opacity).not.toBe("0.25");
+  });
+
+  it("forces nothing when nothing is selected and the UI names no element", () => {
+    force("active");
+    expect(document.querySelectorAll(`[${FORCE_ATTRIBUTE}]`)).toHaveLength(0);
+    force(null);
+  });
+
   it("moves the forced state with the selection and drops it on deselect", () => {
     overlay.select($("b"));
     force("hover");
@@ -187,9 +220,7 @@ describe("ancestor-driven and ARIA/form states (#368)", () => {
   it("rewrites :checked, :invalid and the aria-* true attributes", () => {
     expect(forceSelector("input:checked + label", "checked")).toBe('input[data-inspa-force~="checked"] + label');
     expect(forceSelector('.switch[aria-checked="true"]', "checked")).toBe('.switch[data-inspa-force~="checked"]');
-    expect(forceSelector(".field:invalid, .field:user-invalid", "invalid")).toBe(
-      '.field[data-inspa-force~="invalid"], .field[data-inspa-force~="invalid"]',
-    );
+    expect(forceSelector(".field:invalid, .field:user-invalid", "invalid")).toBe('.field[data-inspa-force~="invalid"], .field[data-inspa-force~="invalid"]');
     expect(forceSelector('[aria-invalid="true"]', "invalid")).toBe('[data-inspa-force~="invalid"]');
     expect(forceSelector('.acc[aria-expanded="true"] .chevron', "expanded")).toBe('.acc[data-inspa-force~="expanded"] .chevron');
     expect(forceSelector(".acc[aria-expanded=true]", "expanded")).toBe('.acc[data-inspa-force~="expanded"]');
@@ -358,7 +389,10 @@ describe("baseRule (#453)", () => {
   it("is the last one-class rule the element matches, in the app's own stylesheets", () => {
     document.body.innerHTML = `<button id="b" class="btn btn--secondary">Export</button>`;
     const sheets = [
-      sheet("src/components/Button.css", ".btn { padding: 0; } .btn--secondary { color: red; } .btn--secondary:hover { color: blue; } .other { color: green; }"),
+      sheet(
+        "src/components/Button.css",
+        ".btn { padding: 0; } .btn--secondary { color: red; } .btn--secondary:hover { color: blue; } .other { color: green; }",
+      ),
       sheet("node_modules/lib/x.css", ".btn { margin: 0; }"),
       sheet(null, ".btn--secondary { gap: 0; }"),
     ];

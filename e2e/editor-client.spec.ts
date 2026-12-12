@@ -1,23 +1,29 @@
 // Playwright project `editor-client`: client workspaces in the new editor (#278, master doc › PANEL-Actions P2-4, E07
 // SH-9) on the demo, behind `?editor=2`:
-//   1. Today's daemon has no /api/workspaces: the project island shows only the project, and its popover no client.
+//   1. No client workspaces (#1014: the daemon answers 200 with an empty list): the project island shows only the
+//      project, and its popover no client.
 //   2. Under a client (the route answered here, as the engine will): "Acme · Invoices" on the island, the client
 //      truncated at 120 px so the project's name keeps its 180 px, and the client's agent and house rules at the top
 //      of the project popover. No key is ever shown.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
+let cfg = "";
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-editor-client-");
   seedWorkspace(app);
-  const started = await startInspa(app);
+  // #1014: client workspaces are per user; an empty config folder of its own, so the user's own clients never show.
+  cfg = mkdtempSync(join(tmpdir(), "inspa-e2e-client-cfg-"));
+  const started = await startInspa(app, { INSPA_CONFIG_DIR: cfg });
   inspa = started.child;
   baseUrl = started.url;
 });
@@ -25,6 +31,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
+  if (cfg) rmSync(cfg, { recursive: true, force: true });
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
@@ -53,12 +60,15 @@ function underClient(page: Page, name: string) {
   );
 }
 
-test("today's daemon has no workspaces: the island shows just the project, and its popover no client", async ({ page }) => {
+test("no client workspaces: the island shows just the project, and its popover no client", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const answered = page.waitForResponse((r) => r.url().endsWith("/api/workspaces"), { timeout: 30_000 });
   await open(page);
-  expect((await answered).status()).toBe(404);
+  // #1014 (audit #1156): 200 with an empty list, never a 404 and its red console error.
+  const res = await answered;
+  expect(res.status()).toBe(200);
+  expect(await res.json()).toEqual({ current: null, workspaces: [] });
   const name = page.getByTestId("editor-project");
   await expect(name.locator("b")).not.toHaveText("This project");
   await expect(page.getByTestId("editor-client")).toHaveCount(0);
@@ -135,7 +145,7 @@ async function openAgents(page: Page) {
   return page.getByTestId("editor-settings-agents");
 }
 
-test("Settings without workspaces (404): no Client section, the agents stay yours", async ({ page }) => {
+test("Settings without workspaces (an empty list): no Client section, the agents stay yours", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await open(page);

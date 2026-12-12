@@ -109,6 +109,17 @@ describe("makeHtmlPage", () => {
     expect(() => makeHtmlPage(root, { name: "!!" })).toThrow(DraftPageError);
     expect(() => makeHtmlPage(root, { name: "Home", route: "/index.html" })).toThrow(DraftPageError);
   });
+  it("refuses Make it a page (existing) with no-router and writes nothing (#1462)", () => {
+    const index = read("index.html");
+    try {
+      makeHtmlPage(root, { name: "Pricing", route: "/pricing", existing: true });
+      expect.unreachable();
+    } catch (e) {
+      expect((e as DraftPageError).reason).toBe("no-router");
+    }
+    expect(existsSync(path.join(root, "pricing.html"))).toBe(false);
+    expect(read("index.html")).toBe(index);
+  });
   it("with menu, adds one link to the shared menu in the same write", () => {
     const made = makeHtmlPage(root, { name: "Contact", menu: true });
     expect(made.files).toEqual(["contact.html", "components/site-header.html"]);

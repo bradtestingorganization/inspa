@@ -12,6 +12,8 @@
  *   pass a mock.
  */
 
+import { inspaCommand } from "@inspa/protocol";
+
 /** Hidden marker that identifies the sticky comment among a PR's comments. */
 export const DESIGN_CHECK_MARKER = "<!-- inspa-design-check -->";
 
@@ -57,7 +59,11 @@ const KIND_LABELS: Record<string, string> = {
 export function kindLabel(kind: string): string {
   const known = KIND_LABELS[kind];
   if (known) return known;
-  const words = kind.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim().toLowerCase();
+  const words = kind
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[-_]+/g, " ")
+    .trim()
+    .toLowerCase();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Finding";
 }
 
@@ -80,10 +86,7 @@ const cell = (text: string) => text.replace(/\r?\n/g, " ").replace(/\|/g, "\\|")
  * The line with every known token replacement applied, or undefined when nothing can be
  * replaced safely (e.g. React unitless `padding: 12`, which would need quoting).
  */
-export function suggestLine(
-  text: string,
-  findings: readonly Pick<CommentFinding, "kind" | "value" | "suggestion">[],
-): string | undefined {
+export function suggestLine(text: string, findings: readonly Pick<CommentFinding, "kind" | "value" | "suggestion">[]): string | undefined {
   let out = "";
   let cursor = 0;
   let changed = false;
@@ -128,15 +131,13 @@ export function renderComment(findings: readonly CommentFinding[], meta: Comment
   );
   const maxRows = Math.max(1, meta.maxRows ?? 50);
   // Errors first, then by file and line, so the cut-off drops the least important rows.
-  const sorted = [...findings].sort(
-    (a, b) => Number(isError(b)) - Number(isError(a)) || a.file.localeCompare(b.file) || a.line - b.line,
-  );
+  const sorted = [...findings].sort((a, b) => Number(isError(b)) - Number(isError(a)) || a.file.localeCompare(b.file) || a.line - b.line);
   for (const f of sorted.slice(0, maxRows)) {
     const label = cell(kindLabel(f.kind) + (f.message ? `: ${f.message}` : ""));
     const use = f.suggestion ? code(f.kind === "rebuilt-component" ? f.suggestion : cssVar(f.suggestion)) : "—";
     out.push(`| ${isError(f) ? "error" : "warn"} | ${code(`${f.file}:${f.line}`)} | ${label} | ${code(f.value)} | ${use} |`);
   }
-  if (sorted.length > maxRows) out.push("", `…and ${sorted.length - maxRows} more. Run \`npx inspa check\` locally for the full list.`);
+  if (sorted.length > maxRows) out.push("", `…and ${sorted.length - maxRows} more. Run \`${inspaCommand("check")}\` locally for the full list.`);
 
   // Suggested replacements, one block per line that has a safe token swap.
   const byLine = new Map<string, CommentFinding[]>();

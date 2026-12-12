@@ -47,6 +47,8 @@ export * from "./draft-takes.js";
 export * from "./draft-options.js";
 export * from "./decisions.js";
 export * from "./draft-layout.js";
+// Open ×3 option sets (#1309, OP-3): the same arrangement.
+export * from "./open-option-drafts.js";
 // Proposed tokens (#137): the same arrangement, until engine adds `draft-tokens.ts` to index.ts.
 export * from "./draft-tokens.js";
 

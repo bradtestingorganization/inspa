@@ -87,6 +87,148 @@ export function frameAt(scene: Scene, p: Pt): string | null {
   }
 }
 
+/**
+ * The frame a drag of `ids` drops into with the pointer at `p` (WF-2): the deepest frame under it that is not one of the
+ * dragged layers or inside one (a frame never goes into itself), or null for the canvas. A note always lands on the canvas.
+ */
+export function dropTarget(scene: Scene, ids: readonly string[], p: Pt): string | null {
+  if (ids.some((id) => scene.layers[id]?.kind === "note")) return null;
+  const moving = new Set(ids);
+  const inMoving = (id: string) => {
+    for (let l: Layer | undefined = scene.layers[id]; l; l = l.parent ? scene.layers[l.parent] : undefined) if (moving.has(l.id)) return true;
+    return false;
+  };
+  let at: string | null = null;
+  let origin = { x: 0, y: 0 };
+  for (;;) {
+    const next: Layer | undefined = (scene.children[at ?? ""] ?? [])
+      .slice()
+      .reverse()
+      .map((id) => scene.layers[id])
+      .find(
+        (l) => l?.kind === "frame" && !l.hidden && !inMoving(l.id) && contains({ x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h }, p),
+      );
+    if (!next) return at;
+    at = next.id;
+    origin = { x: origin.x + next.box.x, y: origin.y + next.box.y };
+  }
+}
+
+/**
+ * The ops of moving the layers `ids` by `d` canvas px and dropping them into `target` (a frame id, or null for the canvas).
+ * A layer whose parent changes is reparented through the scene's atomic `move` and keeps its place on the canvas (its box
+ * is rebased on the new parent); the rest only move. Locked layers stay, and a layer whose parent is also dragged rides
+ * along with it. Run them in one transaction: one undo step.
+ */
+export function moveOps(scene: Scene, ids: readonly string[], d: Pt, target: string | null | undefined): SceneOp[] {
+  const picked = new Set(ids);
+  const ops: SceneOp[] = [];
+  const base = target ? absOrigin(scene, target) : { x: 0, y: 0 };
+  for (const id of ids) {
+    const l = scene.layers[id];
+    if (!l || l.locked) continue;
+    let up = l.parent ? scene.layers[l.parent] : undefined;
+    while (up && !picked.has(up.id)) up = up.parent ? scene.layers[up.parent] : undefined;
+    if (up) continue; // its parent moves it
+    const abs = absOrigin(scene, id);
+    const to = target === undefined ? (l.parent ?? null) : l.kind === "note" ? null : target; // undefined: each stays put
+    if (to !== (l.parent ?? null)) {
+      ops.push({ op: "move", id, parent: to });
+      ops.push({ op: "update", id, patch: { box: { ...l.box, x: Math.round(abs.x + d.x - base.x), y: Math.round(abs.y + d.y - base.y) } } });
+    } else ops.push({ op: "update", id, patch: { box: { ...l.box, x: Math.round(l.box.x + d.x), y: Math.round(l.box.y + d.y) } } });
+  }
+  return ops;
+}
+
+/** A resize handle: the four corners and the four sides (WF-2). */
+export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+export const HANDLES: readonly Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+/** Which way a handle moves each axis: -1 its low edge, 1 its high edge, 0 neither. */
+export const handleAxes = (h: Handle): { x: -1 | 0 | 1; y: -1 | 0 | 1 } => ({
+  x: h.includes("w") ? -1 : h.includes("e") ? 1 : 0,
+  y: h.includes("n") ? -1 : h.includes("s") ? 1 : 0,
+});
+
+/**
+ * The box `b` resized by dragging handle `h` by `d` (canvas px). ⇧ (`aspect`) keeps its proportions, ⌥ (`centre`) resizes
+ * from the centre; otherwise the opposite edge stays put. Never smaller than 1 px.
+ */
+export function resizeBox(b: Rect, h: Handle, d: Pt, o: { aspect?: boolean; centre?: boolean } = {}): Rect {
+  const { x: sx, y: sy } = handleAxes(h);
+  const k = o.centre ? 2 : 1;
+  let w = b.w + sx * d.x * k;
+  let hh = b.h + sy * d.y * k;
+  if (o.aspect && b.w > 0 && b.h > 0) {
+    const s = sx && sy ? Math.max(w / b.w, hh / b.h) : sx ? w / b.w : hh / b.h;
+    w = b.w * s;
+    hh = b.h * s;
+  }
+  w = Math.max(1, Math.round(w));
+  hh = Math.max(1, Math.round(hh));
+  // The edge opposite the handle stays; the centre stays with ⌥, or on an axis the handle does not move but ⇧ resizes.
+  const place = (lo: number, len: number, next: number, side: number) =>
+    o.centre || side === 0 ? Math.round(lo + (len - next) / 2) : side < 0 ? lo + len - next : lo;
+  return { x: place(b.x, b.w, w, sx), y: place(b.y, b.h, hh, sy), w, h: hh };
+}
+
+/** The ops of resizing the picked layers from their union box `from` to `to`: each scales with it, in one transaction. */
+export function resizeOps(scene: Scene, ids: readonly string[], from: Rect, to: Rect): SceneOp[] {
+  const fx = from.w ? to.w / from.w : 1;
+  const fy = from.h ? to.h / from.h : 1;
+  const picked = new Set(ids);
+  const ops: SceneOp[] = [];
+  for (const id of ids) {
+    const l = scene.layers[id];
+    if (!l || l.locked) continue;
+    let up = l.parent ? scene.layers[l.parent] : undefined;
+    while (up && !picked.has(up.id)) up = up.parent ? scene.layers[up.parent] : undefined;
+    if (up) continue;
+    const abs = absOrigin(scene, id);
+    const po = l.parent ? absOrigin(scene, l.parent) : { x: 0, y: 0 };
+    const x = Math.round(to.x + (abs.x - from.x) * fx - po.x);
+    const y = Math.round(to.y + (abs.y - from.y) * fy - po.y);
+    const box = { ...l.box, x, y, w: Math.max(l.box.w ? 1 : 0, Math.round(l.box.w * fx)), h: Math.max(l.box.h ? 1 : 0, Math.round(l.box.h * fy)) };
+    ops.push({ op: "update", id, patch: { box } });
+  }
+  return ops;
+}
+
+/** The angle in degrees of `p` around `c` (0 to the right, clockwise on screen). */
+export const angleAt = (c: Pt, p: Pt): number => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+
+/** A rotation drag's angle: ⇧ snaps it to 15° steps. Kept in -180..180. */
+export function rotateBy(a0: number, a1: number, snap: boolean): number {
+  let d = a1 - a0;
+  d = ((((d + 180) % 360) + 360) % 360) - 180;
+  return snap ? Math.round(d / 15) * 15 : Math.round(d * 10) / 10;
+}
+
+/** The ops of rotating the picked layers by `deg` about `c` (canvas px): each turns, and its centre swings round `c`. */
+export function rotateOps(scene: Scene, ids: readonly string[], c: Pt, deg: number): SceneOp[] {
+  if (!deg) return [];
+  const picked = new Set(ids);
+  const rad = (deg * Math.PI) / 180;
+  const ops: SceneOp[] = [];
+  for (const id of ids) {
+    const l = scene.layers[id];
+    if (!l || l.locked) continue;
+    let up = l.parent ? scene.layers[l.parent] : undefined;
+    while (up && !picked.has(up.id)) up = up.parent ? scene.layers[up.parent] : undefined;
+    if (up) continue;
+    const abs = absOrigin(scene, id);
+    const po = l.parent ? absOrigin(scene, l.parent) : { x: 0, y: 0 };
+    const mx = abs.x + l.box.w / 2 - c.x;
+    const my = abs.y + l.box.h / 2 - c.y;
+    const nx = c.x + mx * Math.cos(rad) - my * Math.sin(rad);
+    const ny = c.y + mx * Math.sin(rad) + my * Math.cos(rad);
+    const r = (((((l.box.rotation ?? 0) + deg + 180) % 360) + 360) % 360) - 180;
+    const box = { ...l.box, x: Math.round(nx - l.box.w / 2 - po.x), y: Math.round(ny - l.box.h / 2 - po.y), rotation: Math.round(r * 10) / 10 };
+    ops.push({ op: "update", id, patch: { box } });
+  }
+  return ops;
+}
+
 /** The rectangle between two corners, whichever way the drag went. */
 export const rectBetween = (a: Pt, b: Pt): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 
