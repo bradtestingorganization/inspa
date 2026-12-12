@@ -167,7 +167,11 @@ export async function writeTokenToSource(
     writes.set(g, { before, after });
   }
   const changed = [...writes].filter(([, w]) => w.after !== w.before);
-  if (changed.length) assertInDesignerScope(root, changed.map(([f]) => path.join(root, f)));
+  if (changed.length)
+    assertInDesignerScope(
+      root,
+      changed.map(([f]) => path.join(root, f)),
+    );
   // The source first: if the splice of the built file fails, the edit still survives the next build.
   for (const [f, w] of changed) await writeFileAtomic(path.join(root, f), w.after, "utf8");
   const generated = changed.map(([f]) => f).filter((f) => f !== plan.source);
