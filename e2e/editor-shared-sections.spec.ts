@@ -136,7 +136,7 @@ test("a section row selects the first page that has it", async ({ page }) => {
   await row.click();
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-selected", "true");
   // The section itself is selected on that page: the chip, the inspector and the row say so.
-  await expect(page.getByTestId("editor-selchip")).toHaveText("<site-footer>", { timeout: 20_000 });
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<site-footer>", { timeout: 20_000 });
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-footer>");
   await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
   await expect(row).toHaveAttribute("aria-selected", "true");
@@ -154,7 +154,7 @@ test("a section row selects the first page that has it", async ({ page }) => {
   const lastTarget = await panel.getByTestId("screens-section").last().getAttribute("data-frame-id");
   await page.keyboard.press("Enter");
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("editor-selchip")).toHaveText("<button>", { timeout: 20_000 });
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<button>", { timeout: 20_000 });
 });
 
 /** A link in the site header of the frame `frameId`, in page px. */
@@ -201,7 +201,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByTestId("editor-selchip")).toHaveText("<site-header>");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<site-header>");
   // C07's canvas note, the first time a section is selected in this project.
   await expect(page.getByTestId("editor-section-note")).toContainText("<site-header> is a shared section. Edit it once, it changes on all 2 pages.");
   // The inspector: `<site-header>`, the scope "all pages", the partial's path, and Used on lists both pages.
@@ -241,7 +241,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
         await page.mouse.down();
         await page.mouse.up();
         return page
-          .getByTestId("editor-selchip")
+          .getByTestId("editor-selbar-tag")
           .textContent({ timeout: 1000 })
           .catch(() => null);
       },
@@ -300,7 +300,7 @@ async function selectHeader(page: Page, id: string): Promise<void> {
         await page.mouse.down();
         await page.mouse.up();
         return page
-          .getByTestId("editor-selchip")
+          .getByTestId("editor-selbar-tag")
           .textContent({ timeout: 1000 })
           .catch(() => null);
       },
