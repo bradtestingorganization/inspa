@@ -297,6 +297,7 @@ export function resetSelection(): void {
   selectionSource = null;
   tokenPaths.clear();
   ownEdits.clear();
+  typingSince = undefined;
 }
 
 /** The paths the server has said need tokens (it refused a plain location there). */
@@ -339,7 +340,11 @@ export function withSelection(fetchImpl: typeof fetch, catchUpMs = CATCH_UP_MS, 
     const answer = (await res
       .clone()
       .json()
-      .catch(() => null)) as { reason?: unknown; why?: unknown; at?: unknown } | null;
+      .catch(() => null)) as {
+      reason?: unknown;
+      why?: unknown;
+      at?: unknown;
+    } | null;
     if (answer?.reason !== "stale-source" || (answer.why !== "rev" && answer.why !== "mark") || typeof answer.at !== "string" || !sent.has(answer.at))
       return res;
     // The token went out before Inspa's own edit of that file landed on the page (#1754): its hot update
@@ -376,6 +381,58 @@ function untokened(value: unknown, into: Set<string>, depth = 0): void {
   } else if (depth <= 12 && isObject(value)) for (const item of Object.values(value)) untokened(item, into, depth + 1);
 }
 
+/** The locations a URL's query names that no held token covers (`GET /api/text?src=`, #1399). */
+function untokenedQuery(input: RequestInfo | URL, into: Set<string>): void {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const at = url.indexOf("?");
+  if (at < 0) return;
+  const hash = url.indexOf("#", at);
+  for (const value of new URLSearchParams(url.slice(at + 1, hash < 0 ? undefined : hash)).values())
+    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value)) into.add(value);
+}
+
+/** The locations a request names (its query, and its JSON body) that no held token covers. */
+function untokenedIn(input: RequestInfo | URL, body: unknown, query: boolean): Set<string> {
+  const missing = new Set<string>();
+  if (query) untokenedQuery(input, missing);
+  if (typeof body === "string") {
+    try {
+      untokened(JSON.parse(body), missing);
+    } catch {
+      // not JSON: no locations to prove
+    }
+  }
+  return missing;
+}
+
+/** Whether `res` is the server's refusal of a plain location on a route that needs its token. */
+async function refusedForToken(res: Response): Promise<boolean> {
+  if (res.status !== 409 || typeof res.clone !== "function") return false;
+  const answer = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { reason?: unknown; why?: unknown } | null;
+  return answer?.reason === "stale-source" && answer.why === "no-token";
+}
+
+/** When a frame last offered an element's text for typing (`inspa:text-request`), until it says the typing ended. */
+let typingSince: number | undefined;
+/** Most a text request holds proofs back for, should the typing never begin (the host refused it) or its end never come. */
+const TYPING_MS = 60_000;
+const typingInFrame = (): boolean => typingSince !== undefined && Date.now() - typingSince < TYPING_MS;
+
+/**
+ * A frame's text editing, as its messages tell it: proofs wait while the designer types (see `proveLocations`).
+ * `source` is the message's `event.source`: a page-scan frame's `inspa:ready` does not end the canvas frame's typing (#1615).
+ */
+export function noteTyping(data: unknown, source?: unknown): void {
+  if (!isObject(data) || typeof data.type !== "string") return;
+  if (isIgnoredFrameWindow(source)) return;
+  if (data.type === "inspa:text-request") typingSince = Date.now();
+  else if (data.type === "inspa:text-commit" || data.type === "inspa:text-cancel" || data.type === "inspa:ready" || data.type === "inspa:deselect")
+    typingSince = undefined;
+}
+
 /** How long a location waits for the page's proof (see `proveLocations`). */
 const PROOF_WAIT_MS = 1500;
 
@@ -389,10 +446,19 @@ const PROOF_WAIT_MS = 1500;
 async function proveLocations(locations: Set<string>): Promise<boolean> {
   // A page-scan frame is not on the canvas: it is never asked (and its answer would not be heard).
   const frames = typeof document === "undefined" ? [] : [...document.querySelectorAll("iframe")].filter((frame) => !isIgnoredFrameWindow(frame.contentWindow));
-  if (!frames.length) return false;
+  // A proof selects the location in the frame: never while the designer types in it (#1399), which would end the typing.
+  if (!frames.length || typingInFrame()) return false;
   // One at a time: each `inspa:select` replaces the held tokens whole, so the proofs are collected and put back together.
   const proven = new Map<string, string>();
   for (const src of locations) {
+    // The page's proof of an element gives its call site's token too (#1399): a location an earlier proof gave is not asked again.
+    const given = tokens.get(src);
+    if (given !== undefined) {
+      proven.set(src, given);
+      continue;
+    }
+    // Typing may have begun while an earlier location was proven: what is left is not asked (it would end the typing).
+    if (typingInFrame()) break;
     const waiting = newTokenFor(src, undefined, PROOF_WAIT_MS);
     for (const frame of frames) {
       try {
@@ -412,30 +478,38 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
 /** One request, bound to the selection as it is when it is made (see `withSelection`). */
 function sendOnce(fetchImpl: typeof fetch): typeof fetch {
   return async (rawInput, rawInit) => {
-    if (!tokens.size) return fetchImpl(rawInput, rawInit);
+    const path = pathOf(rawInput);
+    if (!tokens.size && !tokenPaths.has(path)) {
+      // Nothing held (Editor 2 selects through the overlay's boxes, with no `inspa:select`) and the server has not
+      // asked for tokens on this path: the request goes as it was given. If the server refuses its plain location
+      // (a project without the build plugin, #1399, #1586), the page proves what the request names and it goes bound.
+      const res = await fetchImpl(rawInput, rawInit);
+      if (!(await refusedForToken(res))) return res;
+      tokenPaths.add(path);
+      // Its locations may have been proven while it went (another request's proof): then it goes bound at once.
+      const missing = untokenedIn(rawInput, rawInit?.body, true);
+      if (missing.size ? !(await proveLocations(missing)) : !tokens.size) return res;
+    }
     const [input, headed] = withTokensHeader(rawInput, rawInit);
     const renewed = typeof headed?.body === "string" ? renewBody(headed.body) : headed?.body;
     const init = renewed === headed?.body ? headed : { ...headed, body: renewed };
-    const path = pathOf(input);
-    // A location of the body the selection holds no token for is proven again by the page first (see `proveLocations`);
-    // a request that got one goes bound at once, as the paths the server has refused a plain location on do.
-    let proved = false;
-    if (typeof init?.body === "string") {
-      const missing = new Set<string>();
-      try {
-        untokened(JSON.parse(init.body), missing);
-      } catch {
-        // not JSON: no locations to prove
-      }
-      if (missing.size) proved = await proveLocations(missing);
-    }
+    // A location of the request the selection holds no token for is proven again by the page first (see `proveLocations`):
+    // those of its body always, those of its query (a read like `GET /api/text?src=`) on a path the server has asked tokens
+    // on. A request that got one goes bound at once, as the paths the server has refused a plain location on do.
+    const missing = untokenedIn(input, init?.body, tokenPaths.has(path));
+    const proved = missing.size ? await proveLocations(missing) : false;
     // The request is bound now, from the selection as it is when the request is made: if it has
     // to go again, what goes is this, not whatever the selection has become by then.
     const url = typeof input === "string" ? bindUrl(input) : input;
     const body = typeof init?.body === "string" ? bindBody(init.body) : init?.body;
     const bound = async (): Promise<Response> => {
       const res =
-        url === input && body === init?.body ? await fetchImpl(input, init) : await fetchImpl(url, { ...init, ...(body === undefined ? {} : { body }) });
+        url === input && body === init?.body
+          ? await fetchImpl(input, init)
+          : await fetchImpl(url, {
+              ...init,
+              ...(body === undefined ? {} : { body }),
+            });
       noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
       return res;
     };
@@ -443,17 +517,24 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
     const res = await fetchImpl(input, init);
     // An edit that held a location to the header's token tells its new token here too.
     noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
-    if (res.status !== 409 || typeof res.clone !== "function") return res;
-    const answer = (await res
-      .clone()
-      .json()
-      .catch(() => null)) as { reason?: unknown; why?: unknown } | null;
-    if (answer?.reason !== "stale-source" || answer.why !== "no-token") return res;
+    if (!(await refusedForToken(res))) return res;
     tokenPaths.add(path);
+    // The query's locations the selection holds no token for are proven now (#1399); what was bound goes otherwise.
+    const query = untokenedIn(input, undefined, true);
+    if (typeof input === "string" && query.size && (await proveLocations(query))) {
+      const proven = bindUrl(input);
+      const res2 = await fetchImpl(proven, {
+        ...init,
+        ...(body === undefined ? {} : { body }),
+      });
+      noteSelectionUpdate(res2.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
+      return res2;
+    }
     return bound();
   };
 }
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("message", (event) => noteFrameMessage(event.data, event.source));
+  window.addEventListener("message", (event) => noteTyping(event.data, event.source));
 }

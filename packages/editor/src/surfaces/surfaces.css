@@ -398,3 +398,37 @@
     opacity: 1;
   }
 }
+
+/* SF-6 build banner's Show (#1728): the whole error under the banner, in the next row of the slot. */
+.ed-build-detail {
+  grid-row: 2;
+  justify-self: center;
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 240px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+  color: var(--ink-2);
+  pointer-events: auto;
+}
+.ed-build-detail pre {
+  margin: 0;
+  font: var(--fw-regular) 11.5px / 16px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ed-build-detail-where {
+  display: block;
+  margin-top: 8px;
+  font: var(--fw-medium) 11.5px / 16px var(--mono);
+  color: var(--ink);
+}
+/* It comes down from the banner on the 120 ms fade with a short drop (transform and opacity only); reduced motion: none. */
+@keyframes ed-build-detail-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-build-detail { animation: ed-build-detail-in var(--dur-fade) var(--ease-out); }
+}
