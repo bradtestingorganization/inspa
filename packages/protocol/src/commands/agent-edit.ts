@@ -227,6 +227,11 @@ const DoneEventShape = {
   headline: z.string().optional(),
   outOfScope: OutOfScopeSchema.optional(),
   usage: AgentUsageSchema.optional(),
+  /**
+   * Credit (#141): the adapter that ran (`claude`, `openai`, `cursor`, `fake`) and the model it ran on (the provider's
+   * report first, else the one it was asked for). The session adds the person to the step.
+   */
+  author: z.object({ agent: z.string(), model: z.string().optional() }).optional(),
   timing: SessionStepTimingSchema.optional(),
   /** The scoped run was retried as the open task. */
   widened: z.boolean().optional(),
@@ -271,6 +276,8 @@ const EditEventSchemas = [
     summary: z.string(),
     /** What the agent was given (core `EditContext`). */
     context: ReadyContextSchema,
+    /** The saved project context (`inspa/context/`) the run was told about, root-relative. */
+    used: z.array(z.string()).optional(),
     /** A screen run (#1138, SR-2): the files it may edit (the screen's page, its exclusive imports and their stylesheets). */
     scope: z.array(z.string()).optional(),
   }),
@@ -316,6 +323,9 @@ const ErrorEventSchema = z.object({
 
 /** One event of an edit job as core `runEdit` yields it. */
 export const EditEventSchema = z.discriminatedUnion("type", [...EditEventSchemas, z.object(DoneEventShape), ErrorEventSchema]);
+
+/** One event of an edit job (core `EditEvent` is this type: one schema, no hand-kept copy, #1771). */
+export type EditEvent = z.infer<typeof EditEventSchema>;
 
 /** One line of the NDJSON answer: the thread entry's id first, then a new screen's prototype, then the edit's events. */
 export const EditStreamLineSchema = z.discriminatedUnion("type", [

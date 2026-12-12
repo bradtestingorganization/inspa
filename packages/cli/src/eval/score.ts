@@ -4,27 +4,10 @@
  * committed baseline. `./run.ts` does the running; everything here is tested on its own (`score.test.ts`).
  */
 
-/** What the edit's terminal event carries that the eval reads (a structural subset of core's `EditEvent`). */
-export interface EvalEvent {
-  type: string;
-  files?: string[];
-  diffs?: Array<{ file: string; diff: string }>;
-  summary?: string;
-  message?: string;
-  error?: string;
-  needsApproval?: unknown;
-  outOfScope?: { reverted: string[]; kept: string[] };
-  usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; model?: string };
-  check?: {
-    retried: boolean;
-    marked: boolean;
-    result: {
-      findings: Array<{ kind: string; blocking: boolean; message?: string }>;
-      score: { tokens: number; components: number; raw: number; share?: number };
-    };
-  };
-  durationMs?: number;
-}
+import type { EditEvent } from "@inspa/protocol";
+
+/** runEdit's terminal event, as the eval reads it: the protocol's own `done` or `error` event (#1771), not a copy. */
+export type EvalEvent = Extract<EditEvent, { type: "done" | "error" }>;
 
 /**
  * One task as the eval runs it: the prompt, and the element it is aimed at (`file:line:column` of its opening tag), or
@@ -167,14 +150,14 @@ export function diffTouches(diff: string, span: { start: number; end: number }):
  */
 export function taskRecord(task: EvalTask, event: EvalEvent | null, source: string | null): TaskRecord {
   const base = { id: task.id, set: task.set, kind: task.kind };
-  const usage = event?.usage;
+  const usage = event?.type === "done" ? event.usage : undefined;
   const tokens = { input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0 };
   const costUsd = typeof usage?.costUsd === "number" ? usage.costUsd : null;
   const durationMs = event?.durationMs ?? 0;
   if (!event || event.type !== "done" || event.needsApproval || !(event.files ?? []).length) {
     const error =
       !event || event.type !== "done"
-        ? String(event?.message ?? event?.error ?? "no result").split("\n")[0]!
+        ? String(event?.message ?? "no result").split("\n")[0]!
         : event.needsApproval
           ? "held for approval"
           : "no file changed";
