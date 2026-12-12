@@ -78,8 +78,9 @@ test("a held open run shows its plan and the planned screen's aura while held, t
   await expect(aura("Dashboard")).toHaveCount(0);
   const planned = await plan.getByTestId("run-plan-item").first().getAttribute("title");
   expect(planned).toBeTruthy();
-  // Still held a moment later: nothing landed, nothing written.
-  await page.waitForTimeout(1500);
+  // Held: the run is still running (the fake agent waits on the hold file before it writes), nothing landed, nothing
+  // written. The hold, not a clock, keeps it there, so this is a state wait, not a sleep.
+  await expect(line).toHaveAttribute("data-status", "running");
   await expect(stack).not.toHaveAttribute("data-landed", /[1-9]/);
   await expect(aura("Invoices").first()).toBeVisible();
   expect(readFileSync(join(app, planned!), "utf8")).not.toContain(OPEN_LINE);

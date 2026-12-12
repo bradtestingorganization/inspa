@@ -359,6 +359,8 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
     // Rearrange everything is offered now, and moves it into its place.
     menu = await openCanvasMenu(page);
     await expect(menu.getByRole("menuitem")).toHaveText([
+      "Paste⌘V",
+      "Add a draft",
       "Add a noteN",
       "Arrange by flow",
       "Rearrange everything",
@@ -814,9 +816,13 @@ test.describe("Canvas notes (FR-16)", () => {
     const dash = page.locator('[data-frame="s1"]');
     const fb = (await dash.boundingBox())!;
     // N is the Draw tool's sticky note now; this note is the menu's "Add a note", put where the pointer last was: the
-    // menu opens on empty canvas, the pointer moves onto Dashboard, and ↵ runs its first item.
+    // menu opens on empty canvas (Paste, Add a draft, Add a note: E03 SH-1), ↓ ↓ ↓ highlights Add a note, the pointer
+    // moves onto Dashboard, and ↵ runs it.
     await page.mouse.click(5, 895, { button: "right" });
-    await expect(page.getByTestId("editor-context-menu").getByRole("menuitem").first()).toHaveText(/^Add a note/);
+    const ctx = page.getByTestId("editor-context-menu");
+    await expect(ctx.getByRole("menuitem").nth(2)).toHaveText(/^Add a note/);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await expect(ctx.getByTestId("editor-ctx-note")).toHaveAttribute("data-highlighted", "");
     await page.mouse.move(fb.x + 30, fb.y + 30);
     await page.keyboard.press("Enter");
     const note = page.getByTestId("editor-note");
