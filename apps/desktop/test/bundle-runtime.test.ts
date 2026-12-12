@@ -32,7 +32,8 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "inspa-bundle-test-"));
   // Node's layout, in miniature: bin/node, lib/node_modules/{npm,corepack} and files the bundle leaves out.
   const src = join(root, "src", NAME);
-  for (const d of ["bin", "lib/node_modules/npm/bin", "lib/node_modules/corepack/dist", "include/node", "share/man"]) mkdirSync(join(src, d), { recursive: true });
+  for (const d of ["bin", "lib/node_modules/npm/bin", "lib/node_modules/corepack/dist", "include/node", "share/man"])
+    mkdirSync(join(src, d), { recursive: true });
   writeFileSync(join(src, "bin", "node"), `#!/bin/sh\necho v${VERSION}\n`);
   chmodSync(join(src, "bin", "node"), 0o755);
   writeFileSync(join(src, "lib/node_modules/npm/bin/npm-cli.js"), "");
@@ -94,7 +95,9 @@ function lockWith(sum: string, version = VERSION): string {
 /** Runs the script as a child (the server is in this process, so not spawnSync). The first of a repeated flag wins. */
 function bundleRun(args: string[]): Promise<{ code: number | null; out: string }> {
   return new Promise((ok) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args, "--target", "aarch64-apple-darwin", "--runtime-only", "--no-check"], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [SCRIPT, ...args, "--target", "aarch64-apple-darwin", "--runtime-only", "--no-check"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -109,14 +112,26 @@ describe("bundle-runtime.mjs", () => {
     expect(r.out).toContain("SHA-256 ok");
     expect(r.code).toBe(0);
     const rt = join(out, "runtime");
-    for (const f of ["bin/node", "bin/npm", "bin/npx", "bin/corepack", "lib/node_modules/npm/bin/npm-cli.js", "lib/node_modules/corepack/dist/corepack.js", "LICENSE"]) {
+    for (const f of [
+      "bin/node",
+      "bin/npm",
+      "bin/npx",
+      "bin/corepack",
+      "lib/node_modules/npm/bin/npm-cli.js",
+      "lib/node_modules/corepack/dist/corepack.js",
+      "LICENSE",
+    ]) {
       expect(existsSync(join(rt, f)), f).toBe(true);
     }
     expect(existsSync(join(rt, "include"))).toBe(false);
     expect(existsSync(join(rt, "share"))).toBe(false);
     const shim = readFileSync(join(rt, "bin", "npm"), "utf8");
     expect(shim).toContain('exec "$d/node" "$d/../lib/node_modules/npm/bin/npm-cli.js" "$@"');
-    expect(spawnSync(join(rt, "bin", "node")).stdout.toString().trim()).toBe(`v${VERSION}`);
+    expect(
+      spawnSync(join(rt, "bin", "node"))
+        .stdout.toString()
+        .trim(),
+    ).toBe(`v${VERSION}`);
     // No Mach-O in the stand-in; the inventory exists and is empty.
     expect(readFileSync(join(out, "macho.txt"), "utf8")).toBe("");
     expect(readdirSync(out).filter((f) => f.endsWith(".partial"))).toEqual([]);
@@ -169,10 +184,16 @@ describe("bundle-runtime.mjs", () => {
   });
 
   it("knows the agent executable packages, and not the SDKs", () => {
-    for (const n of ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "@anthropic-ai/claude-agent-sdk-linux-x64-musl", "@openai/codex-darwin-arm64", "@openai/codex-darwin-x64"]) {
+    for (const n of [
+      "@anthropic-ai/claude-agent-sdk-darwin-arm64",
+      "@anthropic-ai/claude-agent-sdk-linux-x64-musl",
+      "@openai/codex-darwin-arm64",
+      "@openai/codex-darwin-x64",
+    ]) {
       expect(bundle.isAgentExecutablePackage(n), n).toBe(true);
     }
-    for (const n of ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk", "@openai/codex", "@anthropic-ai/sdk"]) expect(bundle.isAgentExecutablePackage(n), n).toBe(false);
+    for (const n of ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk", "@openai/codex", "@anthropic-ai/sdk"])
+      expect(bundle.isAgentExecutablePackage(n), n).toBe(false);
   });
 
   it("finds nested packages, prunes maps and declarations, and finds Mach-O by `file`", () => {
@@ -234,7 +255,15 @@ describe("bundle-runtime.mjs, the Windows target", () => {
     expect(r.out).toContain("SHA-256 ok");
     expect(r.code).toBe(0);
     const rt = join(out, "runtime");
-    for (const f of ["node.exe", "npm.cmd", "npx.cmd", "corepack.cmd", "node_modules/npm/bin/npm-cli.js", "node_modules/corepack/dist/corepack.js", "LICENSE"]) {
+    for (const f of [
+      "node.exe",
+      "npm.cmd",
+      "npx.cmd",
+      "corepack.cmd",
+      "node_modules/npm/bin/npm-cli.js",
+      "node_modules/corepack/dist/corepack.js",
+      "LICENSE",
+    ]) {
       expect(existsSync(join(rt, f)), f).toBe(true);
     }
     expect(existsSync(join(rt, "nodevars.bat"))).toBe(false);
@@ -286,14 +315,19 @@ describe("bundle-runtime.mjs, QA of #1656", () => {
     const dir = mkdtempSync(join(root, "tmp-"));
     // A pid that is not running: one past the highest a short-lived child just had is not guaranteed, so use a child that exited.
     const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
-    for (const n of [`inspa-runtime-${dead}-abc`, `inspa-bundle-check-${dead}-x`, `inspa-runtime-${process.ppid}-live`, "inspa-runtime-notapid", "other"]) mkdirSync(join(dir, n));
+    for (const n of [`inspa-runtime-${dead}-abc`, `inspa-bundle-check-${dead}-x`, `inspa-runtime-${process.ppid}-live`, "inspa-runtime-notapid", "other"])
+      mkdirSync(join(dir, n));
     expect(bundle.cleanStaleTemp(dir).sort()).toEqual([`inspa-bundle-check-${dead}-x`, `inspa-runtime-${dead}-abc`]);
     expect(readdirSync(dir).sort()).toEqual(["other", `inspa-runtime-${process.ppid}-live`, "inspa-runtime-notapid"].sort());
   });
 
   it("Ctrl-C during the download leaves no partial output and no temporary folder", async () => {
     const out = join(root, "sigint");
-    const child = spawn(process.execPath, [SCRIPT, "--out", out, "--lock", lockWith(sha), "--dist-url", `${base}/stall`, "--target", "aarch64-apple-darwin", "--runtime-only", "--no-check"], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(
+      process.execPath,
+      [SCRIPT, "--out", out, "--lock", lockWith(sha), "--dist-url", `${base}/stall`, "--target", "aarch64-apple-darwin", "--runtime-only", "--no-check"],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
     let text = "";
     child.stdout.on("data", (d) => (text += d));
     child.stderr.on("data", (d) => (text += d));
@@ -310,10 +344,32 @@ describe("bundle-runtime.mjs, QA of #1656", () => {
   });
 });
 
+describe("bundle-runtime.mjs, the packages the app installs", () => {
+  it("packs every workspace package a packed package depends on, after it (else npm asks the registry: #1645)", () => {
+    const product = fileURLToPath(new URL("../../../", import.meta.url));
+    const list: [string, string][] = bundle.PACKAGES;
+    const names = list.map(([n]) => n);
+    const workspace = (d: string) => d === "inspa" || d.startsWith("@inspa/");
+    for (const [name, dir] of list) {
+      const pkg = JSON.parse(readFileSync(join(product, dir, "package.json"), "utf8"));
+      expect(pkg.name).toBe(name);
+      for (const dep of Object.keys(pkg.dependencies ?? {}).filter(workspace)) {
+        expect(names, `${name} depends on ${dep}`).toContain(dep);
+        expect(names.indexOf(dep), `${dep} builds before ${name}`).toBeLessThan(names.indexOf(name));
+      }
+    }
+  });
+});
+
 describe("update-runtime.mjs", () => {
   it("reads SHASUMS256.txt and writes every target's sum", () => {
     const sums = update.parseShasums(
-      ["a".repeat(64) + "  node-v24.9.0-darwin-arm64.tar.xz", "b".repeat(64) + "  node-v24.9.0-darwin-x64.tar.xz", "c".repeat(64) + "  node-v24.9.0-win-x64.zip", "junk"].join("\n"),
+      [
+        "a".repeat(64) + "  node-v24.9.0-darwin-arm64.tar.xz",
+        "b".repeat(64) + "  node-v24.9.0-darwin-x64.tar.xz",
+        "c".repeat(64) + "  node-v24.9.0-win-x64.zip",
+        "junk",
+      ].join("\n"),
     );
     expect(sums["node-v24.9.0-win-x64.zip"]).toBe("c".repeat(64));
     const lock = update.nextLock({ node: { version: "24.1.0", note: "see https://nodejs.org/dist/v24.1.0/SHASUMS256.txt", sha256: {} } }, "24.9.0", sums);
@@ -327,10 +383,19 @@ describe("update-runtime.mjs", () => {
   });
 
   it("never takes a version that is not x.y.z, from index.json or the command line, or a file name with a folder in it", async () => {
-    const hostile = [{ version: "v24.99.0/../../../tmp/x;$(id)", lts: "Krypton" }, { version: "v24.3.0", lts: "Krypton" }];
+    const hostile = [
+      { version: "v24.99.0/../../../tmp/x;$(id)", lts: "Krypton" },
+      { version: "v24.3.0", lts: "Krypton" },
+    ];
     expect(update.newestOf(hostile, "24")).toBe("24.3.0");
     expect(() => update.newestOf(hostile, "24/..")).toThrow(/not a major/);
-    const sums = update.parseShasums(["a".repeat(64) + "  ../../evil.tar.xz", "b".repeat(64) + "  dir/node-v24.3.0-darwin-arm64.tar.xz", "c".repeat(64) + "  node-v24.3.0-darwin-x64.tar.xz"].join("\n"));
+    const sums = update.parseShasums(
+      [
+        "a".repeat(64) + "  ../../evil.tar.xz",
+        "b".repeat(64) + "  dir/node-v24.3.0-darwin-arm64.tar.xz",
+        "c".repeat(64) + "  node-v24.3.0-darwin-x64.tar.xz",
+      ].join("\n"),
+    );
     expect(Object.keys(sums)).toEqual(["node-v24.3.0-darwin-x64.tar.xz"]);
     expect(() => update.tarballName("24.3.0/../x", bundle.TARGETS["aarch64-apple-darwin"])).toThrow(/not a Node version/);
     expect(() => update.nextLock({ node: { version: "24.1.0" } }, "24.1.0;rm", {})).toThrow(/not a Node version/);
@@ -341,11 +406,21 @@ describe("update-runtime.mjs", () => {
   });
 
   it("refuses to go down from the pinned version unless --allow-downgrade", async () => {
-    routes.set("/v24.4.0/SHASUMS256.txt", (res) => res.end(["d".repeat(64) + "  node-v24.4.0-darwin-arm64.tar.xz", "e".repeat(64) + "  node-v24.4.0-darwin-x64.tar.xz", "f".repeat(64) + "  node-v24.4.0-win-x64.zip"].join("\n")));
+    routes.set("/v24.4.0/SHASUMS256.txt", (res) =>
+      res.end(
+        [
+          "d".repeat(64) + "  node-v24.4.0-darwin-arm64.tar.xz",
+          "e".repeat(64) + "  node-v24.4.0-darwin-x64.tar.xz",
+          "f".repeat(64) + "  node-v24.4.0-win-x64.zip",
+        ].join("\n"),
+      ),
+    );
     const lock = lockWith(sha, "24.5.0");
     const run = (...extra: string[]) =>
       new Promise<{ code: number | null; out: string }>((ok) => {
-        const c = spawn(process.execPath, [UPDATE, "24.4.0", "--lock", lock, "--no-download", "--dry-run", "--dist-url", base, ...extra], { stdio: ["ignore", "pipe", "pipe"] });
+        const c = spawn(process.execPath, [UPDATE, "24.4.0", "--lock", lock, "--no-download", "--dry-run", "--dist-url", base, ...extra], {
+          stdio: ["ignore", "pipe", "pipe"],
+        });
         let out = "";
         c.stdout.on("data", (d) => (out += d));
         c.stderr.on("data", (d) => (out += d));
@@ -362,7 +437,11 @@ describe("update-runtime.mjs", () => {
   });
 
   it("picks the newest LTS of a major from index.json", () => {
-    const index = [{ version: "v25.1.0", lts: false }, { version: "v24.3.0", lts: "Krypton" }, { version: "v24.2.0", lts: "Krypton" }];
+    const index = [
+      { version: "v25.1.0", lts: false },
+      { version: "v24.3.0", lts: "Krypton" },
+      { version: "v24.2.0", lts: "Krypton" },
+    ];
     expect(update.newestOf(index, "24")).toBe("24.3.0");
     expect(() => update.newestOf(index, "25")).toThrow(/no LTS release/);
   });

@@ -99,7 +99,7 @@ class Jobs(unittest.TestCase):
     def test_render_says_each_number(self):
         out = cm.render(self.m, "last 7 days")
         for want in ("push to green p75: 30.0 min", "success-path p75: 18.0 min", "all-runs p75: 14.0 min",
-                     "first-pass green rate: 25%", "required jobs: 6", "job queue wait p75: 4.0 min",
+                     "first-pass green rate: 25%", "required jobs: 3", "job queue wait p75: 4.0 min",
                      "red runs by failing required job: perf 2, e2e (3) 1"):
             self.assertIn(want, out)
 
@@ -426,6 +426,40 @@ class MergeCheck(unittest.TestCase):
             "packages/ui/src/broken.test.ts",
         ])
 
+    def test_runs_per_merged_pr(self):
+        # #1642: 6 runs over 4 merged PRs; #10, #11, #12 were checked in a run, #10 and #11 in a batch, #99 in none.
+        m = cm.merge_check(MC_RUNS, MC_STEPS, merged=[10, 11, 12, 99])
+        self.assertEqual(m["per_merged_pr"], {"merged": 4, "runs_per_merged": 1.5, "checked": 3, "batched": 2})
+        self.assertIn("merge-check runs per merged PR: 1.5 (6 runs, 4 PRs merged; 3 of them checked in a run, 2 in a "
+                      "batch)", cm.render_merge_check(m))
+        self.assertIsNone(self.m["per_merged_pr"])  # not read: no line
+        self.assertNotIn("per merged PR", cm.render_merge_check(self.m))
+        none = cm.merge_check(MC_RUNS, MC_STEPS, merged=[])
+        self.assertIn("merge-check runs per merged PR: - (6 runs, 0 PRs merged", cm.render_merge_check(none))
+
+    def test_fetch_merged_reads_closed_pulls_until_one_was_updated_before_the_window(self):
+        calls = []
+
+        def pr(n, merged, updated):
+            return {"number": n, "merged_at": merged, "updated_at": updated}
+
+        page1 = [pr(i, "2026-12-11T12:00:00Z", "2026-12-11T12:00:00Z") for i in range(100)]
+        page1[5]["merged_at"] = None  # closed without merging
+        page2 = [pr(200, "2026-12-11T10:30:00Z", "2026-12-11T10:30:00Z"),
+                 pr(201, "2026-12-11T09:00:00Z", "2026-12-11T11:00:00Z"),  # merged before the window, updated in it
+                 pr(202, "2026-12-10T09:00:00Z", "2026-12-10T09:00:00Z")] + \
+            [pr(300 + i, "2026-12-10T08:00:00Z", "2026-12-10T08:00:00Z") for i in range(97)]
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            return {1: page1, 2: page2}.get(int(path.rsplit("page=", 1)[1]), [])
+
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"):
+            got = cm.fetch_merged("2026-12-11T10:00:00Z")
+        self.assertEqual(got, [i for i in range(100) if i != 5] + [200])
+        self.assertEqual(len(calls), 2)  # page 2 ends before the window: no page 3
+        self.assertIn("pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1", calls[0])
+
     def test_main_reads_the_log_of_check_reds_only(self):
         logs = []
 
@@ -544,3 +578,58 @@ class RunnerMinutes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def group_run(rid, pr, status, conclusion, started=T(0), updated=T(10), base="main"):
+    return {"id": rid, "event": "merge_group", "status": status, "conclusion": conclusion, "created_at": started,
+            "run_started_at": started, "updated_at": updated,
+            "head_branch": f"gh-readonly-queue/{base}/pr-{pr}-{rid:040x}"}
+
+
+# #1737: #10 built three times (red, cancelled as stale, green), #11 twice (red, still running), #12 once on a base
+# with a slash in it (cancelled as stale while queued, 1 min).
+GROUP_RUNS = [group_run(1, 10, "completed", "failure"), group_run(2, 10, "completed", "cancelled", T(10), T(12)),
+              group_run(3, 10, "completed", "success", T(12), T(30)), group_run(4, 11, "completed", "failure"),
+              group_run(5, 11, "in_progress", None), group_run(6, 12, "completed", "cancelled", T(0), T(1), "rel/1")]
+
+
+class MergeGroup(unittest.TestCase):
+    def test_counts_outcomes_minutes_and_builds_per_pr(self):
+        m = cm.merge_group(GROUP_RUNS)
+        self.assertEqual(m["runs"], 6)
+        self.assertEqual(m["outcomes"], {"success": 1, "failure": 2, "cancelled": 2, "other": 0})
+        self.assertEqual(m["running"], 1)
+        self.assertEqual(m["wall_minutes"], 10 + 2 + 18 + 10 + 1)
+        self.assertIsNone(m["runner_minutes"])
+        self.assertEqual((m["prs"], m["prs_green"]), (3, 1))
+        self.assertEqual(m["builds_per_pr"], {1: 1, 2: 1, 3: 1})
+        self.assertEqual(m["most_built"][0], ("10", 3))
+
+    def test_runner_minutes_from_the_jobs_read(self):
+        jobs = {1: [job("check", "failure", T(1), T(9)), job("perf", "success", T(2), T(8))],
+                3: [job("check", "success", T(13), T(25))]}
+        m = cm.merge_group(GROUP_RUNS, jobs)
+        self.assertEqual((m["runner_minutes"], m["runner_minutes_runs"]), (8 + 6 + 12, 2))
+
+    def test_render(self):
+        text = cm.render_merge_group(cm.merge_group(GROUP_RUNS))
+        self.assertIn("merge-group runs (ci.yml): 6 (1 green, 2 red, 2 cancelled as stale, 1 still queued or running)",
+                      text)
+        self.assertIn("PRs built: 3 (1 with a green group)", text)
+        self.assertIn("most built: #10 3x", text)
+
+    def test_main_prints_the_section_from_one_unfiltered_list_call(self):
+        paths = []
+
+        def gh(method, path, body=None, ok404=False):
+            paths.append(path)
+            return {"workflow_runs": GROUP_RUNS if "event=merge_group" in path else []}
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(cm.board, "gh", gh), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--merge-group"]), 0)
+        group = [p for p in paths if "event=merge_group" in p]
+        self.assertEqual(len(group), 1)
+        self.assertNotIn("status=", group[0])  # queued and running runs count too
+        self.assertIn("merge-group runs (ci.yml): 6", out.getvalue())
