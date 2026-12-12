@@ -378,6 +378,57 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     }
   });
 
+  it("answers a new v with the shot of the same source under another v, never another source's (#1631)", async () => {
+    const urls: string[] = [];
+    let source = "fp-1";
+    let release!: () => void;
+    let slow: Promise<void> = Promise.resolve();
+    const api = createCanvasShotApi({
+      appUrl: "http://127.0.0.1:5173/",
+      shoot: async (req) => (urls.push(new URL(req.url).pathname), await slow, PNG),
+      fingerprint: async () => source,
+      eagerMisses: 0,
+      backgroundIdleMs: 60_000,
+    });
+    const http = createServer((req, res) => {
+      if (!api.handle(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = http.address() as AddressInfo;
+      const at = (q: string) => fetch(`http://127.0.0.1:${port}/api/canvas/shot?${q}`);
+      // Shot under v=s-0; the editor's reload count then moves on to s-1: the same picture, with no new shot.
+      expect((await at("route=%2Fa&w=1280&h=800&v=s-0")).status).toBe(200);
+      const again = await at("route=%2Fa&w=1280&h=800&v=s-1&cache=only");
+      expect(again.status).toBe(200);
+      expect(Buffer.from(await again.arrayBuffer()).equals(PNG)).toBe(true);
+      expect(urls).toEqual(["/a"]);
+      // Another size, or a route never shot: a miss, as before.
+      expect((await at("route=%2Fa&w=800&h=800&v=s-1&cache=only")).status).toBe(404);
+      expect((await at("route=%2Fb&w=1280&h=800&v=s-1&cache=only")).status).toBe(404);
+      // A shot still being taken under s-0 is joined.
+      slow = new Promise<void>((r) => (release = r));
+      const first = at("route=%2Fc&w=1280&h=800&v=s-0");
+      await vi.waitFor(() => expect(urls).toContain("/c"));
+      const joined = at("route=%2Fc&w=1280&h=800&v=s-1&cache=only");
+      release();
+      expect((await first).status).toBe(200);
+      expect((await joined).status).toBe(200);
+      expect(urls.filter((u) => u === "/c")).toHaveLength(1);
+      // A full request under a new v of the same source: that picture too, with no new shot.
+      expect((await at("route=%2Fa&w=1280&h=800&v=s-2")).status).toBe(200);
+      expect(urls.filter((u) => u === "/a")).toHaveLength(1);
+      // The source changed (an edit, then its hot reload): the old picture is never shown for it.
+      source = "fp-2";
+      expect((await at("route=%2Fa&w=1280&h=800&v=s-3&cache=only")).status).toBe(404);
+      expect((await at("route=%2Fa&w=1280&h=800&v=s-3")).status).toBe(200);
+      expect(urls.filter((u) => u === "/a")).toHaveLength(2);
+    } finally {
+      await api.close();
+      await new Promise((r) => http.close(r));
+    }
+  });
+
   it("parses cache=only, and nothing else", () => {
     expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200&cache=only"))).toMatchObject({ cachedOnly: true });
     expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200"))).not.toHaveProperty("cachedOnly");

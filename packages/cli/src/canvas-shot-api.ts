@@ -15,7 +15,10 @@
  * - `theme` is forced in the headless page the way the canvas forces it in a frame
  *   (`inspa:force-theme` to the overlay, which answers its own window when not framed).
  * - `v` is the UI's cache key (its reload count): a hot reload bumps it, so the next request misses the cache and
- *   shoots again.
+ *   shoots again. With a project root the source fingerprint is in the key too, so a new `v` of an unchanged source
+ *   (#1631: the editor's count also moves as its frames first load) is answered with the shot already taken of that
+ *   source (read afresh first for a full request), and a `cache=only` one with it while its own is taken later. With
+ *   no root, `v` alone tells an edit apart, and every new `v` shoots again.
  * - `state=<state id>` (FR-3 thumbnails, #440): shoots the frame in one of its states. A pinned state (`pin-…`, kept in
  *   the canvas workspace's `screens[].pinned`) is shot on its recipe's route over its base state, and the headless
  *   page replays its recipe (`inspa:restore-state` to the overlay, which answers its own window when not framed)
@@ -418,6 +421,26 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     }
   };
 
+  /**
+   * The newest shot asked for of each picture (`keyOf`'s `same`: a route, size, theme and source, any `v`), so a
+   * `cache=only` request under another `v` of the same source can be answered with it (#1631).
+   */
+  const newest = new Map<string, { key: string; etag: string }>();
+  const noteNewest = (same: string, key: string, etag: string) => {
+    newest.delete(same);
+    newest.set(same, { key, etag });
+    if (newest.size > 256) newest.delete(newest.keys().next().value!);
+  };
+  /** That shot, from memory or joining it in flight; null when there is none. */
+  const sameSource = async (same: string, key: string): Promise<{ png: Buffer; etag: string } | null> => {
+    // Without a source fingerprint (no project root) `v` is the only thing that tells an edit apart: never.
+    if (!opts.root && !opts.fingerprint) return null;
+    const near = newest.get(same);
+    if (!near || near.key === key) return null;
+    const png = cache.get(near.key) ?? (await inflight.get(near.key)?.catch(() => null)) ?? null;
+    return png ? { png, etag: near.etag } : null;
+  };
+
   const get = (key: string, etag: string | null, req: CanvasShotRequest): Promise<Buffer> => {
     const hit = cache.get(key);
     if (hit) return Promise.resolve(hit);
@@ -490,6 +513,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     return {
       key,
       etag: createHash("sha1").update(key).digest("hex").slice(0, 24),
+      // The same picture of the same source under any `v` (#1631): what a `cache=only` miss may answer with.
+      same: JSON.stringify([url, width, height, theme, scheme, source, ...(recipe ? [recipe] : [])]),
     };
   };
 
@@ -549,14 +574,16 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
 
   // Warm-up (#1631): shoot the app's `/` once in the screenshot browser as the API starts, so a cold dev server's first
   // load is done early. It is taken under the key of the editor's first tile of `/` (the canvas's default frame size,
-  // no theme or scheme, `v=s-0`), so that tile's first `cache=only` request finds it in the cache or joins the shot
-  // still being taken, instead of shooting it again. close() closes the browser, which ends a warm-up still loading.
+  // no theme or scheme, `v=s-0`), so that tile's first request (under any `v` of the same source) finds it in the cache
+  // or joins the shot still being taken, instead of shooting it again. close() closes the browser, which ends a
+  // warm-up still loading.
   if (opts.warm) {
     const req = frameRequest({ route: "/", width: WARM_SIZE.width, height: WARM_SIZE.height, theme: null, scheme: null });
     void (async () => {
       const source = await fingerprint();
       if (closed) return;
-      const { key, etag } = keyOf(req.url, req.width, req.height, null, null, WARM_V, source);
+      const { key, etag, same } = keyOf(req.url, req.width, req.height, null, null, WARM_V, source);
+      noteNewest(same, key, etag);
       await get(key, etag, req);
     })().catch(() => undefined);
   }
@@ -612,8 +639,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         // An option's shots are keyed by its own worktree's source (#331), so they are kept like the project's.
         const optionSource = option ? `option:${q.option}:${option.root ? await optionFingerprint(option.root) : base}` : null;
         const source = optionSource ?? (q.branch === "main" ? `main:${base}` : await fingerprint());
-        const { key, etag } = keyOf(url, q.width, q.height, q.theme, q.scheme, q.v, source, recipe);
-        const quoted = `"${etag}"`;
+        const { key, etag, same } = keyOf(url, q.width, q.height, q.theme, q.scheme, q.v, source, recipe);
+        let quoted = `"${etag}"`;
         if (req.headers["if-none-match"] === quoted) {
           res.writeHead(304, {
             etag: quoted,
@@ -622,23 +649,47 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
           return res.end();
         }
         const kept = q.branch === "main" || (option && !option.root) ? null : etag;
-        let png: Buffer | null;
+        let png: Buffer | null = null;
         if (q.cachedOnly) {
           png = await cached(key, kept);
+          if (png && !option && q.branch !== "main") noteNewest(same, key, etag);
           // A cold first open (#1631): the first misses of this project's app are shot now, the request held until done.
           if (!png && eager > 0 && held < concurrency && !q.state && !option && q.branch !== "main") {
             eager--;
             held++;
+            noteNewest(same, key, etag);
             png = await get(key, kept, shot)
               .catch(() => null)
               .finally(() => held--);
+          }
+          // Not shot under this `v`, but under another of the same source (#1631: on a first open the editor's frames
+          // loading bump `v` before the first tiles are back): that picture, while this one is taken later.
+          if (!png && !option && q.branch !== "main") {
+            const near = await sameSource(same, key);
+            if (near) {
+              png = near.png;
+              quoted = `"${near.etag}"`;
+              if (!cache.get(key)) later.set(key, { etag: kept, req: shot });
+              touch();
+            }
           }
           if (!png) {
             if (!cache.get(key)) later.set(key, { etag: kept, req: shot });
             touch();
             return send(res, 404, { error: "not shot yet" });
           }
-        } else
+        } else {
+          // Asked under a new `v` with the source unchanged (#1631: the editor's reload count also moves when its frames
+          // first load): the picture already taken of it, as a shot of the same source looks the same. The source is
+          // read again first, so a hot reload after an edit is never answered with the picture from before it.
+          const near = !option && q.branch !== "main" && !cache.get(key) && newest.has(same) ? await sameSource(same, key) : null;
+          if (near && (await fingerprint(true)) === source) {
+            png = near.png;
+            quoted = `"${near.etag}"`;
+          }
+        }
+        if (!png) {
+          if (!option && q.branch !== "main") noteNewest(same, key, etag);
           png = await get(key, kept, shot).then(
             (p) => {
               if (recipe && q.state) opts.onReplay?.(q.state, { ok: true });
@@ -650,6 +701,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
               throw e;
             },
           );
+        }
         // Frame status (FR-8) is about this session's app: an option's or main's shots don't count.
         const at = q.branch === "main" || option ? undefined : shotAt.get(key);
         if (at !== undefined) {
