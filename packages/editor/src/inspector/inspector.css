@@ -217,6 +217,10 @@
   pointer-events: none;
 }
 .ed-insp .ed-insp-blast { margin-top: 6px; }
+/* V3-07 Used on (AU-6): 30 x 20 thumbnails, the ones the current scope changes ringed in --sel (the kit's .v-blast is
+   the run card's 40 x 28 with a --note ring, which RunBlast keeps). */
+.ed-insp .v-blast > :not(.more) { width: 30px; height: 20px; }
+.ed-insp .v-blast > :is(.hit, [data-hit]) { box-shadow: inset 0 0 0 1.5px var(--sel); }
 .ed-insp-link {
   margin: 0;
   padding: 0;

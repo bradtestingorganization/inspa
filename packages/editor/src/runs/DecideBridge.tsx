@@ -26,6 +26,7 @@ export function RunsDecideBridge({ host }: { host: RunsHost }) {
           id: i.id,
           letter: i.letter,
           frameId: i.frameId,
+          ...(i.frameIds?.length ? { frameIds: i.frameIds } : {}),
           ...(i.headline ? { headline: i.headline } : {}),
           ...(i.metrics?.onSystem !== undefined ? { onSystem: i.metrics.onSystem } : {}),
           ...(i.files !== undefined ? { files: i.files } : {}),

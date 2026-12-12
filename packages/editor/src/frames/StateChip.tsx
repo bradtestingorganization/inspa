@@ -13,13 +13,17 @@
  * tooltip. Drafts (FR-9) have no app data, so they have no state chip.
  *
  * It joins every header through `registerFrameChip` at order 10, kind "state", so it is the chip that stays when the
- * header is narrow.
+ * header is narrow. Narrower still (under 200 px of frame on screen, a phone-width frame at 24%) it is its badge, "2/5",
+ * so it never crosses the frame's right edge (#1412; header.ts `STATE_BADGE_MIN_PX`): same name, menu and keys, and the
+ * words in its tooltip.
  */
 import type { Frame } from "../doc.js";
 import { useDoc, useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
+import { headerMode } from "./header.js";
+import { tip } from "../surfaces/tips.js";
 import { ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
 import { isSpreadOf } from "./spread.js";
 import { chipLine, chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
@@ -73,6 +77,8 @@ export function StateChip({ frame }: { frame: Frame }) {
   const toggleSpread =
     (spreadOut ? commands.collapseStates : commands.spreadStates) && (() => (spreadOut ? commands.collapseStates : commands.spreadStates)!(frame.id));
   useStateKeys(frame.id, facts, simple, commands.switchState, toggleSpread);
+  // The header's own rule (FrameHeader.tsx reads the same mode), as a boolean so a camera move re-renders nothing.
+  const badge = useView((s) => headerMode(frame.w * s.camera.zoom, s.camera.zoom, s.depth === "draft").chips === "badge");
   if (frame.draft || !facts) return null;
   const text = chipText(facts, simple);
   if (!text) return null;
@@ -101,8 +107,9 @@ export function StateChip({ frame }: { frame: Frame }) {
       <button
         ref={chip}
         type="button"
-        className="v-chip ed-chipbtn ed-statechip"
+        className={`v-chip ed-chipbtn ed-statechip${badge ? " ed-statechip--badge" : ""}`}
         aria-label={`${simple ? "Looks like" : "State"}: ${chipLine(text)}`}
+        {...(badge ? tip(chipLine(text)) : {})}
         aria-haspopup="menu"
         aria-expanded={at ? true : undefined}
         data-open={at ? "" : undefined}
@@ -113,11 +120,19 @@ export function StateChip({ frame }: { frame: Frame }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}
       >
-        {text.label}{" "}
-        <span className="c">
-          · {text.index} of {text.count}
-        </span>
-        <Chevron />
+        {badge ? (
+          <span className="c">
+            {text.index}/{text.count}
+          </span>
+        ) : (
+          <>
+            {text.label}{" "}
+            <span className="c">
+              · {text.index} of {text.count}
+            </span>
+            <Chevron />
+          </>
+        )}
       </button>
       {at && (
         <ChipMenu label={`${frame.name} ${simple ? "looks" : "states"}`} at={at} opener={chip.current} onClose={close} testId="editor-frame-state-menu">

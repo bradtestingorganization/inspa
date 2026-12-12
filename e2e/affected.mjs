@@ -138,6 +138,55 @@ export const SHARED_UNIT_TESTS = [
   "packages/core/**/__snapshots__/**",
 ];
 
+/**
+ * The measured cli/core map (#1679): e2e/core-map.json, built by .github/workflows/core-map.yml (e2e/core-map.mjs says
+ * how and what its sets mean). `select` uses it for a changed cli/core source that is in `shared` and not carved out
+ * above, following the "Rules for whoever wires this into select" in e2e/core-map.mjs:
+ *   - `loaded` counts as reached (a barrel or a constant table loads without running and still changes what a spec sees);
+ *   - a file in no project's `loaded` set (a new file, or one no mapped project loads) still runs the full suite;
+ *   - a project that is not mapped (`unmapped`, `lost`, `red`, or a spec added after the map was built) reaches every
+ *     cli/core file, so it runs whenever the map places a file;
+ *   - `smoke` always runs next to a placed file (it boots a real inspa);
+ *   - a map older than CORE_MAP_MAX_AGE_DAYS (by its `generated` time), or one that is missing or unreadable, places
+ *     nothing: every cli/core file runs the full suite again, as before #1679. core-map.yml refreshes it weekly.
+ * perf is unchanged: a placed file still runs it (`perfPlan`; perf is not in the map, CI_SKIP).
+ * The map can miss a project that reaches an existing file through an import added after the map was built: the weekly
+ * refresh and main-e2e.yml (every spec every 2 hours) catch those.
+ */
+export const CORE_MAP_PATH = join(product, "e2e", "core-map.json");
+export const CORE_MAP_MAX_AGE_DAYS = 14;
+const CORE_SOURCE = /^packages\/(?:cli|core)\/src\/.+\.tsx?$/;
+
+/**
+ * e2e/core-map.json (or the file INSPA_CORE_MAP names: affected.test.mjs points it at nothing, so its tests of the
+ * hand-written rules don't depend on the committed map), or null when it is missing or unreadable (then `select`
+ * places no cli/core file).
+ */
+export function loadCoreMap(path = process.env.INSPA_CORE_MAP || CORE_MAP_PATH) {
+  try {
+    const map = JSON.parse(readFileSync(path, "utf8"));
+    return map && typeof map === "object" && map.projects && typeof map.projects === "object" ? map : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The projects (of `names`) a changed cli/core source reaches by the measured map, or null when the map can't place
+ * it (not a cli/core source, a test, no map, a stale map, or a file in no project's `loaded` set): the caller then
+ * runs the full suite. Projects the map does not hold as mapped reach every file and are always in the result.
+ */
+export function coreMapReach(file, coreMap, names, now = Date.now()) {
+  if (!coreMap?.projects || !CORE_SOURCE.test(file) || isTest(file)) return null;
+  const generated = Date.parse(coreMap.generated ?? "");
+  if (!(now - generated <= CORE_MAP_MAX_AGE_DAYS * 86_400_000)) return null;
+  const notMapped = new Set([...(coreMap.unmapped ?? []), ...(coreMap.red ?? []), ...Object.keys(coreMap.lost ?? {})]);
+  const mapped = (p) => Object.hasOwn(coreMap.projects, p) && !notMapped.has(p) && Array.isArray(coreMap.projects[p]?.loaded);
+  const loadedBy = names.filter((p) => mapped(p) && coreMap.projects[p].loaded.includes(file));
+  if (!loadedBy.length) return null;
+  return names.filter((p) => !mapped(p) || loadedBy.includes(p));
+}
+
 /** "BoxModel" -> "box-model", "a11yModel" -> "a11y-model", "swap-api" -> "swap-api". */
 export function kebab(name) {
   return name
@@ -290,7 +339,7 @@ export function editorKitSheets(editorSrc = join(product, "packages", "editor", 
 export function loadMap() {
   const hand = loadHandWritten();
   const kit = editorKitSheets().filter((s) => !hand.shared.includes(s));
-  return { ...hand, shared: [...hand.shared, ...kit], projects: computeProjects() };
+  return { ...hand, shared: [...hand.shared, ...kit], projects: computeProjects(), coreMap: loadCoreMap() };
 }
 
 /**
@@ -299,7 +348,7 @@ export function loadMap() {
  *   { all, total, projects, reasons: {project: [files]}, because: [files that forced all],
  *     unmapped: [source files only the always-run projects cover], unitAll, unitFiles, productFiles }
  */
-export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS) {
+export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS, now = Date.now()) {
   const names = Object.keys(map.projects);
   const productFiles = [];
   for (const raw of files) {
@@ -311,7 +360,14 @@ export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS) {
   // SHARED_CARVE_OUTS and SHARED_UNIT_TESTS (#1135): cli/core files that only some specs reach, selected below.
   const carved = [...Object.values(carveOuts).flat(), ...SHARED_UNIT_TESTS];
   const excepted = productFiles.filter((f) => matches(map.shared, f) && matches(carved, f));
-  const because = productFiles.filter((f) => matches(map.shared, f) && !excepted.includes(f));
+  // The measured map (#1679): a shared cli/core source it places runs the projects that loaded it, not everything.
+  const reach = new Map();
+  for (const f of productFiles) {
+    if (!matches(map.shared, f) || excepted.includes(f)) continue;
+    const r = coreMapReach(f, map.coreMap, names, now);
+    if (r) reach.set(f, r);
+  }
+  const because = productFiles.filter((f) => matches(map.shared, f) && !excepted.includes(f) && !reach.has(f));
   // A package.json / tsconfig.json is imported by no test, so `vitest related` can't see it (#872). At a workspace
   // root it runs that workspace's own tests; anywhere else (a fixture, a new nesting) it still runs the whole suite.
   // Root package.json, the lockfile and tsconfig.base.json are in `unitAll` (they serve every workspace).
@@ -321,7 +377,7 @@ export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS) {
     (f) => /\.(m?[jt]sx?|css|json)$/.test(f) && !CONFIG_JSON.test(f) && !f.startsWith("e2e/") && existsSync(join(product, f)),
   );
   for (const f of configs) for (const t of workspaceTests(dirname(f))) if (!unitFiles.includes(t)) unitFiles.push(t);
-  const base = { total: names.length, unitAll, unitFiles, productFiles, carved: excepted };
+  const base = { total: names.length, unitAll, unitFiles, productFiles, carved: [...excepted, ...reach.keys()], measured: [...reach.keys()] };
   if (because.length) {
     return { ...base, all: true, projects: names, reasons: {}, because, unmapped: [] };
   }
@@ -336,6 +392,8 @@ export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS) {
   // No reason file, so a carved-out file whose project is gone from the map stays `unmapped` and runs everything.
   if (excepted.some((f) => !matches(SHARED_UNIT_TESTS, f))) for (const p of map.smoke ?? DEFAULTS.smoke) add(p);
   for (const f of excepted) for (const [p, globs] of Object.entries(carveOuts)) if (matches(globs, f)) add(p, f);
+  if (reach.size) for (const p of map.smoke ?? DEFAULTS.smoke) add(p);
+  for (const [f, projects] of reach) for (const p of projects) add(p, f);
   for (const f of productFiles) {
     for (const [p, globs] of Object.entries(map.projects)) if (matches(globs, f)) add(p, f);
     // A `manual` key may be a project glob (`editor-*`, #514): it names every project it matches, so a new spec needs

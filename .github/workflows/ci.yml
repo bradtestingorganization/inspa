@@ -103,6 +103,13 @@ jobs:
       # packages/core/dist/draft-imports-cli.js), not inside `npm run lint`, which a clean clone runs with no dist.
       - name: draft imports
         run: node scripts/draft-imports-all.mjs
+      # inspa eval's checker (#1528, QH-2): the fake agent runs the scripted tasks of scripts/eval/tasks.json on a copy
+      # of Ledgerly and check.mjs scores them; hand-made bad runs must fail. After the build (it imports
+      # packages/core/dist). Fake agent only: check.mjs refuses any other, and a real run is the founder's (#613).
+      - name: eval checker self-test
+        run: node scripts/eval/check.mjs --self-test
+        env:
+          INSPA_AGENT: fake
       - run: npm run lint
       - run: npm run typecheck:built
       # Affected-only unit tests (#674): vitest for the workspaces the PR touches (HEAD^1..HEAD), the ones whose tests
@@ -117,74 +124,149 @@ jobs:
       # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
 
-  # The Playwright suite in 4 shards: each starts its own dev and production servers on free ports. INSPA_AGENT=fake
-  # makes deterministic edits with no AI, so no agent login is needed.
-  # Affected-only (#322): each shard plans for itself. `node e2e/affected.mjs --ci-plan` maps the PR's changed paths
-  # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a change to this
-  # file or what it calls (CI_PR_PATHS: .github/scripts/, .github/actions/), or a source no project maps runs the whole
-  # suite on all 4 shards; a small change runs its projects plus the always-run loop on 1 shard (one more per 20
-  # projects, CI_PER_SHARD); a PR with no product file (only tools/, .claude/, another workflow, a root *.md) runs none.
-  # Any failure while planning runs everything. main runs every spec every 2 hours
-  # (main-e2e.yml). A shard the plan doesn't need skips its steps and succeeds in seconds, so the required checks
-  # `e2e (1)` .. `e2e (4)` (tools/board.py REQUIRED_CHECKS) exist and pass on every PR.
-  # No job runs before the shards, on purpose: while the ~20 parallel jobs are saturated, a job's queue wait (often
-  # 10-30 min) dwarfs its run, so a planning or build job in front of the shards puts a second queue wait on every
-  # PR's critical path (#345's first version: one shared build job saved about 40 s per shard and cost a whole queue
-  # wait). Planning takes a second, and the build restores the `check-*` Turborepo cache (main's entry from
-  # main-e2e.yml's `warm` job, or this PR's own from an earlier `check`) instead of a shared artifact.
-  # timeout-minutes (#1135): the slowest green shard in 60 PR and 31 merge-group runs (1-10 Dec) took 8 min, while a
-  # red shard ran up to 24 min before failing; 15 min (about 2x the slowest green) ends a hung shard early.
-  e2e:
+  # One plan for every e2e shard and perf (#1687): `node e2e/ci-plan.mjs` runs e2e/affected.mjs's `ciPlan` and
+  # `perfPlan` once on the PR's changed paths and hands the jobs below their shard list (`matrix`), projects and whether
+  # perf runs, so a shard or perf with nothing to run is skipped at job level and never takes a runner. Before #1687
+  # each of the 5 jobs planned for itself on its own runner, and 31% of e2e/perf slots on main's last 211 pushes only
+  # planned and skipped every step, each one still waiting in the queue for a runner. The selection itself is
+  # affected.mjs's (see the e2e job below); this job only moves where it runs. The job summary says what runs and why.
+  # A merge group runs no plan (no e2e; perf always runs there). Any planning failure runs every shard and perf: the
+  # step writes the run-everything plan, and if the job itself fails, e2e and perf run in full (their `if`s).
+  # board.py's REQUIRED_CHECKS: `check`, `plan`, `perf` (success, or skipped when the plan needs no perf run) and at
+  # least one e2e check run: `e2e (N)` for each planned shard, or one skipped `e2e` (a skipped matrix job keeps its
+  # unexpanded name) when none runs. The ruleset requires `check` and `perf` and counts a skipped job as passing.
+  plan:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    env:
-      INSPA_AGENT: fake
-      # perf.spec.ts runs in the `perf` job below, alone on its runner.
-      INSPA_E2E_SKIP_PERF: "1"
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      projects: ${{ steps.plan.outputs.projects }}
+      perf: ${{ steps.plan.outputs.perf }}
     steps:
       # The merge commit and its first parent (the base branch), for the PR's changed paths.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      # No npm ci needed to plan: e2e/ci-plan.mjs and e2e/affected.mjs use only node:fs and e2e/projects.mjs.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      # No npm ci needed to plan: e2e/affected.mjs uses only node:fs and e2e/projects.mjs. --no-renames lists a
-      # renamed or deleted file's old path too, so a moved spec still selects its project.
-      - name: plan e2e
+      # --no-renames lists a renamed or deleted file's old path too, so a moved spec still selects its project.
+      - name: plan e2e and perf
         id: plan
         env:
-          SHARD: ${{ matrix.shard }}
+          # Founder, 12 Dec: while the company drains its open PRs, PR pushes run no e2e shard, so the ~20 runner slots
+          # go to check, perf and the merge queue. With the plan job (#1687) the drain plans no shard at all (no e2e
+          # runner starts; the single skipped `e2e` passes). main-e2e.yml still runs every spec on main every 2 hours.
+          # Set this back to "0" after the drain.
+          E2E_DRAIN: "1"
         run: |
           set -uo pipefail
-          plan="$RUNNER_TEMP/e2e-plan.txt"
+          plan="$RUNNER_TEMP/plan.txt"
           if git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" \
-            && node e2e/affected.mjs --ci-plan "$RUNNER_TEMP/changed.txt" > "$plan" && grep -qx 'shards=[0-4]' "$plan"; then
+            && node e2e/ci-plan.mjs "$RUNNER_TEMP/changed.txt" > "$plan" \
+            && grep -qx 'shards=[0-4]' "$plan" && grep -qxE 'matrix=\[[1-4,]*\]' "$plan" && grep -qxE 'perf=(true|false)' "$plan"; then
             :
           else
-            printf 'all=true\nshards=4\nprojects=\nsummary=e2e: all projects on 4 shards (the plan failed)\n' > "$plan"
+            printf '%s\n' all=true shards=4 projects= 'summary=e2e: all projects on 4 shards (the plan failed)' \
+              'matrix=[1,2,3,4]' perf=true 'perf_summary=perf: run (the plan failed)' > "$plan"
           fi
-          shards=$(sed -n 's/^shards=//p' "$plan")
-          if [ "$SHARD" -le "$shards" ]; then run=true; else run=false; fi
-          { cat "$plan"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
+          if [ "$E2E_DRAIN" = 1 ]; then
+            sed -i -e 's/^shards=.*/shards=0/' -e 's/^matrix=.*/matrix=[]/' \
+              -e 's/^summary=\(.*\)/summary=e2e: no shard while the company drains (E2E_DRAIN=1); planned: \1/' "$plan"
+          fi
+          cat "$plan" >> "$GITHUB_OUTPUT"
           cat "$plan"
-          echo "run=$run"
+          shards=$(sed -n 's/^shards=//p' "$plan")
+          perf=$(sed -n 's/^perf=//p' "$plan")
           {
-            echo "### e2e plan"
-            grep '^summary=' "$plan" | cut -d= -f2-
+            echo "### CI plan"
             echo
-            if [ "$run" != true ]; then echo "Shard $SHARD not needed: the plan uses $shards of 4."; echo; fi
+            if [ "$shards" -gt 0 ]; then
+              echo "- **e2e**: shards $(seq -s ', ' 1 "$shards") of 4 run; $((4 - shards)) start no runner."
+            else
+              echo "- **e2e**: no shard runs (none starts a runner)."
+            fi
+            echo "  $(sed -n 's/^summary=//p' "$plan")"
+            if [ "$perf" = true ]; then echo "- **perf**: runs."; else echo "- **perf**: skipped (starts no runner)."; fi
+            echo "  $(sed -n 's/^perf_summary=//p' "$plan")"
+            echo
             echo "<details><summary>changed paths</summary>"
             echo
             sed 's/^/    /' "$RUNNER_TEMP/changed.txt" 2>/dev/null
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The Playwright suite on up to 4 shards: each starts its own dev and production servers on free ports.
+  # INSPA_AGENT=fake makes deterministic edits with no AI, so no agent login is needed.
+  # Affected-only (#322): the `plan` job above maps the PR's changed paths to the Playwright projects they touch (the
+  # selector of #526/#680, `ciPlan` in e2e/affected.mjs) and starts only the shards that plan needs (#1687). A shared
+  # file, a change to this file or what it calls (CI_PR_PATHS: .github/scripts/, .github/actions/), or a source no
+  # project maps runs the whole suite on all 4 shards; a small change runs its projects plus the always-run loop on 1
+  # shard (one more per 20 projects, CI_PER_SHARD); a PR with no product file (only tools/, .claude/, another
+  # workflow, a root *.md) starts none. Any failure while planning runs everything. main runs every spec every 2 hours
+  # (main-e2e.yml).
+  # The plan job is in front of the shards on purpose since #1687, though it adds a queue wait before them (#345 left
+  # it out for that reason): the 31% of e2e/perf slots that only planned and skipped queued too, and freeing them
+  # shortens every other PR's wait for a runner. It needs no npm ci and finishes in seconds once it has a runner.
+  # The build restores the `check-*` Turborepo cache (main's entry from main-e2e.yml's `warm` job, or this PR's own
+  # from an earlier `check`) instead of a shared artifact.
+  # timeout-minutes (#1135): the slowest green shard in 60 PR and 31 merge-group runs (1-10 Dec) took 8 min, while a
+  # red shard ran up to 24 min before failing; 15 min (about 2x the slowest green) ends a hung shard early.
+  e2e:
+    needs: plan
+    # Skipped (no runner) on a merge group and when the plan needs no shard; a failed plan job runs all 4.
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (needs.plan.result != 'success' || needs.plan.outputs.shards != '0') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.result == 'success' && needs.plan.outputs.shards != '0' && needs.plan.outputs.matrix || '[1,2,3,4]') }}
+    env:
+      INSPA_AGENT: fake
+      # perf.spec.ts runs in the `perf` job below, alone on its runner.
+      INSPA_E2E_SKIP_PERF: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The plan job's outputs as this job's `plan` step outputs (the steps below read steps.plan.outputs.*). A shard
+      # only starts when the plan needs it, so `run` is always true here. A failed plan job: the whole suite on 4.
+      - name: plan (from the plan job)
+        id: plan
+        env:
+          PLAN_OK: ${{ needs.plan.result == 'success' }}
+          PLAN_SHARDS: ${{ needs.plan.outputs.shards }}
+          PLAN_PROJECTS: ${{ needs.plan.outputs.projects }}
+        run: |
+          if [ "$PLAN_OK" = true ]; then
+            shards="$PLAN_SHARDS" projects="$PLAN_PROJECTS"
+          else
+            shards=4 projects=
+            echo "::warning::the plan job failed; this shard runs its part of the whole suite on 4 shards"
+          fi
+          printf 'run=true\nshards=%s\nprojects=%s\n' "$shards" "$projects" | tee -a "$GITHUB_OUTPUT"
+      # main's reds (#1362, the founder's call of 11 Dec): each shard skips only the tests that failed on main's latest
+      # completed main-e2e run, at most 10, and lists them in its job summary (e2e/main-reds.mjs, --test-list-invert:
+      # exact file and title, never a pattern). main-e2e still runs them and stays red as the P1 until they're fixed. No
+      # run, a run that isn't a failure, an API error, a log it can't read or over 10 reds: nothing is skipped, and the
+      # summary says why. `actions: read` is for reading those runs and logs.
+      # Node and gh only, no npm ci. Never fails the job: any error leaves the list empty (skip nothing).
+      - name: main's reds
+        if: steps.plan.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node e2e/main-reds.mjs --out "$RUNNER_TEMP/main-reds.txt" --summary "$GITHUB_STEP_SUMMARY" \
+            || { : > "$RUNNER_TEMP/main-reds.txt"; echo "e2e/main-reds.mjs failed, so nothing is skipped."; }
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - if: steps.plan.outputs.run == 'true'
         run: git config --global user.name ci && git config --global user.email ci@localhost
@@ -232,15 +314,18 @@ jobs:
           SHARD: ${{ matrix.shard }}
           E2E_SHARDS: ${{ steps.plan.outputs.shards }}
           E2E_PROJECTS: ${{ steps.plan.outputs.projects }}
+        # main's reds (above): --pass-with-no-tests only with a list, for a shard whose every test is on it.
         run: |
+          skip=()
+          if [ -s "$RUNNER_TEMP/main-reds.txt" ]; then skip=(--test-list-invert "$RUNNER_TEMP/main-reds.txt" --pass-with-no-tests); fi
           if node e2e/shards.mjs "$SHARD" "$E2E_SHARDS" $E2E_PROJECTS > "$RUNNER_TEMP/specs.txt"; then
             mapfile -t specs < "$RUNNER_TEMP/specs.txt"
             if [ "${#specs[@]}" -eq 0 ]; then echo "No spec on shard $SHARD of $E2E_SHARDS."; exit 0; fi
             printf 'Shard %s of %s runs %s spec files.\n' "$SHARD" "$E2E_SHARDS" "${#specs[@]}"
-            npx playwright test "${specs[@]}" $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+            npx playwright test "${specs[@]}" $E2E_PROJECTS "${skip[@]}" --reporter=list,./e2e/flaky-reporter.mjs
           else
             echo "::warning::e2e/shards.mjs failed; splitting by test count (--shard)"
-            npx playwright test --shard="$SHARD/$E2E_SHARDS" $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+            npx playwright test --shard="$SHARD/$E2E_SHARDS" $E2E_PROJECTS "${skip[@]}" --reporter=list,./e2e/flaky-reporter.mjs
           fi
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
       - uses: actions/upload-artifact@v4
@@ -261,21 +346,23 @@ jobs:
   # its runner so no other spec shares the CPU. It measures hover → outline (16 ms) and direct edit → visible
   # (Inspector change → preview, 100 ms) among the others in e2e/perf-budgets.json, writes the table to the job
   # summary, and fails when an enforced metric's median p95 is over its budget by more than `tolerance` (20%).
-  # A required check (tools/board.py REQUIRED_CHECKS, next to `check` and the e2e shards) since #4: on main's first 29 runs whose build
+  # A required check (tools/board.py REQUIRED_CHECKS, next to `check` and `plan`) since #4: on main's first 29 runs whose build
   # passed it was green every time, every metric under 85% of its fail line. A lone red on a PR that changes nothing
   # on these paths can be the runner (it was once in its first 42 PR runs): read the table, then rerun the job
   # (`gh api -X POST repos/{owner}/{repo}/actions/jobs/<job id>/rerun`) before chasing it.
-  # Affected-only (#674): `node e2e/affected.mjs --perf-plan` (perfPlan, from the same changed paths and map as the e2e
-  # shards' plan) runs perf when a path it measures changed (affected.json's `perfPaths`: every package the editor,
+  # Affected-only (#674): the `plan` job's perf plan (perfPlan in e2e/affected.mjs, from the same changed paths and map
+  # as the e2e plan) runs perf when a path it measures changed (affected.json's `perfPaths`: every package the editor,
   # the daemon and the demo are built from, the perf spec and its helpers, the configs, the lockfile, scripts/), or a
   # shared file, a CI_PR_PATHS file (this workflow, .github/scripts/) or a source no project maps changed. Otherwise
-  # it skips its steps and succeeds in
-  # seconds, like an unneeded shard, so the required check exists and passes; the job summary says why. A merge
-  # group and any planning error run it. main runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
+  # the job is skipped at job level and takes no runner (#1687): the ruleset and board.py count a skipped `perf` as
+  # passing; the plan job's summary says why. A merge group (no plan job there) and a failed plan job run it. main
+  # runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
   # timeout-minutes (#1135): the slowest green perf job in 60 PR and 33 merge-group runs (1-10 Dec) took 7 min.
   # #1414 added `written`, `agentSign` and `editVisible` (#1429's perf job took 8.5 min) and enforces two more rows
   # (up to 3 rounds each instead of 1), so the limit is 16.
   perf:
+    needs: plan
+    if: ${{ !cancelled() && (github.event_name == 'merge_group' || needs.plan.result != 'success' || needs.plan.outputs.perf == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 16
     # actions: write only for the step below, which cancels this run when its merge group is gone (#1737). A job's
@@ -306,39 +393,16 @@ jobs:
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" > /dev/null || exit 1
           for _ in $(seq 60); do sleep 5; done
           echo "::error::run $GITHUB_RUN_ID was not cancelled within 5 min"; exit 1
-      # The merge commit and its first parent, for the PR's changed paths (as the e2e shards plan).
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: plan perf
+      # The job only starts when perf runs (the plan job's `perf`, a merge group, or a failed plan), so `run` is true;
+      # the steps below read steps.plan.outputs.run.
+      - name: plan (from the plan job)
         id: plan
-        run: |
-          set -uo pipefail
-          plan="$RUNNER_TEMP/perf-plan.txt"
-          : > "$RUNNER_TEMP/changed.txt"
-          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
-            printf 'run=true\nsummary=perf: run (merge group)\n' > "$plan"
-          elif git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" \
-            && node e2e/affected.mjs --perf-plan "$RUNNER_TEMP/changed.txt" > "$plan" && grep -qxE 'run=(true|false)' "$plan"; then
-            :
-          else
-            printf 'run=true\nsummary=perf: run (the plan failed)\n' > "$plan"
-          fi
-          cat "$plan" >> "$GITHUB_OUTPUT"
-          cat "$plan"
-          {
-            echo "### perf plan"
-            grep '^summary=' "$plan" | cut -d= -f2-
-            echo
-            echo "<details><summary>changed paths</summary>"
-            echo
-            sed 's/^/    /' "$RUNNER_TEMP/changed.txt"
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: echo "run=true" >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.run == 'true'
         run: git config --global user.name ci && git config --global user.email ci@localhost
       - if: steps.plan.outputs.run == 'true'

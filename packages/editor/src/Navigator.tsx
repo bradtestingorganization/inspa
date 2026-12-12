@@ -85,7 +85,7 @@ export function Navigator({
       const c = view.getState().camera;
       if (!el) return;
       onInput();
-      view.getState().setCamera(zoomAt(c, zoom / c.zoom, el.clientWidth / 2, el.clientHeight / 2));
+      view.getState().setCamera(zoomAt(c, zoom / c.zoom, el.clientWidth / 2, el.clientHeight / 2), "user");
       onSettle();
     },
     [canvas, view, onInput, onSettle],
@@ -230,7 +230,7 @@ function ZoomMenu({
     const el = canvas.current;
     if (!el || !frame) return;
     onInput();
-    view.getState().setCamera(fitCamera([frame], el.clientWidth, el.clientHeight));
+    view.getState().setCamera(fitCamera([frame], el.clientWidth, el.clientHeight), "fit");
   };
   const more = kind === "more";
   return (

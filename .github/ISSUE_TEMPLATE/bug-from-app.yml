@@ -1,0 +1,65 @@
+# Opened from inspa's Send report (crash toast, frame crash card, daemon-lost banner): #1531 (FB-3), master doc › PM-Specs-FB.
+# inspa pre-fills these fields by id from the link it builds (scripts/issue-form-url.mjs is the reference; keep the ids
+# in step with it). Nothing is sent until the person presses Submit here.
+name: Bug or crash from inspa
+description: Something broke in inspa. Opened from inspa's Send report with the details filled in.
+title: "Crash: "
+labels: [from-app, bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. inspa filled this in on your machine and took out paths under your home folder, keys, tokens and env values. Read it over and remove anything you'd rather not share before you submit.
+  - type: textarea
+    id: body
+    attributes:
+      label: What happened
+      description: What you were doing, what you expected, and what happened instead.
+      placeholder: I opened the Invoices frame and the canvas went blank.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where in inspa it happened, if you know.
+      options:
+        - Not sure
+        - Canvas and editor
+        - Agent and runs
+        - Starting inspa or connecting to my app
+        - Drafts
+        - Design system and components
+        - Install, update and the desktop app
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: inspa version
+      placeholder: "0.9.0"
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Darwin 24.1.0 arm64
+    validations:
+      required: false
+  - type: input
+    id: framework
+    attributes:
+      label: Framework
+      description: The framework inspa found in your app.
+      placeholder: next 15 (app router)
+    validations:
+      required: false
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Diagnostics (inspa doctor)
+      description: If inspa said the report was too long for a link, it put the diagnostics on your clipboard. Paste it here.
+      render: text
+    validations:
+      required: false
