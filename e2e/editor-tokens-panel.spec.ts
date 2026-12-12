@@ -12,8 +12,18 @@ import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const FIXTURES = [
-  { name: "tokens-cssvars", file: "src/tokens.css", dark: (el: HTMLElement) => void (el.dataset.theme = "dark"), light: (el: HTMLElement) => void delete el.dataset.theme },
-  { name: "tokens-tailwind4", file: "src/app.css", dark: (el: HTMLElement) => el.classList.add("dark"), light: (el: HTMLElement) => el.classList.remove("dark") },
+  {
+    name: "tokens-cssvars",
+    file: "src/tokens.css",
+    dark: (el: HTMLElement) => void (el.dataset.theme = "dark"),
+    light: (el: HTMLElement) => void delete el.dataset.theme,
+  },
+  {
+    name: "tokens-tailwind4",
+    file: "src/app.css",
+    dark: (el: HTMLElement) => el.classList.add("dark"),
+    light: (el: HTMLElement) => el.classList.remove("dark"),
+  },
 ];
 const WORKSPACE = {
   schemaVersion: 2,
@@ -146,7 +156,10 @@ for (const f of FIXTURES) {
       git("checkout", "--", ".");
 
       // Alias: point --color-accent's light value at --color-brand-500; the frame previews it, Keep writes one line.
-      await sheet.getByTestId("system-token").filter({ has: page.locator(".ed-sys-name", { hasText: /^accent$/ }) }).click();
+      await sheet
+        .getByTestId("system-token")
+        .filter({ has: page.locator(".ed-sys-name", { hasText: /^accent$/ }) })
+        .click();
       const detail = sheet.getByTestId("system-token-detail");
       await expect(detail).toContainText("--color-accent");
       await detail.getByTestId("system-token-alias").selectOption("--color-brand-500");

@@ -13,7 +13,18 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "../panels/commands.js";
-import { filterComponents, filterTokens, groupByFolder, groupTokens, KIND_LABELS, resolveValue, swatches, tokenKind, tokenLabel, variantLine } from "../panels/library.js";
+import {
+  filterComponents,
+  filterTokens,
+  groupByFolder,
+  groupTokens,
+  KIND_LABELS,
+  resolveValue,
+  swatches,
+  tokenKind,
+  tokenLabel,
+  variantLine,
+} from "../panels/library.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands } from "../stores.js";
 import type { SystemFix, SystemFixPlan } from "./commands.js";
@@ -281,7 +292,12 @@ function NewToken({ all, onAdded }: { all: readonly LibToken[]; onAdded: (name: 
         </p>
       ) : null}
       <div className="ed-sys-actions">
-        <button type="submit" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary" disabled={!full || !value.trim() || taken || busy} data-testid="system-token-add">
+        <button
+          type="submit"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary"
+          disabled={!full || !value.trim() || taken || busy}
+          data-testid="system-token-add"
+        >
           {busy ? "Adding…" : "Add"}
         </button>
         <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={() => (setOpen(false), setError(null))}>
