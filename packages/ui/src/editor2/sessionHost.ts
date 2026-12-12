@@ -3,7 +3,7 @@
  * Fork, Rename and Reset to main, all over `POST /api/session/<action>` (the classic History's own calls). Each reads
  * the session again and mirrors it, so the island's step count follows at once; a refusal (a conflict, busy) is a toast.
  */
-import { toast, type EditorCommands, type SessionStore } from "@inspa/editor";
+import { START_IT_YOURSELF, toast, type EditorCommands, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
 import { stepShotsView } from "./stepShots.js";
@@ -19,6 +19,8 @@ export function sessionCommands(
     try {
       const res = await fetch(`/api/app/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      // 409: a dev server the person started themselves (#1432): say where to start it, not just that inspa can't.
+      if (res.status === 409) throw new Error(`inspa didn't start this app · ${START_IT_YOURSELF}`);
       if (!res.ok) throw new Error(body.error ?? "The app didn't start");
       store.getState().mirror({ app: { state: "running", url: body.url ?? was.url, since: Date.now() } });
       toast(path === "start" ? "Started the app" : "Restarted the app");

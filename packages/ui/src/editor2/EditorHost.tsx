@@ -84,6 +84,7 @@ import { connectionsCommands } from "./connectionsHost.js";
 import { clientCommands, clientOf } from "./clientHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
+import { useAppStatusFeed } from "./hostAppStatus.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
@@ -424,6 +425,9 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       window.removeEventListener("focus", read);
     };
   }, [api, store]);
+
+  // V3-11 SF-8 (#1432): the app's dev server stopping, and inspa itself going away, reach the island and the banner.
+  useAppStatusFeed(store, SESSION_POLL_MS);
 
   // Depth follows the file (Decisions › "Files, not modes"; E14 SY-3): a canvas linked to a repo is a repo file,
   // any other a draft. The daemon reports the fact (GET /api/drafts/file); nobody picks it.

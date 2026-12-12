@@ -272,7 +272,7 @@ export {
   type ToastQueue,
 } from "./surfaces/toasts.js";
 export { entriesOf, filterEntries, groupByDay, historySummary, type HistoryEntry, type HistoryFilter, type StepShotsView } from "./history/turns.js";
-export { BANNER_ORDER, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
+export { BANNER_ORDER, START_IT_YOURSELF, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";

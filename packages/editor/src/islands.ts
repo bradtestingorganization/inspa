@@ -58,11 +58,15 @@ export function shareIslandModel<P = unknown>({ file, ready, people = [] }: { fi
   return { send, avatars, more, moreLabel: more > 0 ? `+${more}` : null };
 }
 
-/** The app status chip's kind (its data-status): running, starting, or stopped (the chip becomes a button that shows why). */
-export type StatusKind = "running" | "starting" | "stopped";
+/**
+ * The app status chip's kind (its data-status): running, starting, stopped (the chip becomes a button that shows why),
+ * or disconnected (inspa itself is gone, #1432).
+ */
+export type StatusKind = "running" | "starting" | "stopped" | "disconnected";
 
 export function statusKind(state: AppState): StatusKind {
   if (state === "running" || state === "reloading" || state === "preview") return "running";
   if (state === "starting") return "starting";
+  if (state === "disconnected") return "disconnected";
   return "stopped";
 }

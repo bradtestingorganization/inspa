@@ -68,10 +68,13 @@ describe("V3-05: the app status chip's three kinds (data-status)", () => {
     expect(statusKind("preview")).toBe("running");
     expect(statusKind("starting")).toBe("starting");
     for (const s of ["stopped", "broken", "relay-lost", "none"] as const) expect(statusKind(s), s).toBe("stopped");
+    expect(statusKind("disconnected")).toBe("disconnected");
   });
 
   it("App stopped is the stopped chip's word; Starting has no clock", () => {
     expect(appStatus({ state: "stopped", url: null }, "repo").label).toBe("App stopped");
+    // #1432: inspa itself gone is Disconnected, never Running (nor "No app").
+    expect(appStatus({ state: "disconnected", url: "http://x" }, "repo")).toMatchObject({ state: "disconnected", label: "Disconnected", tone: "err" });
     expect(appStatus({ state: "starting", url: null, since: 1 }, "repo", 9_001).label).toBe("Starting");
   });
 });

@@ -13,8 +13,9 @@ import type { BannerSignals } from "./surfaces/banners.js";
  * The app status chip's seven states (master doc › E07 Islands, SH-10), plus `none` (no app configured):
  * running (frames can load), starting, reloading (a hot reload in flight), broken (the build fails), stopped,
  * preview (a deployed URL plus the repo: edits show after the next deploy) and relay-lost (a Cloud relay reconnecting).
+ * `disconnected` (#1432): inspa itself is gone (its daemon doesn't answer), so nothing about the app is known.
  */
-export type AppState = "running" | "starting" | "reloading" | "broken" | "stopped" | "preview" | "relay-lost" | "none";
+export type AppState = "running" | "starting" | "reloading" | "broken" | "stopped" | "preview" | "relay-lost" | "disconnected" | "none";
 
 /**
  * The open file's fact (master doc › Decisions › "Files, not modes"; E14 SY-3): a `draft` (no repo linked) or a `repo`
@@ -139,7 +140,14 @@ export interface SessionData {
   /** The current session's name (its branch), if it has one. */
   session: string | null;
   /** The app, and since when it is in that state (ms since the epoch), for Reloading's 400 ms. */
-  app: { state: AppState; url: string | null; since?: number; preview?: string };
+  app: {
+    state: AppState;
+    url: string | null;
+    since?: number;
+    preview?: string;
+    /** Whether inspa started the app's dev server, so Restart app can start it again (#1432, `app.status`). */
+    managed?: boolean;
+  };
   facts: ProjectFacts;
   /** The client this project runs under, in front of its name on the island and in its popover; null when none. */
   client: ClientInfo | null;
@@ -272,6 +280,9 @@ export function appStatus(app: SessionData["app"], depth: Depth = "repo", now: n
       return { state: "preview", label: simple ? "Ready" : `Preview · ${app.preview ?? "deploy"}`, tone: "off", hint: "Edits show after deploy" };
     case "relay-lost":
       return { state: "relay-lost", label: simple ? "Paused" : "Relay lost · reconnecting", tone: "warn" };
+    case "disconnected":
+      // #1432: inspa itself stopped (its daemon doesn't answer); the island must not keep saying Running.
+      return { state: "disconnected", label: "Disconnected", tone: "err", hint: "inspa stopped. Start it again in your terminal" };
     default:
       return { state: "none", label: simple ? "Paused" : "No app", tone: "off" };
   }
