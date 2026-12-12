@@ -16,7 +16,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { measure, startInspa, stopInspa } from "./measure.mjs";
 
-const CANVAS_KEYS = ["$comment", "route", "elements", "edit"];
+const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt"];
+const PROMPT_KEYS = ["$comment", "page"];
 const ELEMENT_KEYS = ["id", "selector", "source", "optional"];
 const EDIT_KEYS = ["element", "text", "file"];
 const SOURCE_RE = /^[^:\s]+:\d+:\d+$/;
@@ -57,13 +58,27 @@ export function validateCanvas(canvas, where) {
     if (!isText(edit.text) || /[\r\n]/.test(edit.text)) errors.push(`${at}.edit.text must be one line of text`);
     if (!isInnerPath(edit.file)) errors.push(`${at}.edit.file must be the edited file's path in the app's folder`);
   }
+  // The prompt stage (#1610, real-world-prompt.mjs): the page a prompt with nothing selected must land in, when it is not
+  // `edit.file` (the edit element lives in a component the page imports).
+  if (canvas.prompt !== undefined) {
+    if (!isObject(canvas.prompt)) errors.push(`${at}.prompt must be an object`);
+    else {
+      for (const key of Object.keys(canvas.prompt)) if (!PROMPT_KEYS.includes(key)) errors.push(`${at}.prompt: unknown key "${key}"`);
+      if (!isInnerPath(canvas.prompt.page)) errors.push(`${at}.prompt.page must be the screen's page file in the app's folder`);
+    }
+  }
   return errors;
 }
 
 /** The `measure` manifest for an app's canvas entry. */
 export function canvasManifest(app) {
   const c = app.canvas;
-  return { name: app.name, route: c.route ?? "/", elements: c.elements, edit: c.edit };
+  return {
+    name: app.name,
+    route: c.route ?? "/",
+    elements: c.elements,
+    edit: c.edit,
+  };
 }
 
 /**
@@ -95,10 +110,22 @@ export async function runCanvas(
   const canvas = app.canvas;
   const target = join(appDir, canvas.edit.file);
   const original = existsSync(target) ? readFileSync(target) : null;
-  const out = { ok: false, error: null, readyMs: null, firstSelectableMs: null, sources: null, edit: null, changedFiles: [] };
+  const out = {
+    ok: false,
+    error: null,
+    readyMs: null,
+    firstSelectableMs: null,
+    sources: null,
+    edit: null,
+    changedFiles: [],
+  };
   let inspa = null;
   try {
-    inspa = await start(appDir, { args: ["--url", devUrl, "--proxy"], env, timeoutMs });
+    inspa = await start(appDir, {
+      args: ["--url", devUrl, "--proxy"],
+      env,
+      timeoutMs,
+    });
     out.readyMs = inspa.readyMs;
     log(`${app.name}: inspa up after ${(inspa.readyMs / 1000).toFixed(1)}s at ${inspa.url}`);
     const measured = await drive({

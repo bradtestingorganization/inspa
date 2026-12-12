@@ -8,10 +8,10 @@
  */
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
+import { inspaHere } from "../../inspa-command.js";
 
-export const NOT_RUNNING = "Inspa isn't running here: run `npx inspa` to start it, then ask again.";
-export const NO_SESSION =
-  "Inspa is running but the designer hasn't made any change in it yet (no session): nothing to build on.";
+export const NOT_RUNNING = `Inspa isn't running here: run \`${inspaHere()}\` to start it, then ask again.`;
+export const NO_SESSION = "Inspa is running but the designer hasn't made any change in it yet (no session): nothing to build on.";
 export const MAX_DIFF_LINES = 400;
 
 const FETCH_TIMEOUT_MS = 3000;
@@ -26,8 +26,21 @@ interface WireStep {
   route?: string;
   files?: string[];
 }
-interface WireSession { id: string; name?: string; cur: number; steps: WireStep[] }
-interface WireDiff { file: string; status: string; diff: string; added: number; removed: number; binary?: boolean; truncated?: boolean }
+interface WireSession {
+  id: string;
+  name?: string;
+  cur: number;
+  steps: WireStep[];
+}
+interface WireDiff {
+  file: string;
+  status: string;
+  diff: string;
+  added: number;
+  removed: number;
+  binary?: boolean;
+  truncated?: boolean;
+}
 
 const text = (t: string): McpToolResult => ({ content: [{ type: "text", text: t }] });
 const fail = (t: string): McpToolResult => ({ isError: true, content: [{ type: "text", text: t }] });

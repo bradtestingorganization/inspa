@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { realWorldBugs } from "./compat/lib/real-world-run.mjs";
 import { parseArgs } from "./compat/matrix.mjs";
 
 const PRODUCT = fileURLToPath(new URL("..", import.meta.url));
@@ -174,12 +175,89 @@ describe("the real-world workflow", () => {
     expect(evaluate("workflow_dispatch", "cancelled", "true")).toBe(false);
   });
 
-  it("opens one platform-lane ticket with the table, then comments on it while it is open", async () => {
+  it("files one bug per failing app in the lane that owns it, and comments on an app's bug while it is open", async () => {
+    const files = fresh();
+    mkdirSync(join(files, "real-world"));
+    // What matrix.mjs writes for a run with a deliberately broken canvas entry and a failed install.
+    const bugs = realWorldBugs([
+      {
+        name: "broken-canvas",
+        framework: "vite-react",
+        sha: "a".repeat(40),
+        ok: false,
+        error: "canvas: none of the manifest's 1 elements showed up in the app frame",
+        install: { ok: true, cached: false, ms: 1000 },
+        dev: { ok: true, readyMs: 900 },
+        routes: [{ route: "/", ok: true }],
+        canvas: { ok: false, sources: { exact: 0, total: 1 } },
+      },
+      {
+        name: "no-install",
+        framework: "next-app",
+        sha: "b".repeat(40),
+        ok: false,
+        error: "install `npm ci` exited 1",
+        retried: { stage: "install", error: "install `npm ci` exited 1" },
+        install: { ok: false, steps: [{}] },
+        dev: null,
+        routes: [],
+        canvas: null,
+      },
+    ]);
+    writeFileSync(join(files, "real-world", "bugs.json"), JSON.stringify(bugs));
+    writeFileSync(join(files, "real-world", "report.md"), "the whole table\n");
+    const run = await runStep("open or update the bug issues", {
+      env: { FILES: files, RESULT: "failure", BUG_TITLE: "compat real-world apps failing on main" },
+      answers: [
+        [
+          "issues?state=open",
+          `echo '[{"number":44,"title":"compat real-world: no-install failing on main"},{"number":45,"title":"compat real-world apps failing on main"}]'`,
+        ],
+        ["-f title=compat real-world: broken-canvas", "echo https://github.com/o/r/issues/50"],
+        ["issues/44/comments", "echo https://github.com/o/r/issues/44#c"],
+      ],
+    });
+    expect(run.code, run.err).toBe(0);
+    const calls = run.log.trim().split("\n");
+    expect(calls).toHaveLength(3);
+    expect(calls[1]).toMatch(
+      /^gh api repos\/o\/r\/issues -f title=compat real-world: broken-canvas failing on main -F body=@.+ -f labels\[\]=bug -f labels\[\]=todo -f labels\[\]=P2 -f labels\[\]=lane:engine --jq \.html_url$/,
+    );
+    expect(calls[2]).toMatch(/^gh api repos\/o\/r\/issues\/44\/comments -F body=@/);
+    expect(run.log).not.toMatch(/issues\/45|apps failing on main/);
+    expect(run.summary).toBe(
+      "compat real-world: broken-canvas failing on main: opened https://github.com/o/r/issues/50\ncompat real-world: no-install failing on main: still red, commented on #44\n",
+    );
+    const body = readFileSync(join(run.dir, "compat-real-world-bug.md"), "utf8");
+    expect(body).toContain("**no-install is red on the real-world apps check on main** at `abcdef0` ([run](https://github.com/o/r/actions/runs/5))");
+    expect(body).toContain("| App | Framework | Pinned |");
+    expect(body).toContain("| no-install | next-app | `bbbbbbbbbbbb` | failed |");
+    expect(body).toContain("Failure: infra, install");
+    expect(body).not.toContain("the whole table");
+  }, 30_000);
+
+  it("refuses a bugs.json whose app name could reach the shell or the issue title", async () => {
+    const files = fresh();
+    mkdirSync(join(files, "real-world"));
+    writeFileSync(
+      join(files, "real-world", "bugs.json"),
+      JSON.stringify([{ app: "x$(touch pwned)", lane: "engine", kind: "product", stage: "canvas", row: "" }]),
+    );
+    const run = await runStep("open or update the bug issues", {
+      env: { FILES: files, RESULT: "failure", BUG_TITLE: "t" },
+      answers: [["issues?state=open", "echo '[]'"]],
+    });
+    expect(run.code).not.toBe(0);
+    expect(run.err).toContain("bad app name in bugs.json");
+    expect(run.log).not.toMatch(/-f title=/);
+  }, 30_000);
+
+  it("opens one platform-lane ticket with the table when no app result was written, then comments on it while it is open", async () => {
     const files = fresh();
     mkdirSync(join(files, "real-world"));
     writeFileSync(join(files, "real-world", "report.md"), "| excalidraw | vite-react | **fail**: dev: timed out |\n");
     const env = { FILES: files, RESULT: "failure", BUG_TITLE: "compat real-world apps failing on main" };
-    const opened = await runStep("open or update the bug issue", {
+    const opened = await runStep("open or update the bug issues", {
       env,
       answers: [
         ["issues?state=open", "exit 0"],
@@ -188,25 +266,25 @@ describe("the real-world workflow", () => {
     });
     expect(opened.code, opened.err).toBe(0);
     expect(opened.log).toMatch(
-      /gh api repos\/o\/r\/issues -f title=compat real-world apps failing on main -F body=@.+ -f labels\[\]=bug -f labels\[\]=todo -f labels\[\]=P3 -f labels\[\]=lane:platform --jq \.html_url/,
+      /gh api repos\/o\/r\/issues -f title=compat real-world apps failing on main -F body=@.+ -f labels\[\]=bug -f labels\[\]=todo -f labels\[\]=P2 -f labels\[\]=lane:platform --jq \.html_url/,
     );
-    expect(opened.summary).toBe("real-world apps red: opened https://github.com/o/r/issues/9\n");
+    expect(opened.summary).toBe("compat real-world apps failing on main: opened https://github.com/o/r/issues/9\n");
     const body = readFileSync(join(opened.dir, "compat-real-world-bug.md"), "utf8");
     expect(body).toContain("at `abcdef0` ([run](https://github.com/o/r/actions/runs/5))");
     expect(body).toContain("| excalidraw | vite-react | **fail**: dev: timed out |");
     expect(body).not.toContain("cancelled");
 
-    const commented = await runStep("open or update the bug issue", {
+    const commented = await runStep("open or update the bug issues", {
       env: { ...env, RESULT: "cancelled", FILES: fresh() },
       answers: [
-        ["issues?state=open", "echo 12"],
+        ["issues?state=open", `echo '[{"number":12,"title":"compat real-world apps failing on main"}]'`],
         ["issues/12/comments", "echo https://github.com/o/r/issues/12#c"],
       ],
     });
     expect(commented.code, commented.err).toBe(0);
     expect(commented.log).toMatch(/gh api repos\/o\/r\/issues\/12\/comments -F body=@/);
     expect(commented.log).not.toMatch(/-f title=/);
-    expect(commented.summary).toBe("real-world apps still red: commented on #12\n");
+    expect(commented.summary).toBe("compat real-world apps failing on main: still red, commented on #12\n");
     const again = readFileSync(join(commented.dir, "compat-real-world-bug.md"), "utf8");
     expect(again).toContain("The job was **cancelled**");
     expect(again).toContain("before the table was written");
