@@ -9,10 +9,11 @@
 # No `cargo tauri build`: the window adds nothing the spec measures (it drives the launcher's page in Chromium, as
 # first-change.spec.ts does), and the resources folder is the whole runtime the shell starts. Unsigned, no secrets.
 #
-# When it runs: by hand (workflow_dispatch, on any branch), and on pull requests that change the spec, its budget or
-# this file. Not a required check (tools/board.py REQUIRED_CHECKS); like desktop.yml, when it runs on a PR a red run
-# holds that PR. While #1586 is open the spec marks both stacks as expected failures, which Playwright counts as a
-# pass, so the table appears once the composer fix lands; re-run this by hand then for the report.
+# When it runs: by hand (workflow_dispatch, on any branch, once this file is on main), and on pull requests that
+# change the spec, its budget or this file. Not a required check (tools/board.py REQUIRED_CHECKS); like desktop.yml,
+# when it runs on a PR a red run holds that PR. While #1586 is open the spec marks both stacks as expected failures
+# (Playwright counts them as passes) at the prompt, and prints the phases reached before it; the full table comes once
+# the composer fix lands: run this by hand then for the report.
 name: first-accepted-bundle
 
 on:
@@ -68,7 +69,7 @@ jobs:
         run: |
           set -o pipefail
           npx playwright test e2e/first-accepted.spec.ts --reporter=list 2>&1 | tee first-accepted.log
-      # The report: each stack's phase table as the spec printed it (none while the stacks are expected failures).
+      # The report: each stack's phase table as the spec printed it (the phases reached, while #1586 gates the prompt).
       - name: Report
         if: always()
         run: |
@@ -80,7 +81,7 @@ jobs:
               awk '/^Install to first accepted change \(#1530\)/{p=1} p&&/^$/{p=0; print ""} p' first-accepted.log
               echo '```'
             else
-              echo "No phase table: every stack failed or was an expected failure (see the log and the uploaded results)."
+              echo "No phase table: every stack failed before its prompt (see the log and the uploaded results)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
