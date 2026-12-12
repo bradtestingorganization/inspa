@@ -95,10 +95,7 @@ export interface NewProject {
 
 const git = (cwd: string, args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 
-/**
- * Write a new project under `root` and commit it. Uses the designer's git identity; without one, the first commit is
- * made as "inspa" so the repo has a base the session can diff against (the designer's own commits come after).
- */
+/** Write a new project under `root` and commit it ({@link commitNewRepo}). */
 export function createProject(root: string, name: string, pluginVersion: string, kit: StarterKit = "kit"): NewProject {
   const slug = projectSlug(name);
   mkdirSync(root, { recursive: true });
@@ -109,6 +106,16 @@ export function createProject(root: string, name: string, pluginVersion: string,
     mkdirSync(path.dirname(at), { recursive: true });
     writeFileSync(at, text, "utf8");
   }
+  commitNewRepo(dir, `Start ${name.trim() || slug} with inspa`);
+  return { path: dir, name: name.trim() || slug, slug };
+}
+
+/**
+ * Make `dir` a git repo on `main` with everything in it as one commit. Uses the designer's git identity; without one,
+ * the commit is made as "inspa" so the repo has a base the session can diff against (the designer's own commits come
+ * after).
+ */
+export function commitNewRepo(dir: string, message: string): void {
   git(dir, ["init", "-q", "-b", "main"]);
   git(dir, ["add", "-A"]);
   let named: boolean;
@@ -118,6 +125,5 @@ export function createProject(root: string, name: string, pluginVersion: string,
     named = false;
   }
   const who = named ? [] : ["-c", "user.name=inspa", "-c", "user.email=inspa@localhost"];
-  git(dir, [...who, "commit", "-q", "--no-gpg-sign", "-m", `Start ${name.trim() || slug} with inspa`]);
-  return { path: dir, name: name.trim() || slug, slug };
+  git(dir, [...who, "commit", "-q", "--no-gpg-sign", "-m", message]);
 }
