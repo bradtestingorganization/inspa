@@ -18,26 +18,8 @@ import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./
 const WORKSPACE = {
   schemaVersion: 2,
   screens: [
-    {
-      id: "s1",
-      route: "/dashboard",
-      label: "Dashboard",
-      viewport: "desktop",
-      x: 0,
-      y: 0,
-      w: 1280,
-      h: 800,
-    },
-    {
-      id: "s2",
-      route: "/invoices",
-      label: "Invoices",
-      viewport: "desktop",
-      x: 1440,
-      y: 0,
-      w: 1280,
-      h: 800,
-    },
+    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
   ],
 };
 
@@ -75,13 +57,9 @@ const mode = (page: Page) => page.getByTestId("editor-canvas").getAttribute("dat
 
 async function open(page: Page) {
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
   // Wait for the late pages bar to mount and trigger refit before measuring frame screen coordinates.
-  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({
-    timeout: 15_000,
-  });
+  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
 }
 
 /** A drag on the canvas, in a few steps so the draw handler sees it as one gesture. */
@@ -126,10 +104,7 @@ test.beforeEach(async ({ page, request }) => {
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
   const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
   delete ws.scene;
-  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), {
-    data: ws,
-    headers: { origin: new URL(baseUrl).origin },
-  });
+  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin: new URL(baseUrl).origin } });
   expect(put.ok(), await put.text()).toBe(true);
   const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
     data: { scene: { version: 1, layers: [] } },
@@ -238,10 +213,7 @@ test("a note drawn over a frame stays top level", async ({ page }) => {
   await page.keyboard.type("hello");
   await page.keyboard.press("Control+Enter");
   const nested = await layers(page).evaluateAll((els) =>
-    els.map((e) => ({
-      kind: (e as HTMLElement).dataset.kind,
-      nested: !!e.parentElement?.closest("[data-layer]"),
-    })),
+    els.map((e) => ({ kind: (e as HTMLElement).dataset.kind, nested: !!e.parentElement?.closest("[data-layer]") })),
   );
   expect(nested.find((p) => p.kind === "note")?.nested).toBe(false);
 });
@@ -345,12 +317,7 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
   // Drop on empty canvas below s1 (s1/s2 positions depend on the V3-02 safe-area fit once Library is open).
   const fb = await page.locator('[data-frame="s1"]').boundingBox();
   if (!fb) throw new Error("no frame");
-  await card.dragTo(page.getByTestId("editor-canvas"), {
-    targetPosition: {
-      x: Math.round(fb.x + fb.width / 2),
-      y: Math.round(fb.y + fb.height) + 32,
-    },
-  });
+  await card.dragTo(page.getByTestId("editor-canvas"), { targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 } });
   await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
   await expect(chips(page)).toHaveCount(1);
 });
@@ -682,9 +649,7 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   await expect(page.getByTestId("editor-draw-handles")).toBeVisible();
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.screenshot({
-      path: info.outputPath(`wf3-enter-walks-in-${scheme}.png`),
-    });
+    await page.screenshot({ path: info.outputPath(`wf3-enter-walks-in-${scheme}.png`) });
   }
   await page.emulateMedia({ colorScheme: "light" });
   await page.keyboard.press("Tab");
@@ -705,9 +670,7 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   await page.keyboard.press("ControlOrMeta+v");
   await expect(rects).toHaveCount(3);
   const pasted = (await picked())[0];
-  await page.screenshot({
-    path: info.outputPath("wf3-pasted-into-other-frame-light.png"),
-  });
+  await page.screenshot({ path: info.outputPath("wf3-pasted-into-other-frame-light.png") });
   expect(pasted).not.toBe(r1);
   expect(await el(pasted).evaluate((e) => e.parentElement?.closest('[data-kind="frame"]')?.getAttribute("data-layer"))).toBe(b);
   const [o, c] = [(await el(r1).boundingBox())!, (await el(pasted).boundingBox())!];
@@ -758,9 +721,7 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   // Polish evidence: the arrange rows with their keys, light and dark.
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.screenshot({
-      path: info.outputPath(`wf3-arrange-commands-${scheme}.png`),
-    });
+    await page.screenshot({ path: info.outputPath(`wf3-arrange-commands-${scheme}.png`) });
   }
   await page.emulateMedia({ colorScheme: "light" });
   await page.keyboard.press("ControlOrMeta+a");

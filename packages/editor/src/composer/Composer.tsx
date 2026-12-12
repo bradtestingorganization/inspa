@@ -503,18 +503,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         const f = frame;
         if (!c || !f) return null;
         const { x, y, zoom } = view.getState().camera;
-        const b = target.element?.box ?? {
-          x: 0,
-          y: 0,
-          width: f.w,
-          height: f.h,
-        };
-        return {
-          left: c.left + x + (f.x + b.x) * zoom,
-          top: c.top + y + (f.y + b.y) * zoom,
-          width: b.width * zoom,
-          height: b.height * zoom,
-        };
+        const b = target.element?.box ?? { x: 0, y: 0, width: f.w, height: f.h };
+        return { left: c.left + x + (f.x + b.x) * zoom, top: c.top + y + (f.y + b.y) * zoom, width: b.width * zoom, height: b.height * zoom };
       };
       const canvasBox = () => {
         const c = canvasEl?.getBoundingClientRect();
@@ -527,12 +517,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }
       void flyDrop({
         host,
-        text: {
-          left: words.left,
-          top: words.top,
-          width: Math.min(words.width, 320),
-          height: Math.max(21, Math.min(words.height, 63)),
-        },
+        text: { left: words.left, top: words.top, width: Math.min(words.width, 320), height: Math.max(21, Math.min(words.height, 63)) },
         target: targetBox,
         canvas: canvasBox,
         reduced,
@@ -561,12 +546,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
-        ...(target.frameId && !target.element && overlay
-          ? {
-              pageSrcs: overlay.getState().srcs,
-              pageSrcsNow: () => overlay.getState().srcs,
-            }
-          : {}),
+        ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs, pageSrcsNow: () => overlay.getState().srcs } : {}),
         ...landedOf(target.frameId, frames, overlay?.getState().landed),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
@@ -1089,13 +1069,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 // V3-08 CM-3: one chip per kind of target ("StatusPill · 3"), never "App" or a tag (chip.ts); each comes
                 // off alone; a count chip past four. The glyph is the chip's kind (data-kind, drawn by CSS).
                 chipsFor(targets, frames, focused, focusedLanded)
-                  .map((c) => ({
-                    chip: c.label,
-                    label: c.label,
-                    i: c.indexes.length === 1 ? c.indexes[0]! : -1,
-                    kind: c.kind,
-                    indexes: c.indexes,
-                  }))
+                  .map((c) => ({ chip: c.label, label: c.label, i: c.indexes.length === 1 ? c.indexes[0]! : -1, kind: c.kind, indexes: c.indexes }))
                   .map(({ chip, label, i, kind, indexes }) => (
                     <span
                       key={`${indexes.join(",")}:${chip}`}
@@ -1584,10 +1558,7 @@ function landedOf(frameId: string | null, frames: readonly Frame[], landed: Read
   return drift ? { landed: drift } : {};
 }
 
-const NO_OVERLAY = {
-  subscribe: () => () => undefined,
-  getState: () => ({ landed: {} as Readonly<Record<string, string>> }),
-};
+const NO_OVERLAY = { subscribe: () => () => undefined, getState: () => ({ landed: {} as Readonly<Record<string, string>> }) };
 
 /** SR-3: the page frame `id` landed on when it drifted from its route (for the focused screen's chip). */
 function useLandedOf(id: string | null, frames: readonly Frame[]): string | undefined {

@@ -43,12 +43,7 @@ describe("align", () => {
   });
 
   it("aligns across frames by canvas position, and a single layer to its frame; locked layers stay", () => {
-    const f: Layer = {
-      id: "f",
-      kind: "frame",
-      parent: null,
-      box: { x: 100, y: 100, w: 200, h: 200 },
-    };
+    const f: Layer = { id: "f", kind: "frame", parent: null, box: { x: 100, y: 100, w: 200, h: 200 } };
     const s = setup([f, rect("in", 10, 10, 20, 20, "f"), rect("out", 0, 0), { ...rect("lk", 500, 0), locked: true }]);
     s.run(alignOps(s.scene(), ["in", "out"], "left"));
     expect(box(s, "in").x).toBe(-100); // canvas x 0, inside a frame at 100
@@ -95,11 +90,7 @@ describe("group and ungroup", () => {
     const arranged = readScene(s.doc);
     s.run(groupOps(s.scene(), ["c", "a", "b"], "g"));
     const sc = s.scene();
-    expect(sc.layers.g).toMatchObject({
-      kind: "frame",
-      name: GROUP_NAME,
-      box: { x: 0, y: 0, w: 110, h: 60 },
-    });
+    expect(sc.layers.g).toMatchObject({ kind: "frame", name: GROUP_NAME, box: { x: 0, y: 0, w: 110, h: 60 } });
     expect(sc.children[""]).toEqual(["x", "g"]);
     expect(sc.children.g).toEqual(["a", "b", "c"]);
     expect(sc.layers.g!.style).toBeUndefined();
@@ -108,12 +99,7 @@ describe("group and ungroup", () => {
   });
 
   it("ungroup puts the children back at the group's place and position", () => {
-    const f: Layer = {
-      id: "f",
-      kind: "frame",
-      parent: null,
-      box: { x: 100, y: 100, w: 400, h: 400 },
-    };
+    const f: Layer = { id: "f", kind: "frame", parent: null, box: { x: 100, y: 100, w: 400, h: 400 } };
     const s = setup([f, rect("a", 10, 10, 20, 20, "f"), rect("b", 60, 40, 20, 20, "f"), rect("z", 0, 0, 5, 5, "f")]);
     s.run(groupOps(s.scene(), ["a", "b"], "g"));
     expect(s.scene().children.f).toEqual(["g", "z"]);
@@ -127,12 +113,7 @@ describe("group and ungroup", () => {
   });
 
   it("won't group layers from different parents or notes", () => {
-    const f: Layer = {
-      id: "f",
-      kind: "frame",
-      parent: null,
-      box: { x: 0, y: 0, w: 100, h: 100 },
-    };
+    const f: Layer = { id: "f", kind: "frame", parent: null, box: { x: 0, y: 0, w: 100, h: 100 } };
     const s = setup([f, rect("a", 0, 0, 10, 10, "f"), rect("b", 200, 0)]);
     expect(groupOps(s.scene(), ["a", "b"])).toEqual([]);
   });
@@ -140,12 +121,7 @@ describe("group and ungroup", () => {
 
 describe("duplicate", () => {
   it("copies with children, right above each original, offset; one undo step", () => {
-    const f: Layer = {
-      id: "f",
-      kind: "frame",
-      parent: null,
-      box: { x: 0, y: 0, w: 100, h: 100 },
-    };
+    const f: Layer = { id: "f", kind: "frame", parent: null, box: { x: 0, y: 0, w: 100, h: 100 } };
     const s = setup([f, rect("k", 5, 5, 10, 10, "f"), rect("a", 200, 0), rect("top", 300, 0)]);
     let n = 0;
     const { ops, ids } = duplicateOps(s.scene(), ["a", "f", "k"], { x: 10, y: 10 }, () => `n${n++}`);
@@ -154,10 +130,7 @@ describe("duplicate", () => {
     expect(sc.children[""]).toEqual(["f", ids[1], "a", ids[0], "top"]);
     expect(sc.layers[ids[1]!]!.box).toMatchObject({ x: 10, y: 10 });
     expect(sc.children[ids[1]!]).toHaveLength(1); // k came with its frame, once
-    expect(sc.layers[sc.children[ids[1]!]![0]!]!.box).toMatchObject({
-      x: 5,
-      y: 5,
-    });
+    expect(sc.layers[sc.children[ids[1]!]![0]!]!.box).toMatchObject({ x: 5, y: 5 });
     s.undo.undo();
     expect(s.scene().children[""]).toEqual(["f", "a", "top"]);
   });
@@ -194,17 +167,7 @@ describe("Layers panel tree ops", () => {
     expect(treeDropOps(s.scene(), "f1", "r", "inside")).toEqual([]);
     applyOp(
       s.doc,
-      {
-        op: "create",
-        layer: {
-          id: "n",
-          kind: "note",
-          parent: null,
-          box: { x: 0, y: 0, w: 10, h: 10 },
-          text: "hi",
-          color: "yellow",
-        } as Layer,
-      },
+      { op: "create", layer: { id: "n", kind: "note", parent: null, box: { x: 0, y: 0, w: 10, h: 10 }, text: "hi", color: "yellow" } as Layer },
       "load",
     );
     s.run(treeDropOps(s.scene(), "n", "f1", "inside"));
@@ -234,12 +197,7 @@ describe("Layers panel tree ops", () => {
 describe("hitTest skipLocked", () => {
   it("skips a locked layer and what it holds only when asked", () => {
     const s = setup([
-      {
-        id: "f",
-        kind: "frame",
-        parent: null,
-        box: { x: 0, y: 0, w: 100, h: 100 },
-      },
+      { id: "f", kind: "frame", parent: null, box: { x: 0, y: 0, w: 100, h: 100 } },
       { ...rect("r", 10, 10, 20, 20, "f"), locked: true },
     ]);
     expect(hitTest(s.scene(), { x: 15, y: 15 })).toBe("r");
@@ -272,19 +230,11 @@ describe("copy and paste (WF-3)", () => {
       frame("f1", 100, 100),
       rect("in", 10, 10, 20, 20, "f1"),
       rect("top", 900, 900),
-      {
-        id: "nt",
-        kind: "note",
-        parent: null,
-        box: { x: 0, y: 0, w: 10, h: 10 },
-      } as Layer,
+      { id: "nt", kind: "note", parent: null, box: { x: 0, y: 0, w: 10, h: 10 } } as Layer,
     ]);
     const out = pasteOps(s.scene(), copyClip(s.scene(), ["in"])!, null, ids);
     s.run(out.ops);
-    expect(s.scene().layers[out.ids[0]!]).toMatchObject({
-      parent: null,
-      box: { x: 110, y: 110 },
-    });
+    expect(s.scene().layers[out.ids[0]!]).toMatchObject({ parent: null, box: { x: 110, y: 110 } });
     const into = pasteOps(s.scene(), copyClip(s.scene(), ["top", "nt"])!, "f1", ids);
     s.run(into.ops);
     const [r, nt] = into.ids.map((id) => s.scene().layers[id]!);

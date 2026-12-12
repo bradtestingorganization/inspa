@@ -31,30 +31,11 @@ export function canvasBox(scene: Scene, id: string): Rect {
 export function bounds(rects: readonly Rect[]): Rect {
   const x = Math.min(...rects.map((r) => r.x));
   const y = Math.min(...rects.map((r) => r.y));
-  return {
-    x,
-    y,
-    w: Math.max(...rects.map((r) => r.x + r.w)) - x,
-    h: Math.max(...rects.map((r) => r.y + r.h)) - y,
-  };
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
 }
 
 const moveBy = (l: Layer, dx: number, dy: number): SceneOp[] =>
-  dx || dy
-    ? [
-        {
-          op: "update",
-          id: l.id,
-          patch: {
-            box: {
-              ...l.box,
-              x: Math.round(l.box.x + dx),
-              y: Math.round(l.box.y + dy),
-            },
-          },
-        },
-      ]
-    : [];
+  dx || dy ? [{ op: "update", id: l.id, patch: { box: { ...l.box, x: Math.round(l.box.x + dx), y: Math.round(l.box.y + dy) } } }] : [];
 
 /**
  * Align the picked layers to one edge or centre of the box around them. A single layer aligns to its frame (the canvas
@@ -183,34 +164,12 @@ export function groupOps(scene: Scene, ids: readonly string[], id: string = newL
   const top = Math.max(...inOrder.map((s) => sibs.indexOf(s)));
   const b = bounds(picked.map((i) => canvasBox(scene, i)));
   const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
-  const box = {
-    x: Math.round(b.x - o.x),
-    y: Math.round(b.y - o.y),
-    w: Math.round(b.w),
-    h: Math.round(b.h),
-  };
-  const ops: SceneOp[] = [
-    {
-      op: "create",
-      layer: {
-        id,
-        kind: "frame",
-        name: GROUP_NAME,
-        parent,
-        box,
-        layout: { mode: "free" },
-      },
-      index: top + 1,
-    },
-  ];
+  const box = { x: Math.round(b.x - o.x), y: Math.round(b.y - o.y), w: Math.round(b.w), h: Math.round(b.h) };
+  const ops: SceneOp[] = [{ op: "create", layer: { id, kind: "frame", name: GROUP_NAME, parent, box, layout: { mode: "free" } }, index: top + 1 }];
   for (const kid of inOrder) {
     const l = scene.layers[kid]!;
     ops.push({ op: "move", id: kid, parent: id });
-    ops.push({
-      op: "update",
-      id: kid,
-      patch: { box: { ...l.box, x: l.box.x - box.x, y: l.box.y - box.y } },
-    });
+    ops.push({ op: "update", id: kid, patch: { box: { ...l.box, x: l.box.x - box.x, y: l.box.y - box.y } } });
   }
   return ops;
 }
@@ -226,13 +185,7 @@ export function ungroupOps(scene: Scene, ids: readonly string[]): SceneOp[] {
     for (const kid of scene.children[gid] ?? []) {
       const l = scene.layers[kid]!;
       ops.push({ op: "move", id: kid, parent: g.parent, index: at++ });
-      ops.push({
-        op: "update",
-        id: kid,
-        patch: {
-          box: { ...l.box, x: l.box.x + g.box.x, y: l.box.y + g.box.y },
-        },
-      });
+      ops.push({ op: "update", id: kid, patch: { box: { ...l.box, x: l.box.x + g.box.x, y: l.box.y + g.box.y } } });
     }
     ops.push({ op: "delete", id: gid });
   }
@@ -262,11 +215,7 @@ export function duplicateOps(scene: Scene, ids: readonly string[], offset = { x:
     const l = scene.layers[id]!;
     const nid = makeId();
     const box = top ? { ...l.box, x: l.box.x + offset.x, y: l.box.y + offset.y } : l.box;
-    ops.push({
-      op: "create",
-      layer: { ...l, id: nid, parent, box } as Layer,
-      ...(index !== undefined ? { index } : {}),
-    });
+    ops.push({ op: "create", layer: { ...l, id: nid, parent, box } as Layer, ...(index !== undefined ? { index } : {}) });
     for (const kid of scene.children[id] ?? []) copy(kid, nid, false);
     return nid;
   };
@@ -320,17 +269,7 @@ export function treeDropOps(scene: Scene, id: string, target: string, where: Tre
   if (parent !== from) {
     const abs = absOrigin(scene, id);
     const base = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
-    ops.push({
-      op: "update",
-      id,
-      patch: {
-        box: {
-          ...l.box,
-          x: Math.round(abs.x - base.x),
-          y: Math.round(abs.y - base.y),
-        },
-      },
-    });
+    ops.push({ op: "update", id, patch: { box: { ...l.box, x: Math.round(abs.x - base.x), y: Math.round(abs.y - base.y) } } });
   }
   return ops;
 }
@@ -396,11 +335,7 @@ export function pasteOps(scene: Scene, clip: Clip, into: string | null | undefin
       const o = absOrigin(scene, parent);
       const f = scene.layers[parent]!.box;
       const clamp = (v: number, size: number, room: number) => Math.max(0, Math.min(v, Math.max(0, room - size)));
-      box = {
-        ...l.box,
-        x: clamp(l.box.x - o.x, l.box.w, f.w),
-        y: clamp(l.box.y - o.y, l.box.h, f.h),
-      };
+      box = { ...l.box, x: clamp(l.box.x - o.x, l.box.w, f.w), y: clamp(l.box.y - o.y, l.box.h, f.h) };
     }
     ids.push(copy(id, parent, box));
   }

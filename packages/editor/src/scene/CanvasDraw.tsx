@@ -96,25 +96,9 @@ type MoveDrag = {
   dup?: boolean;
 };
 /** A resize by one of the selection's handles: `base` is the union box at the press, `cur` where it is now. */
-type ResizeDrag = {
-  kind: "resize";
-  ids: string[];
-  handle: Handle;
-  a: Pt;
-  base: Rect;
-  cur: Rect;
-  others: Rect[];
-  parent?: Rect;
-};
+type ResizeDrag = { kind: "resize"; ids: string[]; handle: Handle; a: Pt; base: Rect; cur: Rect; others: Rect[]; parent?: Rect };
 /** A turn by the rotate handle, about the union box's centre `c`: `a0` the pointer's angle at the press, `deg` the turn so far. */
-type RotateDrag = {
-  kind: "rotate";
-  ids: string[];
-  c: Pt;
-  a0: number;
-  deg: number;
-  base: Rect;
-};
+type RotateDrag = { kind: "rotate"; ids: string[]; c: Pt; a0: number; deg: number; base: Rect };
 type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | MoveDrag | ResizeDrag | RotateDrag;
 
 /** The union box of `ids` on the canvas. */
@@ -183,13 +167,7 @@ export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, pat
       const inside = l.box.x >= f.box.x && l.box.y >= f.box.y && l.box.x + l.box.w <= f.box.x + f.box.w && l.box.y + l.box.h <= f.box.y + f.box.h;
       if (!inside) continue;
       ops.push({ op: "move", id: kid, parent: f.id });
-      ops.push({
-        op: "update",
-        id: kid,
-        patch: {
-          box: { ...l.box, x: l.box.x - f.box.x, y: l.box.y - f.box.y },
-        },
-      });
+      ops.push({ op: "update", id: kid, patch: { box: { ...l.box, x: l.box.x - f.box.x, y: l.box.y - f.box.y } } });
     }
   }
   return ops;
@@ -201,139 +179,32 @@ export type ArrangeKey = "duplicate" | "group" | "ungroup" | { align: AlignEdge 
  * The arrange commands in ⌘K (the composer's `/` list), each with the key `arrangeFor` reads, shown on its row (WF-3:
  * every command in ⌘K with its shortcut). Named by what they do to layers, so none takes the name of another command.
  */
-export const ARRANGE_COMMANDS: ReadonlyArray<{
-  name: string;
-  description: string;
-  key: string;
-  does: ArrangeKey | "copy" | "paste";
-}> = [
-  {
-    name: "align-left",
-    description: "the picked layers' left edges",
-    key: "⌥A",
-    does: { align: "left" },
-  },
-  {
-    name: "align-center",
-    description: "the picked layers' centres, across",
-    key: "⌥H",
-    does: { align: "hcenter" },
-  },
-  {
-    name: "align-right",
-    description: "the picked layers' right edges",
-    key: "⌥D",
-    does: { align: "right" },
-  },
-  {
-    name: "align-top",
-    description: "the picked layers' top edges",
-    key: "⌥W",
-    does: { align: "top" },
-  },
-  {
-    name: "align-middle",
-    description: "the picked layers' middles, down",
-    key: "⌥V",
-    does: { align: "vcenter" },
-  },
-  {
-    name: "align-bottom",
-    description: "the picked layers' bottom edges",
-    key: "⌥S",
-    does: { align: "bottom" },
-  },
-  {
-    name: "distribute-across",
-    description: "even gaps between the picked layers, left to right",
-    key: "⌃⌥H",
-    does: { distribute: "h" },
-  },
-  {
-    name: "distribute-down",
-    description: "even gaps between the picked layers, top to bottom",
-    key: "⌃⌥V",
-    does: { distribute: "v" },
-  },
-  {
-    name: "bring-to-front",
-    description: "the picked layers above everything",
-    key: "⌥⌘]",
-    does: { z: "front" },
-  },
-  {
-    name: "bring-forward",
-    description: "the picked layers up one",
-    key: "⌘]",
-    does: { z: "forward" },
-  },
-  {
-    name: "send-backward",
-    description: "the picked layers down one",
-    key: "⌘[",
-    does: { z: "backward" },
-  },
-  {
-    name: "send-to-back",
-    description: "the picked layers below everything",
-    key: "⌥⌘[",
-    does: { z: "back" },
-  },
-  {
-    name: "group-layers",
-    description: "the picked layers into a group",
-    key: "⌘G",
-    does: "group",
-  },
-  {
-    name: "ungroup-layers",
-    description: "take the picked group apart",
-    key: "⇧⌘G",
-    does: "ungroup",
-  },
-  {
-    name: "duplicate-layers",
-    description: "a copy of the picked layers",
-    key: "⌘D",
-    does: "duplicate",
-  },
-  {
-    name: "copy-layers",
-    description: "the picked layers, to paste in another frame",
-    key: "⌘C",
-    does: "copy",
-  },
-  {
-    name: "paste-layers",
-    description: "the copied layers into the picked frame",
-    key: "⌘V",
-    does: "paste",
-  },
-  {
-    name: "hide-layers",
-    description: "hide or show the picked layers",
-    key: "⇧⌘H",
-    does: { flag: "hidden" },
-  },
-  {
-    name: "lock-layers",
-    description: "lock or unlock the picked layers",
-    key: "⇧⌘L",
-    does: { flag: "locked" },
-  },
+export const ARRANGE_COMMANDS: ReadonlyArray<{ name: string; description: string; key: string; does: ArrangeKey | "copy" | "paste" }> = [
+  { name: "align-left", description: "the picked layers' left edges", key: "⌥A", does: { align: "left" } },
+  { name: "align-center", description: "the picked layers' centres, across", key: "⌥H", does: { align: "hcenter" } },
+  { name: "align-right", description: "the picked layers' right edges", key: "⌥D", does: { align: "right" } },
+  { name: "align-top", description: "the picked layers' top edges", key: "⌥W", does: { align: "top" } },
+  { name: "align-middle", description: "the picked layers' middles, down", key: "⌥V", does: { align: "vcenter" } },
+  { name: "align-bottom", description: "the picked layers' bottom edges", key: "⌥S", does: { align: "bottom" } },
+  { name: "distribute-across", description: "even gaps between the picked layers, left to right", key: "⌃⌥H", does: { distribute: "h" } },
+  { name: "distribute-down", description: "even gaps between the picked layers, top to bottom", key: "⌃⌥V", does: { distribute: "v" } },
+  { name: "bring-to-front", description: "the picked layers above everything", key: "⌥⌘]", does: { z: "front" } },
+  { name: "bring-forward", description: "the picked layers up one", key: "⌘]", does: { z: "forward" } },
+  { name: "send-backward", description: "the picked layers down one", key: "⌘[", does: { z: "backward" } },
+  { name: "send-to-back", description: "the picked layers below everything", key: "⌥⌘[", does: { z: "back" } },
+  { name: "group-layers", description: "the picked layers into a group", key: "⌘G", does: "group" },
+  { name: "ungroup-layers", description: "take the picked group apart", key: "⇧⌘G", does: "ungroup" },
+  { name: "duplicate-layers", description: "a copy of the picked layers", key: "⌘D", does: "duplicate" },
+  { name: "copy-layers", description: "the picked layers, to paste in another frame", key: "⌘C", does: "copy" },
+  { name: "paste-layers", description: "the copied layers into the picked frame", key: "⌘V", does: "paste" },
+  { name: "hide-layers", description: "hide or show the picked layers", key: "⇧⌘H", does: { flag: "hidden" } },
+  { name: "lock-layers", description: "lock or unlock the picked layers", key: "⇧⌘L", does: { flag: "locked" } },
 ];
 
 /** What ⌘C on drawn layers holds, for ⌘V in this frame or another (module-wide: one canvas at a time). */
 let clip: Clip | null = null;
 
-const ALIGN_CODES: Readonly<Record<string, AlignEdge>> = {
-  KeyA: "left",
-  KeyD: "right",
-  KeyH: "hcenter",
-  KeyW: "top",
-  KeyS: "bottom",
-  KeyV: "vcenter",
-};
+const ALIGN_CODES: Readonly<Record<string, AlignEdge>> = { KeyA: "left", KeyD: "right", KeyH: "hcenter", KeyW: "top", KeyS: "bottom", KeyV: "vcenter" };
 
 /**
  * The arrange command a key press names, as in Figma: ⌘D duplicate, ⌘G group, ⇧⌘G ungroup, ⌘] and ⌘[ forward and
@@ -347,9 +218,7 @@ export function arrangeFor(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey"
   if (cmd && !e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyL")) return { flag: e.code === "KeyH" ? "hidden" : "locked" };
   if (cmd && !e.shiftKey && (e.code === "BracketRight" || e.code === "BracketLeft")) {
     const up = e.code === "BracketRight";
-    return {
-      z: e.altKey ? (up ? "front" : "back") : up ? "forward" : "backward",
-    };
+    return { z: e.altKey ? (up ? "front" : "back") : up ? "forward" : "backward" };
   }
   if (e.altKey && e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) return { distribute: e.code === "KeyH" ? "h" : "v" };
   if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && ALIGN_CODES[e.code]) return { align: ALIGN_CODES[e.code]! };
@@ -396,11 +265,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   // The scene lives in the canvas document (the host's workspace write); a reload loads it back.
   const { loadScene, saveScene } = commands;
   useEffect(
-    () =>
-      bindSceneStorage(canvasScene(), {
-        ...(loadScene ? { load: loadScene } : {}),
-        ...(saveScene ? { save: saveScene } : {}),
-      }),
+    () => bindSceneStorage(canvasScene(), { ...(loadScene ? { load: loadScene } : {}), ...(saveScene ? { save: saveScene } : {}) }),
     [loadScene, saveScene],
   );
 
@@ -566,14 +431,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   // Every arrange command in ⌘K, its key on its row.
   useEffect(() => {
     if (!editable) return;
-    const off = ARRANGE_COMMANDS.map((c) =>
-      registerCommand({
-        name: c.name,
-        description: c.description,
-        key: c.key,
-        run: () => void arrange(c.does),
-      }),
-    );
+    const off = ARRANGE_COMMANDS.map((c) => registerCommand({ name: c.name, description: c.description, key: c.key, run: () => void arrange(c.does) }));
     return () => off.forEach((f) => f());
   }, [editable, arrange]);
 
@@ -594,25 +452,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           const parent = frameAt(scene, p);
           const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
           const id = newLayerId();
-          const box = {
-            x: Math.round(p.x - COMPONENT_DROP_SIZE.w / 2 - o.x),
-            y: Math.round(p.y - COMPONENT_DROP_SIZE.h / 2 - o.y),
-            ...COMPONENT_DROP_SIZE,
-          };
-          run([
-            {
-              op: "create",
-              layer: {
-                id,
-                kind: "component",
-                name: c.name,
-                parent,
-                box,
-                component: c.name,
-                ...(c.props ? { props: c.props } : {}),
-              },
-            },
-          ]);
+          const box = { x: Math.round(p.x - COMPONENT_DROP_SIZE.w / 2 - o.x), y: Math.round(p.y - COMPONENT_DROP_SIZE.h / 2 - o.y), ...COMPONENT_DROP_SIZE };
+          run([{ op: "create", layer: { id, kind: "component", name: c.name, parent, box, component: c.name, ...(c.props ? { props: c.props } : {}) } }]);
           select([id]);
         },
       }),
@@ -639,17 +480,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       const d = dragRef.current;
       if (!d) return;
       const p = at(e);
-      if (d.kind === "draw")
-        return setDragBoth({
-          ...d,
-          b: p,
-          ...(d.path ? { path: [...d.path, p] } : {}),
-        });
-      if (d.kind === "rotate")
-        return setDragBoth({
-          ...d,
-          deg: rotateBy(d.a0, angleAt(d.c, p), e.shiftKey),
-        });
+      if (d.kind === "draw") return setDragBoth({ ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) });
+      if (d.kind === "rotate") return setDragBoth({ ...d, deg: rotateBy(d.a0, angleAt(d.c, p), e.shiftKey) });
       if (d.kind === "resize") {
         // ⇧ keeps the aspect, ⌥ resizes from the centre; a plain resize snaps the edges in hand (⌘ or Ctrl: no snap).
         const raw = resizeBox(d.base, d.handle, { x: p.x - d.a.x, y: p.y - d.a.y }, { aspect: e.shiftKey, centre: e.altKey });
@@ -665,10 +497,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
                 ...(d.parent ? { parent: d.parent } : {}),
               });
         showGuides(s.guides);
-        return setDragBoth({
-          ...d,
-          cur: { ...s.box, w: Math.max(1, s.box.w), h: Math.max(1, s.box.h) },
-        });
+        return setDragBoth({ ...d, cur: { ...s.box, w: Math.max(1, s.box.w), h: Math.max(1, s.box.h) } });
       }
       // Snap the union box (⌘ or Ctrl held: no snap), and find the frame the drop would go into.
       const raw = { x: p.x - d.a.x, y: p.y - d.a.y };
@@ -678,11 +507,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         ...(d.parent ? { parent: d.parent } : {}),
       });
       showGuides(s.guides);
-      setDragBoth({
-        ...d,
-        d: { x: s.box.x - d.base.x, y: s.box.y - d.base.y },
-        into: dropTarget(readScene(doc), d.ids, p),
-      });
+      setDragBoth({ ...d, d: { x: s.box.x - d.base.x, y: s.box.y - d.base.y }, into: dropTarget(readScene(doc), d.ids, p) });
     };
     const onUp = (e: PointerEvent) => {
       stop();
@@ -719,10 +544,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2 && d.into === d.from) return;
       if (d.dup) {
         // The copy is made in place and moved, in one transaction: one undo step takes the copy away again.
-        const { ops, ids: made } = duplicateOps(readScene(doc), d.ids, {
-          x: 0,
-          y: 0,
-        });
+        const { ops, ids: made } = duplicateOps(readScene(doc), d.ids, { x: 0, y: 0 });
         if (!ops.length) return;
         doc.transact(() => {
           ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN));
@@ -754,25 +576,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const m = startMove(scene, ids, at(e), viewRect(view.getState().camera, el.clientWidth, el.clientHeight));
         if (handle === "rotate") {
           const c = { x: m.base.x + m.base.w / 2, y: m.base.y + m.base.h / 2 };
-          setDragBoth({
-            kind: "rotate",
-            ids,
-            c,
-            a0: angleAt(c, m.a),
-            deg: 0,
-            base: m.base,
-          });
-        } else
-          setDragBoth({
-            kind: "resize",
-            ids,
-            handle,
-            a: m.a,
-            base: m.base,
-            cur: m.base,
-            others: m.others,
-            ...(m.parent ? { parent: m.parent } : {}),
-          });
+          setDragBoth({ kind: "rotate", ids, c, a0: angleAt(c, m.a), deg: 0, base: m.base });
+        } else setDragBoth({ kind: "resize", ids, handle, a: m.a, base: m.base, cur: m.base, others: m.others, ...(m.parent ? { parent: m.parent } : {}) });
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
         window.addEventListener("pointercancel", onUp);
@@ -780,25 +585,13 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       }
       const hit = chrome ? undefined : layerAt(e);
       const t = toolRef.current;
-      const press = pressTarget({
-        chrome,
-        tool: t !== null,
-        layer: !!hit,
-        element: false,
-        frame: false,
-      });
+      const press = pressTarget({ chrome, tool: t !== null, layer: !!hit, element: false, frame: false });
       if (press === "chrome") return;
       if (press === "tool") {
         e.stopPropagation();
         e.preventDefault();
         const p = at(e);
-        setDragBoth({
-          kind: "draw",
-          tool: t!,
-          a: p,
-          b: p,
-          ...(t === "pencil" ? { path: [p] } : {}),
-        });
+        setDragBoth({ kind: "draw", tool: t!, a: p, b: p, ...(t === "pencil" ? { path: [p] } : {}) });
       } else if (press === "layer") {
         // Scene layers win over what is under them (an app frame, its elements). A click picks the top layer in the current
         // scope (⌘-click the deepest); ⇧ adds; dragging a picked layer moves it.
@@ -812,10 +605,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         if (!scene.layers[id]?.locked) {
           const c = view.getState().camera;
           // ⌥-drag moves a copy and leaves the originals where they are (WF-3).
-          setDragBoth({
-            ...startMove(scene, next, at(e), viewRect(c, el.clientWidth, el.clientHeight)),
-            ...(e.altKey ? { dup: true } : {}),
-          });
+          setDragBoth({ ...startMove(scene, next, at(e), viewRect(c, el.clientWidth, el.clientHeight)), ...(e.altKey ? { dup: true } : {}) });
         }
       } else {
         // The empty canvas: the person's click clears the drawn selection (and the canvas's own press goes on).
@@ -875,11 +665,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       // Esc: the composer's own first (a text field has it), then a menu, then the ladder.
       if (e.key === "Escape") {
         if (inUi || v.popover) return;
-        const step = escStep(v, {
-          gesture: !!dragRef.current,
-          scope: scopeRef.current,
-          selection: v.drawSelection.length,
-        });
+        const step = escStep(v, { gesture: !!dragRef.current, scope: scopeRef.current, selection: v.drawSelection.length });
         if (step === "none") return;
         eat();
         if (step === "gesture") {
@@ -956,12 +742,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         return;
       }
       // Arrows nudge the picked layers 1 px, ⇧ 10 px: one undo step each, each layer staying in its frame.
-      const arrow = {
-        ArrowLeft: [-1, 0],
-        ArrowRight: [1, 0],
-        ArrowUp: [0, -1],
-        ArrowDown: [0, 1],
-      }[e.key];
+      const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (arrow && !mod && !e.altKey && v.drawSelection.length && !dragRef.current) {
         eat();
         const step = e.shiftKey ? 10 : 1;
@@ -1002,12 +783,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     drag?.kind === "draw" && drag.tool !== "pencil"
       ? rectBetween(drag.a, drag.b)
       : drag?.kind === "move" && first
-        ? {
-            x: absOrigin(layers, first.id).x + drag.d.x,
-            y: absOrigin(layers, first.id).y + drag.d.y,
-            w: first.box.w,
-            h: first.box.h,
-          }
+        ? { x: absOrigin(layers, first.id).x + drag.d.x, y: absOrigin(layers, first.id).y + drag.d.y, w: first.box.w, h: first.box.h }
         : null;
   const editLayer = editing ? layers.layers[editing] : undefined;
   // The selection's box and its eight handles (select mode, nothing being drawn or edited): a resize shows the new box.
@@ -1022,13 +798,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           : null;
   // The frame a move would drop into, when it is not where the layers already are.
   const into = drag?.kind === "move" && drag.into && drag.into !== drag.from && layers.layers[drag.into] ? drag.into : null;
-  const intoBox = into
-    ? {
-        ...absOrigin(layers, into),
-        w: layers.layers[into]!.box.w,
-        h: layers.layers[into]!.box.h,
-      }
-    : null;
+  const intoBox = into ? { ...absOrigin(layers, into), w: layers.layers[into]!.box.w, h: layers.layers[into]!.box.h } : null;
   if (!worldEl) return null;
   return createPortal(
     <div className="ed-draw" data-testid="editor-draw-layer">
@@ -1043,12 +813,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           className="ed-draw-drop"
           data-testid="editor-draw-drop"
           data-into={into}
-          style={{
-            left: intoBox.x,
-            top: intoBox.y,
-            width: intoBox.w,
-            height: intoBox.h,
-          }}
+          style={{ left: intoBox.x, top: intoBox.y, width: intoBox.w, height: intoBox.h }}
         />
       )}
       {handlesBox && (
@@ -1071,18 +836,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           ))}
         </div>
       )}
-      {ghost && (
-        <div
-          className="ed-draw-ghost"
-          data-kind={drag?.kind}
-          style={{
-            left: ghost.x,
-            top: ghost.y,
-            width: ghost.w,
-            height: ghost.h,
-          }}
-        />
-      )}
+      {ghost && <div className="ed-draw-ghost" data-kind={drag?.kind} style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
       {editLayer && (editLayer.kind === "text" || editLayer.kind === "note") && (
         <TextEdit
           key={editLayer.id}
