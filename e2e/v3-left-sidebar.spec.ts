@@ -493,6 +493,10 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
+      // The open panel survives a reload (Rail.tsx, `inspa:open-panel`; editor-panels.spec.ts pins that). This test is
+      // about the panel's states, so every load starts closed and the rail click always opens it: with the key kept,
+      // the click after a reload raced the restore and closed the panel the restore had just opened (#1699).
+      localStorage.removeItem("inspa:open-panel");
     } catch {
       // Storage blocked: the defaults hold.
     }
@@ -500,6 +504,7 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await page.getByTestId("rail-screens").click();
+  await expect(page.getByTestId("rail-screens")).toHaveAttribute("aria-pressed", "true");
   const loading = page.getByTestId("screens-loading");
   await expect(loading).toBeVisible({ timeout: 30_000 });
   await expect(loading.locator(".v-li--skel")).toHaveCount(5);
@@ -523,6 +528,7 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   );
   await page.reload();
   await page.getByTestId("rail-screens").click();
+  await expect(page.getByTestId("rail-screens")).toHaveAttribute("aria-pressed", "true");
   const empty = page.getByTestId("screens-empty");
   await expect(empty).toBeVisible({ timeout: 30_000 });
   await expect(empty.getByRole("button", { name: "Add a screen" })).toBeVisible();
