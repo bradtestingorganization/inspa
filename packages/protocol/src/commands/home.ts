@@ -96,12 +96,17 @@ export const deleteHomeFolderCommand = defineCommand({
 });
 
 const ContextKindSchema = z.enum(["file", "link", "transcript", "doc"]);
-/** `note`: a link whose page couldn't be read (#1216): the one plain sentence Home shows. */
+/**
+ * One piece of context. `excerpt` (#1242): for a transcript or doc, the first 2 KB of its text, so Home's search can
+ * find context without a call per key; never sent for an uploaded file or a link. `note`: a link whose page couldn't
+ * be read (#1216): the one plain sentence Home shows.
+ */
 const ContextEntrySchema = z.object({
   name: z.string(),
   kind: ContextKindSchema,
   title: z.string(),
   size: z.number().int().min(0),
+  excerpt: z.string().max(2048).optional(),
   note: z.string().optional(),
 });
 
@@ -119,6 +124,8 @@ const HomeDraftSchema = z.object({
   lastOpened: z.string(),
   frames: z.number().int().min(0),
   context: z.number().int().min(0),
+  /** Its context, with excerpts for search (#1242; at most 50, by name). */
+  contextEntries: z.array(ContextEntrySchema).max(50).optional(),
 });
 
 /** A draft in Recently thrown away (#1258): restorable until `expiresAt` (30 days after it was thrown away). */
