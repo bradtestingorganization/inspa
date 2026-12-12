@@ -2234,6 +2234,13 @@ class PrMergeStaleBatches(unittest.TestCase):
                                                                                     ("main02", "41,42")])
         self.assertEqual(r.cancels, [500])
 
+    def test_used_checks_takes_off_one_marker_per_dropped_run(self):
+        def hist(marks, dropped):
+            return {"checks": [{"head": "h", "base": b} for b in marks], "main_red": set(), "dropped": dropped}
+        self.assertEqual(board.used_checks(hist(["m1", "m2"], [("h", "m1")]), "h"), 1)  # stale run on m1 dropped
+        self.assertEqual(board.used_checks(hist(["m1", "m1"], [("h", "m1")]), "h"), 1)  # replaced on the same main
+        self.assertEqual(board.used_checks(hist(["m1", "m2"], []), "h"), 2)
+
     def test_a_dropped_run_does_not_use_up_the_heads_one_check(self):
         r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
         r.pr_merge(41)

@@ -946,20 +946,19 @@ def cmd_pr_merge(a):
             since = f"the {base} that check ran on" if mine else "this PR's base"
             why = (f"{base} moved {behind} commit{'s' * (behind != 1)} since {since}, overlapping it in "
                    f"{', '.join(sorted(hits))}")
-        used = [k for k in hist["checks"] if k["head"] == sha
-                and (k["head"], k["base"]) not in hist["main_red"] | hist["dropped"]]
+        used = used_checks(hist, sha)
         # #655: a batch run counts once per member. A head whose newest run is a red batch never merges on the budget,
         # though: that red may be its own, so it runs once more by itself first.
         last = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
         red_last = bool(last and last.get("batch") and (last["head"], last["base"]) in hist["batch_red"])
         # A green batch that main outran (stopped) gets one run more than MAX_CHECKS (#655): the remaining members
         # are checked again together on the new main, not each merged unchecked on the budget.
-        if hits and (len(used) < MAX_CHECKS + bool(stopped) or red_last):
+        if hits and (used < MAX_CHECKS + bool(stopped) or red_last):
             dispatch_check(a.number, sha, base, why, alone=sha in hist["batch_red_heads"])
             return
         if hits:
             path = "check budget used, merged without another run"
-            note = (f"check ran on {base} plus `{sha[:7]}` {len(used)} time{'s' * (len(used) != 1)} already (at most "
+            note = (f"check ran on {base} plus `{sha[:7]}` {used} time{'s' * (used != 1)} already (at most "
                     f"{MAX_CHECKS} per head), so merged without another run although {why}. Those commits were not "
                     "checked with it.")
         elif mine:
@@ -1021,7 +1020,7 @@ def check_history(n: int) -> dict:
     PR's head, the main sha it was merged onto, when), and the (head, base) pairs whose red was main's own failure
     (those do not use up the PR's runs)."""
     def fresh():
-        return {"checks": [], "main_red": set(), "batch_red": set(), "batch_red_heads": set(), "dropped": set()}
+        return {"checks": [], "main_red": set(), "batch_red": set(), "batch_red_heads": set(), "dropped": []}
     out = fresh()
     for c in comments(n) or []:
         body = c.get("body") or ""
@@ -1031,9 +1030,21 @@ def check_history(n: int) -> dict:
                           for h, b, m in CHECK_MARK.findall(body)]
         out["main_red"] |= set(MAIN_RED_MARK.findall(body))
         out["batch_red"] |= set(BATCH_RED_MARK.findall(body))
-        out["dropped"] |= set(DROPPED_MARK.findall(body))
+        out["dropped"] += DROPPED_MARK.findall(body)
     out["batch_red_heads"] = {h for h, _ in out["batch_red"]}
     return out
+
+
+def used_checks(hist: dict, head: str) -> int:
+    """How many of its MAX_CHECKS head has used: its markers, less the ones whose red was main's own, less one per
+    run that never started because a newer batch replaced it (#1871: a dropped marker names that run's (head, base),
+    which can be the same main as the batch that replaced it, so it takes off one marker, not every one)."""
+    marks = [(k["head"], k["base"]) for k in hist["checks"] if k["head"] == head]
+    marks = [m for m in marks if m not in hist["main_red"]]
+    for d in hist["dropped"]:
+        if d in marks:
+            marks.remove(d)
+    return len(marks)
 
 
 def parse_batch(text: str) -> list[tuple[int, str]] | None:
@@ -1131,7 +1142,8 @@ def post_check_markers(n: int, sha: str, base: str, tip: str, why: str, batch: l
     dropped = dropped or {}
     if not batch:
         drop = f"<!-- merge-check-dropped head={sha} base={dropped[n]} -->\n" if n in dropped else ""
-        comment(n, f"{drop}<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because {why}: "
+        comment(n, f"{drop}<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because "
+                   f"{why}: "
                    f"{MERGE_CHECK} merges `{sha[:7]}` onto {base} `{tip[:7]}` and runs ci.yml's `check` steps, one job "
                    f"and no push to this branch. A later pr-merge merges `{sha[:7]}` when that run is green and nothing "
                    f"overlapping has landed on {base} since (#402).")
@@ -1147,7 +1159,8 @@ def post_check_markers(n: int, sha: str, base: str, tip: str, why: str, batch: l
             because = (f"its waiting run on {base} `{dropped[m][:7]}` never started and this batch on {base} "
                        f"`{tip[:7]}` replaces it (#1871)")
         drop = f"<!-- merge-check-dropped head={h} base={dropped[m]} -->\n" if m in dropped else ""
-        comment(m, f"{drop}<!-- merge-check head={h} base={tip} batch={mark} -->\nRunning check on {base} plus this PR in a "
+        comment(m, f"{drop}<!-- merge-check head={h} base={tip} batch={mark} -->\nRunning check on {base} plus this "
+                   "PR in a "
                    f"batch with {others} because {because}: {MERGE_CHECK} merges {names} onto {base} `{tip[:7]}` in "
                    f"that order and runs ci.yml's `check` steps once (#655). When it is green, pr-merge merges them all "
                    f"in order, each pinned to its head; when it is red, each goes back to its own check.")
@@ -1190,8 +1203,8 @@ def fold_waiting(n: int, base: str, tip: str,
     A member joins when its run is still its current check: open, same head, and its latest marker names that run
     (a member whose head moved has no check to carry over). At most MAX_BATCH - 1 join, oldest run first. A waiting
     run on an old main (stale) is cancelled. A waiting run on `tip` is left to GitHub's concurrency, which replaces it
-    once this dispatch lands; `full` when it is on `tip` and this PR does
-    not fit beside its members, so the caller waits instead of dropping them."""
+    once this dispatch lands; `full` when it is on `tip` and this PR does not fit beside its members, so the caller
+    waits instead of dropping them."""
     try:
         open_prs = {p["number"]: p for p in prs()}
     except RuntimeError:
@@ -1371,9 +1384,7 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
                 continue
             if k["base"] == tip:
                 continue
-            used = [c for c in hist["checks"] if c["head"] == head
-                    and (c["head"], c["base"]) not in hist["main_red"] | hist["dropped"]]
-            if len(used) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
+            if used_checks(hist, head) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
                 continue
             want = check_title(m, k["head"], k["base"], k.get("batch")) if not k.get("batch") else \
                 check_title(k["batch"][0][0], k["batch"][0][1], k["base"], k["batch"])
