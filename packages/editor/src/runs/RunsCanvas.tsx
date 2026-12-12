@@ -188,28 +188,44 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
 
     // Update per-frame skeletons over elements being rewritten.
     const nextSkels: Record<string, FrameBox[]> = {};
-    const liveRuns = currentRuns.filter((r) => r.state === "running" || r.state === "landing");
+    // Only a run that is rewriting now: one waiting on the designer (approval, question, plan, options) is not.
+    const liveRuns = currentRuns.filter((r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question && !r.plan && !r.options);
     for (const a of nextAuras) {
       const f = frames.find((fr) => fr.id === a.frameId);
       if (!f) continue;
       const runIds = new Set(a.tags.map((t) => t.runId));
-      const frameRuns = liveRuns.filter((r) => runIds.has(r.id) && r.scope !== "screen");
+      const frameRuns = liveRuns.filter((r) => runIds.has(r.id));
       if (!frameRuns.length) continue;
       const seen = new Set<string>();
       const boxes: FrameBox[] = [];
       for (const r of frameRuns) {
+        // A run on the whole screen, or an open run on the screens its plan names (#1134), rewrites the whole frame.
+        if (r.scope === "screen" || !r.src) {
+          if (!seen.has("frame")) boxes.push({ key: `${r.id}:frame`, x: 0, y: 0, width: 0, height: 0, fill: true });
+          seen.add("frame");
+          continue;
+        }
+        // The edited element itself when the frame's boxes have it; else what else its file stamps; else the selection.
+        const exact = link?.resolve(a.frameId, r.src, 0);
+        const candidates: ElementRef[] = exact ? [exact] : [];
         const sources = runSources(r);
-        const candidates: ElementRef[] = [];
-        if (link?.boxesFor && sources.length) candidates.push(...link.boxesFor(a.frameId, sources));
+        if (!exact && link?.boxesFor && sources.length) candidates.push(...link.boxesFor(a.frameId, sources));
         for (const el of washTargets(r, selection)) {
           if (el.frameId === a.frameId && !candidates.some((c) => sameElement(c, el))) candidates.push(el);
         }
+        let drawn = false;
         for (const c of candidates) {
           if (c.box.width <= 0 || c.box.height <= 0) continue;
+          drawn = true;
           const bkey = `${Math.round(c.box.x)}:${Math.round(c.box.y)}:${Math.round(c.box.width)}:${Math.round(c.box.height)}`;
           if (seen.has(bkey)) continue;
           seen.add(bkey);
           boxes.push({ key: `${r.id}:${bkey}`, x: c.box.x, y: c.box.y, width: c.box.width, height: c.box.height });
+        }
+        // No box for it yet (the frame hasn't sent its boxes): the frame it is rewriting shimmers until one comes.
+        if (!drawn && !seen.has("frame")) {
+          boxes.push({ key: `${r.id}:frame`, x: 0, y: 0, width: 0, height: 0, fill: true });
+          seen.add("frame");
         }
       }
       if (boxes.length) nextSkels[a.frameId] = boxes;
