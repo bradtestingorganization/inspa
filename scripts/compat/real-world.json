@@ -73,7 +73,8 @@
           { "id": "subtract", "selector": "button:text-is(\"-\")", "source": "src/components/Counter.tsx:18:5" },
           { "id": "title", "selector": "h1", "source": "src/pages/index.astro:34:5", "optional": true }
         ],
-        "edit": { "element": "add", "text": "Add one", "file": "src/components/Counter.tsx" }
+        "edit": { "element": "add", "text": "Add one", "file": "src/components/Counter.tsx" },
+        "prompt": { "page": "src/pages/index.astro" }
       },
       "verified": true
     },
@@ -93,7 +94,8 @@
         "$comment": "/blog's tag list heading, in the client layout (layouts/ListLayoutWithTags.tsx has 'use client'). The home page's headings are Server Components, which the proxy cannot give a source.",
         "route": "/blog",
         "elements": [{ "id": "all-posts", "selector": "h3:text-is(\"All Posts\")", "source": "layouts/ListLayoutWithTags.tsx:94:17" }],
-        "edit": { "element": "all-posts", "text": "Every post", "file": "layouts/ListLayoutWithTags.tsx" }
+        "edit": { "element": "all-posts", "text": "Every post", "file": "layouts/ListLayoutWithTags.tsx" },
+        "prompt": { "page": "app/blog/page.tsx" }
       },
       "verified": true
     },
@@ -116,7 +118,8 @@
           { "id": "headline-tail", "selector": "h1 span:text-is(\"without the friction.\")", "source": "src/components/Hero.tsx:23:34" },
           { "id": "api-docs", "selector": "a:text-is(\"API Documentation\")", "source": "src/components/Hero.tsx:31:11", "optional": true }
         ],
-        "edit": { "element": "headline-tail", "text": "with no friction at all.", "file": "src/components/Hero.tsx" }
+        "edit": { "element": "headline-tail", "text": "with no friction at all.", "file": "src/components/Hero.tsx" },
+        "prompt": { "page": "src/pages/index.tsx" }
       },
       "verified": true
     },
