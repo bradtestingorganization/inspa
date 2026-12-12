@@ -254,6 +254,10 @@ test("T-CM-10 (#1310): the / list is 300 px, grows from the caret's x, and one h
   await page.keyboard.type("st");
   await expect(sugg.locator('[role="option"]')).toHaveCount(1);
   expect(Math.abs((await sugg.boundingBox())!.x - box.x)).toBeLessThanOrEqual(1);
+  // A row hovered before narrowing never leaves the list without its highlight: /states is it, and Tab inserts it.
+  await expect(page.getByTestId("composer-row-command-states")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Tab");
+  await expect(input).toHaveValue("/states ");
 });
 
 test("#1310: Ctrl+A then Backspace empties the input; a cleared /st never prefixes the next prompt", async ({ page }) => {
