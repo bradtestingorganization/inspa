@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { openNote, renderOpenNote } from "./support-note.js";
 import { acquireProjectLock, EditHistory, ProjectLockedError, type ProjectLock } from "@inspa/core";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,13 +11,13 @@ import { runCheck } from "./check.js";
 import { runLogin, runLogout, runWhoami, type CloudDeps } from "./cloud-auth.js";
 import { runRemovedProjectHosting } from "./no-project-hosting.js";
 import { runShare } from "./share.js";
-import { openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
+import { clearsCrashOnFileChange, openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
 import { frameUpdatesFor, hasNodeModules } from "./attach/frame-updates.js";
 import { createLocalFrame } from "./attach/local-frame.js";
 import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type DevServerPlan } from "./attach/connect.js";
-import { findViteConfig, type DevServer } from "./devserver.js";
+import type { DevServer } from "./devserver.js";
 import { createVariantsApi } from "./api.js";
 import { createSessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
@@ -24,6 +25,7 @@ import { createEventBus } from "./event-bus.js";
 import { configSignInRoutes, createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createFrameStatesApi } from "./frame-states-api.js";
+import { createStateThumbs } from "./frame-state-thumbs.js";
 import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
@@ -340,9 +342,6 @@ export function openBrowser(url: string): void {
   }
 }
 
-/** Printed once when starting in a Next.js app, until the Next overlay ticket (#600) lands. */
-export const NEXT_PREVIEW_NOTE = "Next.js support is in preview (see packages/next/README.md)";
-
 /** Attach to (or start) the dev server and start the Inspa server. */
 export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // An HTML/CSS project (the HTML/CSS workflow docs page): Inspa serves the folder itself, and the proxy adds the overlay.
@@ -383,7 +382,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     if (e instanceof ConnectError) throw new CliError(e.message);
     throw e;
   }
-  if (plan.project.framework === "next") io.out(NEXT_PREVIEW_NOTE + "\n");
+  // What the support matrix says about this stack, when it is not plain "supported" (#1532): the launcher answers the same note.
+  const note = plan.project.framework === "unknown" ? null : openNote(plan.project.dir);
+  if (note) io.out(renderOpenNote(note));
   const uiDir = opts.uiDir ?? findUiDir();
   if (!existsSync(join(uiDir, "index.html"))) {
     throw new CliError(`The Inspa UI isn't built (no ${join(uiDir, "index.html")}). Run \`npm run build\` in the Inspa folder first.`);
@@ -479,14 +480,14 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // `via: "local"` (#851): the clone's own dev server starts on request (POST /api/frame-updates/local), never here.
   // Its proxy shares the app proxy's fixtures (#242), so its API calls record, replay and fall back as the preview's do.
   const localFrame = createLocalFrame({ cwd: opts.cwd, frameUpdates, startDevServer: app.startLocalDevServer, out: io.out });
-  // With the Vite plugin and no proxy the daemon hears no hot-reload socket: a crash is cleared when its file changes
-  // instead (the plugin's overlay posts the error again if the page still throws). See ./frame-status.ts.
-  const stopCrashClearing =
-    !app.proxied && findViteConfig(opts.cwd)
-      ? events.subscribe((frame) => {
-          if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
-        })
-      : () => {};
+  // With a build plugin (Vite, or Next with @inspa/next) and no proxy the daemon hears no hot-reload socket: a crash
+  // is cleared when its file changes instead (the plugin's overlay posts the error again if the page still throws).
+  // See ./frame-status.ts and clearsCrashOnFileChange in ./app-proxy.ts.
+  const stopCrashClearing = clearsCrashOnFileChange(opts.cwd, app.proxied)
+    ? events.subscribe((frame) => {
+        if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
+      })
+    : () => {};
 
   // First run (#184): say up front if the agent isn't signed in, and find (or download,
   // once, in the background) the screenshot browser. Never blocks startup.
@@ -520,7 +521,13 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
   // Frame states (FR-3, FR-10, #440): each frame's states, its pins (./frame-states-api.ts).
-  const frameStatesApi = createFrameStatesApi({ root: opts.cwd, events });
+  // State thumbnails (#1456): rendered through the server's canvas shots once it is up, again after a landed edit.
+  const stateThumbs = createStateThumbs({
+    shots: () => late.inspa?.shots,
+    events,
+    onReady: (frameId) => void frameStatesApi.thumbsReady(frameId),
+  });
+  const frameStatesApi = createFrameStatesApi({ root: opts.cwd, events, thumbs: stateThumbs });
   // The project's skills for the composer's / list (./skills-api.ts).
   const skillsApi = createSkillsApi(opts.cwd);
   // @agent asks, the Comments panel's "proposed runs" (E13 PP-7, ./agent-asks-api.ts).
@@ -569,6 +576,17 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         signal: AbortSignal.timeout(90_000),
       });
       if (!res.ok) throw new Error(`The option shot answered ${res.status}.`);
+      return Buffer.from(await res.arrayBuffer());
+    },
+    // Draft frames (DX-3, #1197): a picture of the draft's harness page on the app, from the same shot endpoint.
+    shootDraft: async (shot) => {
+      if (!late.inspa) throw new Error("Inspa isn't running yet.");
+      const q = new URLSearchParams({ route: shot.route, w: String(shot.width), h: String(shot.height) });
+      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
+        headers: { "x-inspa-token": late.inspa.token },
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!res.ok) throw new Error(`The draft shot answered ${res.status}.`);
       return Buffer.from(await res.arrayBuffer());
     },
   });
@@ -633,6 +651,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   } catch (e) {
     stopStepEvents();
     stopCrashClearing();
+    stateThumbs.close();
     frameStatus.close();
     setup.close();
     await Promise.all([stopDev(), localFrame.close(), app.close()]);
@@ -660,6 +679,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     (stopping ??= Promise.all([inspa.close(), stopDev(), variantsApi.close(), localFrame.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
       stopStepEvents();
       stopCrashClearing();
+      stateThumbs.close();
       frameStatus.close();
       process.off("exit", dropServerInfo);
       dropServerInfo();

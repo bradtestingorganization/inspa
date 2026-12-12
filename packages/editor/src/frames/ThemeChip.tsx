@@ -57,9 +57,7 @@ export function ThemeChip({ frame }: { frame: Frame }) {
   const tone = useChipTone();
   const facts = useFrameFacts(frame.id);
   const viewports = useAppViewports();
-  const commands = useFrameCommands();
   const { chip, at, toggle, close } = useChipMenu();
-  const simple = useView((s) => s.depth === "draft");
   // A draft (FR-9) renders through inspa's harness, not the app, so it has no app theme to force.
   if (!hasThemeChip(viewports) || frame.draft) return null;
   const theme = facts?.theme ?? "system";
@@ -87,33 +85,46 @@ export function ThemeChip({ frame }: { frame: Frame }) {
       </button>
       {at && (
         <ChipMenu label={`${frame.name} theme`} at={at} opener={chip.current} onClose={close} testId="editor-frame-theme-menu">
-          {THEMES.map((t) => (
-            <ChipRow
-              key={t.id}
-              id={t.id}
-              on={t.id === theme}
-              label={t.label}
-              icon={<ThemeIcon theme={t.id} />}
-              pick={() => {
-                close(true);
-                commands.setTheme?.(frame.id, t.id);
-              }}
-            />
-          ))}
-          {commands.spreadThemes && !frame.stateOf && (
-            <>
-              <div className="v-sep" role="separator" />
-              <ChipAction
-                id="spread-themes"
-                label={simple ? "Show light and dark" : "Spread themes"}
-                run={() => {
-                  close(true);
-                  commands.spreadThemes?.(frame.id);
-                }}
-              />
-            </>
-          )}
+          <ThemeRows frame={frame} close={close} />
         </ChipMenu>
+      )}
+    </>
+  );
+}
+
+/** The theme menu's rows; the theme chip's menu and the frame menu's Theme (when the header has no room for the chip, #1412). */
+export function ThemeRows({ frame, close }: { frame: Frame; close: (refocus: boolean) => void }) {
+  const facts = useFrameFacts(frame.id);
+  const commands = useFrameCommands();
+  const simple = useView((s) => s.depth === "draft");
+  const theme = facts?.theme ?? "system";
+  return (
+    <>
+      {THEMES.map((t) => (
+        <ChipRow
+          key={t.id}
+          id={t.id}
+          on={t.id === theme}
+          label={t.label}
+          icon={<ThemeIcon theme={t.id} />}
+          pick={() => {
+            close(true);
+            commands.setTheme?.(frame.id, t.id);
+          }}
+        />
+      ))}
+      {commands.spreadThemes && !frame.stateOf && (
+        <>
+          <div className="v-sep" role="separator" />
+          <ChipAction
+            id="spread-themes"
+            label={simple ? "Show light and dark" : "Spread themes"}
+            run={() => {
+              close(true);
+              commands.spreadThemes?.(frame.id);
+            }}
+          />
+        </>
       )}
     </>
   );

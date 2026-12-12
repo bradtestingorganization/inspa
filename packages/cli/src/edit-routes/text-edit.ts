@@ -12,7 +12,8 @@
  * exactly that JSX text with core's `editJsxText` and records it as a `text` session step,
  * so it shows in History, undoes like any step, and goes into the session handoff.
  * With `text` (what the element shows), text from an expression is traced to its source
- * literal (#337: a prop at a call site, a constant or label map, seed data) and that literal
+ * literal (#337: a prop at a call site, a constant or label map, seed data; #1005: a `t("key")`
+ * string in a locale JSON file, `kind: "locale"` with the key as `via`) and that literal
  * is rewritten; `at` pins the literal the designer was shown. No single literal answers
  * `untraced` / `ambiguous` with `agent: true` and the UI hands the change to the agent.
  * Refusals answer 422 `{ ok: false, reason, expr?, error }` (`expression`, `mixed`, `empty`,
@@ -22,17 +23,7 @@
  * chain-editing history are shared with the other edit routes (see shared.ts).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  checkpoint,
-  handEditedFiles,
-  editJsxText,
-  inspectText,
-  TextEditError,
-  historyStep,
-  isEditRunning,
-  recordEdit,
-  snapshot,
-} from "@inspa/core";
+import { checkpoint, handEditedFiles, editJsxText, inspectText, TextEditError, historyStep, isEditRunning, recordEdit, snapshot } from "@inspa/core";
 import type { EditApiOptions } from "../edit-api.js";
 import { parseRoute } from "./request.js";
 import { sendJson, readBody, BadRequest, editState } from "./shared.js";
@@ -134,7 +125,6 @@ export function createTextEditApi(opts: EditApiOptions) {
       st.busy = false;
     }
   }
-
 
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (path === "/api/text") {

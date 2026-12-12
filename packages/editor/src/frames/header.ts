@@ -20,6 +20,14 @@ export const CHIPS_MIN_PX = 260;
  * in the inspector; labels (Explore, Sample) and ⋯ stay in the header.
  */
 export const CHIPS_ALL_MIN_PX = 440;
+/**
+ * Under this many on-screen px of frame width the state chip shrinks to its badge, "2/5" (#1412): its words
+ * ("Overdue · 2 of 3") need about 120 px, more than a phone-width frame has at 24% (390 px is 94 px), so they would
+ * cross the frame's right edge. The badge keeps the chip's name, tooltip and menu.
+ */
+export const STATE_BADGE_MIN_PX = 200;
+/** Under this many on-screen px of frame width even the badge doesn't fit beside the name: only the name shows. */
+export const BADGE_MIN_PX = 64;
 /** Under this zoom only the name shows. */
 export const NAME_ONLY_ZOOM = 0.15;
 
@@ -45,8 +53,11 @@ export function headerLaneOnScreen(f: { x: number; y: number; w: number }, cam: 
   return { x: l.x * cam.zoom + cam.x, y: l.y * cam.zoom + cam.y, w: l.w * cam.zoom, h: l.h * cam.zoom };
 }
 
-/** Which chips show: all of them, all but size and theme (compact), the state chip only, or none. */
-export type ChipsShown = "all" | "compact" | "state" | "none";
+/**
+ * Which chips show: all of them, all but size and theme (compact), the state chip only, the state chip as its badge
+ * (narrower still), or none.
+ */
+export type ChipsShown = "all" | "compact" | "state" | "badge" | "none";
 
 export interface HeaderMode {
   /** Show the route (or a draft's file) after the name. */
@@ -57,9 +68,24 @@ export interface HeaderMode {
 /** What the header shows for a frame `screenWidth` px wide on screen, at `zoom`. */
 export function headerMode(screenWidth: number, zoom: number, simple: boolean): HeaderMode {
   if (zoom < NAME_ONLY_ZOOM) return { route: false, chips: "none" };
-  const chips: ChipsShown = screenWidth >= CHIPS_ALL_MIN_PX ? "all" : screenWidth >= CHIPS_MIN_PX ? "compact" : "state";
+  const chips: ChipsShown =
+    screenWidth >= CHIPS_ALL_MIN_PX
+      ? "all"
+      : screenWidth >= CHIPS_MIN_PX
+        ? "compact"
+        : screenWidth >= STATE_BADGE_MIN_PX
+          ? "state"
+          : screenWidth >= BADGE_MIN_PX
+            ? "badge"
+            : "none";
   return { route: !simple && screenWidth >= ROUTE_MIN_PX, chips };
 }
+
+/**
+ * Whether the size and theme chips are out of the header (any mode but "all"), so the frame menu (⋯ or a right-click)
+ * carries Size and Theme instead (#1412): the controls stay one click from the frame at every zoom.
+ */
+export const sizeThemeInMenu = (chips: ChipsShown): boolean => chips !== "all";
 
 /** The mode as one string, for a store selector that re-renders only when the mode changes. */
 export const modeKey = (m: HeaderMode) => `${m.route ? "r" : "-"}${m.chips}`;
