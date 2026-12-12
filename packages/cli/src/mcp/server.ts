@@ -12,6 +12,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import path from "node:path";
 import { ensureScratchDir } from "@inspa/core";
 import type { ScopeCoordinator } from "./coordination.js";
+import { bridgedCoordinationTools, isBridgedCoordinationTool, touchDaemonLeases } from "./coordination-bridge.js";
 import { coordinationTools } from "./coordination-tools.js";
 import { clearMcpPresence, writeMcpPresence } from "./presence.js";
 import { ALL_TOOLS } from "./tools/index.js";
@@ -30,6 +31,12 @@ export interface McpServerOptions {
    * `questions.answer`) takes the place of the runs desk's, and every tool call renews the calling client's leases.
    */
   coordination?: ScopeCoordinator;
+  /**
+   * #556: no coordinator in this process, so the daemon's (`inspa mcp`, a process of its own). The server offers
+   * `claim_scope`, `release_scope`, `report_progress`, `post_comment` and `list_runs` forwarded to the daemon
+   * (coordination-bridge.ts), and every other tool call renews the client's leases there. Ignored with `coordination`.
+   */
+  coordinationBridge?: boolean;
 }
 
 const errorResult = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
@@ -60,7 +67,8 @@ export function createMcpServer(opts: McpServerOptions): Server {
   const root = path.resolve(opts.root);
   // #199: one tool per name. With a coordinator, its tools win over same-named ones (`ask_designer`: the question card
   // answered through `questions.answer` instead of the runs desk's).
-  const extra = opts.coordination ? coordinationTools(opts.coordination) : [];
+  const bridge = !opts.coordination && opts.coordinationBridge === true;
+  const extra = opts.coordination ? coordinationTools(opts.coordination) : bridge ? bridgedCoordinationTools() : [];
   const tools = [...(opts.tools ?? ALL_TOOLS).filter((t) => !extra.some((e) => e.name === t.name)), ...extra];
   const server = new Server(
     { name: "inspa", version: opts.version ?? "0.0.0" },
@@ -78,6 +86,8 @@ export function createMcpServer(opts: McpServerOptions): Server {
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     // #141: the client's name says which agent called (record_step credits it on the step).
     const client = server.getClientVersion()?.name;
+    // #556: any call is a sign of life; the bridged coordination tools renew the leases on the daemon themselves.
+    if (bridge && !isBridgedCoordinationTool(req.params.name)) void touchDaemonLeases(root, client);
     const result = await callTool(tools, req.params.name, req.params.arguments, root, client, opts.coordination, extra.signal);
     return { ...result };
   });

@@ -44,7 +44,6 @@ import {
   draftPick,
   DraftPageError,
   type DraftPage,
-  type DraftPageInput,
   type DraftPageReason,
   DraftTakeError,
   draftTakes,
@@ -57,6 +56,8 @@ import {
   isTakeLetter,
   loadConfig,
   makeDraftPage,
+  makeHtmlPage,
+  type HtmlPageInput,
   MAX_TAKES,
   nextTakeLetters,
   OutOfScopeError,
@@ -90,6 +91,7 @@ import {
 import type { EditApiOptions } from "./edit-api.js";
 import { editState, readBody, sendJson } from "./edit-routes/shared.js";
 import { starterFiles } from "./launcher/starter.js";
+import { isStaticProject } from "./static/project.js";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
 export const SKETCHES_DIR = ".inspa/sketches";
@@ -140,7 +142,13 @@ export interface PrototypeInfo {
 export function listPrototypes(root: string): PrototypeInfo[] {
   return screenDraftSlugs(root).map((slug) => {
     const picked = draftPick(root, slug);
-    return { slug, file: prototypeFile(slug), route: prototypeRoute(slug), takes: prototypeTakes(root, slug), ...(picked ? { picked } : {}) };
+    return {
+      slug,
+      file: prototypeFile(slug),
+      route: prototypeRoute(slug),
+      takes: prototypeTakes(root, slug),
+      ...(picked ? { picked } : {}),
+    };
   });
 }
 
@@ -199,7 +207,12 @@ export interface PrototypeAsk {
 export function recordPrototypeAsk(root: string, slug: string, ask: PrototypeAsk): IntentRecord | undefined {
   try {
     if (!isPrototypeSlug(slug)) throw new Error(`"${slug}" isn't a draft name`);
-    const by = ask.by ?? draftBy({ person: gitUserName(root), ...(ask.agent ? { agent: ask.agent } : {}) });
+    const by =
+      ask.by ??
+      draftBy({
+        person: gitUserName(root),
+        ...(ask.agent ? { agent: ask.agent } : {}),
+      });
     return recordDraftAsked(root, slug, {
       prompt: ask.prompt,
       ...(by ? { by } : {}),
@@ -305,7 +318,11 @@ export interface TakeRefusal {
 /** The plain sentence for a draft whose 26 take letters are all used: no path, no letter list. */
 export const TAKES_FULL_MESSAGE = `This screen already has ${MAX_TAKES} takes, A to Z, the most one draft holds. Pick one, or make a new screen for more.`;
 
-const notAScreen = (slug: unknown): TakeRefusal => ({ ok: false, reason: "not-found", error: `There is no screen called "${String(slug)}".` });
+const notAScreen = (slug: unknown): TakeRefusal => ({
+  ok: false,
+  reason: "not-found",
+  error: `There is no screen called "${String(slug)}".`,
+});
 
 /**
  * The letters a more-takes ask on screen draft `slug` writes, in order (`["B", "C"]` on a one-take
@@ -314,7 +331,11 @@ const notAScreen = (slug: unknown): TakeRefusal => ({ ok: false, reason: "not-fo
  */
 export function moreTakeLetters(root: string, slug: string, count: number = MORE_TAKES): string[] | TakeRefusal {
   if (!Number.isInteger(count) || count < 1 || count > MAX_TAKES) {
-    return { ok: false, reason: "invalid-request", error: `takes must be a whole number from 1 to ${MAX_TAKES}` };
+    return {
+      ok: false,
+      reason: "invalid-request",
+      error: `takes must be a whole number from 1 to ${MAX_TAKES}`,
+    };
   }
   if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
   try {
@@ -380,21 +401,42 @@ export interface PrototypeTarget {
 export function prototypeTarget(root: string, name: string, moreOf?: string): PrototypeTarget | TakeRefusal {
   if (moreOf === undefined) {
     const slug = freePrototypeSlug(root, name);
-    return { slug, take: PROTOTYPE_TAKE, file: prototypeFile(slug), route: prototypeRoute(slug), others: [] };
+    return {
+      slug,
+      take: PROTOTYPE_TAKE,
+      file: prototypeFile(slug),
+      route: prototypeRoute(slug),
+      others: [],
+    };
   }
   const letters = moreTakeLetters(root, moreOf, 1);
   if (!Array.isArray(letters)) return letters;
   const take = letters[0]!;
-  return { slug: moreOf, take, file: prototypeTakeFile(moreOf, take), route: prototypeTakeRoute(moreOf, take), others: draftTakes(root, moreOf) };
+  return {
+    slug: moreOf,
+    take,
+    file: prototypeTakeFile(moreOf, take),
+    route: prototypeTakeRoute(moreOf, take),
+    others: draftTakes(root, moreOf),
+  };
 }
 
 /** Why take `letter` of screen draft `slug` can't be picked (no such screen, a bad letter, no such take on disk), or undefined. Reads only. */
 export function pickTakeRefusal(root: string, slug: unknown, letter: unknown): TakeRefusal | undefined {
   if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
-  if (!isTakeLetter(letter)) return { ok: false, reason: "invalid-request", error: "take must be one capital letter, A to Z" };
+  if (!isTakeLetter(letter))
+    return {
+      ok: false,
+      reason: "invalid-request",
+      error: "take must be one capital letter, A to Z",
+    };
   const dir = draftDir(root, slug);
   if (!existsSync(path.join(dir, `${letter}.tsx`)) && !existsSync(path.join(dir, letter))) {
-    return { ok: false, reason: "no-take", error: `This screen has no take ${letter}.` };
+    return {
+      ok: false,
+      reason: "no-take",
+      error: `This screen has no take ${letter}.`,
+    };
   }
   return undefined;
 }
@@ -416,10 +458,21 @@ export function pickPrototypeTake(
   try {
     pickTake(root, slug, letter, reasons);
   } catch (e) {
-    if (e instanceof DraftTakeError && e.code === "no-take") return { ok: false, reason: "no-take", error: `This screen has no take ${letter}.` };
+    if (e instanceof DraftTakeError && e.code === "no-take")
+      return {
+        ok: false,
+        reason: "no-take",
+        error: `This screen has no take ${letter}.`,
+      };
     throw e;
   }
-  return { ok: true, slug, take: letter, takes: draftTakes(root, slug), files: [`${DRAFTS_PATH}/${slug}/intent.md`] };
+  return {
+    ok: true,
+    slug,
+    take: letter,
+    takes: draftTakes(root, slug),
+    files: [`${DRAFTS_PATH}/${slug}/intent.md`],
+  };
 }
 
 /** A short name from the description: its first few words. */
@@ -442,7 +495,10 @@ export function freePrototypeSlug(root: string, name: string): string {
 }
 
 /** The placeholder page the agent starts from; its `<main>` (line 6, column 5) is the selection. */
-export function prototypeSeed(name: string): { content: string; src: (file: string) => string } {
+export function prototypeSeed(name: string): {
+  content: string;
+  src: (file: string) => string;
+} {
   const content = [
     `// Prototype screen made with Inspa. It is served at /__inspa/proto/<slug> in dev only.`,
     `// Build the page from the app's own components, layout and design tokens.`,
@@ -565,8 +621,16 @@ export function exploreStarterKitFiles(): Record<string, string> {
 
 /** The kit's components as a sketch library, imported relative to the draft (`./kit/Button`). Both take a label as children. */
 export const EXPLORE_STARTER_LIBRARY: readonly SketchLibraryComponent[] = [
-  { name: "Button", importPath: `./${EXPLORE_KIT_DIR}/Button`, textProp: "children" },
-  { name: "Card", importPath: `./${EXPLORE_KIT_DIR}/Card`, textProp: "children" },
+  {
+    name: "Button",
+    importPath: `./${EXPLORE_KIT_DIR}/Button`,
+    textProp: "children",
+  },
+  {
+    name: "Card",
+    importPath: `./${EXPLORE_KIT_DIR}/Card`,
+    textProp: "children",
+  },
 ];
 
 /** The line every starter take starts with, so the kit's `var(--space-*)` and colours resolve on the harness page. */
@@ -617,19 +681,37 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
     // In the scratch folder the kit sits inside the draft, so `blankDraftSource` writes `./kit/Button` itself.
     const inScratch = path.relative(scratch, dir).split(path.sep).join("/");
     const fromScratch = new Map(EXPLORE_STARTER_LIBRARY.map((c) => [`${inScratch}/${c.importPath.slice(2)}`, c.importPath]));
-    const library = EXPLORE_STARTER_LIBRARY.map((c) => ({ ...c, importPath: `${inScratch}/${c.importPath.slice(2)}` }));
-    const out = sketchDraft(scratch, marks, library, { name, styling, ...(options.takes !== undefined ? { takes: options.takes } : {}) });
+    const library = EXPLORE_STARTER_LIBRARY.map((c) => ({
+      ...c,
+      importPath: `${inScratch}/${c.importPath.slice(2)}`,
+    }));
+    const out = sketchDraft(scratch, marks, library, {
+      name,
+      styling,
+      ...(options.takes !== undefined ? { takes: options.takes } : {}),
+    });
 
     // Hand back draft-relative import paths, never the scratch folder's.
-    const draftRelative = (p: DraftPlacement): DraftPlacement => ({ ...p, importPath: fromScratch.get(p.importPath) ?? p.importPath });
+    const draftRelative = (p: DraftPlacement): DraftPlacement => ({
+      ...p,
+      importPath: fromScratch.get(p.importPath) ?? p.importPath,
+    });
     const relayout = (n: DraftLayoutNode): DraftLayoutNode =>
       n.kind === "item" ? { ...n, placement: draftRelative(n.placement) } : { ...n, children: n.children.map(relayout) };
     const files: Record<string, string> = {};
     const takes = out.takes.map((t) => {
-      const source = { ...t.source, code: `${EXPLORE_KIT_TOKENS_IMPORT}\n${t.source.code}` };
+      const source = {
+        ...t.source,
+        code: `${EXPLORE_KIT_TOKENS_IMPORT}\n${t.source.code}`,
+      };
       files[`${t.letter}.tsx`] = source.code;
       if (source.cssFile && source.css !== undefined) files[source.cssFile] = source.css;
-      return { ...t, placements: t.placements.map(draftRelative), layout: { ...t.layout, root: relayout(t.layout.root) }, source };
+      return {
+        ...t,
+        placements: t.placements.map(draftRelative),
+        layout: { ...t.layout, root: relayout(t.layout.root) },
+        source,
+      };
     });
     return { ...out, takes, files: { ...files, ...kit } };
   } finally {
@@ -734,7 +816,14 @@ export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
     own = [];
   }
   if (own.length && !wireframeKitOptIn(root)) return own;
-  return [...own, ...WIREFRAME_KIT.map((c) => ({ name: c.name, file: WIREFRAME_IMPORT, id: c.id }))];
+  return [
+    ...own,
+    ...WIREFRAME_KIT.map((c) => ({
+      name: c.name,
+      file: WIREFRAME_IMPORT,
+      id: c.id,
+    })),
+  ];
 }
 
 /**
@@ -827,7 +916,15 @@ export function parseBlankPlacements(body: unknown, library: readonly BlankLibra
     for (let k = 2; ids.has(id); k++) id = `p${n}-${k}`;
     ids.add(id);
     const props = parseProps(p.props, n);
-    const out: DraftPlacement = { id, component, importPath, x: p.x, y: p.y, width, height };
+    const out: DraftPlacement = {
+      id,
+      component,
+      importPath,
+      x: p.x,
+      y: p.y,
+      width,
+      height,
+    };
     if (props) out.props = props;
     return out;
   });
@@ -865,8 +962,18 @@ export interface BlankArrangementReply {
 }
 
 function methodNotAllowed(res: ServerResponse, allow: string): void {
-  res.writeHead(405, { allow, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  res.end(JSON.stringify({ ok: false, error: `Use ${allow.replace(", ", " or ")}`, reason: "method" }));
+  res.writeHead(405, {
+    allow,
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  res.end(
+    JSON.stringify({
+      ok: false,
+      error: `Use ${allow.replace(", ", " or ")}`,
+      reason: "method",
+    }),
+  );
 }
 
 /** How a refused Make it real answers: SR-5's statuses (400 invalid, 409 duplicate, 422 no router), 409 when the page file is taken. */
@@ -881,15 +988,24 @@ const MAKE_PAGE_STATUS: Record<DraftPageReason, number> = {
   "name-taken": 422,
 };
 
-/** `{ name, route?, draft? }` from a make-page body; a bad field is refused in the route's own words. */
-export function parseMakePage(o: Record<string, unknown>): DraftPageInput {
+/**
+ * `{ name, route?, draft?, menu? }` from a make-page body; a bad field is refused in the route's own words. `menu`
+ * (an HTML/CSS project's "Add to the menu", C07 #1452) also links the new page from the menu the pages share.
+ */
+export function parseMakePage(o: Record<string, unknown>): HtmlPageInput {
   const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string).trim() : undefined);
   const name = (str("name") ?? "").slice(0, MAX_PROTOTYPE_NAME);
   const route = str("route");
   const draft = str("draft");
   if (!name && !route) throw new BlankDraftError(400, "invalid", "Name the screen, or give its route (/pricing).");
   if (draft !== undefined && draft !== "" && !isDraftName(draft)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
-  return { name: name || route!.replace(/^\/+/, ""), ...(route ? { route } : {}), ...(draft ? { draft } : {}) };
+  if (o.menu !== undefined && typeof o.menu !== "boolean") throw new BlankDraftError(400, "invalid", "menu is true or false.");
+  return {
+    name: name || route!.replace(/^\/+/, ""),
+    ...(route ? { route } : {}),
+    ...(draft ? { draft } : {}),
+    ...(o.menu === true ? { menu: true } : {}),
+  };
 }
 
 /** The routes under {@link BLANK_DRAFTS_PATH}. Registered in edit-routes.ts, so they exist only when editing is on. */
@@ -899,14 +1015,22 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   /** Runs `write` as one session step: busy check, hand edits first, then a checkpoint. */
   async function step<T extends { files: string[] }>(res: ServerResponse, meta: { prompt: string; summary: string }, write: () => Promise<T>): Promise<void> {
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
-      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
+      return sendJson(res, 409, {
+        ok: false,
+        error: "Another edit is still running. Wait for it to finish.",
+        reason: "busy",
+      });
     }
     st.busy = true;
     try {
       const session = await opts.session?.ensure().catch(() => undefined);
       if (session) {
         try {
-          if ((await handEditedFiles(session)).length) await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+          if ((await handEditedFiles(session)).length)
+            await checkpoint(session, {
+              kind: "manual",
+              summary: "Edits made outside Inspa",
+            });
         } catch {
           /* best effort */
         }
@@ -916,7 +1040,11 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       let n: number | undefined;
       if (session) {
         try {
-          await checkpoint(session, { kind: "manual", prompt: meta.prompt, summary: meta.summary });
+          await checkpoint(session, {
+            kind: "manual",
+            prompt: meta.prompt,
+            summary: meta.summary,
+          });
           n = session.cur;
         } catch {
           /* written; just not a step */
@@ -926,7 +1054,10 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         // older undo point is dropped, so Undo never skips over this write to take back an earlier edit.
         st.lastEdit = undefined;
       }
-      return sendJson(res, 200, { ...result, ...(n !== undefined ? { step: n } : {}) });
+      return sendJson(res, 200, {
+        ...result,
+        ...(n !== undefined ? { step: n } : {}),
+      });
     } finally {
       st.busy = false;
     }
@@ -962,10 +1093,23 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       const name = typeof given === "string" && given ? given : freeBlankDraftName(opts.root);
       if (existsSync(draftDir(opts.root, name))) throw new BlankDraftError(409, "exists", "A draft with that name already exists.");
       assertInDesignerScope(opts.root, blankDraftFiles(opts.root, name));
-      return step(res, { prompt: `New blank draft ${name}`, summary: "Drafts only; the app is unchanged" }, async () => {
-        const w = await writeBlankDraft(opts.root, name, []);
-        return { ok: true, name, href: prototypeHref(name), file: screenDraftFile(name), files: w.files };
-      });
+      return step(
+        res,
+        {
+          prompt: `New blank draft ${name}`,
+          summary: "Drafts only; the app is unchanged",
+        },
+        async () => {
+          const w = await writeBlankDraft(opts.root, name, []);
+          return {
+            ok: true,
+            name,
+            href: prototypeHref(name),
+            file: screenDraftFile(name),
+            files: w.files,
+          };
+        },
+      );
     }
     if (p === `${BLANK_DRAFTS_PATH}make-page`) {
       // SR-6 (#1142): Make it real on a new screen: its page at promotionTarget and its route, one step.
@@ -974,11 +1118,15 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
       const input = parseMakePage(o as Record<string, unknown>);
       const route = input.route || proposedRoute(input.name);
-      const meta = { prompt: `Make it real: ${input.name || route}`, summary: `Made ${input.name || route} a page at ${route}` };
+      const meta = {
+        prompt: `Make it real: ${input.name || route}`,
+        summary: `Made ${input.name || route} a page at ${route}`,
+      };
       return step(res, meta, async () => {
         let made: DraftPage;
         try {
-          made = makeDraftPage(opts.root, input);
+          // C07 (#1452): an HTML/CSS project's page is `<slug>.html` beside the others, with their stylesheets and shared sections.
+          made = isStaticProject(opts.root) ? makeHtmlPage(opts.root, input) : makeDraftPage(opts.root, input);
         } catch (e) {
           if (e instanceof DraftPageError) throw new BlankDraftError(MAKE_PAGE_STATUS[e.reason], e.reason, e.message);
           throw e;
@@ -996,12 +1144,19 @@ export function createBlankDraftApi(opts: EditApiOptions) {
     }
     if (!isDraftName(name)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
     if (!isBlankDraft(opts.root, name)) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
-    if (req.method === "GET") return sendJson(res, 200, { name, placements: readBlankArrangement(opts.root, name) ?? [] });
+    if (req.method === "GET")
+      return sendJson(res, 200, {
+        name,
+        placements: readBlankArrangement(opts.root, name) ?? [],
+      });
     if (req.method !== "PUT") return methodNotAllowed(res, "GET, PUT");
     const placements = parseBlankPlacements(await body(req, undefined), blankDraftLibrary(opts.root));
     assertInDesignerScope(opts.root, blankDraftFiles(opts.root, name));
     const count = placements.length;
-    const meta = { prompt: `Arranged ${count} component${count === 1 ? "" : "s"} in draft ${name}`, summary: "Drafts only; the app is unchanged" };
+    const meta = {
+      prompt: `Arranged ${count} component${count === 1 ? "" : "s"} in draft ${name}`,
+      summary: "Drafts only; the app is unchanged",
+    };
     return step(res, meta, async (): Promise<BlankArrangementReply> => {
       let w: Awaited<ReturnType<typeof writeBlankDraft>>;
       try {
@@ -1034,9 +1189,24 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       return false;
     handle(req, res, p).catch((e: unknown) => {
       if (res.headersSent) return;
-      if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });
-      if (e instanceof OutOfScopeError) return sendJson(res, 403, { ok: false, error: e.message, reason: e.reason, files: e.files });
-      sendJson(res, 500, { ok: false, error: "The blank draft couldn't be saved.", reason: "blank-draft-failed" });
+      if (e instanceof BlankDraftError)
+        return sendJson(res, e.status, {
+          ok: false,
+          error: e.message,
+          reason: e.reason,
+        });
+      if (e instanceof OutOfScopeError)
+        return sendJson(res, 403, {
+          ok: false,
+          error: e.message,
+          reason: e.reason,
+          files: e.files,
+        });
+      sendJson(res, 500, {
+        ok: false,
+        error: "The blank draft couldn't be saved.",
+        reason: "blank-draft-failed",
+      });
     });
     return true;
   };
