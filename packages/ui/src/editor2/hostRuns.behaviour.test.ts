@@ -119,7 +119,7 @@ describe("CM-10 (#1700): the composer's waiting card", () => {
       const id = c.send({ prompt: "Denser stat cards", selection: SEL, route: "/dashboard", runId: "run-wait-1" });
       expect(id).toBe("run-wait-1");
       expect(c.store.getState().runs).toHaveLength(1);
-      expect(c.store.getState().runs[0]).toMatchObject({ id: "run-wait-1", prompt: "Denser stat cards", src: SEL.src });
+      expect(c.store.getState().runs[0]).toMatchObject({ id: "run-wait-1", prompt: "Denser stat cards", src: SEL!.src });
       await until(c.store, (r) => r.state === "landed");
     } finally {
       globalThis.fetch = realFetch;
