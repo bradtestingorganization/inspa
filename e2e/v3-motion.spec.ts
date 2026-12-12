@@ -93,6 +93,20 @@ type Sample = {
   motion: string | null;
   props: string[];
   easings: string[];
+  /** Which animation each easing belongs to (easings[i] ↔ names[i]): kind, name or property, and target. */
+  names: string[];
+  /**
+   * V3-01's loop recipe (the aura, the skeleton shimmer, the logo spiral): infinite CSS animations, linear by design,
+   * that run beside a surface's open (a panel opening on a loading list shows its skeleton band). They are not the
+   * surface's motion, so they are kept apart from easings and checked as loops: compositor-only (#1246).
+   */
+  loops: { name: string; props: string[] }[];
+  /**
+   * A count that rolls in place (MO-ISL-6, `.ed-roll`): the rail's Checks count rolls when a frame's checks arrive
+   * mid-open. V3-01 puts it on its own tokens, the new number in on snap and the old one out on the fade (120 ms
+   * --ease-exit), so it is kept apart from the surface's easings and checked against those tokens (#1147, #1246).
+   */
+  rolls: { name: string; easing: string; duration: number; props: string[]; onExit: boolean }[];
   durations: number[];
   transformKeyframe: boolean;
 };
@@ -106,6 +120,11 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
     ([sel, limit, text]) =>
       new Promise<Sample[]>((resolve) => {
         const out: Sample[] = [];
+        // --ease-exit as computed style serializes it, to compare a rolling count's exit with (#1246).
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.animationTimingFunction = "var(--ease-exit)";
+        const exitCurve = getComputedStyle(probe).animationTimingFunction;
+        probe.remove();
         const t0 = performance.now();
         const tick = () => {
           // With `text`, the first match that holds it, in any case (one toast among several).
@@ -117,10 +136,17 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
             // V3-01 puts on the fade token ("crossfades of text that changes in place (counts, labels)"). It is its own
             // element on its own token, not part of the surface that opens, and it rolls whenever the number changes,
             // so a frame's checks arriving mid-open must not count as the surface's motion (#1147).
-            const anims = el.getAnimations({ subtree: true }).filter((a) => {
+            const inRoll = (a: Animation) => {
               const target = (a.effect as KeyframeEffect | null)?.target;
-              return !(target instanceof Element && target.closest(".ed-roll"));
-            });
+              return target instanceof Element && !!target.closest(".ed-roll");
+            };
+            const every = el.getAnimations({ subtree: true });
+            const all = every.filter((a) => !inRoll(a));
+            // Only with motion on: V3-01 M8 stops every loop under reduced motion, so there a running loop stays in the
+            // sample and fails T-MO-07's checks as before.
+            const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const isLoop = (a: Animation) => !reduced && a instanceof CSSAnimation && (a.effect as KeyframeEffect | null)?.getTiming().iterations === Infinity;
+            const anims = all.filter((a) => !isLoop(a));
             const props = new Set<string>();
             let transformKeyframe = false;
             for (const a of anims) {
@@ -138,22 +164,85 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
             // Chromium reports a CSS `linear()` timing function (the --spring-* tokens) as plain `linear`; read the
             // element's computed timing function so a spring is still visible, while a genuinely linear one-off stays
             // `linear` and fails the spring check below.
-            const easingOf = (a: Animation) => {
+            // The timing function CSS gives this animation or transition, as the element computes it ("" for a script's).
+            const cssTiming = (a: Animation) => {
               const eff = a.effect as KeyframeEffect | null;
-              const reported = String(eff?.getTiming().easing ?? "");
-              if (reported !== "linear" || !eff) return reported;
+              if (!eff || !(a instanceof CSSAnimation || a instanceof CSSTransition)) return "";
+              // On the element that runs it: an ::after's animation is the pseudo-element's style, not its host's.
               const target = eff.target as Element | null;
-              const cs = target ? getComputedStyle(target) : null;
-              const css = a instanceof CSSTransition ? cs?.transitionTimingFunction : cs?.animationTimingFunction;
-              return css?.includes("linear(") ? css : reported;
+              const cs = target ? getComputedStyle(target, eff.pseudoElement ?? undefined) : null;
+              const list = (a instanceof CSSTransition ? cs?.transitionTimingFunction : cs?.animationTimingFunction) ?? "";
+              // A comma list (several transitions or animations on one element): the entry at this one's index.
+              const names = (a instanceof CSSTransition ? cs?.transitionProperty : cs?.animationName)?.split(/,\s*/) ?? [];
+              const at = Math.max(0, names.indexOf(a instanceof CSSTransition ? a.transitionProperty : a instanceof CSSAnimation ? a.animationName : ""));
+              const parts = list.split(/,\s*(?![^()]*\))/);
+              return parts[Math.min(at, parts.length - 1)] ?? "";
+            };
+            const easingOf = (a: Animation) => {
+              const reported = String((a.effect as KeyframeEffect | null)?.getTiming().easing ?? "");
+              if (reported !== "linear") return reported;
+              const css = cssTiming(a);
+              return css.startsWith("linear(") ? css : reported;
+            };
+            // Names an animation for the assertion message: what runs (a CSS animation's name, a transition's
+            // property, or a script's Web Animation), on which element, and its pseudo-element if any (#1246).
+            const nameOf = (a: Animation) => {
+              const eff = a.effect as KeyframeEffect | null;
+              const t = eff?.target as HTMLElement | null | undefined;
+              const where = t
+                ? `${t.tagName.toLowerCase()}${t.dataset?.testid ? `[data-testid=${t.dataset.testid}]` : ""}${
+                    typeof t.className === "string" && t.className ? `.${t.className.trim().split(/\s+/).join(".")}` : ""
+                  }${eff?.pseudoElement ?? ""}`
+                : "(no target)";
+              const what =
+                a instanceof CSSAnimation
+                  ? `css animation ${a.animationName}`
+                  : a instanceof CSSTransition
+                    ? `css transition ${a.transitionProperty}`
+                    : `web animation ${
+                        eff
+                          ? Object.keys(eff.getKeyframes()[0] ?? {})
+                              .filter((k) => !["offset", "easing", "composite", "computedOffset"].includes(k))
+                              .join("+")
+                          : ""
+                      }`;
+              // The curve CSS runs it on (Chromium's effect timing reads `linear` for any CSS animation): an `--ease-exit`
+              // cubic-bezier or a stray `ease` shows here by value.
+              const curve = cssTiming(a);
+              return `${what} on ${where}${curve && !curve.startsWith("linear(") ? `, timing ${curve}` : ""}`;
             };
             out.push({
               state: el.dataset.state ?? null,
               motion: el.dataset.motion ?? null,
               props: [...props],
               easings: anims.map(easingOf),
+              names: anims.map(nameOf),
+              loops: all.filter(isLoop).map((a) => ({
+                name: nameOf(a),
+                props: [
+                  ...new Set(
+                    ((a.effect as KeyframeEffect | null)?.getKeyframes() ?? []).flatMap((k) =>
+                      Object.keys(k).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
+                    ),
+                  ),
+                ],
+              })),
               durations: anims.map((a) => Number((a.effect as KeyframeEffect | null)?.getTiming().duration ?? 0)),
               transformKeyframe,
+              rolls: every.filter(inRoll).map((a) => ({
+                name: nameOf(a),
+                easing: easingOf(a) === "linear" ? cssTiming(a) || "linear" : easingOf(a),
+                duration: Number((a.effect as KeyframeEffect | null)?.getTiming().duration ?? 0),
+                props: [
+                  ...new Set(
+                    ((a.effect as KeyframeEffect | null)?.getKeyframes() ?? []).flatMap((k) =>
+                      Object.keys(k).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
+                    ),
+                  ),
+                ],
+                // On the fade's curve: the --ease-exit token, as an element computes it.
+                onExit: cssTiming(a) === exitCurve,
+              })),
             });
             if (el.dataset.state === "open") return resolve(out);
           }
@@ -172,7 +261,20 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
  * style, so an ease-out transition or a stray `ease` still fails here.
  */
 function expectSpringEasings(samples: Sample[]) {
-  for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear("), `easing ${e}`).toBe(true);
+  const seen = new Map<string, Set<string>>();
+  for (const s of samples) s.easings.forEach((e, i) => seen.set(e, (seen.get(e) ?? new Set()).add(s.names[i] ?? "?")));
+  for (const [e, names] of seen) expect(e.startsWith("linear("), `easing ${e} (${[...names].join("; ")})`).toBe(true);
+  // A loop that runs beside the open (V3-01 › loop) still moves only transform and opacity.
+  for (const l of samples.flatMap((s) => s.loops))
+    for (const p of l.props) expect(["transform", "opacity"].includes(p), `loop ${l.name} animates ${p}`).toBe(true);
+  // A count rolling beside the open (MO-ISL-6) is on its own tokens: in on a spring (snap), out on the fade (at most
+  // --dur-fade, on --ease-exit or linear), and it moves only transform and opacity.
+  for (const r of samples.flatMap((s) => s.rolls)) {
+    for (const p of r.props) expect(["transform", "opacity"].includes(p), `rolling count ${r.name} animates ${p}`).toBe(true);
+    if (r.easing.startsWith("linear(")) continue;
+    expect(r.duration, `rolling count ${r.name} off a spring is the fade: at most 120 ms`).toBeLessThanOrEqual(120);
+    expect(r.easing === "linear" || r.onExit, `rolling count ${r.name} off a spring is the fade (--ease-exit or linear), not ${r.easing}`).toBe(true);
+  }
 }
 
 /**
