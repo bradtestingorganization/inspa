@@ -31,3 +31,4 @@ export * from "./scene.js";
 export * from "./scene-host.js";
 export * from "./inspa-command.js";
 export * from "./token-usage.js";
+export * from "./draft-motion-preview.js";
