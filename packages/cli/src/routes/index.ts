@@ -6,6 +6,7 @@ import { createConnectorsRoutes } from "./connectors.js";
 import { createCloudRoutes } from "./cloud.js";
 import { createClientWorkspacesRoutes } from "./client-workspaces.js";
 import { createControlsRoutes } from "./controls.js";
+import { createDesignSystemRoutes } from "./design-system.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
 import { createDraftsLocationRoutes } from "./drafts-location.js";
 import { createFeedbackRoutes } from "./feedback.js";
@@ -64,6 +65,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createClientWorkspacesRoutes, // GET /api/workspaces, POST /api/workspaces/current (#1014: client workspaces, per user)
   createAgentSignInRoutes, // POST /api/agents/:agent/sign-in (#1442 ON-4: the agent's own login, or a key it stores)
   createFeedbackRoutes(), // GET /api/feedback, /api/feedback/crash, POST /api/feedback/url (#1506 FB-1: send feedback, crash reports; sends nothing)
+  createDesignSystemRoutes, // GET/POST /api/design-system (#1509 DS-1: build the design-system site from tokens, components, rules)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */
