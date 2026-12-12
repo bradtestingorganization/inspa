@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -177,6 +177,72 @@ describe("project file watcher (file.changed, #12)", () => {
     daemonWrites(file, "export const a = 8;\n");
     await until(() => (changes().length >= 2 ? true : undefined));
     expect(changes()[1]).toEqual({ type: "file.changed", files: ["src/App.tsx"], by: "inspa" });
+  });
+
+  it("keeps hearing a file after a temp file is renamed over it (an atomic save), at the root and in folders (#1741)", async () => {
+    const root = project();
+    mkdirSync(path.join(root, "src", "deep"));
+    writeFileSync(path.join(root, "src", "deep", "x.ts"), "1");
+    writeFileSync(path.join(root, "index.ts"), "1");
+    const { bus, changes } = fakeBus();
+    watchers.push(createProjectWatcher({ root, events: bus, debounceMs: 30 }));
+    await settle();
+    const heard = (rel: string) => changes().filter((e) => e.type === "file.changed" && e.files.includes(rel)).length;
+    for (const rel of ["src/App.tsx", "src/deep/x.ts", "index.ts"]) {
+      const file = path.join(root, rel);
+      for (let round = 0; round < 2; round++) {
+        // Replaced by rename, as an editor's (and Inspa's own) atomic save does; the temp file is never reported.
+        const before = heard(rel);
+        writeFileSync(`${file}.inspa-1-${round}.tmp`, `renamed ${round}`);
+        renameSync(`${file}.inspa-1-${round}.tmp`, file);
+        await until(() => (heard(rel) > before ? true : undefined));
+        await settle();
+        // Then written in place: still heard.
+        const after = heard(rel);
+        writeFileSync(file, `written ${round}`);
+        await until(() => (heard(rel) > after ? true : undefined));
+      }
+    }
+    expect(changes().flatMap((e) => (e.type === "file.changed" ? e.files : [])).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("hears files in nested folders made after it started, but not a nested node_modules", async () => {
+    const root = project();
+    const { bus, changes } = fakeBus();
+    watchers.push(createProjectWatcher({ root, events: bus, debounceMs: 30 }));
+    await settle();
+    // Made in one go: the files already there when the folder is first seen are reported too.
+    mkdirSync(path.join(root, "src", "a", "b"), { recursive: true });
+    writeFileSync(path.join(root, "src", "a", "b", "x.ts"), "x");
+    const files = () => changes().flatMap((e) => (e.type === "file.changed" ? e.files : []));
+    await until(() => (files().includes("src/a/b/x.ts") ? true : undefined));
+    await settle();
+    writeFileSync(path.join(root, "src", "a", "b", "y.ts"), "y");
+    await until(() => (files().includes("src/a/b/y.ts") ? true : undefined));
+    mkdirSync(path.join(root, "src", "a", "node_modules", "dep"), { recursive: true });
+    await settle();
+    writeFileSync(path.join(root, "src", "a", "node_modules", "dep", "index.js"), "x");
+    await settle();
+    expect(files().filter((f) => f.includes("node_modules"))).toEqual([]);
+    expect(files()).not.toContain("src/a");
+    expect(files()).not.toContain("src/a/b");
+  });
+
+  it("keeps hearing a folder that was replaced by rename", async () => {
+    const root = project();
+    mkdirSync(path.join(root, "src", "lib"));
+    const { bus, changes } = fakeBus();
+    watchers.push(createProjectWatcher({ root, events: bus, debounceMs: 30 }));
+    await settle();
+    mkdirSync(path.join(root, "src", "lib.next"));
+    writeFileSync(path.join(root, "src", "lib.next", "a.ts"), "a");
+    rmSync(path.join(root, "src", "lib"), { recursive: true });
+    renameSync(path.join(root, "src", "lib.next"), path.join(root, "src", "lib"));
+    const files = () => changes().flatMap((e) => (e.type === "file.changed" ? e.files : []));
+    await until(() => (files().includes("src/lib/a.ts") ? true : undefined));
+    await settle();
+    writeFileSync(path.join(root, "src", "lib", "b.ts"), "b");
+    await until(() => (files().includes("src/lib/b.ts") ? true : undefined));
   });
 
   it("sends nothing after close", async () => {

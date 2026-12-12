@@ -3,7 +3,7 @@
 // `GET /api/events`. Saving a source file hot-updates both tabs (no reload) and the socket says it once, as
 // `hmr.applied` naming that file. Opening the app alone (Vite's greeting) says nothing.
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
@@ -90,7 +90,16 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(await hmrEvents()).toEqual([]);
 
   const file = join(app, REL);
-  writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">Status</th>', '<th scope="col">State</th>'));
+  // Saved as editors (and Inspa) do: a temp file renamed over it. The project watcher must keep hearing the file after
+  // it is replaced that way, for this save, the next one and the next test's (#1741). The temp name is one the
+  // watcher never reports.
+  let saves = 0;
+  const save = (from: string, to: string) => {
+    const tmp = `${file}.inspa-e2e-${++saves}.tmp`;
+    writeFileSync(tmp, readFileSync(file, "utf8").replace(from, to));
+    renameSync(tmp, file);
+  };
+  save('<th scope="col">Status</th>', '<th scope="col">State</th>');
 
   for (const tab of tabs) {
     await expect(tab.getByRole("columnheader", { name: "State" })).toBeVisible({ timeout: 30_000 });
@@ -108,7 +117,7 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(changed.map((f) => f.event!.by)).toEqual(["outside"]);
 
   // A second save is a second update.
-  writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">State</th>', '<th scope="col">Status</th>'));
+  save('<th scope="col">State</th>', '<th scope="col">Status</th>');
   await expect(tabs[0]!.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await hmrEvents()).length, { timeout: 10_000, message: log }).toBeGreaterThanOrEqual(2);
   await page.waitForTimeout(1_500);
