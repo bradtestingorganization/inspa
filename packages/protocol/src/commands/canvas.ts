@@ -21,11 +21,17 @@ export const canvasShotCommand = defineCommand({
     "One viewport-sized PNG of a screen. 400 bad query, 204 no body `cache=only` and not shot yet (it is shot later), 409 `branch=main` while Compare with main is off, 503 no screenshot browser.",
   request: z.object({
     /** The screen's path, resolved against the app's URL (never leaves its origin). Default `/`. */
-    route: z.string().regex(/^\/(?!\/)/).optional(),
+    route: z
+      .string()
+      .regex(/^\/(?!\/)/)
+      .optional(),
     w: intParam(CANVAS_SHOT_MIN_SIDE, CANVAS_SHOT_MAX_SIDE),
     h: intParam(CANVAS_SHOT_MIN_SIDE, CANVAS_SHOT_MAX_SIDE),
     /** A theme id, forced in the page the way the canvas forces it in a frame. */
-    theme: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    theme: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
     /** The viewer's colour scheme, so a screen on the System theme looks as it does live. */
     scheme: z.enum(["light", "dark"]).optional(),
     /** Shoot the base branch's app (the Compare with main server). */
