@@ -1,0 +1,4 @@
+# e2e copies are their own git repo (makeDemoCopy): keep the dev server's deps cache (node_modules/.vite) and
+# build output out of git, so an edit's changed files never list them (#1434).
+/node_modules
+/dist

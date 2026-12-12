@@ -324,6 +324,25 @@ export interface RunsController extends RunsHost {
 
 let seq = 0;
 
+/** V3-09 RN-3: a run's steps on its line and tag: plan, edit, check, land. */
+export const RUN_STEPS = 4;
+
+/**
+ * The step a run is on after edit event `e` (1 plan, 2 edit, 3 check, 4 land): the agent's first output is the edit,
+ * written files are checked, `done` lands. Never goes back.
+ */
+export function stepAfter(cur: number | undefined, e: Pick<EditStreamEvent, "type">): number {
+  const at = cur ?? 1;
+  const to = e.type === "agent-output" ? 2 : e.type === "files-changed" ? 3 : e.type === "done" ? 4 : 1;
+  return Math.max(at, to);
+}
+
+/** The agent's product name for the line, tag and cards (V3-09 agent tag): "Claude Code", never its id ("claude"). */
+const PRODUCTS: Readonly<Record<string, string>> = { claude: "Claude Code", openai: "Codex", codex: "Codex", cursor: "Cursor", fake: "Fake agent" };
+export function agentProduct(id: string): string {
+  return PRODUCTS[id.toLowerCase()] ?? id;
+}
+
 /** A progress event as the card's activity line, or null. */
 function activityOf(e: EditStreamEvent): string | null {
   if (e.type === "agent-output" && typeof e.event?.message === "string") return e.event.message.split("\n")[0]!.slice(0, 120);
@@ -391,9 +410,12 @@ export function createRunsController(
       endedAt: undefined,
       triedFix: undefined,
       held: undefined,
+      // V3-09 RN-3: the run's four steps (plan, edit, check, land); it starts planning.
+      step: 1,
+      parts: RUN_STEPS,
     });
     const agent = session.getState().facts.agent ?? undefined;
-    if (agent) patch(run.id, { agent });
+    if (agent) patch(run.id, { agent: agentProduct(agent) });
     if (p.plan && !p.approved && (p.selection || p.target)) {
       // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
       // #1270: with nothing selected the plan is asked for the open target (`POST /api/edit-plan { prompt, target }`).
@@ -466,6 +488,10 @@ export function createRunsController(
         },
         {
           onEvent: (e) => {
+            // V3-09 RN-3: the step segments and the agent tag's "step n of m" follow the edit's events, never back.
+            const cur = store.getState().runs.find((x) => x.id === run.id)?.step;
+            const step = stepAfter(cur, e);
+            if (step !== cur) patch(run.id, { step });
             // RN-10: the failure the step was held back with; `triedFix` says the agent already tried its one fix.
             if (e.type === "error") {
               const f = (e as { failure?: { triedFix?: unknown; choices?: unknown } }).failure;
@@ -631,7 +657,7 @@ export function createRunsController(
   /** The sets of options by run, for Combine. */
   const sets = new Map<string, VariantInfo[]>();
   /** Draws a run's options as frames right of the original (replacing the ones drawn before) and returns the card's items. */
-  const showOptions = (runId: string, set: VariantInfo[], route: string | undefined): RunOption[] => {
+  const showOptions = (runId: string, set: VariantInfo[], route: string | undefined, open = false): RunOption[] => {
     sets.set(runId, set);
     const items: RunOption[] = set.map((v, i) => ({
       id: v.id,
@@ -645,7 +671,14 @@ export function createRunsController(
       ...metricsOf((v as { metrics?: unknown }).metrics),
     }));
     const orig = doc?.getState().frames.find((f) => f.route && f.route === route);
-    if (orig && doc) {
+    if (open && !route && doc) {
+      // OP-3: an open run's option shows on every screen it changed, in a row under the canvas's screens.
+      const placed = openOptionFrames(doc.getState().frames, set, items);
+      const mine = new Set(items.flatMap((it) => it.frameIds ?? [it.frameId]));
+      const had = new Set(doc.getState().frames.map((f) => f.id));
+      doc.getState().mirror({ frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...placed] });
+      arriveOptions(placed.filter((f) => !had.has(f.id)).map((f) => f.id));
+    } else if (orig && doc) {
       const mine = new Set(items.map((it) => it.frameId));
       const frames = items
         .map((it, i) => ({ it, v: set[i]! }))
@@ -693,7 +726,7 @@ ${p.context}`
     });
     // ⌘. while the options were made: none are drawn and the card is Stopped (Resume asks again).
     if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
-    const items = showOptions(run.id, set, p.route);
+    const items = showOptions(run.id, set, p.route, p.target?.kind === "open");
     patch(run.id, {
       options: { items, ...(criteria.length ? { criteria } : {}) },
       activity: undefined,
@@ -875,7 +908,7 @@ ${p.context}`
       }));
       variants.combine!(picks).then(
         (res) => {
-          const items = showOptions(id, res.variants, pending.get(id)?.route);
+          const items = showOptions(id, res.variants, pending.get(id)?.route, pending.get(id)?.target?.kind === "open");
           patch(id, {
             options: {
               items,
@@ -962,7 +995,7 @@ ${p.context}`
             // The option frames go: the winner is in the files now, the losers are explore drafts (the drafts reload).
             const fs = doc?.getState();
             fs?.mirror({
-              frames: fs.frames.filter((f) => !o.items.some((i) => i.frameId === f.id)),
+              frames: fs.frames.filter((f) => !o.items.some((i) => (i.frameIds ?? [i.frameId]).includes(f.id))),
             });
             window.dispatchEvent(new Event("inspa:drafts-changed"));
             if (held) {
@@ -1110,7 +1143,7 @@ ${p.context}`
     const next: Partial<Run> = {
       prompt: d.label,
       state: d.state,
-      ...(d.agent ? { agent: d.agent } : {}),
+      ...(d.agent ? { agent: agentProduct(d.agent) } : {}),
       ...(d.cost !== undefined ? { cost: d.cost } : {}),
       error: d.error,
       stepN: d.step,
@@ -1202,6 +1235,54 @@ export function withPromptView(v: unknown): { view?: NonNullable<PromptDetail["v
 export function pickView(v: PromptDetail["view"] | undefined): { view?: { width: number; height: number; theme?: string } } {
   if (!v || typeof v.width !== "number" || typeof v.height !== "number") return {};
   return { view: { width: v.width, height: v.height, ...(typeof v.theme === "string" ? { theme: v.theme } : {}) } };
+}
+
+/** OP-3: at most this many screens per option are drawn (each is a live frame, and ×3 makes three rows of them). */
+export const OPEN_OPTION_SCREENS = 4;
+
+type CanvasFrame = { id: string; route?: string; draft?: unknown; x: number; y: number; w: number; h: number };
+
+/**
+ * OP-3 (#1270): the frames of an open run's options. Each option shows on every screen its plan changed
+ * (`openPlan.screens`, `*`: every screen; none: the first screen), one row per option under the canvas's screens, each
+ * frame in its screen's column, so nothing covers a screen. Sets `frameIds` on each item (the first is its `frameId`).
+ */
+export function openOptionFrames(
+  frames: readonly CanvasFrame[],
+  set: readonly VariantInfo[],
+  items: RunOption[],
+): Array<{ id: string; name: string; route: string; x: number; y: number; w: number; h: number; src: string }> {
+  const screens = frames.filter((f): f is CanvasFrame & { route: string } => !!f.route && !f.draft && !f.id.startsWith("option-"));
+  if (!screens.length) return [];
+  const bottom = Math.max(...screens.map((f) => f.y + f.h));
+  const rowH = Math.max(...screens.map((f) => f.h));
+  const out: ReturnType<typeof openOptionFrames> = [];
+  let row = 0;
+  items.forEach((it, i) => {
+    const v = set[i]!;
+    const planned = v.openPlan?.screens ?? [];
+    const on = planned.includes("*") ? screens : screens.filter((f) => planned.includes(f.route));
+    const shown = (on.length ? on : screens.slice(0, 1)).slice(0, OPEN_OPTION_SCREENS);
+    const ids = shown.map((f, k) => (k === 0 ? it.frameId : `${it.frameId}~${k}`));
+    it.frameId = ids[0]!;
+    if (ids.length > 1) it.frameIds = ids;
+    if (it.failed) return;
+    row += 1;
+    const base = v.url.endsWith("/") ? v.url : `${v.url}/`;
+    shown.forEach((f, k) =>
+      out.push({
+        id: ids[k]!,
+        name: `Option ${it.letter}`,
+        route: f.route,
+        x: f.x,
+        y: bottom + 120 + (rowH + 120) * (row - 1),
+        w: f.w,
+        h: f.h,
+        src: new URL(f.route, base).toString(),
+      }),
+    );
+  });
+  return out;
 }
 
 /** An open target from a window event, kept to what the protocol takes (app routes; `EditTargetSchema`). */

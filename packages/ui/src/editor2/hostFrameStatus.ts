@@ -8,7 +8,7 @@
  * every few seconds while the page is visible. The layout feed (hostFrames.ts) rewrites the facts with every frame
  * live, so the statuses are put back whenever the frames change.
  */
-import type { FrameFacts, FramesData, FramesStore } from "@inspa/editor";
+import type { FrameFacts, FramesData, FramesStore, SessionData, SessionStore } from "@inspa/editor";
 import { useEffect } from "react";
 
 type Status = FrameFacts["status"];
@@ -223,4 +223,39 @@ export function useHostFrameUpdates(store: FramesStore, read: () => Promise<unkn
       live = false;
     };
   }, [store, read]);
+}
+
+type AppFact = SessionData["app"];
+
+/**
+ * The session's app state with the build put in (SH-10, #1728): a broken build turns a running (or reloading) app into
+ * `broken`, so the island says Build broken and not Running; a fixed build turns `broken` back into running. Any other
+ * state (starting, stopped, preview, none…) says more than the build and stays. The same object when nothing changes.
+ */
+export function appWithBuild(app: AppFact, build: Build): AppFact {
+  if (!build.ok && (app.state === "running" || app.state === "reloading")) return { ...app, state: "broken", since: Date.now() };
+  if (build.ok && app.state === "broken") return { ...app, state: "running", since: Date.now() };
+  return app;
+}
+
+/** Keeps the session's app state in step with the frames' build fact, whichever of them changes (or is rewritten). */
+export function useHostBuildState(frames: FramesStore, session: SessionStore): void {
+  useEffect(() => {
+    const sync = () => {
+      const app = session.getState().app;
+      const next = appWithBuild(app, frames.getState().build);
+      if (next !== app) session.getState().mirror({ app: next });
+    };
+    sync();
+    const offFrames = frames.subscribe((s, prev) => {
+      if (s.build !== prev.build) sync();
+    });
+    const offSession = session.subscribe((s, prev) => {
+      if (s.app !== prev.app) sync();
+    });
+    return () => {
+      offFrames();
+      offSession();
+    };
+  }, [frames, session]);
 }

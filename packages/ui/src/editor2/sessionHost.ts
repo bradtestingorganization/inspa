@@ -3,10 +3,10 @@
  * Fork, Rename and Reset to main, all over `POST /api/session/<action>` (the classic History's own calls). Each reads
  * the session again and mirrors it, so the island's step count follows at once; a refusal (a conflict, busy) is a toast.
  */
-import { toast, type EditorCommands, type SessionStore } from "@inspa/editor";
+import { START_IT_YOURSELF, toast, type EditorCommands, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
-import { stepShotsView } from "./stepShots.js";
+import { shotsCache } from "./stepShots.js";
 
 export function sessionCommands(
   api: InspaApi,
@@ -19,6 +19,8 @@ export function sessionCommands(
     try {
       const res = await fetch(`/api/app/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      // 409: a dev server the person started themselves (#1432): say where to start it, not just that inspa can't.
+      if (res.status === 409) throw new Error(`inspa didn't start this app · ${START_IT_YOURSELF}`);
       if (!res.ok) throw new Error(body.error ?? "The app didn't start");
       store.getState().mirror({ app: { state: "running", url: body.url ?? was.url, since: Date.now() } });
       toast(path === "start" ? "Started the app" : "Restarted the app");
@@ -79,6 +81,28 @@ export function sessionCommands(
   };
 }
 
+/** One shots cache per API, so the commands being built again (EditorHost's memo) keeps the list History already read. */
+const shotsCaches = new WeakMap<InspaApi, ReturnType<typeof shotsCache>>();
+function shotsOf(api: InspaApi): ReturnType<typeof shotsCache> {
+  let cache = shotsCaches.get(api);
+  if (!cache) {
+    cache = shotsCache(() => api.sessionShots!({ wait: false }));
+    shotsCaches.set(api, cache);
+  }
+  return cache;
+}
+
+/**
+ * What changes when the session can have new shots: a new step (its count, the last one's number and time) or a move
+ * (Undo, Redo, a goto: `cur`). Undo then a new edit can leave the count and the last number as they were, so its time
+ * is part of it too.
+ */
+export function shotsKey(store: SessionStore): string {
+  const { steps, cur, session } = store.getState();
+  const last = steps[steps.length - 1];
+  return `${session ?? ""}|${steps.length}|${last?.n ?? 0}|${last?.at ?? ""}|${cur}`;
+}
+
 /** Switch session, History › compare, one change's Code view and skipped changes over `/api/session/list`, `/switch`, `/shots`, `/diff?step` and `/history`. */
 export function sessionViewCommands(
   api: InspaApi,
@@ -101,7 +125,8 @@ export function sessionViewCommands(
     ...(api.sessionShots
       ? {
           // History › before and after (C11): the screen, the element close-up pair, and why there is none (#1369).
-          loadStepShots: async (n: number) => stepShotsView(await api.sessionShots!({ wait: false }), n),
+          // One list for every card (#1477), asked for again when the steps change or a step is still being shot.
+          loadStepShots: (n: number) => shotsOf(api)(shotsKey(store), n),
         }
       : {}),
     ...(api.sessionDiff

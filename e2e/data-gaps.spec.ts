@@ -167,9 +167,18 @@ test("a Live URL answers only the unmatched call, never writes it, and falls bac
   expect(JSON.parse(readFileSync(join(app, ".inspa", "settings.json"), "utf8")).liveUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   await page.keyboard.press("Escape");
 
-  await new Promise((r) => setTimeout(r, 1500)); // the worker re-reads the fixtures set (and the Live URL) within a second
-  let frame = await showInvoices(page);
-  await expect(frame.getByText("Live Ledger Co")).toBeVisible({ timeout: 30_000 });
+  // The worker re-reads the fixtures set (and the Live URL) at most once per REFRESH_MS while requests flow, so the first
+  // load after saving can still answer from the old set: load the frame again until the Live URL answers (no sleep).
+  let frame = page.frameLocator(APP_FRAME).first();
+  await expect(async () => {
+    // Wait for the new document (commit), so the old one's rows are gone before the check below.
+    const committed = page.waitForEvent("framenavigated", (f) => f !== page.mainFrame());
+    frame = await showInvoices(page);
+    await committed;
+    // Settled either way: the Live URL's row, or the old set's gap (0 invoices); only the first passes.
+    await expect(frame.getByText("Live Ledger Co").or(frame.getByText("0 invoices"))).toBeVisible({ timeout: 30_000 });
+    await expect(frame.getByText("Live Ledger Co")).toBeVisible({ timeout: 0 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByTestId("editor-frame-gaps")).toHaveCount(0);
   expect(liveAsked).toContain("/api/invoices");
   expect(existsSync(join(app, "inspa", "fixtures", "data", "GET api.invoices.json")), "a Live URL answer is never recorded").toBe(false);

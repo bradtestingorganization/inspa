@@ -23,8 +23,11 @@ import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } fro
 const WORKSPACE = { schemaVersion: 2, screens: [], flows: [] };
 /** The check pass's off-token kinds (guardrails/offSystem.ts); component and client-boundary advice is not a value. */
 const OFF_TOKEN = new Set<Finding["kind"]>(["color", "spacing", "font-size", "radius"]);
-/** Built at run time from parts so no raw colour literal sits in the repo's sources. */
-const PLANTED = `#${"3a"}${"5b"}${"ff"}`;
+/**
+ * Built at run time from parts so no raw colour literal sits in the repo's sources. Far (ΔE > 2) from every Ledgerly
+ * token, so Make it real can't snap it onto one (DX-10, #1538) and it reaches the hand-off as written.
+ */
+const PLANTED = `#${"e0"}${"1e"}${"5a"}`;
 /** Two boxes: a header bar over a content card, as a designer would rough out a new Plans screen. */
 const MARKS = [
   { kind: "box", x: 0, y: 0, w: 640, h: 80 },
