@@ -34,6 +34,7 @@ export type {
   SettingsPatch,
   ShareSupport,
   ExportMenuView,
+  SnapshotDraft,
   SnapshotFrame,
   SnapshotRequest,
   SnapshotResult,
