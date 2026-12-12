@@ -59,7 +59,10 @@ export interface PromptDetail {
   route?: string;
   /** SR-3 (#1140): a whole screen as the target: the server scopes the run to its page (`POST /api/edit { screen }`). */
   screen?: EditRequest["screen"];
-  /** CM-3e: the run's leash. Left out, the project's own controls apply. */
+  /**
+   * CM-3e: the run's leash, sent with the run's own request (`POST /api/edit` or `/api/variants { mode }`, #1009): it
+   * holds that run only and is never written to `.inspa/controls.json`. Left out, the project's own controls apply.
+   */
   mode?: "ask" | "visual" | "auto";
   /** CM-6: the reference images attached to the prompt. */
   images?: EditRequest["images"];
@@ -81,45 +84,6 @@ export interface PromptDetail {
    * shows, its other states on the canvas and the other screens Used on (IN-11) names (`POST /api/edit { view }`).
    */
   view?: EditRequest["view"];
-}
-
-/** CM-3e: the controls a permission mode sets for one run (`PUT /api/controls`); the project's own come back after. */
-export function modeControls(mode: NonNullable<PromptDetail["mode"]>): {
-  visualOnly: boolean;
-  approval: { maxFiles: number };
-} {
-  // Ask: every run that changes a file waits for Allow. Visual only: the house rules. Auto: no behaviour hold.
-  return {
-    visualOnly: mode !== "auto",
-    approval: { maxFiles: mode === "ask" ? 0 : 5 },
-  };
-}
-
-/** Sets the controls for a run and gives back the way to restore them. A server without `/api/controls` changes nothing. */
-async function leash(mode: PromptDetail["mode"], fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<() => Promise<void>> {
-  const none = async () => undefined;
-  if (!mode) return none;
-  try {
-    const cur = (await (await fetchImpl("/api/controls")).json()) as {
-      visualOnly?: boolean;
-      approval?: { maxFiles?: number };
-    };
-    const put = (b: unknown) =>
-      fetchImpl("/api/controls", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(b),
-      });
-    const res = await put(modeControls(mode));
-    if (!res.ok) return none;
-    const back = {
-      visualOnly: cur.visualOnly ?? true,
-      approval: { maxFiles: cur.approval?.maxFiles ?? 5 },
-    };
-    return async () => void (await put(back).catch(() => undefined));
-  } catch {
-    return none;
-  }
 }
 
 /** What the queue needs to send a run again (Resume, Retry). */
@@ -455,7 +419,6 @@ export function createRunsController(
     const oneFix = asksOneFix(draftFile(), p);
     // SR-6 (#1386): an open run may add pages; the routes before it are what its new pages are told apart from.
     const routesAsked = p.target?.kind === "open" ? routesNow(api) : Promise.resolve(null);
-    const restore = await leash(p.mode);
     const stepsBefore = await lastStep(api);
     const routesBefore = await routesAsked;
     if (p.mode)
@@ -485,6 +448,8 @@ export function createRunsController(
           // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
           ...(oneFix ? { oneFix: true } : {}),
           ...(p.fromHeldStep ? { fromHeldStep: p.fromHeldStep } : {}),
+          // CM-3e (#1019): the leash rides with the request, so two runs in flight each keep their own.
+          ...(p.mode ? { mode: p.mode } : {}),
         },
         {
           onEvent: (e) => {
@@ -644,7 +609,6 @@ export function createRunsController(
         store.getState().say(`${run.prompt} failed`);
       }
     } finally {
-      await restore();
       stopping.delete(run.id);
       serverIds.delete(run.id);
       going.delete(run.id);
@@ -723,6 +687,8 @@ ${p.context}`
       ...(p.selection ? { selection: p.selection } : { target: p.target! }),
       n: 3,
       ...(p.approved ? { plan: p.approved } : {}),
+      // CM-3e (#1019): the set keeps the run's leash; the pick is held by its rules, not the project's.
+      ...(p.mode ? { mode: p.mode } : {}),
     });
     // ⌘. while the options were made: none are drawn and the card is Stopped (Resume asks again).
     if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
