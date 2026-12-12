@@ -55,6 +55,7 @@ export * from "./edit-plan.js";
 export * from "./edit/check-critics.js";
 export * from "./edit/check-pass.js";
 export * from "./edit/check-types.js";
+export * from "./edit/colour-notation.js";
 export * from "./edit/detach.js";
 export * from "./edit/diff.js";
 export * from "./edit/direct-support.js";
