@@ -9,6 +9,7 @@ import {
   createFoldMemory,
   cssOf,
   defaultOpen,
+  fitSummary,
   foldSummary,
   normColour,
   paddingFrom,
@@ -129,5 +130,18 @@ describe("design data", () => {
     const read = (s: Record<string, string>) => asField(s.gap, tokensOf("space", TOKENS), "space");
     expect(sharedStyles([{ gap: "4px" }, { gap: "4px" }], read)).toEqual({ token: TOKENS[0] });
     expect(sharedStyles([{ gap: "4px" }, { gap: "12px" }], read)).toBe(MIXED);
+  });
+});
+
+describe("fitSummary (AU-6, #1255): a folded summary that doesn't fit drops whole tokens and ends on +n", () => {
+  const t = ["danger-soft", "danger", "text-xs"];
+  it("keeps every token when they fit", () => expect(fitSummary(t, 3)).toBe("danger-soft · danger · text-xs"));
+  it("drops whole tokens from the end and says how many", () => {
+    expect(fitSummary(t, 2)).toBe("danger-soft · danger · +1");
+    expect(fitSummary(t, 1)).toBe("danger-soft · +2");
+    expect(fitSummary(t, 0)).toBe("+3");
+  });
+  it("never cuts a token", () => {
+    for (let k = 0; k <= t.length; k++) for (const part of fitSummary(t, k).split(" · ")) expect([...t, "+1", "+2", "+3"]).toContain(part);
   });
 });

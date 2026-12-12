@@ -47,3 +47,16 @@ jobs:
       - name: cargo test
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked
+
+  # The inspa command (#1670, ON-7b): cli_shim.rs is std only, so a Linux runner tests it without Tauri's system
+  # libraries: install, `inspa --version` in a new shell, remove, command gone; and every OS's path builder. The macOS
+  # run of the same tests is the `cargo test` above.
+  cli-shim-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cli_shim tests
+        working-directory: apps/desktop/src-tauri
+        run: rustc --edition 2021 --test src/cli_shim.rs -o "$RUNNER_TEMP/cli_shim_test" && "$RUNNER_TEMP/cli_shim_test" --nocapture

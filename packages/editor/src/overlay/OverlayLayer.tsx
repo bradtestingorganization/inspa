@@ -58,7 +58,7 @@ import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js
 import { indexOf, useOverlayKeys, walkTo } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
-import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
+import { EDITING_TEXT_CHIP, FINDING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
 import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
@@ -68,6 +68,8 @@ import { createShellCache, shellFiles } from "./shell.js";
 const ENTER_MS = 100;
 /** And while the pointer is over it, at most this often. */
 const STALE_MS = 1000;
+/** The selection bar's height before it has measured (selection-bar.css › .ed-sbar). */
+const BAR_HEIGHT = 36;
 type ScreenRect = { x: number; y: number; width: number; height: number };
 type BaseRect = { left: number; top: number; width: number; height: number };
 
@@ -122,6 +124,17 @@ interface FrameBoxes {
   tree: BoxTree;
   asked: number;
 }
+
+/** A plain press that selected `ref` on a frame whose boxes were being asked again: where, in the frame's px. */
+interface PendingPress {
+  frameId: string;
+  x: number;
+  y: number;
+  deep: boolean;
+  ref: ElementRef;
+}
+
+const sameElement = (a: ElementRef, b: ElementRef) => a.frameId === b.frameId && a.src === b.src && a.nth === b.nth;
 
 /** The same element in a new tree (after a hot update or a reload): the `nth` element written at its source. */
 function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
@@ -216,6 +229,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useBoundaryKeys(store, boundary, simple);
   // OV-9: while text is being typed into, no handles and the chip says "Editing text".
   const typing = useStore(textEditingOf(store), (s) => s.editing) !== null;
+  // #1622: the host is still looking up where the text is written (past 300 ms): the chip says it is working.
+  const finding = useStore(textEditingOf(store), (s) => s.pending?.shows === true);
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLDivElement>(null);
   // OV-11: the host's locks (from agents), L toggles the selection's, and the live region says so.
@@ -367,6 +382,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       node.style.width = `${r.width}px`;
       node.style.height = `${r.height}px`;
     };
+    // OV-9: the selection bar while typing (a sibling of this layer): below the box or not, and its height.
+    const typingBar = () => {
+      const b = el.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
+      const shown = !!b && !b.hidden;
+      return { barBelow: shown && b.dataset.side !== "above", barHeight: (shown && b.offsetHeight) || BAR_HEIGHT };
+    };
     const draw = () => {
       raf = 0;
       const s = store.getState();
@@ -486,7 +507,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const r = primaryRect;
         // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
-        const p = chipPlacement(r, chipH, 0, 4, frameTop);
+        // OV-9: while typing, the chip never covers the text: with no room above it goes below the box and the bar.
+        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
@@ -551,6 +573,22 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useEffect(() => {
     schedule.current();
   }, [locks, typing, inside, selection]);
+  // OV-9: while typing, the chip sits under the selection bar when there is no room above; the bar morphs into text
+  // controls and may flip sides on its own frame, so a change to its side or size places the chip again.
+  useEffect(() => {
+    if (!typing) return;
+    const b = layer.current?.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
+    if (!b) return;
+    const again = () => schedule.current();
+    const mo = new MutationObserver(again);
+    mo.observe(b, { attributes: true, attributeFilter: ["data-side", "hidden"] });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
+    ro?.observe(b);
+    return () => {
+      mo.disconnect();
+      ro?.disconnect();
+    };
+  }, [typing]);
 
   // SY-2: the selection, said in a polite live region.
   useEffect(() => {
@@ -603,11 +641,22 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const entry = trees.current.get(id) ?? { tree: EMPTY_TREE, asked: 0 };
       entry.asked = performance.now();
       trees.current.set(id, entry);
+      asking.current.set(id, (asking.current.get(id) ?? 0) + 1);
       void b.bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes").then((m) => {
+        asking.current.set(id, Math.max(0, (asking.current.get(id) ?? 1) - 1));
+        const press = pressed.current?.frameId === id ? pressed.current : null;
+        if (press) pressed.current = null;
         if (!m) return;
         const tree = buildTree(m.boxes as MarkBox[]);
         trees.current.set(id, { tree, asked: entry.asked });
         el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
+        // A press that landed while these boxes were being asked (the pointer had just come into the frame, whose page
+        // changed with no message: its data arrived) was hit-tested on the old tree. If it still holds, it is pressed
+        // again on the fresh one: the row the person sees, not the loading text that was there before.
+        if (press) {
+          const now = store.getState().selection;
+          if (now.length === 1 && sameElement(now[0]!, press.ref)) store.getState().select(pressAgain.current(press, tree));
+        }
         // OV-2: the selection survives a hot reload by source location; if the element is gone, it clears.
         const s = store.getState();
         const want = restore.current;
@@ -703,6 +752,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     return () => root.removeEventListener("load", onLoad, true);
   }, [frames, store, boundary]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
+  /** Box requests in flight per frame: a press while one is out is pressed again on its answer. */
+  const asking = useRef(new Map<string, number>());
+  const pressed = useRef<PendingPress | null>(null);
+  const pressAgain = useRef<(press: PendingPress, tree: BoxTree) => ElementRef | null>(() => null);
   const paintListeners = useRef(new Set<(frameId: string) => void>());
 
   // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
@@ -790,23 +843,28 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           inFrame = f.id;
         }
         const tree = trees.current.get(f.id)?.tree;
-        const hit = tree && hitTest(tree, wx - f.x, wy - f.y, deep);
-        if (!hit) return null;
-        const inside = boundary.getState().inside;
-        // C07 (#1413): a plain press inside an HTML/CSS shared section selects the section (its root, chip
-        // `<site-header>`), before the shell rule: a section on every page is a choice to edit, not the page's frame.
-        const sec = !deep && !inside ? sectionHit(tree, hit.i, sectionsRef.current) : null;
-        if (sec) return { ...refOf(f.id, tree, sec.i), section: sec.section.name };
-        // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
-        const shared = !inside && shellCache.has(tree, hit.i);
-        if (shared && !deep) return null;
-        const ref = refOf(f.id, tree, hit.i);
-        // OV-10: inside a component, hover and selection stay within the instance.
-        return confine(inside, shared ? { ...ref, shared: true } : ref);
+        return tree ? hitIn(f.id, tree, wx - f.x, wy - f.y, deep) : null;
       }
       if (track) inFrame = null;
       return null;
     };
+    /** The element at a point of a frame's tree (in the frame's px), as a press or hover there sees it. */
+    const hitIn = (frameId: string, tree: BoxTree, fx: number, fy: number, deep: boolean): ElementRef | null => {
+      const hit = hitTest(tree, fx, fy, deep);
+      if (!hit) return null;
+      const inside = boundary.getState().inside;
+      // C07 (#1413): a plain press inside an HTML/CSS shared section selects the section (its root, chip
+      // `<site-header>`), before the shell rule: a section on every page is a choice to edit, not the page's frame.
+      const sec = !deep && !inside ? sectionHit(tree, hit.i, sectionsRef.current) : null;
+      if (sec) return { ...refOf(frameId, tree, sec.i), section: sec.section.name };
+      // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
+      const shared = !inside && shellCache.has(tree, hit.i);
+      if (shared && !deep) return null;
+      const ref = refOf(frameId, tree, hit.i);
+      // OV-10: inside a component, hover and selection stay within the instance.
+      return confine(inside, shared ? { ...ref, shared: true } : ref);
+    };
+    pressAgain.current = (press, tree) => hitIn(press.frameId, tree, press.x, press.y, press.deep);
     let last: { frameId: string; i: number } | null = null;
     let lastMove: PointerEvent | null = null;
     /** Whether ⌘ (Ctrl) is down: from the last pointer move, and from the key itself when it changes with the pointer still. */
@@ -877,6 +935,21 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         return;
       }
       store.getState().select(hit, e.shiftKey);
+      // The frame's boxes are being asked again (the pointer just came into it): press again on the answer.
+      pressed.current = null;
+      if (!e.shiftKey && (asking.current.get(hit.frameId) ?? 0) > 0) {
+        const f = framesRef.current.find((x) => x.id === hit.frameId);
+        const r = root.getBoundingClientRect();
+        const { x, y, zoom } = view.getState().camera;
+        if (f)
+          pressed.current = {
+            frameId: f.id,
+            x: (e.clientX - r.left - x) / zoom - f.x,
+            y: (e.clientY - r.top - y) / zoom - f.y,
+            deep: e.metaKey || e.ctrlKey,
+            ref: hit,
+          };
+      }
     };
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);
@@ -1016,8 +1089,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           }}
         />
         {activeSel.length > 0 &&
-          (typing ? (
-            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} state={ringState} />
+          (typing || finding ? (
+            // One chip from "Finding the text…" to "Editing text": its label crossfades (OV-3) instead of remounting.
+            <SelectionChip
+              key="typing"
+              className="k-selchip ed-ov-at"
+              text={typing ? EDITING_TEXT_CHIP : FINDING_TEXT_CHIP}
+              instant={reducedMotion}
+              onShow={null}
+              state={ringState}
+            />
           ) : (
             <SelectionChip
               key={chipInside ? "inside" : "chip"}
