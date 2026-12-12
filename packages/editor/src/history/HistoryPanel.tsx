@@ -11,7 +11,7 @@
  * - Esc walks back one level at a time: opened change -> clear viewing back to now -> close History.
  */
 import { flipTo, liquid, prefersReducedMotion, springs } from "@inspa/kit/motion";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
@@ -62,6 +62,14 @@ import "./history.css";
 
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
 
+/**
+ * #1711 (T-MO-08): the list the daemon just sent, or the one already held when it says the same. Each open asks again
+ * for skipped runs and decisions; a fresh but equal answer would rebuild every turn and re-render every mounted card.
+ */
+function sameAs<T>(was: readonly T[], now: readonly T[]): readonly T[] {
+  return was.length === now.length && JSON.stringify(was) === JSON.stringify(now) ? was : now;
+}
+
 export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: RunsHost }) {
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
@@ -88,7 +96,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     if (!loadSkipped) return;
     let live = true;
     loadSkipped().then(
-      (k) => live && setSkipped(k),
+      (k) => live && setSkipped((was) => sameAs(was, k)),
       () => undefined,
     );
     return () => {
@@ -100,7 +108,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     if (!loadDecisions) return;
     let live = true;
     loadDecisions({}).then(
-      (d) => live && setDecisions(d),
+      (d) => live && setDecisions((was) => sameAs(was, d)),
       () => undefined,
     );
     return () => {
@@ -544,6 +552,32 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
 
   const turnCount = completed.length;
 
+  // #1711 (T-MO-08): the turn cards' handlers keep their identity across renders and read this render's state through a
+  // ref, so a memoised TurnCard re-renders only when its own turn changes, not on each chunk of a long History's mount.
+  const cardActs = useRef({ previewEntry, handleRestore });
+  useLayoutEffect(() => {
+    cardActs.current = { previewEntry, handleRestore };
+  });
+  const cardHandlers = useMemo(
+    () => ({
+      onSelect: (e: HistoryEntry) => {
+        setSelId(e.id);
+        cardActs.current.previewEntry(e, "key");
+      },
+      onHover: (e: HistoryEntry) => {
+        setHoveredId(e.id);
+        if (previewBy.current !== "key") cardActs.current.previewEntry(e, "pointer");
+      },
+      onOpenChange: (e: HistoryEntry, n: number) => {
+        setSelId(e.id);
+        setOpened(n);
+      },
+      onRestore: (e: HistoryEntry) => void cardActs.current.handleRestore(e),
+      onRanSkipped: () => setSkipTick((t) => t + 1),
+    }),
+    [],
+  );
+
   return (
     <div ref={panelRef} className="ed-hist-panel" data-testid="history" tabIndex={-1} onKeyDown={onPanelKey}>
       <header className="v-ih ed-hist-header">
@@ -662,20 +696,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
                   restoring={restoring}
                   canRestore={canRestore}
                   decision={e.kind === "pick" ? decisions.find((d) => d.links.step !== undefined && e.steps.some((s) => s.n === d.links.step)) : undefined}
-                  onSelect={() => {
-                    setSelId(e.id);
-                    previewEntry(e, "key");
-                  }}
-                  onHover={() => {
-                    setHoveredId(e.id);
-                    if (previewBy.current !== "key") previewEntry(e, "pointer");
-                  }}
-                  onOpenChange={(n) => {
-                    setSelId(e.id);
-                    setOpened(n);
-                  }}
-                  onRestore={() => handleRestore(e)}
-                  onRanSkipped={() => setSkipTick((t) => t + 1)}
+                  {...cardHandlers}
                 />
               );
             })
@@ -686,7 +707,11 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   );
 }
 
-function TurnCard({
+/**
+ * One turn. #1711 (T-MO-08): memoised, with handlers that keep their identity (`cardHandlers`), so each chunk of a long
+ * History's mount renders only the turns it adds, not every turn mounted before it.
+ */
+const TurnCard = memo(function TurnCard({
   entry: e,
   index,
   selected,
@@ -711,10 +736,10 @@ function TurnCard({
   restoring: boolean;
   canRestore: boolean;
   decision?: Decision | undefined;
-  onSelect: () => void;
-  onHover: () => void;
-  onOpenChange: (n: number) => void;
-  onRestore: () => void;
+  onSelect: (e: HistoryEntry) => void;
+  onHover: (e: HistoryEntry) => void;
+  onOpenChange: (e: HistoryEntry, n: number) => void;
+  onRestore: (e: HistoryEntry) => void;
   onRanSkipped: () => void;
 }) {
   const n = e.steps.length;
@@ -747,8 +772,8 @@ function TurnCard({
       data-viewing={isViewing ? "" : undefined}
       className="ed-turn"
       style={{ ["--ed-hi-i" as string]: Math.min(index, 6) } as React.CSSProperties}
-      onClick={onSelect}
-      onPointerEnter={onHover}
+      onClick={() => onSelect(e)}
+      onPointerEnter={() => onHover(e)}
     >
       <div className="ed-turn-who">
         {e.pending ? (
@@ -810,7 +835,7 @@ function TurnCard({
                 data-testid="history-open-change"
                 onClick={(ev) => {
                   ev.stopPropagation();
-                  onOpenChange(s.n);
+                  onOpenChange(e, s.n);
                 }}
               >
                 Open
@@ -833,7 +858,7 @@ function TurnCard({
             data-testid="history-revert-turn"
             onClick={(ev) => {
               ev.stopPropagation();
-              onRestore();
+              onRestore(e);
             }}
           >
             {restoring ? "Restoring…" : "Restore to here"}
@@ -842,7 +867,7 @@ function TurnCard({
       )}
     </div>
   );
-}
+});
 
 function SkippedRow({ entry: e, run: k, repo, onRan }: { entry: HistoryEntry; run: SkippedRun; repo: boolean; onRan: () => void }) {
   const { prompt } = useCommands() as ReturnType<typeof useCommands> & ComposerCommands;
@@ -1098,9 +1123,16 @@ function ChangeOpened({
 const SHOT_POLL_MS = 1500;
 const SHOT_POLL_TRIES = 12;
 
+/**
+ * #1711 (T-MO-08): a step's settled pictures (no longer pending), kept per host function like `diffCache`, so reopening a
+ * long History draws each card's pictures in its first render instead of asking the daemon for every turn again and
+ * re-rendering each card as its answer lands.
+ */
+const shotsCache = new WeakMap<(n: number) => Promise<StepShotsView>, Map<number, StepShotsView>>();
+
 function useStepShots(n: number): StepShotsView | null {
   const { loadStepShots } = useCommands();
-  const [shots, setShots] = useState<StepShotsView | null>(null);
+  const [shots, setShots] = useState<StepShotsView | null>(() => (loadStepShots ? (shotsCache.get(loadStepShots)?.get(n) ?? null) : null));
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1108,11 +1140,21 @@ function useStepShots(n: number): StepShotsView | null {
       setShots({ why: "No picture for this change" });
       return;
     }
+    let settled = shotsCache.get(loadStepShots);
+    const known = settled?.get(n);
+    if (known) {
+      setShots(known);
+      return;
+    }
     const ask = (tries: number) =>
       loadStepShots(n).then(
         (r) => {
           if (!live) return;
           setShots(r);
+          if (!r.pending) {
+            if (!settled) shotsCache.set(loadStepShots, (settled = new Map()));
+            settled.set(n, r);
+          }
           if (r.pending && tries > 0) timer = setTimeout(() => void ask(tries - 1), SHOT_POLL_MS);
         },
         () => live && setShots({ why: "No picture for this change" }),
