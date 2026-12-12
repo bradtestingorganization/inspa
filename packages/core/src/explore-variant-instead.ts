@@ -24,7 +24,6 @@ import {
   listExploreDrafts,
   readExploreDraft,
   readPickIntent,
-
   type ExploreStepNote,
 } from "./explore-drafts.js";
 import { repointImports } from "./proposals.js";
