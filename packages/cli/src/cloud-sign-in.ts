@@ -107,7 +107,10 @@ export function createCloudSignIn(deps: CloudDeps = {}): CloudSignIn {
       session = null;
       const r = await signOut(deps);
       if (r.status === "not-revoked") {
-        return { ok: true, message: `Signed out on this computer, but inspa Cloud couldn't be told (${r.why}). The old sign-in may keep working there until it expires.` };
+        return {
+          ok: true,
+          message: `Signed out on this computer, but inspa Cloud couldn't be told (${r.why}). The old sign-in may keep working there until it expires.`,
+        };
       }
       return { ok: true };
     },

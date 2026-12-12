@@ -12,7 +12,18 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CLOUD_BUNDLE_MAX_BYTES } from "@inspa/protocol";
-import { api, CLOUD_BUNDLE_PATH, CloudError, configDir, credentialsPath, readCredentials, SIGN_IN_ENDED, type ApiReply, type CloudDeps, type Env } from "./cloud-auth.js";
+import {
+  api,
+  CLOUD_BUNDLE_PATH,
+  CloudError,
+  configDir,
+  credentialsPath,
+  readCredentials,
+  SIGN_IN_ENDED,
+  type ApiReply,
+  type CloudDeps,
+  type Env,
+} from "./cloud-auth.js";
 
 export { CLOUD_BUNDLE_PATH };
 

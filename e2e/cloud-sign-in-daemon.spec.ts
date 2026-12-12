@@ -33,12 +33,22 @@ test.describe("Sign in to inspa Cloud from the editor (daemon)", () => {
       };
       const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];
       if (req.method === "POST" && req.url === "/api/cli/login/start") {
-        return send(201, { code: "E2E-CODE", url: `${cloudUrl}/cli/login?code=E2E-CODE`, expiresAt: new Date(Date.now() + 600_000).toISOString(), interval: 1 });
+        return send(201, {
+          code: "E2E-CODE",
+          url: `${cloudUrl}/cli/login?code=E2E-CODE`,
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+          interval: 1,
+        });
       }
       if (req.method === "POST" && req.url === "/api/cli/login/poll") {
         if (!state.approve) return send(200, { status: "pending" });
         state.live.add(token);
-        return send(200, { status: "approved", secret: token, token: { id: "tok_e2e", name: "Inspa CLI on e2e" }, user: { id: "u1", name: "Sam", email: "sam@example.com" } });
+        return send(200, {
+          status: "approved",
+          secret: token,
+          token: { id: "tok_e2e", name: "Inspa CLI on e2e" },
+          user: { id: "u1", name: "Sam", email: "sam@example.com" },
+        });
       }
       if (req.method === "GET" && req.url === "/api/me") {
         if (!bearer || !state.live.has(bearer)) return send(401, { message: "Invalid or revoked access token." });
@@ -95,9 +105,7 @@ test.describe("Sign in to inspa Cloud from the editor (daemon)", () => {
     expect((await json(await request.get(api("/api/cloud/sign-in")))).state).toBe("pending");
 
     state.approve = true; // the person clicks Allow in the browser
-    await expect
-      .poll(async () => (await json(await request.get(api("/api/cloud/sign-in")))).state, { timeout: 15_000 })
-      .toBe("signed-in");
+    await expect.poll(async () => (await json(await request.get(api("/api/cloud/sign-in")))).state, { timeout: 15_000 }).toBe("signed-in");
     expect(await json(await request.get(api("/api/cloud/sign-in")))).toEqual({
       state: "signed-in",
       account: { cloud: cloudUrl, name: "Sam", email: "sam@example.com" },

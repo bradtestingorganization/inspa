@@ -362,7 +362,9 @@ export function runLogout(argv: readonly string[], io: CloudIO, deps: CloudDeps 
     }
     const { creds, file } = r;
     if (r.status !== "not-revoked") {
-      io.out(`Signed out of ${creds.cloud}: token "${creds.tokenName}" ${r.status === "revoked" ? "revoked" : "was already revoked"} and deleted from ${file}.\n`);
+      io.out(
+        `Signed out of ${creds.cloud}: token "${creds.tokenName}" ${r.status === "revoked" ? "revoked" : "was already revoked"} and deleted from ${file}.\n`,
+      );
       return 0;
     }
     io.err(

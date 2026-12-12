@@ -146,7 +146,11 @@ describe("sign in to inspa Cloud from the editor", () => {
     expect((await call("GET", "/api/cloud/sign-in")).body).toEqual({ state: "signed-out" });
     const started = await call("POST", "/api/cloud/sign-in");
     expect(started.status).toBe(200);
-    expect(CloudSignInStartedSchema.parse(started.body)).toEqual({ url: `${cloud.base}/cli/login?code=CODE123`, code: "CODE123", expiresAt: expect.any(String) });
+    expect(CloudSignInStartedSchema.parse(started.body)).toEqual({
+      url: `${cloud.base}/cli/login?code=CODE123`,
+      code: "CODE123",
+      expiresAt: expect.any(String),
+    });
     const pendingNow = (await call("GET", "/api/cloud/sign-in")).body;
     expect(CloudSignInStatusSchema.parse(pendingNow).state).toMatch(/pending|signed-in/);
     const done = CloudSignInStatusSchema.parse(await settle());
