@@ -27,9 +27,12 @@ const rec = (id: string, session: string | undefined, createdAt: string, extra: 
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllGlobals();
   for (const t of toasts.list()) toasts.dismiss(t.id);
+  // The `packages` vitest set runs with `isolate: false`: hostDrafts' module state (which drafts came from an earlier
+  // session) is shared with the next test file, so a read of no drafts clears it, or e.g. `plans-b` keeps `?session=`.
+  await readDrafts(undefined, async () => json({ session: null, drafts: [] }));
 });
 
 describe("splitExploreSessions (DX-12)", () => {
