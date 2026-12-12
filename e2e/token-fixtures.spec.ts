@@ -108,9 +108,13 @@ for (const f of FIXTURES) {
       const doc = page.locator('[data-frame="s2"] iframe').contentFrame();
       const save = doc.getByRole("button", { name: "Save changes" });
       await expect(save).toHaveCSS("background-color", ACCENT.light);
+      // tokens-tailwind4: <main> is bg-surface, an @theme inline alias of :root's --surface; its dark value comes from .dark.
+      const main = doc.locator("main");
+      if (f.name === "tokens-tailwind4") await expect(main).toHaveCSS("background-color", "rgb(255, 255, 255)");
       const brand = golden.tokens.find((t) => (t.css ?? t.name) === "--color-brand-500")!;
       await doc.locator("html").evaluate(f.dark);
       await expect(save).toHaveCSS("background-color", ACCENT.dark);
+      if (f.name === "tokens-tailwind4") await expect(main).toHaveCSS("background-color", "rgb(28, 29, 33)");
       const darkBrand = await doc.locator("html").evaluate((el) => getComputedStyle(el).getPropertyValue("--color-brand-500").trim());
       expect(darkBrand).toBe(brand.modes.dark!.value);
       await page.screenshot({ path: info.outputPath(`${f.name}-settings-dark.png`) });
