@@ -39,7 +39,7 @@ import {
   entriesOf,
   entryAt,
   entryVerb,
-  fileLine,
+  stepFile,
   filterEntries,
   followUpTarget,
   framesChanged,
@@ -798,9 +798,9 @@ function TurnCard({
               <Shots n={s.n} small />
               <div className="ed-turn-ch-info">
                 <span className="n">{said(s.label, repo)}</span>
-                {repo && fileLine(s.src ?? s.files?.[0]) && (
+                {repo && stepFile(s) && (
                   <span className="f" data-testid="history-file">
-                    {fileLine(s.src ?? s.files?.[0])}
+                    {stepFile(s)}
                   </span>
                 )}
               </div>
@@ -965,7 +965,7 @@ function ChangeOpened({
   const views = changeViews(repo).filter((v) => v.id !== "slider");
   const [mode, setMode] = useState<ChangeView>("side");
   const i = e.steps.indexOf(s);
-  const file = repo ? fileLine(s.src ?? s.files?.[0]) : null;
+  const file = repo ? stepFile(s) : null;
   const targetFrame = (s.route ? frames.find((f) => f.route === s.route && !f.draft) : undefined) ?? frames.find((f) => !f.draft) ?? frames[0];
 
   // MO-HI-6 & T-HI-08: glide camera to the changed frame and open interactive canvas split (`compare-slider`).
