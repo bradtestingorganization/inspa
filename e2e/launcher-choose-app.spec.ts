@@ -60,7 +60,8 @@ function workspace(prefix: string, apps: string[], top: "none" | "app" | "server
   // What an install at the top would have left: the one package the apps name, so the Install step has nothing to do.
   // `fresh`: as cloned instead. Nothing installed (there is a lockfile at the top), and each app names a setting it needs.
   if (fresh) write("package-lock.json", JSON.stringify({ lockfileVersion: 3, packages: { "": { name: "acme-shop" }, "node_modules/react": {} } }));
-  else write("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.0.0" }));
+  // React 19.1: a supported stack, so the open goes straight to the editor (19.0 stops on the stack note, #1617).
+  else write("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.1.0" }));
   for (const app of apps) {
     write(`apps/${app}/package.json`, JSON.stringify({ name: `@acme/${app}`, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { react: "^19.0.0" } }));
     write(`apps/${app}/vite.config.js`, "export default {};\n");
@@ -344,7 +345,7 @@ if (argv[0] === "run") {
 fs.appendFileSync(${JSON.stringify(log)}, process.cwd() + "\\n");
 console.log("added 1 package in 1s");
 fs.mkdirSync("node_modules/react", { recursive: true });
-fs.writeFileSync("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.0.0" }));
+fs.writeFileSync("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.1.0" }));
 `,
   );
   chmodSync(join(bin, "npm"), 0o755);

@@ -38,7 +38,8 @@ function app(name: string): string {
   write("vite.config.js", "export default {};\n");
   write("index.html", '<!doctype html><html><body><div id="root"></div></body></html>\n');
   write("dev.mjs", DEV(name));
-  write("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.0.0" }));
+  // React 19.1: a supported stack, so the open goes straight to the editor (19.0 stops on the stack note, #1617).
+  write("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.1.0" }));
   for (const args of [
     ["init", "-q", "-b", "main"],
     ["add", "-A"],
