@@ -108,10 +108,18 @@ jobs:
   # main-e2e.yml's `warm` job, or this PR's own from an earlier `check`) instead of a shared artifact.
   # timeout-minutes (#1135): the slowest green shard in 60 PR and 31 merge-group runs (1-10 Dec) took 8 min, while a
   # red shard ran up to 24 min before failing; 15 min (about 2x the slowest green) ends a hung shard early.
+  # main's reds (#1362, the founder's call of 11 Dec): each shard skips only the tests that failed on main's latest
+  # completed main-e2e run, at most 10, and lists them in its job summary (e2e/main-reds.mjs, --test-list-invert: exact
+  # file and title, never a pattern). main-e2e still runs them and stays red as the P1 until they're fixed. No run, a
+  # run that isn't a failure, an API error, a log it can't read or over 10 reds: nothing is skipped, and the summary
+  # says why. `actions: read` is for reading those runs and logs.
   e2e:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -159,6 +167,14 @@ jobs:
             sed 's/^/    /' "$RUNNER_TEMP/changed.txt" 2>/dev/null
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+      # Node and gh only, no npm ci. Never fails the job: any error leaves the list empty (skip nothing).
+      - name: main's reds
+        if: steps.plan.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node e2e/main-reds.mjs --out "$RUNNER_TEMP/main-reds.txt" --summary "$GITHUB_STEP_SUMMARY" \
+            || { : > "$RUNNER_TEMP/main-reds.txt"; echo "e2e/main-reds.mjs failed, so nothing is skipped."; }
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - if: steps.plan.outputs.run == 'true'
         run: git config --global user.name ci && git config --global user.email ci@localhost
@@ -206,15 +222,18 @@ jobs:
           SHARD: ${{ matrix.shard }}
           E2E_SHARDS: ${{ steps.plan.outputs.shards }}
           E2E_PROJECTS: ${{ steps.plan.outputs.projects }}
+        # main's reds (above): --pass-with-no-tests only with a list, for a shard whose every test is on it.
         run: |
+          skip=()
+          if [ -s "$RUNNER_TEMP/main-reds.txt" ]; then skip=(--test-list-invert "$RUNNER_TEMP/main-reds.txt" --pass-with-no-tests); fi
           if node e2e/shards.mjs "$SHARD" "$E2E_SHARDS" $E2E_PROJECTS > "$RUNNER_TEMP/specs.txt"; then
             mapfile -t specs < "$RUNNER_TEMP/specs.txt"
             if [ "${#specs[@]}" -eq 0 ]; then echo "No spec on shard $SHARD of $E2E_SHARDS."; exit 0; fi
             printf 'Shard %s of %s runs %s spec files.\n' "$SHARD" "$E2E_SHARDS" "${#specs[@]}"
-            npx playwright test "${specs[@]}" $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+            npx playwright test "${specs[@]}" $E2E_PROJECTS "${skip[@]}" --reporter=list,./e2e/flaky-reporter.mjs
           else
             echo "::warning::e2e/shards.mjs failed; splitting by test count (--shard)"
-            npx playwright test --shard="$SHARD/$E2E_SHARDS" $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+            npx playwright test --shard="$SHARD/$E2E_SHARDS" $E2E_PROJECTS "${skip[@]}" --reporter=list,./e2e/flaky-reporter.mjs
           fi
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
       - uses: actions/upload-artifact@v4
