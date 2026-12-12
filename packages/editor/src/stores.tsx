@@ -24,6 +24,11 @@ export interface EditorCommands {
    */
   showRejected?: (on: boolean) => void;
   /**
+   * DX-12: bring an explore set from an earlier session back onto the canvas (`key` is `<session>/<set>`, from
+   * `setEarlierExplorations`). Its drafts stay on that session's own ref; nothing in the project changes.
+   */
+  bringBackExploration?: (key: string) => void;
+  /**
    * E12 SF-9: a native notification while inspa is in the background (a run landed or needs you). The host shows it
    * through its shell and calls `onClick` when it is clicked, after bringing the window forward. Without it a browser
    * host uses the web Notification API.
