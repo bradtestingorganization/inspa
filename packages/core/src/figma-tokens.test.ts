@@ -123,6 +123,17 @@ describe("Figma variables as token proposals (#557, P1-1)", () => {
     expect(res.step.summary).toBe("Tokens from Figma: --color-danger, --space-4");
   });
 
+  it("accepting a changed colour keeps the repo's notation (TK-5)", async () => {
+    const css = TOKENS_CSS.replace("--color-ink: #1c1b18;", "--color-ink: oklch(0.236 0.006 84.6);");
+    writeFileSync(path.join(root, "src/tokens.css"), css);
+    sh(root, "commit", "--quiet", "-am", "oklch ink");
+    const proposals = figmaTokenProposalsFor(root, tenVariables());
+    expect(proposals.find((p) => p.name === "--color-ink")).toMatchObject({ status: "changed", value: "#111111" });
+    await acceptTokenProposals(s, proposals, ["--color-ink"]);
+    const after = readFileSync(path.join(root, "src/tokens.css"), "utf8");
+    expect(after).toBe(css.replace("--color-ink: oklch(0.236 0.006 84.6);", "--color-ink: oklch(0.178 0 84.6);"));
+  });
+
   it("refuses to accept a conflict and writes nothing", async () => {
     const proposals = figmaTokenProposalsFor(root, tenVariables());
     await expect(acceptTokenProposals(s, proposals, ["--color-danger", "--color-accent"])).rejects.toThrow(/conflicts/);
