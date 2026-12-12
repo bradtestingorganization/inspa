@@ -51,15 +51,10 @@ test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (tmp) await removeDir(tmp);
   if (bare) await removeDir(bare);
-  expect(
-    tmp && existsSync(tmp),
-    `temp dir ${tmp} should be removed`,
-  ).toBeFalsy();
+  expect(tmp && existsSync(tmp), `temp dir ${tmp} should be removed`).toBeFalsy();
 });
 
-test("explore, pick B with a reason, Make it real, Send to dev: the PR body's Explored section has three thumbnails", async ({
-  request,
-}) => {
+test("explore, pick B with a reason, Make it real, Send to dev: the PR body's Explored section has three thumbnails", async ({ request }) => {
   test.setTimeout(300_000);
   const url = (p: string) => new URL(p, base).toString();
   const headers = { origin: new URL(base).origin };
@@ -72,9 +67,7 @@ test("explore, pick B with a reason, Make it real, Send to dev: the PR body's Ex
 
   // Make it real only shoots the takes once the screenshot browser is up; a frame's first snapshot starts it.
   const snap = url("/api/frames/desk/snapshot?route=/&w=1280&h=800");
-  await expect
-    .poll(async () => (await request.get(snap)).status(), { timeout: 90_000 })
-    .toBe(200);
+  await expect.poll(async () => (await request.get(snap)).status(), { timeout: 90_000 }).toBe(200);
 
   await post("/api/sketch-drafts", { marks: MARKS, takes: 3, name: "plans" });
   await post("/api/explore-drafts/plans-b/pick", {
@@ -92,23 +85,13 @@ test("explore, pick B with a reason, Make it real, Send to dev: the PR body's Ex
   expect(body).toContain("Explored");
   expect(body).toContain("B (picked)");
   expect(body).toContain("scannable");
-  const thumbs =
-    body.match(/!\[take [ABC]\]\([^)]*explored-[^)]*\.png[^)]*\)/g) ?? [];
+  const thumbs = body.match(/!\[take [ABC]\]\([^)]*explored-[^)]*\.png[^)]*\)/g) ?? [];
   expect(thumbs, body).toHaveLength(3);
   expect(body).not.toContain("couldn't be attached");
   // Each picture was pushed: the link's revision holds the file on the remote.
   for (const t of thumbs) {
     const m = /\/blob\/([^/]+)\/(.+)\?raw=true\)$/.exec(t);
     expect(m, t).toBeTruthy();
-    expect(
-      () =>
-        git(
-          bare,
-          "cat-file",
-          "-e",
-          `${decodeURI(m![1]!)}:${decodeURI(m![2]!)}`,
-        ),
-      t,
-    ).not.toThrow();
+    expect(() => git(bare, "cat-file", "-e", `${decodeURI(m![1]!)}:${decodeURI(m![2]!)}`), t).not.toThrow();
   }
 });
