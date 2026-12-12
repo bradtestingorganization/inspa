@@ -179,12 +179,27 @@ test("pick B, Make it real: the section file is B, every page shows it, ⌘Z res
   test.setTimeout(180_000);
   const headers = { origin: new URL(baseUrl).origin };
   const before = git(app, "status", "--porcelain", "-uall");
+  // The set on the canvas before the pick (polish evidence): three explore frames beside the pages. Their live HTML
+  // preview isn't built yet (#1601 part 3), so only the frames are checked here.
+  await open(page);
+  for (const id of ["header-a", "header-b", "header-c"])
+    await expect(page.locator(`[data-frame="explore:${id}"]`)).toHaveCount(1, {
+      timeout: 30_000,
+    });
+  await page.evaluate(() =>
+    (document.activeElement as HTMLElement | null)?.blur(),
+  );
+  await page.keyboard.press("Shift+!");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute(
+    "data-flying",
+    "",
+  );
+  await page.screenshot({ path: info.outputPath("set.png") });
   const pick = await page.request.post(
     api("/api/explore-drafts/header-b/pick"),
     { headers, data: { losers: ["header-a", "header-c"] } },
   );
   expect(pick.status(), await pick.text()).toBe(200);
-  await open(page);
   const real = await page.request.post(
     api("/api/explore-drafts/header-b/make-real"),
     { headers, data: { to: "route" } },
