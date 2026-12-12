@@ -186,7 +186,11 @@ export function casesInSource(code: string, file: string, name: string): Harness
 
 /** A stable key for a case: props sorted by name. */
 export const caseKey = (c: HarnessCase) =>
-  JSON.stringify(Object.keys(c).sort().map((k) => [k, c[k]]));
+  JSON.stringify(
+    Object.keys(c)
+      .sort()
+      .map((k) => [k, c[k]]),
+  );
 
 /** Props that change the look: everything but children (text) and handlers. */
 function lookKey(c: HarnessCase): string {
@@ -237,9 +241,7 @@ export function findUses(root: string, name: string, files = jsxFiles(root)): Ha
 /** Whether `code` exports a component called `name` (function, const, class or `export { name }`). */
 export function exportsName(code: string, name: string): boolean {
   const n = name.replace(/[$]/g, "\\$");
-  return new RegExp(
-    `export\\s+(default\\s+)?(async\\s+)?(function|const|let|var|class)\\s+${n}\\b|export\\s*\\{[^}]*\\b${n}\\b[^}]*\\}`,
-  ).test(code);
+  return new RegExp(`export\\s+(default\\s+)?(async\\s+)?(function|const|let|var|class)\\s+${n}\\b|export\\s*\\{[^}]*\\b${n}\\b[^}]*\\}`).test(code);
 }
 
 /** The root-relative file that exports `name`, preferring `src/components`. */
@@ -299,8 +301,7 @@ export function entryStyles(root: string): string[] {
   return out;
 }
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** The harness page's HTML (run through Vite's `transformIndexHtml`, which adds the overlay client and React refresh). */
 export function harnessHtml(name: string, query: string): string {
