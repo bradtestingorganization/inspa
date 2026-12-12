@@ -560,6 +560,13 @@ test("with nothing selected, Plan first shows the plan and waits; Run plan lands
   await expect(page.getByTestId("composer-plan")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("composer-input").focus();
   await page.keyboard.type("Make the overdue rows louder");
+  // #1461: the fake agent's open plan asks nothing; the card is checked with a question too, so one is added here.
+  await page.route("**/api/edit-plan", async (route) => {
+    const res = await route.fetch();
+    const json = (await res.json()) as { plan?: { questions?: string[] } };
+    if (json.plan && !json.plan.questions?.length) json.plan.questions = ["Should overdue rows also get a badge, or only the louder colour?"];
+    await route.fulfill({ response: res, json });
+  });
   const planned = page.waitForResponse((r) => r.url().endsWith("/api/edit-plan") && r.request().method() === "POST");
   let edits = 0;
   page.on("request", (r) => {
@@ -578,6 +585,44 @@ test("with nothing selected, Plan first shows the plan and waits; Run plan lands
   const card = page.getByTestId("run-plan");
   await expect(card).toBeVisible();
   expect(edits).toBe(0);
+  // #1461: opened with a click, the card lands on Run plan without a focus ring; no text field is focused.
+  await expect(card.getByTestId("run-plan-run")).toBeFocused();
+  expect(await page.evaluate(() => document.activeElement?.matches(":focus-visible"))).toBe(false);
+  // A long step wraps in its kit field and reads from its start; the question's answer is a kit field too.
+  const long = "src/pages/Dashboard.tsx (Dashboard screen): raise the overdue rows to the danger token so they read first in the table";
+  const steps = card.getByTestId("run-plan-step");
+  const count = await steps.count();
+  await card.getByRole("button", { name: "+ Add a step" }).click();
+  await expect(steps).toHaveCount(count + 1);
+  await steps.last().fill(long);
+  await steps.last().blur();
+  await expect(card.getByRole("textbox", { name: /^Answer:/ })).toBeVisible();
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await card.scrollIntoViewIfNeeded();
+    const look = await card.evaluate((el) => {
+      const fields = [...el.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-testid="run-plan-step"], input')];
+      const cut = fields.filter((f) => f.scrollHeight > f.clientHeight + 1 || f.scrollWidth > f.clientWidth + 1 || f.scrollLeft > 0).map((f) => f.value);
+      const shown = (b: HTMLElement) => {
+        const r = b.getBoundingClientRect();
+        const pts = [[r.left + 3, r.top + 2], [r.right - 3, r.top + 2], [r.left + 3, r.bottom - 2], [r.right - 3, r.bottom - 2]];
+        return pts.every(([x, y]) => b.contains(document.elementFromPoint(x!, y!))) && b.scrollHeight <= b.clientHeight + 1;
+      };
+      el.querySelector('[data-testid="run-plan-run"]')!.scrollIntoView({ block: "nearest" });
+      const buttons = ['[data-testid="run-plan-run"]', '[data-testid="run-plan-cancel"]'].map((q) => shown(el.querySelector<HTMLElement>(q)!));
+      const rows = [...el.children].map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0);
+      const overlap = rows.some((r, i) => i > 0 && r.top < rows[i - 1]!.bottom - 0.5);
+      const step = el.querySelector<HTMLTextAreaElement>('[data-testid="run-plan-step"]')!;
+      return { cut, buttons, overlap, radius: getComputedStyle(step).borderRadius, border: getComputedStyle(step).borderTopWidth };
+    });
+    expect(look.cut, `${theme}: no field hides its text`).toEqual([]);
+    expect(look.buttons, `${theme}: Run plan and Cancel fully visible`).toEqual([true, true]);
+    expect(look.overlap, `${theme}: the card's rows don't overlap`).toBe(false);
+    expect(look.radius).toBe("6px");
+    expect(look.border).toBe("0px");
+    await card.screenshot({ path: info.outputPath(`plan-card-${theme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
   await page.screenshot({ path: info.outputPath("composer-unselected-plan.png") });
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   await card.getByTestId("run-plan-run").click();
