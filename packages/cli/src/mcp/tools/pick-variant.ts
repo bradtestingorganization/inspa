@@ -8,7 +8,7 @@
  * `keepOthers: true`). No MCP SDK import, so it is unit-testable by calling `tool.run` directly.
  *
  * The options are rebuilt from git (`variantSetFromBranch`), since this process never held
- * them. The step goes into the newest design session that starts from HEAD (what `npx inspa`
+ * them. The step goes into the newest design session that starts from HEAD (what `inspa`
  * resumes), else a new one. An option the Ask first rules stop (#142, #848: more than `maxFiles` files, a new
  * dependency, or with Visual only on (#239) a change to behaviour) is held for the designer's approval instead
  * (`holdOption`): the answer carries `needsApproval` and no step. One that changes a locked element is refused (#143). A board running at the same time still shows its own copy of the
@@ -40,7 +40,7 @@ function head(root: string): Promise<string | undefined> {
   return new Promise((ok) => execFile("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root }, (err, out) => ok(err ? undefined : out.trim())));
 }
 
-/** The session `npx inspa` would resume (newest one starting from HEAD), else a new one. */
+/** The session `inspa` would resume (newest one starting from HEAD), else a new one. */
 async function sessionFor(root: string): Promise<Session> {
   const h = await head(root);
   const when = (x: Session) => (x.activeAt && x.activeAt > x.createdAt ? x.activeAt : x.createdAt);

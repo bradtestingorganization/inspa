@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { closeWarmAgents, getAgentFor } from "@inspa/core";
+import { closeWarmAgents, getAgentFor, readSettings, type DevServerStarter } from "@inspa/core";
 import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
@@ -11,7 +11,7 @@ import { createRoutes } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
 import { createDaemonListener } from "./router.js";
 import { createProjectWrites } from "./command-routes.js";
-import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions } from "./canvas-shot-api.js";
+import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions, type FrameShots } from "./canvas-shot-api.js";
 import { createComponentStillsApi } from "./component-stills-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
 import { createSelectionApi } from "./selection-api.js";
@@ -22,6 +22,7 @@ import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
 import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
 import { createDaemonRuns, type DaemonRuns } from "./scheduler-routes.js";
+import { laneDevServer } from "./lane-devserver.js";
 
 export { readTokens } from "./routes/index.js";
 
@@ -78,6 +79,8 @@ export interface InspaServerOptions {
   draftsSyncDebounceMs?: number;
   /** The project file watcher's debounce (`file.changed`, #12, file-watcher.ts); `false` turns it off. */
   fileWatch?: { debounceMs?: number } | false;
+  /** #144: starts a lane's dev server (tests pass a stand-in). Default the launcher's dev-server manager. */
+  laneDevServer?: DevServerStarter;
 }
 
 export interface InspaServer {
@@ -90,6 +93,8 @@ export interface InspaServer {
   events: EventBus;
   /** Frame snapshots and the live-frame lease (#439, `/api/frames/…`). */
   frames: FrameSnapshotsApi;
+  /** The canvas shots' frame API: state thumbnails (#1456) render through it, with every other shot. */
+  shots: FrameShots;
   /**
    * The project's run scheduler and scope coordinator (#556, scheduler-routes.ts), with a design session (`edit.session`):
    * their run, queue, question and comment events go out on `events`.
@@ -273,6 +278,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
           session: () => editSession.ensure(),
           events,
           agent: () => (typeof editOpts.agent === "function" ? editOpts.agent() : (editOpts.agent ?? getAgentFor(editOpts.root, "edit"))),
+          // #144: Settings' `lanes`, read each time a run may take one (left out: off, an overlapping run queues).
+          lanes: { max: () => readSettings(editOpts.root).lanes ?? 0, startDevServer: opts.laneDevServer ?? laneDevServer() },
         })
       : undefined;
   const commands = [...createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) }), ...(daemonRuns?.routes ?? [])];
@@ -313,7 +320,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       await Promise.race([guestsLeave().catch(() => undefined), new Promise((ok) => (timer = setTimeout(ok, GUESTS_LEAVE_MS)))]);
       clearTimeout(timer);
     }
-    daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref) and the lease sweep ends
+    await daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref), its lane goes (capped)
     closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
     // socket drops its clients first; server.close() would otherwise wait on them.
@@ -334,6 +341,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     token,
     events,
     frames: frameSnapshots,
+    shots: canvasShots.frames,
     ...(daemonRuns ? { runs: daemonRuns } : {}),
     shotTakenAt: (route) => canvasShots.takenAt(route),
     close,
