@@ -570,7 +570,7 @@
   overflow: hidden;
   pointer-events: none;
 }
-.ed-hist-viewing:not([data-view="live"]) {
+.ed-hist-viewing[data-view="shot"] {
   background: var(--paper);
   display: flex;
   align-items: center;
@@ -584,6 +584,24 @@
   height: 100%;
   object-fit: cover;
   object-position: top left;
+}
+/* #1300: no picture of the frame then: no blank card; the frame shows through with this note at its bottom left
+   (clear of the compare split's Before and After tags at the top). */
+.ed-hist-viewing-note {
+  /* Canvas px: the note keeps its screen size at any zoom (--ed-px is one screen px in frame units). */
+  position: absolute;
+  left: calc(12 * var(--ed-px, 1px));
+  bottom: calc(12 * var(--ed-px, 1px));
+  max-width: calc(100% - 24 * var(--ed-px, 1px));
+  padding: calc(4 * var(--ed-px, 1px)) calc(10 * var(--ed-px, 1px));
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: calc(12 * var(--ed-px, 1px));
+  line-height: 1.33;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ed-hist-viewing-why {
   font-size: 13px;
@@ -653,4 +671,44 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ed-fr[data-changed-pulse]::after { animation: none; opacity: 0; }
+}
+/* One change opened › Style (#880, V3-10): what changed in words, tokens by name. */
+.ed-hist-style {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.ed-hist-style li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.ed-hist-style .p {
+  color: var(--ink);
+  margin-right: 2px;
+}
+.ed-hist-style .ar,
+.ed-hist-style .none {
+  color: var(--muted);
+}
+.ed-hist-tok {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-hist-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
