@@ -929,7 +929,9 @@ test("AU-11 empty state: a fresh project's History says nothing has changed yet,
   }
 });
 
-test("AU-11 turn card: avatar on a tinted disc, relative time with the absolute on hover, the agent's name, the prompt once, a listbox of options", async ({ page }) => {
+test("AU-11 turn card: avatar on a tinted disc, relative time with the absolute on hover, the agent's name, the prompt once, a listbox of options", async ({
+  page,
+}) => {
   test.setTimeout(180_000);
   await open(page);
   await send(page, "First table change\n- color: var(--color-danger)");
