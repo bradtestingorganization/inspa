@@ -7,6 +7,7 @@
  * with a lightweight declaration scan + brace matching, which is good enough to
  * hand the agent the right region; the agent still reads the real file.
  */
+import { dtcgObjectToCss, hasPropertyRef, resolveDtcgRefs } from "./dtcg-values.js";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DesignToken, EditContext, MentionRefs } from "./agent/types.js";
@@ -398,14 +399,21 @@ export function parseCssTokens(css: string): Array<{ name: string; value: string
  * read: they are tool-specific, and a `dark` group already parses as
  * `--dark-…` tokens, which renaming would break. Those files get no `themes`.
  */
-function jsonModes(obj: Record<string, unknown>): Record<string, string> | undefined {
+function jsonModes(obj: Record<string, unknown>, type?: string): Record<string, string> | undefined {
   const ext = obj.$extensions;
   if (!ext || typeof ext !== "object" || Array.isArray(ext)) return undefined;
   const e = ext as Record<string, unknown>;
   const modes = e.mode ?? e.modes;
   if (!modes || typeof modes !== "object" || Array.isArray(modes)) return undefined;
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(modes)) if (typeof v === "string" || typeof v === "number") out[k] = String(v);
+  for (const [k, v] of Object.entries(modes)) {
+    if (typeof v === "string" || typeof v === "number") out[k] = String(v);
+    else {
+      // DTCG 2025.10 object values (#1694), read by the token's $type.
+      const css = dtcgObjectToCss(v, type);
+      if (css !== undefined) out[k] = css;
+    }
+  }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -416,7 +424,7 @@ function jsonModes(obj: Record<string, unknown>): Record<string, string> | undef
  */
 export function parseJsonTokens(json: unknown): ThemedToken[] {
   const out: ThemedToken[] = [];
-  const visit = (node: unknown, prefix: string[], themes?: Record<string, string>) => {
+  const visit = (node: unknown, prefix: string[], themes?: Record<string, string>, inherited?: string) => {
     if (typeof node === "string" || typeof node === "number") {
       if (prefix.length === 0) return;
       const name = prefix.join("-").replace(/^-+/, "");
@@ -425,13 +433,21 @@ export function parseJsonTokens(json: unknown): ThemedToken[] {
     }
     if (!node || typeof node !== "object" || Array.isArray(node)) return;
     const obj = node as Record<string, unknown>;
+    // DTCG: $type is inherited from the nearest group that sets it (#1694).
+    const type = typeof obj.$type === "string" ? obj.$type : inherited;
     for (const key of ["$value", "value"]) {
       const v = obj[key];
-      if (typeof v === "string" || typeof v === "number") return visit(v, prefix, jsonModes(obj));
+      if (typeof v === "string" || typeof v === "number") return visit(v, prefix, jsonModes(obj, type));
+      // A DTCG 2025.10 colour / dimension object or a whole-token $ref (#1694).
+      if (key === "$value" && v && typeof v === "object" && !Array.isArray(v)) {
+        const css = dtcgObjectToCss(hasPropertyRef(v) ? resolveDtcgRefs(v, json) : v, type);
+        if (css !== undefined) return visit(css, prefix, jsonModes(obj, type));
+        return;
+      }
     }
     for (const [k, v] of Object.entries(obj)) {
       if (k.startsWith("$")) continue;
-      visit(v, [...prefix, k]);
+      visit(v, [...prefix, k], undefined, type);
     }
   };
   visit(json, []);

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultRunner, type CommandRunner, type Screenshotter } from "@inspa/core";
+import { defaultRunner, parseJsonTokens, type CommandRunner, type Screenshotter } from "@inspa/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseHandoffArgs, runHandoff } from "./handoff-cli.js";
 import {
@@ -76,8 +76,74 @@ describe("tokens", () => {
       { name: "--radius-xl", kind: "added", after: "20px" },
     ]);
     expect(tokenDiffTable(changes)).toContain("| `--color-accent` | `#0f6e66` | `#5b3df5` | changed |");
-    expect(tokensToDtcg(after)).toEqual({ color: { accent: { $value: "#5b3df5", $type: "color" } }, space: { "2": { $value: "8px", $type: "dimension" } }, radius: { xl: { $value: "20px", $type: "dimension" } } });
+    expect(tokensToDtcg(after)).toEqual({
+      color: { accent: { $value: { colorSpace: "srgb", components: [0.3569, 0.2392, 0.9608], hex: "#5b3df5" }, $type: "color" } },
+      space: { "2": { $value: { value: 8, unit: "px" }, $type: "dimension" } },
+      radius: { xl: { $value: { value: 20, unit: "px" }, $type: "dimension" } },
+    });
     expect(tokensToTailwind(after)).toContain(`"colors": {\n    "accent": "#5b3df5"`);
+  });
+});
+
+/**
+ * The DTCG 2025.10 format rules the handoff's tokens.json must meet (#1694): every token has a
+ * `$value`; a typed token's value is an alias or that type's 2025.10 shape (colour: colorSpace +
+ * 3 components [+ alpha, 6-digit hex]; dimension: number value + px/rem; fontFamily: string or
+ * string array); an untyped token's value is an alias (else its type is unknown).
+ */
+function dtcg2025Errors(doc: unknown): string[] {
+  const errors: string[] = [];
+  const isAlias = (v: unknown) => typeof v === "string" && /^\{[^{}]+\}$/.test(v);
+  const visit = (node: Record<string, unknown>, at: string, inherited?: string) => {
+    const type = typeof node.$type === "string" ? node.$type : inherited;
+    if ("$value" in node) {
+      const v = node.$value as Record<string, unknown>;
+      if (isAlias(v)) return;
+      if (type === "color") {
+        const ok =
+          typeof v?.colorSpace === "string" &&
+          Array.isArray(v.components) &&
+          v.components.length === 3 &&
+          v.components.every((c) => typeof c === "number" || c === "none") &&
+          (v.alpha === undefined || (typeof v.alpha === "number" && v.alpha >= 0 && v.alpha <= 1)) &&
+          (v.hex === undefined || /^#[0-9a-fA-F]{6}$/.test(String(v.hex)));
+        if (!ok) errors.push(`${at}: not a 2025.10 colour`);
+      } else if (type === "dimension") {
+        if (typeof v?.value !== "number" || !["px", "rem"].includes(String(v.unit))) errors.push(`${at}: not a 2025.10 dimension`);
+      } else if (type === "fontFamily") {
+        if (typeof v !== "string" && !(Array.isArray(v) && v.every((x) => typeof x === "string"))) errors.push(`${at}: not a fontFamily`);
+      } else if (type === undefined) errors.push(`${at}: no $type`);
+      return;
+    }
+    for (const [k, v] of Object.entries(node)) if (!k.startsWith("$") && v && typeof v === "object") visit(v as Record<string, unknown>, `${at}.${k}`, type);
+  };
+  visit(doc as Record<string, unknown>, "$");
+  return errors;
+}
+
+describe("the handoff tokens.json (DTCG 2025.10)", () => {
+  it("validates against the 2025.10 format and re-imports to the same tokens", () => {
+    const tokens = parseTokens(
+      ":root { --color-accent: #5b3df5; --color-ink: oklch(0.3 0.02 260); --color-link: var(--color-accent); --space-2: 8px; --radius-xl: 1.25rem; --font-body: Inter, sans-serif; }",
+    );
+    const doc = tokensToDtcg(tokens);
+    expect(dtcg2025Errors(JSON.parse(JSON.stringify(doc)))).toEqual([]);
+    expect(doc.color!.ink).toEqual({ $value: { colorSpace: "oklch", components: [0.3, 0.02, 260] }, $type: "color" });
+    const back = new Map(parseJsonTokens(JSON.parse(JSON.stringify(doc))).map((t) => [t.name, t.value]));
+    expect(back).toEqual(
+      new Map([
+        ["--color-accent", "#5b3df5"],
+        ["--color-ink", "oklch(0.3 0.02 260)"],
+        ["--color-link", "{color.accent}"],
+        ["--space-2", "8px"],
+        ["--radius-xl", "1.25rem"],
+        ["--font-body", "Inter, sans-serif"],
+      ]),
+    );
+  });
+
+  it("drops the type of a value 2025.10 can't hold in that type, instead of claiming it", () => {
+    expect(tokensToDtcg(parseTokens(":root { --space-fluid: clamp(1rem, 2vw, 2rem); }"))).toEqual({ space: { fluid: { $value: "clamp(1rem, 2vw, 2rem)" } } });
   });
 });
 
