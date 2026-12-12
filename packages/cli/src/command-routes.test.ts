@@ -113,7 +113,11 @@ describe("the project writes as Hono handlers (#12)", () => {
   it("answers 404 without a project root, before reading the body; the agent provider needs none", async () => {
     const { port, seen } = await start(createProjectCommands({}));
     for (const path of ["/api/settings", "/api/controls", "/api/workspace", "/api/rules"]) {
-      for (const [method, body] of [["POST", "{not json"], ["GET", undefined], ["DELETE", undefined]] as const) {
+      for (const [method, body] of [
+        ["POST", "{not json"],
+        ["GET", undefined],
+        ["DELETE", undefined],
+      ] as const) {
         const r = await send(port, path, method, body);
         expect([path, method, r.status, JSON.parse(r.body)]).toEqual([path, method, 404, { error: "no project root" }]);
       }

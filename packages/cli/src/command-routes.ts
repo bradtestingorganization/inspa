@@ -109,11 +109,7 @@ export function commandRoute<C extends Command>(
  * Serve the read `command` with `run`: no body is read (the command check has judged the query), and HEAD is answered
  * as GET. A throw from `run` is a 500 with its message, as the read routes have always answered.
  */
-export function commandRead(
-  command: Command,
-  opts: Pick<CommandRouteOptions, "before">,
-  run: (c: Context<NodeEnv>) => unknown,
-): CommandRoute {
+export function commandRead(command: Command, opts: Pick<CommandRouteOptions, "before">, run: (c: Context<NodeEnv>) => unknown): CommandRoute {
   return {
     command,
     methods: [command.method, ...(command.method === "GET" ? ["HEAD"] : [])],

@@ -148,16 +148,22 @@ describe("the CLI's route table", () => {
   });
 
   it("keeps the not-yet-described list honest: each entry is a route, and none has a command yet", () => {
-    expect(NOT_YET_DESCRIBED.filter((r) => !cli.paths.has(r)), "no longer a route: remove from the list").toEqual([]);
-    expect(NOT_YET_DESCRIBED.filter((r) => described(r)), "described now: remove from the list").toEqual([]);
+    expect(
+      NOT_YET_DESCRIBED.filter((r) => !cli.paths.has(r)),
+      "no longer a route: remove from the list",
+    ).toEqual([]);
+    expect(
+      NOT_YET_DESCRIBED.filter((r) => described(r)),
+      "described now: remove from the list",
+    ).toEqual([]);
     expect(new Set(NOT_YET_DESCRIBED).size).toBe(NOT_YET_DESCRIBED.length);
   });
 
   it("describes only routes the CLI serves", () => {
     const routes = [...cli.paths.keys()];
-    const stray = COMMANDS.filter(
-      (c) => !routes.some((r) => (r.endsWith("/*") ? c.path.startsWith(r.slice(0, -1)) : matchCommandPath(c.path, r))),
-    ).map((c) => `${c.method} ${c.path}`);
+    const stray = COMMANDS.filter((c) => !routes.some((r) => (r.endsWith("/*") ? c.path.startsWith(r.slice(0, -1)) : matchCommandPath(c.path, r)))).map(
+      (c) => `${c.method} ${c.path}`,
+    );
     expect(stray).toEqual([]);
     const launcher = COMMANDS.filter((c) => c.group === "launcher").map((c) => `${c.method} ${c.path}`);
     expect(launcher.filter((mp) => !cli.methods.has(mp))).toEqual([]);
@@ -194,7 +200,15 @@ describe("COMMANDS", () => {
     expect(modes.request.safeParse({ name: "color-primary" }).success).toBe(false);
 
     const rename = findCommand("POST", "/api/tokens/rename")!;
-    const answer = { ok: true, from: "--a", to: "--b", changes: [{ file: "a.css", line: 1, before: "--a: 1", after: "--b: 1" }], files: ["a.css"], count: 1, message: "Renamed" };
+    const answer = {
+      ok: true,
+      from: "--a",
+      to: "--b",
+      changes: [{ file: "a.css", line: 1, before: "--a: 1", after: "--b: 1" }],
+      files: ["a.css"],
+      count: 1,
+      message: "Renamed",
+    };
     expect(rename.response.safeParse(answer).success).toBe(true);
     expect(rename.response.safeParse({ ...answer, count: "1" }).success).toBe(false);
   });
