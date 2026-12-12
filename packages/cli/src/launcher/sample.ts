@@ -15,14 +15,7 @@
  * install step installs everything on first open. The copy is a git repo with one commit, and carries a marker in
  * `.git/` (never committed) so a second "Try it" reopens it instead of copying again.
  */
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commitNewRepo, freeFolder } from "./starter.js";
@@ -46,69 +39,38 @@ export function repoSampleDir(): string | null {
     path.resolve(here, "..", "..", "..", "..", "examples", SAMPLE_SLUG),
     path.resolve(here, "..", "..", "..", "..", "..", "examples", SAMPLE_SLUG),
   ];
-  return (
-    candidates.find(
-      (c) =>
-        existsSync(path.join(c, "package.json")) &&
-        existsSync(path.join(c, "vite.config.ts")),
-    ) ?? null
-  );
+  return candidates.find((c) => existsSync(path.join(c, "package.json")) && existsSync(path.join(c, "vite.config.ts"))) ?? null;
 }
 
 /** The sample template on this computer, or null. `desktopDir` and `repoDir` are for tests. */
-export function findSample(
-  opts: { desktopDir?: string | undefined; repoDir?: string | null } = {},
-): SampleTemplate | null {
-  const desktopDir =
-    "desktopDir" in opts ? opts.desktopDir : process.env.INSPA_DESKTOP_SAMPLE;
+export function findSample(opts: { desktopDir?: string | undefined; repoDir?: string | null } = {}): SampleTemplate | null {
+  const desktopDir = "desktopDir" in opts ? opts.desktopDir : process.env.INSPA_DESKTOP_SAMPLE;
   if (desktopDir) {
     try {
-      const manifest = JSON.parse(
-        readFileSync(path.join(desktopDir, "sample.json"), "utf8"),
-      ) as { name?: unknown; template?: unknown };
-      const template =
-        typeof manifest.template === "string" && manifest.template
-          ? manifest.template
-          : SAMPLE_SLUG;
+      const manifest = JSON.parse(readFileSync(path.join(desktopDir, "sample.json"), "utf8")) as { name?: unknown; template?: unknown };
+      const template = typeof manifest.template === "string" && manifest.template ? manifest.template : SAMPLE_SLUG;
       const dir = path.resolve(desktopDir, template);
-      if (
-        !dir.startsWith(path.resolve(desktopDir) + path.sep) ||
-        !existsSync(path.join(dir, "package.json"))
-      )
-        return null;
-      const name =
-        typeof manifest.name === "string" && manifest.name.trim()
-          ? manifest.name.trim()
-          : SAMPLE_NAME;
+      if (!dir.startsWith(path.resolve(desktopDir) + path.sep) || !existsSync(path.join(dir, "package.json"))) return null;
+      const name = typeof manifest.name === "string" && manifest.name.trim() ? manifest.name.trim() : SAMPLE_NAME;
       return { name, dir, from: "desktop" };
     } catch {
       return null;
     }
   }
   const repo = "repoDir" in opts ? opts.repoDir : repoSampleDir();
-  return repo && existsSync(path.join(repo, "package.json"))
-    ? { name: SAMPLE_NAME, dir: repo, from: "repo" }
-    : null;
+  return repo && existsSync(path.join(repo, "package.json")) ? { name: SAMPLE_NAME, dir: repo, from: "repo" } : null;
 }
 
 const LEFT_OUT = new Set(["node_modules", ".inspa", "dist", ".git"]);
 /** Monorepo-only files of examples/ledgerly, relative to it. */
-const REPO_ONLY = [
-  "vitest.config.ts",
-  "scripts/build-plugin.mjs",
-  "scripts/build-plugin.test.ts",
-];
+const REPO_ONLY = ["vitest.config.ts", "scripts/build-plugin.mjs", "scripts/build-plugin.test.ts"];
 
 /** The copy's package.json: no hooks into the monorepo, the plugin pinned to this launcher's version. */
-export function samplePackageJson(
-  pkg: Record<string, unknown>,
-  pluginVersion: string,
-): Record<string, unknown> {
+export function samplePackageJson(pkg: Record<string, unknown>, pluginVersion: string): Record<string, unknown> {
   const scripts = {
     ...((pkg.scripts as Record<string, string> | undefined) ?? {}),
   };
-  for (const [key, cmd] of Object.entries(scripts))
-    if (/build-plugin\.mjs/.test(cmd)) delete scripts[key];
+  for (const [key, cmd] of Object.entries(scripts)) if (/build-plugin\.mjs/.test(cmd)) delete scripts[key];
   // `test` runs vitest.config.ts, which is not copied (it imports the plugin's source from the repo).
   if (/vitest/.test(scripts.test ?? "")) delete scripts.test;
   if (!scripts.dev) scripts.dev = "vite";
@@ -137,11 +99,7 @@ export function existingSample(root: string): string | null {
  * The person's copy of the sample under `root`: the one made earlier, else a new one (`<root>/ledgerly`, or
  * `ledgerly-2`… when a folder of that name that is not the sample is already there). `made` says which.
  */
-export function ensureSampleCopy(
-  template: SampleTemplate,
-  root: string,
-  pluginVersion: string,
-): { path: string; name: string; made: boolean } {
+export function ensureSampleCopy(template: SampleTemplate, root: string, pluginVersion: string): { path: string; name: string; made: boolean } {
   const before = existingSample(root);
   if (before) return { path: before, name: template.name, made: false };
   mkdirSync(root, { recursive: true });
@@ -149,33 +107,15 @@ export function ensureSampleCopy(
   try {
     cpSync(template.dir, dir, {
       recursive: true,
-      filter: (src) =>
-        !LEFT_OUT.has(path.basename(src)) ||
-        path.resolve(src) === path.resolve(template.dir),
+      filter: (src) => !LEFT_OUT.has(path.basename(src)) || path.resolve(src) === path.resolve(template.dir),
     });
     for (const rel of REPO_ONLY) rmSync(path.join(dir, rel), { force: true });
     const pkgFile = path.join(dir, "package.json");
-    const pkg = JSON.parse(readFileSync(pkgFile, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    writeFileSync(
-      pkgFile,
-      `${JSON.stringify(samplePackageJson(pkg, pluginVersion), null, 2)}\n`,
-      "utf8",
-    );
-    if (!existsSync(path.join(dir, ".gitignore")))
-      writeFileSync(
-        path.join(dir, ".gitignore"),
-        "node_modules\ndist\n",
-        "utf8",
-      );
+    const pkg = JSON.parse(readFileSync(pkgFile, "utf8")) as Record<string, unknown>;
+    writeFileSync(pkgFile, `${JSON.stringify(samplePackageJson(pkg, pluginVersion), null, 2)}\n`, "utf8");
+    if (!existsSync(path.join(dir, ".gitignore"))) writeFileSync(path.join(dir, ".gitignore"), "node_modules\ndist\n", "utf8");
     commitNewRepo(dir, `Start ${template.name}, the inspa sample app`);
-    writeFileSync(
-      path.join(dir, ".git", SAMPLE_MARKER),
-      `${JSON.stringify({ name: template.name, from: template.from })}\n`,
-      "utf8",
-    );
+    writeFileSync(path.join(dir, ".git", SAMPLE_MARKER), `${JSON.stringify({ name: template.name, from: template.from })}\n`, "utf8");
   } catch (err) {
     // A half-made copy would be taken for a folder of the person's next time: remove it.
     rmSync(dir, { recursive: true, force: true });

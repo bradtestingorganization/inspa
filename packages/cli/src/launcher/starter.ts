@@ -36,16 +36,10 @@ export function freeFolder(root: string, slug: string): string {
  */
 export const STARTER_KITS = ["kit", "shell", "blank"] as const;
 export type StarterKit = (typeof STARTER_KITS)[number];
-export const isStarterKit = (v: unknown): v is StarterKit =>
-  typeof v === "string" && (STARTER_KITS as readonly string[]).includes(v);
+export const isStarterKit = (v: unknown): v is StarterKit => typeof v === "string" && (STARTER_KITS as readonly string[]).includes(v);
 
 /** The starter's files, by path relative to the project. `pluginVersion` is the inspa Vite plugin's range. */
-export function starterFiles(
-  name: string,
-  slug: string,
-  pluginVersion: string,
-  kit: StarterKit = "kit",
-): Record<string, string> {
+export function starterFiles(name: string, slug: string, pluginVersion: string, kit: StarterKit = "kit"): Record<string, string> {
   const files = kitFiles(name, slug, pluginVersion);
   const heading = (name.trim() || "New project").replace(/[{}<>`$\\]/g, "");
   if (kit === "blank") {
@@ -62,11 +56,7 @@ export function starterFiles(
   return files;
 }
 
-function kitFiles(
-  name: string,
-  slug: string,
-  pluginVersion: string,
-): Record<string, string> {
+function kitFiles(name: string, slug: string, pluginVersion: string): Record<string, string> {
   const title = name.trim() || "New project";
   const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
   return {
@@ -103,26 +93,18 @@ export interface NewProject {
   slug: string;
 }
 
-const git = (cwd: string, args: string[]) =>
-  execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
+const git = (cwd: string, args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 
 /**
  * Write a new project under `root` and commit it. Uses the designer's git identity; without one, the first commit is
  * made as "inspa" so the repo has a base the session can diff against (the designer's own commits come after).
  */
-export function createProject(
-  root: string,
-  name: string,
-  pluginVersion: string,
-  kit: StarterKit = "kit",
-): NewProject {
+export function createProject(root: string, name: string, pluginVersion: string, kit: StarterKit = "kit"): NewProject {
   const slug = projectSlug(name);
   mkdirSync(root, { recursive: true });
   const dir = freeFolder(root, slug);
   mkdirSync(dir, { recursive: true });
-  for (const [file, text] of Object.entries(
-    starterFiles(name, slug, pluginVersion, kit),
-  )) {
+  for (const [file, text] of Object.entries(starterFiles(name, slug, pluginVersion, kit))) {
     const at = path.join(dir, file);
     mkdirSync(path.dirname(at), { recursive: true });
     writeFileSync(at, text, "utf8");
@@ -144,8 +126,6 @@ export function commitNewRepo(dir: string, message: string): void {
   } catch {
     named = false;
   }
-  const who = named
-    ? []
-    : ["-c", "user.name=inspa", "-c", "user.email=inspa@localhost"];
+  const who = named ? [] : ["-c", "user.name=inspa", "-c", "user.email=inspa@localhost"];
   git(dir, [...who, "commit", "-q", "--no-gpg-sign", "-m", message]);
 }

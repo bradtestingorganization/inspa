@@ -12,25 +12,14 @@
 // react, vite and @inspa/vite-plugin from the repo's node_modules, as makeDemoCopy's copies do (and the launcher finds
 // nothing to install).
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { isWindows, product, removeDir } from "./helpers.js";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 
-test.skip(
-  isWindows,
-  "the fake package manager is a script with a shebang line",
-);
+test.skip(isWindows, "the fake package manager is a script with a shebang line");
 
 const VITE = join(product, "node_modules", "vite", "bin", "vite.js");
 const FAKE_NPM = `#!${process.execPath}
@@ -87,9 +76,7 @@ const call = async <T>(method: "GET" | "POST"): Promise<T> => {
   return (await res.json()) as T;
 };
 
-test("the sample route makes one Ledgerly copy, and it opens through the set-up steps to the canvas", async ({
-  page,
-}) => {
+test("the sample route makes one Ledgerly copy, and it opens through the set-up steps to the canvas", async ({ page }) => {
   test.setTimeout(240_000);
   expect(await call("GET")).toEqual({ sample: { name: "Ledgerly" } });
 
@@ -113,9 +100,7 @@ test("the sample route makes one Ledgerly copy, and it opens through the set-up 
   await page.keyboard.insertText(first.path);
   await page.keyboard.press("Enter");
   // The set-up view shows its steps (here the app's: the packages resolve from the repo, see the top of this file).
-  await expect(
-    page.getByRole("heading", { name: "Starting your app" }),
-  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("launcher-setup")).toContainText(first.path);
   await page.screenshot({ path: test.info().outputPath("sample-setup.png") });
   const origin = new URL(launcher.url).origin;
