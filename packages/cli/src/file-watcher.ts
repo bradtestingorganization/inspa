@@ -221,7 +221,7 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
     } catch {
       return; // gone already: the rest is still watched
     }
-    let entries: Dirent[] = [];
+    let entries: Dirent[];
     try {
       entries = readdirSync(abs(rel), { withFileTypes: true });
     } catch {

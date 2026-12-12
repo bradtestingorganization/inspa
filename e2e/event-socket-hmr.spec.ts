@@ -164,12 +164,12 @@ test("an edit Inspa makes is file.changed by inspa, and its hot update says how 
   expect(res.status(), await res.text()).toBe(200);
   expect(((await res.json()) as { files: string[] }).files).toContain(REL);
 
-  await expect
-    .poll(async () => (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL)).map((f) => f.event!.by), {
-      timeout: 10_000,
-      message: log,
-    })
-    .toEqual(["inspa"]);
+  // Every file.changed naming it says `inspa`. The run writes the file more than once (two temp-and-rename writes
+  // about 5 s apart under the fake agent); before #1741 the watcher went deaf after the first and hid the second.
+  const byOfChanges = async () =>
+    (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL)).map((f) => f.event!.by);
+  await expect.poll(async () => (await byOfChanges()).length, { timeout: 10_000, message: log }).toBeGreaterThan(0);
+  expect(new Set(await byOfChanges())).toEqual(new Set(["inspa"]));
   await expect
     .poll(async () => (await frames()).filter((f) => f.event?.type === "hmr.applied" && f.event.files?.includes(REL)).length, { timeout: 15_000, message: log })
     .toBeGreaterThan(0);
