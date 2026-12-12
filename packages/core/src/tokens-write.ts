@@ -53,6 +53,20 @@ export function tokenNameProblem(name: string): string | null {
   return null;
 }
 
+/**
+ * Why `value` can't be written as a token's value in a tokens file, or null when it can. The one check every write
+ * of a value into tokens CSS goes through (a new token here, and a Figma value that is new, changed or per mode in
+ * `figma-tokens.ts`, #1325): a `;`, brace, line break or comment marker would end the declaration and let the value
+ * write rules of its own.
+ */
+export function tokenValueProblem(value: string): string | null {
+  if (!value.trim()) return "The token needs a value";
+  if (value.length > MAX_VALUE || /[;{}\n\r]|\/\*|\*\//.test(value)) {
+    return "That value can't go in a tokens file (no ; { } or comments, at most 200 characters)";
+  }
+  return null;
+}
+
 /** Validate a `NewToken` from JSON. Throws TokenWriteError("invalid"). */
 export function parseNewToken(raw: unknown): NewToken {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -60,10 +74,8 @@ export function parseNewToken(raw: unknown): NewToken {
   const problem = tokenNameProblem(name);
   if (problem) throw new TokenWriteError(problem, "invalid");
   const value = typeof r.value === "string" ? r.value.trim() : "";
-  if (!value) throw new TokenWriteError("The token needs a value", "invalid");
-  if (value.length > MAX_VALUE || /[;{}\n\r]|\/\*|\*\//.test(value)) {
-    throw new TokenWriteError("That value can't go in a tokens file (no ; { } or comments, at most 200 characters)", "invalid");
-  }
+  const valueProblem = tokenValueProblem(value);
+  if (valueProblem) throw new TokenWriteError(valueProblem, "invalid");
   if (new RegExp(`var\\(\\s*${name}\\s*[,)]`).test(value)) throw new TokenWriteError("A token can't refer to itself", "invalid");
   const kind = typeof r.kind === "string" && /^[a-z-]{1,32}$/.test(r.kind) ? r.kind : undefined;
   return { name, value, ...(kind ? { kind } : {}) };
