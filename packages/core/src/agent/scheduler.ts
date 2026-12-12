@@ -60,7 +60,6 @@ import { dirname, join, resolve } from "node:path";
 import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "@inspa/agents";
 import { MAX_RUN_LINE, RunQuestionSchema, type RunAuthor, type RunRecord } from "@inspa/protocol";
 import { getFreePort, type DevServerStarter, type RunningDevServer } from "../devserver.js";
-import type { NeedsApproval } from "../edit/events.js";
 import { repoPaths } from "../edit/git.js";
 import { RUN_REF_PREFIX } from "../edit/held-runs.js";
 import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
