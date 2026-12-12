@@ -330,7 +330,24 @@ describe("enter and exit (MO-3)", () => {
     expect((await readMotion(dir, "src/Card.tsx:2:27")).exit).toMatchObject({ supported: false, reason: expect.stringMatching(/Nothing in CSS hides/) });
   });
 
-  it("inline style refuses enter with why; Tailwind is read-only for now", async () => {
+  it("Tailwind: Enter = rise writes starting: utilities and a transition that covers them; a repeat is unchanged; exit is not written yet", async () => {
+    await writeFile(path.join(dir, "src/app.css"), `@import "tailwindcss";\n`);
+    const src = `export const Dialog = () => <dialog className="rounded-lg p-6 transition-colors duration-150">x</dialog>;\n`;
+    await writeFile(path.join(dir, "src/Dialog.tsx"), src);
+    const sel = "src/Dialog.tsx:1:29";
+    expect((await readMotion(dir, sel)).enter).toMatchObject({ preset: "none", writable: true });
+    const r = await editMotion(dir, { src: sel, patch: { enter: { preset: "rise", duration: 220, easing: "ease-out" } } });
+    expect(await file("src/Dialog.tsx")).toBe(
+      `export const Dialog = () => <dialog className="rounded-lg p-6 transition duration-220 ease-out starting:opacity-0 starting:translate-y-2">x</dialog>;\n`,
+    );
+    expect(r.after.enter).toEqual({ preset: "rise", from: { opacity: 0, transform: "translateY(8px)" }, duration: 220, easing: "ease-out", delay: 0, writable: true });
+    await expect(editMotion(dir, { src: sel, patch: { enter: { preset: "rise", duration: 220, easing: "ease-out" } } })).rejects.toMatchObject({ reason: "unchanged" });
+    await editMotion(dir, { src: sel, patch: { enter: { preset: "scale", duration: 220, easing: "ease-out" } } });
+    expect(await file("src/Dialog.tsx")).toContain(`transition duration-220 ease-out starting:opacity-0 starting:scale-97"`);
+    expect((await readMotion(dir, sel)).exit).toMatchObject({ supported: false, reason: expect.stringMatching(/Tailwind exit/) });
+  });
+
+  it("inline style refuses enter with why", async () => {
     await writeFile(path.join(dir, "src/C.tsx"), `export const C = () => <div style={{ color: "red" }}>x</div>;\n`);
     const inline = await readMotion(dir, "src/C.tsx:1:24");
     expect(inline.enter).toMatchObject({ writable: false, reason: expect.stringMatching(/@starting-style/) });

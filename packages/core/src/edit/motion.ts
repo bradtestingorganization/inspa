@@ -785,6 +785,90 @@ export function writeTailwindTransition(classes: string, list: readonly MotionTr
 }
 
 // ---------------------------------------------------------------------------------------------
+// Tailwind v4 `starting:` (MO-3 enter)
+
+const STARTING = "starting:";
+
+/** The enter a Tailwind class list says through `starting:` utilities. */
+export function readTailwindEnter(classes: string): MotionEnter {
+  const from: MotionFrom = {};
+  const tf: string[] = [];
+  for (const cls of classes.split(/\s+/).filter((c) => c.startsWith(STARTING))) {
+    const u = cls.slice(STARTING.length);
+    let m: RegExpExecArray | null;
+    if ((m = /^opacity-(\d+)$/.exec(u))) from.opacity = Number(m[1]) / 100;
+    else if ((m = /^opacity-\[([\d.]+)\]$/.exec(u))) from.opacity = Number(m[1]);
+    else if ((m = /^(-?)translate-([xy])-(\d+(?:\.\d+)?)$/.exec(u))) tf.push(`translate${m[2]!.toUpperCase()}(${m[1]}${Number(m[3]) * 4}px)`);
+    else if ((m = /^(-?)translate-([xy])-\[([^\]]+)\]$/.exec(u))) tf.push(`translate${m[2]!.toUpperCase()}(${m[1]}${bracket(m[3]!)})`);
+    else if ((m = /^scale-(\d+)$/.exec(u))) tf.push(`scale(${String(Number(m[1]) / 100).replace(/^0\./, ".")})`);
+    else if ((m = /^scale-\[([\d.]+)\]$/.exec(u))) tf.push(`scale(${m[1]})`);
+  }
+  if (tf.length) from.transform = tf.join(" ");
+  if (from.opacity === undefined && from.transform === undefined) return { ...NO_ANIM, writable: true };
+  const t = readTailwindMotion(classes).transition[0];
+  return {
+    preset: presetOf(from),
+    from,
+    duration: t?.durationMs ?? 0,
+    easing: t?.easing ?? "ease",
+    delay: t?.delayMs ?? 0,
+    writable: true,
+  };
+}
+
+/** One transform function as a Tailwind v4 utility (no `starting:`), or null. */
+function tailwindTransform(fn: string): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^translate([XY])\((-?)([\d.]+)px\)$/.exec(fn))) {
+    const steps = Number(m[3]) / 4;
+    const axis = m[1]!.toLowerCase();
+    return Number.isInteger(steps * 2) ? `${m[2]}translate-${axis}-${steps}` : `${m[2]}translate-${axis}-[${m[3]}px]`;
+  }
+  if ((m = /^scale\(([\d.]+)\)$/.exec(fn))) {
+    const pct = Number(m[1]) * 100;
+    return Number.isInteger(pct) ? `scale-${pct}` : `scale-[${m[1]}]`;
+  }
+  return null;
+}
+
+/** The `starting:` utilities for `from`. Throws `unsupported` for a transform Tailwind's utilities can't say. */
+export function tailwindStartingClasses(from: MotionFrom): string[] {
+  const out: string[] = [];
+  if (from.opacity !== undefined) {
+    const pct = Math.round(from.opacity * 100);
+    out.push(pct === from.opacity * 100 ? `${STARTING}opacity-${pct}` : `${STARTING}opacity-[${from.opacity}]`);
+  }
+  if (from.transform !== undefined) {
+    for (const fn of splitTop(from.transform, /\s/)) {
+      const u = tailwindTransform(fn.replace(/\s+/g, ""));
+      if (!u) throw new MotionError("unsupported", `Tailwind has no utility for ${fn}; use translateX, translateY or scale.`);
+      out.push(`${STARTING}${u}`);
+    }
+  }
+  return out;
+}
+
+/** `classes` with the enter written as `starting:` utilities and a transition that covers opacity and transform. */
+export function writeTailwindEnter(classes: string, a: MotionAnimPatch): string {
+  const kept = classes.split(/\s+/).filter((c) => c && !c.startsWith(STARTING));
+  const cur = readTailwindMotion(classes).transition[0];
+  const property = cur && (cur.property === "all" || cur.property === "default") ? cur.property : "default";
+  let next = writeTailwindTransition(kept.join(" "), [{ property, durationMs: a.duration, easing: a.easing, delayMs: a.delay ?? 0 }]);
+  next = `${next} ${tailwindStartingClasses(patchFrom(a)).join(" ")}`.trim();
+  // A write of what is already there leaves the class list as it was.
+  const before = readTailwindEnter(classes);
+  const after = readTailwindEnter(next);
+  const same =
+    before.preset !== "none" &&
+    JSON.stringify(before.from) === JSON.stringify(after.from) &&
+    before.duration === after.duration &&
+    before.easing === after.easing &&
+    before.delay === after.delay &&
+    sameTransitions(readTailwindMotion(classes).transition, readTailwindMotion(next).transition);
+  return same ? classes : next;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The element
 
 function scriptKind(file: string): ts.ScriptKind {
@@ -1024,12 +1108,12 @@ async function plan(root: string, src: string): Promise<Plan> {
     }
     if (info.literal && detectTailwind(root)) {
       const m = readTailwindMotion(info.text);
-      const later = "inspa doesn't write Tailwind's starting: variant yet. Ask the agent, or move the styles to a CSS class.";
+      const exitLater = "inspa doesn't write a Tailwind exit yet (it needs the hidden state's utilities). Ask the agent, or move the styles to a CSS class.";
       return {
         system: "tailwind",
         el,
         info,
-        read: { ...m, source: at, system: "tailwind", writable: true, enter: unwritableEnter(later), exit: unsupportedExit(later) },
+        read: { ...m, source: at, system: "tailwind", writable: true, enter: readTailwindEnter(info.text), exit: unsupportedExit(exitLater) },
       };
     }
   }
@@ -1123,6 +1207,7 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
     const lit = p.info.literal!;
     let classes = lit.text;
     if (req.patch.transition) classes = writeTailwindTransition(classes, req.patch.transition);
+    if (req.patch.enter) classes = writeTailwindEnter(classes, req.patch.enter);
     if (states.length) {
       const theme = detectTailwind(root)?.theme ?? themeFrom([], 4);
       const variant: Record<MotionState, string> = { hover: "hover", active: "active", focusVisible: "focus-visible" };
