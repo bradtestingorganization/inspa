@@ -17,7 +17,8 @@ import { onExitSignal } from "./attach/cleanup.js";
 import { frameUpdatesFor, hasNodeModules } from "./attach/frame-updates.js";
 import { createLocalFrame } from "./attach/local-frame.js";
 import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type DevServerPlan } from "./attach/connect.js";
-import type { DevServer } from "./devserver.js";
+import { findViteConfig, type DevServer } from "./devserver.js";
+import { listenToViteHmr } from "./vite-hmr-listener.js";
 import { createVariantsApi } from "./api.js";
 import { createSessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
@@ -491,11 +492,18 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // With a build plugin (Vite, or Next with @inspa/next) and no proxy the daemon hears no hot-reload socket: a crash
   // is cleared when its file changes instead (the plugin's overlay posts the error again if the page still throws).
   // See ./frame-status.ts and clearsCrashOnFileChange in ./app-proxy.ts.
-  const stopCrashClearing = clearsCrashOnFileChange(opts.cwd, app.proxied)
+  const stopFileClearing = clearsCrashOnFileChange(opts.cwd, app.proxied)
     ? events.subscribe((frame) => {
         if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
       })
     : () => {};
+  // Build broken on the plugin path (#1763): a Vite app opened directly has no proxy to tap, so the daemon listens on
+  // the dev server's hot-reload socket itself and reads it as the tap would (./vite-hmr-listener.ts).
+  const viteHmr = !app.proxied && findViteConfig(opts.cwd) ? listenToViteHmr({ devUrl, onSignal: (signal) => frameStatus.signal(signal) }) : undefined;
+  const stopCrashClearing = () => {
+    stopFileClearing();
+    viteHmr?.close();
+  };
 
   // First run (#184): say up front if the agent isn't signed in, and find (or download,
   // once, in the background) the screenshot browser. Never blocks startup.
