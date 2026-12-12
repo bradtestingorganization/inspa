@@ -63,7 +63,13 @@ afterEach(() => {
 describe("dev-server output is not part of a run (#1715)", () => {
   it("a small prompt lands with no approval while the dev server keeps logging", async () => {
     const app = readFileSync(path.join(dir, "src/App.tsx"), "utf8");
-    const done = await runEdit({ root: dir, selection, prompt: "title", agent: writer({ "src/App.tsx": app.replace("<h1>Invoices", "<h1>Bills") }), askFirst: {} }).result;
+    const done = await runEdit({
+      root: dir,
+      selection,
+      prompt: "title",
+      agent: writer({ "src/App.tsx": app.replace("<h1>Invoices", "<h1>Bills") }),
+      askFirst: {},
+    }).result;
     expect(done.type).toBe("done");
     if (done.type !== "done") return;
     expect(done.files).toEqual(["src/App.tsx"]);
@@ -72,7 +78,13 @@ describe("dev-server output is not part of a run (#1715)", () => {
   });
 
   it("a run held for another reason (6 files) holds only its own files, and Allow lands after the log moved on", async () => {
-    const done = await runEdit({ root: dir, selection, prompt: "make six files", agent: writer(six), askFirst: { step: { kind: "prompt", prompt: "make six files" } } }).result;
+    const done = await runEdit({
+      root: dir,
+      selection,
+      prompt: "make six files",
+      agent: writer(six),
+      askFirst: { step: { kind: "prompt", prompt: "make six files" } },
+    }).result;
     if (done.type !== "done") throw new Error(JSON.stringify(done));
     expect(done.files).toEqual(Object.keys(six).sort());
     expect(done.needsApproval?.reasons).toContain("files");
