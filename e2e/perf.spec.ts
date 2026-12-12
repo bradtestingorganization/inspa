@@ -351,12 +351,16 @@ const longTasksStart = (doc: Doc) =>
           const c = (r.container as { type?: string } | undefined)?.type;
           if (c && c !== "window") continue;
           const f = all.find((x) => x.entryType === "long-animation-frame" && at(x) <= at(r) + 1 && at(x) + x.duration >= at(r) + r.duration - 1);
-          if (f) r.owned = f.owned;
+          if (f) {
+            r.owned = f.owned;
+            r.paired = true;
+          }
         }
         state.ownedMax = 0;
         ownedTop = undefined;
+        // A paired longtask ties with its frame: the frame is the top, as it names the scripts (#416).
         for (const r of all)
-          if ((r.owned as number) > state.ownedMax) {
+          if (!r.paired && (r.owned as number) > state.ownedMax) {
             state.ownedMax = r.owned as number;
             ownedTop = r;
           }
