@@ -2,7 +2,7 @@
  * Variants + handoff HTTP API for the local Inspa server:
  *
  *   POST /api/variants/plan { prompt, context | selection, n? } → { directions, planned, note? }
- *   POST /api/variants  { prompt, context | selection, n?, slug?, directions? }
+ *   POST /api/variants  { prompt, context | selection, n?, slug?, directions?, mode? }
  *                                                            → { variants: [{ id, branch, url, direction, … }], plan }
  *   GET  /api/variants                                       → { variants: [...], plan }
  *   POST /api/edit-plan { prompt, context | selection } → { plan: { steps, files, components, tokens, questions } }
@@ -19,6 +19,8 @@
  *     With Visual only on and `holdForApproval: true`, an option that changes behaviour is held instead (#239):
  *     { ok: true, needsApproval, session, note? }. Without the field it lands as a flagged step (#415), so a client
  *     that only reads `step` keeps working; a client opts in once it can show the held answer.
+ *     `mode` on POST /api/variants (#1009, E10 › CM-3e; as on POST /api/edit) is the set's leash, never saved: the
+ *     options' prompts follow its Visual only, and the pick is held by it over `.inspa/controls.json`.
  *   POST /api/variants/regenerate { id, mode: "retry" | "more" } → { variants, replaced, failures, plan }  (#444)
  *   POST /api/variants/combine { picks: [{ id, hunks }], note? } → { variants, combined, plan }  (#472)
  *
@@ -397,6 +399,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   let lastOpenRun: OpenRunContext | undefined;
   /** Decision memory (#686, E15 › RN-13): the criteria set in the composer before ×3, kept with the live set. */
   let lastCriteria: string[] | undefined;
+  /**
+   * CM-3e (#1009): the leash the live set was asked with (`mode`), never saved. Its options' prompts follow its Visual
+   * only (Retry, More like this and Combine too), and the pick is held by its rules over the project's controls.
+   */
+  let lastLeash: core.RunLeash | undefined;
+  /** The options' task fields from the set's leash: the Visual only rule in each prompt follows it. */
+  const leashTask = (): { visualOnly?: boolean } => (lastLeash?.visualOnly === undefined ? {} : { visualOnly: lastLeash.visualOnly });
   let busy = false;
   /** Options being retried / made more like (#444), by id: they run outside `busy`. */
   const regenerating = new Map<string, "retry" | "more">();
@@ -575,6 +584,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   }
 
   async function postVariants(body: Record<string, unknown>) {
+    let leash: core.RunLeash | undefined;
+    try {
+      leash = core.parseRunLeash(body["mode"]);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
     const req = readRequest(body);
     const { prompt, context } = req;
     const { criteria } = decisionFields({ criteria: body["criteria"] });
@@ -630,7 +645,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       root: opts.root,
       n,
       slug,
-      task: { prompt, context, ...(approved ? { plan: approved } : {}), ...(openRun ? { openRun } : {}) },
+      task: {
+        prompt,
+        context,
+        ...(approved ? { plan: approved } : {}),
+        ...(openRun ? { openRun } : {}),
+        ...(leash?.visualOnly === undefined ? {} : { visualOnly: leash.visualOnly }),
+      },
       // Directions without changes (the fallback's "Option A", …) run as "a distinct take".
       directions: plan.directions,
       agent,
@@ -646,6 +667,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     lastApproved = approved;
     lastOpenRun = openRun;
     lastCriteria = criteria;
+    lastLeash = leash;
     publishMeasured("made");
     return { variants: variants.map(publicVariant), plan: publicPlan(plan), ...uncommittedField(lastUncommitted, lastFrom) };
   }
@@ -671,7 +693,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         root: opts.root,
         variants,
         id,
-        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}), ...(lastOpenRun ? { openRun: lastOpenRun } : {}) },
+        task: {
+          prompt: lastPrompt,
+          context: lastContext,
+          ...(lastApproved ? { plan: lastApproved } : {}),
+          ...(lastOpenRun ? { openRun: lastOpenRun } : {}),
+          ...leashTask(),
+        },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),
@@ -705,7 +733,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         variants,
         picks,
         ...(note ? { note } : {}),
-        task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}), ...(lastOpenRun ? { openRun: lastOpenRun } : {}) },
+        task: {
+          prompt: lastPrompt,
+          context: lastContext,
+          ...(lastApproved ? { plan: lastApproved } : {}),
+          ...(lastOpenRun ? { openRun: lastOpenRun } : {}),
+          ...leashTask(),
+        },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),
@@ -749,7 +783,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       // Ask first (#142, #848) and Visual only (#239): an option the ask-first rules stop (too many files, a new
       // dependency, a locked element, a change to behaviour) is held for approval, not applied (approve lands it).
       // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
-      const controls = core.readAgentControls(opts.root);
+      // CM-3e (#1009): held by the set's own leash, when it was asked with one, over the project's controls.
+      const controls = core.applyLeash(core.readAgentControls(opts.root), lastLeash);
       const asked = hold ? await core.optionAskFirst(opts.root, picked, controls) : undefined;
       if (asked?.verdict.needsApproval) {
         const needsApproval = await core.holdOption({

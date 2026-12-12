@@ -41,7 +41,7 @@ import {
   ReadyContextSchema,
   SourceLocationSchema,
 } from "./shapes.js";
-import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema } from "./runs.js";
+import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema, RunLeashSchema } from "./runs.js";
 import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
@@ -440,6 +440,8 @@ export const runEditCommand = defineCommand({
        * run's failure card, and once (409 `not-fixed` otherwise).
        */
       fromHeldStep: RunIdSchema.optional(),
+      /** CM-3e (#1009): this run's leash, over the project's controls for this run only (never saved). Ignored on a guest's run. */
+      mode: RunLeashSchema.optional(),
     })
     .refine((r) => r.selection !== undefined || r.target?.kind === "open", "a selection, or target kind open"),
   response: EditReplySchema,

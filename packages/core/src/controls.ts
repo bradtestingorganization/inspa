@@ -27,6 +27,7 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { RunLeashSchema } from "@inspa/protocol";
 import { writeFileAtomicSync } from "./atomic-write.js";
 import { guestLocationKey } from "./guests.js";
 
@@ -201,6 +202,53 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   mkdirSync(path.join(root, ".inspa"), { recursive: true });
   writeFileAtomicSync(path.join(root, CONTROLS_FILE), `${JSON.stringify(out, null, 2)}\n`, "utf8");
   return out;
+}
+
+/** The composer's permission mode (E10 › CM-3e; protocol `RunModeSchema`). */
+export type RunMode = "ask" | "visual" | "auto";
+
+/**
+ * A run's leash (#1009, E10 › CM-3e; protocol `RunLeashSchema`): the controls one run is held by, over the project's
+ * `.inspa/controls.json`. A field left out keeps the project's value. Never written to disk, so two runs with
+ * different modes, or a guest's run, never race on the file.
+ */
+export interface RunLeash {
+  visualOnly?: boolean;
+  approval?: { maxFiles?: number };
+}
+
+/**
+ * What a mode means (the editor's `modeControls`): Ask holds every run that changes a file; Visual only is the house
+ * rules with at most 5 files; Auto drops the behaviour hold.
+ */
+export function leashFor(mode: RunMode): { visualOnly: boolean; approval: { maxFiles: number } } {
+  return { visualOnly: mode !== "auto", approval: { maxFiles: mode === "ask" ? 0 : DEFAULT_ASK_FIRST.maxFiles } };
+}
+
+/**
+ * Read a request's `mode` (protocol `RunLeashSchema`): undefined when absent, else the leash. Throws with the reason
+ * for anything else (the route answers 400).
+ */
+export function parseRunLeash(raw: unknown): RunLeash | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const parsed = RunLeashSchema.safeParse(raw);
+  if (!parsed.success) throw new Error('mode must be "ask", "visual" or "auto", or { visualOnly?, approval?: { maxFiles } } (maxFiles 0 to 1000)');
+  const v = parsed.data;
+  if (typeof v === "string") return leashFor(v);
+  return {
+    ...(v.visualOnly === undefined ? {} : { visualOnly: v.visualOnly }),
+    ...(v.approval === undefined ? {} : { approval: { maxFiles: v.approval.maxFiles } }),
+  };
+}
+
+/** The controls one run is held by: the project's, with the run's leash over them (pure; nothing is read or written). */
+export function applyLeash(controls: AgentControls, leash: RunLeash | undefined): AgentControls {
+  if (!leash) return controls;
+  return {
+    ...controls,
+    ...(leash.visualOnly === undefined ? {} : { visualOnly: leash.visualOnly }),
+    approval: { ...controls.approval, ...(leash.approval?.maxFiles === undefined ? {} : { maxFiles: leash.approval.maxFiles }) },
+  };
 }
 
 /**
