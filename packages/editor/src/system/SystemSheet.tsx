@@ -23,6 +23,7 @@ import {
   heat,
   KIND_WORDS,
   modesOf,
+  PICKER_FALLBACK,
   pickerHex,
   rawGroups,
   snapFix,
@@ -269,7 +270,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
               <input
                 type="color"
                 className="ed-sys-pick"
-                value={pickerHex(resolveValue(v, all) ?? v) ?? "#000000"}
+                value={pickerHex(resolveValue(v, all) ?? v) ?? PICKER_FALLBACK}
                 disabled={!panels?.setTokenValue || busy}
                 aria-label={`Pick ${token.name} ${m.label}`}
                 data-testid="system-token-pick"

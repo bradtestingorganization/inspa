@@ -22,6 +22,10 @@ export function pickerHex(value: string): string | null {
   return null;
 }
 
+/** What the native colour input starts at when the value is not a hex colour. */
+// allow-raw-hex: the native colour input needs some #rrggbb when the value is oklch or an alias; data, not a style
+export const PICKER_FALLBACK = "#000000";
+
 /** A token's uses in code, or null when the audit has not been read (or does not know the name). */
 export const usesOf = (audit: SystemAuditLite | null, name: string): number | null => audit?.uses[name]?.n ?? null;
 

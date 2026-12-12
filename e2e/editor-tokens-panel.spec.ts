@@ -111,7 +111,8 @@ for (const f of FIXTURES) {
       expect(lines).toEqual(["- --color-brand-600: #91a7ff;", `+ --color-brand-600: ${NEW};`]);
 
       // The preview steps aside; the colour now comes from source, and light mode is untouched.
-      await page.waitForTimeout(1_500);
+      const inline = () => doc.locator("html").evaluate((el) => el.style.getPropertyValue("--color-brand-600"));
+      await expect.poll(inline, { timeout: 5_000 }).toBe("");
       await expect(save).toHaveCSS("background-color", NEW_RGB, { timeout: 20_000 });
       await doc.locator("html").evaluate(f.light);
       await expect(save).toHaveCSS("background-color", LIGHT);
