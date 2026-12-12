@@ -71,9 +71,10 @@ async function answerBoxes(win: Window) {
 function press(fx: number, fy: number, init: MouseEventInit = {}) {
   const body = document.querySelector('[data-frame="inv"] .ed-frame')!;
   act(() => void body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: FRAME.x + fx, clientY: FRAME.y + fy, ...init })));
+  act(() => void body.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: FRAME.x + fx, clientY: FRAME.y + fy, ...init })));
 }
 
-const chip = () => screen.getByTestId("editor-selchip");
+const chip = () => screen.getByTestId("editor-selbar-tag");
 const labels = () => [...chip().querySelectorAll(".k-label")].map((n) => [n.className, n.textContent]);
 
 describe("selection chip (OV-3)", () => {
@@ -88,10 +89,10 @@ describe("selection chip (OV-3)", () => {
     await nextFrame();
     expect(labels()).toEqual([
       ["k-label k-label-out", "◇ StatusPill"],
-      ["k-label", "2 · StatusPill"],
+      ["k-label", "2 layers"],
     ]);
-    fireEvent.animationEnd(screen.getByTestId("editor-selchip-out"));
-    expect(labels()).toEqual([["k-label", "2 · StatusPill"]]);
+    fireEvent.animationEnd(screen.getByTestId("editor-selbar-tag-out"));
+    expect(labels()).toEqual([["k-label", "2 layers"]]);
   });
 
   it("swaps the words at once under reduced motion", async () => {

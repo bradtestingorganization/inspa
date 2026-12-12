@@ -246,6 +246,84 @@ test.describe("reduced motion", () => {
     expect(back.width).toBeCloseTo(s1.width, 0);
   });
 
+  test("T-CV-05 / MO-LS-4: two frames selected, the second under where the Screens panel opens: the panel moves it clear (#1157 part 5)", async ({ page }) => {
+    // Invoices then Customers selected (Invoices is the first, view.selected), Customers parked at x 120 where the panel
+    // will open. The canvas yields to the chrome for a covered selection, so the rail's MO-LS-4 has to shift for
+    // Customers too, not only for the first selected frame.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    await selectFrame(page, "s2");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    await header(page, "s3").click({ position: { x: 24, y: 10 }, modifiers: ["Shift"] });
+    await expect(frame(page, "s3")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await cameraStill(page);
+    // Pan so Customers' left edge sits at x 120 (under where the panel opens) and Invoices stays right of it.
+    const s3 = await boxOf(frame(page, "s3"));
+    await page.mouse.move(700, 450);
+    await page.mouse.wheel(s3.x - 120, 0);
+    await cameraStill(page);
+    const before = await boxOf(frame(page, "s3"));
+    const first = await boxOf(frame(page, "s2"));
+    expect(before.x, "Customers parked where the panel opens").toBeCloseTo(120, 0);
+    expect(first.x, "Invoices, the first selected frame, is right of the panel's edge").toBeGreaterThan(305 + 24);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-6-two-selected-before.png") });
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-7-two-selected-panel-open.png") });
+    const side = await boxOf(page.getByTestId("editor-side"));
+    const after = await boxOf(frame(page, "s3"));
+    expect(after.x, "Customers clear of the Screens panel").toBeGreaterThanOrEqual(side.x + side.width);
+    expect(after.y, "a pan along x only").toBeCloseTo(before.y, 0);
+    await expect(frame(page, "s3")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  });
+
+  test("T-CV-05 / MO-INS-1: a marquee picks two frames, the second under where the inspector opens: the inspector moves it clear (#1157 part 5)", async ({
+    page,
+  }) => {
+    // Dashboard and Invoices marquee-picked with Invoices' right edge where the inspector will open: Dashboard (the first,
+    // view.selected) is clear of it, so MO-INS-1 has to measure Invoices too, as the canvas yields for it.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    // Zoom out over the middle (a ⌘-wheel) so the top row is narrow enough to clear the inspector with room to spare.
+    await page.mouse.move(720, 450);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 120);
+    await page.keyboard.up("Control");
+    await cameraStill(page);
+    // Pan so Invoices' right edge sits at x 1250, under where the inspector (left edge 1132) opens.
+    const s2 = await boxOf(frame(page, "s2"));
+    await page.mouse.wheel(s2.x + s2.width - 1250, 0);
+    await cameraStill(page);
+    const s1 = await boxOf(frame(page, "s1"));
+    const inv = await boxOf(frame(page, "s2"));
+    expect(inv.x + inv.width).toBeCloseTo(1250, 0);
+    expect(s1.x, "room left of Dashboard for the shift").toBeGreaterThan(68 + (1250 - 1132) + 24);
+    // A quick marquee from the empty canvas above-left of Dashboard to just past Invoices' bottom-right corner: its
+    // first move already touches both, so the inspector opens over the two. (A slow one that picks Dashboard first opens
+    // the inspector over Dashboard alone, mid-gesture; nothing makes room after its release yet, see #1157.)
+    await page.mouse.move(s1.x - 20, s1.y - 60);
+    await page.mouse.down();
+    await page.mouse.move(inv.x + inv.width - 20, inv.y + inv.height + 8);
+    await page.mouse.up();
+    await expect(frame(page, "s1")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await expect(frame(page, "s3")).not.toHaveAttribute("data-selected", "");
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-8-marquee-inspector-open.png") });
+    const insp = await boxOf(page.getByTestId("editor-inspector"));
+    const after = await boxOf(frame(page, "s2"));
+    expect(after.x + after.width, "Invoices clear of the inspector").toBeLessThanOrEqual(insp.x);
+    expect(after.y, "a pan along x only").toBeCloseTo(inv.y, 0);
+    expect((await boxOf(frame(page, "s1"))).x, "Dashboard not pushed under the rail").toBeGreaterThanOrEqual(68 - 1);
+  });
+
   test("T-CV-05 / MO-CV-3: with nothing selected, opening the Screens panel leaves no frame under it, without ⇧1 (#1157)", async ({ page }) => {
     await open(page, "?debug=safe");
     // A narrow window, so the fitted frames fill the safe area's width: a pan alone can't clear the panel.
@@ -277,7 +355,7 @@ test.describe("reduced motion", () => {
     await cameraStill(page);
     const check = async (when: string) => {
       const chrome = await chromeBoxes(page);
-      for (const sel of ['[data-testid="editor-selbar"]', '[data-testid="editor-selchip"]']) {
+      for (const sel of ['[data-testid="editor-selbar"]', '[data-testid="editor-selbar-tag"]']) {
         for (const l of await page.locator(sel).all()) if (await l.isVisible()) chrome.push({ name: sel, box: await boxOf(l) });
       }
       for (const id of ["s1", "s2", "s3", "s4"]) {
