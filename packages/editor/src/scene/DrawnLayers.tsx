@@ -17,7 +17,7 @@ const DRAG_TYPE = "application/x-inspa-layer";
 
 export function DrawnLayers() {
   const view = useViewApi();
-  const { doc } = canvasScene();
+  const { doc, undo } = canvasScene();
   const [scene, setScene] = useState(() => readScene(doc));
   const picked = useView((s) => s.drawSelection);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -97,6 +97,17 @@ export function DrawnLayers() {
             }}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return;
+              // The canvas leaves keys in a tree to the tree, so ⌘Z and ⇧⌘Z undo a Layers drag, hide or rename from here.
+              const k = e.key.toLowerCase();
+              if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === "z" || k === "y")) {
+                const redo = k === "y" || e.shiftKey;
+                if (!(redo ? undo.redoStack.length : undo.undoStack.length)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (redo) undo.redo();
+                else undo.undo();
+                return;
+              }
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 pick(id, e.shiftKey);

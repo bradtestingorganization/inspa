@@ -44,6 +44,7 @@
 .v-tree > .v-li[data-drop="below"] { box-shadow: inset 0 -2px 0 var(--sel); }
 .v-tree > .v-li[data-drop="inside"] { box-shadow: inset 0 0 0 1.5px var(--sel); }
 .v-tree > .v-li[data-dragging] { opacity: 0.5; }
+.ed-drawn-layers > .v-li:focus-visible { outline: 1.5px solid var(--sel); outline-offset: -1.5px; }
 .v-tree > .v-li > .ed-drawn-rename { flex: 1 1 auto; min-width: 0; height: 20px; padding: 0 4px; border: 0; border-radius: var(--r-2); background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--sel); color: var(--ink); font: inherit; outline: none; }
 
 /* V3-06 MO-LS-8: the selected row's fill fades in over 80 ms when the canvas selection reaches it. The fill is a layer

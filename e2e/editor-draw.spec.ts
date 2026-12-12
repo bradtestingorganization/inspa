@@ -525,3 +525,86 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
   await page.keyboard.press("Control+z");
   await expect(rect).toHaveCSS("transform", "none");
 });
+
+// WF-3 (DR-3): the Layers panel's drawn tree: drag a row into another frame, hide, lock, rename, walk it by keyboard.
+test("Layers (WF-3): a row dragged into another frame moves there under one parent; hide, lock, rename, Tab and Enter", async ({ page }) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await clickGap(page);
+  await page.keyboard.press("f");
+  await drag(page, [cx - 200, cy - 100], [cx, cy + 100]);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 150, cy - 20], [cx - 110, cy + 20]);
+  await page.keyboard.press("f");
+  await drag(page, [cx + 60, cy - 100], [cx + 200, cy + 100]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const frames = page.locator('[data-layer][data-kind="frame"]');
+  await expect(frames).toHaveCount(2);
+  const [a, b] = [await frames.nth(0).getAttribute("data-layer"), await frames.nth(1).getAttribute("data-layer")];
+  const rect = page.locator('[data-layer][data-kind="rect"]');
+  const parentOf = () => rect.evaluate((e) => e.parentElement?.closest('[data-layer][data-kind="frame"]')?.getAttribute("data-layer") ?? null);
+  await expect.poll(parentOf).toBe(a);
+
+  await page.keyboard.press("ControlOrMeta+3");
+  const rows = page.getByTestId("layers-drawn-row");
+  await expect(rows).toHaveCount(3);
+  // The panel opening moves the canvas over: measure once it has settled.
+  let before = await rect.boundingBox();
+  await expect.poll(async () => {
+    const now = await rect.boundingBox();
+    const still = Math.abs(now!.x - before!.x) < 0.5;
+    before = now;
+    return still;
+  }).toBe(true);
+  const row = (id: string | null) => page.locator(`[data-testid="layers-drawn-row"][data-layer-id="${id}"]`);
+  const rectRow = page.locator('[data-testid="layers-drawn-row"][data-kind="rect"]');
+
+  // AC2: drag the rectangle's row onto the second frame's row: it moves on the canvas too, under exactly one parent.
+  await rectRow.dragTo(row(b));
+  await expect.poll(parentOf).toBe(b);
+  await expect(rect).toHaveCount(1);
+  await expect(row(b).locator("xpath=following-sibling::*[1]")).toHaveAttribute("data-kind", "rect");
+  await expect(rectRow).toHaveAttribute("aria-level", "2");
+  const after = await rect.boundingBox();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThan(1); // it keeps its place on the canvas
+  // One ⌘Z takes it back to the first frame.
+  await page.keyboard.press("Control+z");
+  await expect.poll(parentOf).toBe(a);
+  await page.keyboard.press("Control+Shift+z");
+  await expect.poll(parentOf).toBe(b);
+
+  // AC3: hidden doesn't render; locked can't be picked on the canvas, only in Layers.
+  await rectRow.hover();
+  await rectRow.getByTestId("layers-drawn-eye").click();
+  await expect(rect).toBeHidden();
+  await expect(rectRow).toHaveAttribute("data-hidden", "");
+  await rectRow.getByTestId("layers-drawn-eye").click();
+  await expect(rect).toBeVisible();
+  await rectRow.getByTestId("layers-drawn-lock").click();
+  await expect(rectRow).toHaveAttribute("data-locked", "");
+  await clickGap(page);
+  const r = await rect.boundingBox();
+  await page.mouse.click(r!.x + r!.width / 2, r!.y + r!.height / 2);
+  await expect(rect).not.toHaveAttribute("data-selected");
+  await rectRow.click();
+  await expect(rect).toHaveAttribute("data-selected", "true");
+  await expect(rectRow).toHaveAttribute("aria-selected", "true");
+
+  // Rename: double-click, type, Enter.
+  await rectRow.dblclick();
+  await page.getByTestId("layers-drawn-rename").fill("Pay button");
+  await page.keyboard.press("Enter");
+  await expect(rectRow.locator(".ed-pan-name")).toHaveText("Pay button");
+
+  // AC4: Tab walks the rows, Enter picks the focused one, and focus is visible.
+  await rows.nth(0).focus();
+  await page.keyboard.press("Tab");
+  await expect(rows.nth(1)).toBeFocused();
+  const ring = () => rows.nth(1).evaluate((e) => ({ visible: e.matches(":focus-visible"), ring: getComputedStyle(e).boxShadow !== "none" || getComputedStyle(e).outlineStyle !== "none" }));
+  await expect.poll(ring).toEqual({ visible: true, ring: true });
+  await page.keyboard.press("Enter");
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+});
