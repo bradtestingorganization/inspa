@@ -462,7 +462,9 @@ test("OV-13: a frame dragged to about 80 px beside another snaps to the house ga
   const all = await page.evaluate(() => (window as unknown as { __long: Long[] }).__long);
   const say = (l: Long) => `${Math.round(l.end - l.start)} ms (${l.name}) at ${Math.round(l.start)}`;
   const long = all.filter((l) => l.end < shotFrom || l.start > shotTo).map(say);
-  expect(long, `long tasks: ${long.join(", ")} (all: ${all.map(say).join(", ") || "none"}; screenshot ${Math.round(shotFrom)}-${Math.round(shotTo)})`).toEqual([]);
+  expect(long, `long tasks: ${long.join(", ")} (all: ${all.map(say).join(", ") || "none"}; screenshot ${Math.round(shotFrom)}-${Math.round(shotTo)})`).toEqual(
+    [],
+  );
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   await expect(frame(page, "s2")).toHaveCSS("left", `${snapped}px`);
