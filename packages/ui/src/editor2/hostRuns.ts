@@ -863,6 +863,9 @@ ${p.context}`
         () => requeue(id),
       );
     },
+    // SR-3 / SR-6 Make it a page on a card for a screen with no page of its own: the composer host asks the daemon
+    // (hostComposer's MAKE_PAGE_EVENT), as Retry on the composer's own refusals does.
+    makePage: (id) => void window.dispatchEvent(new CustomEvent("inspa:make-page", { detail: { id } })),
     // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
     fix: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
