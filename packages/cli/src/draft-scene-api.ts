@@ -3,6 +3,11 @@
  *
  *   GET /api/draft-scene[?frame=<id>]   → { scene: SceneJson | null, where: "folder" | "explore", warning? }
  *   PUT /api/draft-scene  { scene, frame? } → { ok: true, where }
+ *   GET  /api/draft-scene/motion[?frame=<id>]          → { motion: { <layer>: DraftMotion }, where }
+ *   POST /api/draft-scene/motion { layer, patch, frame? } → { ok: true, motion: DraftMotion | null, where }
+ *
+ * Motion (#1600, DX-13): the inspector's Motion section (MO-1) sends a draft element the same change it sends a screen
+ * (MO-2's `{ transition?, states? }`, plus `enter`); it is kept in the same canvas document, next to the scene.
  *
  * No `frame` is the canvas-level scene; a `frame` is one draft frame's own scene. Where it goes is core's
  * `draft-scene.ts`: a project with no git history keeps it in its own folder (`inspa/canvas.json`), a repo design on
@@ -22,13 +27,15 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { DraftSceneError, discoverTokens, loadConfig, MakeRealError, makeRealFromScene, readDraftScene, type SceneHome, writeDraftScene } from "@inspa/core";
+import { DraftSceneError, discoverTokens, loadConfig, MakeRealError, makeRealFromScene, readDraftMotion, readDraftScene, type SceneHome, writeDraftMotion, writeDraftScene } from "@inspa/core";
 import { sceneFromJson } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { projectsRoot } from "./launcher/clone.js";
 
 export const DRAFT_SCENE_PATH = "/api/draft-scene";
+export const DRAFT_MOTION_PATH = "/api/draft-scene/motion";
+const MAX_MOTION_BYTES = 64 * 1024;
 export const MAKE_REAL_PATH = "/api/draft-scene/make-real";
 /** A 2,000-layer scene is well under this (E16 budgets). */
 export const MAX_SCENE_BYTES = 8 * 1024 * 1024;
@@ -84,6 +91,29 @@ export function createDraftSceneApi(opts: EditApiOptions) {
     const where = await home();
     await writeDraftScene(where, body.scene, body.frame);
     return sendJson(res, 200, { ok: true, where: where.kind });
+  }
+
+  async function handleMotion(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const method = req.method ?? "GET";
+    if (method === "GET" || method === "HEAD") {
+      const frame = new URL(req.url ?? DRAFT_MOTION_PATH, "http://127.0.0.1").searchParams.get("frame") ?? undefined;
+      const where = await home();
+      return sendJson(res, 200, { motion: await readDraftMotion(where, frame), where: where.kind });
+    }
+    if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET to read a draft's motion or POST to change it." });
+    const usage = "Send the change as JSON: { layer, patch: { transition?, states? }, frame? }.";
+    let input: unknown;
+    try {
+      input = await readJsonBody(req, { maxBytes: MAX_MOTION_BYTES });
+    } catch (e) {
+      return sendJson(res, bodyErrorStatus(e), { ok: false, error: usage });
+    }
+    const body = input && typeof input === "object" && !Array.isArray(input) ? (input as { layer?: unknown; patch?: unknown; frame?: unknown }) : undefined;
+    if (!body || typeof body.layer !== "string" || body.patch === undefined) return sendJson(res, 400, { ok: false, error: usage });
+    if (body.frame !== undefined && typeof body.frame !== "string") return sendJson(res, 400, { ok: false, error: "A draft frame is named by its id." });
+    const where = await home();
+    const motion = await writeDraftMotion(where, body.layer, body.patch, body.frame);
+    return sendJson(res, 200, { ok: true, motion, where: where.kind });
   }
 
   /** The project's tokens for Tidy's gaps and padding; none (a draft with no system) is fine. */
@@ -151,8 +181,8 @@ export function createDraftSceneApi(opts: EditApiOptions) {
       });
       return true;
     }
-    if (path !== DRAFT_SCENE_PATH) return false;
-    handle(req, res).catch((e: unknown) => {
+    if (path !== DRAFT_SCENE_PATH && path !== DRAFT_MOTION_PATH) return false;
+    (path === DRAFT_MOTION_PATH ? handleMotion(req, res) : handle(req, res)).catch((e: unknown) => {
       if (res.headersSent) return;
       if (e instanceof DraftSceneError) return sendJson(res, 400, { ok: false, error: e.message });
       sendJson(res, 500, { ok: false, error: "Couldn't save or read the drawing. Try again." });

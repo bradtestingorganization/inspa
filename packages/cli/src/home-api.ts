@@ -6,13 +6,13 @@
  *   PATCH  /api/home/folders { id, name }            → rename        → { ok, ...listing }
  *   PATCH  /api/home/folders { item, folder | null } → file an item  → { ok, ...listing }
  *   DELETE /api/home/folders?id=                     → { ok, ...listing } (its items go back to Unfiled)
- *   GET    /api/home/drafts                          → { drafts: [{ id, name, path, lastOpened, frames, context }], thrownAway } (#1182)
+ *   GET    /api/home/drafts                          → { drafts: [{ id, name, path, lastOpened, frames, context, contextEntries }], thrownAway } (#1182, #1242)
  *   PATCH  /api/home/drafts { id, name }             → rename                        → { ok, ...drafts listing } (#1258)
  *   PATCH  /api/home/drafts { id, restore: true }    → back from Recently thrown away → { ok, ...drafts listing }
  *   POST   /api/home/drafts { id }                   → duplicate, filed in the same Home folder → { ok, draft, ...listing }
  *   DELETE /api/home/drafts?id=                      → throw away for 30 days        → { ok, ...drafts listing }
  *   GET    /api/home/recents                         → { projects: [{ path, name, framework, lastOpened, missing }] } (#1296)
- *   GET    /api/context[?draft=]                     → { entries, count }
+ *   GET    /api/context[?draft=]                     → { entries, count } (a transcript's or doc's entry has an `excerpt`, #1242)
  *   POST   /api/context { kind, name, url | content | contentBase64, draft? } → { ok, entry, count }
  *   DELETE /api/context?name=[&draft=]               → { ok, count }
  *
@@ -44,9 +44,11 @@ import { allowHostsFromEnv } from "./link-fetch.js";
 import {
   ContextError,
   MAX_CONTEXT_FILE_BYTES,
+  MAX_HOME_CONTEXT,
   addContextIn,
   addLinkContextIn,
   draftContextDir,
+  listContextForHome,
   listContextIn,
   projectContextDir,
   removeContextIn,
@@ -175,7 +177,11 @@ function draftsListing(opts: HomeApiOptions) {
       // A folder file that can't be written only leaves a stale entry behind.
     }
   };
-  return listHomeDraftsCommand.response.parse(listHomeDrafts(opts.draftsRoot ?? projectsRoot(), Date.now(), unfile));
+  const root = opts.draftsRoot ?? projectsRoot();
+  const listing = listHomeDrafts(root, Date.now(), unfile);
+  // Each draft carries its own context with excerpts (#1242), so Home's search finds it without a call per key.
+  const drafts = listing.drafts.map((d) => ({ ...d, contextEntries: listContextForHome(draftContextDir(root, d.id)).slice(0, MAX_HOME_CONTEXT) }));
+  return listHomeDraftsCommand.response.parse({ ...listing, drafts });
 }
 
 /** The Home folder that holds this draft, if any. */
@@ -275,7 +281,7 @@ async function context(req: IncomingMessage, res: ServerResponse, url: URL, meth
       if (!q.success) return refuse(res, 400, "invalid-request", UNKNOWN_DRAFT_REFUSAL);
       const dir = contextDir(opts, q.data.draft);
       if (!dir) return refuse(res, 404, "not-found", UNKNOWN_DRAFT_REFUSAL);
-      const entries = listContextIn(dir);
+      const entries = listContextForHome(dir);
       sendJson(res, 200, { entries, count: entries.length });
       return true;
     }

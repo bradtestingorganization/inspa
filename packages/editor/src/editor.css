@@ -1020,7 +1020,7 @@
 .ed-home-chip[aria-pressed="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
 .ed-home-form { display: flex; gap: 6px; }
 .ed-home-form--doc { flex-direction: column; align-items: flex-start; }
-.ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
+.ed-home-form input, .ed-home-form textarea, .ed-home-form select { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
 /* A draft's card menu, inline rename and Recently thrown away (#1258). The ⋯ sits in the card's corner, shown on hover or focus. */
 .ed-home-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .ed-home-item > .ed-home-card { flex: 1; }
