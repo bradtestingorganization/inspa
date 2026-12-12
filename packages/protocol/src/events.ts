@@ -30,6 +30,9 @@
  * - `options.measured` (#456, E15 › RN-13): a ×3 set was made, or an option in it retried, varied or combined, and each
  *   option's metrics from the check pass (on-system, contrast, accessibility, bundle size change) are what the options
  *   route now serves. x3 options are not runs, so they are their own event, keyed by option id.
+ * - `agent.signin` (#1442, ON-4): the agent's own login, started by `setup.agentSignIn`: `started`, `waiting` (the
+ *   agent opened a browser; `url` when it printed one), then `signed-in` or `failed` with one line for the designer.
+ *   Never carries a key or a token.
  *
  * ## The socket ({@link EventSocketFrameSchema}): the daemon sends, the editor only listens
  * Every event gets a `seq` (1, 2, 3, … for one daemon process, `boot`) and the time it was sent. The daemon keeps the
@@ -154,7 +157,22 @@ export const HistoryEntryEventSchema = z.object({
 export type HistoryEntryEvent = z.infer<typeof HistoryEntryEventSchema>;
 
 /** Every event but `run.*`, by `type`. */
+// ── agent.signin ──
+
+/** The agent's own login (#1442): progress and result of `setup.agentSignIn`. */
+export const AgentSignInEventSchema = z.object({
+  type: z.literal("agent.signin"),
+  agent: z.string().min(1),
+  state: z.enum(["started", "waiting", "signed-in", "failed"]),
+  /** One line for the designer (`failed`: why, as the agent said it). */
+  message: z.string().max(2000).optional(),
+  /** The sign-in page the agent printed, when it printed one (`waiting`). */
+  url: z.string().url().max(2000).optional(),
+});
+export type AgentSignInEvent = z.infer<typeof AgentSignInEventSchema>;
+
 export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
+  AgentSignInEventSchema,
   StepAddedEventSchema,
   StepMovedEventSchema,
   FileChangedEventSchema,

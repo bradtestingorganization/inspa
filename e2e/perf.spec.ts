@@ -7,9 +7,11 @@
 // and zoom and long tasks on a canvas of 40 frames with 8 live (SY-6, SH-3 level of detail); the daemon's start and the
 // time from starting `inspa` next to a dev server that is already running to the canvas showing the app (#126, #416);
 // and (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
-// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network. The classic editor's
-// rows (hover, select, Inspector preview, ⌘K palette, its canvas's pan/zoom and clicks, the direct write and the run
-// strip) went with it in #885 (perf-budgets.json says so). Each metric gets warm-up runs that are thrown away, then
+// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network; and (#1414, ARCH-Target)
+// a direct edit written to the file, a direct edit visible in the live frame and the first sign an agent is working.
+// The classic editor's rows (hover, select, Inspector preview, ⌘K palette, its canvas's pan/zoom and clicks, the direct
+// write and the run strip) went with it in #885; the editor rows above replace them (perf-budgets.json says which).
+// Each metric gets warm-up runs that are thrown away, then
 // `samples` measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with a table
 // of measured vs budget (also attached to the report and printed). Marks in an app frame and in the Inspa page have
 // different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -263,6 +265,7 @@ const longTasksStart = (doc: Doc) =>
         max: number;
         ownedMax: number;
         take: (e: PerformanceEntry) => void;
+        settle: () => void;
         top: () => Rec | undefined;
         kept: Rec[];
       };
@@ -322,6 +325,8 @@ const longTasksStart = (doc: Doc) =>
     // `ownedTop` is the entry `ownedMax` came from, kept even when `keep` longer ones push it out of `kept`, so T-MO-08's
     // reading can always name its entry.
     let ownedTop: Rec | undefined;
+    // Every entry over 50 ms, for `settle` (`kept` holds only the `keep` longest, which can leave a longtask's frame out).
+    const all: Rec[] = [];
     const state = {
       max: 0,
       ownedMax: 0,
@@ -330,13 +335,35 @@ const longTasksStart = (doc: Doc) =>
         state.max = Math.max(state.max, e.duration);
         if (e.duration <= 50) return;
         const r = rec(e);
-        if ((r.owned as number) > state.ownedMax) {
-          state.ownedMax = r.owned as number;
-          ownedTop = r;
-        }
+        all.push(r);
         state.kept.push(r);
         state.kept.sort((p, q) => q.duration - p.duration);
         state.kept.length = Math.min(state.kept.length, keep);
+      },
+      // `ownedAll` in e2e/long-task-attribution.mjs (#1599), which can't be imported here: a longtask that ran inside a
+      // long animation frame of this document owns what that frame owns (its scripts and render), not its whole
+      // duration; one with no frame around it keeps its duration. Then `ownedMax` is the longest owned time of all.
+      settle: () => {
+        const at = (r: Rec) => r.startTime as number;
+        for (const r of all) {
+          if (r.entryType === "long-animation-frame") continue;
+          // Only a task of this document itself: one attributed to an iframe keeps its duration.
+          const c = (r.container as { type?: string } | undefined)?.type;
+          if (c && c !== "window") continue;
+          const f = all.find((x) => x.entryType === "long-animation-frame" && at(x) <= at(r) + 1 && at(x) + x.duration >= at(r) + r.duration - 1);
+          if (f) {
+            r.owned = f.owned;
+            r.paired = true;
+          }
+        }
+        state.ownedMax = 0;
+        ownedTop = undefined;
+        // A paired longtask ties with its frame: the frame is the top, as it names the scripts (#416).
+        for (const r of all)
+          if (!r.paired && (r.owned as number) > state.ownedMax) {
+            state.ownedMax = r.owned as number;
+            ownedTop = r;
+          }
       },
       top: () => ownedTop,
       obs: new PerformanceObserver((list) => {
@@ -361,20 +388,37 @@ const longTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).max;
 /**
  * T-MO-08's `longTasksStop` (#1135): the longest time the page owned in one task or frame, ms (`owned` in
  * e2e/long-task-attribution.mjs), not the frame's whole duration. The reading's entry is in `longTaskRecords`.
+ * It lets the gesture's last frame end first (`frameEnd`, #1599): a long animation frame is reported only once its
+ * render is done, after the `longtask` that ran in it, so without that wait `settle` can't pair a longtask with its
+ * frame. On #1719's CI run a 62 ms longtask was read raw although it sat in a 162.1 ms frame owning 2.9 ms: the frame
+ * arrived after the round's `takeRecords`, in the next round's observer.
  */
-const motionTasksStop = async (doc: Doc) => (await longTasksEnd(doc)).owned;
-const longTasksEnd = async (doc: Doc) => {
+const motionTasksStop = async (doc: Doc) => (await longTasksEnd(doc, true)).owned;
+const longTasksEnd = async (doc: Doc, frameEnd = false) => {
   const {
     max,
     owned: ownedMax,
     kept,
-  } = await doc.evaluate(() => {
+  } = await doc.evaluate(async (frameEnd) => {
+    // Two animation frames: the frame the gesture ended in has rendered, so its long-animation-frame entry is queued
+    // for `takeRecords`. A hidden page runs no animation frames, hence the 1 s cap.
+    if (frameEnd)
+      await new Promise<void>((done) => {
+        const cap = setTimeout(done, 1000);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            clearTimeout(cap);
+            done();
+          }),
+        );
+      });
     const w = window as unknown as {
       __lt?: {
         obs: PerformanceObserver;
         max: number;
         ownedMax: number;
         take: (e: PerformanceEntry) => void;
+        settle: () => void;
         top: () => unknown;
         kept: unknown[];
       };
@@ -383,10 +427,11 @@ const longTasksEnd = async (doc: Doc) => {
     if (!state) throw new Error("no long-task observer in this document");
     for (const e of state.obs.takeRecords()) state.take(e);
     state.obs.disconnect();
+    state.settle();
     delete w.__lt;
     const top = state.top();
     return { max: state.max, owned: state.ownedMax, kept: top && !state.kept.includes(top) ? [...state.kept, top] : state.kept };
-  });
+  }, frameEnd);
   longTaskRecords.push(...(kept as LongTaskEntry[]));
   return { max, owned: ownedMax };
 };
@@ -598,7 +643,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
    * Measure the budget `key`: rounds of `sample`, each one's p95 (or `stat`: devToCanvas has too few samples for a
    * p95 and takes their median); the median of the rounds is judged.
    */
-  const metric = async (key: string, sample: () => Promise<number[]>, stat: (values: number[]) => number = p95) => {
+  /**
+   * `by` is the value a long-task row's entries stand for when its round is attributed (`attributed`): an entry's whole
+   * duration, or for a row that reads `motionTasksStop` (`longTaskV2`, #1431) the time the page owned in it.
+   */
+  const metric = async (key: string, sample: () => Promise<number[]>, stat: (values: number[]) => number = p95, by?: (e: LongTaskEntry) => number) => {
     const b = config.budgets[key]!;
     results.push(
       await measureMetric(
@@ -615,12 +664,13 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
           const values = await sample();
           const value = stat(values);
           // A long-task row's round over 50 ms: which entry it read, and the script that ran in it (#416).
-          const a = attributed(longTaskRecords, value);
+          const a = attributed(longTaskRecords, value, by);
           longTaskRecords.length = 0;
+          const line = a && (by ? `owned ${value} ms; ${attributionLine(a)}` : attributionLine(a));
           return {
             value,
             samples: values.length,
-            ...(a ? { detail: { line: attributionLine(a), data: a } } : {}),
+            ...(a ? { detail: { line: line!, data: a } } : {}),
           };
         },
       ),
@@ -760,6 +810,13 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       // Long tasks during hover and drag: the editor page's observer (as `longTask40x8`), checked first to see an 80 ms
       // task in the page and in the live frame, so a 0 is a real "none over 50 ms". In turn: a hover across the live
       // app, a marquee drag from empty canvas into the frame, and a middle-button drag pan there and back.
+      // It reads the time the page owns in a task or frame (`motionTasksStop`, as T-MO-08 does since #1135), not a long
+      // animation frame's whole duration (#1431): the rounds over 50 ms on CI that were attributed were frames of
+      // 123-193 ms with 0 ms of script, ~1 ms of render and a blocking duration of 0, so no task over 50 ms ran in either document (a task in
+      // the live frame shows here as a `longtask` of its own and a blocking duration over 0, which the 80 ms check
+      // below sees); the rest of such a frame is the main thread idle while the frame waited for its rendering
+      // opportunity (the runner's compositor or vsync running late), which a main-thread heartbeat confirmed locally.
+      // A `longtask` still counts whole, and a frame's scripts and render (forced layout included) still count.
       const live = (await (await iframe.elementHandle())!.contentFrame())!;
       for (const doc of [tab, live] as Doc[]) {
         await longTasksStart(tab);
@@ -775,7 +832,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         );
         await settle(tab);
         expect(
-          await longTasksStop(tab),
+          await motionTasksStop(tab),
           `an 80 ms task in the ${doc === tab ? "editor" : "live frame"} is seen by the editor's observer`,
         ).toBeGreaterThanOrEqual(80);
       }
@@ -814,11 +871,12 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             await longTasksStart(tab);
             await gestures[g++ % gestures.length]!();
             await settle(tab);
-            out.push(await longTasksStop(tab));
+            out.push(await motionTasksStop(tab));
           }
           return out.slice(-SAMPLES);
         },
         longestOf,
+        (e) => e.owned ?? owned(e),
       );
 
       // Composer suggestions after a key (SY-6 "composer suggestions after a key < 50 ms"; E10 CM-11): the new
@@ -848,16 +906,17 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     }
   });
 
-  // Direct edit written and first agent sign (#1414; master doc › ARCH-Target, Budgets: "direct edit written to the
-  // file ≤ 300 ms", "first sign an agent is working ≤ 1 s"; E14-System › SY-6 "agent shows its plan or first step:
-  // 1 s"), rebuilt on the editor after #885 removed the classic editor's rows. In a fresh tab on this file's `inspa`.
+  // Direct edit written, direct edit visible and first agent sign (#1414; master doc › ARCH-Target, Budgets: "direct
+  // edit written to the file ≤ 300 ms", "direct edit visible (optimistic) ≤ 100 ms", "first sign an agent is working
+  // ≤ 1 s"; E14-System › SY-6 "agent shows its plan or first step: 1 s"), rebuilt on the editor after #885 removed the
+  // classic editor's rows. In a fresh tab on this file's `inspa`.
   // `written`: the Inspector's Props menu for the Export button's `variant` (IN-5, a direct edit through
-  // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its epoch time,
-  // timeOrigin + timeStamp) to the first read of InvoicesPage.tsx, polled from Node every 2 ms, that holds the new
-  // call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
+  // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its time on the wall
+  // clock Node reads, not timeOrigin + timeStamp, #1599) to the first read of InvoicesPage.tsx, polled from Node every
+  // 2 ms, that holds the new call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
   // to the frame that paints the run's card in the runs stack (packages/editor/src/runs, `run-card`), each run left to
-  // land before the next; the median of a few prompts, as each one is a whole agent run. Both reported only until
-  // main's perf runs give them a baseline, as #180 did.
+  // land before the next; the median of a few prompts, as each one is a whole agent run. `editVisible` is described
+  // where it is measured, below. All three are enforced since #1414's part 3 (perf-budgets.json gives the baseline).
   await test.step("direct edit written, direct edit visible and first agent sign", async () => {
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
@@ -894,6 +953,8 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       await expect(menu).toHaveValue("secondary", { timeout: 15_000 });
       let current = "secondary";
       let lostFlips = 0;
+      /** Page clock (timeOrigin + now) minus wall clock, ms, per flip: what timing `written` on the page's clock would add. */
+      const skews: number[] = [];
       let propsReadAt = Date.now();
       const onProps = (r: { url(): string }) => {
         if (r.url().includes("/api/props?")) propsReadAt = Date.now();
@@ -908,9 +969,21 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         let wrote: ReturnType<typeof tab.waitForResponse> | undefined;
         for (let attempt = 0; !wrote; attempt++) {
           await tab.evaluate(() => {
-            const w = window as unknown as { __written?: number };
+            const w = window as unknown as { __written?: number; __skew?: number };
             delete w.__written;
-            window.addEventListener("change", (e) => (w.__written = performance.timeOrigin + e.timeStamp), { capture: true, once: true });
+            // On Node's clock (#1599): the end is Node's Date.now(), and the page's timeOrigin + timeStamp can sit a fixed
+            // few hundred ms off the wall clock (Chromium anchors it to the monotonic clock once; the VM's wall clock moves
+            // after). So the event time is the wall clock now minus how long ago the event was; the skew is reported.
+            window.addEventListener(
+              "change",
+              (e) => {
+                const now = performance.now();
+                const wall = Date.now();
+                w.__written = wall - (now - e.timeStamp);
+                w.__skew = performance.timeOrigin + now - wall;
+              },
+              { capture: true, once: true },
+            );
           });
           const sent = tab.waitForRequest((r) => r.url().includes("/api/prop-edit"), { timeout: 2_000 });
           const res = tab.waitForResponse((r) => r.url().includes("/api/prop-edit"), { timeout: 15_000 });
@@ -936,8 +1009,12 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             throw new Error(`the direct edit to ${next} was not written to InvoicesPage.tsx (prop-edit: ${res?.status()} ${await res?.text()})`);
           } else await new Promise((r) => setTimeout(r, 2));
         }
-        const start = await tab.evaluate(() => (window as unknown as { __written?: number }).__written);
+        const { start, skew } = await tab.evaluate(() => {
+          const w = window as unknown as { __written?: number; __skew?: number };
+          return { start: w.__written, skew: w.__skew };
+        });
         expect(start, "the select's change event was seen").toBeDefined();
+        if (skew !== undefined) skews.push(skew);
         const res = await wrote;
         expect(res.ok(), `prop-edit to ${next}: ${await res.text()}`).toBe(true);
         current = next;
@@ -957,6 +1034,10 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         return out.slice(-SAMPLES);
       });
       if (current !== "secondary") await writeOnce();
+      if (skews.length)
+        console.log(
+          `written: the page's clock (timeOrigin + now) read ${Math.round(Math.min(...skews))} to ${Math.round(Math.max(...skews))} ms off the wall clock (taken out)`,
+        );
       if (lostFlips) console.log(`written: ${lostFlips} flips of the Inspector's menu sent no write and were made again`);
       expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
 
