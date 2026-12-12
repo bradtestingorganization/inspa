@@ -115,9 +115,10 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(await hmrEvents()).toEqual([]);
 
   const file = join(app, REL);
-  // Saved as editors (and Inspa) do: a temp file renamed over it. The project watcher must keep hearing the file after
-  // it is replaced that way, for this save, the next one and the next test's (#1741). The temp name is one the
-  // watcher never reports. One rename is one change, so the dev server hears one update (#1701).
+  // Saved as editors (and Inspa) do: a temp file renamed over it, which the dev server hears as one change (a plain
+  // write is a truncate and then a write, which a busy dev server can hear as two). The project watcher must keep
+  // hearing the file after it is replaced that way, for this save, the next one and the next test's (#1741). The temp
+  // name is one the watcher never reports, and no module imports it.
   let saves = 0;
   const save = (from: string, to: string) => {
     const tmp = `${file}.inspa-e2e-${++saves}.tmp`;
