@@ -36,7 +36,7 @@
 // harness cache under a key of its own, so first-change's and onboarding-fixtures' copies are never shared).
 // "Try it on a sample app" (ON-5, #1393/#1396) replaces the Vite fixture once it lands.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
@@ -231,6 +231,16 @@ for (const s of STACKS) {
         .getByTestId("runs-lines")
         .locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(PROMPT)}]`);
       // Held for Allow (a step the leash holds): accept it once, the way the person does, and wait for it to land.
+      // What the server answered to the held-run calls, so a run still held after Allow says why.
+      const heldCalls: string[] = [];
+      page.on("response", (r) => {
+        const path = new URL(r.url()).pathname;
+        if (!path.startsWith("/api/runs/")) return;
+        void r.text().then(
+          (t) => heldCalls.push(`${r.request().method()} ${path} → ${r.status()} ${t.slice(0, 300)}`),
+          () => heldCalls.push(`${r.request().method()} ${path} → ${r.status()}`),
+        );
+      });
       let allowed = false;
       const allow = line.getByTestId("run-allow");
       const landed = expect
@@ -249,9 +259,17 @@ for (const s of STACKS) {
       try {
         await landed;
       } catch (e) {
-        // #1530 part 2: with #1586's fix, next16's run was held for Allow and still said Needs you after it. Decided
-        // by what the run's line says, so the stack turns green by itself once that is fixed.
-        if (allowed && (await line.getAttribute("data-status")) === "need") test.fail(true, "#1530 part 2: the run still says Needs you after Allow");
+        // A run that never lands says why: the card's words and what the server answered to Allow. (#1530 part 2:
+        // next16's run was held, and its Allow refused as a conflict, because the fixture had no .gitignore and the
+        // dev server's .next/ log counted as a changed file; next16-app now has create-next-app's .gitignore.)
+        const said = await page
+          .getByTestId("run-approval-error")
+          .allTextContents()
+          .catch(() => []);
+        const card = await line.innerText().catch(() => "");
+        const why = `${s.key}: Allow clicked: ${allowed}; the card reads ${JSON.stringify(card)}; its error ${JSON.stringify(said)}; held-run calls:\n  ${heldCalls.join("\n  ")}\n`;
+        console.log(`\n${why}`);
+        writeFileSync(info.outputPath(`first-accepted-${s.key}-held.txt`), why);
         throw e;
       }
       at.landed = Date.now();
