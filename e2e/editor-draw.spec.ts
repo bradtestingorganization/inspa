@@ -296,3 +296,150 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
   await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
   await expect(chips(page)).toHaveCount(1);
 });
+
+// WF-2 (DR-3): a moved drawing snaps to its siblings with pink guides and a distance label; ⌘ (Ctrl) held does not snap;
+// a drop into a drawn frame reparents, and ⌘Z undoes the whole move in one step.
+async function centreX(page: Page, kind: string, i: number) {
+  const b = await page.locator(`[data-layer][data-kind="${kind}"]`).nth(i).boundingBox();
+  return b!.x + b!.width / 2;
+}
+
+test("a dragged rectangle snaps to a sibling's centre with a guide and distance label; Ctrl held does not snap", async ({ page }) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await clickGap(page);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 100, cy - 60], [cx - 40, cy - 20]); // A, centre x cx - 70
+  await page.keyboard.press("r");
+  await drag(page, [cx + 20, cy + 20], [cx + 80, cy + 60]); // B, centre x cx + 50
+  await page.keyboard.press("Escape");
+  await expect(layers(page)).toHaveCount(2);
+  const a = await centreX(page, "rect", 0);
+
+  // Drag B to 3 px right of A's centre: it snaps, with a vertical guide and the distance between them labelled.
+  await page.mouse.move(cx + 50, cy + 40);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy + 40, { steps: 4 });
+  await page.mouse.move(cx - 67, cy + 40, { steps: 4 });
+  await expect(page.getByTestId("editor-guide").first()).toBeVisible();
+  expect(await page.locator('[data-testid="editor-guide"][data-axis="x"]').count()).toBeGreaterThan(0);
+  await expect(page.getByTestId("editor-guide-gap").first()).toHaveText(/^\d+$/);
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-guides")).toHaveCount(0);
+  expect(Math.abs((await centreX(page, "rect", 1)) - a)).toBeLessThan(1);
+
+  // Ctrl held (⌘ on a Mac): the same drag lands where the pointer put it, with no guides.
+  const b0 = await centreX(page, "rect", 1);
+  await page.mouse.move(b0, cy + 40);
+  await page.mouse.down();
+  await page.keyboard.down("Control");
+  await page.mouse.move(b0 + 40, cy + 40, { steps: 4 });
+  await page.mouse.move(b0 + 4, cy + 40, { steps: 4 });
+  await expect(page.getByTestId("editor-guides")).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  expect(Math.round((await centreX(page, "rect", 1)) - a)).toBeGreaterThanOrEqual(3);
+});
+
+test("dragging a rectangle into a drawn frame reparents it, highlighted on the way; ⌘Z undoes it in one step", async ({ page }) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await clickGap(page);
+  await page.keyboard.press("f");
+  await drag(page, [cx - 200, cy - 100], [cx, cy + 100]);
+  await page.keyboard.press("r");
+  await drag(page, [cx + 100, cy - 20], [cx + 140, cy + 20]);
+  await page.keyboard.press("Escape");
+  const rect = page.locator('[data-layer][data-kind="rect"]');
+  const nested = () => rect.evaluate((e) => !!e.parentElement?.closest('[data-layer][data-kind="frame"]'));
+  expect(await nested()).toBe(false);
+  const before = await rect.boundingBox();
+
+  await page.mouse.move(cx + 120, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 20, cy + 7, { steps: 4 });
+  await page.mouse.move(cx - 90, cy + 7, { steps: 4 });
+  await expect(page.getByTestId("editor-draw-drop")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-draw-drop")).toHaveCount(0);
+  await expect.poll(nested).toBe(true);
+  const moved = await rect.boundingBox();
+  expect(moved!.x).toBeLessThan(before!.x - 100);
+
+  await page.keyboard.press("Control+z");
+  await expect.poll(nested).toBe(false);
+  const back = await rect.boundingBox();
+  expect(Math.abs(back!.x - before!.x)).toBeLessThan(1);
+  expect(Math.abs(back!.y - before!.y)).toBeLessThan(1);
+  await expect(page.locator('[data-layer][data-kind="frame"]')).toHaveCount(1);
+});
+
+test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes one edge, arrows nudge 1 and 10 px", async ({ page }) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await clickGap(page);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 60, cy - 30], [cx + 60, cy + 30]); // 120 × 60 on screen, left selected
+  const rect = page.locator('[data-layer][data-kind="rect"]');
+  await expect(page.locator("[data-draw-handle]:not([data-draw-handle=rotate])")).toHaveCount(8);
+  await expect(page.getByTestId("editor-draw-handle-rotate")).toHaveCount(1);
+  const b0 = (await rect.boundingBox())!;
+
+  // ⇧ on the bottom-right corner: dragged mostly sideways, the height follows.
+  const se = (await page.getByTestId("editor-draw-handle-se").boundingBox())!;
+  await page.mouse.move(se.x + se.width / 2, se.y + se.height / 2);
+  await page.mouse.down();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(se.x + 30, se.y + 5, { steps: 4 });
+  await page.mouse.move(se.x + 60, se.y + 10, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  const b1 = (await rect.boundingBox())!;
+  expect(b1.width).toBeGreaterThan(b0.width + 40);
+  expect(Math.abs(b1.width / b1.height - b0.width / b0.height)).toBeLessThan(0.05);
+  expect(Math.abs(b1.x - b0.x)).toBeLessThan(1);
+  expect(Math.abs(b1.y - b0.y)).toBeLessThan(1);
+
+  // The right side alone: the height stays.
+  const e = (await page.getByTestId("editor-draw-handle-e").boundingBox())!;
+  await drag(page, [e.x + e.width / 2, e.y + e.height / 2], [e.x + e.width / 2 - 30, e.y + 40]);
+  const b2 = (await rect.boundingBox())!;
+  expect(b2.width).toBeLessThan(b1.width - 20);
+  expect(Math.abs(b2.height - b1.height)).toBeLessThan(1);
+
+  // ⌘Z undoes the side resize in one step.
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => Math.round((await rect.boundingBox())!.width)).toBe(Math.round(b1.width));
+
+  // Arrows: 1 canvas px, ⇧ 10.
+  const zoom = await page.evaluate(() => {
+    const w = document.querySelector('[data-layer][data-kind="rect"]') as HTMLElement;
+    return w.getBoundingClientRect().width / w.offsetWidth;
+  });
+  const x0 = (await rect.boundingBox())!.x;
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(1);
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(async () => Math.round(((await rect.boundingBox())!.x - x0) / zoom)).toBe(11);
+
+  // The rotate knob above the box: a quarter turn round its centre, ⇧ in 15° steps, one undo step.
+  const knob = (await page.getByTestId("editor-draw-handle-rotate").boundingBox())!;
+  const r = (await rect.boundingBox())!;
+  const c = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
+  await page.mouse.down();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(c.x + 60, c.y - 60, { steps: 4 });
+  await page.mouse.move(c.x + 80, c.y + 2, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(rect).toHaveCSS("transform", /matrix\(6\.12[0-9e-]+, 1, -1, 6\.12[0-9e-]+|matrix\(0, 1, -1, 0/);
+  await page.keyboard.press("Control+z");
+  await expect(rect).toHaveCSS("transform", "none");
+});
