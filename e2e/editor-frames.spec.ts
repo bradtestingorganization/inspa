@@ -268,6 +268,56 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
   expect(after.filter((l) => !before.includes(l) && !l.includes("inspa/"))).toEqual([]);
 });
 
+test("#1418: at low zoom the rename field shows the whole name, at least 120 px wide, selected or not", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  await wheelTo(page, 0.17, 0.22);
+  await settle(page);
+  const head = frame(page, "s2").getByTestId("editor-frame-header");
+  const original = (await head.locator("b").textContent()) ?? "";
+  const field = page.getByTestId("editor-frame-rename");
+  // The whole value is in view: the field is wide enough that it never scrolls, and never under 120 px on screen.
+  const readable = async (value: string) => {
+    await expect(field).toHaveValue(value);
+    const m = await field.evaluate((el: HTMLInputElement) => ({ w: el.getBoundingClientRect().width, sw: el.scrollWidth, cw: el.clientWidth }));
+    expect(m.w, `field width for "${value}"`).toBeGreaterThanOrEqual(119.5);
+    expect(m.sw, `"${value}" scrolls in its field`).toBeLessThanOrEqual(m.cw + 1);
+    return m.w;
+  };
+
+  // Selected first (its state chip grows into the island beside the name), then a double-click on the name.
+  await frame(page, "s2").locator(".ed-frame").click();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  await settle(page);
+  await head.locator("b").dblclick({ force: true });
+  await readable(original);
+  // The field draws its own ring; the editor's overlay ring would stay behind at the field's first size.
+  await expect(page.getByTestId("editor-focus-ring")).toBeHidden();
+  const long = "Invoices waiting on the finance team";
+  await field.fill(long);
+  const wide = await readable(long);
+  // Wider than the frame's lane at this zoom: the field is not squeezed by the scaled header.
+  expect(wide).toBeGreaterThan((await box(frame(page, "s2").locator(".ed-frame"))).width / 2);
+  await field.press("Enter");
+  await expect.poll(() => savedScreen("s2").label).toBe(long);
+
+  // Not selected: the long name opens whole too, and Escape keeps it.
+  await page.keyboard.press("Escape");
+  await settle(page);
+  await head.locator("b").dblclick({ force: true });
+  await readable(long);
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  expect(savedScreen("s2").label).toBe(long);
+
+  // Put the name back for the tests after this one.
+  await head.locator("b").dblclick({ force: true });
+  await field.fill(original);
+  await field.press("Enter");
+  await expect.poll(() => savedScreen("s2").label ?? original).toBe(original);
+});
+
 test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");

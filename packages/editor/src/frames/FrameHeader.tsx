@@ -220,7 +220,14 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   };
 
   return (
-    <div className="v-fh" data-testid="editor-frame-header" data-mode={modeKey(mode)} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
+    <div
+      className="v-fh"
+      data-testid="editor-frame-header"
+      data-mode={modeKey(mode)}
+      data-renaming={editing ? "" : undefined}
+      onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
+    >
       {editing ? (
         <RenameField
           name={f.name}
@@ -279,7 +286,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   );
 }
 
-/** The canvas label being renamed: Enter or leaving the field keeps it, Escape puts the old one back. */
+/**
+ * The canvas label being renamed: Enter or leaving the field keeps it, Escape puts the old one back. As wide as the
+ * name it holds and never under 120 px on screen, whatever the frame's width at this zoom (#1418): the header is drawn
+ * at screen size, so its px are screen px. While it is open the route and the chips give way (frame-parts.css).
+ */
 function RenameField({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
   const [value, setValue] = useState(name);
   const done = useRef(false);
@@ -304,6 +315,8 @@ function RenameField({ name, onDone }: { name: string; onDone: (name: string | n
       data-testid="editor-frame-rename"
       value={value}
       size={Math.max(4, value.length)}
+      // The name's own width plus room for the caret; frame-parts.css holds it between 120 px and the lane or 320 px.
+      style={{ width: `calc(${Math.max(4, value.length) + 1}ch + 8px)` }}
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setValue(e.currentTarget.value)}
