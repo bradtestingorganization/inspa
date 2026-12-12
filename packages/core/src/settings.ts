@@ -16,12 +16,17 @@
  * `costCaps` (#314, C10 Settings › Connections): a daily cost cap per agent, in dollars (`{ claude: 5 }`). Each cap
  * is more than 0 and at most `MAX_COST_CAP`. A patch merges per agent: `{ costCaps: { claude: null } }` removes that
  * one cap and `{ costCaps: null }` removes them all. Stored and reported only: no run reads it yet.
+ *
+ * `lanes` (#144, AG-Runtime › Lease rules › Limits): lanes on, at most this many at once (1 to `MAX_LANES`). A run
+ * whose files another run holds then works in its own worktree and lands after; left out, it queues. The daemon's run
+ * scheduler reads it each time a run may take a lane, so a change needs no restart.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { OPENAI_MODELS } from "./agent/openai.js";
+import { currentClientWorkspace } from "./client-workspaces.js";
 
 export const SETTINGS_FILE = "settings.json";
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -88,6 +93,18 @@ export interface AgentSettings {
   costCaps?: Partial<Record<Provider, number>>;
   /** DA-6: the API an unmatched request of a frame passes through to (opt-in; never recorded). An http(s) URL. */
   liveUrl?: string;
+  /** #144: lanes on, at most this many at once. Left out: lanes off (an overlapping run queues). */
+  lanes?: number;
+}
+
+/** The most lanes the setting allows (protocol `MAX_LANES`). */
+export const MAX_LANES = 8;
+
+/** `v` as a lane count, or undefined for lanes off; throws for anything else. */
+function cleanLanes(v: unknown): number | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > MAX_LANES) throw new Error(`"lanes" must be a whole number from 1 to ${MAX_LANES}`);
+  return v;
 }
 
 /** `v` as a Live URL (http or https, no credentials, no trailing slash), or undefined for nothing; throws for anything else. */
@@ -117,6 +134,8 @@ export interface ResolvedAgentSettings {
   plan: string;
   /** Which values the environment set (the UI shows them as locked). */
   env: { provider?: string; model?: string; optionsModel?: string; planModel?: string };
+  /** The client workspace these runs are under (#1014, client-workspaces.ts); its provider and model replace the project's. */
+  workspace?: { id: string; name: string };
 }
 
 export type ModelRole = "edit" | "options" | "plan";
@@ -152,6 +171,8 @@ export function parseSettings(v: unknown): AgentSettings {
   if (caps) out.costCaps = caps;
   const live = cleanLiveUrl(o.liveUrl);
   if (live) out.liveUrl = live;
+  const lanes = cleanLanes(o.lanes);
+  if (lanes) out.lanes = lanes;
   return out;
 }
 
@@ -207,9 +228,22 @@ export async function writeSettings(root: string, patch: unknown): Promise<Agent
   return next;
 }
 
-/** The provider and models each agent call uses: env over the settings file over the defaults. */
+/**
+ * The provider and models each agent call uses: env over the client workspace the project is under (#1014) over the
+ * settings file over the defaults. A workspace's model replaces every saved model (edit, options and plan), so no
+ * run under a client uses a model picked for the project.
+ */
 export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = process.env): ResolvedAgentSettings {
-  const s = readSettings(root);
+  const ws = currentClientWorkspace(root, { env });
+  const saved = readSettings(root);
+  const wsProvider = ws?.provider && PROVIDERS.includes(ws.provider as Provider) ? (ws.provider as Provider) : undefined;
+  // A workspace that switches the provider without naming a model runs the provider's default, not a model saved for another agent.
+  const models = ws?.model
+    ? { model: ws.model, optionsModel: undefined, planModel: undefined }
+    : wsProvider && wsProvider !== (saved.provider ?? "claude")
+      ? { model: undefined, optionsModel: undefined, planModel: undefined }
+      : {};
+  const s: AgentSettings = ws ? { ...saved, ...(wsProvider ? { provider: wsProvider } : {}), ...models } : saved;
   const e = (k: string) => {
     const v = env[k]?.trim();
     return v ? v : undefined;
@@ -231,5 +265,6 @@ export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = proc
       ...(envOptions ? { optionsModel: envOptions } : {}),
       ...(envPlan ? { planModel: envPlan } : {}),
     },
+    ...(ws ? { workspace: { id: ws.id, name: ws.name } } : {}),
   };
 }

@@ -179,6 +179,24 @@ export class OpenPlanMissing extends Error {
   }
 }
 
+/**
+ * Why a guest's prompt with nothing selected is refused (OP-5, #1448): the plan step reads the whole project, and it
+ * does not run in a guest's sandbox yet. An adapter's `planOpen` throws it as `SandboxUnavailable`'s reason.
+ */
+export const OPEN_PLAN_GUEST_UNAVAILABLE = "finding what to change reads the whole project, which a guest's sandbox doesn't allow yet";
+
+/** What a guest sees when their prompt has nothing selected (OP-5): core refuses it before any agent starts. */
+export const OPEN_RUN_GUEST_REFUSAL =
+  "A guest's prompt needs something selected: finding what to change on its own doesn't run in a guest's sandbox yet. Select what to change first.";
+
+/**
+ * What the designer sees when the picked agent has no `planOpen` (OP-5, #1448), in one plain sentence: every agent
+ * inspa ships (Claude Code, Codex, Cursor, the fake agent) plans, so this is for an adapter that truly can't.
+ */
+export function openRunUnsupported(agent: string): string {
+  return `The ${agent} agent can't find what to change on its own, so it needs something selected. Select what to change first.`;
+}
+
 /** The prompt that asks an open run's agent for its plan (no file is changed by it). */
 export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun">): string {
   return [

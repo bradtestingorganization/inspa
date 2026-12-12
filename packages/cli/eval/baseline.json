@@ -1,0 +1,1333 @@
+{
+  "schemaVersion": 1,
+  "label": "fake agent: harness check, not the published rate",
+  "summary": {
+    "agent": "fake",
+    "model": null,
+    "tasks": 50,
+    "passed": 50,
+    "score": 1,
+    "landed": 50,
+    "onTarget": 50,
+    "clean": 15,
+    "retried": 35,
+    "marked": 0,
+    "onSystemRate": 1,
+    "onSystem": {
+      "tokens": 50,
+      "components": 0,
+      "raw": 0,
+      "share": 1
+    },
+    "contrastFindings": 0,
+    "outsideScope": 0,
+    "durationMs": 0,
+    "tokens": {
+      "input": 8500,
+      "output": 1700
+    },
+    "costUsd": 0.085
+  },
+  "tasks": [
+    {
+      "id": "colour-title-danger",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-subtitle-muted",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-brand-accent",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-customer-ink",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-help-bg",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-pill-success",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-summary-bg",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-due-warning",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-state-bg",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-table-border",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-button-hover",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "colour-collected-danger-bg",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-header-padding",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-card-padding",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-sidebar-padding",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-nav-gap",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-summary-gap",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-main-padding",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-id-margin",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "spacing-actions-gap",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "type-title-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "type-subtitle-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "type-brand-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "type-label-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "type-value-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "type-loading-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "radius-card",
+      "set": "ledgerly",
+      "kind": "radius",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "radius-button",
+      "set": "ledgerly",
+      "kind": "radius",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "radius-help",
+      "set": "ledgerly",
+      "kind": "radius",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "radius-state",
+      "set": "ledgerly",
+      "kind": "radius",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "radius-pill",
+      "set": "ledgerly",
+      "kind": "radius",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-title-accent",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-subtitle-muted",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-thdue-muted",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-help-surface",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-stateTitle-danger",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-card-padding",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-summary-gap",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-header-margin",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-sidebar-padding",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-title-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-customer-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-thcustomer-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-card-radius",
+      "set": "ledgerly",
+      "kind": "radius",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-button-radius",
+      "set": "ledgerly",
+      "kind": "radius",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "token-amount-weight",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "clean",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 100,
+        "output": 20
+      },
+      "costUsd": 0.001,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "stubborn-title-colour",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "stubborn-helpText-colour",
+      "set": "ledgerly",
+      "kind": "colour",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "stubborn-card-padding",
+      "set": "ledgerly",
+      "kind": "spacing",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    },
+    {
+      "id": "stubborn-title-size",
+      "set": "ledgerly",
+      "kind": "type",
+      "pass": true,
+      "landed": true,
+      "onTarget": true,
+      "check": "retried",
+      "blocking": [],
+      "onSystem": {
+        "tokens": 1,
+        "components": 0,
+        "raw": 0,
+        "share": 1
+      },
+      "contrast": 0,
+      "outsideScope": [],
+      "durationMs": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40
+      },
+      "costUsd": 0.002,
+      "error": null,
+      "why": null
+    }
+  ]
+}

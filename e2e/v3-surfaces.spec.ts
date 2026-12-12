@@ -151,6 +151,24 @@ test("T-SF-04 (e2e): keyboard focus shows a control's tooltip at once; Esc hides
 // ---- P9 part 2: sheets ----
 
 /** The colour of the screen pixel at (x, y), from a screenshot of just that pixel. */
+/** Wait until the finite animations (CSS or Web Animations) on these elements and their subtrees have finished, re-checking for ones started meanwhile. */
+async function settled(page: Page, ...selectors: string[]): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(async (sels) => {
+        const running = () =>
+          sels
+            .flatMap((sel) => Array.from(document.querySelectorAll(sel)))
+            .flatMap((el) => el.getAnimations({ subtree: true }))
+            .filter((a) => a.playState === "running" && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+        await Promise.all(running().map((a) => a.finished.catch(() => undefined)));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return running().length;
+      }, selectors),
+    )
+    .toBe(0);
+}
+
 async function pixel(page: Page, x: number, y: number): Promise<[number, number, number]> {
   const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
   return page.evaluate(async (b64) => {
@@ -230,8 +248,9 @@ test("T-SF-06 & MO-SF-7/9: toast sits >= 8 px above composer & runs-stack, cente
   // Focus composer so card opens -> toast moves up cleanly above composer.
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-  await page.waitForTimeout(350);
-  await checkPlacement();
+  // The card's open and the toast's lift have run to their end; then the toast sits above the open card.
+  await settled(page, '[data-testid="composer"]', '[data-testid="editor-toasts"]');
+  await expect(checkPlacement).toPass({ timeout: 3000 });
   await page.keyboard.press("Escape");
 });
 

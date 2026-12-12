@@ -189,6 +189,65 @@ describe("POST /api/session/handoff (#221)", () => {
     expect(await res.json()).toMatchObject({ handoff: { prUrl: "https://github.com/acme/app/pull/9" } });
   });
 
+  it("push: pushes the branch, opens no PR and remembers the branch for the session card (#1067)", async () => {
+    gh = "ok";
+    const bare = path.join(dir, "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    git(repo, "remote", "add", "origin", bare);
+    git(repo, "push", "-q", "origin", "main");
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
+    const res = await post("/api/session/handoff", { push: true });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { handoff: Record<string, unknown>; kept: string };
+    expect(json.kept).toBe("inspa/design-session");
+    expect(json.handoff).toMatchObject({ branch: "inspa/design-session", pushed: true, prUrl: null, prTitle: expect.any(String) });
+    expect(json.handoff["prBody"]).toContain("## Steps");
+    expect(calls[0]).toMatchObject({ push: true });
+    expect(git(bare, "show", "inspa/design-session:src/App.tsx")).toContain("One");
+    const status = await core.sessionStatus(state.current()!, null);
+    expect(status).toMatchObject({ status: "handed-off", branch: "inspa/design-session", changesSinceHandoff: 0 });
+    expect(status.pr).toBeUndefined();
+  });
+
+  it("push: a session handed off with a PR adds to that PR's branch, and the card has no changes left (#1067)", async () => {
+    gh = "ok";
+    const bare = path.join(dir, "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    git(repo, "remote", "add", "origin", bare);
+    git(repo, "push", "-q", "origin", "main");
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
+    expect((await post("/api/session/handoff", {})).status).toBe(200); // the draft PR, #9
+    const first = git(bare, "rev-parse", "inspa/design-session");
+    await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "second");
+    expect((await core.sessionStatus(state.current()!, null)).changesSinceHandoff).toBe(1);
+    const res = await post("/api/session/handoff", { push: true });
+    expect(res.status).toBe(200);
+    const { handoff } = (await res.json()) as { handoff: Record<string, unknown> };
+    expect(handoff).toMatchObject({ pushed: true, prUrl: "https://github.com/acme/app/pull/9", addedToPr: "https://github.com/acme/app/pull/9" });
+    expect(handoff["compareUrl"]).toBeUndefined();
+    // A fast-forward of what the PR had: its history stays, the new step is on it.
+    expect(git(bare, "rev-parse", "inspa/design-session^")).toBe(first);
+    expect(git(bare, "show", "inspa/design-session:src/Button.tsx")).toContain("Two");
+    const status = await core.sessionStatus(state.current()!, null);
+    expect(status).toMatchObject({ changedSinceHandoff: false, changesSinceHandoff: 0, pr: { number: 9 } });
+  });
+
+  it("push: a failed push answers the manual steps and leaves the card as it was (#1067)", async () => {
+    git(repo, "remote", "add", "origin", path.join(dir, "nowhere.git"));
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    const res = await post("/api/session/handoff", { push: true });
+    expect(res.status).toBe(200);
+    const { handoff } = (await res.json()) as { handoff: Record<string, unknown> };
+    expect(handoff["pushed"]).toBeUndefined();
+    expect(handoff["manualReason"]).toBe("Pushing the branch failed, so nothing was pushed.");
+    expect(handoff["manualSteps"]).toContain("git push -u origin inspa/design-session");
+    expect((await core.sessionStatus(state.current()!, null)).status).toBe("draft");
+    expect((await post("/api/session/handoff", { push: "yes" })).status).toBe(400);
+  });
+
   it("answers 409 conflict with the files when an unticked step is built on by a later one", async () => {
     await start();
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");

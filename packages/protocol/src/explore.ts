@@ -19,13 +19,18 @@ export type Fidelity = z.infer<typeof FidelitySchema>;
 /** An explore draft's id: lower-case letters, digits and hyphens (not first or last), at most 64 characters, as a draft name. */
 export const ExploreDraftIdSchema = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/);
 
+/** A frame state's id as a parent names it (E04 FR-3): `empty`, `error`, `loading` or a fixtures file's name. */
+export const ExploreStateIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
+
 /**
  * The screen an explore draft sits beside: its route in the app and, when known, the file that renders it. Null for
- * a draft in an explore project that has no route yet (P0-12).
+ * a draft in an explore project that has no route yet (P0-12). `state` is the frame state the screen was pinned to
+ * when it was explored (DX-11, #1539: "Invoices · empty"); absent for the screen's default state.
  */
 export const ExploreParentSchema = z.object({
   route: z.string().regex(/^\//),
   file: z.string().min(1).optional(),
+  state: ExploreStateIdSchema.optional(),
 });
 export type ExploreParent = z.infer<typeof ExploreParentSchema>;
 

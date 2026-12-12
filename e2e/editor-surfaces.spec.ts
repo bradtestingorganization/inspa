@@ -388,7 +388,7 @@ test("SF-8: a file dropped on an element attaches as a reference for a prompt ab
   await expect(page.getByTestId("composer-input")).toHaveValue(/Use brief(-\d+)?\.pdf from the project's context\./);
   await expect(page.getByTestId("composer-context")).toContainText(/Context · \d+/);
   // The prompt is about that element: it is selected, and the composer's chip names it.
-  await expect(page.getByTestId("editor-selchip")).toContainText(picked);
+  await expect(page.getByTestId("editor-selbar-tag")).toContainText(picked);
   await expect(page.getByTestId("composer-target")).toContainText(picked);
   // The drag shield went with the overlay.
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-ed-dropping"))).toBe(false);

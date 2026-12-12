@@ -12,6 +12,7 @@
  * Never guessed. Pure; unit-tested in matchingCount.test.ts.
  */
 import type { LayerNode } from "@inspa/protocol";
+import { nodeOfRef } from "./tree.js";
 
 /**
  * Simple's name for a selection (#31): `StatCard` → `Stat card`, `HTMLPreview` → `HTML preview`. Mirrors `plainName` in
@@ -99,4 +100,28 @@ export function matchingText(c: MatchingCount, filePaths = true): string {
   const name = c.isComponent ? (filePaths ? c.name : plainName(c.name)) : filePaths ? `<${c.name}>` : c.name;
   const app = c.acrossApp !== undefined ? `, ${c.acrossApp} across the app` : "";
   return `${where}${plural(n, name)} on this screen${app}`;
+}
+
+/**
+ * The one like-this count (#1191, master doc › V3-03 Selection, T-SEL-08; audit #1156 saw 11 in the bar, 12 in the
+ * inspector): how many elements a Like this edit changes, so "Like this · n" in the selection bar, the ⌘⇧A tab count,
+ * the overlay's announcement and the inspector's Applies to all say the same number.
+ *
+ * It includes the selected element, and counts every instance on the screen with the selection's source location
+ * and call site (`usage`), from the frame's layers tree, which lists every instance, not only the ones inside the
+ * frame's viewport (the overlay's box tree does, so it can only draw rings for those). Null when it isn't known: no
+ * tree, a truncated tree, or the selection not in it. Never guessed.
+ */
+export function likeThisCount(
+  tree: { nodes: readonly LayerNode[]; truncated?: boolean | undefined } | null | undefined,
+  el: { src: string; nth?: number | undefined; usage?: string | undefined },
+): number | null {
+  if (!tree || tree.truncated || !el.src) return null;
+  // The call site the selection carries; without one, the one its row in the tree has (the nth with its source).
+  const usage = el.usage ?? (el.nth !== undefined ? nodeOfRef(tree.nodes, el.src, el.nth)?.usage : undefined) ?? "";
+  let n = 0;
+  walk(tree.nodes, (x) => {
+    if (x.src === el.src && (x.usage ?? "") === usage) n++;
+  });
+  return n > 0 ? n : null;
 }

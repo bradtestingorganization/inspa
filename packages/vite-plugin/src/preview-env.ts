@@ -4,7 +4,7 @@
  *
  * Opt-in only. Inspa no longer hosts or reads previews of whole apps (https://inspa.app/docs/no-project-hosting.html), so preview mode no
  * longer turns itself on in a Vercel, Netlify or Render preview build (#1666 did that for Inspa Cloud; removed).
- * Review a change by opening its pull request locally: `npx inspa open <pull request url>`.
+ * Review a change by opening its pull request locally: `inspa open <pull request url>`.
  *
  * Order, first match wins:
  *   1. The plugin option (`preview: true` / `preview: false`), written in the project's own config.

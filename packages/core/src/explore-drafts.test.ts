@@ -19,8 +19,11 @@ import {
   exploreCopyDir,
   exploreDraftId,
   exploreRef,
+  listAllExploreDrafts,
   listExploreDrafts,
+  listExploreSessions,
   makeExploreDraftReal,
+  reconcileMadeReal,
   materializeExploreDraft,
   readExploreDraft,
   pickExploreDraft,
@@ -35,7 +38,7 @@ import { keepRejectedOptions } from "./draft-options.js";
 import { listDecisions, searchDecisions } from "./decisions.js";
 import { defaultRunner, type CommandRunner } from "./handoff.js";
 import { handoffSession } from "./session/handoff.js";
-import { checkpoint, createSession, stepDiff, type Session } from "./session/session.js";
+import { checkpoint, createSession, redo, stepDiff, undo, type Session } from "./session/session.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -704,5 +707,82 @@ describe("explore drafts are free to throw away: one or a whole set, one undo, d
     expect(tree().some((f) => f.includes("/thrown/"))).toBe(false);
     const again = searchDecisions(await listDecisions(root, { session: s.id }), { q: "phone" });
     expect(again[0]!.losers.map((l) => l.lives.kind)).toEqual(["explore-draft", "explore-draft"]);
+  });
+});
+
+describe("explore drafts outlive the session: listed across every session's ref (DX-12, #1598)", () => {
+  const clean = () => sh(root, "status", "--porcelain", "--untracked-files=all");
+  const draft = (sid: string, name: string) =>
+    createExploreDraft(root, sid, { name, intent: { asked: `Welcome: ${name}` }, files: { "A.tsx": welcome(name) } });
+
+  it("lists two sessions' drafts, the most recently changed session first, each tagged with its session", async () => {
+    await draft("earlier", "plans-a");
+    await draft("earlier", "plans-b");
+    await new Promise((r) => setTimeout(r, 1100)); // committer dates are to the second
+    await draft("later", "hero");
+    const branch = sh(root, "rev-parse", "HEAD");
+    expect((await listExploreSessions(root)).map((x) => x.session)).toEqual(["later", "earlier"]);
+    const all = await listAllExploreDrafts(root);
+    expect(all.map((r) => [r.session, r.id])).toEqual([
+      ["later", "hero"],
+      ["earlier", "plans-a"],
+      ["earlier", "plans-b"],
+    ]);
+    // Each is still a plain record next to its session.
+    const { session, ...record } = all[0]!;
+    expect(session).toBe("later");
+    expect(ExploreDraftRecordSchema.parse(record)).toEqual(record);
+    expect(clean()).toBe("");
+    expect(sh(root, "rev-parse", "HEAD")).toBe(branch);
+  });
+
+  it("leaves out a thrown-away draft, and a session whose ref holds none", async () => {
+    await draft("earlier", "plans-a");
+    await draft("earlier", "plans-b");
+    await deleteExploreDraft(root, "earlier", "plans-a");
+    await draft("emptied", "gone");
+    await deleteExploreDraft(root, "emptied", "gone");
+    const all = await listAllExploreDrafts(root);
+    expect(all.map((r) => [r.session, r.id])).toEqual([["earlier", "plans-b"]]);
+    // The emptied session's ref is still there; it just lists nothing.
+    expect((await listExploreSessions(root)).map((x) => x.session).sort()).toEqual(["earlier", "emptied"]);
+  });
+
+  it("lists nothing with no explore ref, and nothing in a folder with no history", async () => {
+    expect(await listExploreSessions(root)).toEqual([]);
+    expect(await listAllExploreDrafts(root)).toEqual([]);
+    const bareFolder = path.join(dir, "no-history");
+    mkdirSync(bareFolder);
+    expect(await listAllExploreDrafts(bareFolder)).toEqual([]);
+  });
+
+  it("makes an earlier session's draft real as a step of this session, clearing it from its own ref; Undo puts it back there", async () => {
+    await draft("earlier", "plans-a");
+    await draft("earlier", "plans-b");
+    const made = await makeExploreDraftReal(s, "plans-b", { to: "draft" }, { from: "earlier" });
+    expect(made.cleared).toBe(true);
+    expect(existsSync(path.join(root, "inspa/drafts/plans-b/A.tsx"))).toBe(true);
+    expect((await listExploreDrafts(root, "earlier")).map((r) => r.id)).toEqual(["plans-a"]);
+    expect(await listExploreDrafts(root, s.id)).toEqual([]);
+    // The note sits on the earlier ref and names this session's step.
+    const note = JSON.parse(sh(root, "show", `${exploreRef("earlier")}:_made/plans-b.json`)) as { session?: string };
+    expect(note.session).toBe(s.id);
+
+    await undo(s);
+    expect(existsSync(path.join(root, "inspa/drafts/plans-b/A.tsx"))).toBe(false);
+    expect((await reconcileMadeReal(s)).restored).toEqual(["plans-b"]);
+    expect((await listExploreDrafts(root, "earlier")).map((r) => r.id)).toEqual(["plans-a", "plans-b"]);
+    await redo(s);
+    expect((await reconcileMadeReal(s)).cleared).toEqual(["plans-b"]);
+    expect((await listExploreDrafts(root, "earlier")).map((r) => r.id)).toEqual(["plans-a"]);
+  });
+
+  it("never reconciles an earlier session's own Make it real against this session's steps", async () => {
+    const first = s;
+    await draft(first.id, "plans-a");
+    await makeExploreDraftReal(first, "plans-a");
+    const second = await createSession(root, { name: "Second look" });
+    await reconcileMadeReal(second);
+    expect(await listExploreDrafts(root, first.id)).toEqual([]);
   });
 });

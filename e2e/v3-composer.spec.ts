@@ -256,8 +256,8 @@ test("T-CM-12 (reduced motion): no drop is ever created; the composer still rest
   await page.getByTestId("composer-input").click();
   await page.keyboard.type("bolder pill");
   await page.keyboard.press("Enter");
+  // "rest" follows the "landed" event, which comes after the drop (if any) has flown: by now any flight was created.
   await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
-  await page.waitForTimeout(800);
   expect(await page.evaluate(() => (window as unknown as { __flights: number }).__flights)).toBe(0);
 });
 

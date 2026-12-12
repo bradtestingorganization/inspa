@@ -1,0 +1,10 @@
+{
+  "name": "e2e-fixture-tokens-tailwind4",
+  "version": "0.0.0",
+  "description": "e2e token fixture (TK-fx, #1529): Vite + Tailwind v4, tokens in src/app.css's @theme block with a `dark` custom variant (`.dark` on <html>) overriding them in @layer theme. A shell and two screens (/settings, /invoices) styled with the token utilities. tokens.golden.json is the contract TK-1 (#1505) tests against. Run in a copy under examples/ (e2e/token-fixtures.spec.ts), so the repo's node_modules resolve.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  }
+}

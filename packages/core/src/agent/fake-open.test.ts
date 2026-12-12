@@ -112,6 +112,36 @@ describe("FakeAgent open run", () => {
     expect(result.mode).toBe("open");
   });
 
+  it("is held by its hold file like any other run (OP-5): planned at once, edits only once the file appears", async () => {
+    const hold = join(root, "..", `${root.split(/[\\/]/).pop()}.hold`);
+    const agent = new FakeAgent({ holdFile: hold, holdTimeoutMs: 5000 });
+    const t = task("make the invoices table header bold", LEDGERLY);
+    const planned = await planOpenRun(t, (p) => agent.planOpen(t, p, { cwd: root }));
+    expect(planned.openRun?.plan?.items[0]?.file).toBe("src/billing/InvoicesPage.tsx");
+    let landed = false;
+    const run = agent.run(planned, { cwd: root }).then((r) => ((landed = true), r));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(landed).toBe(false);
+    expect(readFileSync(join(root, "src/billing/InvoicesPage.tsx"), "utf8")).not.toContain(FAKE_OPEN_LINE);
+    writeFileSync(hold, "");
+    try {
+      expect((await run).changedFiles).toEqual(["src/billing/InvoicesPage.tsx"]);
+    } finally {
+      rmSync(hold, { force: true });
+    }
+  });
+
+  it("a held open run ends at once on Stop", async () => {
+    const agent = new FakeAgent({ holdFile: join(root, "never.hold"), holdTimeoutMs: 5000 });
+    const t = task("make the invoices table header bold", LEDGERLY);
+    const planned = await planOpenRun(t, (p) => agent.planOpen(t, p, { cwd: root }));
+    const stop = new AbortController();
+    const run = agent.run(planned, { cwd: root, signal: stop.signal });
+    setTimeout(() => stop.abort(), 50);
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(readFileSync(join(root, "src/billing/InvoicesPage.tsx"), "utf8")).not.toContain(FAKE_OPEN_LINE);
+  });
+
   it("changes nothing when it finds no file to plan", async () => {
     const agent = new FakeAgent();
     const t = task("x", { screens: [] });

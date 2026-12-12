@@ -6,6 +6,7 @@
  * last. Reduced motion jumps (SY-2: instant camera).
  */
 import { createFlight, runFlight, type Camera, type FlightClock } from "../camera.js";
+import type { CameraRequest } from "../cameraRequest.js";
 import type { ViewStore } from "../view.js";
 import { shiftFlight } from "./geometry.js";
 
@@ -36,12 +37,12 @@ export function createPanelCamera(view: ViewStore, size: () => { w: number; h: n
     h?.();
   };
 
-  const play = (flight: ReturnType<typeof createFlight>) => {
+  const play = (flight: ReturnType<typeof createFlight>, kind: CameraRequest) => {
     stop();
     const apply = (c: Camera) => {
       writing = true;
       try {
-        view.getState().setCamera(c);
+        view.getState().setCamera(c, kind);
       } finally {
         writing = false;
       }
@@ -65,11 +66,11 @@ export function createPanelCamera(view: ViewStore, size: () => { w: number; h: n
     fly: (to) => {
       const { w, h } = size();
       const s = view.getState();
-      play(createFlight(s.camera, to, w, h, s.reducedMotion));
+      play(createFlight(s.camera, to, w, h, s.reducedMotion), "focus");
     },
     shift: (to) => {
       const s = view.getState();
-      play(shiftFlight(s.camera, to, s.reducedMotion));
+      play(shiftFlight(s.camera, to, s.reducedMotion), "panel");
     },
     stop,
   };

@@ -392,6 +392,21 @@ export function fileLine(src: string | undefined): string | null {
   return m ? `${m[1]}:${m[2]}` : src;
 }
 
+/**
+ * A change's File line (V3-10, #1300): where its element is written when the step changed that file, else the first file
+ * it changed. An open run (nothing selected) is anchored on the app's entry (`src/main.tsx:9:3#<token>`) but changes
+ * other files; naming the entry would point at a file the change never touched. A selection token (`#…`) never shows.
+ */
+export function stepFile(s: Pick<Step, "src" | "files">): string | null {
+  const src = s.src?.replace(/#.*$/, "") || undefined;
+  const files = s.files ?? [];
+  const srcFile = src ? (/^(.*?)(?::\d+){1,2}$/.exec(src)?.[1] ?? src) : undefined;
+  if (src && (!files.length || files.includes(srcFile!))) return fileLine(src);
+  const first = files[0];
+  if (!first) return null;
+  return files.length > 1 ? `${first} +${files.length - 1}` : first;
+}
+
 /** A file path in a line of text, with its line and column and the word that leads into it ("at src/App.tsx:12:5"). */
 const PATH_IN_TEXT =
   /(?:\s+(?:at|in|on|from)\s+)?(?:[\w@.-]+\/)*[\w@-]+(?:\.[\w-]+)*\.(?:tsx?|jsx?|mjs|cjs|css|scss|html?|json|vue|svelte|mdx?)(?::\d+){0,2}\b/g;

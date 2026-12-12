@@ -2,7 +2,7 @@
 // real says where the draft landed, or why it couldn't go onto a page and offers to keep it as a draft instead.
 import { toasts } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { exploreOrigin, makeExploreDraftReal, removeExploreDraft, throwAwayExploreSet } from "./hostDrafts.js";
+import { exploreOrigin, makeExploreDraftReal, offTokenNote, removeExploreDraft, throwAwayExploreSet } from "./hostDrafts.js";
 
 type Answer = { status: number; body: Record<string, unknown> };
 
@@ -82,6 +82,25 @@ describe("explore draft actions in editor 2 (FR-19)", () => {
     expect(last()!.text).toBe("Made plans real at /plans");
   });
 
+  it("DX-10: Make it real says how many values it snapped onto tokens and names each one it left off-token", async () => {
+    const offToken = {
+      snapped: [
+        { file: "A.tsx", line: 4, kind: "color", value: "#2c5aff", token: "--color-accent", distance: 0.7 },
+        { file: "A.tsx", line: 6, kind: "spacing", value: "15px", token: "--space-4", distance: 1 },
+      ],
+      left: [{ file: "A.tsx", line: 9, kind: "color", value: "#e01e5a" }],
+    };
+    stubFetch([{ status: 200, body: { ok: true, made: { id: "plans", to: "route", page: { file: "src/pages/Plans.tsx", route: "/plans" }, offToken } } }]);
+    await makeExploreDraftReal("plans", vi.fn());
+    expect(last()!.text).toBe("Made plans real at /plans · 2 values snapped to tokens · 1 off-token value left: #e01e5a");
+  });
+
+  it("DX-10: a draft already on tokens says nothing more", async () => {
+    stubFetch([{ status: 200, body: { ok: true, made: { id: "calm", to: "draft", name: "calm", offToken: { snapped: [], left: [] } } } }]);
+    await makeExploreDraftReal("calm", vi.fn());
+    expect(last()!.text).toBe("Made calm real as the draft calm");
+  });
+
   it("SR-8: Make it a new screen names the draft's own route, so a draft made beside a screen doesn't go back onto it", async () => {
     const calls = stubFetch([
       { status: 200, body: { ok: true, made: { id: "invoices-b", to: "route", page: { file: "src/pages/InvoicesB.tsx", route: "/invoices-b" } } } },
@@ -146,5 +165,21 @@ describe("SR-8: the screen an explore draft was made beside", () => {
 
   it("has none when it wasn't made beside a screen", () => {
     expect(exploreOrigin({ parent: null, intent: {} }, screens)).toBeUndefined();
+  });
+});
+
+describe("offTokenNote (DX-10)", () => {
+  it("is empty with no report, or nothing snapped and nothing left", () => {
+    expect(offTokenNote(undefined)).toBe("");
+    expect(offTokenNote({ snapped: [], left: [] })).toBe("");
+  });
+
+  it("counts one snapped value in the singular", () => {
+    expect(offTokenNote({ snapped: [{ value: "15px", token: "--space-4" }] })).toBe(" · 1 value snapped to tokens");
+  });
+
+  it("names each value left once, the first three, then how many more", () => {
+    const left = ["#e01e5a", "#e01e5a", "13px", "#00a86b", "7px", "#123456"].map((value) => ({ value }));
+    expect(offTokenNote({ left })).toBe(" · 5 off-token values left: #e01e5a, 13px, #00a86b and 2 more");
   });
 });

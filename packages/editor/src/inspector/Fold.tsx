@@ -11,6 +11,7 @@
  */
 import { dur, liquid, prefersReducedMotion, springAt, springs } from "@inspa/kit/motion";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { fitSummary, SUMMARY_SEP } from "./designModel.js";
 
 type Rect = { left: number; top: number; width: number; height: number };
 
@@ -195,11 +196,7 @@ export function Fold({ section, title, summary, open, onToggle, actions, childre
             <path d="M6 4l4 4-4 4" />
           </svg>
           <span className="t">{title}</span>
-          {!open && summary && (
-            <span className="sum" key={summary}>
-              {summary}
-            </span>
-          )}
+          {!open && summary && <FoldSummary key={summary} text={summary} />}
         </button>
         {open && actions}
       </div>
@@ -207,5 +204,45 @@ export function Fold({ section, title, summary, open, onToggle, actions, childre
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * A folded header's summary that never clips a token (AU-6, #1255): when the whole text doesn't fit the header, it
+ * drops whole tokens from the end and says "+n" for them, measured in the header itself (so it holds at 280 and
+ * 296 px and with any title). The full text stays in the title tooltip.
+ */
+function FoldSummary({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const tokens = text.split(SUMMARY_SEP);
+  const [keep, setKeep] = useState(tokens.length);
+  const [width, setWidth] = useState(0);
+  // Re-fit from the whole text when the sheet's width changes (296 px, 280 at 1280 to 1439).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let w = el.parentElement?.clientWidth ?? 0;
+    const ro = new ResizeObserver(() => {
+      const now = el.parentElement?.clientWidth ?? 0;
+      if (now !== w) {
+        w = now;
+        setKeep(tokens.length);
+        setWidth(now);
+      }
+    });
+    if (el.parentElement) ro.observe(el.parentElement);
+    return () => ro.disconnect();
+  }, [tokens.length]);
+  // Drop one token at a time until it fits (a summary holds at most three, so this settles within a few layouts); a
+  // new width starts again from the whole text.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && keep > 0 && el.scrollWidth > el.clientWidth + 0.5) setKeep(keep - 1);
+  }, [keep, text, width]);
+  const shown = fitSummary(tokens, keep);
+  return (
+    <span ref={ref} className="sum" title={shown === text ? undefined : text} data-testid="editor-fold-summary" data-fit={shown === text ? "whole" : "dropped"}>
+      {shown}
+    </span>
   );
 }

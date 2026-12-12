@@ -233,3 +233,60 @@ export function duplicateOps(scene: Scene, ids: readonly string[], offset = { x:
   }
   return { ops, ids: roots.map((id) => made.get(id)!) };
 }
+
+/** Where a row dropped in the Layers panel lands relative to the row under it: above it, below it, or into it (a frame). */
+export type TreeDrop = "above" | "below" | "inside";
+
+/**
+ * The ops of dragging layer `id` in the Layers panel onto the row of `target` (WF-3, DR-3): one atomic `move` (parent and
+ * place in one op, WF-1) and, when the parent changes, a box rebased on the new parent so the layer keeps its place on the
+ * canvas. The panel lists topmost first, so "above" a row is the next place up in its parent's children. A note stays on
+ * the canvas (DR-13); a layer never goes under itself. Empty when nothing would change.
+ */
+export function treeDropOps(scene: Scene, id: string, target: string, where: TreeDrop): SceneOp[] {
+  const l = scene.layers[id];
+  const t = scene.layers[target];
+  if (!l || !t || id === target) return [];
+  let parent: string | null;
+  let index: number | undefined;
+  if (where === "inside") {
+    if (t.kind !== "frame") return [];
+    parent = target;
+    index = undefined; // the top of the frame
+  } else {
+    parent = t.parent ?? null;
+    const siblings = (scene.children[parent ?? ""] ?? []).filter((c) => c !== id);
+    const at = siblings.indexOf(target);
+    index = where === "above" ? at + 1 : at;
+  }
+  if (l.kind === "note") parent = null;
+  // A frame can't go into itself or anything under it.
+  for (let up = parent; up; up = scene.layers[up]?.parent ?? null) if (up === id) return [];
+  const from = l.parent ?? null;
+  const now = (scene.children[from ?? ""] ?? []).indexOf(id);
+  if (parent === from && (index ?? (scene.children[from ?? ""] ?? []).length - 1) === now) return [];
+  const ops: SceneOp[] = [{ op: "move", id, parent, ...(index !== undefined ? { index } : {}) }];
+  if (parent !== from) {
+    const abs = absOrigin(scene, id);
+    const base = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
+    ops.push({ op: "update", id, patch: { box: { ...l.box, x: Math.round(abs.x - base.x), y: Math.round(abs.y - base.y) } } });
+  }
+  return ops;
+}
+
+/** The ops of hiding or locking the layers `ids` (⇧⌘H, ⇧⌘L, the Layers row's eye and lock): all on if any is off, else all off. */
+export function toggleFlagOps(scene: Scene, ids: readonly string[], flag: "hidden" | "locked"): SceneOp[] {
+  const ls = live(scene, ids).map((id) => scene.layers[id]!);
+  if (!ls.length) return [];
+  const on = ls.some((l) => !l[flag]);
+  return ls.map((l) => (on ? { op: "update", id: l.id, patch: { [flag]: true } } : { op: "update", id: l.id, patch: {}, unset: [flag] }));
+}
+
+/** The op of renaming a layer; an empty name goes back to its kind. */
+export function renameOps(scene: Scene, id: string, name: string): SceneOp[] {
+  const l = scene.layers[id];
+  if (!l) return [];
+  const n = name.trim();
+  if ((l.name ?? "") === n) return [];
+  return [n ? { op: "update", id, patch: { name: n } } : { op: "update", id, patch: {}, unset: ["name"] }];
+}

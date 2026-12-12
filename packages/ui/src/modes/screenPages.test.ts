@@ -58,6 +58,12 @@ describe("SR-6 screen pages", () => {
     );
     await expect(makeScreenPage({ name: "Pricing" }, ok as unknown as typeof fetch)).resolves.toMatchObject({ ok: true, route: "/pricing" });
     expect(ok).toHaveBeenCalledWith("/api/drafts/make-page", expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Pricing" }) }));
+    // An HTML/CSS project's "Add to the menu" (C07, #1452) goes in the same request: one step.
+    await makeScreenPage({ name: "Pricing", route: "/pricing", menu: true }, ok as unknown as typeof fetch);
+    expect(ok).toHaveBeenLastCalledWith(
+      "/api/drafts/make-page",
+      expect.objectContaining({ body: JSON.stringify({ name: "Pricing", route: "/pricing", menu: true }) }),
+    );
     const no = vi.fn(
       async () => new Response(JSON.stringify({ ok: false, reason: "no-router", error: "This app has no router config inspa can read" }), { status: 422 }),
     );

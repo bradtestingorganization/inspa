@@ -227,7 +227,7 @@ export function addFontToCss(css: string, font: FontCssInput): string {
     if (out[i] === "{") depth++;
     else if (out[i] === "}" && --depth === 0) {
       const before = out.slice(0, i).replace(/\s*$/, "");
-      return `${before}\n\n  /* Added with Inspa (#341) */\n${decl}\n${out.slice(i)}`;
+      return `${before}\n\n  /* Added with Inspa */\n${decl}\n${out.slice(i)}`;
     }
   }
   throw new FontError("Couldn't find the end of the :root block in the tokens file");

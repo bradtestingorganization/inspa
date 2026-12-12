@@ -36,6 +36,25 @@ export const AskFirstRulesSchema = z.object({
   lockedElements: z.boolean(),
 });
 
+/** The composer's permission mode (E10 › CM-3e): Ask before edits, Visual only, Auto. */
+export const RunModeSchema = z.enum(["ask", "visual", "auto"]);
+
+/**
+ * A run's leash (#1009, E10 › CM-3e): sent with `POST /api/edit` and `POST /api/variants` as `mode`, it overrides the
+ * project's `.inspa/controls.json` for that run only and is never written to disk. A mode (core `leashFor`: `ask`
+ * holds every run that changes a file, `visual` is Visual only with at most 5 files, `auto` drops the behaviour hold),
+ * or the controls themselves; a field left out keeps the project's value.
+ */
+export const RunLeashSchema = z.union([
+  RunModeSchema,
+  z
+    .object({
+      visualOnly: z.boolean().optional(),
+      approval: z.object({ maxFiles: AskFirstRulesSchema.shape.maxFiles }).strict().optional(),
+    })
+    .strict(),
+]);
+
 /** A run id: the edit's `jobId` (`refs/inspa/runs/<id>`). The one run id schema; the run record (`../run.ts`) uses it too. */
 export const RunIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/);
 

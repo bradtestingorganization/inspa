@@ -17,6 +17,7 @@ import {
   describeOpenPlan,
   EditPlanError,
   OpenPlanMissing,
+  openRunUnsupported,
   parseOpenPlan,
   type AgentAdapter,
   type EditTask,
@@ -162,7 +163,7 @@ export async function planOpenEdit(opts: {
   signal?: AbortSignal;
 }): Promise<OpenEditPlan> {
   const planOpen = opts.agent.planOpen?.bind(opts.agent);
-  if (!planOpen) throw new EditPlanError(`The ${opts.agent.name} agent can't plan a prompt with nothing selected yet. Select what to change first.`);
+  if (!planOpen) throw new EditPlanError(openRunUnsupported(opts.agent.name));
   const file = opts.anchor.replace(/:\d+(?::\d+)?$/, "");
   // Only `prompt` and `openRun` are read by the plan step (buildOpenPlanPrompt, the adapters' planOpen).
   const task = { prompt: opts.prompt, openRun: opts.openRun, context: { target: { file, line: 1 } } } as unknown as EditTask;

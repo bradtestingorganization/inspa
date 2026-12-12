@@ -210,11 +210,12 @@ test("P0-8 on a run: a held step's approval card shows the screens it changes; S
   await expect(card).toHaveCount(0, { timeout: 15_000 });
 });
 
-test("P0-8: a component on one screen only shows no Used on", async ({ page }) => {
+test("P0-8: a component on one screen only shows that screen and the sentence, no screens count (V3-07, AU-6)", async ({ page }) => {
   await open(page);
   await pick(page, "s3", ".state-message", "StateMessage");
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("StateMessage", { timeout: 15_000 });
   await expect(page.getByTestId("editor-design-layout")).toBeVisible();
-  await expect(page.getByTestId("editor-inspector-usedon")).toHaveCount(0);
+  await expect(page.getByTestId("editor-inspector-usedon").getByTestId("editor-usedon-screen")).toHaveCount(1);
+  await expect(page.getByTestId("editor-usedon-sentence")).toBeVisible();
   await expect(page.getByTestId("editor-usedon-changes")).toHaveCount(0);
 });

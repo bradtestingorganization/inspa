@@ -30,6 +30,7 @@ export const CommandGroupSchema = z.enum([
   "project",
   "runs",
   "questions",
+  "coordination",
   "events",
   "frames",
   "app",

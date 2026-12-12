@@ -1,5 +1,6 @@
 /**
- * The selection chip's label (master doc › E06 Overlay, OV-3): "Its label crossfades 80 ms; width changes are instant."
+ * The selection's name tab (master doc › V3-03 Selection › Name tab, DOM contract `editor-selbar-tag`; #1191 retired the
+ * old `editor-selchip` id), on a live frame. Its label (master doc › E06 Overlay, OV-3): "Its label crossfades 80 ms; width changes are instant."
  * The markup is the kit's (@inspa/kit/overlay.css): when the words change, a new .k-label is keyed in and the old one
  * stays before it as .k-label-out until its animationend. The outgoing label is out of flow, so the chip takes the new
  * width in the same frame. Under reduced motion the old label goes at once (it is already invisible: the kit's
@@ -36,7 +37,7 @@ export function ChipLabel({ text, instant = false, children }: { text: string; i
         <span
           key={`out-${state.out.key}`}
           className="k-label k-label-out"
-          data-testid="editor-selchip-out"
+          data-testid="editor-selbar-tag-out"
           onAnimationEnd={() => setState((s) => ({ ...s, out: null }))}
         >
           {state.out.text}
@@ -79,7 +80,7 @@ export function SelectionChip({
   const stateAttr = state ? { "data-state": state } : {};
   if (!onShow)
     return (
-      <div className={className} data-testid="editor-selchip" {...lockAttr} {...stateAttr}>
+      <div className={className} data-testid="editor-selbar-tag" {...lockAttr} {...stateAttr}>
         {label}
       </div>
     );
@@ -88,7 +89,7 @@ export function SelectionChip({
       type="button"
       tabIndex={-1}
       className={`${className} ed-selchip-btn`}
-      data-testid="editor-selchip"
+      data-testid="editor-selbar-tag"
       title="Show in Layers"
       onClick={onShow}
       {...lockAttr}

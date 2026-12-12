@@ -10,7 +10,7 @@
 //   6. Esc leaves the bar, and a second Esc clears the selection.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -39,12 +39,43 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+// Each test starts on an empty canvas. Drawings are saved in the canvas document behind `/api/draft-scene` (the explore
+// ref on this repo, #1150), not only in `workspace.scene`: clearing that alone left the rectangle drawn by "a drawn
+// rectangle gets the shape bar" over the pills when a later test ran on the same server, so no hover came (#1498, as
+// #1254 was for editor-explore-frame). A drawing is saved a moment (400 ms) after it is made, so a test's last save can
+// still be on its way when it ends: afterEach blocks the page's further saves and waits out the ones already sent, so
+// none lands after the next test's clear.
+const isSave = (r: Request) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/draft-scene";
+const savesInFlight = new WeakMap<Page, Set<Request>>();
+
 test.beforeEach(async ({ page, request }) => {
+  const inFlight = new Set<Request>();
+  savesInFlight.set(page, inFlight);
+  page.on("request", (r) => void (isSave(r) && inFlight.add(r)));
+  page.on("requestfinished", (r) => void inFlight.delete(r));
+  page.on("requestfailed", (r) => void inFlight.delete(r));
+  const origin = new URL(baseUrl).origin;
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
   const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
   delete ws.scene;
-  await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws });
+  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin } });
+  expect(put.ok(), await put.text()).toBe(true);
+  const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
+    data: { scene: { version: 1, layers: [] } },
+    headers: { origin },
+  });
+  expect(cleared.ok(), await cleared.text()).toBe(true);
   await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
+});
+
+test.afterEach(async ({ page }) => {
+  // A save still waiting on its 400 ms timer is refused here, so it never reaches the server; one already sent is
+  // waited for until its response is back (the server has written it), so the next test's clear comes after it.
+  await page.route((url) => url.pathname === "/api/draft-scene", (route) =>
+    route.request().method() === "PUT" ? route.abort() : route.continue(),
+  );
+  const inFlight = savesInFlight.get(page);
+  if (inFlight) await expect.poll(() => inFlight.size, { message: "draft-scene saves still in flight" }).toBe(0);
 });
 
 const bar = (page: Page) => page.getByTestId("editor-selbar");
@@ -82,22 +113,27 @@ async function centre(page: Page, css: string, n = 0) {
 }
 
 async function click(page: Page, css: string, opts: { deep?: boolean; shift?: boolean; n?: number } = {}) {
-  // The camera fits the frame when it opens: wait for the element to stop moving, then press where it settled.
-  let c = await centre(page, css, opts.n ?? 0);
-  await expect
-    .poll(async () => {
-      await page.waitForTimeout(120);
-      const d = await centre(page, css, opts.n ?? 0);
-      const moved = Math.hypot(d.x - c.x, d.y - c.y);
-      c = d;
-      return moved;
-    })
-    .toBeLessThan(0.5);
   const mods = [...(opts.deep ? (["Control"] as const) : []), ...(opts.shift ? (["Shift"] as const) : [])];
   for (const m of mods) await page.keyboard.down(m);
-  // The hover is the overlay's proof that it has the frame's boxes under the pointer.
-  await page.mouse.move(c.x, c.y);
-  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  // #1521: under CI load the camera can still move after one quiet 120 ms window (the frame's fit lands late), so the
+  // pointer ended up off the element and no further move came to hover it. Measure, settle and move again until it hovers.
+  await expect(async () => {
+    // The camera fits the frame when it opens: wait for the element to stop moving, then press where it settled.
+    let c = await centre(page, css, opts.n ?? 0);
+    await expect
+      .poll(async () => {
+        await page.waitForTimeout(120);
+        const d = await centre(page, css, opts.n ?? 0);
+        const moved = Math.hypot(d.x - c.x, d.y - c.y);
+        c = d;
+        return moved;
+      })
+      .toBeLessThan(0.5);
+    // The hover is the overlay's proof that it has the frame's boxes under the pointer.
+    await page.mouse.move(c.x + 1, c.y);
+    await page.mouse.move(c.x, c.y);
+    await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
   for (const m of mods) await page.keyboard.up(m);
@@ -176,7 +212,7 @@ test("Select parent goes up a layer, by the button and by ⇧↑, and is not the
   await expect(up).toBeVisible();
   const before = await up.textContent();
   expect(before).toMatch(/^↑ \S+/);
-  const chip = page.getByTestId("editor-selchip");
+  const chip = page.getByTestId("editor-selbar-tag");
   const was = await chip.textContent();
   await up.click();
   await expect(chip).not.toHaveText(was!);
@@ -317,7 +353,7 @@ test("#1158: by keyboard too, Esc closes the menu (from an item or from ⋯) and
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(ctl(page, "more")).toBeFocused();
-  // Space presses ⋯ and leaves focus on it (↵ on a component is OV-10's "enter the instance"); Esc from there.
+  // Space presses ⋯ and leaves focus on it; Esc from there.
   await page.keyboard.press(" ");
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
@@ -326,6 +362,57 @@ test("#1158: by keyboard too, Esc closes the menu (from an item or from ⋯) and
   await expect(bar(page)).toBeVisible();
   await expect(page.getByTestId("editor-sel")).toBeVisible();
   await expect(page.getByTestId("editor-inspector")).toBeVisible();
+});
+
+test("#1333: ↵ on a bar button presses it with a component selected, and doesn't enter the instance", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  // V3-04 › Keys: on chrome, ↵ belongs to the focused control.
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await expect(ctl(page, "more")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  // From the canvas, ↵ on the component still enters it (OV-10).
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+});
+
+test("#1333: inside an instance, Esc from the bar takes one rung a press: the menu, then the bar, then the boundary", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  await expect(bar(page)).toBeVisible();
+  const menu = bar(page).getByRole("menu");
+  await page.keyboard.press("Alt+Tab");
+  await page.keyboard.press("End");
+  await expect(ctl(page, "more")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  // Rung 1: the menu closes; still inside, focus back on ⋯.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(ctl(page, "more")).toBeFocused();
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  // Then Esc leaves the bar for the canvas, still inside.
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  // Then the canvas's Esc leaves the boundary; the selection stays.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
 });
 
 test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write the layer, one undo step each, and the keys work", async ({ page }) => {

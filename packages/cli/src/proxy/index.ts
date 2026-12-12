@@ -132,7 +132,7 @@ import {
 } from "./fixtures.js";
 import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
-import { type AppSignalListener, createSseTap, isWebpackHotMiddleware, redirectRoute, safeSignal } from "./app-signals.js";
+import { type AppSignalListener, createSseTap, isWebpackHotMiddleware, offsiteRedirect, redirectRoute, safeSignal } from "./app-signals.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
@@ -828,7 +828,9 @@ function signalResponse(listener: AppSignalListener, req: IncomingMessage, up: I
   const location = first(up.headers.location);
   if (status >= 300 && status < 400 && location) {
     const sent = rewriteLocation(location, { target, browserHost });
-    safeSignal(listener, { kind: "redirect", from, to: redirectRoute(sent, from, browserHost), status });
+    const to = redirectRoute(sent, from, browserHost);
+    const away = to === null ? offsiteRedirect(sent, from, browserHost) : null;
+    safeSignal(listener, away ? { kind: "redirect", from, to, status, provider: away.provider, offsite: away.path } : { kind: "redirect", from, to, status });
   } else if (status >= 200 && status < 300 && /^text\/html\s*(;|$)/i.test(first(up.headers["content-type"]).trim())) {
     safeSignal(listener, { kind: "page", route: from, status });
   }
