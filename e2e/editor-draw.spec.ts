@@ -791,7 +791,7 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
 // arrange command is in ⌘K with its key.
 test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into another frame, ⌥-drag copies, arrange from ⌘K", async ({
   page,
-}) => {
+}, info) => {
   await open(page);
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   const cx = f!.x + f!.width / 2;
@@ -832,6 +832,13 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   await page.keyboard.press("Enter");
   await expect.poll(picked).toEqual([r2]);
   await expect(page.getByTestId("editor-draw-handles")).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({
+      path: info.outputPath(`wf3-enter-walks-in-${scheme}.png`),
+    });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
   await page.keyboard.press("Tab");
   await expect.poll(picked).toEqual([r1]);
   await page.keyboard.press("Shift+Tab");
@@ -850,6 +857,9 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   await page.keyboard.press("ControlOrMeta+v");
   await expect(rects).toHaveCount(3);
   const pasted = (await picked())[0];
+  await page.screenshot({
+    path: info.outputPath("wf3-pasted-into-other-frame-light.png"),
+  });
   expect(pasted).not.toBe(r1);
   expect(
     await el(pasted).evaluate((e) =>
@@ -915,6 +925,16 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
       new RegExp(`\\(${key!.replace(/[[\]]/g, "\\$&")}\\)$`),
     );
   }
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("/align");
+  // Polish evidence: the arrange rows with their keys, light and dark.
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({
+      path: info.outputPath(`wf3-arrange-commands-${scheme}.png`),
+    });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("/align-left");
   await page.getByTestId("composer-row-command-align-left").click();
