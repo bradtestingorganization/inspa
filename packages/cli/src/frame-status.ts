@@ -9,7 +9,9 @@
  *   (a 2xx HTML answer once signed in) sets it back to `live`. A redirect to another origin (an identity provider,
  *   http or https) whose path is a sign-in path by the default segments (`/oauth/authorize`, `/o/oauth2/auth`,
  *   `/login`) is one too: `provider` is that origin and `to` the path and query there. The app's own `signInRoutes`
- *   are not matched on another origin.
+ *   are not matched on another origin. A client-side redirect (the app's own pushState / replaceState after load, no
+ *   3xx) comes as the editor's `navigated { from, to }` report: into a sign-in route sets that one frame to
+ *   `sign-in { from, to }`, and moving on from it to a page that isn't one sets it back to `live`.
  *
  * Frame ids are the canvas screens' ids and, for a report, the editor's frames made from a screen
  * (`<screen>~state-…`, `~size-…`, `~theme-…`, `~pin-…`: Spread and pinned state frames, FR-7 and FR-10, which the
@@ -396,6 +398,15 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     if (closed) return now ?? { kind: "live" };
     if (status.kind === "live") {
       if (now?.kind === "crashed") setFrame(frameId, status);
+    } else if (status.kind === "navigated") {
+      // A client-side redirect (pushState / replaceState after load, no 3xx): into a sign-in route is a sign-in for
+      // this frame; out of one to a page that isn't is the frame signed in again.
+      if (now?.kind === "snapshot") return now;
+      if (!isSignInRoute(status.from, extra) && isSignInRoute(status.to, extra)) {
+        setFrame(frameId, { kind: "sign-in", from: status.from, to: status.to });
+      } else if (now?.kind === "sign-in" && !now.provider && !isSignInRoute(status.to, extra)) {
+        setFrame(frameId, { kind: "live" });
+      }
     } else if (now?.kind !== "snapshot") {
       const { source, ...rest } = status;
       const file = source ? projectFile(source.file, opts.root) : null;

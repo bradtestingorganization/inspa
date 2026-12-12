@@ -83,6 +83,16 @@ describe("POST /api/frames/status (FR-8, #442)", () => {
     expect((await report({ frameId: "nope~state-empty", status: CRASH })).status).toBe(404);
   });
 
+  it("a client-side move to /login is a sign-in for that frame; a full URL is no route (#951)", async () => {
+    const res = await report({ frameId: "invoices", status: { kind: "navigated", from: "/invoices", to: "/login" } });
+    expect(res.status).toBe(200);
+    const signIn = { kind: "sign-in", from: "/invoices", to: "/login" };
+    expect(await res.json()).toEqual({ ok: true, frameId: "invoices", status: signIn });
+    expect(events).toEqual([{ type: "frames.status.changed", frameId: "invoices", status: signIn }]);
+    const offsite = await report({ frameId: "invoices", status: { kind: "navigated", from: "/invoices", to: "https://id.example.com/login" } });
+    expect(offsite.status).toBe(400);
+  });
+
   it("a live report clears the crash", async () => {
     await report({ frameId: "invoices", status: CRASH });
     const res = await report({ frameId: "invoices", status: { kind: "live" } });

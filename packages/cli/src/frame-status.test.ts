@@ -300,6 +300,37 @@ describe("sign-in (FR-8, #442)", () => {
   });
 });
 
+describe("client-side sign-in redirects (FR-8, #951)", () => {
+  const nav = (frameId: string, from: string, to: string) => tracker.report({ frameId, status: { kind: "navigated", from, to } });
+
+  it("a pushState from a frame's page to /login sets that frame to sign-in { from, to }, and moving on from it sets it back to live", async () => {
+    expect(await nav("invoices", "/invoices", "/login?next=%2Finvoices")).toEqual({ kind: "sign-in", from: "/invoices", to: "/login?next=%2Finvoices" });
+    // Only the frame that went: the other frames of the route are untouched.
+    expect(tracker.status("main-invoices")).toBeUndefined();
+    // Still on a sign-in step (a second factor): no change.
+    expect(await nav("invoices", "/login?next=%2Finvoices", "/login/verify")).toEqual({ kind: "sign-in", from: "/invoices", to: "/login?next=%2Finvoices" });
+    // Signed in: the app sends it back.
+    expect(await nav("invoices", "/login/verify", "/invoices")).toEqual({ kind: "live" });
+    expect(frameEvents().map((e) => [e.frameId, e.status])).toEqual([
+      ["invoices", { kind: "sign-in", from: "/invoices", to: "/login?next=%2Finvoices" }],
+      ["invoices", { kind: "live" }],
+    ]);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+  });
+
+  it("other client-side moves change nothing; a state frame takes it; unknown frames and a snapshot don't", async () => {
+    expect(await nav("invoices", "/invoices", "/customers")).toEqual({ kind: "live" });
+    expect(await nav("settings", "/login", "/auth/callback")).toEqual({ kind: "live" });
+    expect(await nav("invoices~state-empty", "/invoices", "/sign-in")).toEqual({ kind: "sign-in", from: "/invoices", to: "/sign-in" });
+    expect(await nav("nope", "/invoices", "/login")).toBeNull();
+    await app.stop();
+    await navigate(proxy, "/invoices");
+    await until(() => tracker.status("invoices")?.kind === "snapshot", "snapshot");
+    await tracker.idle();
+    expect(await nav("invoices", "/invoices", "/login")).toMatchObject({ kind: "snapshot" });
+  });
+});
+
 describe("snapshot (FR-8, #442)", () => {
   it("stopping the fake app sets every frame to snapshot { reason: app-stopped } with its last picture's time, and live once it is back", async () => {
     const ws = await viteSocket(proxy);

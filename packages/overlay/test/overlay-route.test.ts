@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installOverlay, type OverlayHandle } from "../src/client.js";
+import { RouteMessageSchema } from "@inspa/protocol";
 import { isAppPath, type OverlayToUiMessage } from "../src/protocol.js";
 
 describe("Pages (#264): routes in the overlay", () => {
@@ -40,6 +41,16 @@ describe("Pages (#264): routes in the overlay", () => {
     window.history.pushState(null, "", "/customers");
     // Poll for the report instead of sleeping a fixed time (#539).
     await vi.waitFor(() => expect(routes()).toEqual(["/customers"]), { timeout: 5000, interval: 10 });
+  });
+
+  it("a pushState to /login after load is reported with the page it left, for a client-side sign-in redirect (FR-8, #951)", async () => {
+    window.history.pushState(null, "", "/login?next=%2Finvoices");
+    await vi.waitFor(() => expect(routes()).toEqual(["/login"]), { timeout: 5000, interval: 10 });
+    const msg = sent.find((m) => m.type === "inspa:route") as { url: string; from?: string };
+    expect(new URL(msg.url).pathname + new URL(msg.url).search).toBe("/login?next=%2Finvoices");
+    expect(new URL(msg.from!).pathname).toBe("/invoices");
+    // The message is still a valid `inspa:route` for the protocol.
+    expect(RouteMessageSchema.safeParse(msg).success).toBe(true);
   });
 
   it("a selection made right after the app changed its URL is preceded by the new route, without waiting for the check", () => {

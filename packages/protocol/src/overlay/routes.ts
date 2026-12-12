@@ -31,6 +31,8 @@ export const RouteMessageSchema = z.object({
   version: VersionSchema,
   /** `location.href` of the app. */
   url: z.string(),
+  /** The `location.href` it left, when the overlay saw one (FR-8: a client-side redirect to sign-in is `from` → `url`). */
+  from: z.string().optional(),
 });
 export type RouteMessage = z.infer<typeof RouteMessageSchema>;
 
