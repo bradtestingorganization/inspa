@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { clearComponentCache, componentCatalog, componentDetail, componentScanParses } from "./components.js";
+import { clearComponentCache, componentCatalog, componentDetail, componentScanParses, warmComponentScan } from "./components.js";
 
 const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 const dirs: string[] = [];
@@ -166,5 +166,37 @@ describe("component catalog cache (#958)", () => {
     expect(componentCatalog(root)[0]!.props.length).toBeGreaterThan(0);
     componentDetail(root, "Comp0")!.callSites.length = 0;
     expect(componentDetail(root, "Comp0")!.callSites.length).toBeGreaterThan(0);
+  });
+});
+
+describe("warmComponentScan (#1285)", () => {
+  it("parses the project in slices, never holding the event loop for the whole scan, and the catalog then reads the cache", async () => {
+    const root = generateApp(150); // 301 files
+    clearComponentCache(root);
+    // Something else that wants the event loop while the scan runs (a designer's text lookup).
+    let ticks = 0;
+    let longest = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+      ticks++;
+    }, 0);
+    last = performance.now();
+    await warmComponentScan(root, 2);
+    clearInterval(timer);
+    expect(componentScanParses(root)).toBe(301);
+    expect(ticks).toBeGreaterThan(1); // other work ran during the scan
+    const parsed = componentScanParses(root);
+    const cached = componentCatalog(root);
+    expect(componentScanParses(root)).toBe(parsed); // nothing re-parsed
+    clearComponentCache(root);
+    expect(componentCatalog(root)).toEqual(cached); // same result as a scan of its own
+    expect(longest).toBeLessThan(1000);
+  });
+
+  it("never throws on a folder that is not there", async () => {
+    await expect(warmComponentScan(path.join(tmpdir(), "inspa-no-such-app-1285"))).resolves.toBeUndefined();
   });
 });

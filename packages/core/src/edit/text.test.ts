@@ -2,7 +2,16 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { decodeJsxEntities, editJsxText, escapeJsxText, inspectText, readJsxText, rewriteJsxText, TextEditError, warmTextParser } from "../index.js";
+import {
+  decodeJsxEntities,
+  editJsxText,
+  escapeJsxText,
+  inspectText,
+  readJsxText,
+  rewriteJsxText,
+  TextEditError,
+  warmTextParser,
+} from "../index.js";
 
 /** Line:column (1-based) of the first `needle` in `code`. */
 function at(code: string, needle: string): [number, number] {
@@ -53,7 +62,9 @@ describe("rewriteJsxText", () => {
     const info = readJsxText(code, "a.tsx", l, c);
     expect(info).toMatchObject({ editable: true, text: "Terms & conditions apply", form: "jsx-text" });
     expect(rewrite(code, "<p>", "Terms & privacy")).toBe(`const A = () => <p>Terms & privacy</p>;\n`);
-    expect(rewrite(code, "<p>", "a < b {c} &amp; d")).toBe(`const A = () => <p>a &lt; b {"{"}c{"}"} &amp;amp; d</p>;\n`);
+    expect(rewrite(code, "<p>", "a < b {c} &amp; d")).toBe(
+      `const A = () => <p>a &lt; b {"{"}c{"}"} &amp;amp; d</p>;\n`,
+    );
   });
 
   it("round-trips through escape and decode", () => {
@@ -62,8 +73,12 @@ describe("rewriteJsxText", () => {
   });
 
   it("rewrites a string literal in braces with its own quote style", () => {
-    expect(rewrite(`const A = () => <span>{'Save'}</span>;`, "<span>", "Save draft")).toBe(`const A = () => <span>{'Save draft'}</span>;`);
-    expect(rewrite(`const A = () => <span>{"Save"}</span>;`, "<span>", `Say "hi"`)).toBe(`const A = () => <span>{"Say \\"hi\\""}</span>;`);
+    expect(rewrite(`const A = () => <span>{'Save'}</span>;`, "<span>", "Save draft")).toBe(
+      `const A = () => <span>{'Save draft'}</span>;`,
+    );
+    expect(rewrite(`const A = () => <span>{"Save"}</span>;`, "<span>", `Say "hi"`)).toBe(
+      `const A = () => <span>{"Say \\"hi\\""}</span>;`,
+    );
   });
 
   it("ignores comments and whitespace-only lines between the tags", () => {

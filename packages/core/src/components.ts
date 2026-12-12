@@ -656,6 +656,31 @@ function scan(root: string, config: InspaConfig): Scan {
 }
 
 /** All components in the app with props and usage counts; shared components first, then by folder and name. */
+/**
+ * Fill the component scan's per-file cache, yielding to the event loop every few milliseconds (#1285), so the first
+ * catalog read of a project (the editor asks for it while the app's screens load) does not hold the server up for the
+ * whole parse: on a busy hosted runner that held a designer's first text lookup for seconds. {@link componentCatalog}
+ * and {@link componentDetail} then answer from the cache. Same files and results as their own scan; never throws.
+ */
+export async function warmComponentScan(root: string, sliceMs = 8): Promise<void> {
+  const abs = path.resolve(root);
+  const cache = scanCache(abs);
+  let since = performance.now();
+  try {
+    for (const f of walkProjectFiles(abs)) {
+      if (!SOURCE_FILE.test(f) || SKIP_FILE.test(f)) continue;
+      const rel = toPosix(path.relative(abs, f));
+      cache.get(f, (dep) => scanFile(abs, f, rel, dep));
+      if (performance.now() - since >= sliceMs) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        since = performance.now();
+      }
+    }
+  } catch {
+    /* best effort: the synchronous scan reports any real error */
+  }
+}
+
 export function componentCatalog(root: string, config: InspaConfig = loadConfig(root)): CatalogComponent[] {
   const { components, callSites } = scan(root, config);
   // Copies, so a caller that mutates the result cannot corrupt the cache.
