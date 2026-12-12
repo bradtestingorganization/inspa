@@ -25,7 +25,7 @@
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
 import { targetsNow } from "./present/targets.js";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
@@ -94,6 +94,8 @@ import { useFrameCommands } from "./frames/facts.js";
 const CLICK_SLOP = 4;
 /** Zooms this close (relative) draw the connectors the same: a settled zoom that moved less is not written again. */
 const SAME_ZOOM = 1e-3;
+/** CS-1: how long the first fit waits for the project's name (and so its saved camera) before it fits all the same. */
+const FIRST_FIT_WAIT_MS = 600;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
@@ -163,12 +165,16 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
   // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
   const refit = useRef(() => {});
-  refit.current = () => {
-    if (touched.current) return;
+  // CS-1: only the first open's own fit is fit again. A camera put back on reload ("restore") was never a fit, so
+  // nothing refits it: reload never moves the camera.
+  const stillOpenFit = useCallback(() => {
+    if (touched.current) return false;
     const cur = view.getState().camera;
     const prev = lastFit.current;
-    if (prev && (Math.abs(cur.x - prev.x) > 0.5 || Math.abs(cur.y - prev.y) > 0.5 || Math.abs(cur.zoom - prev.zoom) > 1e-4)) return;
-    fit();
+    return !!prev && Math.abs(cur.x - prev.x) <= 0.5 && Math.abs(cur.y - prev.y) <= 0.5 && Math.abs(cur.zoom - prev.zoom) <= 1e-4;
+  }, [view]);
+  refit.current = () => {
+    if (stillOpenFit()) fit();
   };
   useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext), refit);
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).
@@ -207,17 +213,27 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     };
   }, [commands, view]);
 
-  // The frames' first arrival fits them in the window, once: after that the camera is the person's.
+  // The frames' first arrival fits them in the window, once: after that the camera is the person's. CS-1: reload never
+  // moves the camera, so the fit waits for the project's name (its saved camera, put back by useCameraMemory above,
+  // places the camera first and the fit never runs), or FIRST_FIT_WAIT_MS for a host that never names one.
+  const [waited, setWaited] = useState(false);
+  const hasFrames = frames.length > 0;
+  // One wait from the frames' first arrival (not restarted by each later batch of frames).
+  useEffect(() => {
+    if (!loaded || !hasFrames || project || waited) return;
+    const t = setTimeout(() => setWaited(true), FIRST_FIT_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [loaded, hasFrames, project, waited]);
   useEffect(() => {
     if (!loaded || !frames.length || view.getState().placed) return;
-    fit();
-  }, [loaded, frames, fit, view]);
+    if (project || waited) fit();
+  }, [loaded, frames, fit, view, project, waited]);
 
   usePinKey();
   const fitKey = useDoc((s) => s.pages.fit ?? 0);
   useEffect(() => {
-    if (fitKey && !touched.current) fit();
-  }, [fitKey, fit]);
+    if (fitKey && stillOpenFit()) fit();
+  }, [fitKey, fit, stillOpenFit]);
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
@@ -405,6 +421,9 @@ function useSafeAreaCamera(
         if (pressing && !gesture() && clearOfChrome(cam, keep, s, w, band(), rows(h))) held ??= prev;
         return;
       }
+      // A panel that leaves frames wider than the new safe area fits them in it, zooming out (V3-02 MO-CV-3, #1157).
+      // CS-1 States say a panel never zooms: the two disagree, so the shipped #1157 behaviour stays until product
+      // settles it (#1526 comment).
       const to = keepInSafe(cam, framesRef.current, prev, s, w, h, keep, band(), rows(h));
       if (!to) return;
       // V3-07 MO-INS-2: deselecting (the inspector closing) keeps the camera, so a move made over a selection starts

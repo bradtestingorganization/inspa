@@ -23,7 +23,19 @@
  * chain-editing history are shared with the other edit routes (see shared.ts).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { checkpoint, handEditedFiles, editJsxText, inspectText, TextEditError, historyStep, isEditRunning, recordEdit, snapshot } from "@inspa/core";
+import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
+import {
+  checkpoint,
+  handEditedFiles,
+  editJsxText,
+  inspectText,
+  TextEditError,
+  warmTextParser,
+  historyStep,
+  isEditRunning,
+  recordEdit,
+  snapshot,
+} from "@inspa/core";
 import type { EditApiOptions } from "../edit-api.js";
 import { parseRoute } from "./request.js";
 import { sendJson, readBody, BadRequest, editState } from "./shared.js";
@@ -39,34 +51,102 @@ export function textStepPrompt(oldText: string, text: string): string {
   return `Text: "${clip(oldText)}" → "${clip(text)}"`;
 }
 
+let warmed = false;
+/** How long the server's event loop was held up, at worst, since the last `GET /api/text` (#1285). */
+let loopDelay: IntervalHistogram | undefined;
+
+/**
+ * #1285: warm the text parser once per process, off the request path, so the first `GET /api/text` (a designer's first
+ * double-click, often while the app's other screens are still compiling) does not pay for it; and start watching the
+ * event loop, so a slow answer can say whether the server was blocked.
+ */
+function warmOnce(): void {
+  if (warmed) return;
+  warmed = true;
+  setTimeout(warmTextParser, 0).unref?.();
+  try {
+    loopDelay = monitorEventLoopDelay({ resolution: 20 });
+    loopDelay.enable();
+  } catch {
+    loopDelay = undefined;
+  }
+}
+
+/**
+ * `Server-Timing` for `GET /api/text` (#1285): how long the lookup took in the server (`text`), and the longest the
+ * server's event loop was held up since the previous lookup (`loop`, when known). A slow answer seen by the editor or
+ * the compat harness then tells a slow lookup, a blocked server and a request that waited elsewhere (the browser's
+ * connection pool, a proxy) apart.
+ */
+export function textServerTiming(ms: number, loopMaxMs?: number): string {
+  const text = `text;desc="text lookup";dur=${Math.max(0, ms).toFixed(1)}`;
+  return loopMaxMs === undefined || !Number.isFinite(loopMaxMs)
+    ? text
+    : `${text}, loop;desc="longest event loop delay";dur=${Math.max(0, loopMaxMs).toFixed(1)}`;
+}
+
+/** The longest event-loop delay since the last call, in ms (the histogram's ns), then start over. */
+function takeLoopMax(): number | undefined {
+  if (!loopDelay || loopDelay.count === 0) return undefined;
+  const max = loopDelay.max / 1e6;
+  loopDelay.reset();
+  return max;
+}
+
 /** The request handler for inline text editing: `GET /api/text` and `POST /api/text-edit`; returns true when it handled the request. */
 export function createTextEditApi(opts: EditApiOptions) {
+  warmOnce();
   const st = editState(opts);
   const { history } = st;
 
-  async function handleTextEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function handleTextEdit(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
     const queuedAt = Date.now();
-    let body: { src: string; usage?: string; text: string; expect?: string; at?: string };
+    let body: {
+      src: string;
+      usage?: string;
+      text: string;
+      expect?: string;
+      at?: string;
+    };
     let route: string | undefined;
     try {
       const raw = JSON.parse(await readBody(req)) as Record<string, unknown>;
-      if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
-      if (typeof raw.src !== "string" || !raw.src.trim()) throw new BadRequest("src is required");
-      if (typeof raw.text !== "string") throw new BadRequest("text is required");
+      if (!raw || typeof raw !== "object")
+        throw new BadRequest("Body must be a JSON object");
+      if (typeof raw.src !== "string" || !raw.src.trim())
+        throw new BadRequest("src is required");
+      if (typeof raw.text !== "string")
+        throw new BadRequest("text is required");
       route = parseRoute(raw.route);
       body = {
         src: raw.src,
         text: raw.text,
-        ...(typeof raw.usage === "string" && raw.usage ? { usage: raw.usage } : {}),
+        ...(typeof raw.usage === "string" && raw.usage
+          ? { usage: raw.usage }
+          : {}),
         ...(typeof raw.expect === "string" ? { expect: raw.expect } : {}),
         ...(typeof raw.at === "string" && raw.at ? { at: raw.at } : {}),
       };
     } catch (e) {
-      const error = e instanceof BadRequest ? e.message : "Body must be JSON: { src, text }";
-      return sendJson(res, 400, { ok: false, error, reason: "invalid-request" });
+      const error =
+        e instanceof BadRequest
+          ? e.message
+          : "Body must be JSON: { src, text }";
+      return sendJson(res, 400, {
+        ok: false,
+        error,
+        reason: "invalid-request",
+      });
     }
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
-      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
+      return sendJson(res, 409, {
+        ok: false,
+        error: "Another edit is still running. Wait for it to finish.",
+        reason: "busy",
+      });
     }
     st.busy = true;
     try {
@@ -74,26 +154,38 @@ export function createTextEditApi(opts: EditApiOptions) {
       if (session) {
         try {
           if ((await handEditedFiles(session)).length) {
-            await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+            await checkpoint(session, {
+              kind: "manual",
+              summary: "Edits made outside Inspa",
+            });
           }
         } catch {
           /* best effort */
         }
       }
-      const snap = session ? undefined : await snapshot(opts.root).catch(() => undefined);
+      const snap = session
+        ? undefined
+        : await snapshot(opts.root).catch(() => undefined);
       let result;
       try {
         result = await editJsxText(opts.root, body);
       } catch (e) {
         if (e instanceof TextEditError) {
-          return sendJson(res, 422, { ok: false, error: e.message, reason: e.reason, ...(e.expr !== undefined ? { expr: e.expr } : {}) });
+          return sendJson(res, 422, {
+            ok: false,
+            error: e.message,
+            reason: e.reason,
+            ...(e.expr !== undefined ? { expr: e.expr } : {}),
+          });
         }
         throw e;
       }
       const wroteAt = Date.now();
       const prompt = textStepPrompt(result.oldText, result.text);
       const diffs = [result.diff];
-      history.add(historyStep({ prompt, src: result.src, files: [result.file], diffs }));
+      history.add(
+        historyStep({ prompt, src: result.src, files: [result.file], diffs }),
+      );
       let step: number | undefined;
       if (session) {
         try {
@@ -101,7 +193,13 @@ export function createTextEditApi(opts: EditApiOptions) {
           await checkpointDirect(
             st.timings,
             session,
-            { kind: "text", prompt, src: result.src, summary: `Changed the text in ${result.file}`, ...(route ? { route } : {}) },
+            {
+              kind: "text",
+              prompt,
+              src: result.src,
+              summary: `Changed the text in ${result.file}`,
+              ...(route ? { route } : {}),
+            },
             queuedAt,
             wroteAt,
           );
@@ -126,10 +224,17 @@ export function createTextEditApi(opts: EditApiOptions) {
     }
   }
 
-  return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+  return function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string,
+  ): boolean {
     if (path === "/api/text") {
       if (req.method !== "GET") {
-        res.writeHead(405, { allow: "GET", "content-type": "application/json" });
+        res.writeHead(405, {
+          allow: "GET",
+          "content-type": "application/json",
+        });
         res.end(JSON.stringify({ error: "Use GET" }));
         return true;
       }
@@ -140,20 +245,45 @@ export function createTextEditApi(opts: EditApiOptions) {
         return true;
       }
       const shown = q.get("text");
-      inspectText(opts.root, src, q.get("usage") || undefined, shown === null ? undefined : shown).then(
-        (info) => sendJson(res, 200, info),
-        (e: unknown) => sendJson(res, 500, { error: (e as Error).message }),
+      const started = performance.now();
+      const timed = () =>
+        res.setHeader(
+          "server-timing",
+          textServerTiming(performance.now() - started, takeLoopMax()),
+        );
+      inspectText(
+        opts.root,
+        src,
+        q.get("usage") || undefined,
+        shown === null ? undefined : shown,
+      ).then(
+        (info) => (timed(), sendJson(res, 200, info)),
+        (e: unknown) => (
+          timed(),
+          sendJson(res, 500, { error: (e as Error).message })
+        ),
       );
       return true;
     }
     if (path === "/api/text-edit") {
       if (req.method !== "POST") {
-        res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+        res.writeHead(405, {
+          allow: "POST",
+          "content-type": "application/json",
+        });
         res.end(JSON.stringify({ error: "Use POST" }));
         return true;
       }
       handleTextEdit(req, res).catch((e: unknown) => {
-        if (!res.headersSent) sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "text-edit-failed" }));
+        if (!res.headersSent)
+          sendJson(
+            res,
+            ...failure(e, {
+              ok: false,
+              error: (e as Error).message,
+              reason: "text-edit-failed",
+            }),
+          );
       });
       return true;
     }
