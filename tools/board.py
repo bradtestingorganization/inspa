@@ -74,8 +74,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # red was the decisions.test.ts timing flake #1316 fixed. That window is open again. What slips through it shows up in
 # main-e2e (every 2 h: e2e, unit, perf) and in the next overlapping PR's merge-check on main plus that PR, which is
 # held, not sent back, while base_red says main is red. With one run per head, a green PR that main outran has no
-# budget left, so it is never a batch mate (#655) and batches no longer form; the batch code stays for a higher cap.
-# Raise this back to 2 if `--merge-check` shows a red on main that a recheck would have caught.
+# budget left, so it is never a batch mate (#655). Since #1642 a head's FIRST check is the batch instead: a green PR
+# that needs a check and has none yet is a batch mate, so two or more such PRs on the same main share one run (up to
+# MAX_BATCH) without raising this cap. A red batch sends its members back to a run of their own (red_last below),
+# which the budget never blocks. Raise this back to 2 if `--merge-check` shows a red on main that a recheck would have
+# caught.
 MAX_CHECKS = 1
 COMPARE_FILE_CAP = 300  # GitHub's compare reply lists at most this many files; a full list may be cut, so it overlaps
 LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
@@ -931,7 +934,7 @@ def still_free(mates: list[tuple[int, str]], base: str, tip: str) -> list[tuple[
             k = latest_check(check_history(m), head)
         except RuntimeError:
             continue
-        if k and k["base"] != tip:
+        if not k or k["base"] != tip:  # #1642: a mate with no check yet is free until a marker names it
             out.append((m, head))
     return out
 
@@ -1017,9 +1020,11 @@ def taken(n: int, sha: str, base: str, tip: str) -> bool:
 
 def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
     """The other open PRs that wait on a check now (#655), [(pr, head)], at most MAX_BATCH - 1, lowest numbers first:
-    green on their own CI, their head's latest merge-check green but on an older main than `tip`, something
-    overlapping has landed since, budget left, and no red batch for that head. Those would each dispatch a run of
-    their own on their next pr-merge; one batch run covers them all. Anything unreadable leaves that PR out."""
+    green on their own CI, no red batch for that head, and either (#1642) no merge-check for that head yet while
+    `base` moved since its base in a package it touches or depends on (its first pr-merge would dispatch a run of its
+    own), or its head's latest merge-check green but on an older main than `tip`, something overlapping has landed
+    since, and budget left. Those would each dispatch a run of their own on their next pr-merge; one batch run covers
+    them all. Anything unreadable leaves that PR out."""
     out = []
     try:
         open_prs = sorted(prs(), key=lambda p: p["number"])
@@ -1038,7 +1043,18 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
         try:
             hist = check_history(m)
             k = latest_check(hist, head)
-            if not k or k["base"] == tip or head in hist["batch_red_heads"]:
+            if head in hist["batch_red_heads"]:
+                continue
+            if not k:
+                # #1642: no check of its own yet. It is a mate when it is green and its first pr-merge would dispatch
+                # a run (main moved since its base where it overlaps): the batch is that first run, so the one-run
+                # budget (MAX_CHECKS) is not raised. Only a red batch hides a run from latest_check: left out above.
+                if verdict(checks_of(head))[0] != "GREEN" or not overlap_with_base(m, head, base)[1] \
+                        or gh("GET", R(f"pulls/{m}")).get("mergeable") is False:  # its own pr-merge sends it back
+                    continue
+                out.append((m, head))
+                continue
+            if k["base"] == tip:
                 continue
             used = [c for c in hist["checks"] if c["head"] == head and (c["head"], c["base"]) not in hist["main_red"]]
             if len(used) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
