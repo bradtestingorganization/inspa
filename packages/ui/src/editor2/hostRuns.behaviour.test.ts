@@ -55,7 +55,6 @@ const withoutControls = async (f: () => Promise<void>) => {
 };
 
 describe("CM-9: the Behaviour change flag on the run", () => {
-
   it("Auto: a behaviour change lands, still flagged", () =>
     withoutControls(async () => {
       const held = { approve: async () => undefined, reject: async () => undefined };
