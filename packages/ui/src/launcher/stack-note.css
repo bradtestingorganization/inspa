@@ -4,10 +4,9 @@
 .ipl-note-fix { margin: 0; color: var(--ip-text-2); font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); overflow-wrap: anywhere; }
 .ipl-note-fix code { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-text); }
 .ipl-note-change { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; }
-.ipl-note-change[open] > .ipl-note-summary { margin-bottom: var(--ip-space-8); }
 .ipl-note-summary { width: max-content; min-height: 24px; cursor: pointer; color: var(--ip-text); font-size: var(--ip-fs-sm); line-height: 24px; border-radius: var(--ip-radius-sm); }
 .ipl-note-init {
-  margin: var(--ip-space-8) 0 0; max-height: 40vh; overflow: auto; padding: var(--ip-space-8) var(--ip-space-12);
+  margin: 0; max-height: 40vh; overflow: auto; padding: var(--ip-space-8) var(--ip-space-12);
   border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); background: var(--ip-bg-raised); color: var(--ip-text);
   font-family: var(--ip-mono); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-md); white-space: pre; tab-size: 2;
 }
