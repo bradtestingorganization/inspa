@@ -229,8 +229,13 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 
   usePinKey();
   const fitKey = useDoc((s) => s.pages.fit ?? 0);
+  // Only a new fit key fits (#1230): `fit` changes with every change to the frames, and re-running on that refitted an
+  // untouched camera whenever a screen was found after the first open (discovery never moves the camera, CS-1).
+  const fitted = useRef(0);
   useEffect(() => {
-    if (fitKey && stillOpenFit()) fit();
+    if (!fitKey || fitKey === fitted.current) return;
+    fitted.current = fitKey;
+    if (stillOpenFit()) fit();
   }, [fitKey, fit, stillOpenFit]);
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
