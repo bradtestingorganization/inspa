@@ -242,6 +242,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
   }, [api, doc, query, save]);
 
   // SR-6 (#1386): a run that added pages (an open or project-level prompt) gets a screen per new page, below the others.
+  // No refit (CS-1): a screen found mid-session never moves the camera.
   useEffect(() => {
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     const on = (e: Event) => {
@@ -249,7 +250,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       const routes = Array.isArray(added) ? added.filter((r): r is string => typeof r === "string" && r.startsWith("/")) : [];
       if (!routes.length) return;
       void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-        .then(([list, url]) => save((ws) => withAddedScreens(ws, routes), url, list.routes, true))
+        .then(([list, url]) => save((ws) => withAddedScreens(ws, routes), url, list.routes))
         .catch(() => undefined);
     };
     window.addEventListener(ROUTES_ADDED_EVENT, on);
