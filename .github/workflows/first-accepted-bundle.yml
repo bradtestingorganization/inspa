@@ -51,9 +51,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       # The desktop bundle's resources for this Mac (Node runtime + app/), checked outside the repo by the script's
-      # own step 4 and held to its 280 MiB budget. --no-build: the step above built dist/.
+      # own step 4 and held to its 280 MiB budget. --no-build: the step above built dist/. --no-sample: the spec opens
+      # the Vite and Next fixtures, not the bundled sample (ON-5), whose macOS setup check failed with no output on
+      # #1804's first run (see #1530); the sample's own check stays in desktop.yml.
       - name: Desktop bundle resources
-        run: node apps/desktop/scripts/bundle-runtime.mjs --no-build
+        run: node apps/desktop/scripts/bundle-runtime.mjs --no-build --no-sample
       - id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
