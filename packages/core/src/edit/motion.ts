@@ -33,7 +33,7 @@ import { rewriteClassList } from "../tailwind/classes.js";
 import { detectTailwind, themeFrom } from "../tailwind/theme.js";
 import { tokenSourceFiles } from "../token-refs.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
-import { appendDeclaration, declarationsOf, topLevelRules, type TopRule } from "./style-rule.js";
+import { appendDeclaration, declarationsOf, topLevelRules, type Declaration, type TopRule } from "./style-rule.js";
 import { findJsxElement } from "./text.js";
 
 export interface MotionTransition {
@@ -43,6 +43,8 @@ export interface MotionTransition {
   /** A CSS easing (`ease-out`, `cubic-bezier(…)`, `linear(…)`, `var(--ease-out)`), or a POL-Motion spring (`spring.pick`). */
   easing: string;
   delayMs: number;
+  /** `allow-discrete` lets `display` and `overlay` transition (exit animations, MO-3). */
+  behavior?: "allow-discrete";
 }
 
 export type MotionState = "hover" | "active" | "focusVisible";
@@ -64,6 +66,49 @@ export interface MotionRead {
   writable: boolean;
   /** Why it can't be written, in plain words. */
   why?: string;
+  /** The enter animation (MO-3): where the element starts when it appears. */
+  enter: MotionEnter;
+  /** The exit animation (MO-3): where it ends as it hides. Only for elements CSS hides. */
+  exit: MotionExit;
+}
+
+/** POL-Motion presets for enter and exit: values, not keyframes. */
+export type MotionPreset = "fade" | "rise" | "scale";
+export const MOTION_PRESETS: Readonly<Record<MotionPreset, MotionFrom>> = {
+  fade: { opacity: 0 },
+  rise: { opacity: 0, transform: "translateY(8px)" },
+  scale: { opacity: 0, transform: "scale(.97)" },
+};
+
+/** The hidden end of an enter or exit: the element's opacity and transform there. */
+export interface MotionFrom {
+  opacity?: number;
+  transform?: string;
+}
+
+export interface MotionEnter {
+  /** A preset when `from` is one exactly, `custom` when it is something else, `none` when there is no animation. */
+  preset: MotionPreset | "custom" | "none";
+  from: MotionFrom;
+  duration: number;
+  easing: string;
+  delay: number;
+  writable: boolean;
+  reason?: string;
+}
+
+export interface MotionExit extends MotionEnter {
+  /** False when nothing CSS can see hides the element (React unmounts it, say): `reason` says why. */
+  supported: boolean;
+}
+
+/** An enter or exit to write: a preset or explicit `from` values, with MO-2's timing fields. */
+export interface MotionAnimPatch {
+  preset?: MotionPreset | "custom";
+  from?: MotionFrom;
+  duration: number;
+  easing: string;
+  delay?: number;
 }
 
 export interface MotionPatch {
@@ -71,6 +116,10 @@ export interface MotionPatch {
   transition?: MotionTransition[];
   /** Declarations to set in each state (a value of `""` removes that declaration). */
   states?: Partial<Record<MotionState, StyleDecl[]>>;
+  /** The enter animation to write (`@starting-style`, MO-3). */
+  enter?: MotionAnimPatch;
+  /** The exit animation to write (allow-discrete on a CSS-hidden element, MO-3). */
+  exit?: MotionAnimPatch;
 }
 
 export interface MotionEditRequest {
@@ -175,15 +224,18 @@ export function parseTransition(value: string): MotionTransition[] {
     let delayMs = 0;
     let easing = "ease";
     let times = 0;
+    let behavior: MotionTransition["behavior"];
     for (const part of splitTop(item, /\s/)) {
       const t = timeMs(part);
-      if (!Number.isNaN(t)) {
+      if (part === "allow-discrete") behavior = "allow-discrete";
+      else if (part === "normal") continue;
+      else if (!Number.isNaN(t)) {
         if (times++ === 0) durationMs = t;
         else delayMs = t;
       } else if (isEasing(part)) easing = part;
       else property = part;
     }
-    return { property, durationMs, easing, delayMs };
+    return behavior ? { property, durationMs, easing, delayMs, behavior } : { property, durationMs, easing, delayMs };
   });
 }
 
@@ -193,13 +245,13 @@ export function formatTransition(list: readonly MotionTransition[]): string {
   return list
     .map((t) => {
       const easing = springEasing(t.easing)?.easing ?? t.easing;
-      return `${t.property} ${t.durationMs}ms ${easing}${t.delayMs ? ` ${t.delayMs}ms` : ""}`;
+      return `${t.property} ${t.durationMs}ms ${easing}${t.delayMs ? ` ${t.delayMs}ms` : ""}${t.behavior ? ` ${t.behavior}` : ""}`;
     })
     .join(", ");
 }
 
 function sameTransitions(a: readonly MotionTransition[], b: readonly MotionTransition[]): boolean {
-  const norm = (t: MotionTransition) => [t.property, t.durationMs, (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""), t.delayMs].join("|");
+  const norm = (t: MotionTransition) => [t.property, t.durationMs, (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""), t.delayMs, t.behavior ?? ""].join("|");
   return a.length === b.length && a.every((t, i) => norm(t) === norm(b[i]!));
 }
 
@@ -210,7 +262,28 @@ const PROP = /^-{0,2}[a-z][a-z0-9-]{0,60}$/;
 const BAD_VALUE = /[;{}<>\n\r\\"'`[\]]|\/\*|!important/i;
 
 export function validateMotionPatch(patch: MotionPatch): void {
-  if (!patch.transition && !patch.states) throw new MotionError("invalid", "Nothing to change: send `transition` or `states`.");
+  if (!patch.transition && !patch.states && !patch.enter && !patch.exit) {
+    throw new MotionError("invalid", "Nothing to change: send `transition`, `states`, `enter` or `exit`.");
+  }
+  for (const [which, a] of [["enter", patch.enter], ["exit", patch.exit]] as const) {
+    if (!a) continue;
+    if (a.preset !== undefined && a.preset !== "custom" && !(a.preset in MOTION_PRESETS)) throw new MotionError("invalid", `Not a ${which} preset: ${a.preset}`);
+    if (!a.from && (a.preset === undefined || a.preset === "custom")) throw new MotionError("invalid", `\`${which}\` needs a preset or \`from\` values.`);
+    const from = a.from ?? {};
+    if (from.opacity !== undefined && (!Number.isFinite(from.opacity) || from.opacity < 0 || from.opacity > 1)) {
+      throw new MotionError("invalid", `Not an opacity: ${from.opacity}`);
+    }
+    if (from.transform !== undefined && (from.transform.length > 200 || BAD_VALUE.test(from.transform) || !/^[\w\s().,%+-]+$/.test(from.transform))) {
+      throw new MotionError("invalid", `Not a transform this edit writes: ${from.transform}`);
+    }
+    if (from.opacity === undefined && from.transform === undefined) throw new MotionError("invalid", `\`${which}.from\` sets nothing.`);
+    for (const n of [a.duration, a.delay ?? 0]) {
+      if (!Number.isFinite(n) || n < 0 || n > 60_000) throw new MotionError("invalid", `Not a time this edit writes: ${n}`);
+    }
+    if (!MOTION_SPRINGS[a.easing] && (!isEasing(a.easing.trim()) || BAD_VALUE.test(a.easing) || a.easing.length > 300)) {
+      throw new MotionError("invalid", `Not an easing this edit writes: ${a.easing}`);
+    }
+  }
   for (const t of patch.transition ?? []) {
     if (t.property !== "all" && !PROP.test(t.property)) throw new MotionError("invalid", `Not a property to transition: ${t.property}`);
     for (const n of [t.durationMs, t.delayMs]) {
@@ -256,6 +329,27 @@ export function parseMotionPatch(raw: unknown): MotionPatch {
         return { prop: String(o.prop ?? "").trim(), value: String(o.value ?? "").trim() };
       });
     }
+  }
+  for (const which of ["enter", "exit"] as const) {
+    const v = r[which];
+    if (v === undefined) continue;
+    if (!v || typeof v !== "object") throw new MotionError("invalid", `\`${which}\` must be an object.`);
+    const o = v as Record<string, unknown>;
+    const f = o.from && typeof o.from === "object" ? (o.from as Record<string, unknown>) : null;
+    patch[which] = {
+      ...(typeof o.preset === "string" ? { preset: o.preset as MotionPreset } : {}),
+      ...(f
+        ? {
+            from: {
+              ...(f.opacity !== undefined ? { opacity: Number(f.opacity) } : {}),
+              ...(typeof f.transform === "string" ? { transform: f.transform.trim() } : {}),
+            },
+          }
+        : {}),
+      duration: Number(o.duration ?? 0),
+      easing: typeof o.easing === "string" ? o.easing.trim() : "ease",
+      delay: Number(o.delay ?? 0),
+    };
   }
   validateMotionPatch(patch);
   return patch;
@@ -351,6 +445,255 @@ export function writeCssMotion(css: string, cls: string, patch: MotionPatch): st
     out = out.slice(0, r.bodyStart) + body + out.slice(r.close);
   }
   return out;
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Enter and exit (MO-3): `@starting-style` and allow-discrete, in plain CSS and CSS modules
+
+/** A top-level `@starting-style { … }` block and the rules directly inside it. */
+export interface StartingStyleBlock {
+  bodyStart: number;
+  close: number;
+  rules: TopRule[];
+}
+
+/** The `@starting-style` blocks at the top level of a stylesheet (not the ones nested in a rule). */
+export function startingStyleBlocks(css: string): StartingStyleBlock[] {
+  const top = topLevelRules(css);
+  const out: StartingStyleBlock[] = [];
+  const re = /@starting-style\s*\{/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(css))) {
+    const at = m.index;
+    if (top.some((r) => at > r.bodyStart && at < r.close)) continue;
+    const open = at + m[0].length - 1;
+    let depth = 0;
+    let i = open;
+    for (; i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      else if (css[i] === "}" && --depth === 0) break;
+    }
+    if (i >= css.length) break;
+    const start = open + 1;
+    const rules = topLevelRules(css.slice(start, i)).map((r) => ({ ...r, bodyStart: r.bodyStart + start, close: r.close + start }));
+    out.push({ bodyStart: start, close: i, rules });
+    re.lastIndex = i;
+  }
+  return out;
+}
+
+function normTransform(v: string): string {
+  return v.toLowerCase().replace(/\s+/g, "").replace(/(^|[^\d])0\./g, "$1.");
+}
+
+/** The preset `from` is exactly, else `custom`. */
+export function presetOf(from: MotionFrom): MotionPreset | "custom" {
+  for (const [name, p] of Object.entries(MOTION_PRESETS) as Array<[MotionPreset, MotionFrom]>) {
+    if (p.opacity === from.opacity && (p.transform === undefined ? from.transform === undefined : from.transform !== undefined && normTransform(p.transform) === normTransform(from.transform))) return name;
+  }
+  return "custom";
+}
+
+function fromDecls(decls: Declaration[]): MotionFrom {
+  const from: MotionFrom = {};
+  const o = [...decls].reverse().find((d) => d.prop === "opacity");
+  const t = [...decls].reverse().find((d) => d.prop === "transform");
+  if (o && Number.isFinite(Number(o.value))) from.opacity = Number(o.value);
+  if (t) from.transform = t.value;
+  return from;
+}
+
+/** The `from` a patch writes: its own values, else its preset's. */
+export function patchFrom(a: MotionAnimPatch): MotionFrom {
+  return a.from ?? MOTION_PRESETS[a.preset as MotionPreset] ?? {};
+}
+
+const NO_ANIM = { preset: "none" as const, from: {}, duration: 0, easing: "ease", delay: 0 };
+
+/** An enter or exit that isn't there and can't be written, with why. */
+export function unwritableEnter(reason: string): MotionEnter {
+  return { ...NO_ANIM, writable: false, reason };
+}
+export function unsupportedExit(reason: string): MotionExit {
+  return { ...NO_ANIM, writable: false, supported: false, reason };
+}
+
+function timingOf(list: readonly MotionTransition[], from: MotionFrom): { duration: number; easing: string; delay: number } {
+  const props = [from.opacity !== undefined ? "opacity" : null, from.transform !== undefined ? "transform" : null].filter(Boolean);
+  const t = list.find((x) => props.includes(x.property)) ?? list.find((x) => x.property === "all");
+  return t ? { duration: t.durationMs, easing: t.easing, delay: t.delayMs } : { duration: 0, easing: "ease", delay: 0 };
+}
+
+/** How CSS hides the element, so an exit can play: the selector of its hidden state, and whether it sits in the top layer. */
+export interface HiddenState {
+  selector: string;
+  /** `<dialog>` and popovers leave the top layer as they close: `overlay` transitions too. */
+  overlay: boolean;
+}
+
+/** The element's enter as `.cls`'s stylesheet says. */
+export function readCssEnter(css: string, cls: string): MotionEnter {
+  const base = ruleFor(topLevelRules(css), `.${cls}`);
+  const transition = base ? parseTransition([...declarationsOf(css.slice(base.bodyStart, base.close))].reverse().find((d) => d.prop === "transition")?.value ?? "") : [];
+  for (const b of startingStyleBlocks(css)) {
+    const r = ruleFor(b.rules, `.${cls}`);
+    if (!r) continue;
+    const from = fromDecls(declarationsOf(css.slice(r.bodyStart, r.close)));
+    if (from.opacity === undefined && from.transform === undefined) continue;
+    return { preset: presetOf(from), from, ...timingOf(transition, from), writable: true };
+  }
+  return { ...NO_ANIM, writable: true };
+}
+
+/** The element's exit as `.cls`'s stylesheet says, given how CSS hides it. */
+export function readCssExit(css: string, cls: string, hidden: HiddenState): MotionExit {
+  const rules = topLevelRules(css);
+  const base = ruleFor(rules, `.${cls}`);
+  const transition = base ? parseTransition([...declarationsOf(css.slice(base.bodyStart, base.close))].reverse().find((d) => d.prop === "transition")?.value ?? "") : [];
+  const discrete = transition.some((t) => t.property === "display" && t.behavior === "allow-discrete");
+  const r = ruleFor(rules, hidden.selector);
+  const from = r ? fromDecls(declarationsOf(css.slice(r.bodyStart, r.close))) : {};
+  if (!discrete || (from.opacity === undefined && from.transform === undefined)) return { ...NO_ANIM, writable: true, supported: true };
+  return { preset: presetOf(from), from, ...timingOf(transition, from), writable: true, supported: true };
+}
+
+function upsertTransition(list: MotionTransition[], t: MotionTransition): MotionTransition[] {
+  const i = list.findIndex((x) => x.property === t.property);
+  if (i < 0) return [...list, t];
+  const next = [...list];
+  next[i] = t;
+  return next;
+}
+
+/** `body` with each of `from`'s declarations set. */
+function setFrom(body: string, from: MotionFrom): string {
+  let out = body;
+  if (from.opacity !== undefined) out = setDecl(out, "opacity", String(from.opacity));
+  if (from.transform !== undefined) out = setDecl(out, "transform", from.transform);
+  return out;
+}
+
+function fromBlock(selector: string, from: MotionFrom, indent: string, outer = ""): string {
+  const lines = [
+    from.opacity !== undefined ? `${outer}${indent}opacity: ${from.opacity};` : null,
+    from.transform !== undefined ? `${outer}${indent}transform: ${from.transform};` : null,
+  ].filter(Boolean);
+  return `${outer}${selector} {\n${lines.join("\n")}\n${outer}}`;
+}
+
+/**
+ * `css` with the enter written as `@starting-style { .cls { … } }` right after `.cls`'s rule (top level, so the
+ * rule itself stays un-nested for every other style edit), the exit as the hidden state's values plus
+ * `display` (and `overlay`) `allow-discrete` in the transition, and `opacity`/`transform` merged into `.cls`'s
+ * transition list. Unchanged parts stay byte for byte; a write of what is already there changes nothing.
+ */
+export function writeCssEnterExit(css: string, cls: string, patch: Pick<MotionPatch, "enter" | "exit">, hidden: HiddenState | null): string {
+  let out = css;
+  const base = () => {
+    const r = ruleFor(topLevelRules(out), `.${cls}`);
+    if (!r) throw new MotionError("no-rule", `No .${cls} rule to write the animation into.`);
+    return r;
+  };
+  if (patch.exit && !hidden) throw new MotionError("unsupported", "Nothing in CSS hides this element, so an exit can't play.");
+  const b0 = base();
+  const indent = /\n([ \t]+)\S/.exec(out.slice(b0.bodyStart, b0.close))?.[1] ?? "  ";
+
+  // The transition list: opacity and transform for each animation, display (and overlay) allow-discrete for the exit.
+  const body0 = out.slice(b0.bodyStart, b0.close);
+  const curDecl = [...declarationsOf(body0)].reverse().find((d) => d.prop === "transition");
+  const cur = parseTransition(curDecl?.value ?? "");
+  let list = cur;
+  for (const a of [patch.exit, patch.enter]) {
+    if (!a) continue;
+    const from = patchFrom(a);
+    const t = { durationMs: a.duration, easing: a.easing, delayMs: a.delay ?? 0 };
+    if (from.opacity !== undefined) list = upsertTransition(list, { property: "opacity", ...t });
+    if (from.transform !== undefined) list = upsertTransition(list, { property: "transform", ...t });
+  }
+  if (patch.exit) {
+    const t = { durationMs: patch.exit.duration, easing: patch.exit.easing, delayMs: patch.exit.delay ?? 0, behavior: "allow-discrete" as const };
+    list = upsertTransition(list, { property: "display", ...t });
+    if (hidden?.overlay) list = upsertTransition(list, { property: "overlay", ...t });
+  }
+  if (!sameTransitions(cur, list)) {
+    out = out.slice(0, b0.bodyStart) + setDecl(body0, "transition", formatTransition(list)) + out.slice(b0.close);
+  }
+
+  if (patch.exit && hidden) {
+    const from = patchFrom(patch.exit);
+    const r = ruleFor(topLevelRules(out), hidden.selector);
+    if (r) out = out.slice(0, r.bodyStart) + setFrom(out.slice(r.bodyStart, r.close), from) + out.slice(r.close);
+    else {
+      const b = base();
+      out = `${out.slice(0, b.close + 1)}\n\n${fromBlock(hidden.selector, from, indent)}${out.slice(b.close + 1)}`;
+    }
+  }
+
+  if (patch.enter) {
+    const from = patchFrom(patch.enter);
+    const held = startingStyleBlocks(out)
+      .map((blk) => ruleFor(blk.rules, `.${cls}`))
+      .find(Boolean);
+    if (held) out = out.slice(0, held.bodyStart) + setFrom(out.slice(held.bodyStart, held.close), from) + out.slice(held.close);
+    else {
+      const b = base();
+      out = `${out.slice(0, b.close + 1)}\n\n@starting-style {\n${fromBlock(`.${cls}`, from, indent, indent)}\n}${out.slice(b.close + 1)}`;
+    }
+  }
+  return out;
+}
+
+/** The element is rendered only under a JSX `&&` or a ternary: React removes it, so CSS never sees it hide. */
+function reactUnmounts(el: Located): boolean {
+  const node: ts.Node = ts.isJsxSelfClosingElement(el.open) ? el.open : el.open.parent;
+  let n: ts.Node | undefined = node.parent;
+  while (n && ts.isParenthesizedExpression(n)) n = n.parent;
+  if (!n) return false;
+  if (ts.isBinaryExpression(n) && (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || n.operatorToken.kind === ts.SyntaxKind.BarBarToken || n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) return true;
+  return ts.isConditionalExpression(n);
+}
+
+/** How CSS hides `.cls` on this element, or why an exit can't play. */
+function hiddenStateOf(el: Located, css: string, cls: string): HiddenState | { reason: string } {
+  if (reactUnmounts(el)) {
+    return {
+      reason: `<${el.tag}> is removed by React when it closes (it renders under a condition), so CSS never sees it leave. An exit needs it hidden instead (hidden, a popover or a <dialog>), or a library like Framer Motion: ask the agent.`,
+    };
+  }
+  if (el.tag === "dialog") return { selector: `.${cls}:not([open])`, overlay: true };
+  if (el.attrs.has("popover")) return { selector: `.${cls}:not(:popover-open)`, overlay: true };
+  if (el.attrs.has("hidden")) return { selector: `.${cls}[hidden]`, overlay: false };
+  const esc = cls.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const compound = new RegExp(`^\\.${esc}(?:[.:\\[][^\\s,>+~]*)$`);
+  for (const r of topLevelRules(css)) {
+    if (!compound.test(r.selector)) continue;
+    if (declarationsOf(css.slice(r.bodyStart, r.close)).some((d) => d.prop === "display" && d.value === "none")) return { selector: r.selector, overlay: false };
+  }
+  return {
+    reason: `Nothing in CSS hides <${el.tag}> (no display: none, hidden, popover or <dialog>), so there is no exit to play. Ask the agent.`,
+  };
+}
+
+/** Framer Motion's `initial` / `exit` object as a `from` (opacity, x, y, scale). */
+function framerFrom(el: Located, attr: string): MotionFrom | null {
+  const e = exprOf(el.attrs.get(attr));
+  if (!e || !ts.isObjectLiteralExpression(e)) return null;
+  const from: MotionFrom = {};
+  const tf: string[] = [];
+  for (const p of e.properties) {
+    const name = propName(p, el.sf);
+    if (!name || !ts.isPropertyAssignment(p)) continue;
+    const v = p.initializer;
+    const num = ts.isNumericLiteral(v) ? Number(v.text) : ts.isPrefixUnaryExpression(v) && v.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(v.operand) ? -Number(v.operand.text) : null;
+    if (num === null) continue;
+    if (name === "opacity") from.opacity = num;
+    else if (name === "x") tf.push(`translateX(${num}px)`);
+    else if (name === "y") tf.push(`translateY(${num}px)`);
+    else if (name === "scale") tf.push(`scale(${num})`);
+  }
+  if (tf.length) from.transform = tf.join(" ");
+  return from.opacity === undefined && from.transform === undefined ? null : from;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -494,7 +837,7 @@ function propName(p: ts.ObjectLiteralElementLike, sf: ts.SourceFile): string | n
 }
 
 /** A JS animation library drives the element: which one, and what of its motion can be read. */
-function libraryMotion(el: Located): { name: string; transition: MotionTransition[] } | null {
+function libraryMotion(el: Located): { name: string; transition: MotionTransition[]; enter?: MotionEnter; exit?: MotionExit } | null {
   const fromFramer = /^(?:motion|m)\.[a-z]/.test(el.tag) || [...el.attrs.keys()].some((k) => LIBRARY_PROPS.has(k));
   const imports = el.sf.statements.filter(ts.isImportDeclaration).map((d) => (ts.isStringLiteral(d.moduleSpecifier) ? d.moduleSpecifier.text : ""));
   const framer = imports.some((m) => m === "framer-motion" || m === "motion/react" || m.startsWith("motion/"));
@@ -516,7 +859,17 @@ function libraryMotion(el: Located): { name: string; transition: MotionTransitio
       }
       transition.push({ property: "all", durationMs, easing, delayMs });
     }
-    return { name: "Framer Motion", transition };
+    const why = "This animation is written with Framer Motion, which inspa reads but doesn't change yet. Edit it in code, or ask the agent.";
+    const t0 = transition[0];
+    const timing = t0 ? { duration: t0.durationMs, easing: t0.easing, delay: t0.delayMs } : { duration: 0, easing: "ease", delay: 0 };
+    const initial = framerFrom(el, "initial");
+    const exit = framerFrom(el, "exit");
+    return {
+      name: "Framer Motion",
+      transition,
+      enter: initial ? { preset: presetOf(initial), from: initial, ...timing, writable: false, reason: why } : unwritableEnter(why),
+      exit: exit ? { preset: presetOf(exit), from: exit, ...timing, writable: false, supported: true, reason: why } : { ...unsupportedExit(why), supported: true },
+    };
   }
   if (imports.some((m) => m === "gsap" || m.startsWith("gsap/") || m === "@gsap/react")) return { name: "GSAP", transition: [] };
   return null;
@@ -611,7 +964,7 @@ async function cssTarget(root: string, el: Located, info: ClassInfo): Promise<Cs
 type Plan =
   | { system: "library"; read: MotionRead }
   | { system: "inline"; read: MotionRead; el: Located; obj: ts.ObjectLiteralExpression }
-  | { system: "css" | "css-module"; read: MotionRead; el: Located; target: CssTarget }
+  | { system: "css" | "css-module"; read: MotionRead; el: Located; target: CssTarget; hidden: HiddenState | null }
   | { system: "tailwind"; read: MotionRead; el: Located; info: ClassInfo }
   | { system: "none"; read: MotionRead };
 
@@ -620,6 +973,7 @@ async function plan(root: string, src: string): Promise<Plan> {
   const at = `${el.loc.file}:${el.loc.line}`;
   const lib = libraryMotion(el);
   if (lib) {
+    const why = `This motion is written with ${lib.name}, which inspa reads but doesn't change yet. Edit it in code, or ask the agent.`;
     return {
       system: "library",
       read: {
@@ -628,7 +982,9 @@ async function plan(root: string, src: string): Promise<Plan> {
         source: at,
         system: "library",
         writable: false,
-        why: `This motion is written with ${lib.name}, which inspa reads but doesn't change yet. Edit it in code, or ask the agent.`,
+        why,
+        enter: lib.enter ?? unwritableEnter(why),
+        exit: lib.exit ?? unsupportedExit(why),
       },
     };
   }
@@ -639,7 +995,15 @@ async function plan(root: string, src: string): Promise<Plan> {
       system: "inline",
       el,
       obj,
-      read: { transition: parseTransition(tr.value), states: {}, source: at, system: "inline", writable: true },
+      read: {
+        transition: parseTransition(tr.value),
+        states: {},
+        source: at,
+        system: "inline",
+        writable: true,
+        enter: unwritableEnter(`<${el.tag}> is styled inline, and an inline style can't hold @starting-style. Move its styles to a class first, or ask the agent.`),
+        exit: unsupportedExit(`<${el.tag}> is styled inline, and an inline style can't hold its hidden state. Move its styles to a class first, or ask the agent.`),
+      },
     };
   }
   const info = classInfo(el);
@@ -648,25 +1012,33 @@ async function plan(root: string, src: string): Promise<Plan> {
     if (target) {
       const m = readCssMotion(target.css, target.cls)!;
       const system = target.module ? "css-module" : "css";
-      return { system, el, target, read: { transition: m.transition, states: m.states, source: `${target.file}:${m.line}`, system, writable: true } };
+      const hidden = hiddenStateOf(el, target.css, target.cls);
+      const exit = "reason" in hidden ? unsupportedExit(hidden.reason) : readCssExit(target.css, target.cls, hidden);
+      return {
+        system,
+        el,
+        target,
+        hidden: "reason" in hidden ? null : hidden,
+        read: { transition: m.transition, states: m.states, source: `${target.file}:${m.line}`, system, writable: true, enter: readCssEnter(target.css, target.cls), exit },
+      };
     }
     if (info.literal && detectTailwind(root)) {
       const m = readTailwindMotion(info.text);
-      return { system: "tailwind", el, info, read: { ...m, source: at, system: "tailwind", writable: true } };
+      const later = "inspa doesn't write Tailwind's starting: variant yet. Ask the agent, or move the styles to a CSS class.";
+      return {
+        system: "tailwind",
+        el,
+        info,
+        read: { ...m, source: at, system: "tailwind", writable: true, enter: unwritableEnter(later), exit: unsupportedExit(later) },
+      };
     }
   }
+  const why = info
+    ? `No stylesheet rule styles <${el.tag}> by one of its classes, so there's nowhere certain to write its motion. Ask the agent.`
+    : `<${el.tag}> has no className or inline style to write its motion into. Ask the agent.`;
   return {
     system: "none",
-    read: {
-      transition: [],
-      states: {},
-      source: at,
-      system: "none",
-      writable: false,
-      why: info
-        ? `No stylesheet rule styles <${el.tag}> by one of its classes, so there's nowhere certain to write its motion. Ask the agent.`
-        : `<${el.tag}> has no className or inline style to write its motion into. Ask the agent.`,
-    },
+    read: { transition: [], states: {}, source: at, system: "none", writable: false, why, enter: unwritableEnter(why), exit: unsupportedExit(why) },
   };
 }
 
@@ -699,6 +1071,10 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
   if (p.system === "library") throw new MotionError("library", p.read.why!);
   if (p.system === "none") throw new MotionError("no-rule", p.read.why!);
   const states = Object.entries(req.patch.states ?? {}).filter(([, d]) => d?.length);
+  if (req.patch.enter && !p.read.enter.writable) throw new MotionError("unsupported", p.read.enter.reason ?? "This element's enter can't be written.");
+  if (req.patch.exit && (!p.read.exit.supported || !p.read.exit.writable)) {
+    throw new MotionError("unsupported", p.read.exit.reason ?? "This element's exit can't be written.");
+  }
 
   if (p.system === "inline") {
     if (states.length) {
@@ -765,7 +1141,8 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
   }
 
   const t = p.target;
-  const after = writeCssMotion(t.css, t.cls, req.patch);
+  let after = req.patch.transition || req.patch.states ? writeCssMotion(t.css, t.cls, req.patch) : t.css;
+  if (req.patch.enter || req.patch.exit) after = writeCssEnterExit(after, t.cls, req.patch, p.hidden);
   if (after === t.css) throw new MotionError("unchanged", "The motion is already that.");
   assertInDesignerScope(root, [t.abs]);
   await writeFileAtomic(t.abs, after, "utf8");
@@ -775,6 +1152,10 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
 
 /** The History / step line: `<button> transition 200ms ease-out, hover background (CSS)`. */
 export function motionEditSummary(result: MotionEditResult, patch: MotionPatch): string {
+  if ((patch.enter || patch.exit) && !patch.transition && !patch.states) {
+    const which = patch.enter && patch.exit ? "enter and exit animations" : patch.enter ? "enter animation" : "exit animation";
+    return `Changed ${which} on <${result.tag}>`;
+  }
   const parts: string[] = [];
   if (patch.transition)
     parts.push(patch.transition.length ? `transition ${formatTransition(patch.transition).replace(/linear\([^)]*\)/g, "spring")}` : "no transition");
