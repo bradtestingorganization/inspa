@@ -53,6 +53,7 @@ import {
 } from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
+import { clipText, safeText } from "./pr-body.js";
 
 /** The ref folder explore drafts are kept under: `refs/inspa/explore/<session>`. */
 export const EXPLORE_REF_PREFIX = "refs/inspa/explore/";
@@ -902,7 +903,9 @@ export async function makeExploreDraftReal(
     const ownStyle = (f: string) => f === `${take}.module.css` || f === `${take}.css`;
     const kitFile = (f: string) => f.startsWith(`${EXPLORE_KIT_FOLDER}/`);
     const otherTake = (f: string) => /^[A-Z]\.(?:tsx|module\.css|css)$/.test(f);
-    const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f) && !ownStyle(f) && !kitFile(f) && !otherTake(f));
+    // A take's thumbnail (`shots/A.png`, DX-15) is for the hand-off, never part of the page.
+    const shotFile = (f: string) => /^shots\/[A-Z](?:@phone)?\.png$/.test(f);
+    const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f) && !ownStyle(f) && !kitFile(f) && !otherTake(f) && !shotFile(f));
     if (others.length)
       throw new ExploreDraftError("bad-input", `Explore draft "${id}" has more than its takes (${others.join(", ")}); make it real as a draft instead`);
     // A draft that started from a real screen goes back onto it (FR-19, #775): it replaces that screen's file, but
@@ -1374,3 +1377,145 @@ export async function readExplorePickTrail(root: string, sessionId: string, name
     return undefined;
   }
 }
+
+// ---- the pick in a hand-off (DX-15) ---------------------------------------
+
+/** One take's thumbnail a hand-off pushes with its screenshots: its file name there and the file on disk. */
+export interface PickHandoffShot {
+  /** The pick it belongs to. */
+  pick: string;
+  /** The take letter (`B`). */
+  option: string;
+  /** File name among the hand-off's screenshots: `explored-<pick>-<letter>.png`. */
+  name: string;
+  /** Absolute path of the PNG, written under the caller's `shotsDir`. */
+  file: string;
+}
+
+/** What a hand-off says about the explore picks it makes real (DX-15, PF-Explore › Decide, Make it real). */
+export interface PickHandoffSummary {
+  /** The picks whose winner the hand-off's steps made real, oldest pick first. */
+  trails: ExplorePickTrail[];
+  /** Each take's thumbnail that could be found (only when `shotsDir` was given). */
+  shots: PickHandoffShot[];
+  /**
+   * The "## Explored" section, markdown lines, designer text made safe. `image(name, alt)` turns a pushed thumbnail
+   * into an image; a take whose thumbnail it can't show (undefined, or no thumbnail at all) gets none, and a section
+   * with no image at all says so in one plain sentence. Never links into inspa.
+   */
+  section(image?: (name: string, alt: string) => string | undefined): string[];
+}
+
+/** File name a take's thumbnail gets among a hand-off's screenshots. */
+export function pickShotName(pick: string, option: string): string {
+  return `explored-${pick}-${option}.png`;
+}
+
+/** Where a take keeps its thumbnail inside its explore draft, by the drafts folder's convention (`shots/A.png`, #305). */
+const takeShotPath = (id: string, option: string) => `${id}/shots/${option}.png`;
+
+/**
+ * The explore picks a hand-off contains, for its PR body and the Send to dev sheet (DX-15): `made` are the `at` of the
+ * steps the hand-off holds; a step that made an explore pick's winner real (noted on the explore ref at `_made/`) brings
+ * that pick's trail: every take, the one picked, the criteria, the reasons and the metrics. Ordinary edits bring
+ * nothing, so with no such step `trails` is empty and `section()` is `[]`. With `shotsDir`, each take's thumbnail kept
+ * on the explore ref (the winner's from before Make it real cleared it) is written there to be pushed with the hand-off's
+ * screenshots. Reads only; never throws for a project without explore drafts.
+ */
+export async function pickSummaryForHandoff(
+  root: string,
+  sessionId: string,
+  made: readonly string[],
+  opts: { shotsDir?: string } = {},
+): Promise<PickHandoffSummary> {
+  const none: PickHandoffSummary = { trails: [], shots: [], section: () => [] };
+  if (!made.length || !SESSION_ID.test(sessionId)) return none;
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return none;
+  const tip = await tipOf(top, exploreRef(sessionId));
+  if (!tip) return none;
+  const list = async (dir: string) =>
+    ((await gitOk(top, ["ls-tree", "--name-only", `${tip}:${dir}`])) ?? "").split("\n").filter((n) => n && !n.startsWith("."));
+  const blob = async (rev: string, file: string) => {
+    const r = await run(top, ["cat-file", "blob", `${rev}:${file}`]);
+    return r.code === 0 ? r.out : undefined;
+  };
+  const steps = new Set(made);
+  const madeIds = new Set<string>();
+  for (const f of await list(EXPLORE_MADE_DIR)) {
+    try {
+      const note = JSON.parse((await blob(tip, `${EXPLORE_MADE_DIR}/${f}`))?.toString("utf8") ?? "") as Partial<MadeNote>;
+      if (typeof note.id === "string" && typeof note.step === "string" && steps.has(note.step)) madeIds.add(note.id);
+    } catch {
+      // A note that can't be read names no pick.
+    }
+  }
+  if (!madeIds.size) return none;
+  const trails: ExplorePickTrail[] = [];
+  for (const name of await list(EXPLORE_PICKS_DIR)) {
+    const trail = await readExplorePickTrail(root, sessionId, name);
+    if (trail && madeIds.has(trail.winner)) trails.push(trail);
+  }
+  if (!trails.length) return none;
+  trails.sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "") || a.name.localeCompare(b.name));
+
+  const shots: PickHandoffShot[] = [];
+  if (opts.shotsDir) {
+    for (const t of trails) {
+      for (const o of [{ id: t.winner, option: t.option }, ...t.losers]) {
+        if (!isDraftName(o.id) || !/^[A-Z]$/.test(o.option)) continue;
+        const at = takeShotPath(o.id, o.option);
+        // The winner left the ref's tip at Make it real: its thumbnail is in the commit before the one that cleared it.
+        let data = await blob(tip, at);
+        if (!data) {
+          const cleared = await gitOk(top, ["rev-list", "-n", "1", tip, "--", `${o.id}/`]);
+          if (cleared) data = await blob(`${cleared}^`, at);
+        }
+        if (!data?.length) continue;
+        const name = pickShotName(t.name, o.option);
+        const file = path.join(opts.shotsDir, name);
+        await mkdir(opts.shotsDir, { recursive: true });
+        await writeFile(file, data);
+        shots.push({ pick: t.name, option: o.option, name, file });
+      }
+    }
+  }
+
+  const text = (s: string, max = 300) => safeText(clipText(oneLineText(s), max));
+  const section = (image?: (name: string, alt: string) => string | undefined): string[] => {
+    const lines = ["## Explored", ""];
+    let shown = 0;
+    for (const t of trails) {
+      const options = [{ id: t.winner, option: t.option, reasons: [] as string[] }, ...t.losers].sort((a, b) => a.option.localeCompare(b.option));
+      const metric = new Map(t.metrics.map((m) => [m.id, m]));
+      if (trails.length > 1) lines.push(`### ${text(t.name, 80)}`, "");
+      lines.push(`${plural(options.length, "take")} explored; **${t.option}** was picked${t.by ? ` by ${text(t.by, 80)}` : ""} and made real.`, "");
+      const cells = options.map((o) => {
+        const shot = shots.find((s) => s.pick === t.name && s.option === o.option);
+        const img = shot && image ? image(shot.name, `take ${o.option}`) : undefined;
+        if (img) shown++;
+        return img ?? "_no picture_";
+      });
+      if (cells.some((c) => c !== "_no picture_")) {
+        lines.push(`| ${options.map((o) => (o.id === t.winner ? `**${o.option} (picked)**` : o.option)).join(" | ")} |`);
+        lines.push(`| ${options.map(() => "---").join(" | ")} |`);
+        lines.push(`| ${cells.join(" | ")} |`, "");
+      }
+      if (t.criteria.length) lines.push(`- **Criteria:** ${t.criteria.map((c) => text(c, 120)).join(", ")}`);
+      lines.push(`- **Picked ${t.option}:** ${t.why ? text(t.why) : "_no reason given_"}`);
+      for (const l of t.losers)
+        lines.push(`- **${l.option} not picked:** ${l.reasons.length ? l.reasons.map((r) => text(r)).join("; ") : "_no reason given_"}`);
+      const won = metric.get(t.winner);
+      if (won) {
+        const others = options.filter((o) => o.id !== t.winner && metric.has(o.id)).map((o) => `${o.option} ${pickMetricNote(metric.get(o.id)!)}`);
+        lines.push(`- **Metric:** ${t.option} ${pickMetricNote(won)}${others.length ? ` (${others.join("; ")})` : ""}`);
+      }
+      lines.push("");
+    }
+    if (!shown) lines.splice(2, 0, "_Pictures of the takes couldn't be attached to this hand-off._", "");
+    return lines;
+  };
+  return { trails, shots, section };
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
