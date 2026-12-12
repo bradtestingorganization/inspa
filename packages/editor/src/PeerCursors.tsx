@@ -64,7 +64,7 @@ export function PeerCursors() {
     const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
     if (!who?.cursor || !canvas) return;
     const cam = view.getState().camera;
-    view.getState().setCamera({ ...cam, x: canvas.clientWidth / 2 - who.cursor.x * cam.zoom, y: canvas.clientHeight / 2 - who.cursor.y * cam.zoom });
+    view.getState().setCamera({ ...cam, x: canvas.clientWidth / 2 - who.cursor.x * cam.zoom, y: canvas.clientHeight / 2 - who.cursor.y * cam.zoom }, "follow");
   }, [following, people, view]);
   useEffect(() => {
     if (!following || !unfollow) return;
