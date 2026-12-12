@@ -864,6 +864,10 @@
   pointer-events: none;
 }
 .ed-first-hint button { pointer-events: auto; }
+/* Its line turns from "go in" to "edit" when a screen is entered: the new words fade in on --dur-1, linear, like a
+   chip label's crossfade (POL-Motion); the card's width changes at once, never squashing text. */
+.ed-first-hint-t { animation: ed-first-hint-t var(--dur-1) linear; }
+@keyframes ed-first-hint-t { from { opacity: 0; } }
 /* First run's "Add N more" bar (72 px from the top) steps down under the hint rather than being covered by it (a click
    on the hint's words would reach the hidden button); it glides back up when the hint leaves. translate, not top, so
    only a transform moves. */

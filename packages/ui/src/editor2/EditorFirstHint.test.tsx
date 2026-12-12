@@ -20,12 +20,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(project = "ledgerly", frames: Frame[] = [FRAME]) {
+function mount(project = "ledgerly", frames: Frame[] = [FRAME], zoom = 1) {
   const session = createSessionStore({ project });
   const doc = createDocStore({ frames, loaded: true });
-  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom } });
   render(<Editor session={session} doc={doc} view={view} snapshots={NO_SNAPSHOTS} />);
-  return { session };
+  return { session, view };
 }
 
 describe("first-edit hint", () => {
@@ -51,6 +51,28 @@ describe("first-edit hint", () => {
     cleanup();
     mount("other");
     expect(screen.getByTestId(HINT)).toBeTruthy();
+  });
+
+  it("while the frames are pictures it first says how to go into a screen, then how to edit once in one", () => {
+    // 24%: the snapshot tier, where a click on the app does nothing (audit #1727).
+    const { view, session } = mount("ledgerly", [FRAME], 0.24);
+    const hint = screen.getByTestId(HINT);
+    expect(hint.getAttribute("data-step")).toBe("step-in");
+    expect(hint.textContent).toContain("Double-click a screen to go in, or select it and press F.");
+    expect(hint.textContent).not.toContain("inspector");
+    // Double-click or F focuses the screen: the same card now says how to edit.
+    act(() => view.getState().focusFrame(FRAME.id));
+    expect(screen.getByTestId(HINT)).toBe(hint);
+    expect(hint.getAttribute("data-step")).toBe("edit");
+    expect(hint.textContent).toContain("Click anything in your app, then change it in the inspector.");
+    // Leaving focus at a far zoom asks to go in again; it is still the one hint until an edit lands.
+    act(() => view.getState().focusFrame(null));
+    expect(hint.getAttribute("data-step")).toBe("step-in");
+    // Zooming in to where the frames are live (40%) is in a screen too.
+    act(() => view.getState().setCamera({ x: 0, y: 0, zoom: 0.5 }));
+    expect(hint.getAttribute("data-step")).toBe("edit");
+    act(() => session.getState().mirror({ steps: [{ n: 1, label: "Changed text", direct: true }], cur: 1 }));
+    expect(screen.queryByTestId(HINT)).toBeNull();
   });
 
   it("waits for frames: never over the empty canvas", () => {
