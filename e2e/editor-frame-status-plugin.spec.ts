@@ -64,7 +64,7 @@ const overlayShown = (frames: Frame[]) =>
   Promise.all(
     frames.map((f) =>
       f
-        .evaluate(() => [...document.querySelectorAll("vite-error-overlay")].some((el) => getComputedStyle(el).display !== "none"))
+        .evaluate(() => Array.from(document.querySelectorAll("vite-error-overlay")).some((el) => getComputedStyle(el).display !== "none"))
         .catch(() => false),
     ),
   ).then((all) => all.some(Boolean));
@@ -126,4 +126,31 @@ test("outside the editor, the app opened on its own still shows Vite's overlay f
     await solo.close();
   }
   await expect.poll(async () => (await status(page)).build.ok, { timeout: 10_000 }).toBe(true);
+});
+
+test("a runtime throw in a component body gives that frame the Crashed card, not a blank frame; fixing it brings it back", async ({ page }) => {
+  await open(page);
+  const card = page.locator('[data-frame="s2"]').getByTestId("editor-frame-status-card");
+  await expect(page.getByTestId("editor-app-state").locator(".ed-status-l")).toHaveText("Running", { timeout: 30_000 });
+  await expect.poll(() => appFrames(page).length, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+  await expect(card).toHaveCount(0);
+  const file = join(app, FILE);
+  const good = readFileSync(file, "utf8");
+  const lines = good.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("export function InvoicesPage("));
+  expect(at).toBeGreaterThanOrEqual(0);
+  lines.splice(at + 1, 0, "  const b: any = undefined;", "  b.boom();");
+  try {
+    writeFileSync(file, lines.join("\n"));
+    await expect(card).toHaveAttribute("data-status", "crashed", { timeout: 15_000 });
+    await expect(card.locator("b")).toHaveText("This screen crashed");
+    await expect(card.getByTestId("editor-frame-status-detail")).toContainText(`InvoicesPage.tsx:${at + 3}`);
+    // The neighbour does not render InvoicesPage: it stays live.
+    await expect(page.locator('[data-frame="s1"]').getByTestId("editor-frame-status-card")).toHaveCount(0);
+    expect((await status(page)).build.ok).toBe(true);
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-crashed-plugin.png") });
+  } finally {
+    writeFileSync(file, good);
+  }
+  await expect(card).toHaveCount(0, { timeout: 15_000 });
 });

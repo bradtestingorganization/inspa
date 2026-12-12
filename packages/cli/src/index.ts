@@ -498,8 +498,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       })
     : () => {};
   // Build broken on the plugin path (#1763): a Vite app opened directly has no proxy to tap, so the daemon listens on
-  // the dev server's hot-reload socket itself and reads it as the tap would (./vite-hmr-listener.ts).
-  const viteHmr = !app.proxied && findViteConfig(opts.cwd) ? listenToViteHmr({ devUrl, onSignal: (signal) => frameStatus.signal(signal) }) : undefined;
+  // the dev server's hot-reload socket itself and reads it for the build (./vite-hmr-listener.ts). It clears no
+  // crash: the page's own hot updates do that, through the file change above.
+  const viteHmr = !app.proxied && findViteConfig(opts.cwd) ? listenToViteHmr({ devUrl, onSignal: (signal) => signal.kind === "hmr" && frameStatus.buildMessage(signal.via, signal.message) }) : undefined;
   const stopCrashClearing = () => {
     stopFileClearing();
     viteHmr?.close();

@@ -511,6 +511,21 @@ describe("crashed (FR-8, #442)", () => {
     expect(frameEvents().at(-1)).toEqual({ type: "frames.status.changed", frameId: "invoices", status: { kind: "live" } });
   });
 
+  it("buildMessage (the plugin path's own Vite socket, #1763) sets the build status and clears no crash", async () => {
+    const seen: DaemonEvent[] = [];
+    const t = createFrameStatus({ events: { publish: (e) => (seen.push(e), { kind: "event", seq: 1, at: "", event: e }) }, root });
+    await t.report({ frameId: "invoices", status: crash() });
+    t.buildMessage("vite", { type: "error", err: { message: "Unexpected token", loc: { file: path.join(root, "src/InvoiceTable.tsx"), line: 60, column: 13 } } });
+    expect(t.build()).toEqual({ ok: false, message: "Unexpected token", source: { file: "src/InvoiceTable.tsx", line: 60, column: 14 } });
+    expect(seen.at(-1)).toMatchObject({ type: "project.build.changed", ok: false });
+    // Vite's update after the fix: the build is fixed, and the crash stays (no page ran code from this socket).
+    t.buildMessage("vite", { type: "update", updates: [{ type: "js-update", path: "/src/InvoiceTable.tsx", acceptedPath: "/src/InvoiceTable.tsx" }] });
+    expect(t.build()).toEqual({ ok: true });
+    expect(t.status("invoices")).toMatchObject({ kind: "crashed" });
+    t.buildMessage("vite", { type: "connected" });
+    expect(t.build()).toEqual({ ok: true });
+  });
+
   it("with the Vite plugin, a change to the file a crash was thrown in clears it, unless the crash came just before", async () => {
     let clock = 10_000;
     const seen: DaemonEvent[] = [];
