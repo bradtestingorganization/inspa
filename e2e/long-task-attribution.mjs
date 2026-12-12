@@ -74,7 +74,8 @@ export function frameOf(entries, task) {
 export function ownedAll(entries) {
   return entries.map((e) => {
     if (e.entryType === LOAF) return owned(e);
-    const frame = frameOf(entries, e);
+    // Only a task of the observing document itself: one attributed to an iframe keeps its duration.
+    const frame = !e.container?.type || e.container.type === "window" ? frameOf(entries, e) : undefined;
     return frame ? owned(frame) : e.duration;
   });
 }

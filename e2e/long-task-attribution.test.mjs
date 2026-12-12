@@ -137,6 +137,8 @@ describe("e2e/long-task-attribution.mjs ownedAll (#1599, T-MO-08)", () => {
     const other = { ...stallFrame, href: "http://127.0.0.1:4100/other" };
     expect(frameOf([other, stallTask], stallTask)).toBeUndefined();
     expect(ownedAll([other, stallTask])).toEqual([4.7, 107]);
+    const iframeTask = longtask({ startTime: 11802.9, duration: 107, container: { type: "iframe", src: "/app", name: "" } });
+    expect(ownedAll([stallFrame, iframeTask])[1]).toBe(107);
     const before = loaf({ startTime: 11700, duration: 60, renderStart: 11755, scripts: [] });
     expect(ownedAll([before, stallTask])[1]).toBe(107);
   });

@@ -347,6 +347,9 @@ const longTasksStart = (doc: Doc) =>
         const at = (r: Rec) => r.startTime as number;
         for (const r of all) {
           if (r.entryType === "long-animation-frame") continue;
+          // Only a task of this document itself: one attributed to an iframe keeps its duration.
+          const c = (r.container as { type?: string } | undefined)?.type;
+          if (c && c !== "window") continue;
           const f = all.find((x) => x.entryType === "long-animation-frame" && at(x) <= at(r) + 1 && at(x) + x.duration >= at(r) + r.duration - 1);
           if (f) r.owned = f.owned;
         }
