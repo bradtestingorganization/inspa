@@ -94,7 +94,11 @@ async function expectLanded(page: Page, before: { landed: number; failed: number
       async () => {
         const now = await runCounts(page);
         if (now.failed > before.failed) {
-          const why = await page.getByTestId("run-failure").last().innerText({ timeout: 1000 }).catch(() => "");
+          const why = await page
+            .getByTestId("run-failure")
+            .last()
+            .innerText({ timeout: 1000 })
+            .catch(() => "");
           return `failed: ${why.replace(/\s+/g, " ")}`;
         }
         return now.landed > before.landed ? "landed" : "running";
@@ -132,7 +136,7 @@ test("a project without the build plugin, through the proxy: a prompt lands with
     const inner = await stats.evaluate((e) => {
       e.scrollIntoView({ block: "center" });
       const b = e.getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: (e.ownerDocument.defaultView?.innerWidth ?? 1) };
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: e.ownerDocument.defaultView?.innerWidth ?? 1 };
     });
     const k = f!.width / inner.w;
     await page.mouse.move(f!.x + inner.x * k, f!.y + inner.y * k);
@@ -159,7 +163,10 @@ test("a project without the build plugin, through the proxy: a prompt lands with
   // 2. Nothing selected, the screen focused (its header, then F): the prompt is about that screen.
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
   await expect(async () => {
-    await screen.getByTestId("editor-frame-header").first().click({ position: { x: 30, y: 8 }, timeout: 5000 });
+    await screen
+      .getByTestId("editor-frame-header")
+      .first()
+      .click({ position: { x: 30, y: 8 }, timeout: 5000 });
     await page.keyboard.press("f");
     await expect(screen).toHaveAttribute("data-focused", /.*/, { timeout: 3000 });
   }).toPass({ timeout: 20_000 });
