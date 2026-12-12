@@ -450,6 +450,7 @@
 .ed-cd-scroll {
   max-height: 240px;
   overflow: auto;
+  container-type: inline-size;
 }
 .ed-cd-table {
   border-collapse: collapse;
@@ -521,6 +522,57 @@
   outline: 2px solid var(--code-hl);
   outline-offset: -2px;
 }
+/* Findings under the added line they flag (#880, editor 1's DiffViewer #117): on the code ground, a marker in the
+   code's accent for advice and in its removed colour for a blocking finding; the text stays in code ink. */
+.ed-cd-fi-row td {
+  padding: 0;
+}
+.ed-cd-fi {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 10px 3px calc(1.2em + 6px);
+  background: color-mix(in srgb, var(--code-hl) 10%, transparent);
+  color: var(--code-ink);
+  font: var(--fw-regular) 11px / 16px var(--sans);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* A long code line widens the table past the box; the finding stays in view and wraps at the box's width. */
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  max-width: calc(100cqi - 7em); /* the two line-number cells */
+}
+.ed-cd-split .ed-cd-fi {
+  padding-left: 6px;
+  position: static;
+  max-width: none;
+}
+.ed-cd-fi--block {
+  background: color-mix(in srgb, var(--code-del) 12%, transparent);
+}
+.ed-cd-fi-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--code-hl);
+  transform: translateY(-1px);
+}
+.ed-cd-fi--block .ed-cd-fi-mark {
+  background: var(--code-del);
+}
+.ed-cd-fi-by {
+  color: var(--code-comment);
+}
+.ed-cd-unplaced {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--code-line);
+}
+.ed-cd-unplaced .ed-cd-fi {
+  padding-left: 10px;
+}
 .ed-tok-comment,
 .ed-tok-punct {
   color: var(--code-comment);
@@ -570,7 +622,7 @@
   overflow: hidden;
   pointer-events: none;
 }
-.ed-hist-viewing:not([data-view="live"]) {
+.ed-hist-viewing[data-view="shot"] {
   background: var(--paper);
   display: flex;
   align-items: center;
@@ -584,6 +636,24 @@
   height: 100%;
   object-fit: cover;
   object-position: top left;
+}
+/* #1300: no picture of the frame then: no blank card; the frame shows through with this note at its bottom left
+   (clear of the compare split's Before and After tags at the top). */
+.ed-hist-viewing-note {
+  /* Canvas px: the note keeps its screen size at any zoom (--ed-px is one screen px in frame units). */
+  position: absolute;
+  left: calc(12 * var(--ed-px, 1px));
+  bottom: calc(12 * var(--ed-px, 1px));
+  max-width: calc(100% - 24 * var(--ed-px, 1px));
+  padding: calc(4 * var(--ed-px, 1px)) calc(10 * var(--ed-px, 1px));
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: calc(12 * var(--ed-px, 1px));
+  line-height: 1.33;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ed-hist-viewing-why {
   font-size: 13px;

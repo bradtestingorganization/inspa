@@ -10,9 +10,9 @@ Run it from your React + Vite app's folder:
 
 ```sh
 npm i -D @inspa/vite-plugin inspa
-npx inspa init     # adds the plugin to vite.config
-npx inspa          # starts your dev server and opens the Inspa UI
-npx inspa doctor   # checks your setup
+inspa init     # adds the plugin to vite.config
+inspa          # starts your dev server and opens the Inspa UI
+inspa doctor   # checks your setup
 ```
 
-`npx inspa --help` lists every command and option.
+`inspa --help` lists every command and option.

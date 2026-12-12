@@ -1,0 +1,124 @@
+# e2e stress runs (#1738): the tool for proving a flaky test fixed (master doc › PM-Specs-CS › CS-3, "20/20 under CPU
+# throttle 4x"). Runs the given specs --repeat-each N with no retries, every page's CPU throttled (INSPA_E2E_CPU_THROTTLE,
+# e2e/cpu-throttle.mjs), on a hosted ubuntu-latest runner, and writes each test's passed/runs and the throttle that was
+# really applied to the job summary (e2e/repeat-reporter.mjs). The html report is uploaded on every run.
+#
+# Dispatch it on your branch through REST (cloud sessions can't use `gh workflow run`, which needs GraphQL):
+#   gh api -X POST repos/{owner}/{repo}/actions/workflows/e2e-stress.yml/dispatches -f ref=agent/1234-my-fix \
+#     -f 'inputs[specs]=e2e/v3-canvas.spec.ts e2e/editor-frames.spec.ts' -f 'inputs[repeat]=20' -f 'inputs[throttle]=4'
+# then find the run and link it on your ticket:
+#   gh api 'repos/{owner}/{repo}/actions/workflows/e2e-stress.yml/runs?branch=agent/1234-my-fix&per_page=1' --jq '.workflow_runs[0].html_url'
+# Locally, the same run:
+#   INSPA_E2E_CPU_THROTTLE=4 INSPA_AGENT=fake npx playwright test <specs> --repeat-each 20 --retries 0 --reporter=list,./e2e/repeat-reporter.mjs
+#
+# A pull request that changes this tool (this file, the throttle hook or the reporter) runs it once as a self-test:
+# e2e/clock-helper.spec.ts, 2 repeats, 4x. It is not a required check and does not read or touch main-e2e.yml, whose
+# newest run is what tools/board.py takes for main's colour.
+name: e2e-stress
+
+on:
+  workflow_dispatch:
+    inputs:
+      specs:
+        description: "Space-separated spec paths, e.g. e2e/v3-canvas.spec.ts e2e/editor-frames.spec.ts"
+        required: true
+        type: string
+      repeat:
+        description: "Runs of each test (--repeat-each), 1 to 50"
+        required: false
+        default: "20"
+        type: string
+      throttle:
+        description: "CPU throttle rate (1 = off), 1 to 20"
+        required: false
+        default: "4"
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/e2e-stress.yml
+      - e2e/cpu-throttle.mjs
+      - e2e/repeat-reporter.mjs
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: e2e-stress-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      INSPA_AGENT: fake
+      # Inputs reach the shell only through the environment, never spliced into a script.
+      SPECS: ${{ inputs.specs || 'e2e/clock-helper.spec.ts' }}
+      REPEAT: ${{ inputs.repeat || '2' }}
+      INSPA_E2E_CPU_THROTTLE: ${{ inputs.throttle || '4' }}
+      INSPA_E2E_CPU_THROTTLE_LOG: ${{ github.workspace }}/cpu-throttle.log
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the inputs
+        run: |
+          set -euo pipefail
+          read -ra specs <<< "$SPECS"
+          [ "${#specs[@]}" -gt 0 ] || { echo "::error::specs is empty"; exit 1; }
+          for s in "${specs[@]}"; do
+            [[ "$s" =~ ^e2e/[A-Za-z0-9._/-]+\.spec\.ts$ && "$s" != *..* ]] || { echo "::error::not an e2e spec path: $s"; exit 1; }
+            [ -f "$s" ] || { echo "::error::no such spec: $s"; exit 1; }
+          done
+          [[ "$REPEAT" =~ ^[0-9]+$ ]] && [ "$REPEAT" -ge 1 ] && [ "$REPEAT" -le 50 ] || { echo "::error::repeat must be 1 to 50, not $REPEAT"; exit 1; }
+          [[ "$INSPA_E2E_CPU_THROTTLE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::throttle must be a number from 1 to 20, not $INSPA_E2E_CPU_THROTTLE"; exit 1; }
+          echo "Specs: \`$SPECS\` · repeat-each $REPEAT · retries 0 · CPU throttle asked: ${INSPA_E2E_CPU_THROTTLE}x · \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Tests make real commits and branches and need a git identity.
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      # main-e2e's `warm` entry (or the newest older one), as its shards restore it; this run never saves one.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - run: npm run build
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # Retries apt and goes on without system packages (with a warning) if it keeps failing (#1135).
+      - timeout-minutes: 8
+        run: bash .github/scripts/playwright-install.sh chromium
+      - name: Run the specs
+        run: |
+          set -euo pipefail
+          read -ra specs <<< "$SPECS"
+          npx playwright test "${specs[@]}" --repeat-each "$REPEAT" --retries 0 --reporter=list,html,./e2e/repeat-reporter.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-stress-report
+          path: |
+            playwright-report/
+            repeat.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-stress-results
+          path: test-results/
+          retention-days: 7
