@@ -391,7 +391,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     };
     // #1793: what the selected element's tab must keep off: the text and icons inside it (the leaves of its box tree),
     // the selection bar when it is drawn, and the canvas's safe bottom; a frame's root keeps its tab inside (T-SEL-06).
-    const chipAvoid = (e: ElementRef, r: ScreenRect, chip: HTMLElement): ChipAvoid | undefined => {
+    const chipAvoid = (e: ElementRef, r: ScreenRect, chipWidth: number): ChipAvoid | undefined => {
       const tree = trees.current.get(e.frameId)?.tree;
       const idx = tree ? indexOf(tree, e) : null;
       if (!tree || idx === null) return undefined;
@@ -414,7 +414,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       return {
         x: r.x,
         width: r.width,
-        chipWidth: chip.offsetWidth || 0,
+        chipWidth,
         text,
         root: tree.nodes[idx]!.parent === null,
         ...(br && br.width > 0 ? { bar: { x: br.left - origin.left, y: br.top - origin.top, w: br.width, h: br.height } } : {}),
@@ -427,6 +427,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const hover = el.querySelector<HTMLElement>("[data-testid=editor-hover]")!;
       const chip = el.querySelector<HTMLElement>("[data-testid=editor-selbar-tag]");
       const chipH = chip ? chip.offsetHeight || 18 : 18;
+      // Read with its height, before any write this frame, so it forces no extra layout (#1793).
+      const chipW = chip ? chip.offsetWidth : 0;
       const hr = s.hover && !s.interact ? toScreen(s.hover.frameId, s.hover.box) : null;
       hover.hidden = !hr;
       if (hr) {
@@ -542,7 +544,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
         // OV-9: while typing, the chip never covers the text: with no room above it goes below the box and the bar.
         // #1793: near the frame's top, the tab keeps off the element's own text (its first line) and off the bar.
-        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined, sel.length === 1 && (r.y - 4 - chipH < 0 || (frameTop !== undefined && r.y - frameTop < TUCK_PX)) ? chipAvoid(sel[0]!, r, chip) : undefined);
+        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined, sel.length === 1 && (r.y - 4 - chipH < 0 || (frameTop !== undefined && r.y - frameTop < TUCK_PX)) ? chipAvoid(sel[0]!, r, chipW) : undefined);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
