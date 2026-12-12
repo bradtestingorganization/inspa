@@ -119,6 +119,11 @@ async function refetch(page: Page, frame: FrameLocator): Promise<void> {
 }
 
 test("Create invoice shows the new row; Reset restores it; Save as state writes it", async ({ page }, info) => {
+  // Four full loads of the app's frame (first show, Reset, the saved state, back to Data), each through the dev server
+  // and the data worker, plus four screenshots: about 5 s on an idle runner, but on a busy one each load alone can take
+  // 5-10 s, and the default 30 s ran out mid-scenario (#1519: "Test timeout of 30000ms exceeded" at the saved state's
+  // "3 invoices", or later at the layout check, with the frame still loading). Each step keeps its own timeout.
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);
   await expect(page.locator(APP_FRAME).first()).toBeVisible({ timeout: 30_000 });
@@ -186,7 +191,9 @@ test("Create invoice shows the new row; Reset restores it; Save as state writes 
   await expect(page.frameLocator(APP_FRAME).first().getByText("Saved Co")).toBeVisible();
 
   // Back to Data: picking a state is saved in the layout, and the next tests share this app and its layout.
-  const layout = async () => (await page.request.get(new URL("/api/workspace", baseUrl).toString())).text();
+  // Each probe is bounded, so a read that stalls on a busy runner is asked again within the poll, not waited out until
+  // the test's own timeout (#1519: a local run under load sat in one request for the rest of the test).
+  const layout = async () => (await page.request.get(new URL("/api/workspace", baseUrl).toString(), { timeout: 5_000 })).text();
   await expect.poll(async () => (await layout()).includes("three-invoices"), { timeout: 10_000 }).toBe(true);
   await page
     .locator('[data-frame="s1"]')
