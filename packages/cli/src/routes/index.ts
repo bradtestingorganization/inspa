@@ -11,6 +11,7 @@ import { createDraftsLocationRoutes } from "./drafts-location.js";
 import { createLauncherRoutes } from "./launcher.js";
 import { createMcpStatusRoutes } from "./mcp-status.js";
 import { createMetaRoutes } from "./meta.js";
+import { createAgentSignInRoutes } from "./agent-sign-in.js";
 import { createPresenceRoutes } from "./presence.js";
 import { createScratchImageRoutes } from "./scratch-images.js";
 import { createRecipesRoutes } from "./recipes.js";
@@ -59,6 +60,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createConnectorsRoutes, // GET /api/connectors (#314 FR-12: links and redirects in the code, for the editor's connectors)
   createMcpStatusRoutes, // GET /api/mcp/status (#314 C10: whether inspa's MCP server is running for this project)
   createClientWorkspacesRoutes, // GET /api/workspaces, POST /api/workspaces/current (#1014: client workspaces, per user)
+  createAgentSignInRoutes, // POST /api/agents/:agent/sign-in (#1442 ON-4: the agent's own login, or a key it stores)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */

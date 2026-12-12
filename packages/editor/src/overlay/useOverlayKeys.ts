@@ -12,9 +12,12 @@ import { isTextField } from "../keys.js";
 import { childOf, parentOf, sameSource, siblingOf, type BoxTree } from "./hit.js";
 import type { ElementRef, OverlayStore } from "./selection.js";
 
-/** Focusable chrome the canvas never takes a key from (Canvas.tsx's CONTROL, plus the islands and panels). */
+/**
+ * Focusable chrome the canvas never takes a key from (Canvas.tsx's CONTROL, plus the islands and panels, and the selection
+ * bar, whose roving controls include spans: V3-04, on chrome ↵ and Tab are the focused control's, #1333).
+ */
 const CHROME =
-  "button, a[href], summary, input, select, textarea, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=tree], [role=treeitem], [role=dialog], .ed-isl, .ed-pop, .ed-rail";
+  "button, a[href], summary, input, select, textarea, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=tree], [role=treeitem], [role=dialog], .ed-isl, .ed-pop, .ed-rail, .ed-sbar";
 
 export type OverlayKeyAction = { walk: "child" | "parent" | "next" | "prev" } | { matching: true } | { interact: boolean } | null;
 
@@ -66,6 +69,8 @@ export interface OverlayKeysDeps {
   tree: (frameId: string) => BoxTree | null;
   /** The element ref of tree index `i` on `frameId` (the layer's `refOf`, confined to an entered component). */
   ref: (frameId: string, tree: BoxTree, i: number) => ElementRef | null;
+  /** The one like-this count for `el` (#1191, layers/matchingCount.ts likeThisCount), when the layer knows it. */
+  likeCount?: (el: ElementRef) => number | null;
 }
 
 export function useOverlayKeys(store: OverlayStore, deps: OverlayKeysDeps): void {
@@ -98,7 +103,7 @@ export function useOverlayKeys(store: OverlayStore, deps: OverlayKeysDeps): void
             frameId: first.frameId,
             src: first.src,
             ...(first.usage ? { usage: first.usage } : {}),
-            count: all.length,
+            count: deps.likeCount?.(first) ?? all.length,
           });
         }
         return;
