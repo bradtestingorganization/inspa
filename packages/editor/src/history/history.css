@@ -622,7 +622,7 @@
   overflow: hidden;
   pointer-events: none;
 }
-.ed-hist-viewing:not([data-view="live"]) {
+.ed-hist-viewing[data-view="shot"] {
   background: var(--paper);
   display: flex;
   align-items: center;
@@ -636,6 +636,24 @@
   height: 100%;
   object-fit: cover;
   object-position: top left;
+}
+/* #1300: no picture of the frame then: no blank card; the frame shows through with this note at its bottom left
+   (clear of the compare split's Before and After tags at the top). */
+.ed-hist-viewing-note {
+  /* Canvas px: the note keeps its screen size at any zoom (--ed-px is one screen px in frame units). */
+  position: absolute;
+  left: calc(12 * var(--ed-px, 1px));
+  bottom: calc(12 * var(--ed-px, 1px));
+  max-width: calc(100% - 24 * var(--ed-px, 1px));
+  padding: calc(4 * var(--ed-px, 1px)) calc(10 * var(--ed-px, 1px));
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: calc(12 * var(--ed-px, 1px));
+  line-height: 1.33;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ed-hist-viewing-why {
   font-size: 13px;
