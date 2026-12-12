@@ -11,7 +11,16 @@ describe("SF-6 banners", () => {
   });
 
   it("orders every signal as the board does", () => {
-    const all = banners({ disconnected: true, appStopped: "/invoices", build: "x", relayLost: true, following: "Maya", viewing: "13:30", updateReady: true, setup: "Getting the screenshot browser" });
+    const all = banners({
+      disconnected: true,
+      appStopped: "/invoices",
+      build: "x",
+      relayLost: true,
+      following: "Maya",
+      viewing: "13:30",
+      updateReady: true,
+      setup: "Getting the screenshot browser",
+    });
     expect(all.map((b) => b.kind)).toEqual([...BANNER_ORDER]);
     for (const b of all) expect(b.text).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
   });
