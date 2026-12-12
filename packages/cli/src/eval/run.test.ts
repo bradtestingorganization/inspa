@@ -2,7 +2,20 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkAgentAllowed, DEFAULT_BASELINE, DEFAULT_TASKS, EvalUsageError, loadTaskSet, parseEvalArgs, promptFor, runEval, type EvalCore } from "./run.js";
+import {
+  baselineFor,
+  checkAgentAllowed,
+  DEFAULT_BASELINE,
+  DEFAULT_TASKS,
+  EvalUsageError,
+  loadTaskSet,
+  parseEvalArgs,
+  PLATFORM_BASELINE,
+  PLATFORM_TASKS,
+  promptFor,
+  runEval,
+  type EvalCore,
+} from "./run.js";
 import type { EvalReport } from "./score.js";
 
 let dir: string;
@@ -27,6 +40,21 @@ describe("parseEvalArgs", () => {
   it("reads every option", () => {
     const o = parseEvalArgs(["--agent", "claude", "--model=opus", "--only", "a, b", "--out", "r", "--no-baseline"], "/w");
     expect(o).toMatchObject({ agent: "claude", model: "opus", only: ["a", "b"], out: "/w/r", baseline: null });
+  });
+  it("compares each task set with its own committed baseline, and another set with none", () => {
+    expect(baselineFor(DEFAULT_TASKS)).toBe(DEFAULT_BASELINE);
+    expect(baselineFor(PLATFORM_TASKS)).toBe(PLATFORM_BASELINE);
+    expect(baselineFor("/w/mine.json")).toBeNull();
+    expect(parseEvalArgs(["--tasks", PLATFORM_TASKS], "/w").baseline).toBe(PLATFORM_BASELINE);
+    expect(parseEvalArgs(["--tasks", "mine.json"], "/w").baseline).toBeNull();
+    expect(parseEvalArgs(["--tasks", "mine.json", "--baseline", "b.json"], "/w").baseline).toBe("/w/b.json");
+    // The flag order doesn't matter: --baseline given before --tasks still wins.
+    expect(parseEvalArgs(["--baseline", "b.json", "--tasks", PLATFORM_TASKS], "/w").baseline).toBe("/w/b.json");
+  });
+  it("never writes one task set's run over another set's baseline", () => {
+    expect(() => parseEvalArgs(["--tasks", "mine.json", "--update-baseline"], "/w")).toThrow(/has no committed baseline/);
+    expect(() => parseEvalArgs(["--update-baseline", "--no-baseline"], "/w")).toThrow(/drop --no-baseline/);
+    expect(parseEvalArgs(["--tasks", PLATFORM_TASKS, "--update-baseline"], "/w").baseline).toBe(PLATFORM_BASELINE);
   });
   it("refuses an unknown agent, a bad fake mode, and a fake mode on a real agent", () => {
     expect(() => parseEvalArgs(["--agent", "gpt"], "/w")).toThrow(EvalUsageError);
@@ -58,6 +86,17 @@ describe("the committed task set", () => {
         .sort(),
     );
     expect(baseline.summary.agent).toBe("fake");
+  });
+});
+
+describe("the platform's task set (#1528)", () => {
+  it("has a committed fake-agent baseline for every task that runs without fetched apps", () => {
+    const baseline = JSON.parse(readFileSync(PLATFORM_BASELINE, "utf8")) as EvalReport;
+    const set = loadTaskSet(PLATFORM_TASKS, {});
+    expect(set.tasks.length).toBeGreaterThan(0);
+    expect(baseline.tasks.map((t) => t.id).sort()).toEqual(set.tasks.map((t) => t.id).sort());
+    expect(baseline.summary.agent).toBe("fake");
+    expect(baseline.tasks.every((t) => t.durationMs === 0)).toBe(true);
   });
 });
 

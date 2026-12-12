@@ -25,6 +25,18 @@ export type FakeMode = (typeof FAKE_MODES)[number];
 export const EVAL_DIR = fileURLToPath(new URL("../../eval/", import.meta.url));
 export const DEFAULT_TASKS = join(EVAL_DIR, "tasks.json");
 export const DEFAULT_BASELINE = join(EVAL_DIR, "baseline.json");
+/** The platform's canonical task set (#1528) and its committed baseline: the fake agent on the tasks that run without
+ * fetched real-world apps (Ledgerly's), so a regression on that set shows as a diff too. */
+export const PLATFORM_TASKS = resolve(EVAL_DIR, "../../../scripts/eval/tasks.json");
+export const PLATFORM_BASELINE = join(EVAL_DIR, "baseline-platform.json");
+
+/** The committed baseline a task set compares with by default, or `null` for a task set that has none. */
+export function baselineFor(tasks: string): string | null {
+  const file = resolve(tasks);
+  if (file === resolve(DEFAULT_TASKS)) return DEFAULT_BASELINE;
+  if (file === PLATFORM_TASKS) return PLATFORM_BASELINE;
+  return null;
+}
 
 export const EVAL_HELP = `Usage: inspa eval [--agent fake|claude|openai|cursor] [--model <id>] [--tasks <file>]
                   [--only <id,...>] [--fake-mode wrong-element|off-token|bad]
@@ -37,7 +49,9 @@ contrast findings, files touched outside the element's file, time and tokens.
 
 Writes report.json and report.md to --out (default: .inspa/eval), prints the table, and
 compares with the committed baseline (packages/cli/eval/baseline.json): what got better or
-worse. Exit code 1 when a task that passed in the baseline fails now.
+worse. Exit code 1 when a task that passed in the baseline fails now. The platform's set
+(--tasks scripts/eval/tasks.json) compares with packages/cli/eval/baseline-platform.json;
+another task set has no committed baseline: pass --baseline <file>.
 
   --agent <name>        The adapter (default: fake). A real agent costs money and a key;
                         it is refused when CI is set.
@@ -55,7 +69,8 @@ worse. Exit code 1 when a task that passed in the baseline fails now.
                         the input of node scripts/eval/check.mjs <runs> (#1528).
   --baseline <file>     Compare with this report instead of the committed one.
   --no-baseline         Don't compare.
-  --update-baseline     Write this run's report.json as the baseline.
+  --update-baseline     Write this run's report.json as the baseline (the task set's
+                        committed one, or --baseline <file>).
 `;
 
 export class EvalUsageError extends Error {}
@@ -84,6 +99,8 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
     updateBaseline: false,
     help: false,
   };
+  // `undefined`: not given, so the task set's committed baseline (`baselineFor`), worked out once --tasks is known.
+  let baseline: string | null | undefined;
   for (let i = 0; i < argv.length; i++) {
     const raw = argv[i]!;
     const eq = raw.startsWith("--") ? raw.indexOf("=") : -1;
@@ -131,10 +148,10 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
         opts.runs = resolve(cwd, value());
         break;
       case "--baseline":
-        opts.baseline = resolve(cwd, value());
+        baseline = resolve(cwd, value());
         break;
       case "--no-baseline":
-        opts.baseline = null;
+        baseline = null;
         break;
       case "--update-baseline":
         opts.updateBaseline = true;
@@ -144,6 +161,11 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
     }
   }
   if (!opts.runs) opts.runs = join(opts.out, "runs");
+  if (opts.updateBaseline && baseline === null) throw new EvalUsageError("--update-baseline needs a baseline to write; drop --no-baseline");
+  opts.baseline = baseline === undefined ? baselineFor(opts.tasks) : baseline;
+  // Never write one task set's run over another set's committed baseline.
+  if (opts.updateBaseline && !opts.baseline)
+    throw new EvalUsageError(`--update-baseline: ${opts.tasks} has no committed baseline; pass --baseline <file> to write one`);
   if (opts.fakeMode && opts.agent !== "fake") throw new EvalUsageError("--fake-mode only works with --agent fake");
   return opts;
 }
@@ -541,8 +563,10 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
       if (cmp.worse.length) code = 1;
     }
   }
-  if (opts.updateBaseline) {
-    const target = opts.baseline ?? DEFAULT_BASELINE;
+  if (!opts.baseline && !opts.updateBaseline && !argv.includes("--no-baseline"))
+    io.out(`No committed baseline for ${opts.tasks}: pass --baseline <file> to compare.\n`);
+  if (opts.updateBaseline && opts.baseline) {
+    const target = opts.baseline;
     // Timing and tokens vary run to run; the baseline keeps them at zero so a re-run with the same agent is no diff.
     const stable: EvalReport = summarize(
       records.map((r) => ({ ...r, durationMs: 0 })),
