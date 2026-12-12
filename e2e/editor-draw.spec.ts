@@ -553,12 +553,14 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
   await expect(rows).toHaveCount(3);
   // The panel opening moves the canvas over: measure once it has settled.
   let before = await rect.boundingBox();
-  await expect.poll(async () => {
-    const now = await rect.boundingBox();
-    const still = Math.abs(now!.x - before!.x) < 0.5;
-    before = now;
-    return still;
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const now = await rect.boundingBox();
+      const still = Math.abs(now!.x - before!.x) < 0.5;
+      before = now;
+      return still;
+    })
+    .toBe(true);
   const row = (id: string | null) => page.locator(`[data-testid="layers-drawn-row"][data-layer-id="${id}"]`);
   const rectRow = page.locator('[data-testid="layers-drawn-row"][data-kind="rect"]');
 
@@ -603,7 +605,13 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
   await rows.nth(0).focus();
   await page.keyboard.press("Tab");
   await expect(rows.nth(1)).toBeFocused();
-  const ring = () => rows.nth(1).evaluate((e) => ({ visible: e.matches(":focus-visible"), ring: getComputedStyle(e).boxShadow !== "none" || getComputedStyle(e).outlineStyle !== "none" }));
+  const ring = () =>
+    rows
+      .nth(1)
+      .evaluate((e) => ({
+        visible: e.matches(":focus-visible"),
+        ring: getComputedStyle(e).boxShadow !== "none" || getComputedStyle(e).outlineStyle !== "none",
+      }));
   await expect.poll(ring).toEqual({ visible: true, ring: true });
   await page.keyboard.press("Enter");
   await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
