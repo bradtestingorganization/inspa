@@ -725,7 +725,8 @@ export class RunScheduler {
     const used = this.sessionUsage();
     if (budget.tokens !== undefined && used.tokens >= budget.tokens)
       return `The session reached its budget of ${budget.tokens} tokens (${used.tokens} used by its runs).`;
-    if (budget.usd !== undefined && used.usd >= budget.usd) return `The session reached its budget of $${budget.usd} ($${used.usd.toFixed(4)} used by its runs).`;
+    if (budget.usd !== undefined && used.usd >= budget.usd)
+      return `The session reached its budget of $${budget.usd} ($${used.usd.toFixed(4)} used by its runs).`;
     return undefined;
   }
 

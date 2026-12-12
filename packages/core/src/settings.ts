@@ -112,7 +112,8 @@ function cleanSessionBudget(v: unknown): AgentSettings["sessionBudget"] {
   for (const k of Object.keys(o)) if (k !== "tokens" && k !== "usd") throw new Error('"sessionBudget" takes only "tokens" and "usd"');
   const out: NonNullable<AgentSettings["sessionBudget"]> = {};
   if (o.tokens !== undefined && o.tokens !== null) {
-    if (typeof o.tokens !== "number" || !Number.isSafeInteger(o.tokens) || o.tokens < 1) throw new Error('"sessionBudget.tokens" must be a whole number of at least 1');
+    if (typeof o.tokens !== "number" || !Number.isSafeInteger(o.tokens) || o.tokens < 1)
+      throw new Error('"sessionBudget.tokens" must be a whole number of at least 1');
     out.tokens = o.tokens;
   }
   if (o.usd !== undefined && o.usd !== null) {

@@ -580,7 +580,14 @@ describe("RunScheduler queue and budgets (#14)", () => {
     expect(s.get(c.id)?.waitingOn).toBeUndefined();
     expect(s.queued()).toEqual([c.id]);
     // A manual-heartbeat claim (an MCP client in the user's terminal) is still granted.
-    const claim = s.submit({ author: { agent: "claude-code" }, prompt: "", targets: [], scope: { files: ["src/D.tsx"] }, heartbeat: "manual", work: () => new Promise(() => {}) });
+    const claim = s.submit({
+      author: { agent: "claude-code" },
+      prompt: "",
+      targets: [],
+      scope: { files: ["src/D.tsx"] },
+      heartbeat: "manual",
+      work: () => new Promise(() => {}),
+    });
     await until(() => s.get(claim.id)?.state === "running", "the claim granted");
     s.cancel(claim.id);
     // Raising the ceiling starts C at the next sweep.
@@ -589,10 +596,12 @@ describe("RunScheduler queue and budgets (#14)", () => {
     expect(s.sessionUsage().tokens).toBe(310);
     // Taking it off too; a dollar ceiling counts each run's reported cost.
     ceiling = { usd: 0.5 };
-    const d = await s.submit(ask("A", async (ctx) => {
-      await ctx.commit("costly", { provider: "fake", costUsd: 0.6 });
-      return { summary: "never" };
-    })).done;
+    const d = await s.submit(
+      ask("A", async (ctx) => {
+        await ctx.commit("costly", { provider: "fake", costUsd: 0.6 });
+        return { summary: "never" };
+      }),
+    ).done;
     expect([d.state, d.stopReason]).toEqual(["stopped", "budget"]);
     expect(d.error).toMatch(/session reached its budget of \$0.5/);
     ceiling = undefined;
