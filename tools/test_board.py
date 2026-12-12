@@ -675,7 +675,9 @@ class CheckVerdict(unittest.TestCase):
         self.assertEqual(board.red_reason({"perf": "skipped"}), "failing job: perf")
         # A cancel with check green (a person, a runner lost) is not check's stop.
         self.assertEqual(board.red_reason({"e2e (1)": "cancelled"}), "failing job: e2e (1)")
+        # One green e2e shard: since #1687 a head needs at least one e2e check run, or it reads e2e=missing.
         with mock.patch.object(board, "checks_of", lambda sha: {**{k: "success" for k in board.REQUIRED_CHECKS},
+                                                               "e2e (1)": "success",
                                                                "check": "failure", "perf": "cancelled"}):
             line = board.summarize({"number": 7, "head": {"sha": "s", "ref": "b"}, "labels": [], "title": "t"})
         self.assertIn("ci=RED (check=failure, perf=cancelled) [failing job: check; check failed: shards stopped "
@@ -1488,7 +1490,11 @@ class MergeCheckWorkflow(unittest.TestCase):
         top = ci.split("\njobs:\n")[0]
         self.assertNotIn("actions: write", top)  # never the whole workflow's token
         code = [line for line in ci.splitlines() if not line.lstrip().startswith("#")]
-        self.assertEqual(sum("actions: write" in line for line in code), 1)
+        # check (this step and #1737's merge-group stop) and perf (#1737's stop): no other job.
+        self.assertEqual(sum("actions: write" in line for line in code), 2)
+        perf = re.search(r"\n  perf:\n(.*?)(?=\n  [a-z][\w-]*:\n|\Z)", ci, re.S).group(1)
+        self.assertIn("actions: write", perf)
+        self.assertIn("stop if the merge group is gone", perf)
         self.assertNotIn("/cancel", self.read("merge-check.yml"))
 
     def test_its_run_name_is_what_board_looks_for(self):
