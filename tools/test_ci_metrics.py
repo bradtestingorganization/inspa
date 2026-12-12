@@ -257,6 +257,14 @@ class Window(unittest.TestCase):
         self.assertIsNone(cm.compare(before, after, "x", 7, 3)["acceptance"]["met"])
         self.assertNotIn("job_queue_p75", [r["key"] for r in c["rows"]])  # job rows only with --jobs
 
+    def test_a_window_past_the_apis_1000_runs_warns(self):
+        page = [run(i, str(i), "success", T(0), T(0), T(5)) for i in range(100)]
+        err = io.StringIO()
+        with mock.patch.object(cm.board, "gh", lambda *a, **k: {"workflow_runs": page, "total_count": 1500}), \
+                mock.patch.object(cm.board, "repo", lambda: "o/r"), mock.patch("sys.stderr", err):
+            self.assertEqual(len(cm.fetch_runs("2026-12-01T00:00:00Z")), 1000)
+        self.assertIn("read 1000 of 1500 ci.yml pull_request runs", err.getvalue())
+
     def test_compare_refuses_flags_it_does_not_measure_and_a_future_time(self):
         for argv in (["--compare", "2026-12-10T12:00:00Z", "--reds"],
                      ["--compare", "2026-12-10T12:00:00Z", "--since", "2026-12-01T00:00:00Z"],

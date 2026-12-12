@@ -780,6 +780,11 @@ def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str
         out += rs
         if len(rs) < 100:
             break
+    total = got.get("total_count") or 0
+    if total > len(out):  # the runs API serves at most 1,000 runs per query; the window's oldest are missing
+        print(f"warning: read {len(out)} of {total} {workflow} {event or 'any-event'} runs in the window (the API "
+              "serves at most 1,000 per query): the oldest are left out; use a shorter --days or --until",
+              file=sys.stderr)
     return in_window(out, until)
 
 
