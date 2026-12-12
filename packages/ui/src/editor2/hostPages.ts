@@ -219,6 +219,8 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       // The default layout's lone screen gives way to the app's pages.
       await save((ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws), appUrl, routes, first, { noRoutes });
       if (!first || !appUrl || !live) return;
+      // The scan's screens are discovery: they land seconds after the person first sees the canvas, so they never
+      // move the camera (#1230, CS-1). Only the first save above, the layout the first open shows, asks for the fit.
       const scanned = await scanLinks(appUrl, cap, (p) => examplesFromLinks(doc.getState().frames, routes, p).map((e) => e.path));
       if (!live) return;
       await save(
@@ -233,7 +235,6 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
         },
         appUrl,
         routes,
-        true,
       );
     })().catch(() => undefined);
     return () => {
@@ -242,6 +243,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
   }, [api, doc, query, save]);
 
   // SR-6 (#1386): a run that added pages (an open or project-level prompt) gets a screen per new page, below the others.
+  // No refit (CS-1, #1230): a screen found mid-session never moves the camera.
   useEffect(() => {
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     const on = (e: Event) => {
@@ -249,7 +251,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       const routes = Array.isArray(added) ? added.filter((r): r is string => typeof r === "string" && r.startsWith("/")) : [];
       if (!routes.length) return;
       void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-        .then(([list, url]) => save((ws) => withAddedScreens(ws, routes), url, list.routes, true))
+        .then(([list, url]) => save((ws) => withAddedScreens(ws, routes), url, list.routes))
         .catch(() => undefined);
     };
     window.addEventListener(ROUTES_ADDED_EVENT, on);
