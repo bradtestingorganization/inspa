@@ -173,7 +173,10 @@ export function agentRunWork(task: EnqueuedRunTask): RunWork {
     const start = Math.max(1, Math.min(task.at.line, lines.length) - AROUND);
     const end = Math.min(lines.length, task.at.line + AROUND);
     const result = await task.agent.run(
-      { prompt: ctx.record().prompt, context: { target: { ...task.at }, surroundingSource: lines.slice(start - 1, end).join("\n"), surroundingStartLine: start } },
+      {
+        prompt: ctx.record().prompt,
+        context: { target: { ...task.at }, surroundingSource: lines.slice(start - 1, end).join("\n"), surroundingStartLine: start },
+      },
       {
         cwd: ctx.root,
         signal: ctx.signal,
