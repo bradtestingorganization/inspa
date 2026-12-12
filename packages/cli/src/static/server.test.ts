@@ -134,7 +134,10 @@ describe("the static server", () => {
   });
 
   it("serves a page with an explore copy's HTML take in place of its section, and no other dotted file (DX-14)", async () => {
-    writeFileSync(path.join(dir, "about.html"), `<!doctype html>\n<html>\n<body>\n<html-include src="components/card.html" data-title="Tea"></html-include>\n</body>\n</html>\n`);
+    writeFileSync(
+      path.join(dir, "about.html"),
+      `<!doctype html>\n<html>\n<body>\n<html-include src="components/card.html" data-title="Tea"></html-include>\n</body>\n</html>\n`,
+    );
     const copy = ".inspa/explore/s1--card-b--0123456789ab";
     mkdirSync(path.join(dir, copy), { recursive: true });
     writeFileSync(path.join(dir, copy, "B.html"), `<article class="bold">{{title}}</article>\n`);
