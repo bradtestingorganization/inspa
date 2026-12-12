@@ -125,8 +125,7 @@ function alphaFmt(f: Fn): AlphaFmt | null {
   };
 }
 
-const clamp = (n: number, lo: number, hi: number) =>
-  Math.min(hi, Math.max(lo, n));
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 // ---- colour maths (sRGB 0..255 ⇄ HSL, OKLCH) ----
 
@@ -135,18 +134,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = l - c / 2;
-  const [r, g, b] =
-    hue < 60
-      ? [c, x, 0]
-      : hue < 120
-        ? [x, c, 0]
-        : hue < 180
-          ? [0, c, x]
-          : hue < 240
-            ? [0, x, c]
-            : hue < 300
-              ? [x, 0, c]
-              : [c, 0, x];
+  const [r, g, b] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
@@ -158,12 +146,7 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const d = max - min;
   if (d === 0) return [Number.NaN, 0, l];
   const s = d / (1 - Math.abs(2 * l - 1));
-  let h =
-    max === R
-      ? ((G - B) / d) % 6
-      : max === G
-        ? (B - R) / d + 2
-        : (R - G) / d + 4;
+  let h = max === R ? ((G - B) / d) % 6 : max === G ? (B - R) / d + 2 : (R - G) / d + 4;
   h *= 60;
   if (h < 0) h += 360;
   return [h, s, l];
@@ -173,11 +156,7 @@ const toLinear = (c: number) => {
   const v = c / 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 };
-const fromLinear = (v: number) =>
-  255 *
-  (v <= 0.0031308
-    ? 12.92 * v
-    : 1.055 * Math.sign(v) * Math.abs(v) ** (1 / 2.4) - 0.055);
+const fromLinear = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.sign(v) * Math.abs(v) ** (1 / 2.4) - 0.055);
 
 function rgbToOklch(r: number, g: number, b: number): [number, number, number] {
   const [R, G, B] = [toLinear(r), toLinear(g), toLinear(b)];
@@ -223,9 +202,7 @@ function parseColour(value: string): Parsed | null {
   if (hex) {
     const h = hex[1]!;
     const full = h.length <= 4 ? [...h].map((c) => c + c).join("") : h;
-    const [r, g, b] = [0, 2, 4].map((k) =>
-      parseInt(full.slice(k, k + 2), 16),
-    ) as [number, number, number];
+    const [r, g, b] = [0, 2, 4].map((k) => parseInt(full.slice(k, k + 2), 16)) as [number, number, number];
     const a = full.length === 8 ? parseInt(full.slice(6, 8), 16) / 255 : 1;
     return {
       notation: {
@@ -247,11 +224,7 @@ function parseColour(value: string): Parsed | null {
     if (pct.some((p) => p !== pct[0])) return null;
     const ch = f.parts.map((p) => num(p, "%"));
     if (ch.some((n) => n === null)) return null;
-    const rgb = (ch as number[]).map((n) => (pct[0] ? (n / 100) * 255 : n)) as [
-      number,
-      number,
-      number,
-    ];
+    const rgb = (ch as number[]).map((n) => (pct[0] ? (n / 100) * 255 : n)) as [number, number, number];
     return {
       notation: {
         kind: "rgb",
@@ -323,9 +296,7 @@ function fmt(n: number, dec: number): string {
 
 function alphaText(a: number, f: AlphaFmt | null, commas: boolean): string {
   const af: AlphaFmt = f ?? { sep: commas ? "," : "/", pct: false, dec: 2 };
-  const body = af.pct
-    ? `${fmt(a * 100, af.dec)}%`
-    : fmt(a, Math.max(af.dec, af.dec === 0 ? 2 : 0));
+  const body = af.pct ? `${fmt(a * 100, af.dec)}%` : fmt(a, Math.max(af.dec, af.dec === 0 ? 2 : 0));
   return af.sep === "," ? `, ${body}` : ` / ${body}`;
 }
 
@@ -333,62 +304,37 @@ function byte(n: number): number {
   return Math.round(clamp(n, 0, 255));
 }
 
-function write(
-  n: Notation,
-  [r, g, b, a]: Rgba,
-  keepAlphaSyntax: boolean,
-): string {
+function write(n: Notation, [r, g, b, a]: Rgba, keepAlphaSyntax: boolean): string {
   const showAlpha = a < 1 || keepAlphaSyntax;
   if (n.kind === "hex") {
     const bytes = [byte(r), byte(g), byte(b)];
     const ab = Math.round(clamp(a, 0, 1) * 255);
     const withAlpha = n.len === 8 || n.len === 4 || ab < 255;
     const all = withAlpha ? [...bytes, ab] : bytes;
-    const short =
-      (n.len === 3 || n.len === 4) && all.every((x) => x % 17 === 0);
-    const out = short
-      ? all.map((x) => (x / 17).toString(16)).join("")
-      : all.map((x) => x.toString(16).padStart(2, "0")).join("");
+    const short = (n.len === 3 || n.len === 4) && all.every((x) => x % 17 === 0);
+    const out = short ? all.map((x) => (x / 17).toString(16)).join("") : all.map((x) => x.toString(16).padStart(2, "0")).join("");
     return `#${n.upper ? out.toUpperCase() : out}`;
   }
   const sep = n.kind !== "oklch" && n.commas ? ", " : " ";
   if (n.kind === "rgb") {
-    const ch = [r, g, b].map((c) =>
-      n.pct
-        ? `${fmt((clamp(c, 0, 255) / 255) * 100, n.dec)}%`
-        : fmt(clamp(c, 0, 255), n.dec),
-    );
+    const ch = [r, g, b].map((c) => (n.pct ? `${fmt((clamp(c, 0, 255) / 255) * 100, n.dec)}%` : fmt(clamp(c, 0, 255), n.dec)));
     return `${n.fn}(${ch.join(sep)}${showAlpha ? alphaText(a, n.alpha, n.commas) : ""})`;
   }
   if (n.kind === "hsl") {
-    const [h, s, l] = rgbToHsl(
-      clamp(r, 0, 255),
-      clamp(g, 0, 255),
-      clamp(b, 0, 255),
-    );
+    const [h, s, l] = rgbToHsl(clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255));
     const hue = Number.isFinite(h) && s > 1e-4 ? h : n.hue;
     const pc = n.unitless ? "" : "%";
-    const parts = [
-      `${fmt(hue, n.dec[0])}${n.deg ? "deg" : ""}`,
-      `${fmt(s * 100, n.dec[1])}${pc}`,
-      `${fmt(l * 100, n.dec[2])}${pc}`,
-    ];
+    const parts = [`${fmt(hue, n.dec[0])}${n.deg ? "deg" : ""}`, `${fmt(s * 100, n.dec[1])}${pc}`, `${fmt(l * 100, n.dec[2])}${pc}`];
     return `${n.fn}(${parts.join(sep)}${showAlpha ? alphaText(a, n.alpha, n.commas) : ""})`;
   }
   const [L, C, H] = rgbToOklch(r, g, b);
   const c = fmt(C, n.dec[1]);
   const hue = Number.isFinite(H) && Number(c) !== 0 ? H : n.hue;
-  const parts = [
-    n.lPct ? `${fmt(L * 100, n.dec[0])}%` : fmt(L, n.dec[0]),
-    c,
-    `${fmt(hue, n.dec[2])}${n.deg ? "deg" : ""}`,
-  ];
+  const parts = [n.lPct ? `${fmt(L * 100, n.dec[0])}%` : fmt(L, n.dec[0]), c, `${fmt(hue, n.dec[2])}${n.deg ? "deg" : ""}`];
   return `${n.fn}(${parts.join(" ")}${showAlpha ? alphaText(a, n.alpha, false) : ""})`;
 }
 
-const sameColour = (x: Rgba, y: Rgba) =>
-  x.slice(0, 3).every((c, i) => byte(c) === byte(y[i]!)) &&
-  Math.round(x[3] * 255) === Math.round(y[3] * 255);
+const sameColour = (x: Rgba, y: Rgba) => x.slice(0, 3).every((c, i) => byte(c) === byte(y[i]!)) && Math.round(x[3] * 255) === Math.round(y[3] * 255);
 
 /** Whether `value` is a form a colour picker writes (hex or `rgb()`), the only forms {@link formatColourLike} converts. */
 export function isPickerColour(value: string): boolean {
@@ -407,12 +353,7 @@ export function formatColourLike(previous: string, next: string): string {
   const nx = parseColour(next);
   if (!prev || !nx) return next;
   if (nx.notation.kind !== "hex" && nx.notation.kind !== "rgb") return next;
-  const rgba: Rgba = [
-    nx.rgba[0],
-    nx.rgba[1],
-    nx.rgba[2],
-    nx.hasAlpha ? nx.rgba[3] : prev.rgba[3],
-  ];
+  const rgba: Rgba = [nx.rgba[0], nx.rgba[1], nx.rgba[2], nx.hasAlpha ? nx.rgba[3] : prev.rgba[3]];
   if (sameColour(prev.rgba, rgba)) return previous;
   return write(prev.notation, rgba, prev.hasAlpha);
 }
@@ -432,9 +373,6 @@ export function formatNewColourLike(sample: string, next: string): string {
   if (nx.notation.kind === prev.notation.kind) return next;
   // Alpha is written only when the new colour has some (in the sample's alpha syntax when it has one).
   const n = prev.notation;
-  const opaqueHex =
-    n.kind === "hex" && Math.round(nx.rgba[3] * 255) === 255
-      ? { ...n, len: n.len === 4 ? 3 : n.len === 8 ? 6 : n.len }
-      : n;
+  const opaqueHex = n.kind === "hex" && Math.round(nx.rgba[3] * 255) === 255 ? { ...n, len: n.len === 4 ? 3 : n.len === 8 ? 6 : n.len } : n;
   return write(opaqueHex as Notation, nx.rgba, false);
 }

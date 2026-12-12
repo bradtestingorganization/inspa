@@ -1,25 +1,13 @@
 // TK-5 (#1692): a colour token edited with a picker (hex or rgb) is written back in the notation and precision the
 // file already uses. A unit fixture in the shape of a Tailwind v4 theme (the #1529 `tokens-tailwind4` fixture hasn't
 // landed): oklch in @theme and its dark @variant, plus hsl, rgb with slash alpha and hex tokens.
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverTokens } from "../context.js";
 import { addTokenToCss, writeToken } from "../tokens-write.js";
-import {
-  setTokenModeValueInCss,
-  setTokenValue,
-  setTokenValueInCss,
-  tokenValueStepPrompt,
-} from "./token-value.js";
+import { setTokenModeValueInCss, setTokenValue, setTokenValueInCss, tokenValueStepPrompt } from "./token-value.js";
 
 const APP_CSS = `@import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
@@ -65,8 +53,7 @@ describe("colour tokens keep their notation (TK-5)", () => {
     writeFileSync(path.join(dir, "app/app.css"), APP_CSS);
     return dir;
   };
-  const read = (root: string) =>
-    readFileSync(path.join(root, "app/app.css"), "utf8");
+  const read = (root: string) => readFileSync(path.join(root, "app/app.css"), "utf8");
 
   it("a picker edit of an oklch token writes oklch with the same precision, base and dark", async () => {
     const root = project();
@@ -75,14 +62,10 @@ describe("colour tokens keep their notation (TK-5)", () => {
       value: "#ff3366",
       mode: "base",
     });
-    expect(changed(APP_CSS, read(root))).toEqual([
-      "  --color-brand-500: oklch(0.656 0.235 13.34);",
-    ]);
+    expect(changed(APP_CSS, read(root))).toEqual(["  --color-brand-500: oklch(0.656 0.235 13.34);"]);
     // History says what the file says.
     expect(r.value).toBe("oklch(0.656 0.235 13.34)");
-    expect(tokenValueStepPrompt(r)).toBe(
-      "Design system: --color-brand-500 (base) oklch(0.623 0.214 259.815) → oklch(0.656 0.235 13.34)",
-    );
+    expect(tokenValueStepPrompt(r)).toBe("Design system: --color-brand-500 (base) oklch(0.623 0.214 259.815) → oklch(0.656 0.235 13.34)");
 
     const before = read(root);
     await setTokenValue(root, {
@@ -90,83 +73,44 @@ describe("colour tokens keep their notation (TK-5)", () => {
       value: "rgb(96, 165, 250)",
       mode: "dark",
     });
-    expect(changed(before, read(root))).toEqual([
-      "    --color-brand-500: oklch(0.714 0.143 254.624);",
-    ]);
-    expect(
-      discoverTokens(root).tokens.find((t) => t.name === "--color-brand-500"),
-    ).toMatchObject({
+    expect(changed(before, read(root))).toEqual(["    --color-brand-500: oklch(0.714 0.143 254.624);"]);
+    expect(discoverTokens(root).tokens.find((t) => t.name === "--color-brand-500")).toMatchObject({
       value: "oklch(0.656 0.235 13.34)",
       themes: { dark: "oklch(0.714 0.143 254.624)" },
     });
   });
 
   it("keeps % lightness and deg hue", () => {
-    expect(
-      changed(
-        APP_CSS,
-        setTokenValueInCss(APP_CSS, "--color-accent", "#ff3366"),
-      ),
-    ).toEqual(["  --color-accent: oklch(66% 0.23 13deg);"]);
+    expect(changed(APP_CSS, setTokenValueInCss(APP_CSS, "--color-accent", "#ff3366"))).toEqual(["  --color-accent: oklch(66% 0.23 13deg);"]);
   });
 
   it("hsl, rgb with slash alpha and hex keep theirs", () => {
-    const edit = (name: string, value: string) =>
-      changed(APP_CSS, setTokenModeValueInCss(APP_CSS, name, value, "base"));
-    expect(edit("--color-ink", "#ff3366")).toEqual([
-      "  --color-ink: hsl(345 100% 60%);",
-    ]);
-    expect(edit("--color-line", "#ff3366")).toEqual([
-      "  --color-line: hsl(345, 100%, 60%);",
-    ]);
-    expect(edit("--color-scrim", "#ff3366")).toEqual([
-      "  --color-scrim: rgb(255 51 102 / 50%);",
-    ]);
-    expect(edit("--color-scrim", "#ff336640")).toEqual([
-      "  --color-scrim: rgb(255 51 102 / 25%);",
-    ]);
-    expect(edit("--color-paper", "#000000")).toEqual([
-      "  --color-paper: #000;",
-    ]);
-    expect(edit("--color-panel", "#ff3366")).toEqual([
-      "  --color-panel: #FF3366;",
-    ]);
-    expect(edit("--color-wash", "#ff3366")).toEqual([
-      "  --color-wash: #ff33661a;",
-    ]);
+    const edit = (name: string, value: string) => changed(APP_CSS, setTokenModeValueInCss(APP_CSS, name, value, "base"));
+    expect(edit("--color-ink", "#ff3366")).toEqual(["  --color-ink: hsl(345 100% 60%);"]);
+    expect(edit("--color-line", "#ff3366")).toEqual(["  --color-line: hsl(345, 100%, 60%);"]);
+    expect(edit("--color-scrim", "#ff3366")).toEqual(["  --color-scrim: rgb(255 51 102 / 50%);"]);
+    expect(edit("--color-scrim", "#ff336640")).toEqual(["  --color-scrim: rgb(255 51 102 / 25%);"]);
+    expect(edit("--color-paper", "#000000")).toEqual(["  --color-paper: #000;"]);
+    expect(edit("--color-panel", "#ff3366")).toEqual(["  --color-panel: #FF3366;"]);
+    expect(edit("--color-wash", "#ff3366")).toEqual(["  --color-wash: #ff33661a;"]);
     // Not a colour: written as given.
     expect(edit("--radius-md", "0.75rem")).toEqual(["  --radius-md: 0.75rem;"]);
   });
 
   it("all modes: each declaration keeps its own notation", () => {
-    expect(
-      changed(
-        APP_CSS,
-        setTokenModeValueInCss(APP_CSS, "--color-paper", "#ff3366", "all"),
-      ),
-    ).toEqual(["  --color-paper: #f36;", "    --color-paper: #ff3366;"]);
-    const css = APP_CSS.replace(
-      "--color-paper: #0b0b0c;",
-      "--color-paper: oklch(0.15 0.004 286);",
-    );
-    expect(
-      changed(
-        css,
-        setTokenModeValueInCss(css, "--color-paper", "#ff3366", "all"),
-      ),
-    ).toEqual([
+    expect(changed(APP_CSS, setTokenModeValueInCss(APP_CSS, "--color-paper", "#ff3366", "all"))).toEqual([
+      "  --color-paper: #f36;",
+      "    --color-paper: #ff3366;",
+    ]);
+    const css = APP_CSS.replace("--color-paper: #0b0b0c;", "--color-paper: oklch(0.15 0.004 286);");
+    expect(changed(css, setTokenModeValueInCss(css, "--color-paper", "#ff3366", "all"))).toEqual([
       "  --color-paper: #f36;",
       "    --color-paper: oklch(0.66 0.235 13);",
     ]);
   });
 
   it("a new dark declaration is written like the base value", () => {
-    const out = setTokenModeValueInCss(
-      APP_CSS,
-      "--color-accent",
-      "#ff3366",
-      "dark",
-    );
+    const out = setTokenModeValueInCss(APP_CSS, "--color-accent", "#ff3366", "dark");
     expect(out).toContain("    --color-accent: oklch(66% 0.23 13deg);\n");
   });
 
@@ -213,9 +157,7 @@ describe("colour tokens keep their notation (TK-5)", () => {
         value: "#ff3366",
         kind: "color",
       }),
-    ).toContain(
-      "  --color-brand-500: oklch(0.623 0.214 259.815);\n  --color-brand-600: oklch(0.656 0.235 13.34);\n",
-    );
+    ).toContain("  --color-brand-500: oklch(0.623 0.214 259.815);\n  --color-brand-600: oklch(0.656 0.235 13.34);\n");
     // Not a colour: as given.
     expect(
       addTokenToCss(css, {
@@ -234,8 +176,6 @@ describe("colour tokens keep their notation (TK-5)", () => {
       kind: "color",
     });
     expect(r.value).toBe("oklch(0.656 0.235 13.34)");
-    expect(read(root)).toContain(
-      "  --color-brand-600: oklch(0.656 0.235 13.34);\n",
-    );
+    expect(read(root)).toContain("  --color-brand-600: oklch(0.656 0.235 13.34);\n");
   });
 });

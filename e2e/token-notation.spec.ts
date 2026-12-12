@@ -13,13 +13,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -62,22 +56,13 @@ test.beforeAll(async () => {
     .replace("--color-success: #127a46;", `--color-success: ${SUCCESS};`)
     .replace("--color-danger: #b42318;", `--color-danger: ${DANGER};`)
     .replace("--color-danger-bg: #fdeceb;", `--color-danger-bg: ${DANGER_BG};`);
-  expect(
-    seeded.split("\n").filter((l, i) => l !== css.split("\n")[i]),
-  ).toHaveLength(4);
+  expect(seeded.split("\n").filter((l, i) => l !== css.split("\n")[i])).toHaveLength(4);
   writeFileSync(tokensFile(), seeded);
   const pill = join(app, "src/components/StatusPill.css");
-  const pillCss = readFileSync(pill, "utf8").replace(
-    /background: var\(--color-\w+-bg\);/g,
-    `background: ${RAW_FILL};`,
-  );
+  const pillCss = readFileSync(pill, "utf8").replace(/background: var\(--color-\w+-bg\);/g, `background: ${RAW_FILL};`);
   expect(pillCss.split(RAW_FILL)).toHaveLength(4);
   writeFileSync(pill, pillCss);
-  execFileSync(
-    "git",
-    ["commit", "-q", "-am", "oklch and hsl tokens", "--no-gpg-sign"],
-    { cwd: app },
-  );
+  execFileSync("git", ["commit", "-q", "-am", "oklch and hsl tokens", "--no-gpg-sign"], { cwd: app });
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
@@ -87,10 +72,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
@@ -117,14 +99,8 @@ async function openTokens(page: Page) {
 }
 
 /** Opens `name`'s detail, puts `value` in its value field (base mode) and keeps it; the server's answer. */
-async function keep(
-  page: Page,
-  name: string,
-  value: string,
-): Promise<{ previous?: string; value?: string }> {
-  const row = panel(page).locator(
-    `[data-testid="library-token"][data-name="${name}"]`,
-  );
+async function keep(page: Page, name: string, value: string): Promise<{ previous?: string; value?: string }> {
+  const row = panel(page).locator(`[data-testid="library-token"][data-name="${name}"]`);
   await row.scrollIntoViewIfNeeded();
   if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   const detail = panel(page).getByTestId("library-token-detail");
@@ -132,10 +108,7 @@ async function keep(
   const mode = detail.getByTestId("library-token-mode");
   if (await mode.count()) await mode.selectOption("base");
   await detail.getByTestId("library-token-value").fill(value);
-  const answer = page.waitForResponse(
-    (r) =>
-      r.url().includes("/api/tokens/value") && r.request().method() === "POST",
-  );
+  const answer = page.waitForResponse((r) => r.url().includes("/api/tokens/value") && r.request().method() === "POST");
   await detail.getByTestId("library-token-keep").click();
   const res = await answer;
   expect(res.ok(), await res.text()).toBe(true);
@@ -150,24 +123,18 @@ function changedSince(before: string): string[] {
   return after.filter((l, i) => l !== was[i]);
 }
 
-test("TK-5: picker edits keep oklch and hsl; an out-of-sRGB oklch no-op stays byte-identical", async ({
-  page,
-}) => {
+test("TK-5: picker edits keep oklch and hsl; an out-of-sRGB oklch no-op stays byte-identical", async ({ page }) => {
   test.setTimeout(120_000);
   await openTokens(page);
 
   // 1. A picker hex on the oklch accent: oklch, three decimals, only that line.
   await keep(page, "--color-accent", "#ff3366");
-  await expect
-    .poll(() => changedSince(seeded), { timeout: 15_000 })
-    .toEqual(["  --color-accent: oklch(0.656 0.235 13.34);"]);
+  await expect.poll(() => changedSince(seeded), { timeout: 15_000 }).toEqual(["  --color-accent: oklch(0.656 0.235 13.34);"]);
   const afterAccent = readFileSync(tokensFile(), "utf8");
 
   // 2. rgb() (what an eyedropper reads off a computed style) on the hsl danger colour: hsl, same syntax.
   await keep(page, "--color-danger", "rgb(255, 51, 102)");
-  await expect
-    .poll(() => changedSince(afterAccent), { timeout: 15_000 })
-    .toEqual(["  --color-danger: hsl(345 100% 60%);"]);
+  await expect.poll(() => changedSince(afterAccent), { timeout: 15_000 }).toEqual(["  --color-danger: hsl(345 100% 60%);"]);
   const afterDanger = readFileSync(tokensFile(), "utf8");
 
   // 3. The P3 green given its clamped sRGB hex: nothing changes on disk.
@@ -178,20 +145,16 @@ test("TK-5: picker edits keep oklch and hsl; an out-of-sRGB oklch no-op stays by
   });
   // … and the file is byte-for-byte what it was.
   expect(readFileSync(tokensFile(), "utf8")).toBe(afterDanger);
-  expect(readFileSync(tokensFile(), "utf8")).toContain(
-    `--color-success: ${SUCCESS};`,
-  );
+  expect(readFileSync(tokensFile(), "utf8")).toContain(`--color-success: ${SUCCESS};`);
 });
 
 /** Hovers the first `sel` of frame `id` until the overlay names it `name`, then clicks it (as editor-token-picker). */
 async function select(page: Page, id: string, sel: string, name: string) {
   await expect(async () => {
-    const f = await page
-      .locator(`[data-frame="${id}"] iframe.ed-app`)
-      .evaluate((el: HTMLIFrameElement) => {
-        const r = el.getBoundingClientRect();
-        return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-      });
+    const f = await page.locator(`[data-frame="${id}"] iframe.ed-app`).evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
     const r = await page
       .frameLocator(`[data-frame="${id}"] iframe.ed-app`)
       .locator(sel)
@@ -202,43 +165,27 @@ async function select(page: Page, id: string, sel: string, name: string) {
       });
     await page.mouse.move(5, 5);
     await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
-    await expect(page.getByTestId("editor-hover")).toHaveAttribute(
-      "data-name",
-      name,
-      { timeout: 1000 },
-    );
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1000 });
   }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
 }
 
-test("TK-5: Make a token from the inspector's colour field writes it in its oklch neighbour's notation", async ({
-  page,
-}) => {
+test("TK-5: Make a token from the inspector's colour field writes it in its oklch neighbour's notation", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   const frame = page.locator(`[data-frame="s1"] iframe.ed-app`);
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  await expect(
-    page
-      .frameLocator(`[data-frame="s1"] iframe.ed-app`)
-      .locator(".invoice-table .pill")
-      .first(),
-  ).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute(
-    "data-boxes",
-    /[1-9]/,
-    { timeout: 30_000 },
-  );
+  await expect(page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".invoice-table .pill").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
   const before = readFileSync(tokensFile(), "utf8");
 
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
   const colour = page.getByTestId("editor-design-colour-head");
   await expect(colour).toBeVisible({ timeout: 15_000 });
-  if ((await colour.getAttribute("aria-expanded")) !== "true")
-    await colour.click();
+  if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toBeVisible({ timeout: 15_000 });
   await expect(fill).not.toHaveAttribute("data-state", "token");
@@ -252,10 +199,7 @@ test("TK-5: Make a token from the inspector's colour field writes it in its oklc
   await make.click();
   const form = picker.getByTestId("editor-tokpick-make");
   await expect(form).toBeVisible();
-  const made = page.waitForResponse(
-    (r) =>
-      r.url().includes("/api/tokens/new") && r.request().method() === "POST",
-  );
+  const made = page.waitForResponse((r) => r.url().includes("/api/tokens/new") && r.request().method() === "POST");
   await form.locator("input").fill("color-danger-strong");
   await page.keyboard.press("Enter");
   const res = await made;
@@ -266,10 +210,6 @@ test("TK-5: Make a token from the inspector's colour field writes it in its oklc
   const sent = (res.request().postDataJSON() as { value: string }).value;
   expect(sent.replace(/\s/g, "")).toMatch(/^(#ff3366|rgb\(255,51,102\))$/i);
   const line = "  --color-danger-strong: oklch(0.656 0.235 13.34);";
-  await expect
-    .poll(() => readFileSync(tokensFile(), "utf8"), { timeout: 15_000 })
-    .toContain(`  --color-danger-bg: ${DANGER_BG};\n${line}\n`);
-  expect(readFileSync(tokensFile(), "utf8").replace(`\n${line}`, "")).toBe(
-    before,
-  );
+  await expect.poll(() => readFileSync(tokensFile(), "utf8"), { timeout: 15_000 }).toContain(`  --color-danger-bg: ${DANGER_BG};\n${line}\n`);
+  expect(readFileSync(tokensFile(), "utf8").replace(`\n${line}`, "")).toBe(before);
 });
