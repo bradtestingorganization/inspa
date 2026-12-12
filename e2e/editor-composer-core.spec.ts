@@ -601,7 +601,7 @@ test("with nothing selected, Plan first shows the plan and waits; Run plan lands
     await page.emulateMedia({ colorScheme: theme });
     await card.scrollIntoViewIfNeeded();
     const look = await card.evaluate((el) => {
-      const fields = [...el.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-testid="run-plan-step"], input')];
+      const fields = Array.from(el.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-testid="run-plan-step"], input'));
       const cut = fields.filter((f) => f.scrollHeight > f.clientHeight + 1 || f.scrollWidth > f.clientWidth + 1 || f.scrollLeft > 0).map((f) => f.value);
       const shown = (b: HTMLElement) => {
         const r = b.getBoundingClientRect();
@@ -610,7 +610,7 @@ test("with nothing selected, Plan first shows the plan and waits; Run plan lands
       };
       el.querySelector('[data-testid="run-plan-run"]')!.scrollIntoView({ block: "nearest" });
       const buttons = ['[data-testid="run-plan-run"]', '[data-testid="run-plan-cancel"]'].map((q) => shown(el.querySelector<HTMLElement>(q)!));
-      const rows = [...el.children].map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0);
+      const rows = Array.from(el.children).map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0);
       const overlap = rows.some((r, i) => i > 0 && r.top < rows[i - 1]!.bottom - 0.5);
       const step = el.querySelector<HTMLTextAreaElement>('[data-testid="run-plan-step"]')!;
       return { cut, buttons, overlap, radius: getComputedStyle(step).borderRadius, border: getComputedStyle(step).borderTopWidth };
