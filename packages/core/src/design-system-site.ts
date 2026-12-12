@@ -178,7 +178,10 @@ function componentPage(c: CatalogueComponent, siteTitle: string): string {
   body += `<h2>Props</h2>`;
   body += c.props.length
     ? `<table><tr><th>Prop</th><th>Type</th><th>Required</th><th>Default</th></tr>${c.props
-        .map((p) => `<tr><td><code>${escapeHtml(p.name)}</code></td><td><code>${escapeHtml(p.values?.length ? p.values.map((x) => JSON.stringify(x)).join(" | ") : p.type)}</code></td><td>${p.required ? "yes" : ""}</td><td>${p.default !== undefined ? `<code>${escapeHtml(p.default)}</code>` : ""}</td></tr>`)
+        .map(
+          (p) =>
+            `<tr><td><code>${escapeHtml(p.name)}</code></td><td><code>${escapeHtml(p.values?.length ? p.values.map((x) => JSON.stringify(x)).join(" | ") : p.type)}</code></td><td>${p.required ? "yes" : ""}</td><td>${p.default !== undefined ? `<code>${escapeHtml(p.default)}</code>` : ""}</td></tr>`,
+        )
         .join("")}</table>`
     : `<p class="muted">No props.</p>`;
   body += `<h2 id="used-on">Used on</h2>`;
@@ -211,7 +214,10 @@ export function renderDesignSystemSite(input: DesignSystemSiteInput): DesignSyst
   index += `<h2 id="components">Components</h2>`;
   index += input.components.length
     ? `<table><tr><th>Component</th><th>Variants</th><th>Used on</th></tr>${input.components
-        .map((c, i) => `<tr><td><a href="components/${slugs[i]}.html">${escapeHtml(c.name)}</a></td><td>${c.variants.length}</td><td>${c.usedOn.map((u) => `<code>${escapeHtml(u.route)}</code>`).join(" ") || '<span class="muted">none</span>'}</td></tr>`)
+        .map(
+          (c, i) =>
+            `<tr><td><a href="components/${slugs[i]}.html">${escapeHtml(c.name)}</a></td><td>${c.variants.length}</td><td>${c.usedOn.map((u) => `<code>${escapeHtml(u.route)}</code>`).join(" ") || '<span class="muted">none</span>'}</td></tr>`,
+        )
         .join("")}</table>`
     : `<p class="muted">No components found in this repo.</p>`;
   files.push({ path: "index.html", content: page("Overview", input.title, 0, index) });

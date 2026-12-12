@@ -561,7 +561,10 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     } catch (e) {
       const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
       const reason = e instanceof PagesPushError ? "push-failed" : known ? "refused" : "failed";
-      return { status: known ? 422 : 500, body: { ok: false, reason, error: blank(known ? (e as Error).message : "The design system couldn't be published.") } };
+      return {
+        status: known ? 422 : 500,
+        body: { ok: false, reason, error: blank(known ? (e as Error).message : "The design system couldn't be published.") },
+      };
     } finally {
       busy = false;
     }

@@ -3,14 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  componentSlug,
-  houseRulesAsDoDont,
-  readDesignSystemSite,
-  renderDesignSystemSite,
-  tokenGroup,
-  writeDesignSystemSite,
-} from "./design-system-site.js";
+import { componentSlug, houseRulesAsDoDont, readDesignSystemSite, renderDesignSystemSite, tokenGroup, writeDesignSystemSite } from "./design-system-site.js";
 import { setTokenValueInCss } from "./edit/token-value.js";
 import { readBuiltEnv, scanSnapshot } from "./pages/scan.js";
 
@@ -68,9 +61,33 @@ describe("renderDesignSystemSite", () => {
   const input = {
     title: "Acme",
     tokens: [
-      { name: "--color-bg", format: "css" as const, file: "src/tokens.css", values: { base: "#fff", dark: "#000" }, aliases: { base: [], dark: [] }, resolved: { base: "#fff", dark: "#000" }, definitions: [] },
-      { name: "--radius-md", format: "css" as const, file: "src/tokens.css", values: { base: "8px" }, aliases: { base: [] }, resolved: { base: "8px" }, definitions: [] },
-      { name: "--evil", format: "css" as const, file: "src/tokens.css", values: { base: '"><script>x</script>' }, aliases: { base: [] }, resolved: { base: '"><script>x</script>' }, definitions: [] },
+      {
+        name: "--color-bg",
+        format: "css" as const,
+        file: "src/tokens.css",
+        values: { base: "#fff", dark: "#000" },
+        aliases: { base: [], dark: [] },
+        resolved: { base: "#fff", dark: "#000" },
+        definitions: [],
+      },
+      {
+        name: "--radius-md",
+        format: "css" as const,
+        file: "src/tokens.css",
+        values: { base: "8px" },
+        aliases: { base: [] },
+        resolved: { base: "8px" },
+        definitions: [],
+      },
+      {
+        name: "--evil",
+        format: "css" as const,
+        file: "src/tokens.css",
+        values: { base: '"><script>x</script>' },
+        aliases: { base: [] },
+        resolved: { base: '"><script>x</script>' },
+        definitions: [],
+      },
     ],
     components: [
       {
@@ -78,7 +95,10 @@ describe("renderDesignSystemSite", () => {
         file: "src/Badge.tsx",
         exportName: "Badge",
         props: [{ name: "tone", type: "string", required: true, values: ["ok", "late"] }],
-        variants: [{ label: "tone: ok", props: { tone: "ok" } }, { label: "tone: late", props: { tone: "late" } }],
+        variants: [
+          { label: "tone: ok", props: { tone: "ok" } },
+          { label: "tone: late", props: { tone: "late" } },
+        ],
         usedOn: [{ route: "/invoices", count: 3 }],
       },
     ],
@@ -101,7 +121,9 @@ describe("renderDesignSystemSite", () => {
   });
 
   it("escapes every value and never puts an unsafe value in a style", () => {
-    const html = renderDesignSystemSite(input).map((f) => f.content).join("\n");
+    const html = renderDesignSystemSite(input)
+      .map((f) => f.content)
+      .join("\n");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
   });

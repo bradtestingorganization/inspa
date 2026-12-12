@@ -115,38 +115,36 @@ describe("POST /api/design-system/publish (#1509)", () => {
     expect(String(r.json.message)).toMatch(/Live link.*Private link/);
   });
 
-  it(
-    "end to end on Ledgerly: the site lands on inspa-pages at a link that stays the same, and a token change shows after republishing",
-    { timeout: 90_000 },
-    async () => {
-      const bare = withRemote();
-      await start(fakeGitHub({ branch: "inspa-pages", path: "/" }));
-      const first = await publishDs({ publicAcknowledged: true });
-      if (!first.json.ok) throw new Error(String(first.json.message ?? first.json.error));
-      const id = String(first.json.id);
-      expect(first.json.url).toBe(`https://acme.github.io/ledgerly/s/${id}/`);
-      expect(readDesignSystemUrl(root)).toBe(first.json.url);
-      const files = git(bare, "ls-tree", "-r", "--name-only", "inspa-pages").split("\n");
-      expect(files).toEqual(expect.arrayContaining([`s/${id}/index.html`, `s/${id}/app/index.html`, `s/${id}/app/tokens.html`]));
-      expect(files.some((f) => f.startsWith(`s/${id}/app/components/`))).toBe(true);
-      // Fixtures only: no recorded data, no data worker.
-      expect(files.some((f) => f.includes("inspa-data"))).toBe(false);
-      expect(existsSync(path.join(root, DESIGN_SYSTEM_DIR, "index.html"))).toBe(true);
+  it("end to end on Ledgerly: the site lands on inspa-pages at a link that stays the same, and a token change shows after republishing", {
+    timeout: 90_000,
+  }, async () => {
+    const bare = withRemote();
+    await start(fakeGitHub({ branch: "inspa-pages", path: "/" }));
+    const first = await publishDs({ publicAcknowledged: true });
+    if (!first.json.ok) throw new Error(String(first.json.message ?? first.json.error));
+    const id = String(first.json.id);
+    expect(first.json.url).toBe(`https://acme.github.io/ledgerly/s/${id}/`);
+    expect(readDesignSystemUrl(root)).toBe(first.json.url);
+    const files = git(bare, "ls-tree", "-r", "--name-only", "inspa-pages").split("\n");
+    expect(files).toEqual(expect.arrayContaining([`s/${id}/index.html`, `s/${id}/app/index.html`, `s/${id}/app/tokens.html`]));
+    expect(files.some((f) => f.startsWith(`s/${id}/app/components/`))).toBe(true);
+    // Fixtures only: no recorded data, no data worker.
+    expect(files.some((f) => f.includes("inspa-data"))).toBe(false);
+    expect(existsSync(path.join(root, DESIGN_SYSTEM_DIR, "index.html"))).toBe(true);
 
-      changeAColourToken("#abcdef");
-      const second = await publishDs();
-      if (!second.json.ok) throw new Error(String(second.json.message ?? second.json.error));
-      expect(second.json.id).toBe(id);
-      expect(git(bare, "show", `inspa-pages:s/${id}/app/tokens.html`)).toContain("#abcdef");
+    changeAColourToken("#abcdef");
+    const second = await publishDs();
+    if (!second.json.ok) throw new Error(String(second.json.message ?? second.json.error));
+    expect(second.json.id).toBe(id);
+    expect(git(bare, "show", `inspa-pages:s/${id}/app/tokens.html`)).toContain("#abcdef");
 
-      // Send to dev's republish (index.ts wires it after a hand-off): same link, the new value.
-      changeAColourToken("#123456");
-      expect(await shareApi.republishDesignSystem()).toEqual({ ok: true });
-      expect(git(bare, "show", `inspa-pages:s/${id}/app/tokens.html`)).toContain("#123456");
-      expect(readDesignSystemUrl(root)).toBe(first.json.url);
-      expect(git(root, "branch", "--list")).toBe("* main");
-    },
-  );
+    // Send to dev's republish (index.ts wires it after a hand-off): same link, the new value.
+    changeAColourToken("#123456");
+    expect(await shareApi.republishDesignSystem()).toEqual({ ok: true });
+    expect(git(bare, "show", `inspa-pages:s/${id}/app/tokens.html`)).toContain("#123456");
+    expect(readDesignSystemUrl(root)).toBe(first.json.url);
+    expect(git(root, "branch", "--list")).toBe("* main");
+  });
 
   it("the credential scan blocks a site that shows something shaped like a key", { timeout: 60_000 }, async () => {
     withRemote();
