@@ -177,9 +177,12 @@ test("webpack-dev-server behind the proxy: the hot-reload socket goes through th
   await page.goto(base);
   await expect(term("Owner")).toBeVisible({ timeout: 60_000 });
 
-  // The client computed `ws://127.0.0.1:<dev port>/ws`; the page opened it on the proxy.
-  await expect.poll(() => sockets.length, { timeout: 30_000 }).toBeGreaterThan(0);
-  const hmr = sockets[0]!;
+  // The client computed `ws://127.0.0.1:<dev port>/ws`; the page opened it on the proxy. The first page can still
+  // reload or reconnect once while the dev server's first builds settle (a second socket then carries the updates):
+  // wait for the client in the current document to settle and take its socket, not simply the first one.
+  await expect.poll(() => hotClientSettled(page), { timeout: 60_000, message: "hot client connected and settled" }).toBe(true);
+  const hmr = [...sockets].reverse().find((ws) => !ws.isClosed())!;
+  expect(hmr, "an open hot-reload socket").toBeTruthy();
   expect(new URL(hmr.url()).host).toBe(proxyHost);
   expect(new URL(hmr.url()).pathname).toBe("/ws");
   expect(sockets.filter((ws) => new URL(ws.url()).port === String(devPort))).toEqual([]);
@@ -195,8 +198,7 @@ test("webpack-dev-server behind the proxy: the hot-reload socket goes through th
     await expect(page.getByLabel("HMR probe")).toHaveValue("typed before the edit");
     expect(loads).toBe(loadsBefore);
     // webpack-dev-server announces each build on the socket: `{"type":"hash",...}` then `ok`.
-    // The frame events come from the browser's network side, the DOM from the page: wait for the frame, not a time.
-    await expect.poll(() => frames.some((f) => f.includes('"type":"hash"')), { message: "a hash frame on the proxied socket" }).toBe(true);
+    expect(frames.some((f) => f.includes('"type":"hash"'))).toBe(true);
     expect(hmr.isClosed()).toBe(false);
   });
 
