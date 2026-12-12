@@ -224,6 +224,26 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     return { deps, ran };
   };
 
+  it("never retries a canvas that throws once the dev server is up: a product failure in the engine lane", async () => {
+    const { deps, ran } = setup();
+    const canvasOk = deps.canvas;
+    deps.canvas = async (a, ...rest) => {
+      if (a.name !== "stray") return canvasOk(a, ...rest);
+      ran.push([a.name]);
+      throw new Error("page.click: Target closed\nstack");
+    };
+    const out = fresh();
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const code = await realWorldMain(parseArgs(["--real-world", "all", "--out", out]), deps).finally(() => stdout.mockRestore());
+    expect(code).toBe(1);
+    expect(ran.filter(([name]) => name === "stray")).toHaveLength(1);
+    const stray = JSON.parse(readFileSync(join(out, "real-world", "stray", "result.json"), "utf8"));
+    expect(stray).toMatchObject({ ok: false, error: "canvas: page.click: Target closed", dev: { ok: true }, canvas: { ok: false } });
+    expect(stray.retried).toBeUndefined();
+    const bugs = JSON.parse(readFileSync(join(out, "real-world", "bugs.json"), "utf8"));
+    expect(bugs.map((b) => [b.app, b.lane, b.kind])).toEqual([["stray", "engine", "product"]]);
+  });
+
   it("opens the canvas only on apps with an entry, after their routes, and puts it in the result and the table", async () => {
     const { deps, ran } = setup();
     const out = fresh();
@@ -244,7 +264,15 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     expect(report).toContain("Real-world apps: 2/3 passed");
     expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | pass |");
     expect(report).toContain("| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | pass |");
-    expect(report).toContain("| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed | **fail**: canvas: the edit also changed src/App.tsx");
+    expect(report).toContain(
+      "| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed (1/2 exact) | **fail** (product, canvas): canvas: the edit also changed src/App.tsx",
+    );
+    expect(report).toContain("Exact selection: 2/4 elements across 2 app(s)");
+    // A canvas or edit failure is never retried, and its bug goes to the engine lane.
+    const bugs = JSON.parse(readFileSync(join(out, "real-world", "bugs.json"), "utf8"));
+    expect(bugs).toEqual([
+      expect.objectContaining({ app: "stray", lane: "engine", kind: "product", stage: "canvas", title: "compat real-world: stray failing on main" }),
+    ]);
     expect(report).toContain("Canvas not run (no canvas entry yet, or the run stopped before it): plain.");
   });
 
