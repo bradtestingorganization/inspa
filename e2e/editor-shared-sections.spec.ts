@@ -339,7 +339,9 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   await panel.locator(`[data-testid=screens-row][data-frame-id="${homeId}"]`).click();
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
-  // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed.
+  // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The file is on disk before the step is
+  // in History; under load (CI's shard 2) ⌘Z could beat it, so wait until History shows the one step.
+  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", /^History, 1 step\b/, { timeout: 15_000 });
   await page.mouse.click(720, 700);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual([]);
