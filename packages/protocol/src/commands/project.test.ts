@@ -26,6 +26,7 @@ describe("project commands", () => {
       ["GET", "/api/workspace", "project.workspace"],
       ["PUT", "/api/workspace", "project.saveWorkspace"],
       ["GET", "/api/routes", "project.routes"],
+      ["GET", "/api/sections", "project.sections"],
     ];
     for (const [method, path, name] of names) expect(findCommand(method, path)?.name, `${method} ${path}`).toBe(name);
     expect(findCommand("HEAD", "/api/routes")?.name).toBe("project.routes");
@@ -76,10 +77,10 @@ describe("project commands", () => {
       clients: ["claude-code"],
       processes: [{ pid: 4242, client: "claude-code", startedAt: "2026-11-30T12:00:00.000Z" }],
       configured: [".mcp.json"],
-      command: "npx inspa mcp",
+      command: "inspa mcp",
     };
     expect(status.response.safeParse(running).success).toBe(true);
-    expect(status.response.safeParse({ state: "stopped", clients: [], processes: [], configured: [], command: "npx inspa mcp" }).success).toBe(true);
+    expect(status.response.safeParse({ state: "stopped", clients: [], processes: [], configured: [], command: "inspa mcp" }).success).toBe(true);
     expect(status.response.safeParse({ ...running, state: "connected" }).success).toBe(false);
     expect(status.response.safeParse({ ...running, processes: [{ pid: 0, startedAt: "x" }] }).success).toBe(false);
   });
@@ -176,6 +177,25 @@ describe("project commands", () => {
     expect(routes.response.safeParse({ router: "react-router", routes: [route] }).success).toBe(true);
     expect(routes.response.safeParse({ router: "none", routes: [] }).success).toBe(true);
     expect(routes.response.safeParse({ router: "next", routes: [] }).success).toBe(false);
+  });
+
+  it("check the shared sections (#1413)", () => {
+    const sections = cmd("GET", "/api/sections");
+    const header = {
+      name: "site-header",
+      tag: "site-header",
+      file: "components/site-header.html",
+      pages: ["about.html", "index.html"],
+      uses: 2,
+      usesByPage: { "about.html": 1, "index.html": 1 },
+      label: "2 pages",
+    };
+    expect(sections.response.safeParse({ sections: [header] }).success).toBe(true);
+    expect(sections.response.safeParse({ sections: [] }).success).toBe(true);
+    expect(sections.response.safeParse({ sections: [{ ...header, uses: "2" }] }).success).toBe(false);
+    expect(sections.response.safeParse({ sections: [{ ...header, usesByPage: { "index.html": -1 } }] }).success).toBe(false);
+    expect(sections.response.safeParse({ sections: [{ ...header, label: undefined }] }).success).toBe(false);
+    expect(findCommand("POST", "/api/sections")).toBeUndefined();
   });
 
   it("check the agent provider (#241)", () => {

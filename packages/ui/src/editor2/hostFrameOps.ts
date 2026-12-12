@@ -294,6 +294,7 @@ export function useHostFrameOps(
           return (await api.getWorkspace!()).workspace.scene ?? null;
         },
         saveScene: (scene) => (api.saveDraftScene ? api.saveDraftScene(scene) : void save((ws) => ({ ...ws, scene }))),
+        ...(api.getDraftMotion ? { loadDraftMotion: () => api.getDraftMotion!() } : {}),
       },
     };
   }, [frames, api, doc, session, appUrl, refresh]);

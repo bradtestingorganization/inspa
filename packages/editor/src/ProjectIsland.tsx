@@ -142,7 +142,7 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
 }
 
 /** The chip's accessible name: what it says, as a sentence (V3-05 › Keys and accessibility › Status). */
-const SPOKEN = { running: "App running", starting: "App starting", stopped: "App stopped, show why" } as const;
+const SPOKEN = { running: "App running", starting: "App starting", stopped: "App stopped, show why", disconnected: "Disconnected: inspa stopped" } as const;
 
 /**
  * SH-10 / V3-05: the app status chip. Running (--ok-soft, a live dot), Starting (--warn-soft, a turning quarter
@@ -195,10 +195,12 @@ function AppStatus() {
 
 function SessionChip() {
   const session = useSession((s) => s.session);
+  const branch = useSession((s) => s.branch.name);
   const behind = useSession((s) => s.branch.behind);
   const conflict = useSession((s) => s.branch.conflict);
   const pop = usePopoverButton("session");
-  const name = session ?? "No branch";
+  // V3-05 › 11: the chip reads the git branch ("invoices-polish"); the session's name only until the daemon says.
+  const name = branch || session || "No branch";
   return (
     <button
       type="button"

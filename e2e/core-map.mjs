@@ -6,7 +6,11 @@
 //   node e2e/core-map.mjs run --all [--part <i>/<n>] [--prune] [--out <dir>]
 //                                                   every spec project but CI_SKIP, or every n-th from the i-th
 //   node e2e/core-map.mjs reduce [--out <dir>] [--write <map.json>]     turn <dir>/raw/<project>/ into the map
-//   node e2e/core-map.mjs merge <map.json>... [--write <map.json>]      union part maps into one
+//   node e2e/core-map.mjs merge <map.json>... [--sha <main sha>] [--write <map.json>]   union part maps into one
+//
+// The merged map is committed as e2e/core-map.json (#1679) and read by `select` in affected.mjs. It records the main
+// sha it was built on (`sha`) and when (`generated`); affected.mjs stops trusting a map older than
+// CORE_MAP_MAX_AGE_DAYS, and core-map.yml rebuilds it every week and opens a PR when it changed.
 //
 // The full-suite map comes from .github/workflows/core-map.yml (dispatch only): each of its parts runs `run --all
 // --part i/4 --prune`, which reduces each project right after its run into <out>/core-map.json and deletes the raw
@@ -139,7 +143,7 @@ export function reduce(out, root = product, exists = existsSync) {
  * One map from several part maps (the workflow's parts). A project in more than one part gets the union of its sets;
  * a project unmapped in any part stays unmapped (the safe direction: unmapped means "reaches every cli/core file").
  */
-export function merge(maps) {
+export function merge(maps, sha = null) {
   const sets = {};
   const unmapped = new Set();
   const lost = {};
@@ -161,7 +165,7 @@ export function merge(maps) {
     if (unmapped.has(p)) continue;
     projects[p] = { ran: [...sets[p].ran].sort(), loaded: [...sets[p].loaded].sort() };
   }
-  return { generated: new Date().toISOString(), projects, unmapped: [...unmapped].sort(), lost, red: [...red].sort() };
+  return { generated: new Date().toISOString(), sha, projects, unmapped: [...unmapped].sort(), lost, red: [...red].sort() };
 }
 
 /**
@@ -251,11 +255,14 @@ function main(argv) {
   if (cmd === "merge") {
     const inputs = [];
     for (let k = 0; k < args.length; k++) {
-      if (args[k] === "--write") k++;
+      if (args[k] === "--write" || args[k] === "--sha") k++;
       else inputs.push(args[k]);
     }
     if (!inputs.length) return usage();
-    const map = merge(inputs.map((f) => JSON.parse(readFileSync(f, "utf8"))));
+    const map = merge(
+      inputs.map((f) => JSON.parse(readFileSync(f, "utf8"))),
+      arg(args, "--sha", null),
+    );
     const write = arg(args, "--write", join(out, "core-map.json"));
     writeFileSync(write, `${JSON.stringify(map, null, 2)}\n`);
     printMap(map, write);
@@ -267,7 +274,7 @@ function main(argv) {
 function usage() {
   console.error(
     "usage: node e2e/core-map.mjs run <project>[,<project>...] | --all [--part i/n] [--prune] [--out dir]\n" +
-      "       node e2e/core-map.mjs reduce [--out dir] [--write file] | merge <map.json>... [--write file]",
+      "       node e2e/core-map.mjs reduce [--out dir] [--write file] | merge <map.json>... [--sha sha] [--write file]",
   );
   return 2;
 }

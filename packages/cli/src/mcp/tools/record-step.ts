@@ -19,9 +19,10 @@ import { TOKEN_HEADER } from "../../guard.js";
 import { lockedChangeRefusal, locksTouchedSinceStep } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import type { McpTool, McpToolResult } from "../types.js";
+import { inspaHere } from "../../inspa-command.js";
 
 export const NOT_RUNNING =
-  "Inspa isn't running here, so nothing was recorded. Your changes are still on disk; when the designer runs `npx inspa`, " +
+  `Inspa isn't running here, so nothing was recorded. Your changes are still on disk; when the designer runs \`${inspaHere()}\`, ` +
   'they show up in History as "Edits made outside Inspa".';
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -110,7 +111,7 @@ export const tool: McpTool = protocolTool({
       return fail("Inspa is running an edit of its own right now, so nothing was recorded. Wait for it to finish, then call record_step again.");
     }
     if (res.status === 403) {
-      return fail("Inspa refused the request (403): restart `npx inspa` so it writes a fresh .inspa/server.json, then try again.");
+      return fail(`Inspa refused the request (403): restart \`${inspaHere()}\` so it writes a fresh .inspa/server.json, then try again.`);
     }
     return fail(`Inspa couldn't record the step (${res.status}): ${answer.error ?? res.statusText}`);
   },

@@ -3,6 +3,7 @@ import { withoutScreenGroups } from "../canvasAutoLayout.js";
 import { parseDoc, type WorkspaceDoc } from "../canvasModel.js";
 import { canvasShotPath, type CanvasShotQuery } from "../CanvasShot.js";
 import { ApiError, type Http } from "./http.js";
+import { readSections, SECTIONS_API_PATH, type SharedSectionInfo } from "../modes/sharedSections.js";
 
 /** The base app for Compare with main (#303). */
 export interface CompareMainInfo {
@@ -98,6 +99,8 @@ export interface CanvasApi {
   saveWorkspace?(doc: WorkspaceDoc): Promise<WorkspaceDoc>;
   /** Pages (#264): the app's routes (`GET /api/routes`), from its router config, file routes or nav links. */
   getRoutes?(): Promise<RouteList>;
+  /** Shared sections (#1413, C07): an HTML/CSS project's partials and the pages that use them (`GET /api/sections`). */
+  getSections?(): Promise<SharedSectionInfo[]>;
   /**
    * What is drawn (#1150, E16 › DR-7): the canvas-level scene, or one draft frame's, from the draft's canvas document
    * (`GET /api/draft-scene`). `scene` is null when nothing was saved there yet.
@@ -105,6 +108,8 @@ export interface CanvasApi {
   getDraftScene?(frame?: string): Promise<{ scene: unknown | null; warning?: string }>;
   /** Save what is drawn into the draft's canvas document (`PUT /api/draft-scene`). */
   saveDraftScene?(scene: unknown, frame?: string): Promise<void>;
+  /** The motion on a draft's elements (#1600, `GET /api/draft-scene/motion`): layer id → transitions and states. */
+  getDraftMotion?(frame?: string): Promise<Record<string, unknown>>;
 }
 
 export function canvasApi({ base, call }: Http): CanvasApi {
@@ -136,6 +141,9 @@ export function canvasApi({ base, call }: Http): CanvasApi {
     async getRoutes() {
       return parseRoutes(await call<unknown>("/api/routes"));
     },
+    async getSections() {
+      return readSections(await call<unknown>(SECTIONS_API_PATH));
+    },
     async getDraftScene(frame) {
       const body = await call<{ scene?: unknown; warning?: unknown }>(`/api/draft-scene${frame ? `?frame=${encodeURIComponent(frame)}` : ""}`);
       return { scene: body.scene ?? null, ...(typeof body.warning === "string" ? { warning: body.warning } : {}) };
@@ -146,6 +154,10 @@ export function canvasApi({ base, call }: Http): CanvasApi {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(frame ? { scene, frame } : { scene }),
       });
+    },
+    async getDraftMotion(frame) {
+      const body = await call<{ motion?: unknown }>(`/api/draft-scene/motion${frame ? `?frame=${encodeURIComponent(frame)}` : ""}`);
+      return body.motion && typeof body.motion === "object" && !Array.isArray(body.motion) ? (body.motion as Record<string, unknown>) : {};
     },
   };
 }

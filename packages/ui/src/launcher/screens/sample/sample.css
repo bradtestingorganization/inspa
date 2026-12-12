@@ -1,0 +1,30 @@
+/* Try it on a sample app (ON-5, #1393): a compact row under Open a project, in the same left-aligned shape
+   (open-folder.css), with a secondary button so Open a folder stays the one primary action. Tokens only. */
+.ipl-sample {
+  height: auto;
+  align-items: flex-start;
+  padding: 0;
+  text-align: left;
+}
+.ipl-sample .ip-state-title {
+  font-size: var(--ip-fs-md);
+  font-weight: 600;
+}
+.ipl-sample .ip-state-line {
+  max-width: none;
+}
+.ipl-sample .ip-state-action {
+  width: 100%;
+  margin-top: var(--ip-space-8);
+}
+.ipl-sample-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ip-space-6);
+}
+.ipl-sample-error {
+  margin: 0;
+  font-size: var(--ip-fs-sm);
+  color: var(--ip-danger);
+}

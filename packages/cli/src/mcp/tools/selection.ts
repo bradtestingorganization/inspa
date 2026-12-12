@@ -17,8 +17,9 @@ import { readServerInfo, type SharedSelection, type StaleSelection } from "../..
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
+import { inspaHere } from "../../inspa-command.js";
 
-export const NOT_RUNNING = "Inspa isn't running here: run `npx inspa` and click an element.";
+export const NOT_RUNNING = `Inspa isn't running here: run \`${inspaHere()}\` and click an element.`;
 export const NOTHING_SELECTED = "Nothing is selected in Inspa: click an element in the Inspa window, then ask again.";
 
 const FETCH_TIMEOUT_MS = 3000;
@@ -81,7 +82,7 @@ async function fetchSelection(url: string): Promise<Read | undefined> {
 export const tool: McpTool = protocolTool({
   name: "get_selection",
   description:
-    "Get the UI element the designer has selected in the running Inspa window (what they mean by \"this\"). " +
+    'Get the UI element the designer has selected in the running Inspa window (what they mean by "this"). ' +
     "Returns its source like resolve_element: file (relative to the project root), line, column, enclosing component, " +
     "surrounding source and the project's design tokens, plus the data-inspa-component/usage, the page URL and " +
     "`also` (the other elements of a multi-selection). Says so in plain text when Inspa isn't running or nothing is selected, " +

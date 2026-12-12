@@ -14,7 +14,9 @@
  * - **Next** (webpack, `/_next/webpack-hmr`): `{ action: "built" | "sync", errors: [...] }` is broken when `errors`
  *   has any (a string, or webpack's stats error `{ message, moduleName?, loc? }`) and fixed when it is empty.
  *   `building` and the rest are not about the result. webpack-hot-middleware's `/__webpack_hmr` events are read the
- *   same way (the proxy hands them over as `via: "next"`, #950). Turbopack's messages are not read yet.
+ *   same way (the proxy hands them over as `via: "next"`, #950). Turbopack sends the same `built` and `sync`, its
+ *   errors `{ message, details? }` with the message `./app/page.tsx:3:1\n<title>…` (Next's `formatIssue`), read the
+ *   same way; its `turbopack-message`s are code updates, not build results.
  * - **webpack-dev-server** (`/ws`): `{ type: "errors", data: [...] }` is broken, `{ type: "ok" | "warnings" }` fixed.
  *
  * File and line: the error's own location when it has one, else the first `path:line[:column]` in its text that is

@@ -142,6 +142,20 @@ impl Runtime {
 /// The app's own `runtime/bin`, for the launcher (packages/cli/src/launcher/runtime.ts).
 pub const BUNDLED_BIN_ENV: &str = "INSPA_BUNDLED_BIN";
 
+/// Where the launcher finds the bundled sample app (#1396, ON-5): `<resources>/sample`, holding `sample.json`, the
+/// template and `setup.mjs` (apps/desktop/scripts/sample.mjs and sample-setup.mjs say what each is).
+pub const SAMPLE_ENV: &str = "INSPA_DESKTOP_SAMPLE";
+
+/// The bundled sample's folder, when the bundle has one.
+pub fn sample_dir(resources: Option<&Path>) -> Option<PathBuf> {
+    let dir = resources?.join("sample");
+    if dir.join("sample.json").is_file() {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
 const WATCH_PARENT: &str = include_str!("watch-parent.mjs");
 
 /// `data:` URL of the watcher, for `node --import`.
@@ -458,6 +472,19 @@ mod tests {
         let info = LauncherInfo { url: "http://127.0.0.1:1/".into(), token: "s3cr3t".into(), pid: 1 };
         assert!(!info.redacted().contains("s3cr3t"));
         assert!(!format!("{}", info.redacted()).contains("s3cr3t"));
+    }
+
+    #[test]
+    fn sample_dir_only_when_the_bundle_has_one() {
+        let res = std::env::temp_dir().join(format!("inspa-sample-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&res);
+        assert_eq!(sample_dir(None), None);
+        assert_eq!(sample_dir(Some(res.as_path())), None);
+        std::fs::create_dir_all(res.join("sample")).unwrap();
+        assert_eq!(sample_dir(Some(res.as_path())), None);
+        std::fs::write(res.join("sample").join("sample.json"), "{}").unwrap();
+        assert_eq!(sample_dir(Some(res.as_path())), Some(res.join("sample")));
+        std::fs::remove_dir_all(&res).unwrap();
     }
 
     #[test]

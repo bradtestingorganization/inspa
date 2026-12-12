@@ -268,6 +268,56 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
   expect(after.filter((l) => !before.includes(l) && !l.includes("inspa/"))).toEqual([]);
 });
 
+test("#1418: at low zoom the rename field shows the whole name, at least 120 px wide, selected or not", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  await wheelTo(page, 0.17, 0.22);
+  await settle(page);
+  const head = frame(page, "s2").getByTestId("editor-frame-header");
+  const original = (await head.locator("b").textContent()) ?? "";
+  const field = page.getByTestId("editor-frame-rename");
+  // The whole value is in view: the field is wide enough that it never scrolls, and never under 120 px on screen.
+  const readable = async (value: string) => {
+    await expect(field).toHaveValue(value);
+    const m = await field.evaluate((el: HTMLInputElement) => ({ w: el.getBoundingClientRect().width, sw: el.scrollWidth, cw: el.clientWidth }));
+    expect(m.w, `field width for "${value}"`).toBeGreaterThanOrEqual(119.5);
+    expect(m.sw, `"${value}" scrolls in its field`).toBeLessThanOrEqual(m.cw + 1);
+    return m.w;
+  };
+
+  // Selected first (its state chip grows into the island beside the name), then a double-click on the name.
+  await frame(page, "s2").locator(".ed-frame").click();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  await settle(page);
+  await head.locator("b").dblclick({ force: true });
+  await readable(original);
+  // The field draws its own ring; the editor's overlay ring would stay behind at the field's first size.
+  await expect(page.getByTestId("editor-focus-ring")).toBeHidden();
+  const long = "Invoices waiting on the finance team";
+  await field.fill(long);
+  const wide = await readable(long);
+  // Wider than the frame's lane at this zoom: the field is not squeezed by the scaled header.
+  expect(wide).toBeGreaterThan((await box(frame(page, "s2").locator(".ed-frame"))).width / 2);
+  await field.press("Enter");
+  await expect.poll(() => savedScreen("s2").label).toBe(long);
+
+  // Not selected: the long name opens whole too, and Escape keeps it.
+  await page.keyboard.press("Escape");
+  await settle(page);
+  await head.locator("b").dblclick({ force: true });
+  await readable(long);
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  expect(savedScreen("s2").label).toBe(long);
+
+  // Put the name back for the tests after this one.
+  await head.locator("b").dblclick({ force: true });
+  await field.fill(original);
+  await field.press("Enter");
+  await expect.poll(() => savedScreen("s2").label ?? original).toBe(original);
+});
+
 test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
@@ -423,35 +473,48 @@ test("OV-13: a frame dragged to about 80 px beside another snaps to the house ga
   const snapped = s1.x + s1.w + 80;
   // To 3 canvas px past it, within SNAP_PX on screen.
   const dx = (snapped + 3 - savedAny("s2").x) * zoom;
+  type Long = { start: number; end: number; name: string };
   await page.evaluate(() => {
-    const w = window as unknown as { __long: string[] };
+    const w = window as unknown as { __long: Long[] };
     w.__long = [];
     new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(`${Math.round(e.duration)} ms (${e.name})`);
+      for (const e of list.getEntries()) w.__long.push({ start: e.startTime, end: e.startTime + e.duration, name: e.name });
     }).observe({ type: "longtask" });
   });
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x + dx, at.y + 1, { steps: 12 });
-  // Mid-drag: the gap guide and its label, and the frame drawn at the snapped place.
-  const gap = page.getByTestId("editor-guide-gap");
+  // Mid-drag: the gap guide (horizontal, data-axis="y") and its label, and the frame drawn at the snapped place. Only
+  // the s1-s2 gap is asserted: where an earlier test in this worker left s1 narrower (the edge-resize test), s2 lands
+  // over d1 and can also snap to an 80 gap above it, a second, vertical guide (#1726).
+  const gapGuide = page.locator('[data-testid="editor-guide"][data-axis="y"][data-gap="80"]');
+  await expect(gapGuide).toHaveCount(1);
+  const gap = page.getByTestId("editor-guides").locator("span", { has: gapGuide }).getByTestId("editor-guide-gap");
   await expect(gap).toHaveText("80");
-  await expect(page.locator('[data-testid="editor-guide"][data-gap="80"]')).toHaveCount(1);
   await expect(frame(page, "s2")).toHaveCSS("left", `${snapped}px`);
   // The label reads at screen size whatever the zoom (16 px tall), and the line is one device pixel.
   expect(Math.abs((await box(gap)).height - 16)).toBeLessThan(1);
-  const line = await box(page.locator('[data-testid="editor-guide"][data-gap="80"]'));
+  const line = await box(gapGuide);
   expect(line.height).toBeLessThan(1.5);
   // Its two ends are the two frames' facing edges, on screen.
   const [a, b] = [await box(frame(page, "s1").locator(".ed-frame")), await box(frame(page, "s2").locator(".ed-frame"))];
   expect(Math.abs(line.x - (a.x + a.width))).toBeLessThan(1.5);
   expect(Math.abs(line.x + line.width - b.x)).toBeLessThan(1.5);
+  // The screenshot is the test's own work, not the drag's: a long task overlapping it is left out of the reading below;
+  // every other one from the press to the save still counts. The message names where each fell (#1726: a 53 ms one
+  // failed main once, when it was not recorded).
+  const shotFrom = await page.evaluate(() => performance.now());
   await page.screenshot({ path: test.info().outputPath("guides-gap-mid-drag.png") });
+  const shotTo = await page.evaluate(() => performance.now());
   await page.mouse.up();
   await expect(page.getByTestId("editor-guides")).toHaveCount(0);
   await expect.poll(() => savedAny("s2").x).toBe(snapped);
-  const long = await page.evaluate(() => (window as unknown as { __long: string[] }).__long);
-  expect(long, `long tasks: ${long.join(", ")}`).toEqual([]);
+  const all = await page.evaluate(() => (window as unknown as { __long: Long[] }).__long);
+  const say = (l: Long) => `${Math.round(l.end - l.start)} ms (${l.name}) at ${Math.round(l.start)}`;
+  const long = all.filter((l) => l.end < shotFrom || l.start > shotTo).map(say);
+  expect(long, `long tasks: ${long.join(", ")} (all: ${all.map(say).join(", ") || "none"}; screenshot ${Math.round(shotFrom)}-${Math.round(shotTo)})`).toEqual(
+    [],
+  );
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   await expect(frame(page, "s2")).toHaveCSS("left", `${snapped}px`);

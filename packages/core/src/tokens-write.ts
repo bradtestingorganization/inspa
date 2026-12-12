@@ -20,6 +20,7 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
+import { addJsonToken, JsonTokenError } from "./edit/token-json.js";
 
 export type TokenWriteReason = "invalid" | "exists" | "no-tokens-file";
 
@@ -112,7 +113,8 @@ function closingBrace(css: string, open: number): number {
 }
 
 /**
- * The tokens CSS with `token` added to the first `:root { … }` block: right after the
+ * The tokens CSS with `token` added to the first `:root { … }` block (else the first Tailwind v4
+ * `@theme { … }` block): right after the
  * last declaration of the same kind (a token sharing the new name's prefix, e.g.
  * `--color-`, or the kind's usual prefixes), else at the end of the block. No `:root`
  * block: a new one at the end. Throws TokenWriteError("exists") when the name is
@@ -124,7 +126,8 @@ export function addTokenToCss(css: string, token: NewToken): string {
   if (new RegExp(`(?<![A-Za-z0-9_-])${esc}\\s*:`).test(stripped)) {
     throw new TokenWriteError(`The design system already has ${token.name}`, "exists");
   }
-  const root = /:root\s*\{/.exec(css);
+  // A Tailwind v4 stylesheet with no `:root` keeps its tokens in `@theme { … }` (#1505).
+  const root = /:root\s*\{/.exec(css) ?? /@theme\b[^{;]*\{/.exec(stripped === css ? css : css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)));
   if (!root) return `${css.replace(/\s*$/, "\n")}\n:root {\n  ${token.name}: ${token.value};\n}\n`;
   const open = root.index + root[0].length - 1;
   const close = closingBrace(css, open);
@@ -180,14 +183,26 @@ export function tokensWriteFile(root: string): string {
   } catch (err) {
     throw new TokenWriteError((err as Error).message, "no-tokens-file");
   }
-  const css = files.find((f) => f.endsWith(".css"));
+  // A project whose tokens live only in token JSON gets the new token there (#1505).
+  const css = files.find((f) => f.endsWith(".css")) ?? files.find((f) => f.endsWith(".json"));
   if (!css) {
     throw new TokenWriteError(
-      "Making a token needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json \"tokens\"). Nothing was written.",
+      'Making a token needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json "tokens"). Nothing was written.',
       "no-tokens-file",
     );
   }
   return css;
+}
+
+/** `text` (the tokens file `file`) with `token` added in that file's own format: CSS / Tailwind `@theme`, or token JSON. */
+function addToTokensFile(file: string, text: string, token: NewToken): string {
+  if (!file.endsWith(".json")) return addTokenToCss(text, token);
+  try {
+    return addJsonToken(text, token.name, token.value);
+  } catch (e) {
+    if (e instanceof JsonTokenError) throw new TokenWriteError(e.message, /already/.test(e.message) ? "exists" : "invalid");
+    throw e;
+  }
 }
 
 /** Every token name the project already has (in any tokens file, CSS or JSON). */
@@ -207,7 +222,7 @@ export function checkNewToken(root: string, token?: NewToken): { tokensFile: str
   const tokensFile = tokensWriteFile(root);
   if (token) {
     if (existingNames(root).has(token.name)) throw new TokenWriteError(`The design system already has ${token.name}`, "exists");
-    addTokenToCss(readFileSync(path.join(root, tokensFile), "utf8"), token);
+    addToTokensFile(tokensFile, readFileSync(path.join(root, tokensFile), "utf8"), token);
   }
   return { tokensFile };
 }
@@ -222,7 +237,7 @@ export async function writeToken(root: string, token: NewToken): Promise<WriteTo
   const tokensFile = tokensWriteFile(root);
   if (existingNames(root).has(token.name)) throw new TokenWriteError(`The design system already has ${token.name}`, "exists");
   const abs = path.join(root, tokensFile);
-  const next = addTokenToCss(await readFile(abs, "utf8"), token);
+  const next = addToTokensFile(tokensFile, await readFile(abs, "utf8"), token);
   assertInDesignerScope(root, [abs]);
   await writeFileAtomic(abs, next, "utf8");
   return { ...token, tokensFile };

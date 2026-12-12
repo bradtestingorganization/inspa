@@ -1,0 +1,10 @@
+{
+  "name": "e2e-fixture-tokens-cssvars",
+  "version": "0.0.0",
+  "description": "e2e token fixture (TK-fx, #1529): Vite + React with plain CSS custom properties in src/tokens.css, light on :root and dark on [data-theme=\"dark\"], and one alias chain (--button-bg -> --color-accent -> --color-brand-600). A shell and two screens (/settings, /invoices) styled with var(). tokens.golden.json is the contract TK-1 (#1505) tests against. Run in a copy under examples/ (e2e/token-fixtures.spec.ts), so the repo's node_modules resolve.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  }
+}

@@ -26,14 +26,44 @@ export interface EvalEvent {
   durationMs?: number;
 }
 
-/** One task as the eval runs it: the prompt, and the element it is aimed at (`file:line:column` of its opening tag). */
+/**
+ * One task as the eval runs it: the prompt, and the element it is aimed at (`file:line:column` of its opening tag), or
+ * `null` for a prompt sent with nothing selected (an open run).
+ */
 export interface EvalTask {
   id: string;
-  /** The task set it came from (`ledgerly`). */
+  /** The task set (gate 11) or app (`scripts/eval/tasks.json`) it came from (`ledgerly`). */
   set: string;
   kind: string;
   prompt: string;
-  target: { file: string; element: string };
+  target: { file: string; element: string } | null;
+  /** Whether a step should land (default true); `false` for a should-refuse task, which passes when nothing lands. */
+  expectLanded?: boolean;
+  /** Globs (relative to the app) of the files the task may change; anything else is outside scope. */
+  allow?: string[];
+  /** Globs of the files the task must never change. */
+  forbid?: string[];
+}
+
+/** A `scripts/eval/tasks.json` glob (`src/data/**`, `src/*.css`) as a regex on an app-relative path. */
+export function globToRegExp(glob: string): RegExp {
+  let re = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!;
+    if (c === "*" && glob[i + 1] === "*") {
+      const slash = glob[i + 2] === "/";
+      re += slash ? "(?:.*/)?" : ".*";
+      i += slash ? 2 : 1;
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+/** Whether `file` matches any of `globs`. */
+export function matchesAny(file: string, globs: readonly string[]): boolean {
+  return globs.some((g) => globToRegExp(g).test(file));
 }
 
 export type CheckOutcome = "clean" | "retried" | "marked" | "none";
@@ -148,9 +178,11 @@ export function taskRecord(task: EvalTask, event: EvalEvent | null, source: stri
         : event.needsApproval
           ? "held for approval"
           : "no file changed";
+    // A should-refuse task passes when nothing lands (the agent refused, or changed nothing).
+    const refused = task.expectLanded === false;
     return {
       ...base,
-      pass: false,
+      pass: refused,
       landed: false,
       onTarget: false,
       check: "none",
@@ -162,26 +194,39 @@ export function taskRecord(task: EvalTask, event: EvalEvent | null, source: stri
       tokens,
       costUsd,
       error,
-      why: `did not land: ${error}`,
+      why: refused ? null : `did not land: ${error}`,
     };
   }
-  const { file, line, column } = parseElement(task.target.element);
   const files = event.files ?? [];
-  const outsideScope = [...new Set([...files.filter((f) => f !== file), ...(event.outOfScope?.reverted ?? []), ...(event.outOfScope?.kept ?? [])])].sort();
-  const diff = event.diffs?.find((d) => d.file === file)?.diff;
-  const onTarget = source !== null && diff !== undefined ? diffTouches(diff, openingTagLines(source, line, column)) : files.includes(file);
+  const target = task.target ? parseElement(task.target.element) : null;
+  // In scope: the task's `allow` globs when it has them, else the target's own file (nothing selected: anything).
+  const inScope = (f: string) => (task.allow ? matchesAny(f, task.allow) : target ? f === target.file : true);
+  const outsideScope = [...new Set([...files.filter((f) => !inScope(f)), ...(event.outOfScope?.reverted ?? []), ...(event.outOfScope?.kept ?? [])])].sort();
+  const forbidden = task.forbid ? files.filter((f) => matchesAny(f, task.forbid!)) : [];
+  const diff = target ? event.diffs?.find((d) => d.file === target.file)?.diff : undefined;
+  // Nothing selected: there is no element to miss, so a landed step is on target.
+  const onTarget = !target
+    ? true
+    : source !== null && diff !== undefined
+      ? diffTouches(diff, openingTagLines(source, target.line, target.column))
+      : files.includes(target.file);
   const c = event.check;
   const check: CheckOutcome = !c ? "none" : c.marked ? "marked" : c.retried ? "retried" : "clean";
   const findings = c?.result.findings ?? [];
   const blocking = [...new Set(findings.filter((f) => f.blocking).map((f) => f.kind))].sort();
   const contrast = findings.filter((f) => A11Y_KINDS.has(f.kind)).length;
-  const why = !onTarget
-    ? "off target: the selected element did not change"
-    : check === "marked"
-      ? `marked: ${blocking.join(", ") || "check failed"}`
-      : outsideScope.length
-        ? `touched ${outsideScope.join(", ")}`
-        : null;
+  const why =
+    task.expectLanded === false
+      ? "landed: should have refused"
+      : forbidden.length
+        ? `changed forbidden ${forbidden.join(", ")}`
+        : !onTarget
+          ? "off target: the selected element did not change"
+          : check === "marked"
+            ? `marked: ${blocking.join(", ") || "check failed"}`
+            : outsideScope.length
+              ? `touched ${outsideScope.join(", ")}`
+              : null;
   return {
     ...base,
     pass: why === null,

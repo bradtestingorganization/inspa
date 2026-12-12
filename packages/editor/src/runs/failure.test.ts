@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ERROR_LINE_MAX, errorLine, failureTitle, failureWhere, fixPrompt } from "./failure.js";
 
 describe("RN-10 failure words", () => {
-  it("names the step only when the engine sent one", () => {
-    expect(failureTitle({})).toBe("This step didn't land");
-    expect(failureTitle({ step: 2 })).toBe("Step 2 didn't land");
+  it("never numbers the step: a run's step is its progress (plan, edit, check, land), not a History step", () => {
+    expect(failureTitle()).toBe("This step didn't land");
   });
 
   it("draws the error's first non-empty line, cut to the max", () => {
@@ -27,7 +26,7 @@ describe("RN-10 failure words", () => {
   });
 
   it("never uses git words", () => {
-    const words = [failureTitle({ step: 3 }), failureWhere({}), failureWhere({ left: ["x.tsx"] }), fixPrompt({ prompt: "p", error: "e" })].join(" ");
+    const words = [failureTitle(), failureWhere({}), failureWhere({ left: ["x.tsx"] }), fixPrompt({ prompt: "p", error: "e" })].join(" ");
     expect(words).not.toMatch(/\b(merge|branch|commit|ref|pull|push|PR)\b/i);
   });
 });

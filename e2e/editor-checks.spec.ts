@@ -5,11 +5,14 @@
 //      gone after a reload.
 //   2. Show dismissed lists it greyed, and Restore brings it and its count back.
 //   3. Keyboard: the × is reached with Tab from its row and works with Enter.
+// Ledgerly is all on-token, so the copy gets one real off-token value (a 13px margin-bottom on the Sidebar's Help) to
+// dismiss; it is committed, so Dismiss's "writes no code" check starts from a clean tree.
 // Screenshots of the panel with a dismissed finding shown, in light and dark, go to the test's output folder (the
 // polish pass); INSPA_E2E_VIDEO=1 also records a video of the run.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -27,6 +30,8 @@ test.use({ video: process.env.INSPA_E2E_VIDEO ? { mode: "on", size: { width: 144
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-editor-checks-");
+  appendFileSync(join(app, "src/layout/Sidebar.css"), "\n.sidebar__help {\n  margin-bottom: 13px;\n}\n");
+  execFileSync("git", ["commit", "-qam", "off-token margin", "--no-gpg-sign"], { cwd: app });
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;

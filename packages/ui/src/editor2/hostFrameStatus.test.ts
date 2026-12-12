@@ -2,9 +2,19 @@
 // answer as frame facts (a snapshot's `takenAt` is the fact's `at`, unreadable entries stay live), and the feed that
 // keeps the facts store's statuses and build in step, also after the layout feed rewrites every frame as live.
 import { renderHook, waitFor } from "@testing-library/react";
-import { createFramesStore, type FrameFacts } from "@inspa/editor";
+import { createFramesStore, createSessionStore, type FrameFacts } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
-import { frameIdOfWindow, frameUpdatesMessage, readStatus, statusFact, useHostFrameStatus, useHostFrameUpdates, withStatuses } from "./hostFrameStatus.js";
+import {
+  appWithBuild,
+  frameIdOfWindow,
+  frameUpdatesMessage,
+  readStatus,
+  statusFact,
+  useHostBuildState,
+  useHostFrameStatus,
+  useHostFrameUpdates,
+  withStatuses,
+} from "./hostFrameStatus.js";
 
 const FACTS: FrameFacts = { states: [], current: null, viewport: 1280, theme: "system", status: { kind: "live" }, kind: "route" };
 
@@ -151,5 +161,39 @@ describe("frameUpdates from /api/config (FR-8, #560)", () => {
     const store = createFramesStore();
     renderHook(() => useHostFrameUpdates(store, () => Promise.resolve(cfg)));
     await waitFor(() => expect(store.getState().updates).toBe("Your edits show after the preview is deployed again."));
+  });
+});
+
+// #1728: the island's pill says Build broken, not Running, while the build is broken, and Running again once it builds.
+describe("the app state follows the build (SH-10, #1728)", () => {
+  const broken = { ok: false as const, message: "TypeError: x" };
+  it("a broken build turns running or reloading into broken, and a fixed one turns broken back into running", () => {
+    expect(appWithBuild({ state: "running", url: "http://a/" }, broken).state).toBe("broken");
+    expect(appWithBuild({ state: "reloading", url: "http://a/" }, broken).state).toBe("broken");
+    expect(appWithBuild({ state: "broken", url: "http://a/" }, { ok: true }).state).toBe("running");
+    expect(appWithBuild({ state: "broken", url: "http://a/" }, { ok: true }).url).toBe("http://a/");
+  });
+  it("a state that says more than the build stays, and nothing changes returns the same object", () => {
+    for (const state of ["starting", "stopped", "preview", "none", "relay-lost"] as const) {
+      const app = { state, url: null };
+      expect(appWithBuild(app, broken)).toBe(app);
+    }
+    const running = { state: "running" as const, url: null };
+    expect(appWithBuild(running, { ok: true })).toBe(running);
+  });
+  it("keeps the session in step, also when something rewrites the app back to running", () => {
+    const frames = createFramesStore();
+    const session = createSessionStore();
+    session.getState().mirror({ app: { state: "running", url: "http://a/" } });
+    const { unmount } = renderHook(() => useHostBuildState(frames, session));
+    expect(session.getState().app.state).toBe("running");
+    frames.getState().mirror({ build: broken });
+    expect(session.getState().app.state).toBe("broken");
+    // The config read (or a restart) writes running again: the build still wins.
+    session.getState().mirror({ app: { state: "running", url: "http://a/" } });
+    expect(session.getState().app.state).toBe("broken");
+    frames.getState().mirror({ build: { ok: true } });
+    expect(session.getState().app.state).toBe("running");
+    unmount();
   });
 });

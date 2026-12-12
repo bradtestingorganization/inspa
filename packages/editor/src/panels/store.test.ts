@@ -89,9 +89,9 @@ describe("the Screens filter outlives the panel (PN-3, RN-8)", () => {
     expect(showsRejected(s.getState().screensFilter)).toBe(false);
   });
 
-  it("Drafts and Explore show the options that lost a pick; every other filter keeps them off the canvas", () => {
-    const all = ["all", "states", "drafts", "explore", "problems", "changed"] as const;
-    expect(all.filter((f) => showsRejected(f))).toEqual(["drafts", "explore"]);
+  it("Drafts shows the options that lost a pick; every other filter keeps them off the canvas", () => {
+    const all = ["all", "changed", "drafts", "problems"] as const;
+    expect(all.filter((f) => showsRejected(f))).toEqual(["drafts"]);
   });
 });
 
