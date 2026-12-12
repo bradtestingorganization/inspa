@@ -274,7 +274,28 @@ test("polish: Motion section, light and dark, 1x and 2x, reduced motion, keyboar
       await fill.press("Enter");
       await expect(page.getByTestId("editor-motion-play")).toBeVisible({ timeout: 15_000 });
     }
-    await page.waitForTimeout(1500);
+    // Wait for the frame to show the pinned hover fill (hot reload in, transition over) on whichever element is
+    // selected, and record whether it did: pinning Hover on a :hover rule that already exists doesn't always show it
+    // on a fresh page (overlay, noted on #1507). The first test asserts the live fill; this one saves the evidence.
+    const selected = report[`${run.name}-selection`] === "button" ? ".sidebar__toggle" : ".sidebar";
+    const want = await fill.inputValue();
+    const showsFill = () =>
+      page
+        .frameLocator(IFRAME)
+        .locator(selected)
+        .evaluate((el, value) => {
+          const probe = document.createElement("i");
+          probe.style.backgroundColor = value;
+          document.body.append(probe);
+          const c = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return getComputedStyle(el).backgroundColor === c;
+        }, want);
+    report[`${run.name}-hover-fill-on-frame`] = await expect
+      .poll(showsFill, { timeout: 10_000 })
+      .toBe(true)
+      .then(() => true)
+      .catch(() => false);
     await page.getByTestId("editor-motion-state").scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${out}/motion-${run.name}-hover-pinned.png` });
     await section.screenshot({ path: `${out}/motion-${run.name}-section-hover-pinned.png` });

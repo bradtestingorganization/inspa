@@ -78,8 +78,8 @@ test("a held open run shows its plan and the planned screen's aura while held, t
   await expect(aura("Dashboard")).toHaveCount(0);
   const planned = await plan.getByTestId("run-plan-item").first().getAttribute("title");
   expect(planned).toBeTruthy();
-  // Still held a moment later: nothing landed, nothing written.
-  await page.waitForTimeout(1500);
+  // Still held: nothing landed, nothing written. No wait first: the fake agent writes nothing until the hold file
+  // exists (fake.ts wait()), and the plan and aura above already prove the run is in flight.
   await expect(stack).not.toHaveAttribute("data-landed", /[1-9]/);
   await expect(aura("Invoices").first()).toBeVisible();
   expect(readFileSync(join(app, planned!), "utf8")).not.toContain(OPEN_LINE);
