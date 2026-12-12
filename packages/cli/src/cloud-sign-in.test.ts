@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CloudSignInStartedSchema, CloudSignInStatusSchema, cloudStatusCommand } from "@inspa/protocol";
-import { readCredentials, type CloudDeps } from "./cloud-auth.js";
+import { readCredentials, writeCredentials, type CloudDeps } from "./cloud-auth.js";
 import { SIGN_IN_CANCELLED, SIGN_IN_EXPIRED } from "./cloud-sign-in.js";
 import { createCloudRoutes } from "./routes/cloud.js";
 import { run } from "./index.js";
@@ -164,6 +164,17 @@ describe("sign in to inspa Cloud from the editor", () => {
     await call("POST", "/api/cloud/sign-in");
     expect(await settle()).toEqual({ state: "expired", message: SIGN_IN_EXPIRED });
     expect(existsSync(join(dir, "cfg", "credentials.json"))).toBe(false);
+    // Signed in meanwhile (`inspa login` in a terminal): the saved sign-in wins over the expired attempt.
+    cloud.live.add(SECRET);
+    writeCredentials(join(dir, "cfg", "credentials.json"), {
+      cloud: cloud.base,
+      token: SECRET,
+      tokenId: "tok_1",
+      tokenName: "n",
+      user: { id: "usr_a", name: "Alice", email: null },
+      createdAt: new Date().toISOString(),
+    });
+    expect((await call("GET", "/api/cloud/sign-in")).body.state).toBe("signed-in");
   });
 
   it("a cancelled sign-in is an error in plain words", async () => {

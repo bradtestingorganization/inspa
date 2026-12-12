@@ -88,11 +88,14 @@ export function createCloudSignIn(deps: CloudDeps = {}): CloudSignIn {
     },
 
     async status() {
-      if (session && session.state !== "signed-in") {
-        return { state: session.state, ...(session.message ? { message: session.message } : {}) };
-      }
+      // A sign-in under way, or one that ended without saving anything, is the answer; a saved sign-in (this one, or
+      // `inspa login` in a terminal meanwhile) wins over an older expired or cancelled attempt.
+      if (session?.state === "pending") return { state: "pending" };
       const creds = readCredentials(credentialsPath(deps.env ?? process.env));
-      if (!creds) return { state: "signed-out" };
+      if (!creds) {
+        if (session && session.state !== "signed-in") return { state: session.state, ...(session.message ? { message: session.message } : {}) };
+        return { state: "signed-out" };
+      }
       const s = await cloudStatus(deps);
       if (s.signIn) return { state: "signed-out", message: SIGN_IN_ENDED };
       const account = { cloud: creds.cloud, name: s.user?.name ?? null, email: s.user?.email ?? null };
