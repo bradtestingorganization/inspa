@@ -54,7 +54,7 @@ import { useFrameTree } from "../layers/LayersPanel.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
-import { clearShift, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
+import { clearShift, clearShiftAll, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
@@ -141,11 +141,22 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
     const vw = canvas?.clientWidth ?? 0;
     const vh = canvas?.clientHeight ?? 0;
     if (!vw || !vh) return;
-    const cam = view.getState().camera;
-    const r = selectionRect(what, cam);
-    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
+    const v = view.getState();
+    const cam = v.camera;
+    const panel = panelRect(vw, vh, store.getState().width);
+    let dx: number;
+    if (what.kind === "frame") {
+      // Every selected frame, not only the first (#1157): the canvas yields when any of them is covered.
+      const ids = new Set(v.selection);
+      ids.add(what.frame.id);
+      const rects = frames.filter((f) => ids.has(f.id)).map((f) => frameRect(f, cam));
+      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, RAIL_EDGE);
+    } else {
+      const r = selectionRect(what, cam);
+      dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
+    }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [active, open, what, view, store]);
+  }, [active, open, what, view, store, frames]);
 
   if (!present || (active === "inspect" && content.kind === "none")) return null;
   return (
