@@ -238,6 +238,21 @@ test("#1310 controls row: sans chips, Ã—3 on is an ink fill and the hint says â†
   const menu = page.getByTestId("composer-mode-menu");
   for (const [m, word] of [["visual", "Visual only"], ["ask", "Ask first"], ["auto", "Anything"]] as const)
     await expect(menu.getByTestId(`composer-mode-${m}`)).toContainText(word);
+  // CM-8: top to bottom as drawn; MO-CM-8: one highlight pill glides to the row under the pointer.
+  const rows = menu.locator('[role="menuitemradio"]');
+  expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual([
+    "composer-mode-visual",
+    "composer-mode-ask",
+    "composer-mode-auto",
+  ]);
+  const pill = menu.locator('[data-glide="list-hover"]');
+  await expect(pill).toHaveCount(1);
+  await rows.nth(1).hover();
+  await expect(pill).toHaveAttribute("data-on", "");
+  await expect(async () => {
+    const [p, r] = await Promise.all([pill.boundingBox(), rows.nth(1).boundingBox()]);
+    expect(Math.abs(p!.y - r!.y)).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 3000 });
 });
 
 test.describe("motion on", () => {

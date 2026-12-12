@@ -5,6 +5,7 @@
  * composer owns which is open and what a pick does.
  */
 import { useState, type ReactNode } from "react";
+import { GlideHover } from "../surfaces/GlideHover.js";
 import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode } from "./store.js";
 import { AGENTS, KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
 
@@ -21,6 +22,8 @@ export interface PlusItem {
 export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem[]; tools: readonly { id: string; name: string }[]; onConnect?: () => void }) {
   return (
     <div className="v-menu v-cmenu ed-cmenu" role="menu" aria-label="Add" data-testid="composer-plus-menu">
+      {/* V3-08 MO-CM-8 (#1310): one highlight pill glides between the rows (data-glide=list-hover). */}
+      <GlideHover rows='[role^="menuitem"]' />
       {items.map((it) => (
         <button key={it.id} type="button" role="menuitem" className="v-li" data-testid={`composer-plus-${it.id}`} onMouseDown={noBlur} onClick={it.run}>
           <span>{it.label}</span>
@@ -99,6 +102,8 @@ export function AgentMenu({
   const usable = (id: string) => !connected || (id === "all" ? connected.length > 1 : connected.includes(id));
   return (
     <div className="v-menu v-cmenu ed-cmenu ed-cmenu--agent" role="menu" aria-label="Agent" data-testid="composer-agent-menu">
+      {/* V3-08 MO-CM-8 (#1310): one highlight pill glides between the rows (data-glide=list-hover). */}
+      <GlideHover rows='[role^="menuitem"]' />
       <div className="v-gh">Runs it</div>
       {AGENTS.map((a) => (
         <button
@@ -174,6 +179,8 @@ export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: P
   const [asking, setAsking] = useState(false);
   return (
     <div className="v-menu v-cmenu ed-cmenu ed-cmenu--mode" role="menu" aria-label="Permission mode" data-testid="composer-mode-menu">
+      {/* V3-08 MO-CM-8 (#1310): one highlight pill glides between the rows (data-glide=list-hover). */}
+      <GlideHover rows='[role^="menuitem"]' />
       {MENU_ORDER.map((m) => (
         <button
           key={m}
