@@ -111,6 +111,13 @@ export interface SessionHandoffOptions {
   remote?: string;
   /** Add to this pull request's branch instead of opening a new PR (#1668, a session opened from a PR). */
   existingPr?: ExistingPr;
+  /**
+   * Push only (#1067, "I ship code" Push): push the branch and open no PR; the result says `pushed: true` and
+   * carries the host's "new pull request" page. When the branch was pushed before (its remote-tracking ref is
+   * there), the ticked steps go on top of it as one new commit, so the push is a fast-forward and a PR already open
+   * on the branch picks the changes up.
+   */
+  push?: boolean;
   run?: CommandRunner;
   screenshot?: Screenshotter;
   tokens?: TokenInput;
@@ -196,6 +203,11 @@ export interface SessionHandoffResult extends HandoffResult {
 export function stepElement(cp: Pick<Checkpoint, "component" | "src">): string | undefined {
   if (cp.component && cp.src) return `${cp.component} · ${cp.src}`;
   return cp.src ?? cp.component ?? undefined;
+}
+
+/** The steps as a commit message lists them. */
+function stepList(steps: readonly SessionStep[]): string {
+  return steps.map((s, i) => `${i + 1}. ${s.text}${s.element ? ` (${s.element})` : ""}`).join("\n");
 }
 
 function oneLine(text: string): string {
@@ -671,8 +683,22 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       prevTree = tree;
     }
   } else {
-    const list = steps.map((s, i) => `${i + 1}. ${s.text}${s.element ? ` (${s.element})` : ""}`).join("\n");
-    await commit(finalTree, `${title}\n\nInspa session "${oneLine(session.name)}":\n${list}`);
+    await commit(finalTree, `${title}\n\nInspa session "${oneLine(session.name)}":\n${stepList(steps)}`);
+  }
+  // Push (#1067): a branch Inspa pushed before is added to, never rewritten: its open PR keeps its history and
+  // picks up the new state. The remote-tracking ref is what Inspa's last push left; a remote that moved past it
+  // since makes the plain push fail, and nothing is pushed over someone else's commits.
+  if (opts.push && !opts.existingPr) {
+    const pushedBefore = await run("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${branch}^{commit}`], { cwd: root });
+    const prevTip = pushedBefore.code === 0 ? pushedBefore.stdout.trim() : "";
+    if (prevTip) {
+      commits.length = 0;
+      parent = prevTip;
+      if ((await git("rev-parse", `${prevTip}^{tree}`)) === finalTree) commits.push(prevTip);
+      else {
+        await commit(finalTree, `${title}\n\nUpdated from Inspa session "${oneLine(session.name)}":\n${stepList(steps)}`);
+      }
+    }
   }
   await git("update-ref", `refs/heads/${branch}`, parent);
 
@@ -711,6 +737,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
         },
     gh: opts.gh,
     ...(opts.existingPr ? { existingPr: opts.existingPr } : {}),
+    ...(opts.push ? { push: true } : {}),
     commitMode: false,
     title,
     designCheck,
