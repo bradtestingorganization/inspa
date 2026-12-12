@@ -74,6 +74,7 @@ describe("hasGeneratedHeader", () => {
     ["no header", ":root {\n  --a: 1px;\n}\n"],
     ["a team note", "/*\n * Tidewater tokens\n * Owner: design systems\n * Edit freely, then tell #design.\n */\n:root { --a: 1px; }\n"],
     ["'do not edit' past line 5", "/* Tokens */\n:root {\n  --a: 1px;\n  --b: 2px;\n  --c: 3px;\n  /* do not edit --c without design */\n}\n"],
+    ["the source of a generated file (Ledgerly)", readFileSync(path.resolve(FIXTURE, "../../../examples/ledgerly/src/tokens.css"), "utf8")],
     ["'generated' without from/by", "/* Colours we generated in the palette tool, then hand-tuned. */\n:root { --a: #000; }\n"],
   ];
   it.each(generated)("%s: generated", (_, text) => expect(hasGeneratedHeader(text)).toBe(true));

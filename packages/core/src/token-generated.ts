@@ -22,9 +22,15 @@ import type { InspaConfig } from "./context.js";
 export const GENERATED_HEADER = /do not edit|auto-?generated|generated (from|by)/i;
 export const HEADER_LINES = 5;
 
+/**
+ * A header that says *another* file is built from this one (Ledgerly's "`src/tokens.json` is generated from this
+ * file"): this file is the source, not the output.
+ */
+const SOURCE_OF_GENERATED = /\bgenerated (from|by) (this|these) (file|files|stylesheet)\b/gi;
+
 /** The header of `text` (its first 5 lines) says it is generated. */
 export function hasGeneratedHeader(text: string): boolean {
-  const head = text.split(/\r?\n/, HEADER_LINES).join("\n");
+  const head = text.split(/\r?\n/, HEADER_LINES).join("\n").replace(SOURCE_OF_GENERATED, "");
   return GENERATED_HEADER.test(head);
 }
 
