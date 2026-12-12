@@ -15,7 +15,6 @@
   "e2e/editor-runs.spec.ts": 5,
   "e2e/editor-surfaces.spec.ts": 1,
   "e2e/editor-token-picker.spec.ts": 2,
-  "e2e/event-socket-hmr.spec.ts": 3,
   "e2e/explore-pile.spec.ts": 1,
   "e2e/explore-throw-away.spec.ts": 1,
   "e2e/launcher-cancel-start.spec.ts": 2,
