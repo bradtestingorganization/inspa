@@ -77,11 +77,14 @@ function countShotsLists(page: Page): Lists {
  * two animation frames (a card that asks from an effect after it mounts has asked by then). */
 async function listsSettled(page: Page, lists: Lists) {
   await expect
-    .poll(async () => {
-      const before = lists.n;
-      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-      return lists.pending === 0 && lists.n === before;
-    }, { timeout: 15_000 })
+    .poll(
+      async () => {
+        const before = lists.n;
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+        return lists.pending === 0 && lists.n === before;
+      },
+      { timeout: 15_000 },
+    )
     .toBe(true);
 }
 
