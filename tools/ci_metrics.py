@@ -9,7 +9,12 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
 - push to green p75: per pushed head (head_sha), from its first run's created_at to the end of the run that turned
   it green, reruns and queue waits included. This is the target's own measure; heads that never went green in the
   window are counted, not timed.
+- where push to green goes (push_to_green_parts): per green head, the minutes before its green attempt started
+  (red attempts, reruns), and the green run itself, split with --jobs into waiting for runners and jobs running;
+  p50/p75 and each part's share of all push-to-green minutes, and the biggest part named as the limit.
 - first-pass green rate: the runs that ended green on attempt 1, of the runs that ended green or red.
+- targets: one line, each docs/company.md target (push to green p75 < TARGET_MINUTES, first-pass green >=
+  FIRST_PASS_TARGET) met or MISSED, and the required-job count.
 - required jobs: board.REQUIRED_CHECKS, and (with --jobs) how many of them did work on an average run (ran longer
   than SKIP_SECONDS, green or red; an affected-only skip succeeds in seconds) plus each job's p75 when it did work
   and ended green.
@@ -80,6 +85,10 @@ WORKFLOW = "ci.yml"
 SKIP_SECONDS = 60  # a required job that skips its steps (affected-only plan) finishes in well under a minute
 RAN_OK = {None, "success", "skipped", "neutral"}  # any other conclusion (failure, timed_out, cancelled) is a red job
 TARGET_MINUTES = 12  # docs/company.md: push to green under 12 min at p75
+FIRST_PASS_TARGET = 0.75  # first push green on its first attempt (#1135, #1802)
+PART_LABELS = {"before_green_attempt": "before the green attempt (reds, reruns, its wait to start)",
+               "green_queue": "green run waiting for runners", "green_work": "green run's jobs running",
+               "green_run": "green run, start to end"}
 STOPPED_JOB_MINUTES = 8.0  # an e2e shard's or perf's green time when the window has none (ci.yml: slowest green ~8)
 MAIN_RED_BRANCHES = 3  # a test red on this many distinct PR branches in the window is main's, not one PR's
 # Playwright's end-of-run summary in a job log: "<timestamp>   2 failed", then one indented line per test,
@@ -155,6 +164,52 @@ def saved_minutes(runs: list[dict], jobs: dict[int, list[dict]], typical: dict[s
     return {"runs": len(stopped), "jobs_stopped": n, "minutes_saved": saved}
 
 
+PARTS = ("before_green_attempt", "green_queue", "green_work", "green_run")
+
+
+def push_to_green_parts(heads: dict[str, list[dict]], jobs: dict[int, list[dict]] | None = None) -> dict | None:
+    """Where each green head's push-to-green minutes went (#1135), so a platform run knows which lever is the limit:
+    - before_green_attempt: the head's first run created -> the green attempt's start (red attempts, reruns, the
+      queue before the green attempt began; for a first-pass green, the run's own wait to start, about 0);
+    - green_run: the green attempt's start -> its end; with that run's jobs it splits into
+      green_queue (start -> the last ci.yml job's start: waiting for runners, plan included) and
+      green_work (the rest: the critical path of jobs actually running).
+    Each part: p50, p75 over heads and its share of the summed push-to-green minutes; `limit` names the biggest of
+    before_green_attempt, green_queue and green_work (green_run when jobs were not read)."""
+    rows = []
+    for rs in heads.values():
+        greens = [r for r in rs if r.get("conclusion") == "success"]
+        if not greens:
+            continue
+        g = min(greens, key=lambda r: r["updated_at"])
+        first = min(r["created_at"] for r in rs)
+        start = g.get("run_started_at") or g.get("created_at")
+        total = minutes(first, g["updated_at"])
+        if total is None:
+            continue
+        row = {"total": total, "before_green_attempt": max(0.0, minutes(first, start) or 0.0),
+               "green_run": max(0.0, minutes(start, g["updated_at"]) or 0.0)}
+        starts = [j["started_at"] for j in (jobs or {}).get(g["id"], [])
+                  if j.get("name") in CI_JOBS and j.get("started_at")]
+        if starts:
+            row["green_queue"] = min(row["green_run"], max(0.0, minutes(start, max(starts)) or 0.0))
+            row["green_work"] = row["green_run"] - row["green_queue"]
+        rows.append(row)
+    if not rows:
+        return None
+    total = sum(r["total"] for r in rows)
+    out = {"heads": len(rows), "heads_with_jobs": sum(1 for r in rows if "green_queue" in r)}
+    for k in PARTS:
+        v = [r[k] for r in rows if k in r]
+        # A share is over the heads that have the part, so a split read for only some heads is not understated.
+        base = sum(r["total"] for r in rows if k in r)
+        out[k] = {"p50": pct(v, 50), "p75": pct(v, 75), "share": (sum(v) / base) if v and base else None}
+    split = out["heads_with_jobs"] == len(rows)
+    cands = ("before_green_attempt", "green_queue", "green_work") if split else ("before_green_attempt", "green_run")
+    out["limit"] = max(cands, key=lambda k: out[k]["share"] or 0.0) if total else None
+    return out
+
+
 def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> dict:
     """The metrics for `runs` (workflow-run records, latest attempt each) and optional `jobs` (run id -> job records
     of that run's latest attempt)."""
@@ -186,6 +241,7 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
         "heads_green": len(to_green), "heads_never_green": never,
         "first_pass_green_rate": len(first_pass) / len(decided) if decided else None,
         "required_checks": list(board.REQUIRED_CHECKS),
+        "push_to_green_parts": push_to_green_parts(heads, jobs),
     }
     if jobs is not None:
         worked, per_job, waits, red = [], {}, [], {}
@@ -314,6 +370,32 @@ def fmt(v, unit=" min") -> str:
     return "-" if v is None else f"{v:.1f}{unit}"
 
 
+def render_parts(p: dict | None) -> list[str]:
+    """push_to_green_parts as indented lines under push to green, the limit named (#1135)."""
+    if not p:
+        return []
+    split = p["green_queue"]["p50"] is not None
+    keys = [k for k in PARTS if p[k]["p50"] is not None and not (k == "green_run" and split)]
+    out = [f"  {PART_LABELS[k]}: p75 {fmt(p[k]['p75'])} (p50 {fmt(p[k]['p50'])}), "
+           f"{100 * (p[k]['share'] or 0):.0f}% of push-to-green minutes" for k in keys]
+    if p["heads_with_jobs"] and p["heads_with_jobs"] < p["heads"]:
+        out.append(f"  (runner wait and job time split for {p['heads_with_jobs']} of {p['heads']} heads)")
+    if p["limit"]:
+        out.append(f"  limit: {PART_LABELS[p['limit']]}" + ("" if p["heads_with_jobs"] else
+                                                              " (add --jobs to split runner wait from job time)"))
+    return out
+
+
+def render_targets(m: dict) -> str:
+    """One line: each docs/company.md CI target, measured, met or missed (#1135)."""
+    p75, fp = m["push_to_green_p75"], m["first_pass_green_rate"]
+    ok = lambda good: "-" if good is None else ("met" if good else "MISSED")  # noqa: E731
+    return (f"targets: push to green p75 < {TARGET_MINUTES} min {ok(None if p75 is None else p75 < TARGET_MINUTES)}; "
+            f"first-pass green >= {100 * FIRST_PASS_TARGET:.0f}% "
+            f"{ok(None if fp is None else fp >= FIRST_PASS_TARGET)}; "
+            f"required jobs {len(m['required_checks'])}")
+
+
 def render(m: dict, window: str) -> str:
     o = m["outcomes"]
     lines = [
@@ -321,11 +403,13 @@ def render(m: dict, window: str) -> str:
         f"({o['success']} success, {o['failure']} failure, {o['cancelled']} cancelled)",
         f"push to green p75: {fmt(m['push_to_green_p75'])} (p50 {fmt(m['push_to_green_p50'])}; "
         f"{m['heads_green']} heads went green, {m['heads_never_green']} only red; target < {TARGET_MINUTES} min)",
+        *render_parts(m.get("push_to_green_parts")),
         f"success-path p75: {fmt(m['success_p75'])} (p50 {fmt(m['success_p50'])}, max {fmt(m['success_max'])})",
         f"all-runs p75: {fmt(m['all_p75'])} (p50 {fmt(m['all_p50'])}, p90 {fmt(m['all_p90'])}; green or red)",
         "first-pass green rate: " + ("-" if m["first_pass_green_rate"] is None
                                      else f"{100 * m['first_pass_green_rate']:.0f}%"),
         f"required jobs: {len(m['required_checks'])} ({', '.join(m['required_checks'])})",
+        render_targets(m),
     ]
     cs = m.get("check_stopped")
     if cs:
@@ -676,7 +760,8 @@ def test_lane():
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--days", type=float, default=7,
+                    help="window length in days, fractions allowed (e.g. 0.25 for 6 h, to spare the REST quota)")
     ap.add_argument("--since", help="ISO time to start the window at (overrides --days), e.g. a fix's merge time")
     ap.add_argument("--jobs", action="store_true",
                     help="also read each green run's jobs (one call per run; red and cancelled runs' are always read)")
@@ -705,7 +790,7 @@ def main(argv: list[str] | None = None) -> int:
         window = f"since {since}"
     else:
         since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=a.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        window = f"last {a.days} days (since {since})"
+        window = f"last {a.days:g} days (since {since})"
     runs = fetch_runs(since)
     # Every run that is not green, to tell a check-stopped run (#1606) from one a newer push replaced; green ones too
     # with --jobs.
