@@ -34,11 +34,15 @@ test("a first open of ledgerly has zero failed requests to inspa's own routes an
   const failed: string[] = [];
   const consoleErrors: string[] = [];
   const cacheOnly: number[] = [];
+  let fullShots = 0;
   page.on("response", (r) => {
     const url = r.url();
     if (!ours(url)) return;
     if (r.status() >= 400) failed.push(`${r.status()} ${r.request().method()} ${url}`);
-    if (url.includes("/api/canvas/shot") && url.includes("cache=only")) cacheOnly.push(r.status());
+    if (url.includes("/api/canvas/shot")) {
+      if (url.includes("cache=only")) cacheOnly.push(r.status());
+      else fullShots++;
+    }
   });
   page.on("console", (m) => {
     if (m.type() !== "error") return;
@@ -50,8 +54,8 @@ test("a first open of ledgerly has zero failed requests to inspa's own routes an
   await page.goto(new URL("/", baseUrl).toString());
   // The first open lays ledgerly's routes out as screens and fits them.
   await expect.poll(() => page.getByTestId("editor-frame").count(), { timeout: 30_000 }).toBeGreaterThan(1);
-  // Past the canvas's boot (BOOT_MS, 5 s), when it stops asking cache-only and asks for every shot.
-  await page.waitForTimeout(8000);
+  // Past the canvas's boot (BOOT_MS, 5 s): it stops asking cache-only and a real shot has been answered.
+  await expect.poll(() => fullShots, { timeout: 60_000 }).toBeGreaterThan(0);
 
   // The canvas did ask for shots it didn't have yet: the misses are the case this guards.
   expect(cacheOnly.length, "the canvas should ask for kept shots while it boots").toBeGreaterThan(0);
@@ -61,7 +65,7 @@ test("a first open of ledgerly has zero failed requests to inspa's own routes an
 
   // A tile whose shot missed hides itself rather than drawing a broken image.
   const broken = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLImageElement>('img[src*="/api/canvas/shot"]')]
+    Array.from(document.querySelectorAll<HTMLImageElement>('img[src*="/api/canvas/shot"]'))
       .filter((img) => img.complete && img.naturalWidth === 0 && getComputedStyle(img).display !== "none")
       .map((img) => img.src),
   );
