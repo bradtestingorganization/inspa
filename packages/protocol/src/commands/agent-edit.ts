@@ -21,7 +21,8 @@
  * ignore them. `n` of a drawn mark is optional, since the route numbers the marks itself. What a schema can't know is
  * refused by the route alone: an image `ref` to a thread entry that is gone, a token that already exists.
  *
- * Schemas only, no exported types: `@inspa/ui` re-exports this package's types next to its own names (#60).
+ * Schemas, plus the few types other packages infer from them (`EditEvent`, `EditDoneEvent`, `EditErrorEvent`: core's
+ * `EditEvent` is this type, #1771; `EditStreamItem`). `@inspa/ui` re-exports this package's types next to its own names (#60).
  */
 
 import { z } from "zod";
