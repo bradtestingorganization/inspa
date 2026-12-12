@@ -597,9 +597,10 @@ test("OV-8: dragging the selected header button past its neighbour shows the ins
   await expect.poll(() => drawnX(1), { timeout: 5_000 }).toBeGreaterThan(10);
   const moved = editAnswer(page, /^\/api\/move$/);
   await page.mouse.up();
+  // SY-6 is about the drag (the neighbours sliding included), not the app's hot reload after the drop.
+  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long.slice());
   await expect(line).toBeHidden();
   await expect.poll(exportLast, { timeout: 15_000 }).toBe(true);
-  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
   expect(
     long.filter((d) => d > 50),
     `long tasks ${long.join(", ")}`,

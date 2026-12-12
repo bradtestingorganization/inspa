@@ -31,6 +31,11 @@ export interface DesignWrite {
   appliesTo?: "one" | "like" | "component";
   /** The element as the code names it, for that instruction: its call site, its component or tag. */
   usage?: string;
+  /**
+   * #995: this instance's own size (an overlay resize handle): when its className is computed (`Button`), the host
+   * writes it at the call site (`usage`) for this instance only. Left out, `usage` only names the element.
+   */
+  callSite?: boolean;
   name?: string;
   isComponent?: boolean;
   /**

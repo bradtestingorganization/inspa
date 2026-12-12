@@ -127,14 +127,15 @@ describe("writeDesign's call site (#995)", () => {
     return (styleEdit.mock.calls[0] as unknown as [Record<string, unknown>])[0];
   };
 
-  it("sends an overlay handle's instance write with its call site", async () => {
-    expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", changes: change })).toMatchObject({
+  it("sends an overlay resize's instance write with its call site", async () => {
+    expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", callSite: true, changes: change })).toMatchObject({
       src: "Button.tsx:10:10",
       usage: "InvoicesPage.tsx:33:13",
     });
   });
 
-  it("never sends it for an inspector edit that says Component (the definition's)", async () => {
+  it("never sends it for an inspector edit, which names the element only (Component is the definition's)", async () => {
     expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", appliesTo: "component", changes: change })).not.toHaveProperty("usage");
+    expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", changes: change })).not.toHaveProperty("usage");
   });
 });
