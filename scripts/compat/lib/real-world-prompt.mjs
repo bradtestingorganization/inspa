@@ -262,9 +262,18 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
     await page.goto(new URL("/?view=editor", url).toString(), {
       waitUntil: "domcontentloaded",
     });
-    const screen = await openScreen(page, targets.route, { deadline });
-    const app = page.frameLocator(screen.selector).first();
     const shot = async (name) => diagDir && (await page.screenshot({ path: join(diagDir, `prompt-${name}.png`) }).catch(() => {}));
+    // The editor on Inspa's second start in this checkout (the canvas stage's was the first): what stood in the way
+    // shows in prompt-open-screen.png when the screen does not open.
+    const screen = await openScreen(page, targets.route, { deadline }).catch(async (err) => {
+      await shot("open-screen");
+      // Playwright's call log, after the first line, says what stood in the way (a covering element, off the viewport).
+      const full = String(err?.message ?? err);
+      log(`the screen did not open: ${full}`);
+      if (diagDir) writeFileSync(join(diagDir, "prompt-open-screen.txt"), `${full}\n`);
+      throw err;
+    });
+    const app = page.frameLocator(screen.selector).first();
 
     // 1. Selected: click the element until the selection chip shows, prompt from the composer, wait for it to land.
     const s = (seen.selected = {

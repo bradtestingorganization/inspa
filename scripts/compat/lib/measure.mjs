@@ -67,7 +67,7 @@ export async function openScreen(page, route, { deadline }) {
     )) ||
     (await lingering())
   ) {
-    await screen.locator(".ed-frame").first().dblclick({ timeout: 10_000 });
+    await dblclickClear(page, screen.locator(".ed-frame").first());
     await live.waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
     // The flight has landed when the screen's box holds still: an Escape mid-flight flies the camera back.
     const landed = async () => {
@@ -96,6 +96,42 @@ export async function openScreen(page, route, { deadline }) {
   const zoom = await zoomNow();
   return { selector, matched: found.matched, screens: found.count, zoom: zoom === null ? null : `${zoom}%` };
 }
+/**
+ * Double-click the frame `body` where nothing of the editor covers it. At an overview zoom a screen is a few dozen
+ * pixels, and the editor's popovers can sit over it: on a second start the pages bar ("/posts/$postId/deep needs an
+ * example") covers the first screens of a saved layout, so Playwright's double-click on the centre waits on "intercepts
+ * pointer events" until it times out (#1610, tanstack-start-basic). Pick the first point of the box, centre first, that
+ * belongs to the frame; with none, pan the canvas down (a wheel over the canvas, as a person scrolls) and look again.
+ */
+export async function dblclickClear(page, body, { timeout = 10_000 } = {}) {
+  const until = Date.now() + timeout;
+  for (let pans = 0; ; pans++) {
+    await body.waitFor({ state: "visible", timeout: Math.max(1000, until - Date.now()) });
+    const position = await body
+      .evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const steps = [0.5, 0.25, 0.75, 0.1, 0.9];
+        for (const fy of steps)
+          for (const fx of steps) {
+            const x = r.left + r.width * fx;
+            const y = r.top + r.height * fy;
+            const hit = document.elementFromPoint(x, y);
+            if (hit && (hit === el || el.contains(hit) || hit.contains(el))) return { x: x - r.left, y: y - r.top };
+          }
+        return null;
+      })
+      .catch(() => null);
+    if (position) return body.dblclick({ position, timeout: Math.max(1000, until - Date.now()) });
+    if (pans >= 3 || Date.now() >= until) return body.dblclick({ timeout: Math.max(1000, until - Date.now()) });
+    // Covered all over: move the camera so the frame comes out from under the popover. The wheel goes on the canvas
+    // beside the left islands, away from the screens, which sit in the middle at an overview zoom.
+    const view = page.viewportSize() ?? { width: 1440, height: 900 };
+    await page.mouse.move(Math.round(view.width * 0.15), Math.round(view.height * 0.6));
+    await page.mouse.wheel(0, -Math.round(view.height * 0.25));
+    await sleep(250);
+  }
+}
+
 /**
  * Wait for the editor's first-open link scan to end (#1007, #1230), `until` at most, and return how long it took (ms).
  * On a fresh project the editor asks each page for its links in one hidden frame (packages/ui/src/editor2/hostPages.ts,

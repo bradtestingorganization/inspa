@@ -191,7 +191,8 @@
       "canvas": {
         "route": "/",
         "elements": [{ "id": "nav-title", "selector": "h3:text-is(\"Playground\")", "source": "ui/global-nav.tsx:28:11" }],
-        "edit": { "element": "nav-title", "text": "App Router demo", "file": "ui/global-nav.tsx" }
+        "edit": { "element": "nav-title", "text": "App Router demo", "file": "ui/global-nav.tsx" },
+        "prompt": { "page": "app/page.tsx" }
       },
       "verified": false
     }
