@@ -300,16 +300,30 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
       ),
     );
 
-  /** A point on the empty canvas: no frame, island or connector under it. */
-  const emptyPoint = (page: Page) =>
-    page.evaluate(() => {
-      for (let y = 120; y < innerHeight - 120; y += 40)
-        for (let x = 120; x < innerWidth - 120; x += 40) {
-          const el = document.elementFromPoint(x, y) as HTMLElement | null;
-          if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
-        }
-      throw new Error("no empty canvas point");
-    });
+  /**
+   * A point on the empty canvas: no frame, island or connector under it. The first open fits the camera once the frames
+   * are there (CS-1): until it has, the first frame can fill the window, so this waits for the fit (or a camera at rest
+   * that shows some canvas), not for a fixed time.
+   */
+  const emptyPoint = async (page: Page) => {
+    let at: { x: number; y: number } | null = null;
+    await expect
+      .poll(
+        async () =>
+          (at = await page.evaluate(() => {
+            if (document.querySelector("[data-testid=editor-canvas][data-flying]")) return null;
+            for (let y = 120; y < innerHeight - 120; y += 40)
+              for (let x = 120; x < innerWidth - 120; x += 40) {
+                const el = document.elementFromPoint(x, y) as HTMLElement | null;
+                if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
+              }
+            return null;
+          })),
+        { message: "no empty canvas point", timeout: 15_000 },
+      )
+      .not.toBeNull();
+    return at!;
+  };
 
   async function openCanvasMenu(page: Page) {
     const at = await emptyPoint(page);
@@ -463,16 +477,30 @@ test.describe("Arrange by flow (FR-15)", () => {
       ),
     );
 
-  /** A point on the empty canvas: no frame, island or connector under it. */
-  const emptyPoint = (page: Page) =>
-    page.evaluate(() => {
-      for (let y = 120; y < innerHeight - 120; y += 40)
-        for (let x = 120; x < innerWidth - 120; x += 40) {
-          const el = document.elementFromPoint(x, y) as HTMLElement | null;
-          if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
-        }
-      throw new Error("no empty canvas point");
-    });
+  /**
+   * A point on the empty canvas: no frame, island or connector under it. The first open fits the camera once the frames
+   * are there (CS-1): until it has, the first frame can fill the window, so this waits for the fit (or a camera at rest
+   * that shows some canvas), not for a fixed time.
+   */
+  const emptyPoint = async (page: Page) => {
+    let at: { x: number; y: number } | null = null;
+    await expect
+      .poll(
+        async () =>
+          (at = await page.evaluate(() => {
+            if (document.querySelector("[data-testid=editor-canvas][data-flying]")) return null;
+            for (let y = 120; y < innerHeight - 120; y += 40)
+              for (let x = 120; x < innerWidth - 120; x += 40) {
+                const el = document.elementFromPoint(x, y) as HTMLElement | null;
+                if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
+              }
+            return null;
+          })),
+        { message: "no empty canvas point", timeout: 15_000 },
+      )
+      .not.toBeNull();
+    return at!;
+  };
 
   async function arrangeFromMenu(page: Page) {
     const at = await emptyPoint(page);

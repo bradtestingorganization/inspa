@@ -79,7 +79,7 @@ describe("Used on, the blast radius (IN-11, P0-8)", () => {
     const tiles = screen.getAllByTestId("editor-usedon-screen");
     expect(tiles.map((t) => t.getAttribute("data-frame-id"))).toEqual(["inv", "over"]);
     expect(tiles.every((t) => t.classList.contains("hit"))).toBe(true);
-    expect(tiles.map((t) => t.getAttribute("title"))).toEqual(["Invoices", "Overdue"]);
+    expect(tiles.map((t) => t.getAttribute("data-tip"))).toEqual(["Invoices", "Overdue"]);
     expect(screen.getByTestId("editor-usedon-changes").textContent).toBe("Changes 2 screens");
     // Each tile is the screen's snapshot; a hot reload's new picture re-shoots it.
     const img = () => tiles[1]!.querySelector("img")!.getAttribute("src");

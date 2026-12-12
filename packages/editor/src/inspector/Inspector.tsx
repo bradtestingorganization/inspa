@@ -799,7 +799,7 @@ function UsedOnThumb({ frame: f, hit, onGo }: { frame: Frame; hit: boolean; onGo
       type="button"
       className={hit ? "hit" : undefined}
       aria-label={hit ? `${f.name}, changes with this edit` : f.name}
-      title={f.name}
+      {...tip(f.name)}
       data-testid="editor-usedon-screen"
       data-frame-id={f.id}
       onClick={() => onGo(f)}
