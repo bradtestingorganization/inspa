@@ -14,7 +14,8 @@ const EDITOR = "http://127.0.0.1:4555/";
 const NEXT16: OpenNote = {
   text: "Next.js, App Router, Turbopack, React 19.3.1, without a build plugin: partly supported (#950): the frame does not show build errors.",
 };
-const INIT = "--- a/vite.config.ts\n+++ b/vite.config.ts\n@@ -1,3 +1,4 @@\n import react from \"@vitejs/plugin-react\";\n+import inspa from \"@inspa/vite-plugin\";\n";
+const INIT =
+  '--- a/vite.config.ts\n+++ b/vite.config.ts\n@@ -1,3 +1,4 @@\n import react from "@vitejs/plugin-react";\n+import inspa from "@inspa/vite-plugin";\n';
 const REACT190: OpenNote = {
   text: "Vite, React 19.0.0, without a build plugin: not supported: React 19.0 does not record where an element was written.",
   fix: "Update React to 19.1 or later, or add the Inspa build plugin with `inspa init`, which makes this change:",

@@ -41,11 +41,7 @@ function safeStorage(): Storage | null {
 
 /** `text` with `code` spans for its backticked parts (the fix names `inspa init` that way). */
 function Words({ text }: { text: string }) {
-  return (
-    <>
-      {text.split("`").map((part, i) => (i % 2 === 1 ? <code key={i}>{part}</code> : part))}
-    </>
-  );
+  return <>{text.split("`").map((part, i) => (i % 2 === 1 ? <code key={i}>{part}</code> : part))}</>;
 }
 
 export function StackNote({ note, onContinue }: { note: OpenNote; onContinue: () => void }) {
