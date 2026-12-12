@@ -641,7 +641,12 @@ function scanRouteFile(abs: string, f: string, rel: string, dep: (p: string) => 
 }
 
 /** A copy of a cached route a caller may change (discoverRoutes sets `page` and `layouts` on its routes). */
-const copyFound = (r: Found): Found => ({ ...r, ...(r.page ? { page: { ...r.page } } : {}), ...(r.parents ? { parents: [...r.parents] } : {}), ...(r.layouts ? { layouts: [...r.layouts] } : {}) });
+const copyFound = (r: Found): Found => ({
+  ...r,
+  ...(r.page ? { page: { ...r.page } } : {}),
+  ...(r.parents ? { parents: [...r.parents] } : {}),
+  ...(r.layouts ? { layouts: [...r.layouts] } : {}),
+});
 
 /**
  * Fill the route scan's per-file cache, yielding to the event loop every few milliseconds (#1285), so the first
