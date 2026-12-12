@@ -25,8 +25,22 @@
  * `console.error` call that carries React's "recreate this component tree … using the error boundary you provided"
  * line and the thrown error posts it with `via: "boundary"`, once, like any other. The call itself still reaches the
  * console unchanged. React 18 in development also fires the error on the window before its boundary catches it, so
- * there it posts from the window and its console line (which carries no error object) adds nothing. A production
- * build logs only the error, which reads like any app log: it is not posted.
+ * there it posts from the window and its console line (which carries no error object) adds nothing.
+ *
+ * A production build logs only the error, which reads like any app log, and an app that passes its own
+ * `onCaughtError` to `createRoot` may log nothing at all. For those the overlay asks React itself, through the
+ * DevTools hook (`__REACT_DEVTOOLS_GLOBAL_HOOK__`, which the early script or the DevTools extension put there before
+ * React loaded; {@link hookBoundaryCommits}):
+ * - **Every root's `onCaughtError`** (React 19 reads it off the root at each catch) is wrapped once, at the root's
+ *   first commit the overlay hears (or at install, for roots already mounted): the app's handler runs first,
+ *   unchanged, then the error posts via `boundary`.
+ * - **A catch in the commit that first showed the root** comes before that wrap. After each commit the overlay finds
+ *   the class boundaries that caught in it (React's `DidCapture` flag, followed down `subtreeFlags` only, so it walks
+ *   just the path to them) and posts each one's error: the Error the boundary kept in its state (as
+ *   `getDerivedStateFromError` usually returns it), else an Error the page logged with `console.error` since the
+ *   last commit (a production build's default log). A boundary that kept nothing and logged nothing is not posted:
+ *   there is no message to show.
+ * The same error heard twice (its log and its wrap, or a later commit) posts once, as above.
  */
 import { sourceRoot } from "../runtime-source/build-root.js";
 import type { FrameSource } from "@inspa/protocol";
@@ -274,7 +288,25 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   const onRejection = (e: Event) => {
     report((e as PromiseRejectionEvent).reason, "Unhandled promise rejection", "rejection");
   };
-  const unhookConsole = hookBoundaryLog(win, (thrown) => report(thrown, "Error", "boundary"));
+  // Errors `console.error` logged since the last commit: a production build's boundary log is one of them.
+  const logged: unknown[] = [];
+  const unhookConsole = hookBoundaryLog(
+    win,
+    (thrown) => report(thrown, "Error", "boundary"),
+    (thrown) => {
+      if (logged.length < MAX_LOGGED) logged.push(thrown);
+    },
+  );
+  const unhookCommits = hookBoundaryCommits(win, {
+    caught: (thrown) => report(thrown, "Error", "boundary"),
+    committed: (boundaries) => {
+      const pending = logged.splice(0);
+      for (const kept of boundaries) {
+        const thrown = kept ?? pending.pop();
+        if (thrown !== undefined) report(thrown, "Error", "boundary");
+      }
+    },
+  });
   // A hot update runs changed code: an error it throws again is news (the editor may have cleared the crash).
   const onHotUpdate = () => {
     seen.clear();
@@ -287,6 +319,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     dispose() {
       disposed = true;
       unhookConsole();
+      unhookCommits();
       if (timer !== null) clearTimeout(timer);
       win.removeEventListener("error", onError);
       win.removeEventListener("unhandledrejection", onRejection);
@@ -300,7 +333,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
  * same `this` and arguments, and nothing the overlay does can throw out of it. The returned function puts the original
  * back, unless something else replaced `console.error` since (then the wrapper stays, and only stops listening).
  */
-function hookBoundaryLog(win: Window, onCaught: (thrown: unknown) => void): () => void {
+function hookBoundaryLog(win: Window, onCaught: (thrown: unknown) => void, onLogged?: (thrown: unknown) => void): () => void {
   const con = (win as unknown as { console?: Console }).console;
   const original = con?.error;
   if (!con || typeof original !== "function") return () => {};
@@ -311,6 +344,10 @@ function hookBoundaryLog(win: Window, onCaught: (thrown: unknown) => void): () =
       try {
         const thrown = boundaryErrorOf(args);
         if (thrown !== undefined) onCaught(thrown);
+        else if (onLogged) {
+          const error = args.find(isErrorLike);
+          if (error !== undefined) onLogged(error);
+        }
       } catch {
         // The overlay never breaks the page's logging.
       }
@@ -321,6 +358,128 @@ function hookBoundaryLog(win: Window, onCaught: (thrown: unknown) => void): () =
   return () => {
     listening = false;
     if (con.error === wrapped) con.error = original;
+  };
+}
+
+/** The most errors `console.error` logs that wait for the next commit. */
+const MAX_LOGGED = 10;
+/** The most fibers one commit's walk visits. */
+const MAX_FIBERS = 20_000;
+/** React's fiber flag for a boundary that caught in this render (ReactFiberFlags `DidCapture`, React 18 and 19). */
+export const DID_CAPTURE = 0b10000000;
+/** React's fiber tag for a class component (ReactWorkTags `ClassComponent`): the only kind that is an error boundary. */
+const CLASS_COMPONENT = 1;
+
+const isErrorLike = (v: unknown): boolean =>
+  v instanceof Error || (typeof v === "object" && v !== null && "message" in v && "stack" in v && typeof (v as { stack: unknown }).stack === "string");
+
+interface BoundaryFiber {
+  tag?: unknown;
+  flags?: unknown;
+  subtreeFlags?: unknown;
+  memoizedState?: unknown;
+  child?: BoundaryFiber | null;
+  sibling?: BoundaryFiber | null;
+}
+
+/** The Error a boundary kept in its state (`{ error }`, `{ hasError, error }` …), or undefined. */
+function keptError(state: unknown): unknown {
+  if (isErrorLike(state)) return state;
+  if (typeof state !== "object" || state === null) return undefined;
+  for (const value of Object.values(state as Record<string, unknown>)) if (isErrorLike(value)) return value;
+  return undefined;
+}
+
+/**
+ * The class boundaries that caught in the commit of `current` (a HostRoot fiber): for each, the Error it kept in its
+ * state, or undefined. Only subtrees whose `subtreeFlags` carry `DidCapture` are walked.
+ */
+export function caughtIn(current: unknown): unknown[] {
+  const out: unknown[] = [];
+  const top = current as BoundaryFiber | null | undefined;
+  if (!top || typeof top !== "object") return out;
+  const has = (flags: unknown) => typeof flags === "number" && (flags & DID_CAPTURE) !== 0;
+  if (!has(top.subtreeFlags)) return out;
+  const stack: BoundaryFiber[] = top.child ? [top.child] : [];
+  let visited = 0;
+  while (stack.length && visited++ < MAX_FIBERS) {
+    const fiber = stack.pop()!;
+    if (fiber.sibling) stack.push(fiber.sibling);
+    if (fiber.tag === CLASS_COMPONENT && has(fiber.flags)) out.push(keptError(fiber.memoizedState));
+    if (fiber.child && has(fiber.subtreeFlags)) stack.push(fiber.child);
+  }
+  return out;
+}
+
+interface CommitHook {
+  onCommitFiberRoot?: (this: unknown, ...args: unknown[]) => unknown;
+  getFiberRoots?: (id: number) => Iterable<unknown>;
+  renderers?: Map<number, unknown>;
+}
+
+/**
+ * Hears React's error boundaries through the DevTools hook, when the page has one: wraps each root's `onCaughtError`
+ * (React 19) so `caught` hears every later catch, and after each commit tells `committed` the boundaries that caught
+ * in it. Returns a function that stops listening and puts the hook back (unless something wrapped it since).
+ */
+function hookBoundaryCommits(
+  win: Window,
+  on: { caught: (thrown: unknown) => void; committed: (boundaries: unknown[]) => void },
+): () => void {
+  let hook: CommitHook | undefined;
+  try {
+    hook = (win as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: CommitHook }).__REACT_DEVTOOLS_GLOBAL_HOOK__;
+  } catch {
+    hook = undefined;
+  }
+  if (!hook || typeof hook !== "object") return () => {};
+  let listening = true;
+  const wrappedRoots = new WeakSet<object>();
+  const wrapRoot = (root: unknown) => {
+    if (typeof root !== "object" || root === null || wrappedRoots.has(root)) return;
+    wrappedRoots.add(root);
+    const r = root as { onCaughtError?: unknown };
+    const original = r.onCaughtError;
+    if (typeof original !== "function") return; // React 18: no such option, its boundaries log on the console
+    r.onCaughtError = function (this: unknown, ...args: unknown[]) {
+      const result = (original as (...a: unknown[]) => unknown).apply(this, args);
+      if (listening) {
+        try {
+          on.caught(args[0]);
+        } catch {
+          // The overlay never breaks the app's handler.
+        }
+      }
+      return result;
+    };
+  };
+  try {
+    for (const id of hook.renderers?.keys() ?? []) for (const root of hook.getFiberRoots?.(id) ?? []) wrapRoot(root);
+  } catch {
+    // roots of another shape: wrapped at their next commit
+  }
+  const previous = hook.onCommitFiberRoot;
+  const wrapped = function (this: unknown, ...args: unknown[]) {
+    const result = typeof previous === "function" ? previous.apply(this, args) : undefined;
+    if (listening) {
+      try {
+        const root = args[1] as { current?: unknown } | null;
+        wrapRoot(root);
+        on.committed(caughtIn(root?.current));
+      } catch {
+        // Never break a React commit over a crash report.
+      }
+    }
+    return result;
+  };
+  try {
+    hook.onCommitFiberRoot = wrapped;
+  } catch {
+    return () => {}; // a frozen hook
+  }
+  return () => {
+    listening = false;
+    if (hook && hook.onCommitFiberRoot === wrapped) hook.onCommitFiberRoot = previous;
   };
 }
 
