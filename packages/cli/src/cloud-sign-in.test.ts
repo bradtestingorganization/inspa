@@ -30,8 +30,7 @@ function listen(server: http.Server): Promise<string> {
 async function fakeCloud(): Promise<FakeCloud> {
   const fake = { polls: [] as FakeCloud["polls"], live: new Set<string>(), revoked: [] as string[] } as FakeCloud;
   const server = http.createServer(async (req, res) => {
-    let raw = "";
-    for await (const c of req) raw += c;
+    for await (const _ of req); // drain the body
     const send = (status: number, b?: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(b === undefined ? "" : JSON.stringify(b));
