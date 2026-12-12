@@ -263,15 +263,24 @@ describe("the prompt recipes as Hono handlers (#12)", () => {
     expect(JSON.parse(readFileSync(join(dir, "inspa.config.json"), "utf8")).recipes).toEqual([{ name: "Tidy", prompt: "Tidy up spacing", scope: "screen" }]);
     expect(JSON.parse((await send(port, "/api/recipes", "GET")).body).recipes[0]).toMatchObject({ name: "Tidy" });
     for (const method of ["PUT", "DELETE", "PATCH"]) {
-      expect([method, await send(port, "/api/recipes", method)]).toMatchObject([method, { status: 405, body: JSON.stringify({ error: "method not allowed" }) }]);
+      expect([method, await send(port, "/api/recipes", method)]).toMatchObject([
+        method,
+        { status: 405, body: JSON.stringify({ error: "method not allowed" }) },
+      ]);
     }
     expect(seen).toEqual([]);
   });
 
   it("keeps the route's own refusals: missing name or prompt, bad JSON, too large, core's 400 for a bad scope", async () => {
     const { port } = await start(createRecipeCommands({ projectRoot: dir }));
-    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ prompt: "p" }))).toMatchObject({ status: 400, body: JSON.stringify({ error: '"name" is required' }) });
-    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ name: "n" }))).toMatchObject({ status: 400, body: JSON.stringify({ error: '"prompt" is required' }) });
+    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ prompt: "p" }))).toMatchObject({
+      status: 400,
+      body: JSON.stringify({ error: '"name" is required' }),
+    });
+    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ name: "n" }))).toMatchObject({
+      status: 400,
+      body: JSON.stringify({ error: '"prompt" is required' }),
+    });
     expect(await send(port, "/api/recipes", "POST", "")).toMatchObject({ status: 400, body: JSON.stringify({ error: '"name" is required' }) });
     expect(await send(port, "/api/recipes", "POST", "{nope")).toMatchObject({ status: 400, body: JSON.stringify({ error: "Body must be a JSON object" }) });
     const big = JSON.stringify({ name: "n", prompt: "x".repeat(100_001) });
@@ -285,7 +294,10 @@ describe("the prompt recipes as Hono handlers (#12)", () => {
     const listed = await send(port, "/api/recipes", "GET");
     expect(listed.status).toBe(200);
     expect((JSON.parse(listed.body).recipes as Array<{ builtIn?: true }>).every((r) => r.builtIn)).toBe(true);
-    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ name: "n", prompt: "p" }))).toMatchObject({ status: 404, body: JSON.stringify({ error: "no project root" }) });
+    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ name: "n", prompt: "p" }))).toMatchObject({
+      status: 404,
+      body: JSON.stringify({ error: "no project root" }),
+    });
     expect((await send(port, "/api/recipes", "PUT", "{}")).status).toBe(405);
     expect(seen).toEqual([]);
   });

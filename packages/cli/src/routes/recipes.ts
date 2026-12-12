@@ -48,23 +48,19 @@ export function createRecipeCommands(ctx: RecipeCommandsContext): CommandRoute[]
   const root = ctx.projectRoot;
   const served: CommandRoute[] = [
     commandRead(getRecipesCommand, {}, () => ({ recipes: root ? listRecipes(loadConfig(root).recipes) : listRecipes() })),
-    commandRoute(
-      saveRecipeCommand,
-      { before: () => (root ? undefined : NO_PROJECT), body: { maxBytes: 100_000, empty: {} } },
-      (body): CommandReply => {
-        const missing = missingField(body);
-        if (missing) return [missing.status, missing.body];
-        const { name, prompt, scope, checks } = body as Record<string, unknown>;
-        // Scope and checks (#1381) are validated by saveRecipe; a bad value is the caller's mistake (400).
-        const recipe = { name, prompt, ...(scope !== undefined ? { scope } : {}), ...(checks !== undefined ? { checks } : {}) } as Recipe;
-        try {
-          return [200, { recipes: listRecipes(saveRecipe(root!, recipe)), file: "inspa.config.json" }];
-        } catch (e) {
-          const message = (e as Error).message;
-          return [/^A recipe's "(scope|checks)"/.test(message) ? 400 : 500, { error: message }];
-        }
-      },
-    ),
+    commandRoute(saveRecipeCommand, { before: () => (root ? undefined : NO_PROJECT), body: { maxBytes: 100_000, empty: {} } }, (body): CommandReply => {
+      const missing = missingField(body);
+      if (missing) return [missing.status, missing.body];
+      const { name, prompt, scope, checks } = body as Record<string, unknown>;
+      // Scope and checks (#1381) are validated by saveRecipe; a bad value is the caller's mistake (400).
+      const recipe = { name, prompt, ...(scope !== undefined ? { scope } : {}), ...(checks !== undefined ? { checks } : {}) } as Recipe;
+      try {
+        return [200, { recipes: listRecipes(saveRecipe(root!, recipe)), file: "inspa.config.json" }];
+      } catch (e) {
+        const message = (e as Error).message;
+        return [/^A recipe's "(scope|checks)"/.test(message) ? 400 : 500, { error: message }];
+      }
+    }),
   ];
   return [...served, otherMethods(getRecipesCommand, served)];
 }
