@@ -102,7 +102,7 @@ const budgetFile = JSON.parse(readFileSync(new URL("./first-change-budget.json",
 test.describe.configure({ retries: 0 });
 
 /** A working copy of the fixture, its own git repo, with a one-screen canvas at the stack's route. */
-async function prepare(s: Stack): Promise<{ dir: string; owned: boolean }> {
+async function prepare(s: Stack, worker: number): Promise<{ dir: string; owned: boolean }> {
   const workspace = {
     schemaVersion: 1,
     screens: [
@@ -125,7 +125,12 @@ async function prepare(s: Stack): Promise<{ dir: string; owned: boolean }> {
   }
   const release = (await compat.acquireLock()) as () => Promise<void> | void;
   try {
-    const { workDir } = compat.prepareLockfileFixture(source, `e2e-first-change-${s.fixture}`, { log: (m: string) => console.log(m) }) as { workDir: string };
+    // One cache entry per parallel worker (#1635): prepare wipes the entry's sources, so two workers on one entry
+    // would delete each other's running app and its edit. Worker 0 keeps the entry's old name.
+    const name = `e2e-first-change-${s.fixture}${worker ? `-w${worker}` : ""}`;
+    const { workDir } = compat.prepareLockfileFixture(source, name, {
+      log: (m: string) => console.log(m),
+    }) as { workDir: string };
     compat.gitBaseline(workDir);
     seedWorkspace(workDir, workspace);
     return { dir: workDir, owned: false };
@@ -172,7 +177,7 @@ for (const s of STACKS) {
 
     test(`${s.key}: launcher → open → select → direct edit lands within budget`, async ({ page }, info) => {
       test.setTimeout(600_000);
-      ({ dir, owned } = await prepare(s));
+      ({ dir, owned } = await prepare(s, info.parallelIndex));
       const before = readFileSync(join(dir, s.file), "utf8");
       expect(before).toContain(`>${s.from}<`);
 
@@ -239,11 +244,17 @@ for (const s of STACKS) {
       await expect(target).toHaveAttribute("data-inspa-src", /:\d+:\d+$/, {
         timeout: 30_000,
       });
-      const m = await appRect(page, s.selector);
-      await page.mouse.move(m.x, m.y);
-      await expect(page.getByTestId("editor-hover")).toBeVisible({
-        timeout: 15_000,
-      });
+      // Hover the way a pointer does: it keeps moving (#1635). The editor hit-tests a move on the frame's boxes and asks
+      // the frame for fresh ones when the pointer comes into it; one still move that lands while those boxes are
+      // stale or in flight (a frame reload, the camera's fit) can leave no outline for good on a loaded shard (next16's
+      // reds on CI, 11 Dec: `editor-hover` hidden for 15 s after one move). So come into the frame from outside onto where the element is now, until the outline shows.
+      const hover = page.getByTestId("editor-hover");
+      await expect(async () => {
+        const m = await appRect(page, s.selector);
+        await page.mouse.move(m.x, 4);
+        await page.mouse.move(m.x, m.y, { steps: 4 });
+        await expect(hover).toBeVisible({ timeout: 400 });
+      }).toPass({ timeout: 15_000, intervals: [0, 100, 250] });
       await page.mouse.down();
       await page.mouse.up();
       await expect(page.getByTestId("editor-sel")).toHaveCount(1, {
