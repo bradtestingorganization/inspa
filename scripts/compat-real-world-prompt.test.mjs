@@ -306,3 +306,18 @@ describe("runPrompts", () => {
     expect(readFileSync(join(dir, "src/components/Counter.tsx"), "utf8")).toBe(FILES["src/components/Counter.tsx"]);
   });
 });
+
+describe("failure text", () => {
+  it("keeps the run card's reason on one line, without its buttons and prompt line", async () => {
+    const { failureText } = await import("./compat/lib/real-world-prompt.mjs");
+    const card =
+      "!\nThis step didn't land\nMake this stand out · You · fake\nThis project runs without the Inspa build plugin, so an edit has to prove which element it means.\nNothing changed. You're still on the last good step.\nFix it\nRetry from last good step\nSee error";
+    expect(failureText(card)).toBe("This project runs without the Inspa build plugin, so an edit has to prove which element it means.");
+  });
+  it("cuts each prompt's reason short in the report cell so both prompts show", () => {
+    const long = "x".repeat(200);
+    const cell = promptCell({ ok: false, selected: { ok: false, error: long }, open: { ok: false, error: long } });
+    expect(cell).toContain("; nothing selected **fail**: ");
+    expect(cell.length).toBeLessThanOrEqual(160); // the report cuts a cell at 160
+  });
+});

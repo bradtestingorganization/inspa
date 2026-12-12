@@ -251,7 +251,7 @@ export async function realWorldMain(opts, deps = {}) {
           const p = await prompts(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs, diagDir: dir });
           record.prompts = { ok: p.ok, selected: p.selected, open: p.open, seen: p.seen };
           record.ok = p.ok;
-          if (!p.ok) record.error = `prompt: ${promptCell(p)}`;
+          if (!p.ok) record.error = `prompt: ${promptCell(p, { max: Number.POSITIVE_INFINITY })}`;
         }
       }
     } catch (err) {

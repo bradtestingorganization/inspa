@@ -113,9 +113,25 @@ export function judgePrompts(seen, targets) {
 }
 
 /** The report cell for one app: "pass" or what failed, per prompt. */
-export function promptCell(verdict) {
+/**
+ * The run card's failure as one line: its lines joined, without the card's own buttons and the
+ * prompt line (the report already names the prompt).
+ */
+export function failureText(text) {
+  const chrome = /^(?:!|Fix it|Retry from last good step|See error|This step didn't land|Nothing changed\..*)$/;
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !chrome.test(l) && !/ · You · /.test(l))
+    .join(" ")
+    .replace(/\s+/g, " ");
+}
+
+/** The report cell for one app: "pass" or what failed, per prompt (each reason cut short; result.json has it whole). */
+export function promptCell(verdict, { max = 55 } = {}) {
   if (!verdict) return "–";
-  const part = (name, v) => (v.ok ? `${name} pass` : `${name} **fail**: ${v.error}`);
+  const short = (e) => (String(e).length > max ? `${String(e).slice(0, max - 1)}…` : String(e));
+  const part = (name, v) => (v.ok ? `${name} pass` : `${name} **fail**: ${short(v.error)}`);
   return `${part("selected", verdict.selected)}; ${part("nothing selected", verdict.open)}`;
 }
 
@@ -139,9 +155,9 @@ async function waitLanded(page, base, until) {
       const why = await page
         .locator('[data-testid="run-failure"]')
         .last()
-        .textContent({ timeout: 1000 })
+        .innerText({ timeout: 1000 })
         .catch(() => null);
-      return `the run failed${why ? `: ${why.trim().split("\n")[0]}` : ""}`;
+      return `the run failed${why ? `: ${failureText(why)}` : ""}`;
     }
     if (now.landed > base.landed) return null;
   }
