@@ -256,6 +256,40 @@ describe("Ask first: a pick is held under the same rules as an agent run (#848)"
     expect((await steps()).at(-1)).toMatchObject({ n: 1, kind: "variant", prompt: "tint the table fake:dep" });
   });
 
+  it("continuing with an option that changes a locked element is held with reason locked; approved, it lands the variant step", async () => {
+    const made = await post("/api/variants", { selection: TABLE_EL, prompt: "tint the table", n: 1 });
+    expect(made.status).toBe(200);
+    const picked = (made.body["variants"] as Option[])[0]!;
+    // Lock the line the option changes, after the options are made (a locked selection is refused up front).
+    const branch = git(repo, "branch", "--list", "--format=%(refname:short)", "inspa/*").split("\n")[0]!;
+    const hunk = /^@@ -(\d+)/m.exec(git(repo, "diff", "-U0", "HEAD", branch, "--", REL))!;
+    const lock = `${REL}:${hunk[1]}`;
+    core.writeAgentControls(repo, { locks: [lock] });
+
+    const cont = await post("/api/variants/continue", { id: picked.id, holdForApproval: true });
+    expect(cont.status).toBe(200);
+    const needs = cont.body["needsApproval"] as { id: string; reasons: string[]; locked?: string[] };
+    expect(needs).toMatchObject({ reasons: ["locked"], locked: [lock] });
+    expect(cont.body["step"]).toBeUndefined();
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
+    const held = ((await (await fetch(`${base}/api/runs/held`)).json()) as { runs: Array<{ id: string; reasons: string[]; locked?: string[] }> }).runs;
+    expect(held).toEqual([expect.objectContaining({ id: needs.id, reasons: ["locked"], locked: [lock] })]);
+
+    const ok = await post("/api/runs/approve", { id: needs.id });
+    expect(ok).toMatchObject({ status: 200, body: { ok: true, id: needs.id, step: 1 } });
+    expect(await readFile(path.join(repo, REL), "utf8")).not.toBe(TABLE);
+    expect((await steps()).at(-1)).toMatchObject({ n: 1, kind: "variant", prompt: "tint the table" });
+  });
+
+  it("a lock on a line the option leaves alone does not hold it", async () => {
+    const made = await post("/api/variants", { selection: TABLE_EL, prompt: "tint the table", n: 1 });
+    expect(made.status).toBe(200);
+    core.writeAgentControls(repo, { locks: [`${REL}:1`] });
+    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[0]!.id, holdForApproval: true });
+    expect(cont).toMatchObject({ status: 200, body: { ok: true, step: { n: 1, kind: "variant" } } });
+    expect(cont.body["needsApproval"]).toBeUndefined();
+  });
+
   it("MCP pick_option holds it and leaves the files untouched; POST /api/runs/approve lands it as the variant step", async () => {
     core.writeAgentControls(repo, { visualOnly: false });
     const made = await post("/api/variants", { selection: TABLE_EL, prompt: "tint the table fake:dep", n: 2 });
