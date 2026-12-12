@@ -15,7 +15,7 @@
  * step with one undo. A call that fails has its files put back and the others stay (`partial`).
  */
 import { basename } from "node:path";
-import { scopedFiles } from "../agent/mode.js";
+import { scopedFiles } from "@inspa/agents";
 import type { AgentAdapter, AgentEvent, EditContext, EditResult, EditScopeContext, EditTask, WriteExpectation } from "../agent/types.js";
 import { MAX_SELECTED, type AlsoSelected, type EditGroupResult, type Selection } from "./events.js";
 import type { GroupTiming } from "./timing.js";

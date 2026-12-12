@@ -1,6 +1,6 @@
 /** #1611: a selection whose location is the usage of a component with no source in the project: what the agent is told. */
 import { describe, expect, it } from "vitest";
-import { describeScope } from "./agent/prompt.js";
+import { describeScope } from "@inspa/agents";
 import { scopeContext } from "./index.js";
 
 describe("the agent's context for a usage (#1611)", () => {

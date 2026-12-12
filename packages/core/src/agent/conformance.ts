@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parsePlan, PlanParseError, planVariants, type PlanRequest } from "../plan.js";
 import { FAKE_WIDER_HINT } from "./fake.js";
-import { WIDER_MARKER } from "./mode.js";
+import { WIDER_MARKER } from "@inspa/agents";
 import { isInside } from "@inspa/agents";
 import { isWellFormedUsage } from "@inspa/agents";
 import type { AgentAdapter, EditImage, EditTask, RunOptions } from "./types.js";

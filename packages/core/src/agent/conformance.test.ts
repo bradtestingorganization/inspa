@@ -10,12 +10,12 @@ import { EventEmitter } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { PassThrough } from "node:stream";
-import { ClaudeAgent, type QueryFn, type SdkMessage, type SdkUserMessage } from "./claude.js";
+import { ClaudeAgent, type QueryFn, type SdkMessage, type SdkUserMessage } from "@inspa/agents";
 import { expect } from "vitest";
 import { describeAgentConformance, isScopedPrompt, type ConformanceFixture, type ConformanceHarness } from "./conformance.js";
-import { CursorAgent, type CursorChild, type CursorSpawner } from "./cursor.js";
+import { CursorAgent, type CursorChild, type CursorSpawner } from "@inspa/agents";
 import { FakeAgent } from "./fake.js";
-import { OpenAIAgent, type CodexEvent, type CodexInput, type CodexLike, type CodexThreadOptions } from "./openai.js";
+import { OpenAIAgent, type CodexEvent, type CodexInput, type CodexLike, type CodexThreadOptions } from "@inspa/agents";
 import { isInside } from "@inspa/agents";
 
 describeAgentConformance("fake", ({ script }) => ({
