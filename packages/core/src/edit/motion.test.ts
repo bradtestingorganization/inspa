@@ -350,7 +350,7 @@ describe("enter and exit (MO-3)", () => {
     expect((await readMotion(dir, "src/Card.tsx:2:27")).exit).toMatchObject({ supported: false, reason: expect.stringMatching(/Nothing in CSS hides/) });
   });
 
-  it("Tailwind: Enter = rise writes starting: utilities and a transition that covers them; a repeat is unchanged; exit is not written yet", async () => {
+  it("Tailwind: Enter = rise writes starting: utilities and a transition that covers them; a repeat is unchanged", async () => {
     await writeFile(path.join(dir, "src/app.css"), `@import "tailwindcss";\n`);
     const src = `export const Dialog = () => <dialog className="rounded-lg p-6 transition-colors duration-150">x</dialog>;\n`;
     await writeFile(path.join(dir, "src/Dialog.tsx"), src);
@@ -373,7 +373,51 @@ describe("enter and exit (MO-3)", () => {
     });
     await editMotion(dir, { src: sel, patch: { enter: { preset: "scale", duration: 220, easing: "ease-out" } } });
     expect(await file("src/Dialog.tsx")).toContain(`transition duration-220 ease-out starting:opacity-0 starting:scale-97"`);
-    expect((await readMotion(dir, sel)).exit).toMatchObject({ supported: false, reason: expect.stringMatching(/Tailwind exit/) });
+  });
+
+  it("Tailwind: exit on a dialog writes not-open: utilities and transition-discrete; a repeat is unchanged; one undo-able literal", async () => {
+    await writeFile(path.join(dir, "src/app.css"), `@import "tailwindcss";\n`);
+    const src = `export const Dialog = () => <dialog className="rounded-lg p-6 transition duration-220 ease-out starting:opacity-0 starting:translate-y-2">x</dialog>;\n`;
+    await writeFile(path.join(dir, "src/Dialog.tsx"), src);
+    const sel = "src/Dialog.tsx:1:29";
+    expect((await readMotion(dir, sel)).exit).toMatchObject({ preset: "none", supported: true, writable: true });
+    const r = await editMotion(dir, { src: sel, patch: { exit: { preset: "fade", duration: 140, easing: "ease-out" } } });
+    expect(await file("src/Dialog.tsx")).toBe(
+      `export const Dialog = () => <dialog className="rounded-lg p-6 transition duration-140 ease-out starting:opacity-0 starting:translate-y-2 transition-discrete not-open:opacity-0">x</dialog>;\n`,
+    );
+    expect(r.after.exit).toEqual({ preset: "fade", from: { opacity: 0 }, duration: 140, easing: "ease-out", delay: 0, writable: true, supported: true });
+    // The enter is still read from its starting: utilities.
+    expect(r.after.enter).toMatchObject({ preset: "rise" });
+    await expect(editMotion(dir, { src: sel, patch: { exit: { preset: "fade", duration: 140, easing: "ease-out" } } })).rejects.toMatchObject({
+      reason: "unchanged",
+    });
+    // A new preset replaces the old hidden-state utilities, not adds to them.
+    await editMotion(dir, { src: sel, patch: { exit: { preset: "scale", duration: 140, easing: "ease-out" } } });
+    expect(await file("src/Dialog.tsx")).toContain(`transition-discrete not-open:opacity-0 not-open:scale-97"`);
+    expect((await file("src/Dialog.tsx")).match(/not-open:/g)).toHaveLength(2);
+  });
+
+  it("Tailwind: [hidden] and popover pick their own variant; unmounted and plain elements say why", async () => {
+    await writeFile(path.join(dir, "src/app.css"), `@import "tailwindcss";\n`);
+    await writeFile(path.join(dir, "src/H.tsx"), `export const H = () => <div hidden className="p-2">x</div>;\n`);
+    await editMotion(dir, { src: "src/H.tsx:1:24", patch: { exit: { preset: "rise", duration: 200, easing: "ease" } } });
+    expect(await file("src/H.tsx")).toContain(
+      `className="p-2 transition duration-200 ease-[ease] transition-discrete [&[hidden]]:opacity-0 [&[hidden]]:translate-y-2"`,
+    );
+    expect((await readMotion(dir, "src/H.tsx:1:24")).exit).toMatchObject({ preset: "rise", supported: true });
+    await writeFile(path.join(dir, "src/P.tsx"), `export const P = () => <div popover="auto" className="p-2">x</div>;\n`);
+    await editMotion(dir, { src: "src/P.tsx:1:24", patch: { exit: { preset: "fade", duration: 200, easing: "ease-out" } } });
+    expect(await file("src/P.tsx")).toContain(`transition-discrete not-open:opacity-0"`);
+    const toast = `export const T = ({ open }: { open: boolean }) => <>{open && <div className="p-2">Saved</div>}</>;\n`;
+    await writeFile(path.join(dir, "src/T.tsx"), toast);
+    const at = `src/T.tsx:1:${toast.indexOf("<div") + 1}`;
+    expect((await readMotion(dir, at)).exit).toMatchObject({ supported: false, reason: expect.stringMatching(/removed by React/) });
+    await expect(editMotion(dir, { src: at, patch: { exit: { preset: "fade", duration: 1, easing: "ease" } } })).rejects.toMatchObject({
+      reason: "unsupported",
+    });
+    expect(await file("src/T.tsx")).toBe(toast);
+    await writeFile(path.join(dir, "src/C.tsx"), `export const C = () => <div className="p-2">x</div>;\n`);
+    expect((await readMotion(dir, "src/C.tsx:1:24")).exit).toMatchObject({ supported: false, reason: expect.stringMatching(/Nothing hides/) });
   });
 
   it("inline style refuses enter with why", async () => {

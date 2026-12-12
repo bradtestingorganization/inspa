@@ -675,13 +675,13 @@ function reactUnmounts(el: Located): boolean {
   return ts.isConditionalExpression(n);
 }
 
+function unmountReason(el: Located): string {
+  return `<${el.tag}> is removed by React when it closes (it renders under a condition), so CSS never sees it leave. An exit needs it hidden instead (hidden, a popover or a <dialog>), or a library like Framer Motion: ask the agent.`;
+}
+
 /** How CSS hides `.cls` on this element, or why an exit can't play. */
 function hiddenStateOf(el: Located, css: string, cls: string): HiddenState | { reason: string } {
-  if (reactUnmounts(el)) {
-    return {
-      reason: `<${el.tag}> is removed by React when it closes (it renders under a condition), so CSS never sees it leave. An exit needs it hidden instead (hidden, a popover or a <dialog>), or a library like Framer Motion: ask the agent.`,
-    };
-  }
+  if (reactUnmounts(el)) return { reason: unmountReason(el) };
   if (el.tag === "dialog") return { selector: `.${cls}:not([open])`, overlay: true };
   if (el.attrs.has("popover")) return { selector: `.${cls}:not(:popover-open)`, overlay: true };
   if (el.attrs.has("hidden")) return { selector: `.${cls}[hidden]`, overlay: false };
@@ -815,12 +815,12 @@ export function writeTailwindTransition(classes: string, list: readonly MotionTr
 
 const STARTING = "starting:";
 
-/** The enter a Tailwind class list says through `starting:` utilities. */
-export function readTailwindEnter(classes: string): MotionEnter {
+/** The `from` that `prefix`ed opacity, translate and scale utilities say (`starting:`, `not-open:`). */
+function tailwindFromClasses(classes: string, prefix: string): MotionFrom {
   const from: MotionFrom = {};
   const tf: string[] = [];
-  for (const cls of classes.split(/\s+/).filter((c) => c.startsWith(STARTING))) {
-    const u = cls.slice(STARTING.length);
+  for (const cls of classes.split(/\s+/).filter((c) => c.startsWith(prefix))) {
+    const u = cls.slice(prefix.length);
     let m: RegExpExecArray | null;
     if ((m = /^opacity-(\d+)$/.exec(u))) from.opacity = Number(m[1]) / 100;
     else if ((m = /^opacity-\[([\d.]+)\]$/.exec(u))) from.opacity = Number(m[1]);
@@ -830,6 +830,12 @@ export function readTailwindEnter(classes: string): MotionEnter {
     else if ((m = /^scale-\[([\d.]+)\]$/.exec(u))) tf.push(`scale(${m[1]})`);
   }
   if (tf.length) from.transform = tf.join(" ");
+  return from;
+}
+
+/** The enter a Tailwind class list says through `starting:` utilities. */
+export function readTailwindEnter(classes: string): MotionEnter {
+  const from = tailwindFromClasses(classes, STARTING);
   if (from.opacity === undefined && from.transform === undefined) return { ...NO_ANIM, writable: true };
   const t = readTailwindMotion(classes).transition[0];
   return {
@@ -872,6 +878,72 @@ export function tailwindStartingClasses(from: MotionFrom): string[] {
     }
   }
   return out;
+}
+
+/** The `from` utilities for `from` under `prefix` (`starting:`, `not-open:`). Throws `unsupported` for a transform Tailwind's utilities can't say. */
+function tailwindPrefixed(from: MotionFrom, prefix: string): string[] {
+  return tailwindStartingClasses(from).map((c) => prefix + c.slice(STARTING.length));
+}
+
+// Tailwind v4 exit (MO-3): the hidden state's utilities under a variant, plus `transition-discrete`.
+// Tailwind v4's plain `transition` already lists display and overlay, so allow-discrete is all an exit adds.
+
+const TW_DISCRETE = "transition-discrete";
+
+/** The exit a Tailwind class list says: `variant` utilities on the hidden state and `transition-discrete`. */
+export function readTailwindExit(classes: string, variant: string): MotionExit {
+  const list = classes.split(/\s+/);
+  const from = tailwindFromClasses(classes, variant);
+  if (!list.includes(TW_DISCRETE) || (from.opacity === undefined && from.transform === undefined)) return { ...NO_ANIM, writable: true, supported: true };
+  const t = readTailwindMotion(classes).transition[0];
+  return {
+    preset: presetOf(from),
+    from,
+    duration: t?.durationMs ?? 0,
+    easing: t?.easing ?? "ease",
+    delay: t?.delayMs ?? 0,
+    writable: true,
+    supported: true,
+  };
+}
+
+/**
+ * `classes` with the exit written as `variant` utilities (the hidden state), `transition-discrete`, and a
+ * transition that covers opacity, transform and display. A write of what is already there changes nothing.
+ */
+export function writeTailwindExit(classes: string, a: MotionAnimPatch, variant: string): string {
+  const kept = classes.split(/\s+/).filter((c) => c && !(c.startsWith(variant) && isFromUtility(c.slice(variant.length))));
+  const cur = readTailwindMotion(classes).transition[0];
+  const property = cur && (cur.property === "all" || cur.property === "default") ? cur.property : "default";
+  let next = writeTailwindTransition(kept.join(" "), [{ property, durationMs: a.duration, easing: a.easing, delayMs: a.delay ?? 0 }]);
+  const parts = next.split(/\s+/).filter(Boolean);
+  if (!parts.includes(TW_DISCRETE)) parts.push(TW_DISCRETE);
+  next = [...parts, ...tailwindPrefixed(patchFrom(a), variant)].join(" ");
+  const before = readTailwindExit(classes, variant);
+  const after = readTailwindExit(next, variant);
+  const same =
+    before.preset !== "none" &&
+    JSON.stringify(before.from) === JSON.stringify(after.from) &&
+    before.duration === after.duration &&
+    before.easing === after.easing &&
+    before.delay === after.delay &&
+    sameTransitions(readTailwindMotion(classes).transition, readTailwindMotion(next).transition);
+  return same ? classes : next;
+}
+
+function isFromUtility(u: string): boolean {
+  return /^(?:opacity-(?:\d+|\[[\d.]+\])|-?translate-[xy]-(?:\d+(?:\.\d+)?|\[[^\]]+\])|scale-(?:\d+|\[[\d.]+\]))$/.test(u);
+}
+
+/** The Tailwind variant for the state CSS hides the element in, or why an exit can't play. */
+function tailwindHiddenVariant(el: Located): string | { reason: string } {
+  if (reactUnmounts(el)) return { reason: unmountReason(el) };
+  // v4's `open` variant is `&:is([open], :popover-open, :open)`, so `not-open:` is a closed dialog or popover.
+  if (el.tag === "dialog" || el.attrs.has("popover")) return "not-open:";
+  if (el.attrs.has("hidden")) return "[&[hidden]]:";
+  return {
+    reason: `Nothing hides <${el.tag}> that Tailwind can target (no hidden, popover or <dialog>), so there is no exit to play. Ask the agent.`,
+  };
 }
 
 /** `classes` with the enter written as `starting:` utilities and a transition that covers opacity and transform. */
@@ -1077,7 +1149,7 @@ type Plan =
   | { system: "library"; read: MotionRead }
   | { system: "inline"; read: MotionRead; el: Located; obj: ts.ObjectLiteralExpression }
   | { system: "css" | "css-module"; read: MotionRead; el: Located; target: CssTarget; hidden: HiddenState | null }
-  | { system: "tailwind"; read: MotionRead; el: Located; info: ClassInfo }
+  | { system: "tailwind"; read: MotionRead; el: Located; info: ClassInfo; variant: string | null }
   | { system: "none"; read: MotionRead };
 
 async function plan(root: string, src: string): Promise<Plan> {
@@ -1148,12 +1220,14 @@ async function plan(root: string, src: string): Promise<Plan> {
     }
     if (info.literal && detectTailwind(root)) {
       const m = readTailwindMotion(info.text);
-      const exitLater = "inspa doesn't write a Tailwind exit yet (it needs the hidden state's utilities). Ask the agent, or move the styles to a CSS class.";
+      const variant = tailwindHiddenVariant(el);
+      const exit = typeof variant === "string" ? readTailwindExit(info.text, variant) : unsupportedExit(variant.reason);
       return {
         system: "tailwind",
         el,
         info,
-        read: { ...m, source: at, system: "tailwind", writable: true, enter: readTailwindEnter(info.text), exit: unsupportedExit(exitLater) },
+        variant: typeof variant === "string" ? variant : null,
+        read: { ...m, source: at, system: "tailwind", writable: true, enter: readTailwindEnter(info.text), exit },
       };
     }
   }
@@ -1248,6 +1322,7 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
     let classes = lit.text;
     if (req.patch.transition) classes = writeTailwindTransition(classes, req.patch.transition);
     if (req.patch.enter) classes = writeTailwindEnter(classes, req.patch.enter);
+    if (req.patch.exit && p.variant) classes = writeTailwindExit(classes, req.patch.exit, p.variant);
     if (states.length) {
       const theme = detectTailwind(root)?.theme ?? themeFrom([], 4);
       const variant: Record<MotionState, string> = { hover: "hover", active: "active", focusVisible: "focus-visible" };
