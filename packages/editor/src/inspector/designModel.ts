@@ -285,7 +285,9 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       styles,
       a11y,
       preview,
-      forceState: (state: "hover" | "active" | "focus-visible" | null) => bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state }),
+      // Names the element (#1685): the editor keeps the selection, so the overlay has none of its own to force.
+      forceState: (state: "hover" | "active" | "focus-visible" | null) =>
+        bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state, ...(targets.at(-1) ?? {}) }),
       refresh: () => setTick((n) => n + 1),
       settle: () => {
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
