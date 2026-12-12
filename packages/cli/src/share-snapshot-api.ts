@@ -520,18 +520,23 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     if (!parsed.success) {
       return sendJson(res, 400, { ok: false, reason: "invalid-request", error: `${projectPublishDesignSystemCommand.name}: ${describeIssues(parsed.error)}` });
     }
-    if (busy) return sendJson(res, 409, { ok: false, reason: "busy", error: "A snapshot is already publishing. Wait for it, then publish again." });
+    const { status, body: reply } = await publishDesignSystem(parsed.data.publicAcknowledged);
+    sendJson(res, status, reply);
+  }
+
+  /** The publish itself, for the route and for Send to dev's republish: a status and the reply's body. */
+  async function publishDesignSystem(publicAcknowledged: boolean | undefined): Promise<{ status: number; body: unknown }> {
+    if (busy) return { status: 409, body: { ok: false, reason: "busy", error: "A snapshot is already publishing. Wait for it, then publish again." } };
     busy = true;
     try {
-      const { publicAcknowledged } = parsed.data;
       if (publicAcknowledged === true) writePublicAcknowledged(opts.root);
       const acknowledged = publicAcknowledged ?? readPublicAcknowledged(opts.root);
       const title = `${path.basename(path.resolve(opts.root))} design system`;
       const base = { root: opts.root, remote: SNAPSHOT_REMOTE, title, frames: [{ name: "Design system", route: "/" }] };
-      if (!acknowledged) return sendJson(res, 200, await publish({ ...base, publicAcknowledged: false }));
+      if (!acknowledged) return { status: 200, body: await publish({ ...base, publicAcknowledged: false }) };
       const { support, url, repo } = await lookup();
       if (!support.ok && !("canPublish" in support && support.canPublish))
-        return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
+        return { status: 200, body: { ok: false, reason: "unsupported", support, message: support.message } };
       // The local copy first: what is published is what the designer can open in .inspa/design-system/.
       await warmComponentScan(opts.root);
       const local = path.join(opts.root, DESIGN_SYSTEM_LOCAL_DIR);
@@ -548,21 +553,31 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         fixtures: [],
         gitEnv: snapshotGitEnv(url, token(), env),
       });
-      if (!result.ok) return sendJson(res, 200, result);
+      if (!result.ok) return { status: 200, body: result };
       const done = await turnPagesOn(result, repo);
-      const link = done.ok ? (done.url ?? (done.pagesSetup?.url ?? null)) : null;
+      const link = done.ok ? (done.url ?? done.pagesSetup?.url ?? null) : null;
       if (link) writeShareState(opts.root, { designSystemUrl: link });
-      sendJson(res, 200, { ...done, dir: DESIGN_SYSTEM_LOCAL_DIR });
+      return { status: 200, body: { ...done, dir: DESIGN_SYSTEM_LOCAL_DIR } };
     } catch (e) {
       const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
       const reason = e instanceof PagesPushError ? "push-failed" : known ? "refused" : "failed";
-      sendJson(res, known ? 422 : 500, { ok: false, reason, error: blank(known ? (e as Error).message : "The design system couldn't be published.") });
+      return { status: known ? 422 : 500, body: { ok: false, reason, error: blank(known ? (e as Error).message : "The design system couldn't be published.") } };
     } finally {
       busy = false;
     }
   }
 
-  return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+  /**
+   * Send to dev (#1509 AC 2): a design system published before is published again at the same link, so the hand-off's
+   * link shows the tokens it hands off. Only once the notice was accepted and a link is known; never throws.
+   */
+  async function republishDesignSystem(): Promise<{ ok: boolean; skipped?: true }> {
+    if (!readDesignSystemUrl(opts.root) || !readPublicAcknowledged(opts.root)) return { ok: false, skipped: true };
+    const r = await publishDesignSystem(undefined).catch(() => null);
+    return { ok: (r?.body as { ok?: unknown } | undefined)?.ok === true };
+  }
+
+  const handler = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     let p: string;
     try {
       p = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
@@ -598,4 +613,5 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     await handlePost(req, res);
     return true;
   };
+  return Object.assign(handler, { republishDesignSystem });
 }

@@ -175,6 +175,8 @@ export interface VariantsApiOptions {
   session?: SessionState;
   /** Session handoff implementation (#221). Default: `handoffSession` from @inspa/core. */
   sessionHandoff?: SessionHandoffFn;
+  /** After a hand-off succeeds (#1509): republish the design-system site, not awaited. Default: nothing. */
+  afterSessionHandoff?: () => void;
   /** Preview of the session's base for "before" screenshots (#221). Default: a dev server on a detached worktree. */
   basePreview?: BasePreviewFn;
   /** Branch the session handoff PR targets. Default: the checked-out branch, else `main`. */
@@ -1146,6 +1148,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (fromPr && !fromPr.existingPr && !result.warning) {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
       }
+      // Design-system site (#1509 AC 2): a published one is published again at its link, in the background.
+      if (designSystemUrl) opts.afterSessionHandoff?.();
       if (read.push) {
         // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
         const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;
