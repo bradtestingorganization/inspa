@@ -10,10 +10,19 @@
 # whatever `run` exited with), but it does not map: a project still red after one retry, or one of whose `inspa`
 # daemons wrote no coverage, is listed under `red` or `lost` and `unmapped`, never mapped with a partial set. Before e2e/affected.mjs's `select`
 # uses a map, read the "Rules for whoever wires this into select" in e2e/core-map.mjs.
+#
+# The merged map is committed as e2e/core-map.json and `select` in e2e/affected.mjs uses it (#1679). Every Monday the
+# schedule rebuilds it on main and the `pr` job opens a pull request from the core-map-refresh branch when the map
+# changed. A PR opened with the workflow token starts no workflows, so whoever lands it pushes one commit to the branch
+# (an empty one is fine) to start its checks. A map older than CORE_MAP_MAX_AGE_DAYS (affected.mjs) is ignored, so
+# a refresh that never lands only costs speed: every cli/core change runs the full suite again.
 name: core-map
 
 on:
   workflow_dispatch:
+  schedule:
+    # Mondays 03:17 UTC, off the busy hours.
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: read
@@ -92,7 +101,7 @@ jobs:
           path: parts
       - run: |
           set -euo pipefail
-          node e2e/core-map.mjs merge parts/*/core-map.json --write core-map.json | tee merge.log
+          node e2e/core-map.mjs merge parts/*/core-map.json --sha "$GITHUB_SHA" --write core-map.json | tee merge.log
           {
             echo "### cli/core map"
             echo
@@ -107,3 +116,43 @@ jobs:
           name: core-map
           path: core-map.json
           retention-days: 30
+
+  # Commits the new map to core-map-refresh and opens a PR, when all 4 parts merged and the mapped projects changed
+  # (the `generated` time and sha alone do not count). Runs only on main; a failure here leaves the old map in use.
+  pr:
+    needs: merge
+    if: ${{ !cancelled() && needs.merge.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-map
+          path: new
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          same=$(node -e '
+            const fs = require("fs");
+            const strip = (f) => { try { const m = JSON.parse(fs.readFileSync(f, "utf8")); delete m.generated; delete m.sha; return JSON.stringify(m); } catch { return ""; } };
+            console.log(strip("e2e/core-map.json") === strip("new/core-map.json"));
+          ')
+          if [ "$same" = true ]; then echo "core-map.json unchanged"; exit 0; fi
+          cp new/core-map.json e2e/core-map.json
+          git config user.name ci && git config user.email ci@localhost
+          git checkout -B core-map-refresh
+          git add e2e/core-map.json
+          git commit -m "CI: refresh the measured cli/core map (core-map.yml)" -m "$RUN_URL"
+          git push --force origin core-map-refresh
+          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY_OWNER}:core-map-refresh&state=open" --jq length)
+          if [ "$open" = 0 ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="CI: refresh the measured cli/core map" -f head=core-map-refresh -f base=main \
+              -f body="core-map.yml rebuilt e2e/core-map.json on main ($GITHUB_SHA): $RUN_URL. Push one commit to this branch to start its checks (a PR opened with the workflow token starts none)." \
+              || echo "::warning::could not open the PR; the map is on the core-map-refresh branch"
+          fi
