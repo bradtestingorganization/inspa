@@ -25,6 +25,10 @@
  *                                                      `_restore` can't be a draft's id)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
  *                                                    → { ok, winner, rejected, intent }
+ *   POST   /api/explore-drafts/<id>/bring-back      → { ok, name, option, step }   (DX-9: an option that lost a pick is a
+ *                                                      candidate again; one History step, "Brought back B · plans")
+ *   POST   /api/explore-drafts/<id>/pick-instead { why?, reasons? } → { ok, name, option, instead, step }
+ *                                                      (DX-9: re-runs the pick as one step, "Picked B instead of A")
  *   POST   /api/explore-drafts/<id>/make-real { to: "draft", name? } | { to: "route", take?, file?, route? }
  *                                                    → { ok, made: { id, to, name?, page?, files, step, cleared } }
  *
@@ -44,6 +48,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
+  applyExploreStep,
   createExploreDraft,
   deleteExploreDraft,
   deleteExploreDrafts,
@@ -60,6 +65,9 @@ import {
   makeExploreDraftReal,
   materializeExploreDraft,
   pickExploreDraft,
+  planBringBack,
+  planPickInstead,
+  reconcileExploreSteps,
   type ExplorePickInput,
   type ExplorePickTrail,
   pickMetricNote,
@@ -244,6 +252,20 @@ export function parsePickRequest(winner: string, raw: unknown): ExplorePickInput
   return out;
 }
 
+/** The body of `POST /api/explore-drafts/<id>/pick-instead { why?, reasons? }`, checked (DX-9); an empty body is fine. */
+export function parsePickInsteadRequest(raw: unknown): { why?: string; reasons?: string[] } {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+  const o = raw as Record<string, unknown>;
+  const out: { why?: string; reasons?: string[] } = {};
+  if (o.why !== undefined) out.why = text(o.why, "why", 500);
+  if (o.reasons !== undefined) {
+    if (!Array.isArray(o.reasons) || o.reasons.length > 20) throw new BadRequest("reasons must be a list of at most 20");
+    out.reasons = o.reasons.map((r, i) => text(r, `reason ${i + 1}`, 300));
+  }
+  return out;
+}
+
 /**
  * The pick step's summary (its Why, in one line): the criteria, why the winner won, each loser's reasons and every
  * option's on-system score. `Criteria: calm · B: fewer colours · A: too busy · Scores: A 80% on-system · 1 off-token; B 100% on-system · 0 off-tokens`.
@@ -371,6 +393,8 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     }
     // An undone Make it real puts its explore draft back on the ref; a redone one clears it again (FR-19).
     await reconcileMadeReal(s).catch(() => undefined);
+    // DX-9: an undone Brought back or Picked instead step puts the pick back as it was; a redo puts the change back.
+    await reconcileExploreSteps(s).catch(() => undefined);
     return s;
   }
 
@@ -398,6 +422,8 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
         action !== "restore" &&
         action !== "make-real" &&
         action !== "pick" &&
+        action !== "bring-back" &&
+        action !== "pick-instead" &&
         action !== "render" &&
         action !== "files" &&
         action !== "prompt")
@@ -501,6 +527,30 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
         trail: picked.trail,
         step: s.cur,
       });
+    }
+    if (action === "bring-back" || action === "pick-instead") {
+      const raw = await body(req);
+      const s = await session();
+      const input = action === "pick-instead" ? parsePickInsteadRequest(raw) : {};
+      // One History step each (DX-9), on the session's own ref: the working tree and every branch stay as they are.
+      // Hand edits go in first, as their own step; the pick's Why (History) follows the step that made it.
+      const hand = (await handEditedFiles(s).catch(() => [])).length > 0;
+      const plan =
+        action === "bring-back"
+          ? await planBringBack(opts.root, s.id, id)
+          : await planPickInstead(opts.root, s.id, id, { ...input, step: { n: s.cur + 1 + (hand ? 1 : 0), session: s.id } });
+      if (hand) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+      const step = await checkpoint(s, {
+        kind: "pick",
+        prompt: action === "bring-back" ? `Brought back ${plan.option} · ${plan.name}` : `Picked ${plan.option} instead of ${plan.instead} · ${plan.name}`,
+        summary:
+          action === "bring-back"
+            ? `${plan.option} is a candidate again; its reasons stay in the decision`
+            : `${plan.option} picked instead of ${plan.instead}; ${plan.instead} kept as a rejected take`,
+        component: plan.name,
+      });
+      await applyExploreStep(opts.root, s.id, step.at, plan.files);
+      return sendJson(res, 200, { ok: true, name: plan.name, option: plan.option, ...(plan.instead ? { instead: plan.instead } : {}), step: s.cur });
     }
     const target = parseMakeRealRequest(await body(req));
     const s = await session();
