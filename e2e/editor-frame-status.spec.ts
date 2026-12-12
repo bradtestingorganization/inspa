@@ -342,26 +342,56 @@ test.describe("through the proxy", () => {
     await expect(frame(page, "p2").getByTestId("editor-frame-status-card")).toHaveCount(0);
   });
 
-  test("a compile error dims every frame and shows exactly one banner; fixing it brings them back", async ({ page }) => {
+  // #1728 (E12 SF-6, E04 FR-8): one SF-6 banner, first in priority, "Build broken · <kind> in <file>:<line>" with Show
+  // and Fix it; every frame dims to 40%; the island says Build broken, not Running.
+  test("a compile error dims every frame and shows exactly one Build broken banner with Show and Fix it; fixing it brings them back", async ({ page }) => {
     await open(page);
-    await expect(page.getByTestId("editor-build-banner")).toHaveCount(0);
+    const banner = page.locator('[data-testid="editor-banner"][data-kind="build"]');
+    const pill = page.getByTestId("editor-app-state").locator(".ed-status-l");
+    await expect(banner).toHaveCount(0);
+    await expect(pill).toHaveText("Running", { timeout: 30_000 });
     // A syntax error in a module every frame loads (the app's root).
     const file = join(papp, "src/App.tsx");
     const good = readFileSync(file, "utf8");
     try {
       writeFileSync(file, `${good}\nexport const broken = ;\n`);
-      await expect(page.getByTestId("editor-build-banner")).toHaveCount(1, { timeout: 30_000 });
-      await expect(page.getByTestId("editor-build-banner")).toHaveAttribute("role", "alert");
+      await expect(banner).toHaveCount(1, { timeout: 30_000 });
+      await expect(banner).toHaveAttribute("role", "alert");
+      await expect(banner).toContainText(/^Build broken · SyntaxError in App\.tsx:\d+/);
+      // Exactly one banner: no second build banner, no quiet line beside it.
+      await expect(page.locator('[data-testid="editor-banner"]')).toHaveCount(1);
+      await expect(page.getByTestId("editor-build-banner")).toHaveCount(0);
+      // The island says Build broken, not Running.
+      await expect(pill).toHaveText("Build broken");
       for (const id of ["p1", "p2"]) {
         await expect(frame(page, id).getByTestId("editor-frame-body")).toHaveClass(/v-frame--dim/);
         // Frames don't repeat it: no card about the build in any frame.
         await expect(frame(page, id).locator('[data-testid="editor-frame-status-card"][data-status="crashed"]')).toHaveCount(0);
       }
       if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-build-broken.png") });
+      // Show: the whole error under the banner, with the file and line.
+      const show = banner.getByTestId("editor-build-show");
+      await expect(show).toHaveText("Show");
+      await show.click();
+      const detail = page.getByTestId("editor-build-detail");
+      await expect(detail).toBeVisible();
+      await expect(show).toHaveAttribute("aria-expanded", "true");
+      await expect(detail).toContainText(/src\/App\.tsx:\d+/);
+      if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-build-broken-show.png") });
+      await show.click();
+      await expect(detail).toHaveCount(0);
+      // Fix it: the error and its file and line go into the composer, for the person to read and send.
+      await banner.getByTestId("editor-build-fix").click();
+      const input = page.getByTestId("composer-input");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue(/Fix the build error in src\/App\.tsx:\d+/);
+      if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-build-broken-fix.png") });
+      await input.fill("");
     } finally {
       writeFileSync(file, good);
     }
-    await expect(page.getByTestId("editor-build-banner")).toHaveCount(0, { timeout: 30_000 });
+    await expect(banner).toHaveCount(0, { timeout: 30_000 });
+    await expect(pill).toHaveText("Running");
     for (const id of ["p1", "p2"]) await expect(frame(page, id).getByTestId("editor-frame-body")).not.toHaveClass(/v-frame--dim/);
   });
 

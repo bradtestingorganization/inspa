@@ -83,13 +83,37 @@ describe("build-windows configs", () => {
   it("passes each --config after the resources and keeps the version last", () => {
     const o = win.parseArgs(["--version", "1.2.3", "--no-build", "--config", "tauri.sign.json"], "0.0.1");
     expect(o.configs).toEqual(["tauri.sign.json"]);
-    expect(win.tauriBuildArgs(o)).toEqual(["tauri", "build", "--bundles", "nsis", "--config", "tauri.bundle.json", "--config", "tauri.sign.json", "--config", '{"version":"1.2.3"}', "--", "--locked"]);
+    expect(win.tauriBuildArgs(o)).toEqual([
+      "tauri",
+      "build",
+      "--bundles",
+      "nsis",
+      "--config",
+      "tauri.bundle.json",
+      "--config",
+      "tauri.sign.json",
+      "--config",
+      '{"version":"1.2.3"}',
+      "--",
+      "--locked",
+    ]);
   });
 
   it("builds with only the resources config by default", () => {
     const o = win.parseArgs([], "0.0.1");
     expect(o.configs).toEqual([]);
-    expect(win.tauriBuildArgs(o)).toEqual(["tauri", "build", "--bundles", "nsis", "--config", "tauri.bundle.json", "--config", '{"version":"0.0.1"}', "--", "--locked"]);
+    expect(win.tauriBuildArgs(o)).toEqual([
+      "tauri",
+      "build",
+      "--bundles",
+      "nsis",
+      "--config",
+      "tauri.bundle.json",
+      "--config",
+      '{"version":"0.0.1"}',
+      "--",
+      "--locked",
+    ]);
     expect(() => win.parseArgs(["--config"], "0.0.1")).toThrow(/needs a file/);
   });
 });
@@ -113,16 +137,48 @@ describe("release workflow", () => {
   it("gates every signing step on its secrets and documents each secret it reads", () => {
     const secrets = [...new Set([...yml.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))].sort();
     expect(secrets).toEqual([
-      "APPLE_API_ISSUER", "APPLE_API_KEY", "APPLE_API_KEY_ID", "MACOS_CERTIFICATE", "MACOS_CERTIFICATE_PASSWORD", "MACOS_SIGNING_IDENTITY",
-      "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "TAURI_UPDATER_PUBKEY", "WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD",
+      "APPLE_API_ISSUER",
+      "APPLE_API_KEY",
+      "APPLE_API_KEY_ID",
+      "MACOS_CERTIFICATE",
+      "MACOS_CERTIFICATE_PASSWORD",
+      "MACOS_SIGNING_IDENTITY",
+      "MCPB_SIGNING_CERT",
+      "MCPB_SIGNING_KEY",
+      "TAURI_SIGNING_PRIVATE_KEY",
+      "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+      "TAURI_UPDATER_PUBKEY",
+      "WINDOWS_CERTIFICATE",
+      "WINDOWS_CERTIFICATE_PASSWORD",
     ]);
     const header = yml.slice(0, yml.indexOf("name: release"));
     for (const s of secrets) expect(header).toContain(s);
-    for (const step of ["macOS signing certificate", "App Store Connect key", "Windows signing certificate", "Check the Windows signature"]) {
+    for (const step of ["macOS signing certificate", "App Store Connect key", "Windows signing certificate", "Check the Windows signature", "Sign the .mcpb"]) {
       const at = yml.indexOf(`- name: ${step}`);
       expect(at, step).toBeGreaterThan(0);
-      expect(yml.slice(at, yml.indexOf("\n", yml.indexOf("if:", at))), step).toMatch(/env\.(MAC_SIGN|WIN_SIGN) == 'true'/);
+      expect(yml.slice(at, yml.indexOf("\n", yml.indexOf("if:", at))), step).toMatch(/env\.(MAC_SIGN|WIN_SIGN|MCPB_SIGN) == 'true'/);
     }
+  });
+
+  it("signs inspa.mcpb only with both MCPB secrets, keeps the key in that step alone, and says when it is unsigned (#1479)", () => {
+    expect(yml).toContain("MCPB_SIGN: ${{ secrets.MCPB_SIGNING_CERT != '' && secrets.MCPB_SIGNING_KEY != '' }}");
+    const job = yml.slice(yml.indexOf("\n  claude:\n"), yml.indexOf("\n  release:\n"));
+    expect(job.length, "claude job").toBeGreaterThan(0);
+    const steps = job.split("\n      - ");
+    const named = (name: string) => {
+      const s = steps.find((x) => x.startsWith(`name: ${name}\n`));
+      expect(s, name).toBeDefined();
+      return s as string;
+    };
+    expect(named("mcpb unsigned")).toMatch(/if: env\.MCPB_SIGN != 'true'/);
+    expect(named("mcpb unsigned")).toContain('>> "$GITHUB_STEP_SUMMARY"');
+    expect(named("mcpb unsigned")).not.toContain("secrets.");
+    const keySteps = yml.split("\n      - ").filter((s) => s.includes("MCPB_SIGNING_KEY: ${{"));
+    expect(keySteps.map((s) => s.slice(s.indexOf("name: ") + 6, s.indexOf("\n")))).toEqual(["Sign the .mcpb"]);
+    // The release attaches both Claude assets.
+    expect(yml).toMatch(/needs: \[build, claude\]/);
+    expect(named("Collect")).toContain("inspa-claude-plugin.zip");
+    expect(named("Collect")).toContain("inspa.mcpb");
   });
 
   it("signs update bundles and writes latest.json only with the updater key, and says when it skipped (#129)", () => {
@@ -142,5 +198,20 @@ describe("release workflow", () => {
     expect(privateKeySteps.map((s) => s.slice(s.indexOf("name: ") + 6, s.indexOf("\n")))).toEqual(["macOS update bundle", "Windows update signature"]);
     expect(yml.match(/--config tauri\.updater\.json/g)?.length).toBe(2);
     expect(yml).toContain("updater-manifest.mjs --dir out");
+  });
+
+  it("builds with the Cloud bundle key from the Actions variable and checks it reached the app (#1541)", () => {
+    // Job-level, so the build and anything Tauri builds again see it; a variable (a public key), never a secret.
+    const build = yml.slice(yml.indexOf("  build:\n"), yml.indexOf("    steps:\n"));
+    expect(build).toContain("      VITE_INSPA_CLOUD_PUBLIC_KEY: ${{ vars.VITE_INSPA_CLOUD_PUBLIC_KEY }}\n");
+    expect(yml).not.toMatch(/secrets\.VITE_/);
+    expect(yml.slice(0, yml.indexOf("name: release"))).toContain("VITE_INSPA_CLOUD_PUBLIC_KEY");
+    // The check runs right after the build, before anything is bundled, on every leg (plain node: no shell needed).
+    const after = yml.slice(yml.indexOf("      - run: npm run build\n"));
+    expect(after.indexOf("- name: Cloud bundle key\n")).toBeGreaterThan(0);
+    expect(after.indexOf("- name: Cloud bundle key\n")).toBeLessThan(after.indexOf("node apps/desktop/scripts/bundle-runtime.mjs"));
+    const step = after.slice(after.indexOf("- name: Cloud bundle key\n"), after.indexOf("\n      - ", after.indexOf("- name: Cloud bundle key\n")));
+    expect(step).not.toContain("if:");
+    expect(step).toContain("run: node apps/desktop/scripts/check-cloud-key.mjs packages/ui/dist");
   });
 });

@@ -54,6 +54,7 @@ import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, ty
 import { throwIfAborted } from "./adapter.js";
 import { cursorUsage } from "./usage.js";
 import { assertKnownSandbox, guestEnv, guestToolRefusal, SandboxUnavailable, type RunSandbox } from "./guest-sandbox.js";
+import { OPEN_PLAN_GUEST_UNAVAILABLE } from "./open-run.js";
 import type { AgentAdapter, AgentEvent, EditResult, EditTask, RunOptions } from "./adapter.js";
 
 /** Binaries tried in order when `INSPA_CURSOR_BIN` is not set. */
@@ -487,14 +488,32 @@ export class CursorAgent implements AgentAdapter {
     return withAgentErrors("cursor", () => this.runPlan(req, opts));
   }
 
-  private async runPlan(req: PlanRequest, opts: RunOptions): Promise<string> {
+  private runPlan(req: PlanRequest, opts: RunOptions): Promise<string> {
+    return this.ask(buildPlanPrompt(req), `planning ${req.n} directions`, opts);
+  }
+
+  /**
+   * Open run (#1133, OP-5 #1448): the same read-only planning run (`--mode ask`), answering open-run.ts's
+   * `buildOpenPlanPrompt` with the plan's `PLAN:` lines; `planOpenRun` reads them. A write the CLI reports fails the
+   * run. A guest's prompt is refused before it starts: planning does not run in a guest's sandbox yet.
+   */
+  planOpen(task: EditTask, prompt: string, opts: RunOptions): Promise<string> {
+    return withAgentErrors("cursor", async () => {
+      assertKnownSandbox("Cursor", task.sandbox);
+      if (task.sandbox === "guest") throw new SandboxUnavailable("Cursor", "guest", OPEN_PLAN_GUEST_UNAVAILABLE);
+      return this.ask(prompt, "finding what to change", opts);
+    });
+  }
+
+  /** One read-only CLI run (`--mode ask`, at most 8 tool calls) in `cwd`; returns its final answer. */
+  private async ask(prompt: string, what: string, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
     const emit = opts.onEvent ?? (() => {});
-    emit({ type: "status", message: `Cursor: planning ${req.n} directions` });
+    emit({ type: "status", message: `Cursor: ${what}` });
     const { answer } = await runCli(
       this.spawner(),
       this.bins(),
-      cursorArgs(opts.cwd, "plan", buildPlanPrompt(req), this.options.model),
+      cursorArgs(opts.cwd, "plan", prompt, this.options.model),
       opts,
       this.options.env ?? process.env,
       { maxTurns: 8, timeoutMs: this.options.timeoutMs ?? 600_000 },

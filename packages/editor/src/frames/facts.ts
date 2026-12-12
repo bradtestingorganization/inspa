@@ -46,6 +46,11 @@ export type FrameFix = "trying" | "tried";
 
 export interface FrameFacts {
   states: readonly FrameStateFact[];
+  /**
+   * FR-3 (#1450): `states` may still grow, because the app hasn't said which data states it declares yet (no frame has
+   * sent `inspa:ready`). The chip leaves out its "· 2 of 5" until then, so the count never jumps from 3 to 5.
+   */
+  statesPending?: boolean;
   /** The state shown, or null for the live app. */
   current: string | null;
   /** The viewport width, in CSS px. */
@@ -73,6 +78,8 @@ export interface FrameFacts {
     /** What the check pass measured on a rejected option, in plain words ("92% on-system"), for the chip's tooltip. */
     metrics?: readonly string[];
     peers: readonly string[];
+    /** DX-9: an option brought back after losing a pick: its Pick re-runs that pick ("Pick it instead"). */
+    instead?: boolean;
   };
   /**
    * DX-6: the explore set this draft belongs to (the takes of one ask, or the options of one pick) when it has more

@@ -98,3 +98,51 @@ declare module "../stores.js" {
     fileDiff?: (file: string) => Promise<string>;
   }
 }
+
+/** MO-1 (#1507): one transition as the source says it (MO-2's `MotionTransition`). Easing: CSS, or a POL-Motion spring (`spring.pick`). */
+export interface MotionTransition {
+  property: string;
+  durationMs: number;
+  easing: string;
+  delayMs: number;
+}
+
+/** MO-1: the states the Motion section pins and edits: hover, press (`active`) and keyboard focus (`focusVisible`). */
+export type MotionState = "hover" | "active" | "focusVisible";
+
+/** MO-1: one declaration in a state; `""` removes it on a write. Tailwind reads are `{ prop: "class", value: utility }`. */
+export interface MotionDecl {
+  prop: string;
+  value: string;
+}
+
+/** MO-1: an element's motion as its source says it (`GET /api/motion`). */
+export interface MotionInfo {
+  transition: MotionTransition[];
+  states: Partial<Record<MotionState, MotionDecl[]>>;
+  /** Where it is written, `file:line`. */
+  source: string;
+  system: "css" | "css-module" | "tailwind" | "inline" | "library" | "none";
+  writable: boolean;
+  /** Why it can't be written (Framer Motion, GSAP), in plain words. */
+  why?: string;
+}
+
+/** MO-1: a change to write (`POST /api/motion`): the whole transition list, and/or declarations per state. */
+export interface MotionPatch {
+  transition?: MotionTransition[];
+  states?: Partial<Record<MotionState, MotionDecl[]>>;
+}
+
+declare module "../stores.js" {
+  interface EditorCommands {
+    /** MO-1: the selection's motion (`GET /api/motion`). Left out, the Motion section isn't shown. */
+    readMotion?: (src: string) => Promise<MotionInfo>;
+    /**
+     * MO-1: write a motion change as one History step (`POST /api/motion`); resolves the motion as it now reads. A
+     * refusal the agent can take (no rule, ambiguous) goes to the agent as a run and resolves null. Other refusals
+     * reject with the daemon's words.
+     */
+    writeMotion?: (req: { src: string; patch: MotionPatch; route?: string; name?: string; isComponent?: boolean }) => Promise<MotionInfo | null>;
+  }
+}

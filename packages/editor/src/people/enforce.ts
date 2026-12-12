@@ -51,7 +51,7 @@ const EDITS = [
   "resetToMain",
 ] as const;
 /** Picking an option, a take or an explore draft over its peers (Editor and Host only). */
-const PICKS = ["pickTake", "pickExplore"] as const;
+const PICKS = ["pickTake", "pickExplore", "bringBack"] as const;
 /** Send to dev. */
 const HANDOFFS = ["loadHandoff", "sendHandoff", "handOff", "draftTicket", "loadHandoffCheck", "loadExport", "runExport"] as const;
 /** Library and Layers writes through the rail. */

@@ -166,3 +166,35 @@ describe("a starter draft onto a route (#656, P0-12)", () => {
     expect(await listExploreDrafts(root, s.id)).toHaveLength(1);
   });
 });
+
+describe("Make it real speaks the repo's tokens (DX-10, #1538)", () => {
+  const TOKENS = ":root {\n  --brand-500: #4f46e5;\n  --space-2: 8px;\n  --space-4: 16px;\n  --radius-lg: 16px;\n}\n";
+  const take =
+    'export default function Plans() {\n  return <main style={{ color: "#5047e6", padding: "15px", borderRadius: 17 }}>\n    <p style={{ background: "#ff3366" }}>Plans</p>\n  </main>;\n}\n';
+
+  it("snaps near-token values in the written draft and lists each one it could not snap", async () => {
+    write("src/tokens.css", TOKENS);
+    await createExploreDraft(root, s.id, { name: "plans", intent: { asked: "make this: plans" }, files: { "A.tsx": take } });
+    const made = await makeExploreDraftReal(s, "plans");
+    const written = readFileSync(path.join(root, "inspa/drafts/plans/A.tsx"), "utf8");
+    expect(written).toContain('color: "var(--brand-500)"');
+    expect(written).toContain('padding: "var(--space-4)"');
+    expect(written).toContain('borderRadius: "var(--radius-lg)"');
+    expect(written).toContain('background: "#ff3366"');
+    expect(made.offToken.snapped.map((v) => [v.value, v.token])).toEqual([
+      ["#5047e6", "--brand-500"],
+      ["15px", "--space-4"],
+      ["17", "--radius-lg"],
+    ]);
+    expect(made.offToken.left).toEqual([expect.objectContaining({ file: "A.tsx", line: 3, kind: "color", value: "#ff3366" })]);
+  });
+
+  it("snaps a take made real onto a route too", async () => {
+    write("src/tokens.css", TOKENS);
+    await createExploreDraft(root, s.id, { name: "plans", intent: { asked: "make this: plans" }, files: { "A.tsx": take } });
+    const made = await makeExploreDraftReal(s, "plans", { to: "route", file: "src/pages/Plans.tsx", route: "/plans" });
+    const page = readFileSync(path.join(root, "src/pages/Plans.tsx"), "utf8");
+    expect(page).toContain("var(--brand-500)");
+    expect(made.offToken.left).toHaveLength(1);
+  });
+});

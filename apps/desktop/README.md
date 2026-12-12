@@ -23,7 +23,7 @@ A debug build falls back to `node` on PATH and `packages/cli/bin/inspa.js`; `INS
 
 ```sh
 cd product
-node apps/desktop/scripts/bundle-runtime.mjs   # writes src-tauri/resources/{runtime,app,macho.txt}
+node apps/desktop/scripts/bundle-runtime.mjs   # writes src-tauri/resources/{runtime,app,sample,macho.txt}
 cd apps/desktop/src-tauri
 CARGO_BUILD_JOBS=2 cargo tauri build --bundles app --config tauri.bundle.json
 codesign --force --deep -s - target/release/bundle/macos/Inspa.app   # ad-hoc, runs on this Mac only
@@ -43,9 +43,14 @@ What `bundle-runtime.mjs` guarantees (#1468; tests: `npx vitest run apps/desktop
   source maps and `.d.ts` files are removed.
 - **Inventory and budget.**
   `resources/macho.txt` lists every Mach-O file (what #1486 signs: today only `runtime/bin/node`), and any Mach-O other than `runtime/bin/node` fails the build, whatever package it came in;
-  sizes are printed per folder and the script fails over 280 MiB for `runtime/` and `app/` together.
+  sizes are printed per folder and the script fails over 280 MiB for `runtime/`, `app/` and `sample/` together.
+- **The sample app, source only.**
+  `resources/sample/` holds examples/ledgerly's source as a template (no tests, dependencies pinned to the lockfile's versions), `setup.mjs` and `sample.json` (#1396, ON-5; `scripts/sample.mjs`).
+  By the founder's call on #1396 its run dependencies (40-45 MiB, mostly Vite's native bundler) are not shipped: on first use `setup.mjs --to <folder>` copies the template to a folder the user can write to, installs them there with the bundled npm (network, once), copies `@inspa/vite-plugin` in from `app/`, and prints its progress as JSON lines.
+  The shell passes the folder to the launcher as `INSPA_DESKTOP_SAMPLE`. `--no-sample` leaves it out.
 - **Checked outside the repo.**
   The result is copied to a temp folder and `node`, `npm`, `npx`, `corepack` and `inspa --version` run there under `env -i PATH=/usr/bin:/bin` (inside the repo, Node would find a missing package in `product/node_modules`).
+  There the sample is set up and started with only the runtime on PATH, and its page and `/api/invoices` must answer (`apps/desktop/test/sample.test.ts` does the same on every CI run, from this repo's packages).
 - **Targets.**
   `--target aarch64-apple-darwin` (the default on Apple silicon) or `x86_64-apple-darwin` (built on any Mac; checked only on an Intel one).
   `x86_64-pc-windows-msvc` (the default on Windows) is the next section.
@@ -107,6 +112,7 @@ The Mac disk image comes from `scripts/package-macos.mjs`, which signs the app b
 ad-hoc without a certificate; with one, every file in `macho.txt` and then the app with the hardened runtime and `src-tauri/entitlements.plist`, then the image; with an App Store Connect key, the image is notarized and stapled.
 On Windows, a certificate makes the workflow write `src-tauri/tauri.sign.json` (its thumbprint), which `build-windows.mjs --config tauri.sign.json` hands to Tauri to sign the app and the installer.
 Each switches on only when its secrets exist; the list is at the top of `release.yml`. Without them the run warns and still releases unsigned builds.
+Cloud works the same way from the Actions **variable** (not a secret: it is a public key) `VITE_INSPA_CLOUD_PUBLIC_KEY`, base64 SPKI of the ECDSA P-256 key the private Cloud repo signs its UI bundle with: the build inlines it into the editor, and the "Cloud bundle key" step (`scripts/check-cloud-key.mjs`, tests: `npx vitest run apps/desktop/test/check-cloud-key.test.ts`) fails the run if it is set but not an importable P-256 key or not in the built `packages/ui/dist`. Without it the job summary says Cloud is off in this release, and the app never mounts the Cloud bundle.
 
 ## Auto-update
 
