@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
-import type { EditTask } from "./agent/types.js";
+import type { EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import type { FileDiff } from "./edit/diff.js";
 import { cleanupVariants, combineVariants, createVariants, regenerateVariant } from "./variants.js";

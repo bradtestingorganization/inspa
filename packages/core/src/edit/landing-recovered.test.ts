@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { FakeAgent } from "../agent/fake.js";
-import type { AgentAdapter, EditTask, RunOptions } from "../agent/types.js";
+import type { AgentAdapter, EditTask, RunOptions } from "@inspa/agents";
 import { defaultRunner, type CommandRunner } from "../handoff.js";
 import { handoffSession } from "../session/handoff.js";
 import { checkpoint, createSession } from "../session/session.js";

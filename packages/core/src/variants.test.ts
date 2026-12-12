@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
 import { slugify } from "./naming.js";
-import type { AgentAdapter, EditTask } from "./agent/types.js";
+import type { AgentAdapter, EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import { getFreePort, npmDevServer, waitForHttp } from "./devserver.js";
 import {

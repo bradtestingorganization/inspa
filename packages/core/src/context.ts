@@ -9,7 +9,7 @@
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { DesignToken, EditContext, MentionRefs } from "./agent/types.js";
+import type { DesignToken, EditContext, MentionRefs } from "@inspa/agents";
 import { describeMentions } from "@inspa/agents";
 
 /** Moved to `@inspa/agents` (#200) with the edit prompt, which builds on it. */

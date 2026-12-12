@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeHeadline } from "./fake.js";
 import { headlineFrom, MAX_HEADLINE, splitHeadline } from "@inspa/agents";
-import type { EditTask } from "./types.js";
+import type { EditTask } from "@inspa/agents";
 
 describe("headlines (#334)", () => {
   it("splits a `Headline:` first line off the agent's reply", () => {

@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FAKE_USAGE, FakeAgent } from "./agent/fake.js";
-import type { EditTask } from "./agent/types.js";
+import type { EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import {
   applyStep,

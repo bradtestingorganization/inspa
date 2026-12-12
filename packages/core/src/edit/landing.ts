@@ -92,7 +92,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import ts from "typescript";
-import type { EditContext, WriteExpectation } from "../agent/types.js";
+import type { EditContext, WriteExpectation } from "@inspa/agents";
 import { resolveInside } from "@inspa/agents";
 import { SCRATCH_DIR, SCRATCH_GITIGNORE } from "../scratch.js";
 import type { SourceLocation } from "../source.js";
