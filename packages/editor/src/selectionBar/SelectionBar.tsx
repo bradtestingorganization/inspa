@@ -328,6 +328,8 @@ export function SelectionBar(props: SelectionBarProps) {
         ...(t.source === "scene" ? { headers: framesRef.current.map((x) => headerLaneOnScreen(x, cam)) } : {}),
       });
       b.hidden = !p.visible;
+      // #1793: where the bar lands, for the overlay's tab to keep off it without reading layout every frame.
+      b.dataset.rect = `${Math.round(p.x)},${Math.round(p.y)},${b.offsetWidth},${b.offsetHeight}`;
       const key =
         t.source === "live"
           ? `${t.els.map((e) => `${e.frameId}|${e.src}|${e.nth}`).join(";")}|${curLikeAll ? "like" : "one"}`

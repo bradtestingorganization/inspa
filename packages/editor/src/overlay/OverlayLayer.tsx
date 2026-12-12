@@ -25,7 +25,7 @@ import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { type NoticeOffer, useOverlayCommands } from "./commands.js";
-import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, siblingOf, type BoxTree, type ChipAvoid } from "./hit.js";
+import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, siblingOf, type BoxTree, type ChipAvoid, TUCK_PX } from "./hit.js";
 import type { Rect } from "../selectionBar/barModel.js";
 import { announce } from "../regions.js";
 import {
@@ -405,12 +405,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         n.children.forEach(walk);
       };
       walk(idx);
-      const origin = el.getBoundingClientRect();
+      // The bar's own placement (SelectionBar writes it), so no layout is read per frame (the 50 ms long-task budget).
       const b = el.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
-      const br = b && !b.hidden ? b.getBoundingClientRect() : null;
-      const rootEl = el.parentElement;
-      const canvas = rootEl?.closest<HTMLElement>(".ed-canvas") ?? rootEl?.querySelector<HTMLElement>(".ed-canvas") ?? rootEl;
-      const bottom = rootEl && canvas ? rootEl.clientHeight - canvasSafeArea(canvas).bottom : undefined;
+      const [bx, by, bw, bh] = (b && !b.hidden ? (b.dataset.rect ?? "") : "").split(",").map(Number);
+      const br = bw ? { left: bx!, top: by!, width: bw, height: bh! } : null;
+      const origin = { left: 0, top: 0 };
+      const bottom = window.innerHeight;
       return {
         x: r.x,
         width: r.width,
@@ -542,7 +542,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
         // OV-9: while typing, the chip never covers the text: with no room above it goes below the box and the bar.
         // #1793: near the frame's top, the tab keeps off the element's own text (its first line) and off the bar.
-        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined, sel.length === 1 ? chipAvoid(sel[0]!, r, chip) : undefined);
+        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined, sel.length === 1 && (r.y - 4 - chipH < 0 || (frameTop !== undefined && r.y - frameTop < TUCK_PX)) ? chipAvoid(sel[0]!, r, chip) : undefined);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
