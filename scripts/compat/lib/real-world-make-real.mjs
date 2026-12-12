@@ -73,11 +73,14 @@ export function lineDelta(before, after) {
  * The verdict on one app's Make it real. `seen` is what the driver saw:
  *   { error?, infra?, noRouter?, newFiles, changed: [{ file, added, removed }], rendered, undoneFiles }
  * `newFiles`: app files that did not exist before; `changed`: files that existed and changed (generated trees aside);
- * `undoneFiles`: app files still different after one undo.
+ * `undoneFiles`: app files still different after one undo; `route`: the page's route when the product made it at
+ * another than the one asked for.
  */
-export function judgeMakeReal(seen, { route = MAKE_REAL_ROUTE } = {}) {
+export function judgeMakeReal(seen, { route: asked = MAKE_REAL_ROUTE } = {}) {
   if (!seen)
     return { ok: false, na: false, infra: false, error: "did not run" };
+  // The route the product says it made (`made.page.route`), else the one asked for.
+  const route = seen?.route ?? asked;
   if (seen.noRouter) return { ok: true, na: true, infra: false, error: null };
   const fail = (error) => ({
     ok: false,
@@ -127,7 +130,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function api(base, method, path, body, fetchFn) {
   const res = await fetchFn(new URL(path, base), {
     method,
-    headers: { "content-type": "application/json" },
+    // The Origin the editor's own page sends (the server only obeys its UI: packages/cli/src/guard.ts).
+    headers: { "content-type": "application/json", origin: new URL(base).origin },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = await res.json().catch(() => null);
@@ -207,6 +211,10 @@ export async function driveMakeReal({
       throw new Error(
         `make-real answered ${made.status}: ${made.body?.error ?? "no body"}`,
       );
+    // The page's route as the product made it (the router decides; it may not be the one asked for).
+    const page = made.body?.made?.page;
+    if (page?.route && page.route !== route) seen.route = page.route;
+    const at = seen.route ?? route;
     const after = snapshotSources(appDir);
     for (const file of changedSources(before, after)) {
       if (GENERATED.test(file)) continue;
@@ -227,9 +235,9 @@ export async function driveMakeReal({
         });
     }
     log(
-      `make it real made ${seen.newFiles.join(", ") || "no page"}${seen.changed.length ? `, changed ${seen.changed.map((c) => c.file).join(", ")}` : ""}`,
+      `make it real made ${seen.newFiles.join(", ") || "no page"} at ${at}${seen.changed.length ? `, changed ${seen.changed.map((c) => c.file).join(", ")}` : ""}`,
     );
-    seen.rendered = await render(new URL(route, devUrl).toString());
+    seen.rendered = await render(new URL(at, devUrl).toString());
     const undo = await api(url, "POST", "/api/undo", undefined, fetchFn);
     if (undo.status !== 200)
       throw new Error(
