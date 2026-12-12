@@ -24,7 +24,12 @@
  *   #243 lands. Not with `branch` or `option`.
  * - `cache=only` (load perf): answer from the cache or not at all (404), and take the shot later, when no shot has
  *   been asked for a while (`backgroundIdleMs`): the canvas asks this way as it opens, so the headless browser never
- *   competes with the screens' own frames loading, and the next start finds the shots on disk.
+ *   competes with the screens' own frames loading, and the next start finds the shots on disk. A cold first open
+ *   (#1631) has no shot kept, so the first `eagerMisses` misses of this project's app (default 4) are shot at once and
+ *   answered when the shot is done (a 404 if it fails): a new user's first tiles do not wait for the canvas's boot
+ *   window. At most `concurrency` requests are held at a time, so they never take the editor's connections.
+ * - `warm` (#1631): as the API starts, the screenshot browser opens and loads the app's `/` once, so the dev server's
+ *   first-load work (a cold Vite's dependency bundling and transforms) is done before the first tile is asked for.
  *
  * Load perf: shots are kept on disk (`<root>/.inspa/cache/shots/`, when the API has a project root), keyed by the
  * request and a fingerprint of the project's source files (`sourceFingerprint`: every file's path, size and mtime), so
@@ -104,6 +109,10 @@ export interface CanvasShotApiOptions {
   concurrency?: number;
   /** `cache=only` misses are shot once no shot was asked for this long, in ms (default 3000). */
   backgroundIdleMs?: number;
+  /** How many `cache=only` misses of this project's app are shot at once and held until done (default 4, #1631). */
+  eagerMisses?: number;
+  /** Load the app's `/` in the screenshot browser as the API starts (#1631); off by default and with an injected `shoot`. */
+  warm?: boolean;
 }
 
 /** An option (variant) to shoot: where its dev server runs and the folder its source is in. */
@@ -143,6 +152,8 @@ export interface FrameShots {
 }
 
 export const MIN_SHOT_SIDE = 100;
+/** The viewport the warm-up loads the app in (#1631): only the page load matters, not the picture. */
+const WARM_SIZE = { width: 1280, height: 800 };
 export const MAX_SHOT_SIDE = 4000;
 const THEME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** A variant id: `dense-pill-a` (core `slugify` plus a letter). */
@@ -287,6 +298,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const limit = limiter(concurrency);
   const diskDir = opts.root ? path.join(opts.root, SHOT_CACHE_DIR) : null;
   const idleMs = opts.backgroundIdleMs ?? 3000;
+  let eager = Math.max(0, opts.eagerMisses ?? 4);
+  let held = 0;
   const pinnedState =
     opts.pinnedState ??
     (async (id: string) => {
@@ -466,6 +479,13 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     },
   };
 
+  // Warm-up (#1631): load the app once in the screenshot browser, so a cold dev server's first load is done early.
+  // close() closes the browser, which ends a warm-up still loading; nothing waits on its picture.
+  if (opts.warm && !opts.shoot) {
+    const req = frameRequest({ route: "/", width: WARM_SIZE.width, height: WARM_SIZE.height, theme: null, scheme: null });
+    void limit(() => (closed ? Promise.resolve(null) : shoot(req))).catch(() => undefined);
+  }
+
   const send = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, {
       "content-type": "application/json; charset=utf-8",
@@ -530,6 +550,14 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         let png: Buffer | null;
         if (q.cachedOnly) {
           png = await cached(key, kept);
+          // A cold first open (#1631): the first misses of this project's app are shot now, the request held until done.
+          if (!png && eager > 0 && held < concurrency && !q.state && !option && q.branch !== "main") {
+            eager--;
+            held++;
+            png = await get(key, kept, shot)
+              .catch(() => null)
+              .finally(() => held--);
+          }
           if (!png) {
             if (!cache.get(key)) later.set(key, { etag: kept, req: shot });
             touch();

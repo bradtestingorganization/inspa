@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { ScreenshotsUnavailableError } from "@inspa/core";
 import type { CanvasShotRequest, ShotOption } from "./canvas-shot-api.js";
-import { parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
+import { createCanvasShotApi, parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
@@ -277,20 +279,68 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     expect(other.status).toBe(200);
   });
 
-  it("cache=only answers 404 at once on a miss and takes the shot later, when the canvas has stopped asking", async () => {
+  it("cache=only shoots a cold first open's first misses at once (#1631), then answers 404 at once on a miss and takes the shot later", async () => {
     let shots = 0;
     const s = await startIn(project(), async () => (shots++, PNG));
+    // No shot is kept on a first open: its first four misses are shot now and answered when done.
+    for (const r of ["/e1", "/e2", "/e3", "/e4"]) {
+      const first = await get(s, `route=${r}&w=200&h=200&v=0&cache=only`);
+      expect(first.status).toBe(200);
+      expect(Buffer.from(await first.arrayBuffer())).toEqual(PNG);
+    }
+    expect(shots).toBe(4);
     const miss = await get(s, "route=/b&w=200&h=200&v=0&cache=only");
     expect(miss.status).toBe(404);
     expect(miss.headers.get("cache-control")).toBe("no-store");
-    expect(shots).toBe(0);
+    expect(shots).toBe(4);
     // The default background wait is 3 s.
-    for (let i = 0; i < 100 && shots === 0; i++) await new Promise((r) => setTimeout(r, 50));
-    expect(shots).toBe(1);
+    for (let i = 0; i < 100 && shots === 4; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(shots).toBe(5);
     const hit = await get(s, "route=/b&w=200&h=200&v=0&cache=only");
     expect(hit.status).toBe(200);
-    expect(shots).toBe(1);
+    expect(shots).toBe(5);
   }, 10_000);
+
+  it("holds at most `concurrency` cache=only misses at a time (#1631), and answers 404 when a held shot fails", async () => {
+    const release: (() => void)[] = [];
+    let fail = false;
+    const shoot = () =>
+      new Promise<Buffer>((resolve, reject) => {
+        if (fail) return reject(new Error("no browser"));
+        release.push(() => resolve(PNG));
+      });
+    const s = await startIn(project(), shoot);
+    const a = get(s, "route=/a&w=200&h=200&v=0&cache=only");
+    const b = get(s, "route=/b&w=200&h=200&v=0&cache=only");
+    for (let i = 0; i < 100 && release.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(release.length).toBe(2);
+    // Two are held (the default concurrency): a third miss is not held.
+    expect((await get(s, "route=/c&w=200&h=200&v=0&cache=only")).status).toBe(404);
+    for (const r of release.splice(0)) r();
+    expect((await a).status).toBe(200);
+    expect((await b).status).toBe(200);
+    // A held shot that fails answers like any miss.
+    fail = true;
+    expect((await get(s, "route=/d&w=200&h=200&v=0&cache=only")).status).toBe(404);
+  });
+
+  it("never holds a cache=only miss with eagerMisses 0, and doesn't warm up with an injected shooter", async () => {
+    let shots = 0;
+    const api = createCanvasShotApi({ appUrl: "http://127.0.0.1:5173/", shoot: async () => (shots++, PNG), eagerMisses: 0, warm: true });
+    const http = createServer((req, res) => {
+      if (!api.handle(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = http.address() as AddressInfo;
+      const res = await fetch(`http://127.0.0.1:${port}/api/canvas/shot?route=/a&w=200&h=200&v=0&cache=only`);
+      expect(res.status).toBe(404);
+      expect(shots).toBe(0);
+    } finally {
+      await api.close();
+      await new Promise((r) => http.close(r));
+    }
+  });
 
   it("parses cache=only, and nothing else", () => {
     expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200&cache=only"))).toMatchObject({ cachedOnly: true });
