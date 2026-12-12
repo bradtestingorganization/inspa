@@ -50,7 +50,8 @@ The quota is per token: the session's proxy spreads calls over more than one tok
 endpoints answered from a token at 200 used and one at 2000 used, each with its own reset). A token is told apart by
 its X-RateLimit-Reset; the last numbers seen per token are kept in quota.json in the cache, where the next run reads
 them before its first call. The floors apply to the token with the most left: a call waits only when every token seen
-is under 100, polling refuses only when every token seen is under 500. GraphQL, pr-diff and job logs are guarded and
+is under 100, polling refuses only when every token seen is under 500; a rate-limited 403 retries once at once (the
+proxy may answer from another token), then waits for that reply's own reset. GraphQL, pr-diff and job logs are guarded and
 logged too. `claim --lane` reads the open issues once and takes the status issue (drain), the dependencies and the
 todo tickets from that one read. api-calls also prints, per token, the highest X-RateLimit-Used seen: what every
 session on that token spent in its window, the number to post on #1605 (target: under 60% at peak).
@@ -312,6 +313,21 @@ def guard_quota() -> None:
               f"(#1605)", file=sys.stderr)
 
 
+def wait_for_reset(headers: dict) -> None:
+    """Sleep until a rate-limited reply's own X-RateLimit-Reset (one line saying so), then forget that token."""
+    try:
+        reset = int(headers["x-ratelimit-reset"])
+    except (KeyError, ValueError):
+        reset = int(time.time()) + 60
+    wait = max(0, reset - int(time.time())) + 1
+    print(f"board: GitHub REST quota at 0 on the token that answered; waiting {wait}s for its reset at "
+          f"{dt.datetime.fromtimestamp(reset, dt.timezone.utc):%H:%M:%S} UTC (#1605)", file=sys.stderr)
+    time.sleep(wait)
+    for k in [k for k, v in TOKENS.items() if k != "_loaded" and abs(int(v.get("reset") or 0) - reset) <= SAME_TOKEN_S]:
+        TOKENS.pop(k)
+    QUOTA["remaining"] = None
+
+
 def low_quota() -> bool:
     left = pool()[0]
     return left is not None and left < QUOTA_POLL_FLOOR
@@ -340,6 +356,7 @@ def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
         args += ["-H", f"If-None-Match: {cached['etag']}"]
     if body is not None:
         args += ["--input", "-"]
+    limited_before = False
     for attempt in range(4):
         guard_quota()
         r = subprocess.run(args, input=json.dumps(body) if body is not None else None, capture_output=True, text=True)
@@ -356,7 +373,12 @@ def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
             return None
         limited = status in (403, 429) and headers.get("x-ratelimit-remaining") == "0"
         if limited and attempt < 3:
-            continue  # guard_quota waits for the reset before the retry
+            # The first limited reply retries at once (another token may have room: guard_quota decides); a second
+            # one waits for that reply's own reset, since the proxy tends to keep a session on one token for minutes.
+            if limited_before:
+                wait_for_reset(headers)
+            limited_before = True
+            continue
         if any(s in r.stderr for s in ("502", "503", "timeout", "rate limit")) and attempt < 3:
             time.sleep(2 ** attempt * 3)
             continue

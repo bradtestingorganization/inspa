@@ -3303,6 +3303,19 @@ class RestQuota(unittest.TestCase):
         self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
         self.assertEqual(self.sleeps, [])
 
+    def test_a_second_rate_limited_403_waits_for_that_replys_reset(self):
+        reset = int(board.time.time()) + 600
+        pathlib.Path(self.tmp.name, "quota.json").write_text(
+            json.dumps({str(reset + 900): {"remaining": 3000, "reset": reset + 900}}))
+        limited = (1, gh_out(403, '{"message": "API rate limit exceeded"}', remaining=0, reset=reset),
+                   "gh: API rate limit exceeded (HTTP 403)")
+        self.replies = [limited, limited, (0, gh_out(200, '{"ok": 1}', reset=reset + 900), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertTrue(595 <= self.sleeps[0] <= 602, self.sleeps)
+        self.assertIn("waiting", self.err)
+        self.assertEqual(len(self.calls), 3)
+
     def test_the_next_run_knows_the_quota_before_its_first_call(self):
         reset = int(board.time.time()) + 120
         self.replies = [(0, gh_out(200, "{}", remaining=60, reset=reset), "")]
