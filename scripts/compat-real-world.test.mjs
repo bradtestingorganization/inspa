@@ -278,15 +278,15 @@ describe("matrix.mjs --real-world", () => {
     expect(readFileSync(join(out, "real-world", "fine", "dev.log"), "utf8")).toBe("fine log");
     const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
     expect(report).toContain("Real-world apps: 2/5 passed");
-    expect(report).toContain("| fine | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /about ok | - | pass |");
+    expect(report).toContain("| fine | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /about ok | - | - | pass |");
     expect(report).toContain(
-      "| noinstall | vite-react | `aaaaaaaaaaaa` | failed | - | - | - | **fail** (infra, install): install `npm ci` exited 1; retried once (first attempt: install: install `npm ci` exited 1) |",
+      "| noinstall | vite-react | `aaaaaaaaaaaa` | failed | - | - | - | - | **fail** (infra, install): install `npm ci` exited 1; retried once (first attempt: install: install `npm ci` exited 1) |",
     );
     expect(report).toContain(
-      "| badroute | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /gone 404 | - | **fail** (product, routes): route /gone: HTTP 404 |",
+      "| badroute | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /gone 404 | - | - | **fail** (product, routes): route /gone: HTTP 404 |",
     );
     expect(report).toContain(
-      "| flaky | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok | - | pass after a retry (first attempt: install: install `npm ci` exited 1) |",
+      "| flaky | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok | - | - | pass after a retry (first attempt: install: install `npm ci` exited 1) |",
     );
     expect(report).toContain(
       "Retried once for an infrastructure failure (checkout, install, setup or the dev server's start): noinstall (install), nostart (dev), flaky (install).",

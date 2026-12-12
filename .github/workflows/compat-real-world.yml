@@ -10,6 +10,11 @@
 # `canvas` entry then has the canvas opened on it (scripts/compat/lib/real-world-canvas.mjs): the built
 # `inspa --url <its dev server> --proxy` with the fake agent, a click that selects an element with a
 # source, and one direct text edit that must change only the entry's file (put back afterwards).
+# Once that edit landed, two fake-agent prompts on the same app (scripts/compat/lib/real-world-prompt.mjs,
+# CP-5 #1610): one with the entry's element selected, which must land in that element's file, show in
+# the frame and come back off with ⌘Z, and one with nothing selected and the first screen focused,
+# which must land in the screen's page (`canvas.prompt.page`, else the edit's file) and not the shell.
+# The table's Prompts column, next to Canvas, has both results per app.
 #
 # The canvas needs this repo built and Playwright's Chromium, hence `npm ci`, `npm run build` and the
 # browser install before the run. The steps before the canvas use only Node's own modules.
@@ -26,11 +31,11 @@
 # with the fixture matrix's compat-installs-* under the repository's 10 GB cache limit.
 #
 # An app whose checkout, install, setup or dev server start fails is retried once (infrastructure);
-# a route, canvas or edit failure is never retried (product). The table says which.
+# a route, canvas, edit or prompt failure is never retried (product). The table says which.
 #
 # Red on a full run of main (every app, on main), or a scheduled run that was cancelled (its time
 # limit): one bug per failing app, "compat real-world: <app> failing on main", in the lane that owns
-# the failure (canvas and direct edit: engine; the rest: platform), with its table row and the run
+# the failure (canvas, direct edit and prompts: engine; the rest: platform), with its table row and the run
 # link (`bug`, `todo`, `P2`, `lane:<lane>`), or a comment on that app's bug while it is open. A run
 # that stopped before any per-app result opens or comments on "compat real-world apps failing on main".
 #

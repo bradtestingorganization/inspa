@@ -11,6 +11,10 @@
 //    fake's open run plans whichever visible screen comes first (packages/agents/src/fake-open.ts), which is not
 //    something a nightly check can pin.
 //
+// A red prompt makes the app red: matrix.mjs keeps the verdict as the app's `prompts`, the report gets a Prompts column
+// next to the canvas's direct edit, and real-world-run.mjs `realWorldBugs` files the app's one bug in the engine lane
+// (stage `prompt`, product, never retried), under the same title as any other failure of that app.
+//
 // Which files count: the selected prompt expects the edit element's `source` file; the open prompt expects
 // `canvas.prompt.page` when the entry names one (the screen's page when the edit element lives in a component, as
 // astro's island does), else `canvas.edit.file`.
@@ -137,23 +141,6 @@ export function promptCell(verdict) {
   const part = (name, v) =>
     v.ok ? `${name} pass` : `${name} **fail**: ${v.error}`;
   return `${part("selected", verdict.selected)}; ${part("nothing selected", verdict.open)}`;
-}
-
-/**
- * A lane bug for a red prompt row, in the shape the real-world run's filer reads (CP-1 #1523: app, lane, kind,
- * stage, title, row). A prompt that landed in the wrong file is the agent path's fault: engine lane, product kind,
- * never retried. The title is the same as the app's other bugs, so a red app comments on its open bug, never a new one.
- */
-export function promptBug(app, verdict) {
-  if (!verdict || verdict.ok) return null;
-  return {
-    app: app.name,
-    lane: "engine",
-    kind: "product",
-    stage: "prompt",
-    title: `compat real-world: ${app.name} failing on main`,
-    row: `| ${app.name} | prompt | ${promptCell(verdict)} |`,
-  };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -466,5 +453,5 @@ export async function runPrompts(
   log(
     `${app.name}: prompts ${verdict.ok ? "passed" : `FAILED (${promptCell(verdict)})`}`,
   );
-  return { ...verdict, seen, bug: promptBug(app, verdict) };
+  return { ...verdict, seen };
 }

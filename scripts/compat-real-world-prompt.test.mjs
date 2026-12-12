@@ -13,11 +13,15 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { validateCanvas } from "./compat/lib/real-world-canvas.mjs";
 import {
+  failureKind,
+  realWorldBugs,
+  renderRealWorldReport,
+} from "./compat/lib/real-world-run.mjs";
+import {
   changedSources,
   FAKE_OPEN_LINE,
   judgePrompts,
   OPEN_PROMPT,
-  promptBug,
   promptCell,
   promptTargets,
   restoreSources,
@@ -117,7 +121,6 @@ describe("judgePrompts", () => {
       open: { ok: true, error: null },
     });
     expect(promptCell(v)).toBe("selected pass; nothing selected pass");
-    expect(promptBug(app(), v)).toBeNull();
   });
   it("a planted failure, the selected prompt landing in the wrong file, turns the app red", () => {
     const seen = good();
@@ -161,21 +164,66 @@ describe("judgePrompts", () => {
   });
 });
 
-describe("promptBug", () => {
-  it("files one engine bug per red app, titled like the app's other bugs so a second red comments instead of duplicating", () => {
+// What matrix.mjs keeps for an app whose canvas passed and whose prompts ran (record.prompts).
+const record = (verdict, over = {}) => ({
+  name: "demo",
+  framework: "astro-react",
+  sha: "0123456789abcdef",
+  ok: verdict.ok,
+  error: verdict.ok ? null : `prompt: ${promptCell(verdict)}`,
+  checkout: { ok: true },
+  install: { ok: true, cached: true },
+  dev: { ok: true, readyMs: 1200 },
+  routes: [{ route: "/", ok: true, status: 200 }],
+  canvas: { ok: true, sources: { exact: 1, total: 1 } },
+  prompts: { ok: verdict.ok, selected: verdict.selected, open: verdict.open },
+  ...over,
+});
+
+describe("a red prompt in the nightly report and bugs", () => {
+  it("is a product failure at stage prompt, never infra (so never retried), owned by the engine lane", () => {
     const seen = good();
     seen.selected.changedFiles = ["src/App.tsx"];
-    const bug = promptBug(app(), judgePrompts(seen, TARGETS));
-    expect(bug).toEqual({
+    const r = record(judgePrompts(seen, TARGETS));
+    expect(failureKind(r)).toEqual({ kind: "product", stage: "prompt" });
+    const bugs = realWorldBugs([r]);
+    expect(bugs).toHaveLength(1);
+    expect(bugs[0]).toMatchObject({
       app: "demo",
       lane: "engine",
       kind: "product",
       stage: "prompt",
       title: "compat real-world: demo failing on main",
-      row: "| demo | prompt | selected **fail**: landed in src/App.tsx, not src/Page.tsx; nothing selected pass |",
     });
-    // Same red twice: the same title, so the filer's lookup finds the open issue.
-    expect(promptBug(app(), judgePrompts(seen, TARGETS)).title).toBe(bug.title);
+    expect(bugs[0].row).toContain(
+      "selected **fail**: landed in src/App.tsx, not src/Page.tsx; nothing selected pass",
+    );
+  });
+  it("files one bug per app however many stages failed, under the title a still-red app is found by", () => {
+    const seen = good();
+    seen.selected.changedFiles = ["src/App.tsx"];
+    seen.open.changedFiles = ["src/layouts/Layout.tsx"];
+    const red = record(judgePrompts(seen, TARGETS));
+    const bugs = realWorldBugs([red, record(judgePrompts(good(), TARGETS), { name: "other" })]);
+    expect(bugs.map((b) => b.title)).toEqual(["compat real-world: demo failing on main"]);
+    // Same red the next night: the same title, so the filer comments on the open issue.
+    expect(realWorldBugs([red])[0].title).toBe(bugs[0].title);
+  });
+  it("puts a Prompts column next to the canvas's direct edit, and a total of prompts that landed", () => {
+    const seen = good();
+    seen.open.changedFiles = ["src/layouts/Layout.tsx"];
+    const report = renderRealWorldReport([
+      record(judgePrompts(good(), TARGETS)),
+      record(judgePrompts(seen, TARGETS), { name: "red" }),
+      record(judgePrompts(good(), TARGETS), { name: "no-canvas", canvas: null, prompts: null }),
+    ]);
+    expect(report).toContain("| Routes | Canvas | Prompts | Outcome |");
+    expect(report).toContain("Prompts: 3/4 landed in the expected file across 2 app(s)");
+    expect(report).toContain("| pass (1/1 exact) | selected pass; nothing selected pass | pass |");
+    expect(report).toContain(
+      "| selected pass; nothing selected **fail**: landed in src/layouts/Layout.tsx, not src/Page.tsx | **fail** (product, prompt):",
+    );
+    expect(report).toMatch(/\| no-canvas \|.*\| - \| - \| pass \|/);
   });
 });
 
@@ -253,14 +301,13 @@ describe("runPrompts", () => {
     });
     expect(stop).toHaveBeenCalledWith(child);
     expect(r.ok).toBe(true);
-    expect(r.bug).toBeNull();
     // The checkout is put back for the next run.
     expect(readFileSync(join(dir, "src/pages/index.astro"), "utf8")).toBe(
       FILES["src/pages/index.astro"],
     );
   });
 
-  it("a planted wrong-file open run turns the app red with one bug, and the checkout is still restored", async () => {
+  it("a planted wrong-file open run turns the app red, and the checkout is still restored", async () => {
     const dir = fresh(FILES);
     const drive = async ({ appDir }) => {
       writeFileSync(
@@ -286,11 +333,6 @@ describe("runPrompts", () => {
     expect(r.open.error).toBe(
       "landed in src/layouts/Layout.astro, not src/pages/index.astro",
     );
-    expect(r.bug).toMatchObject({
-      app: "demo",
-      lane: "engine",
-      stage: "prompt",
-    });
     expect(readFileSync(join(dir, "src/layouts/Layout.astro"), "utf8")).toBe(
       FILES["src/layouts/Layout.astro"],
     );

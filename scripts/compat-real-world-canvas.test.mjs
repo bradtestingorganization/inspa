@@ -219,6 +219,11 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
             }
           : { ok: true, error: null, firstSelectableMs: 2000, sources: { exact: 1, total: 2 }, changedFiles: ["src/Counter.tsx"], log: "inspa drawn" };
       },
+      // The prompt stage (#1610): both prompts pass unless a test plants a failure.
+      prompts: async (a, appDirArg, url) => {
+        ran.push([`${a.name}:prompts`, appDirArg, url]);
+        return { ok: true, selected: { ok: true, error: null }, open: { ok: true, error: null }, seen: {} };
+      },
       lock: async () => () => {},
     };
     return { deps, ran };
@@ -237,6 +242,7 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     const code = await realWorldMain(parseArgs(["--real-world", "all", "--out", out]), deps).finally(() => stdout.mockRestore());
     expect(code).toBe(1);
     expect(ran.filter(([name]) => name === "stray")).toHaveLength(1);
+    expect(ran.filter(([name]) => name === "stray:prompts")).toHaveLength(0);
     const stray = JSON.parse(readFileSync(join(out, "real-world", "stray", "result.json"), "utf8"));
     expect(stray).toMatchObject({ ok: false, error: "canvas: page.click: Target closed", dev: { ok: true }, canvas: { ok: false } });
     expect(stray.retried).toBeUndefined();
@@ -250,8 +256,10 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const code = await realWorldMain(parseArgs(["--real-world", "all", "--out", out]), deps).finally(() => stdout.mockRestore());
     expect(code).toBe(1);
+    // The prompts run only after a canvas whose direct edit landed.
     expect(ran).toEqual([
       ["drawn", "/cache/drawn", "http://localhost:4321"],
+      ["drawn:prompts", "/cache/drawn", "http://localhost:4321"],
       ["stray", "/cache/stray", "http://localhost:4321"],
     ]);
     const read = (name) => JSON.parse(readFileSync(join(out, "real-world", name, "result.json"), "utf8"));
@@ -262,10 +270,12 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     expect(readFileSync(join(out, "real-world", "drawn", "inspa.log"), "utf8")).toBe("inspa drawn");
     const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
     expect(report).toContain("Real-world apps: 2/3 passed");
-    expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | pass |");
-    expect(report).toContain("| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | pass |");
+    expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | - | pass |");
     expect(report).toContain(
-      "| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed (1/2 exact) | **fail** (product, canvas): canvas: the edit also changed src/App.tsx",
+      "| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | selected pass; nothing selected pass | pass |",
+    );
+    expect(report).toContain(
+      "| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed (1/2 exact) | - | **fail** (product, canvas): canvas: the edit also changed src/App.tsx",
     );
     expect(report).toContain("Exact selection: 2/4 elements across 2 app(s)");
     // A canvas or edit failure is never retried, and its bug goes to the engine lane.
@@ -274,6 +284,59 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
       expect.objectContaining({ app: "stray", lane: "engine", kind: "product", stage: "canvas", title: "compat real-world: stray failing on main" }),
     ]);
     expect(report).toContain("Canvas not run (no canvas entry yet, or the run stopped before it): plain.");
+  });
+
+  it("a planted wrong-file prompt turns the app red, is never retried, and files one engine bug for the app", async () => {
+    const { deps, ran } = setup();
+    deps.prompts = async (a, ...rest) => {
+      ran.push([`${a.name}:prompts`, ...rest.slice(0, 2)]);
+      const open = { ok: false, error: "landed in src/layouts/Layout.astro, not src/pages/index.astro" };
+      return { ok: false, selected: { ok: true, error: null }, open, seen: {} };
+    };
+    const out = fresh();
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const code = await realWorldMain(parseArgs(["--real-world", "drawn", "--out", out]), deps).finally(() => stdout.mockRestore());
+    expect(code).toBe(1);
+    expect(ran.filter(([name]) => name === "drawn:prompts")).toHaveLength(1);
+    const drawn = JSON.parse(readFileSync(join(out, "real-world", "drawn", "result.json"), "utf8"));
+    expect(drawn).toMatchObject({
+      ok: false,
+      error: "prompt: selected pass; nothing selected **fail**: landed in src/layouts/Layout.astro, not src/pages/index.astro",
+      canvas: { ok: true },
+      prompts: { ok: false, open: { ok: false } },
+    });
+    expect(drawn.retried).toBeUndefined();
+    const bugs = JSON.parse(readFileSync(join(out, "real-world", "bugs.json"), "utf8"));
+    expect(bugs).toEqual([
+      expect.objectContaining({ app: "drawn", lane: "engine", kind: "product", stage: "prompt", title: "compat real-world: drawn failing on main" }),
+    ]);
+    const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
+    expect(report).toContain("Prompts: 1/2 landed in the expected file across 1 app(s)");
+    expect(report).toContain("| **fail** (product, prompt): prompt: selected pass; nothing selected **fail**");
+  });
+
+  it("a prompt stage that throws is a red prompt row, never a retry or a canvas failure", async () => {
+    const { deps } = setup();
+    deps.prompts = async () => {
+      throw new Error("browser crashed\nstack");
+    };
+    const out = fresh();
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await realWorldMain(parseArgs(["--real-world", "drawn", "--out", out]), deps).finally(() => stdout.mockRestore());
+    const drawn = JSON.parse(readFileSync(join(out, "real-world", "drawn", "result.json"), "utf8"));
+    expect(drawn).toMatchObject({ ok: false, error: "prompt: inspa: browser crashed", canvas: { ok: true }, prompts: { ok: false } });
+    expect(drawn.retried).toBeUndefined();
+    const bugs = JSON.parse(readFileSync(join(out, "real-world", "bugs.json"), "utf8"));
+    expect(bugs.map((b) => [b.app, b.lane, b.stage])).toEqual([["drawn", "engine", "prompt"]]);
+  });
+
+  it("--no-prompts stops after the canvas's direct edit, and goes only with --real-world", async () => {
+    const { deps, ran } = setup();
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const code = await realWorldMain(parseArgs(["--real-world", "drawn", "--no-prompts", "--out", fresh()]), deps).finally(() => stdout.mockRestore());
+    expect(code).toBe(0);
+    expect(ran).toEqual([["drawn", "/cache/drawn", "http://localhost:4321"]]);
+    expect(() => parseArgs(["--no-prompts"])).toThrow(UsageError);
   });
 
   it("--no-canvas stops after the routes, and goes only with --real-world", async () => {
