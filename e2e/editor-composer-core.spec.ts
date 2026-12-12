@@ -790,7 +790,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.keyboard.up("Control");
       await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill", { timeout: 3000 });
     }).toPass({ timeout: 30_000 });
-    await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
+    await expect(page.getByTestId("composer-target")).toHaveText(/^StatusPill · \d+$/);
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
     await page.keyboard.type("Softer pill");

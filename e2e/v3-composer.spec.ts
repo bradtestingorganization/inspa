@@ -95,7 +95,8 @@ async function selectPill(page: Page) {
   }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByTestId("composer-target")).toHaveText("StatusPill", { timeout: 15_000 });
+  // CM-3 (#1310): the chip reads the like-this count the overlay publishes (layers/matchingCount.ts likeThisCount).
+  await expect(page.getByTestId("composer-target")).toHaveText(/^StatusPill · \d+$/, { timeout: 15_000 });
 }
 
 test("T-CM-06: one island, centred in the free canvas, 12 px off the bottom, 52 px tall; panel and inspector re-centre it", async ({ page }) => {
@@ -386,6 +387,30 @@ test("T-CM-13: ⌘↵ makes three options; the composer becomes the decide strip
   await expect(options.nth(0)).toHaveAttribute("aria-checked", "true");
   // Three option frames right of the original.
   await expect(page.locator('[data-frame^="option-"]')).toHaveCount(3, { timeout: 60_000 });
+  // #1310 (audit #1299 saw "Option A" printed over Settings): no option frame covers another frame, and no frame
+  // header's words (name, route, chips) touch another header's.
+  const layout = await page.evaluate(() => {
+    const rect = (e: Element) => {
+      const b = e.getBoundingClientRect();
+      return { x: b.left, y: b.top, r: b.right, b: b.bottom };
+    };
+    const frames = Array.from(document.querySelectorAll<HTMLElement>(".ed-fr[data-frame]")).map((e) => ({ id: e.dataset.frame!, ...rect(e) }));
+    const words = Array.from(document.querySelectorAll('[data-testid="editor-frame-header"]')).map((h) =>
+      Array.from(h.children).filter((c) => (c.textContent ?? "").trim()).map((c) => ({ text: c.textContent!.trim(), ...rect(c) })),
+    );
+    return { frames, words };
+  });
+  type R = { x: number; y: number; r: number; b: number };
+  const meets = (a: R, b: R) => a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
+  for (const o of layout.frames.filter((f) => f.id.startsWith("option-")))
+    for (const f of layout.frames) if (f.id !== o.id) expect(meets(o, f), `${o.id} covers ${f.id}`).toBe(false);
+  expect(layout.words.length).toBeGreaterThanOrEqual(4);
+  layout.words.forEach((hw, i) =>
+    layout.words.forEach((other, j) => {
+      if (j <= i) return;
+      for (const a of hw) for (const b of other) expect(meets(a, b), `"${a.text}" overprints "${b.text}"`).toBe(false);
+    }),
+  );
   // 2 previews B: B checked, its frame selected and the others dimmed; the ring glides onto B.
   await page.mouse.click(5, 450);
   await page.keyboard.press("2");

@@ -95,7 +95,7 @@ async function selectPill(page: Page) {
   }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByTestId("composer-target")).toHaveText("StatusPill", { timeout: 15_000 });
+  await expect(page.getByTestId("composer-target")).toHaveText(/^StatusPill · \d+$/, { timeout: 15_000 });
 }
 
 const pile = (page: Page) => page.locator('[data-frame="s1"]').getByTestId("explore-pile");
