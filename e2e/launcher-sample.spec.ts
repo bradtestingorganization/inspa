@@ -1,49 +1,55 @@
-// ON-5 (#1393), part 2: Try it on a sample app. The launcher home has a row under Open a project that opens the sample
+// ON-5 (#1393, #1640): Try it on a sample app. The launcher home has a row under Open a project that opens the sample
 // through the shell's own open (set-up steps, then the editor):
 //   - the row is drawn when the launcher names a sample, with light and dark screenshots for the polish pass;
 //   - one click asks the launcher for the person's own copy and lands on the canvas with the sample's screen.
-// The launcher's sample route (GET/POST /api/launcher/sample) is engine's #1640 and isn't on main yet, so the page's
-// calls to it are answered here: GET names Ledgerly, POST answers a copy of examples/ledgerly made the way every e2e
-// copy is (makeDemoCopy: its own git repo, node_modules resolving from the repo). Everything after the POST is the real
-// launcher: set-up steps, the dev server, the editor. When #1640 lands, drop the `page.route` and open the real copy
-// (and assert AC1's 10 s on it).
+// The launcher's sample route (GET/POST /api/launcher/sample, #1640) is the real one: GET finds examples/ledgerly in
+// this repo, POST copies it into the launcher's projects folder (INSPA_PROJECTS_DIR). That folder is under examples/,
+// like every e2e demo copy, so the copy's packages resolve from the repo and the install step has nothing to do. The
+// page's POST goes through to the route; the test only gives the copy it answers a saved one-screen canvas
+// (seedWorkspace) before the page opens it, as every spec about something other than the first run does.
+import { mkdtempSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { expectInApp, makeDemoCopy, removeDir, seedWorkspace } from "./helpers.js";
+import { expectInApp, product, removeDir, seedWorkspace } from "./helpers.js";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 
 const SCREEN = "[data-frame] iframe";
 
 let launcher: E2eLauncher;
-let copy = "";
+let projects = "";
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
-  copy = makeDemoCopy(".e2e-launcher-sample-");
-  seedWorkspace(copy);
-  launcher = await startLauncher();
+  projects = mkdtempSync(join(product, "examples", ".e2e-launcher-sample-"));
+  launcher = await startLauncher({ env: { INSPA_PROJECTS_DIR: projects, INSPA_DESKTOP_SAMPLE: undefined } });
 });
 
 test.afterAll(async () => {
   await launcher?.close();
-  if (copy) await removeDir(copy);
+  if (projects) await removeDir(projects);
 });
 
-/** Answers the page's calls to the sample route the way #1640 will, and counts the copies asked for. */
-async function stubSample(page: Page): Promise<{ posts: () => number }> {
+/** Lets the page's POST through to the real route, seeds the copy it answers, and counts the copies asked for. */
+async function seedSample(page: Page): Promise<{ posts: () => number; path: () => string }> {
   let posts = 0;
+  let made = "";
   await page.route("**/api/launcher/sample", async (route) => {
-    if (route.request().method() === "POST") {
-      posts++;
-      await route.fulfill({ json: { path: copy, name: "Ledgerly" } });
-    } else await route.fulfill({ json: { sample: { name: "Ledgerly" } } });
+    if (route.request().method() !== "POST") return route.continue();
+    posts++;
+    const response = await route.fetch();
+    const body = (await response.json()) as { path?: string };
+    if (body.path) {
+      made = body.path;
+      seedWorkspace(body.path);
+    }
+    await route.fulfill({ response });
   });
-  return { posts: () => posts };
+  return { posts: () => posts, path: () => made };
 }
 
 for (const scheme of ["light", "dark"] as const) {
   test(`the row sits under Open a project (${scheme})`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await stubSample(page);
     await page.goto(launcher.url);
     const row = page.getByTestId("launcher-sample");
     await expect(row).toBeVisible();
@@ -67,7 +73,6 @@ for (const scheme of ["light", "dark"] as const) {
 test("the row at 2x, with reduced motion", async ({ browser }, info) => {
   const context = await browser.newContext({ deviceScaleFactor: 2, reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
-  await stubSample(page);
   await page.goto(launcher.url);
   const row = page.getByTestId("launcher-sample");
   await expect(row.getByRole("button", { name: "Open Ledgerly" })).toBeVisible();
@@ -77,7 +82,7 @@ test("the row at 2x, with reduced motion", async ({ browser }, info) => {
 
 test("one click opens the sample from the launcher to the canvas", async ({ page }) => {
   test.setTimeout(180_000);
-  const sample = await stubSample(page);
+  const sample = await seedSample(page);
   await page.goto(launcher.url);
   const started = Date.now();
   const button = page.getByRole("button", { name: "Open Ledgerly" });
@@ -85,11 +90,14 @@ test("one click opens the sample from the launcher to the canvas", async ({ page
   await page.keyboard.press("Enter");
   await page.waitForURL((url) => !url.href.startsWith(launcher.url), { timeout: 120_000 });
   expect(sample.posts()).toBe(1);
+  // The person's own copy, in the projects folder: the only folder there.
+  expect(sample.path()).toBe(join(projects, "ledgerly"));
+  expect(readdirSync(projects)).toEqual(["ledgerly"]);
   await expectInApp(
     page,
     () => expect(page.frameLocator(SCREEN).first().getByText("Ledgerly", { exact: true }).first()).toBeVisible({ timeout: 10_000 }),
     120_000,
     SCREEN,
   );
-  test.info().annotations.push({ type: "launcher to canvas", description: `${Date.now() - started} ms (installed copy)` });
+  test.info().annotations.push({ type: "launcher to canvas", description: `${Date.now() - started} ms (copy made by the route)` });
 });

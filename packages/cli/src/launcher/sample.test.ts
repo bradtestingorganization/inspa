@@ -27,7 +27,15 @@ function template(dir = path.join(tmp, "template")): string {
       name: "ledgerly",
       private: true,
       type: "module",
-      scripts: { predev: "node scripts/build-plugin.mjs", dev: "vite", prebuild: "node scripts/build-plugin.mjs", build: "vite build", pretypecheck: "node scripts/build-plugin.mjs", typecheck: "tsc", pretest: "echo keep" },
+      scripts: {
+        predev: "node scripts/build-plugin.mjs",
+        dev: "vite",
+        prebuild: "node scripts/build-plugin.mjs",
+        build: "vite build",
+        pretypecheck: "node scripts/build-plugin.mjs",
+        typecheck: "tsc",
+        pretest: "echo keep",
+      },
       dependencies: { react: "^19.2.0" },
       devDependencies: { "@inspa/vite-plugin": "*", vite: "^8.0.0" },
     }),
@@ -91,7 +99,9 @@ describe("samplePackageJson", () => {
     expect(out.devDependencies!["@inspa/vite-plugin"]).toBe("^0.2.0");
     expect(Object.keys(out.scripts!)).toEqual(["dev", "build", "typecheck", "pretest"]);
     // The desktop template has no plugin listed (its setup.mjs copied it in): the copy lists it, so install gets it.
-    expect((samplePackageJson({ name: "ledgerly", dependencies: { react: "19.3.1" } }, "^0.2.0").devDependencies as Record<string, string>)["@inspa/vite-plugin"]).toBe("^0.2.0");
+    expect(
+      (samplePackageJson({ name: "ledgerly", dependencies: { react: "19.3.1" } }, "^0.2.0").devDependencies as Record<string, string>)["@inspa/vite-plugin"],
+    ).toBe("^0.2.0");
   });
 });
 

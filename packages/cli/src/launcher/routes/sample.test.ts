@@ -21,7 +21,10 @@ describe("launcher sample route", () => {
     writeFileSync(file, text);
   };
   const call = async (method: "GET" | "POST") => {
-    const res = await fetch(new URL("/api/launcher/sample", server.url), { method, headers: { "content-type": "application/json", "x-inspa-token": server.token } });
+    const res = await fetch(new URL("/api/launcher/sample", server.url), {
+      method,
+      headers: { "content-type": "application/json", "x-inspa-token": server.token },
+    });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
 
@@ -33,7 +36,12 @@ describe("launcher sample route", () => {
     server = await startLauncherServer({
       port: 0,
       version: "0.2.0",
-      sessions: { open: async (folder) => ({ root: folder, editorUrl: "http://127.0.0.1:4500/", pid: 1 }), list: () => [], stop: async () => false, closeAll: async () => {} },
+      sessions: {
+        open: async (folder) => ({ root: folder, editorUrl: "http://127.0.0.1:4500/", pid: 1 }),
+        list: () => [],
+        stop: async () => false,
+        closeAll: async () => {},
+      },
     });
   });
   afterEach(async () => {
