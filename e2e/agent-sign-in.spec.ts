@@ -43,7 +43,9 @@ test("Sign in runs the agent's own login; the composer connects with no reload",
   await page.keyboard.press("ControlOrMeta+k");
   const noAgent = page.getByTestId("composer-noagent");
   await expect(noAgent).toBeVisible({ timeout: 15_000 });
-  await expect(noAgent).toContainText("Not signed in");
+  // The row says the agent's own sign-in hint verbatim (#1438): for the fake agent, the daemon's signInInfo fix.
+  await expect(page.getByTestId("composer-agent")).toHaveText("No agent");
+  await expect(page.getByTestId("composer-signin-fix")).toHaveText(`Delete ${failFile} (INSPA_FAKE_FAIL_FILE), then check again.`);
   await page.screenshot({ path: info.outputPath("signin-before.png") });
   // A marker a reload would wipe.
   await page.evaluate(() => ((window as unknown as { __noReload?: number }).__noReload = 1));
