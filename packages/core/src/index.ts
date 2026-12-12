@@ -162,6 +162,7 @@ export * from "./tickets.js";
 export * from "./token-model.js";
 export * from "./token-refs.js";
 export * from "./token-themes.js";
+export * from "./token-usage.js";
 export * from "./tokens-write.js";
 export * from "./try-agent.js";
 export * from "./user-settings.js";
