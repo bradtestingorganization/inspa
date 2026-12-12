@@ -145,4 +145,19 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   await expect.poll(() => app$.locator("html").evaluate((el) => el.style.length), { timeout: 5_000 }).toBe(0);
   await expect.poll(() => bgs(`.invoice-table .pill--${cls}`), { timeout: 15_000 }).toEqual(["rgb(18, 52, 86)"]);
   expect(await bgs(`.invoice-table .pill:not(.pill--${cls})`)).toEqual(others);
+
+  // Polish evidence only: Edit token in dark at 1024 and light at 1280 (V3-12 widths).
+  if (process.env.INSPA_POLISH_DIR) {
+    for (const [scheme, width] of [["dark", 1024], ["light", 1280]] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 800 });
+      await fill.locator("input").click({ modifiers: ["Alt"] });
+      await expect(picker).toBeVisible();
+      await page.getByTestId("editor-tokpick-edit").click();
+      await expect(page.getByTestId("editor-tokpick-editform")).toBeVisible();
+      await page.screenshot({ path: join(process.env.INSPA_POLISH_DIR, `tk2-edit-token-${scheme}-${width}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(picker).toBeHidden();
+    }
+  }
 });
