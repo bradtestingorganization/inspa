@@ -395,6 +395,9 @@ test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light
   page,
 }, info) => {
   test.setTimeout(180_000);
+  // Each window size starts from a fresh editor: the Screens panel opened at 1440 is remembered (Rail.tsx), and at 1024
+  // it covers the Invoices frame's header and its Status column.
+  await page.addInitScript(() => localStorage.removeItem("inspa:open-panel"));
   const dir = process.env.INSPA_POLISH_DIR;
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
