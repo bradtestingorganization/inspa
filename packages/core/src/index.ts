@@ -69,6 +69,7 @@ export * from "./edit/hold-step.js";
 export * from "./edit/insert.js";
 export * from "./edit/link.js";
 export * from "./edit/mark-intentional.js";
+export * from "./edit/motion.js";
 export * from "./edit/move.js";
 export * from "./edit/props.js";
 export * from "./edit/rename-token.js";
