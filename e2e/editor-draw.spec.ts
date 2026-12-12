@@ -912,7 +912,7 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
     await expect(row).toContainText(key!);
     await expect(row).toHaveAttribute(
       "title",
-      new RegExp(`\\(${key!.replace(/[\]\[]/g, "\\$&")}\\)$`),
+      new RegExp(`\\(${key!.replace(/[[\]]/g, "\\$&")}\\)$`),
     );
   }
   await page.keyboard.press("ControlOrMeta+a");
