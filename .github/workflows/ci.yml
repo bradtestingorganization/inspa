@@ -77,6 +77,13 @@ jobs:
       # packages/core/dist/draft-imports-cli.js), not inside `npm run lint`, which a clean clone runs with no dist.
       - name: draft imports
         run: node scripts/draft-imports-all.mjs
+      # inspa eval's checker (#1528, QH-2): the fake agent runs the scripted tasks of scripts/eval/tasks.json on a copy
+      # of Ledgerly and check.mjs scores them; hand-made bad runs must fail. After the build (it imports
+      # packages/core/dist). Fake agent only: check.mjs refuses any other, and a real run is the founder's (#613).
+      - name: eval checker self-test
+        run: node scripts/eval/check.mjs --self-test
+        env:
+          INSPA_AGENT: fake
       - run: npm run lint
       - run: npm run typecheck:built
       # Affected-only unit tests (#674): vitest for the workspaces the PR touches (HEAD^1..HEAD), the ones whose tests
