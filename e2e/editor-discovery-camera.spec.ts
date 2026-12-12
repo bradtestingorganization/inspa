@@ -56,7 +56,8 @@ test("a cold first open fits once; a screen found later never moves the camera; 
     // The first-open link scan's hidden frame (hostPages.ts scanLinks): removed once the scan is done.
     const flags = window as unknown as { __scanDone?: boolean };
     new MutationObserver((records) => {
-      for (const r of records) for (const n of Array.from(r.removedNodes)) if (n instanceof HTMLIFrameElement && n.getAttribute("aria-hidden") === "true") flags.__scanDone = true;
+      for (const r of records)
+        for (const n of Array.from(r.removedNodes)) if (n instanceof HTMLIFrameElement && n.getAttribute("aria-hidden") === "true") flags.__scanDone = true;
     }).observe(document, { subtree: true, childList: true });
     new MutationObserver(read).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style"] });
   });
