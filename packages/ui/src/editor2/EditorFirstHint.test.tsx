@@ -69,7 +69,7 @@ describe("first-edit hint", () => {
     act(() => view.getState().focusFrame(null));
     expect(hint.getAttribute("data-step")).toBe("step-in");
     // Zooming in to where the frames are live (40%) is in a screen too.
-    act(() => view.getState().setCamera({ x: 0, y: 0, zoom: 0.5 }));
+    act(() => view.getState().setCamera({ x: 0, y: 0, zoom: 0.5 }, "user"));
     expect(hint.getAttribute("data-step")).toBe("edit");
     act(() => session.getState().mirror({ steps: [{ n: 1, label: "Changed text", direct: true }], cur: 1 }));
     expect(screen.queryByTestId(HINT)).toBeNull();
