@@ -106,6 +106,28 @@ async function untilThumbs(ms: number) {
   }
 }
 
+/**
+ * Resolves with the first event of `type` (already heard, or heard from now on); fails past `ms`. The report is sent
+ * again only after the renders' debounce (`readyDebounceMs`), so a GET can show the thumbnails before it is.
+ */
+function untilEvent<T extends DaemonEvent["type"]>(type: T, ms: number): Promise<Extract<DaemonEvent, { type: T }>> {
+  const seen = events.find((e) => e.type === type);
+  if (seen) return Promise.resolve(seen as Extract<DaemonEvent, { type: T }>);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      off();
+      reject(new Error(`no ${type} after ${ms} ms`));
+    }, ms);
+    const off = bus.subscribe((f) => {
+      const e = f.event as DaemonEvent;
+      if (e.type !== type) return;
+      clearTimeout(timer);
+      off();
+      resolve(e as Extract<DaemonEvent, { type: T }>);
+    });
+  });
+}
+
 const landed = (route?: string) =>
   bus.publish({
     type: "step.added",
@@ -135,9 +157,10 @@ describe("state thumbnails (FR-3, #1456)", () => {
       expect(r.scaleTo).toEqual({ width: 264, height: 180 });
     }
     expect(shots.map((r) => new URL(r.url).searchParams.get("__inspa_state")).sort()).toEqual(["default", "no-invoices"]);
-    // The editor hears it: the report is sent again with the thumbnails.
-    const changed = events.filter((e) => e.type === "frames.states.changed");
-    expect(changed.length).toBeGreaterThan(0);
+    // The editor hears it: the report is sent again with the thumbnails (after the debounce, so wait for it).
+    const changed = await untilEvent("frames.states.changed", 3000);
+    expect(changed.frameId).toBe("invoices");
+    expect(changed.report.states.some((s) => s.thumbnail)).toBe(true);
   });
 
   it("a landed edit on the page changes the thumbnail URL; a hot reload doesn't", async () => {
