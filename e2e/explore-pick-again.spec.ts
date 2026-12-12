@@ -165,8 +165,8 @@ test("#1597: Brought back reads right in History; Pick A again sets B aside, one
   await expect(sheet).toBeVisible();
   const back = sheet.getByTestId("history-entry").filter({ hasText: "Brought back B · plans" });
   await expect(back).toHaveCount(1, { timeout: 15_000 });
-  await expect(back).toContainText("brought back");
-  await expect(back).not.toContainText(/\bpicked\b/);
+  // Stored as kind "pick", but nothing on the card says picked: the Why line reads "Brought back B".
+  await expect(back).not.toContainText(/picked/i);
   const backLine = back.getByTestId("history-pick");
   await expect(backLine).toContainText("Brought back B");
   await backLine.getByTestId("history-why-toggle").click();
