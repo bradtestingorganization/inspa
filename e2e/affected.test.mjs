@@ -553,28 +553,33 @@ group("e2e/affected.mjs", () => {
       });
 
       it("a file only some daemons load selects its loaders, the unmapped and new projects and smoke, not all", () => {
-        const LAUNCHER = "packages/cli/src/launcher/server.ts";
-        const map = withCommitted();
-        const sel = select([LAUNCHER], map, SHARED_CARVE_OUTS, at());
+        // Taken from the map, so a weekly refresh that moves the sets keeps this true: the first source some but not
+        // all mapped daemons load (launcher/* on the map of 12 Dec).
+        const mapped = Object.keys(committed.projects);
+        const all = [...new Set(mapped.flatMap((p) => committed.projects[p].loaded))].sort();
+        const partial = all.find((f) => /^packages\/(cli|core)\/src\/.+\.tsx?$/.test(f) && !/\.test\./.test(f) && holders(f).length < mapped.length);
+        expect(partial).toBeDefined();
+        const sel = select([partial], withCommitted(), SHARED_CARVE_OUTS, at());
         expect(sel.all).toBe(false);
-        expect(sel.measured).toEqual([LAUNCHER]);
-        expect(holders(LAUNCHER)).toContain("launcher-env");
-        expect(sel.projects).toEqual(expect.arrayContaining([...holders(LAUNCHER), ...smoke()]));
-        // A mapped project that never loads the launcher is left out.
-        expect(holders(LAUNCHER)).not.toContain("blast-radius");
-        expect(sel.projects).not.toContain("blast-radius");
+        expect(sel.measured).toEqual([partial]);
+        expect(sel.projects).toEqual(expect.arrayContaining([...holders(partial), ...smoke()]));
+        // A mapped project that never loads it is left out.
+        const outside = mapped.filter((p) => !holders(partial).includes(p) && !smoke().includes(p));
+        expect(outside.length).toBeGreaterThan(0);
+        for (const p of outside) expect(sel.projects).not.toContain(p);
         expect(sel.projects.length).toBeLessThan(sel.total);
       });
 
-      it("command-check.ts is in every mapped daemon's `loaded` set, so it still selects every project (#1679 AC2)", () => {
-        // Measured, not a wiring gap: the daemon's static import closure loads command-check.ts in every spec that
-        // starts inspa, and `loaded` counts as reached. Narrowing this needs a different reach rule (see #1679).
+      it("command-check.ts selects exactly its loaders plus every project the map doesn't hold (#1679 AC2)", () => {
+        // On the map of 12 Dec it is in every mapped daemon's `loaded` set, so it selects all 164 projects: the daemon's
+        // static import closure loads it in every spec that starts inspa, and `loaded` counts as reached (#1830).
         const CMD = "packages/cli/src/command-check.ts";
-        const map = withCommitted();
-        expect(holders(CMD).length).toBe(Object.keys(committed.projects).length);
-        const sel = select([CMD], map, SHARED_CARVE_OUTS, at());
+        const sel = select([CMD], withCommitted(), SHARED_CARVE_OUTS, at());
         expect(sel.measured).toEqual([CMD]);
-        expect(sel.projects.length).toBe(sel.total);
+        const names = Object.keys(loadMap().projects);
+        const notMapped = new Set([...committed.unmapped, ...committed.red, ...Object.keys(committed.lost)]);
+        const expected = names.filter((p) => !Object.hasOwn(committed.projects, p) || notMapped.has(p) || holders(CMD).includes(p) || smoke().includes(p));
+        expect(sel.projects.sort()).toEqual(expected.sort());
       });
 
       it("the map's unmapped, lost and red projects run for every placed file", () => {
