@@ -56,6 +56,23 @@ export function clearShift(sel: Rect, panel: { left: number; top: number; bottom
   return shift ? -shift : 0;
 }
 
+/**
+ * clearShift for several selected frames (a marquee selects several, SH-1; #1157): the shift that clears every one the
+ * panel covers, so the one furthest under it sets it. Frames above or below the panel never move it on their own. The
+ * leftmost selected frame's edge never goes past the window's edge, as with one.
+ */
+export function clearShiftAll(sels: readonly Rect[], panel: { left: number; top: number; bottom: number }, edge = EDGE, gap = CLEAR): number {
+  let dx = 0;
+  let left = Number.POSITIVE_INFINITY;
+  for (const r of sels) {
+    if (r.width <= 0 || r.height <= 0) continue;
+    left = Math.min(left, r.x);
+    dx = Math.min(dx, clearShift(r, panel, edge, gap));
+  }
+  const shift = Math.min(-dx, Math.max(0, left - edge));
+  return shift > 0 ? -shift : 0;
+}
+
 /** A frame (and its header) on screen under `cam`. */
 export function frameRect(f: Pick<Frame, "x" | "y" | "w" | "h">, cam: Camera): Rect {
   return {

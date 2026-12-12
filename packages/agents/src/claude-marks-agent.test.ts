@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ClaudeAgent, type QueryFn, type SdkMessage } from "./claude.js";
 import { WarmPool, type StartupFn } from "./claude-warm.js";
-import type { AgentMark, EditTask } from "./types.js";
+import type { AgentMark, EditTask } from "./adapter.js";
 
 const init = (session: string): SdkMessage => ({ type: "system", subtype: "init", session_id: session });
 const said = (usage?: unknown): SdkMessage => ({ type: "assistant", message: { content: [{ type: "text", text: "Looking." }], ...(usage ? { usage } : {}) } });
