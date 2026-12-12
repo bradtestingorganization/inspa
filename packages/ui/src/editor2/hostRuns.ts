@@ -38,6 +38,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi, OpenEditTarget } from "../api.js";
 import { optionHunks } from "../combine.js";
 import { DATA_RUN_EVENT, type DataRunDetail, generateAsRun } from "./hostDataGaps.js";
+import { isLoose } from "./hostFrames.js";
 import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
 import { addedRoutes, type ListedRoute } from "../modes/screenPages.js";
 
@@ -1252,7 +1253,9 @@ export function openOptionFrames(
   set: readonly VariantInfo[],
   items: RunOption[],
 ): Array<{ id: string; name: string; route: string; x: number; y: number; w: number; h: number; src: string }> {
-  const screens = frames.filter((f): f is CanvasFrame & { route: string } => !!f.route && !f.draft && !f.id.startsWith("option-"));
+  // Screens only: not an option's frame, and not a loose frame (#1700: the explore drafts a kept ×3 left, and screen
+  // copies `~n`, have routes too; counted as screens they took "*"'s rows, 4 frames per option instead of 2).
+  const screens = frames.filter((f): f is CanvasFrame & { route: string } => !!f.route && !f.draft && !f.id.startsWith("option-") && !isLoose(f.id));
   if (!screens.length) return [];
   const bottom = Math.max(...screens.map((f) => f.y + f.h));
   const rowH = Math.max(...screens.map((f) => f.h));
