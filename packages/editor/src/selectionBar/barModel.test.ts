@@ -8,6 +8,7 @@ import {
   linkError,
   parentLabel,
   placeBar,
+  placeTag,
   tabFrom,
   tagPlacement,
   textControl,
@@ -174,5 +175,52 @@ describe("keys and words", () => {
     expect(alignBoxes(b, "right").get("a")).toEqual({ x: 50, y: 0 });
     expect(alignBoxes(b, "vcenter").get("a")).toEqual({ x: 0, y: 15 });
     expect(alignBoxes(b.slice(0, 1), "left").size).toBe(0);
+  });
+});
+
+describe("placeTag (#1793: the one tab rule, off the header and off the element's own text)", () => {
+  const tag = { w: 90, h: 18 };
+  it("sits outside above the ring away from the frame's top", () => {
+    expect(placeTag({ x: 100, y: 300, w: 400, h: 60 }, tag, { frameTop: 100 })).toEqual({ x: 100, y: 278, side: "above" });
+  });
+  it("at the canvas's top edge, with no room above, goes below the ring", () => {
+    expect(placeTag({ x: 100, y: 6, w: 400, h: 60 }, tag, { top: 0 })).toEqual({ x: 100, y: 70, side: "below" });
+  });
+  it("near the frame header with no text under the corner: inside the top-left, off the header lane", () => {
+    const p = placeTag({ x: 100, y: 110, w: 400, h: 80 }, tag, { frameTop: 100, text: [{ x: 120, y: 150, w: 80, h: 20 }] });
+    expect(p).toEqual({ x: 100, y: 114, side: "inside" });
+  });
+  it("never covers the element's first text line: PageHeader's 'Invoices' heading and 'New invoice' button", () => {
+    const heading = { x: 112, y: 112, w: 120, h: 24 };
+    const button = { x: 400, y: 112, w: 90, h: 28 };
+    const p = placeTag({ x: 100, y: 100, w: 400, h: 60 }, tag, { frameTop: 100, text: [heading, button] });
+    expect(p.side).toBe("below");
+    expect(p.y).toBe(164);
+  });
+  it("prefers the top-right inside corner when only the left has text", () => {
+    const p = placeTag({ x: 100, y: 100, w: 400, h: 60 }, tag, { frameTop: 100, text: [{ x: 112, y: 112, w: 120, h: 24 }] });
+    expect(p).toEqual({ x: 406, y: 104, side: "inside-right" });
+  });
+  it("below the ring, it steps under the selection bar instead of landing on it", () => {
+    const bar = { x: 120, y: 168, w: 240, h: 36 };
+    const p = placeTag({ x: 100, y: 100, w: 400, h: 60 }, tag, { frameTop: 100, text: [{ x: 100, y: 100, w: 400, h: 60 }], bar });
+    expect(p).toEqual({ x: 100, y: 208, side: "below" });
+  });
+  it("a small element too narrow for the right corner, text inside, room below: below", () => {
+    const p = placeTag({ x: 100, y: 102, w: 60, h: 20 }, tag, { frameTop: 100, text: [{ x: 104, y: 104, w: 52, h: 16 }], bottom: 800 });
+    expect(p).toEqual({ x: 100, y: 126, side: "below" });
+  });
+  it("no room below on screen: falls back inside the top-left (still off the header)", () => {
+    const p = placeTag({ x: 100, y: 100, w: 400, h: 60 }, tag, { frameTop: 100, text: [{ x: 100, y: 100, w: 400, h: 60 }], bottom: 170 });
+    expect(p.side).toBe("inside");
+  });
+  it("a frame's root keeps its tab inside the top-left (T-SEL-06)", () => {
+    const p = placeTag({ x: 100, y: 100, w: 800, h: 600 }, tag, { frameTop: 100, root: true, text: [{ x: 100, y: 100, w: 200, h: 40 }] });
+    expect(p).toEqual({ x: 100, y: 104, side: "inside" });
+  });
+  it("tagPlacement (drawn layers) shares the rule: tucked near the frame's top, off the text", () => {
+    expect(tagPlacement({ x: 10, y: 50, w: 200, h: 40 }, { h: 18 })).toEqual({ x: 10, y: 32, inside: false });
+    const q = tagPlacement({ x: 10, y: 50, w: 200, h: 40 }, { h: 18, w: 60 }, 40, { text: [{ x: 10, y: 50, w: 80, h: 30 }] });
+    expect(q).toEqual({ x: 146, y: 54, inside: true });
   });
 });

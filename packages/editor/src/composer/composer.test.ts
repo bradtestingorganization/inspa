@@ -8,7 +8,7 @@ import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
 import { composerRect, setComposerRect } from "./anchor.js";
-import { chipLabel, offlineNote, placeholderFor, SECTION_PLACEHOLDER, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
+import { chipLabel, NO_TARGET_PLACEHOLDER, offlineNote, placeholderFor, SECTION_PLACEHOLDER, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { activeTool, TOOLS } from "./tools.js";
@@ -371,5 +371,12 @@ describe("a shared section as the target (#1413, C07)", () => {
   it("an element of the page keeps the plain placeholder", () => {
     const { section: _s, ...plain } = el;
     expect(placeholderFor(targetsFor(["p"], frames, [{ ...plain, src: "pricing.html:9:3" }]), true)).toBe("Describe a change");
+  });
+});
+
+describe("placeholder with a chip in the row (#1793)", () => {
+  it("shortens to whole words when a chip is present and nothing is selected", () => {
+    expect(placeholderFor([], true, false, true)).toBe("Describe a change");
+    expect(placeholderFor([], true, false, false)).toBe(NO_TARGET_PLACEHOLDER);
   });
 });

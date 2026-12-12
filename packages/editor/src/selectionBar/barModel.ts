@@ -126,9 +126,70 @@ export const TAB_TUCK = 26;
  * The name tab (V3-03 › Name tab, T-SEL-02): fused to the ring's top-left, outside above it; inside it (4 px down) when
  * the ring's top is within TAB_TUCK of its frame's top (`frameTop`, on screen), so the frame's header lane stays clear.
  */
-export function tagPlacement(anchor: Rect, tag: { h: number }, frameTop?: number): { x: number; y: number; inside: boolean } {
-  const inside = frameTop !== undefined && anchor.y - frameTop < TAB_TUCK;
-  return { x: anchor.x, y: inside ? anchor.y + 4 : anchor.y - tag.h, inside };
+export function tagPlacement(anchor: Rect, tag: { h: number; w?: number }, frameTop?: number, avoid?: TagAvoid): { x: number; y: number; inside: boolean } {
+  const p = placeTag(anchor, { w: tag.w ?? 0, h: tag.h }, {
+    ...avoid,
+    ...(frameTop !== undefined ? { frameTop } : {}),
+    gap: 0,
+    top: Number.NEGATIVE_INFINITY,
+  });
+  return { x: p.x, y: p.y, inside: p.side === "inside" || p.side === "inside-right" };
+}
+
+/** What a tab placed near the frame's top must stay off, besides the header lane (#1793). */
+export interface TagAvoid {
+  /** The selected element's own text (and icons) on screen: the tab never covers its first line. */
+  text?: readonly Rect[];
+  /** The selection bar on screen, when it is drawn: a tab below the selection never lands on it. */
+  bar?: Rect;
+  /** The lowest y the tab may reach (the canvas's safe bottom). */
+  bottom?: number;
+  /** The selection is its frame's root: its tab stays inside the ring's top-left (V3-03 T-SEL-06). */
+  root?: boolean;
+}
+
+export interface TagOptions extends TagAvoid {
+  /** The frame's top on screen: a ring within TAB_TUCK of it keeps its tab off the header lane. */
+  frameTop?: number;
+  /** The highest y the tab may reach (the canvas's top). */
+  top?: number;
+  /** Space between the ring and a tab outside it. */
+  gap?: number;
+}
+
+export type TagSide = "above" | "inside" | "inside-right" | "below";
+
+/**
+ * The one placement rule for a selection's name tab, live or drawn (V3-03 › Name tab; #1793). Outside above the ring
+ * normally. When that would sit on the frame's header lane (the ring's top within TAB_TUCK of the frame's top) or above
+ * the canvas, it tries, in order: inside the ring's top-left, inside its top-right, and outside below it (under the
+ * selection bar when the bar is below there too), taking the first that covers none of the element's own text and
+ * stays on screen. A frame's root keeps the inside top-left (its text is the whole screen). Nothing fits: inside
+ * top-left, as before.
+ */
+export function placeTag(anchor: Rect, tag: { w: number; h: number }, opts: TagOptions = {}): { x: number; y: number; side: TagSide } {
+  const gap = opts.gap ?? 4;
+  const top = opts.top ?? 0;
+  const tuck = opts.frameTop !== undefined && anchor.y - opts.frameTop < TAB_TUCK;
+  const aboveY = anchor.y - gap - tag.h;
+  if (!tuck && aboveY >= top) return { x: anchor.x, y: aboveY, side: "above" };
+  if (opts.root && tuck) return { x: anchor.x, y: anchor.y + 4, side: "inside" };
+  const text = opts.text ?? [];
+  const clear = (x: number, y: number) => !text.some((r) => meets({ x, y, w: tag.w, h: tag.h }, r));
+  const candidates: { x: number; y: number; side: TagSide }[] = [];
+  if (tuck) {
+    candidates.push({ x: anchor.x, y: anchor.y + 4, side: "inside" });
+    if (anchor.w >= tag.w + 8) candidates.push({ x: anchor.x + anchor.w - 4 - tag.w, y: anchor.y + 4, side: "inside-right" });
+  }
+  let belowY = anchor.y + anchor.h + gap;
+  const bar = opts.bar;
+  if (bar && bar.y >= anchor.y + anchor.h - 1 && meets({ x: anchor.x, y: belowY, w: tag.w, h: tag.h }, bar)) belowY = bar.y + bar.h + gap;
+  const below = { x: anchor.x, y: belowY, side: "below" as const };
+  const fitsBelow = opts.bottom === undefined || belowY + tag.h <= opts.bottom;
+  for (const c of candidates) if (clear(c.x, c.y)) return c;
+  if (fitsBelow) return below;
+  // Nowhere clear: inside the top-left when tucked (off the header), else below the ring as before.
+  return tuck ? { x: anchor.x, y: anchor.y + 4, side: "inside" } : below;
 }
 
 const TEXT_TAGS = new Set([

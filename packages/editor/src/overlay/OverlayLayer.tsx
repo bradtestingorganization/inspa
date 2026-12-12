@@ -25,7 +25,8 @@ import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { type NoticeOffer, useOverlayCommands } from "./commands.js";
-import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, siblingOf, type BoxTree } from "./hit.js";
+import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, siblingOf, type BoxTree, type ChipAvoid } from "./hit.js";
+import type { Rect } from "../selectionBar/barModel.js";
 import { announce } from "../regions.js";
 import {
   announceText,
@@ -388,6 +389,38 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const shown = !!b && !b.hidden;
       return { barBelow: shown && b.dataset.side !== "above", barHeight: (shown && b.offsetHeight) || BAR_HEIGHT };
     };
+    // #1793: what the selected element's tab must keep off: the text and icons inside it (the leaves of its box tree),
+    // the selection bar when it is drawn, and the canvas's safe bottom; a frame's root keeps its tab inside (T-SEL-06).
+    const chipAvoid = (e: ElementRef, r: ScreenRect, chip: HTMLElement): ChipAvoid | undefined => {
+      const tree = trees.current.get(e.frameId)?.tree;
+      const idx = tree ? indexOf(tree, e) : null;
+      if (!tree || idx === null) return undefined;
+      const text: Rect[] = [];
+      const walk = (i: number) => {
+        const n = tree.nodes[i]!;
+        if (!n.children.length && i !== idx) {
+          const sr = toScreen(e.frameId, n.box);
+          if (sr && sr.width > 0 && sr.height > 0) text.push({ x: sr.x, y: sr.y, w: sr.width, h: sr.height });
+        }
+        n.children.forEach(walk);
+      };
+      walk(idx);
+      const origin = el.getBoundingClientRect();
+      const b = el.parentElement?.querySelector<HTMLElement>("[data-testid=editor-selbar]");
+      const br = b && !b.hidden ? b.getBoundingClientRect() : null;
+      const rootEl = el.parentElement;
+      const canvas = rootEl?.closest<HTMLElement>(".ed-canvas") ?? rootEl?.querySelector<HTMLElement>(".ed-canvas") ?? rootEl;
+      const bottom = rootEl && canvas ? rootEl.clientHeight - canvasSafeArea(canvas).bottom : undefined;
+      return {
+        x: r.x,
+        width: r.width,
+        chipWidth: chip.offsetWidth || 0,
+        text,
+        root: tree.nodes[idx]!.parent === null,
+        ...(br && br.width > 0 ? { bar: { x: br.left - origin.left, y: br.top - origin.top, w: br.width, h: br.height } } : {}),
+        ...(bottom !== undefined ? { bottom } : {}),
+      };
+    };
     const draw = () => {
       raf = 0;
       const s = store.getState();
@@ -508,11 +541,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
         // OV-9: while typing, the chip never covers the text: with no room above it goes below the box and the bar.
-        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined);
+        // #1793: near the frame's top, the tab keeps off the element's own text (its first line) and off the bar.
+        const p = chipPlacement(r, chipH, 0, 4, frameTop, typingNow ? typingBar() : undefined, sel.length === 1 ? chipAvoid(sel[0]!, r, chip) : undefined);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
-        if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows && !camMoved, reduced);
+        if (follows || camMoved || !ring.flying(chip)) ring.to(chip, p.x ?? r.x, p.y, follows && !camMoved, reduced);
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
       }
