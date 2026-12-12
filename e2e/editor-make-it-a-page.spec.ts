@@ -54,7 +54,9 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-test("a prompt on a screen with no page of its own offers Make it a page; it writes the page, draws it live, and the prompt can go again", async ({ page }, info) => {
+test("a prompt on a screen with no page of its own offers Make it a page; it writes the page, draws it live, and the prompt can go again", async ({
+  page,
+}, info) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {

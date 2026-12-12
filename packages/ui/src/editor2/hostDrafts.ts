@@ -761,19 +761,14 @@ export function draftCommands(
       const plain = () => post(explorePath(strip(id), "pick"), { losers: peers.map(strip) }).then(refresh, refresh);
       if (!peers.length) return;
       // DX-9: an option brought back re-runs its pick as one step ("Picked B instead of A"); any other is a plain pick.
-      void exploreStep(
-        explorePath(strip(id), "pick-instead"),
-        (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`,
+      void exploreStep(explorePath(strip(id), "pick-instead"), (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`, refresh).then(
+        (done) => (done ? undefined : plain()),
         refresh,
-      ).then((done) => (done ? undefined : plain()), refresh);
+      );
     },
     bringBack: (id) => {
       if (!id.startsWith("explore:")) return;
-      void exploreStep(
-        explorePath(id.slice("explore:".length), "bring-back"),
-        (r) => `Brought back ${r.option ?? "the option"}`,
-        refresh,
-      ).catch(refresh);
+      void exploreStep(explorePath(id.slice("explore:".length), "bring-back"), (r) => `Brought back ${r.option ?? "the option"}`, refresh).catch(refresh);
     },
     makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {

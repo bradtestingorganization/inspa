@@ -276,7 +276,10 @@ describe("screen targets send the page", () => {
     let calls = 0;
     const send = createPrompt({
       api: {
-        getRoutes: async () => ({ router: "react-router", routes: ++calls === 1 ? [declared] : [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }] }),
+        getRoutes: async () => ({
+          router: "react-router",
+          routes: ++calls === 1 ? [declared] : [{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }],
+        }),
       } as never,
       doc: { getState: () => ({ frames }) } as never,
       runs: { store: { getState: () => ({ add: () => undefined }) } } as never,
@@ -359,7 +362,14 @@ describe("Make it a page on a no-page card (SR-3 / SR-6, #1386)", () => {
     const make = vi.fn(async (input: object) => {
       busy = store.getState().runs[0]?.noPage?.busy;
       expect(input).toEqual({ name: "Settings", route: "/settings", existing: true });
-      return { ok: true as const, route: "/settings", file: "src/pages/Settings.tsx", component: "Settings", files: [], message: "Made Settings a page at /settings" };
+      return {
+        ok: true as const,
+        route: "/settings",
+        file: "src/pages/Settings.tsx",
+        component: "Settings",
+        files: [],
+        message: "Made Settings a page at /settings",
+      };
     });
     const made = await makeItAPage("run-fail-1", store, { make, resend });
     expect(make).toHaveBeenCalledTimes(1);
