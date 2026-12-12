@@ -56,6 +56,8 @@ worse. Exit code 1 when a task that passed in the baseline fails now.
   --baseline <file>     Compare with this report instead of the committed one.
   --no-baseline         Don't compare.
   --update-baseline     Write this run's report.json as the baseline.
+
+inspa eval compare <runA> <runB> compares two runs task by task (inspa eval compare --help).
 `;
 
 export class EvalUsageError extends Error {}
@@ -491,6 +493,8 @@ export interface EvalIO {
 }
 
 export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, deps: { core?: EvalCore; env?: NodeJS.ProcessEnv } = {}): Promise<number> {
+  // `inspa eval compare <runA> <runB>` (#1752, QH-2b): reads two runs' result.json files, runs nothing.
+  if (argv[0] === "compare") return (await import("./compare.js")).runCompare(argv.slice(1), io, cwd);
   let opts: EvalOptions;
   let set: TaskSet;
   try {
