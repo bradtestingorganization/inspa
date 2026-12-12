@@ -83,7 +83,11 @@ const BUILD_LINE_MAX = 60;
 export function buildLine(build: BrokenBuild, depth: "draft" | "repo" = "repo"): string | true | null {
   if (build.ok) return null;
   if (depth === "draft") return true;
-  const first = (build.message ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  const first =
+    (build.message ?? "")
+      .split("\n")
+      .map((l) => l.trim())
+      .find(Boolean) ?? "";
   if (build.source) {
     const all = build.message ?? "";
     const kind = /\b([A-Z][A-Za-z]*Error)\b/.exec(first)?.[1] ?? (SYNTAX.test(all) ? "SyntaxError" : "Error");

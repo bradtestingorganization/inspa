@@ -214,7 +214,12 @@ const subscribeBuildDetail = (l: () => void) => {
   buildDetail.listeners.add(l);
   return () => void buildDetail.listeners.delete(l);
 };
-const useBuildDetailOpen = () => useSyncExternalStore(subscribeBuildDetail, () => buildDetail.open, () => buildDetail.open);
+const useBuildDetailOpen = () =>
+  useSyncExternalStore(
+    subscribeBuildDetail,
+    () => buildDetail.open,
+    () => buildDetail.open,
+  );
 
 /**
  * The build banner's buttons (E12 SF-6: "Build broken · TypeError in useInvoices.ts:18 · Show · Fix it"). Show opens
@@ -229,13 +234,7 @@ function BuildActions({ build, depth }: { build: ReturnType<typeof useBuildFact>
   return (
     <>
       {depth !== "draft" && (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls="ed-build-detail"
-          onClick={() => setBuildDetail(!open)}
-          data-testid="editor-build-show"
-        >
+        <button type="button" aria-expanded={open} aria-controls="ed-build-detail" onClick={() => setBuildDetail(!open)} data-testid="editor-build-show">
           {open ? "Hide" : "Show"}
         </button>
       )}
