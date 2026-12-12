@@ -183,30 +183,6 @@ describe("bundle-runtime.mjs", () => {
     expect(r.out).toContain("unsupported target");
   });
 
-  it("packs every workspace package the app depends on at runtime, each after its own workspace dependencies", () => {
-    // A workspace dependency left out is looked up on the npm registry and fails the install (E404 on
-    // @inspa/data, #1530's bundle job).
-    const product = fileURLToPath(new URL("../../..", import.meta.url));
-    const listed: [string, string][] = bundle.APP_PACKAGES;
-    const dirOf = new Map(listed);
-    const workspace = new Map<string, string>();
-    for (const d of readdirSync(join(product, "packages"))) {
-      const f = join(product, "packages", d, "package.json");
-      if (existsSync(f)) workspace.set(JSON.parse(readFileSync(f, "utf8")).name, `packages/${d}`);
-    }
-    for (const [i, [name, dir]] of listed.entries()) {
-      expect(workspace.get(name), name).toBe(dir);
-      const deps = Object.keys(JSON.parse(readFileSync(join(product, dir, "package.json"), "utf8")).dependencies ?? {});
-      for (const dep of deps.filter((n) => workspace.has(n))) {
-        expect(dirOf.has(dep), `${name} depends on ${dep}, which is not packed`).toBe(true);
-        expect(
-          listed.findIndex(([n]) => n === dep),
-          `${dep} is built before ${name}`,
-        ).toBeLessThan(i);
-      }
-    }
-  });
-
   it("knows the agent executable packages, and not the SDKs", () => {
     for (const n of [
       "@anthropic-ai/claude-agent-sdk-darwin-arm64",
@@ -365,6 +341,23 @@ describe("bundle-runtime.mjs, QA of #1656", () => {
     expect(text).toContain("partial output removed");
     expect(existsSync(join(tmpdir(), work[0]!))).toBe(false);
     expect(readdirSync(out)).toEqual([]);
+  });
+});
+
+describe("bundle-runtime.mjs, the packages the app installs", () => {
+  it("packs every workspace package a packed package depends on, after it (else npm asks the registry: #1645)", () => {
+    const product = fileURLToPath(new URL("../../../", import.meta.url));
+    const list: [string, string][] = bundle.PACKAGES;
+    const names = list.map(([n]) => n);
+    const workspace = (d: string) => d === "inspa" || d.startsWith("@inspa/");
+    for (const [name, dir] of list) {
+      const pkg = JSON.parse(readFileSync(join(product, dir, "package.json"), "utf8"));
+      expect(pkg.name).toBe(name);
+      for (const dep of Object.keys(pkg.dependencies ?? {}).filter(workspace)) {
+        expect(names, `${name} depends on ${dep}`).toContain(dep);
+        expect(names.indexOf(dep), `${dep} builds before ${name}`).toBeLessThan(names.indexOf(name));
+      }
+    }
   });
 });
 

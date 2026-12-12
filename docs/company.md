@@ -64,7 +64,7 @@ The master doc (`MASTER_DOC`, a claude.ai design canvas) is the product's source
 ## CI targets (platform owns these)
 
 - A PR's critical path, push to green: **under 12 minutes** at the 75th percentile.
-- Required jobs per PR: as few as possible. Affected-only planning skips what a change cannot break.
+- Required jobs per PR: as few as possible. Affected-only planning skips what a change cannot break: ci.yml's `plan` job starts only the e2e shards and perf a change needs, and a job with nothing to run takes no runner (#1687). board.py's required checks: `check`, `plan`, `perf` (skipped counts) and the e2e shards that exist.
 - main-e2e: green at least 90% of runs; a red run is a P1 for platform.
 - Nightly-heavy suites (compat matrix, real-world apps) run weekly unless a release is being cut, so they don't starve PR runners.
 

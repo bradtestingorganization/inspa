@@ -10,7 +10,7 @@
 //   6. Esc leaves the bar, and a second Esc clears the selection.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -39,12 +39,43 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+// Each test starts on an empty canvas. Drawings are saved in the canvas document behind `/api/draft-scene` (the explore
+// ref on this repo, #1150), not only in `workspace.scene`: clearing that alone left the rectangle drawn by "a drawn
+// rectangle gets the shape bar" over the pills when a later test ran on the same server, so no hover came (#1498, as
+// #1254 was for editor-explore-frame). A drawing is saved a moment (400 ms) after it is made, so a test's last save can
+// still be on its way when it ends: afterEach blocks the page's further saves and waits out the ones already sent, so
+// none lands after the next test's clear.
+const isSave = (r: Request) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/draft-scene";
+const savesInFlight = new WeakMap<Page, Set<Request>>();
+
 test.beforeEach(async ({ page, request }) => {
+  const inFlight = new Set<Request>();
+  savesInFlight.set(page, inFlight);
+  page.on("request", (r) => void (isSave(r) && inFlight.add(r)));
+  page.on("requestfinished", (r) => void inFlight.delete(r));
+  page.on("requestfailed", (r) => void inFlight.delete(r));
+  const origin = new URL(baseUrl).origin;
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
   const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
   delete ws.scene;
-  await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws });
+  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin } });
+  expect(put.ok(), await put.text()).toBe(true);
+  const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
+    data: { scene: { version: 1, layers: [] } },
+    headers: { origin },
+  });
+  expect(cleared.ok(), await cleared.text()).toBe(true);
   await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
+});
+
+test.afterEach(async ({ page }) => {
+  // A save still waiting on its 400 ms timer is refused here, so it never reaches the server; one already sent is
+  // waited for until its response is back (the server has written it), so the next test's clear comes after it.
+  await page.route((url) => url.pathname === "/api/draft-scene", (route) =>
+    route.request().method() === "PUT" ? route.abort() : route.continue(),
+  );
+  const inFlight = savesInFlight.get(page);
+  if (inFlight) await expect.poll(() => inFlight.size, { message: "draft-scene saves still in flight" }).toBe(0);
 });
 
 const bar = (page: Page) => page.getByTestId("editor-selbar");
