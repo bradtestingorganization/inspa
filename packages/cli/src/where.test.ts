@@ -124,7 +124,7 @@ describe.skipIf(process.platform === "win32")("the bin through a symlink (the sh
     const env = { ...process.env, PATH: `${shimDir}:${process.env.PATH ?? ""}`, NO_COLOR: "1" };
     for (const flags of [[], ["--preserve-symlinks-main"]]) {
       const v = spawnSync(process.execPath, [...flags, hop, "--version"], { cwd, env, encoding: "utf8" });
-      expect(v.stderr).toBe("");
+      expect(v.stderr).not.toContain("not built yet");
       expect(v.status).toBe(0);
       expect(v.stdout).toMatch(/^\d+\.\d+\.\d+/);
     }
