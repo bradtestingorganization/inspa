@@ -1,7 +1,8 @@
 import * as Y from "yjs";
 import { describe, expect, it } from "vitest";
 import type { Layer, SceneOp } from "@inspa/protocol";
-import { alignOps, distributeOps, duplicateOps, groupOps, ungroupOps, zOrderOps, GROUP_NAME } from "./arrange.js";
+import { alignOps, distributeOps, duplicateOps, groupOps, renameOps, toggleFlagOps, treeDropOps, ungroupOps, zOrderOps, GROUP_NAME } from "./arrange.js";
+import { hitTest } from "./draw.js";
 import { applyOp, readScene, sceneUndo } from "./yscene.js";
 
 const ME = "me";
@@ -119,5 +120,67 @@ describe("duplicate", () => {
     expect(sc.layers[sc.children[ids[1]!]![0]!]!.box).toMatchObject({ x: 5, y: 5 });
     s.undo.undo();
     expect(s.scene().children[""]).toEqual(["f", "a", "top"]);
+  });
+});
+
+describe("Layers panel tree ops", () => {
+  const frame = (id: string, x: number, y: number, parent: string | null = null): Layer => ({ id, kind: "frame", parent, box: { x, y, w: 200, h: 200 } });
+
+  it("drops a layer into another frame under exactly one parent, keeping its place on the canvas, in one undo step", () => {
+    const s = setup([frame("f1", 0, 0), frame("f2", 300, 0), rect("r", 10, 20, 20, 20, "f1")]);
+    s.run(treeDropOps(s.scene(), "r", "f2", "inside"));
+    const sc = s.scene();
+    expect(sc.layers.r!.parent).toBe("f2");
+    expect(sc.children.f1 ?? []).not.toContain("r");
+    expect(sc.children.f2).toEqual(["r"]);
+    expect(sc.layers.r!.box).toMatchObject({ x: -290, y: 20 });
+    s.undo.undo();
+    expect(s.scene().layers.r!.parent).toBe("f1");
+    expect(s.scene().children.f2 ?? []).toEqual([]);
+  });
+
+  it("reorders above and below a sibling (the panel lists topmost first)", () => {
+    const s = setup([rect("a", 0, 0), rect("b", 0, 0), rect("c", 0, 0)]);
+    s.run(treeDropOps(s.scene(), "a", "c", "above"));
+    expect(s.scene().children[""]).toEqual(["b", "c", "a"]);
+    s.run(treeDropOps(s.scene(), "a", "b", "below"));
+    expect(s.scene().children[""]).toEqual(["a", "b", "c"]);
+    expect(treeDropOps(s.scene(), "a", "b", "below")).toEqual([]);
+  });
+
+  it("never puts a frame under itself, a layer into a non-frame, or a note into a frame", () => {
+    const s = setup([frame("f1", 0, 0), frame("f2", 10, 10, "f1"), rect("r", 0, 0)]);
+    expect(treeDropOps(s.scene(), "f1", "f2", "inside")).toEqual([]);
+    expect(treeDropOps(s.scene(), "f1", "r", "inside")).toEqual([]);
+    applyOp(s.doc, { op: "create", layer: { id: "n", kind: "note", parent: null, box: { x: 0, y: 0, w: 10, h: 10 }, text: "hi", color: "yellow" } as Layer }, "load");
+    s.run(treeDropOps(s.scene(), "n", "f1", "inside"));
+    expect(s.scene().layers.n!.parent).toBeNull();
+  });
+
+  it("hides and locks all picked layers, or clears the flag when all have it", () => {
+    const s = setup([rect("a", 0, 0), { ...rect("b", 0, 0), hidden: true }]);
+    s.run(toggleFlagOps(s.scene(), ["a", "b"], "hidden"));
+    expect([s.scene().layers.a!.hidden, s.scene().layers.b!.hidden]).toEqual([true, true]);
+    s.run(toggleFlagOps(s.scene(), ["a", "b"], "hidden"));
+    expect([s.scene().layers.a!.hidden, s.scene().layers.b!.hidden]).toEqual([undefined, undefined]);
+    s.run(toggleFlagOps(s.scene(), ["a"], "locked"));
+    expect(s.scene().layers.a!.locked).toBe(true);
+  });
+
+  it("renames, and an empty name goes back to the kind", () => {
+    const s = setup([rect("a", 0, 0)]);
+    s.run(renameOps(s.scene(), "a", "  Hero  "));
+    expect(s.scene().layers.a!.name).toBe("Hero");
+    expect(renameOps(s.scene(), "a", "Hero")).toEqual([]);
+    s.run(renameOps(s.scene(), "a", ""));
+    expect(s.scene().layers.a!.name).toBeUndefined();
+  });
+});
+
+describe("hitTest skipLocked", () => {
+  it("skips a locked layer and what it holds only when asked", () => {
+    const s = setup([{ id: "f", kind: "frame", parent: null, box: { x: 0, y: 0, w: 100, h: 100 } }, { ...rect("r", 10, 10, 20, 20, "f"), locked: true }]);
+    expect(hitTest(s.scene(), { x: 15, y: 15 })).toBe("r");
+    expect(hitTest(s.scene(), { x: 15, y: 15 }, null, { x: 0, y: 0 }, 0, true)).toBe("f");
   });
 });
