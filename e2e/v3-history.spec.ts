@@ -823,6 +823,18 @@ test.describe("MO-HI-5 motion on", () => {
     // The banner was drawn narrower than its new width and grew into it (FLIP: scale < 1 toward 1).
     expect(seen.scales.some((s) => s < 0.999)).toBe(true);
     await page.screenshot({ path: test.info().outputPath("mo-hi-5-banner.png") });
+    // Back to now after the width morph: the banner exits toward its own origin, top centre, not the morph's 0 0.
+    await page.evaluate(() => {
+      const w = window as unknown as { __exitOrigin: string | null };
+      w.__exitOrigin = null;
+      new MutationObserver(() => {
+        const b = document.querySelector<HTMLElement>('[data-testid="editor-banner-leaving"][data-kind="viewing"]');
+        if (b && b.dataset.state === "closing" && w.__exitOrigin === null) w.__exitOrigin = b.style.transformOrigin;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-state", "data-testid"] });
+    });
+    await page.getByTestId("history-back-to-now").click();
+    await expect(page.getByTestId("history-viewing")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __exitOrigin: string | null }).__exitOrigin)).toBe("50% 0%");
   });
 });
 
