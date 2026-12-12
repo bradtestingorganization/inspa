@@ -16,6 +16,10 @@
  * `costCaps` (#314, C10 Settings › Connections): a daily cost cap per agent, in dollars (`{ claude: 5 }`). Each cap
  * is more than 0 and at most `MAX_COST_CAP`. A patch merges per agent: `{ costCaps: { claude: null } }` removes that
  * one cap and `{ costCaps: null }` removes them all. Stored and reported only: no run reads it yet.
+ *
+ * `lanes` (#144, AG-Runtime › Lease rules › Limits): lanes on, at most this many at once (1 to `MAX_LANES`). A run
+ * whose files another run holds then works in its own worktree and lands after; left out, it queues. The daemon's run
+ * scheduler reads it each time a run may take a lane, so a change needs no restart.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -88,6 +92,18 @@ export interface AgentSettings {
   costCaps?: Partial<Record<Provider, number>>;
   /** DA-6: the API an unmatched request of a frame passes through to (opt-in; never recorded). An http(s) URL. */
   liveUrl?: string;
+  /** #144: lanes on, at most this many at once. Left out: lanes off (an overlapping run queues). */
+  lanes?: number;
+}
+
+/** The most lanes the setting allows (protocol `MAX_LANES`). */
+export const MAX_LANES = 8;
+
+/** `v` as a lane count, or undefined for lanes off; throws for anything else. */
+function cleanLanes(v: unknown): number | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > MAX_LANES) throw new Error(`"lanes" must be a whole number from 1 to ${MAX_LANES}`);
+  return v;
 }
 
 /** `v` as a Live URL (http or https, no credentials, no trailing slash), or undefined for nothing; throws for anything else. */
@@ -152,6 +168,8 @@ export function parseSettings(v: unknown): AgentSettings {
   if (caps) out.costCaps = caps;
   const live = cleanLiveUrl(o.liveUrl);
   if (live) out.liveUrl = live;
+  const lanes = cleanLanes(o.lanes);
+  if (lanes) out.lanes = lanes;
   return out;
 }
 
