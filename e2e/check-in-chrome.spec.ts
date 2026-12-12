@@ -43,6 +43,8 @@ const header = (page: Page, id: string) => frame(page, id).getByTestId("editor-f
 const notice = (page: Page) => page.getByTestId("editor-chrome-notice");
 
 async function open(page: Page) {
+  // The first-edit hint (#1393) steps the "Add N more" pages bar down onto the top frame's header: a used project.
+  await page.addInitScript(() => localStorage.setItem("inspa.hint.first-edit.Ledgerly", "1"));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toHaveAttribute("data-editor", "2");
