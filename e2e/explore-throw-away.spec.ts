@@ -96,7 +96,7 @@ test("Throw away takes option C off the canvas and out of the explore drafts; Un
   // Hold the page clock from the click on: the toast's timer then only moves when the spec moves it, however long the
   // round trip, the screenshot and the git checks take in real time. (pauseAt jumps forward to its time and refuses
   // one in the past, so aim a little ahead; no toast exists yet for the jump to touch.)
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   await menu(page).locator('[data-item="remove"]').click();
 
   const t = toast(page).filter({ hasText: "Threw away plans-c" });
@@ -111,8 +111,13 @@ test("Throw away takes option C off the canvas and out of the explore drafts; Un
 
   // AC2: Undo within 10 s brings the same C back. Past the default 8 s (1 + 7.5 s of page time) the toast is still there.
   await stillAfter(page, 7_500, () => expect(t).toBeVisible({ timeout: 1_000 }));
+  // Put the pointer on the toast before page time flows again: the stack pauses its timers under the pointer (SF-4),
+  // so the 1.5 s it has left can't run out on real time before the click lands.
+  const undo = t.getByRole("button", { name: "Undo" });
+  const box = (await undo.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.clock.resume();
-  await t.getByRole("button", { name: "Undo" }).click();
+  await undo.click();
   await expect(frame(page, "plans-c")).toHaveCount(1, { timeout: 15_000 });
   await expect(toast(page).filter({ hasText: "Brought back plans-c" })).toBeVisible();
   expect(await (await api(request, "get", "/api/explore-drafts/plans-c")).json()).toEqual(c);
