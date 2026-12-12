@@ -187,7 +187,7 @@ function ComponentsTab() {
           canvas,
           frames: () => doc.getState().frames,
           camera: () => view.getState().camera,
-          setCamera: (c) => view.getState().setCamera(c),
+          setCamera: (c) => view.getState().setCamera(c, "follow"),
           reduced: () => view.getState().reducedMotion,
         }
       : null;
