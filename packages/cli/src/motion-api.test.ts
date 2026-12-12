@@ -124,7 +124,10 @@ describe("/api/motion enter and exit (MO-3, #1753)", () => {
   const SEL = "src/InvoiceDialog.tsx:3:3";
 
   beforeEach(async () => {
-    await writeFile(path.join(dir, "src/InvoiceDialog.tsx"), `import "./InvoiceDialog.css";\nexport const InvoiceDialog = () => (\n  <dialog className="invoice-dialog">Invoice</dialog>\n);\n`);
+    await writeFile(
+      path.join(dir, "src/InvoiceDialog.tsx"),
+      `import "./InvoiceDialog.css";\nexport const InvoiceDialog = () => (\n  <dialog className="invoice-dialog">Invoice</dialog>\n);\n`,
+    );
     await writeFile(path.join(dir, "src/InvoiceDialog.css"), DIALOG_CSS);
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "dialog");
@@ -152,7 +155,10 @@ describe("/api/motion enter and exit (MO-3, #1753)", () => {
     expect(res.status).toBe(200);
     expect(await dialogCss()).toContain("display 160ms ease-in allow-discrete, overlay 160ms ease-in allow-discrete");
 
-    await writeFile(path.join(dir, "src/Toast.tsx"), `import "./InvoiceDialog.css";\nexport const T = ({ on }: { on: boolean }) => <>{on && <div className="invoice-dialog">x</div>}</>;\n`);
+    await writeFile(
+      path.join(dir, "src/Toast.tsx"),
+      `import "./InvoiceDialog.css";\nexport const T = ({ on }: { on: boolean }) => <>{on && <div className="invoice-dialog">x</div>}</>;\n`,
+    );
     const sel = "src/Toast.tsx:2:56";
     const read = (await (await get(sel)).json()) as { exit: { supported: boolean; reason: string } };
     expect(read.exit).toMatchObject({ supported: false, reason: expect.stringMatching(/removed by React/) });

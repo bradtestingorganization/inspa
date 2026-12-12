@@ -251,7 +251,8 @@ export function formatTransition(list: readonly MotionTransition[]): string {
 }
 
 function sameTransitions(a: readonly MotionTransition[], b: readonly MotionTransition[]): boolean {
-  const norm = (t: MotionTransition) => [t.property, t.durationMs, (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""), t.delayMs, t.behavior ?? ""].join("|");
+  const norm = (t: MotionTransition) =>
+    [t.property, t.durationMs, (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""), t.delayMs, t.behavior ?? ""].join("|");
   return a.length === b.length && a.every((t, i) => norm(t) === norm(b[i]!));
 }
 
@@ -265,9 +266,13 @@ export function validateMotionPatch(patch: MotionPatch): void {
   if (!patch.transition && !patch.states && !patch.enter && !patch.exit) {
     throw new MotionError("invalid", "Nothing to change: send `transition`, `states`, `enter` or `exit`.");
   }
-  for (const [which, a] of [["enter", patch.enter], ["exit", patch.exit]] as const) {
+  for (const [which, a] of [
+    ["enter", patch.enter],
+    ["exit", patch.exit],
+  ] as const) {
     if (!a) continue;
-    if (a.preset !== undefined && a.preset !== "custom" && !(a.preset in MOTION_PRESETS)) throw new MotionError("invalid", `Not a ${which} preset: ${a.preset}`);
+    if (a.preset !== undefined && a.preset !== "custom" && !(a.preset in MOTION_PRESETS))
+      throw new MotionError("invalid", `Not a ${which} preset: ${a.preset}`);
     if (!a.from && (a.preset === undefined || a.preset === "custom")) throw new MotionError("invalid", `\`${which}\` needs a preset or \`from\` values.`);
     const from = a.from ?? MOTION_PRESETS[a.preset as MotionPreset] ?? {};
     if (from.opacity !== undefined && (!Number.isFinite(from.opacity) || from.opacity < 0 || from.opacity > 1)) {
@@ -447,7 +452,6 @@ export function writeCssMotion(css: string, cls: string, patch: MotionPatch): st
   return out;
 }
 
-
 // ---------------------------------------------------------------------------------------------
 // Enter and exit (MO-3): `@starting-style` and allow-discrete, in plain CSS and CSS modules
 
@@ -484,13 +488,20 @@ export function startingStyleBlocks(css: string): StartingStyleBlock[] {
 }
 
 function normTransform(v: string): string {
-  return v.toLowerCase().replace(/\s+/g, "").replace(/(^|[^\d])0\./g, "$1.");
+  return v
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/(^|[^\d])0\./g, "$1.");
 }
 
 /** The preset `from` is exactly, else `custom`. */
 export function presetOf(from: MotionFrom): MotionPreset | "custom" {
   for (const [name, p] of Object.entries(MOTION_PRESETS) as Array<[MotionPreset, MotionFrom]>) {
-    if (p.opacity === from.opacity && (p.transform === undefined ? from.transform === undefined : from.transform !== undefined && normTransform(p.transform) === normTransform(from.transform))) return name;
+    if (
+      p.opacity === from.opacity &&
+      (p.transform === undefined ? from.transform === undefined : from.transform !== undefined && normTransform(p.transform) === normTransform(from.transform))
+    )
+      return name;
   }
   return "custom";
 }
@@ -535,7 +546,9 @@ export interface HiddenState {
 /** The element's enter as `.cls`'s stylesheet says. */
 export function readCssEnter(css: string, cls: string): MotionEnter {
   const base = ruleFor(topLevelRules(css), `.${cls}`);
-  const transition = base ? parseTransition([...declarationsOf(css.slice(base.bodyStart, base.close))].reverse().find((d) => d.prop === "transition")?.value ?? "") : [];
+  const transition = base
+    ? parseTransition([...declarationsOf(css.slice(base.bodyStart, base.close))].reverse().find((d) => d.prop === "transition")?.value ?? "")
+    : [];
   for (const b of startingStyleBlocks(css)) {
     const r = ruleFor(b.rules, `.${cls}`);
     if (!r) continue;
@@ -550,7 +563,9 @@ export function readCssEnter(css: string, cls: string): MotionEnter {
 export function readCssExit(css: string, cls: string, hidden: HiddenState): MotionExit {
   const rules = topLevelRules(css);
   const base = ruleFor(rules, `.${cls}`);
-  const transition = base ? parseTransition([...declarationsOf(css.slice(base.bodyStart, base.close))].reverse().find((d) => d.prop === "transition")?.value ?? "") : [];
+  const transition = base
+    ? parseTransition([...declarationsOf(css.slice(base.bodyStart, base.close))].reverse().find((d) => d.prop === "transition")?.value ?? "")
+    : [];
   const discrete = transition.some((t) => t.property === "display" && t.behavior === "allow-discrete");
   const r = ruleFor(rules, hidden.selector);
   const from = r ? fromDecls(declarationsOf(css.slice(r.bodyStart, r.close))) : {};
@@ -650,7 +665,13 @@ function reactUnmounts(el: Located): boolean {
   let n: ts.Node | undefined = node.parent;
   while (n && ts.isParenthesizedExpression(n)) n = n.parent;
   if (!n) return false;
-  if (ts.isBinaryExpression(n) && (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || n.operatorToken.kind === ts.SyntaxKind.BarBarToken || n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) return true;
+  if (
+    ts.isBinaryExpression(n) &&
+    (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+      n.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+      n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+  )
+    return true;
   return ts.isConditionalExpression(n);
 }
 
@@ -668,7 +689,8 @@ function hiddenStateOf(el: Located, css: string, cls: string): HiddenState | { r
   const compound = new RegExp(`^\\.${esc}(?:[.:\\[][^\\s,>+~]*)$`);
   for (const r of topLevelRules(css)) {
     if (!compound.test(r.selector)) continue;
-    if (declarationsOf(css.slice(r.bodyStart, r.close)).some((d) => d.prop === "display" && d.value === "none")) return { selector: r.selector, overlay: false };
+    if (declarationsOf(css.slice(r.bodyStart, r.close)).some((d) => d.prop === "display" && d.value === "none"))
+      return { selector: r.selector, overlay: false };
   }
   return {
     reason: `Nothing in CSS hides <${el.tag}> (no display: none, hidden, popover or <dialog>), so there is no exit to play. Ask the agent.`,
@@ -685,7 +707,11 @@ function framerFrom(el: Located, attr: string): MotionFrom | null {
     const name = propName(p, el.sf);
     if (!name || !ts.isPropertyAssignment(p)) continue;
     const v = p.initializer;
-    const num = ts.isNumericLiteral(v) ? Number(v.text) : ts.isPrefixUnaryExpression(v) && v.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(v.operand) ? -Number(v.operand.text) : null;
+    const num = ts.isNumericLiteral(v)
+      ? Number(v.text)
+      : ts.isPrefixUnaryExpression(v) && v.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(v.operand)
+        ? -Number(v.operand.text)
+        : null;
     if (num === null) continue;
     if (name === "opacity") from.opacity = num;
     else if (name === "x") tf.push(`translateX(${num}px)`);
@@ -952,7 +978,9 @@ function libraryMotion(el: Located): { name: string; transition: MotionTransitio
       name: "Framer Motion",
       transition,
       enter: initial ? { preset: presetOf(initial), from: initial, ...timing, writable: false, reason: why } : unwritableEnter(why),
-      exit: exit ? { preset: presetOf(exit), from: exit, ...timing, writable: false, supported: true, reason: why } : { ...unsupportedExit(why), supported: true },
+      exit: exit
+        ? { preset: presetOf(exit), from: exit, ...timing, writable: false, supported: true, reason: why }
+        : { ...unsupportedExit(why), supported: true },
     };
   }
   if (imports.some((m) => m === "gsap" || m.startsWith("gsap/") || m === "@gsap/react")) return { name: "GSAP", transition: [] };
@@ -1085,8 +1113,12 @@ async function plan(root: string, src: string): Promise<Plan> {
         source: at,
         system: "inline",
         writable: true,
-        enter: unwritableEnter(`<${el.tag}> is styled inline, and an inline style can't hold @starting-style. Move its styles to a class first, or ask the agent.`),
-        exit: unsupportedExit(`<${el.tag}> is styled inline, and an inline style can't hold its hidden state. Move its styles to a class first, or ask the agent.`),
+        enter: unwritableEnter(
+          `<${el.tag}> is styled inline, and an inline style can't hold @starting-style. Move its styles to a class first, or ask the agent.`,
+        ),
+        exit: unsupportedExit(
+          `<${el.tag}> is styled inline, and an inline style can't hold its hidden state. Move its styles to a class first, or ask the agent.`,
+        ),
       },
     };
   }
@@ -1103,7 +1135,15 @@ async function plan(root: string, src: string): Promise<Plan> {
         el,
         target,
         hidden: "reason" in hidden ? null : hidden,
-        read: { transition: m.transition, states: m.states, source: `${target.file}:${m.line}`, system, writable: true, enter: readCssEnter(target.css, target.cls), exit },
+        read: {
+          transition: m.transition,
+          states: m.states,
+          source: `${target.file}:${m.line}`,
+          system,
+          writable: true,
+          enter: readCssEnter(target.css, target.cls),
+          exit,
+        },
       };
     }
     if (info.literal && detectTailwind(root)) {
