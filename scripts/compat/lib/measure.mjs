@@ -822,6 +822,24 @@ export async function measure({
               );
               await sleep(100);
             }
+            // DIAG-1641 run 3: is the app frame's event loop blocked (not just its rendering), and is a hidden same-origin
+            // page (screenReader's data-inspa-reader, scanLinks' -9999px frame) loading in the editor page right now?
+            const t1 = Date.now();
+            diag.appEval = await app
+              .locator("html")
+              .evaluate(() => 1, null, { timeout: 3000 })
+              .then(() => `ok ${Date.now() - t1}ms`)
+              .catch((e) => `blocked: ${String(e.message ?? e).split("\n")[0]}`);
+            diag.hiddenFrames = await page
+              .evaluate(() =>
+                [...document.querySelectorAll("iframe")]
+                  .filter((f) => !f.classList.contains("ed-app"))
+                  .map((f) => `${"inspaReader" in f.dataset ? "reader" : f.getAttribute("aria-hidden") ? "aria-hidden" : "other"} ${f.src} left=${f.style.left} op=${f.style.opacity}`),
+              )
+              .catch((e) => String(e));
+            diag.liveFrames = await page
+              .evaluate(() => [...document.querySelectorAll("iframe.ed-app")].map((f) => f.src))
+              .catch((e) => String(e));
             diag.appVisibility = await app
               .locator("html")
               .evaluate(() => document.visibilityState, null, { timeout: 2000 })
