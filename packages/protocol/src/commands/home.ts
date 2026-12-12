@@ -6,6 +6,8 @@
  *   POST creates one; PATCH renames one or files an item; DELETE removes one (its items go back to Unfiled).
  * - `/api/home/drafts`: the drafts on this computer (#1182). GET lists them and Recently thrown away; PATCH renames
  *   one or restores one; POST duplicates one; DELETE throws one away for 30 days (#1258).
+ * - `/api/home/recents`: the launcher's recent projects (its `recents.json`, #1296), read-only, for the project
+ *   popover's Switch to (SH-9) and Home's Projects. The launcher records every open; this route never writes.
  * - `/api/context`: context of the open project, or of a draft with `draft`. GET lists it; POST adds a file, link,
  *   transcript or doc; DELETE removes one by name. Context never belongs to a folder: a `folder` field is refused.
  *
@@ -94,12 +96,17 @@ export const deleteHomeFolderCommand = defineCommand({
 });
 
 const ContextKindSchema = z.enum(["file", "link", "transcript", "doc"]);
-/** `note`: a link whose page couldn't be read (#1216): the one plain sentence Home shows. */
+/**
+ * One piece of context. `excerpt` (#1242): for a transcript or doc, the first 2 KB of its text, so Home's search can
+ * find context without a call per key; never sent for an uploaded file or a link. `note`: a link whose page couldn't
+ * be read (#1216): the one plain sentence Home shows.
+ */
 const ContextEntrySchema = z.object({
   name: z.string(),
   kind: ContextKindSchema,
   title: z.string(),
   size: z.number().int().min(0),
+  excerpt: z.string().max(2048).optional(),
   note: z.string().optional(),
 });
 
@@ -117,6 +124,8 @@ const HomeDraftSchema = z.object({
   lastOpened: z.string(),
   frames: z.number().int().min(0),
   context: z.number().int().min(0),
+  /** Its context, with excerpts for search (#1242; at most 50, by name). */
+  contextEntries: z.array(ContextEntrySchema).max(50).optional(),
 });
 
 /** A draft in Recently thrown away (#1258): restorable until `expiresAt` (30 days after it was thrown away). */
@@ -178,6 +187,29 @@ export const throwAwayHomeDraftCommand = defineCommand({
   response: HomeDraftsListingSchema.extend({ ok: z.literal(true) }),
 });
 
+/**
+ * One of the launcher's recent projects as the project daemon serves it (#1296): the folder, its name, what the app is
+ * (the launcher's gate: vite, next, html, ...), the last open, and `missing` when the folder is no longer there.
+ */
+const HomeRecentProjectSchema = z.object({
+  path: z.string().min(1),
+  name: z.string().min(1),
+  framework: z.string(),
+  lastOpened: z.string(),
+  missing: z.boolean(),
+});
+
+export const listHomeRecentsCommand = defineCommand({
+  name: "project.listHomeRecents",
+  group: "project",
+  method: "GET",
+  path: "/api/home/recents",
+  summary:
+    "The launcher's recent projects on this computer, newest first, for Switch to and Home's Projects. `missing`: the folder is gone. Read-only: the launcher records opens.",
+  request: NoRequestSchema,
+  response: z.object({ projects: z.array(HomeRecentProjectSchema) }),
+});
+
 export const listContextCommand = defineCommand({
   name: "project.listContext",
   group: "project",
@@ -235,6 +267,7 @@ export const homeCommands = [
   updateHomeDraftCommand,
   duplicateHomeDraftCommand,
   throwAwayHomeDraftCommand,
+  listHomeRecentsCommand,
   createHomeFolderCommand,
   updateHomeFolderCommand,
   deleteHomeFolderCommand,

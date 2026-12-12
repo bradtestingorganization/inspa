@@ -2,9 +2,12 @@
  * The Screens panel (master doc › E08 Panels, PN-3; ⌘1), from the doc store's frames: every screen in flow order,
  * then the drafts (screens.ts). Flows are their own tab (⌘2, FlowsPanel.tsx), not a section here (PN-3, founder,
  * 30 Nov); a flow picked there narrows this list to its steps, numbered. Each row shows a thumbnail, the name, and the route, or the problem in danger.
- * "Find a screen" filters the rows and marks the hits; the filters are All, States, Drafts and Problems.
+ * "Find a screen" filters the rows and marks the hits; the filters are V3-06's All, Changed, Drafts and Problems, and
+ * the rows sit under "In flow order · n" and "Drafts · n". Drafts also lists the sets made in an earlier session
+ * under "Earlier explorations" (DX-12, drafts/EarlierExplorations.tsx).
  *
- * A row's click flies the camera to its frame and selects it; a double-click focuses it, as F does. The rows are a
+ * A row's click selects its frame and fits it in the canvas's safe area with 64 px clear on every side (V3-06 MO-LS-16),
+ * then its ring pulses once; a double-click focuses it, as F does. The rows are a
  * listbox (SY-2): one tab stop, ↑ ↓ Home End move between rows, Enter flies to the row. Simple calls it Pages and
  * shows no routes.
  *
@@ -22,25 +25,31 @@ import type { PanelCamera } from "./flights.js";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { PanelStore } from "./store.js";
-import { flyTarget, focusTarget } from "./geometry.js";
+import { focusTarget } from "./geometry.js";
+import { fitFrames, type Insets } from "../camera.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { registerMenu } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
 import { screenRowItems } from "./screens.js";
-import {
-  CHANGED_FILTER,
-  filterCounts,
-  markSegments,
-  noRowsText,
-  SCREEN_FILTERS,
-  screenRows,
-  visibleRows,
-  type ScreenFilter,
-  type ScreenRow,
-} from "./screens.js";
+import { SHARED_SECTIONS_TITLE, sectionRows, selectSectionOn, type SectionRow } from "./sections.js";
+import { onOverlayLink, overlayLink } from "../layers/overlayLink.js";
+import type { ViewStore } from "../view.js";
+import { EarlierExplorations } from "../drafts/EarlierExplorations.js";
+import { filterCounts, groupLabel, markSegments, noRowsText, SCREEN_FILTERS, screenRows, visibleRows, type ScreenFilter, type ScreenRow } from "./screens.js";
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
+
+/** V3-06 MO-LS-16: a row's click fits its frame with this much clear inside the safe area, on every side. */
+export const ROW_FIT_MARGIN = 64;
+
+/** The safe area over the canvas the panel sits on (camera.ts's, read from the chrome), or none off the editor. */
+function rowSafeArea(from: Element | null): Insets | null {
+  const canvas =
+    from?.closest(".ed")?.querySelector<HTMLElement>('[data-testid="editor-canvas"]') ?? document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+  return canvas ? canvasSafeArea(canvas) : null;
+}
 
 /** MO-LS-16: the frame's ring pulses once (rail.css `[data-pulse]`); a second click restarts it. */
 function pulseRing(id: string): void {
@@ -71,7 +80,7 @@ export function ScreensPanel({
   panels?: PanelStore;
 }) {
   const view = useViewApi();
-  const { addPreviewUrl, pointAtRoute } = useCommands();
+  const { addPreviewUrl, pointAtRoute, bringBackExploration } = useCommands();
   // V3-06 › Empty: "Add a screen" adds one by hand (a route), else points inspa at a URL.
   const addScreen = pointAtRoute ?? addPreviewUrl;
   const frames = useDoc((s) => s.frames);
@@ -79,6 +88,7 @@ export function ScreensPanel({
   const loaded = useDoc((s) => s.loaded);
   const selected = useView((s) => s.selected);
   const flows = useDoc((s) => s.flows);
+  const sections = useDoc((s) => s.sections);
   const pickedId = useView((s) => s.flow);
   const picked = flows.find((f) => f.id === pickedId) ?? null;
   const [query, setQuery] = useState("");
@@ -104,20 +114,50 @@ export function ScreensPanel({
       }),
     [frames, flows, arrows, simple, facts, factsAt, changedIds],
   );
-  const counts = useMemo(() => ({ ...filterCounts(rows), changed: rows.filter((r) => r.changed).length }), [rows]);
+  const counts = useMemo(() => filterCounts(rows), [rows]);
   // A picked flow (FR-14) narrows the list to its steps, in step order, each with its number.
   const nums = useMemo(() => stepNumbers(picked), [picked]);
   const flowRows = useMemo(() => (picked ? picked.steps.flatMap((id) => rows.filter((r) => r.frame.id === id)) : rows), [picked, rows]);
   const shown = useMemo(() => visibleRows(flowRows, filter, query), [flowRows, filter, query]);
+  // Screens › Shared sections (C07): an HTML/CSS project's partials, under the pages; hidden while a flow or a filter
+  // other than All narrows the list. Search narrows them by name too.
+  const sectionList = useMemo(() => {
+    if (picked || filter !== "all") return [];
+    const q = query.trim().toLowerCase();
+    return sectionRows(sections, frames).filter((r) => !q || r.section.name.toLowerCase().includes(q));
+  }, [sections, frames, picked, filter, query]);
   // The listbox's one tab stop: the row last focused, else the selected one, else the first.
   const stop = shown.find((r) => r.frame.id === active)?.frame.id ?? shown.find((r) => r.frame.id === selected)?.frame.id ?? shown[0]?.frame.id;
 
   const go = (f: Frame, focus: boolean) => {
     view.getState().select(f.id);
     const { w, h } = canvasSize(list.current);
-    camera.fly(focus ? focusTarget(f, w, h, width) : flyTarget(view.getState().camera, f, w, h, width));
+    const from = list.current;
+    if (focus) camera.fly(focusTarget(f, w, h, width));
+    // MO-LS-16 fits in the safe area as it is once the selection has landed: selecting can open the inspector, which
+    // takes the right of the canvas, so the safe area is read on the next frame, after it has started to open.
+    else
+      requestAnimationFrame(() => {
+        const safe = rowSafeArea(from);
+        const m = ROW_FIT_MARGIN;
+        camera.fly(
+          safe ? fitFrames([f], w, h, { top: safe.top + m, right: safe.right + m, bottom: safe.bottom + m, left: safe.left + m }) : focusTarget(f, w, h, width),
+        );
+      });
     // V3-06 MO-LS-16: the frame's ring pulses once (scale 1 → 1.01 → 1, its opacity .5 → 1); reduced motion: no pulse.
     if (!view.getState().reducedMotion) pulseRing(f.id);
+  };
+
+  // A Shared sections row (C07): go to the section's first page, as a screen row does, and select the section there
+  // once the page has drawn it. A second click cancels the first one's wait.
+  const selectedSection = useSelectedSection(view);
+  const sectionWait = useRef<(() => void) | null>(null);
+  useEffect(() => () => sectionWait.current?.(), []);
+  const goSection = (r: SectionRow) => {
+    if (!r.frame) return;
+    sectionWait.current?.();
+    go(r.frame, false);
+    sectionWait.current = selectSectionOn(view, r.frame.id, r.section);
   };
 
   // A row's own short menu (E12 SF-3, "rail rows have their own short menus with the same verbs as their buttons"):
@@ -150,18 +190,22 @@ export function ScreensPanel({
   const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = shown.findIndex((r) => r.frame.id === stop);
     const row = shown[at];
+    // Arrows move from the focused option, which may be a shared section's row below the screens (C07).
+    const opts = [...(list.current?.querySelectorAll<HTMLElement>("[role=option]") ?? [])];
+    const focused = opts.indexOf(document.activeElement as HTMLElement);
+    const from = focused >= 0 ? focused : at;
     switch (e.key) {
       case "ArrowDown":
-        focusRow(at + 1);
+        focusRow(from + 1);
         break;
       case "ArrowUp":
-        focusRow(at - 1);
+        focusRow(from - 1);
         break;
       case "Home":
         focusRow(0);
         break;
       case "End":
-        focusRow(shown.length - 1);
+        focusRow(opts.length - 1);
         break;
       case "Enter":
       case " ":
@@ -199,13 +243,15 @@ export function ScreensPanel({
     }
   };
 
+  const screensRows = shown.filter((r) => r.group === "screens");
+  const draftRows = shown.filter((r) => r.group === "drafts");
   const groups: { id: ScreenRow["group"]; label: string; rows: ScreenRow[] }[] = [
     {
       id: "screens",
-      label: picked ? `${picked.name} · ${picked.steps.length} steps` : simple ? "All pages" : "All screens · flow order",
-      rows: shown.filter((r) => r.group === "screens"),
+      label: picked ? `${picked.name} · ${picked.steps.length} steps` : groupLabel("screens", screensRows.length, simple),
+      rows: screensRows,
     },
-    { id: "drafts", label: "Drafts", rows: shown.filter((r) => r.group === "drafts") },
+    { id: "drafts", label: groupLabel("drafts", draftRows.length, simple), rows: draftRows },
   ];
   const what = simple ? "page" : "screen";
 
@@ -229,7 +275,7 @@ export function ScreensPanel({
       </label>
       <div className="v-filters" role="group" aria-label="Show">
         <FilterThumb />
-        {(counts.changed > 0 || filter === "changed" ? [...SCREEN_FILTERS, CHANGED_FILTER] : SCREEN_FILTERS).map((f) => {
+        {SCREEN_FILTERS.map((f) => {
           const n = f.id === "all" ? 0 : counts[f.id];
           return (
             <button
@@ -275,6 +321,7 @@ export function ScreensPanel({
       ) : !shown.length ? (
         <div className="v-list" id={`${uid}-list`}>
           <NoRows filter={filter} query={query} simple={simple} />
+          {filter === "drafts" && <EarlierExplorations bringBack={bringBackExploration} query={query} />}
         </div>
       ) : (
         <div ref={list} className="v-list" role="listbox" aria-label={title} id={`${uid}-list`} data-testid="screens-list" onKeyDown={onListKey}>
@@ -311,10 +358,76 @@ export function ScreensPanel({
                 </div>
               ),
           )}
+          {sectionList.length > 0 && (
+            <div className="ed-pan-group" role="group" aria-labelledby={`${uid}-sections`} data-testid="screens-sections">
+              <span className="v-gh" id={`${uid}-sections`}>
+                {SHARED_SECTIONS_TITLE}
+              </span>
+              {sectionList.map((r) => (
+                <SectionOption key={r.section.file} row={r} query={query} selected={selectedSection === r.section.name} onClick={() => goSection(r)} />
+              ))}
+            </div>
+          )}
+          {/* DX-12: sets from an earlier session, brought back in one click. */}
+          {filter === "drafts" && <EarlierExplorations bringBack={bringBackExploration} query={query} />}
         </div>
       )}
     </>
   );
+}
+
+/** A shared section's row (C07): its diamond, its name and "2 pages" / "6 uses"; the click selects it on its first page. */
+function SectionOption({ row, query, selected, onClick }: { row: SectionRow; query: string; selected: boolean; onClick: () => void }) {
+  const s = row.section;
+  return (
+    <div
+      role="option"
+      className={`v-li ed-sec-row${selected ? " v-li--on" : ""}`}
+      aria-selected={selected}
+      aria-disabled={row.frame ? undefined : "true"}
+      tabIndex={-1}
+      title={`<${s.name}> · ${s.file}`}
+      data-testid="screens-section"
+      data-section={s.name}
+      data-frame-id={row.frame?.id}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        // Enter or Space goes to the section's page here; the list's own Enter would go to its tab stop's screen.
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      <span className="ed-sec-dia" aria-hidden="true" />
+      <span className="ed-pan-name">
+        <Marked text={s.name} query={query} />
+      </span>
+      <span className="r">{s.label}</span>
+    </div>
+  );
+}
+
+/** The shared section the canvas has selected (C07: its row reads selected), through the overlay's link; else null. */
+function useSelectedSection(view: ViewStore): string | null {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let off = () => {};
+    const follow = () => {
+      off();
+      const link = overlayLink(view);
+      const read = () => setName(link?.store.getState().selection[0]?.section ?? null);
+      read();
+      off = link ? link.store.subscribe((st, prev) => st.selection !== prev.selection && read()) : () => {};
+    };
+    follow();
+    const unlink = onOverlayLink(view, follow);
+    return () => {
+      unlink();
+      off();
+    };
+  }, [view]);
+  return name;
 }
 
 function NoRows({ filter, query, simple }: { filter: ScreenFilter; query: string; simple: boolean }) {

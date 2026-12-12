@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EditStreamLineSchema, findCommand, NeedsApprovalSchema } from "../index.js";
+import { EditStreamLineSchema, findCommand, NeedsApprovalSchema, RunLeashSchema } from "../index.js";
 
 describe("runs commands (#142, Ask first)", () => {
   const cmd = (method: "GET" | "POST", path: string) => {
@@ -46,5 +46,29 @@ describe("runs commands (#142, Ask first)", () => {
     expect(NeedsApprovalSchema.safeParse({ ...needsApproval, reasons: ["behaviour"] }).success).toBe(true);
     const done = { type: "done", jobId: id, files: ["a"], summary: "held", durationMs: 3, history: 0, needsApproval };
     expect(EditStreamLineSchema.safeParse(done).success).toBe(true);
+  });
+});
+
+describe("a run's leash (#1009, E10 › CM-3e)", () => {
+  it("is a mode or the controls' shape, on edit.run and variants.create", () => {
+    for (const ok of ["ask", "visual", "auto", {}, { visualOnly: false }, { approval: { maxFiles: 0 } }, { visualOnly: true, approval: { maxFiles: 1000 } }])
+      expect(RunLeashSchema.safeParse(ok).success, JSON.stringify(ok)).toBe(true);
+    for (const bad of [
+      "yolo",
+      1,
+      { visualOnly: "no" },
+      { approval: { maxFiles: -1 } },
+      { approval: { maxFiles: 1001 } },
+      { scope: "screen" },
+      { approval: { newDependencies: false } },
+    ])
+      expect(RunLeashSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    const edit = findCommand("POST", "/api/edit")!.request;
+    const options = findCommand("POST", "/api/variants")!.request;
+    const selection = { src: "src/App.tsx:7:7" };
+    expect(edit.safeParse({ selection, prompt: "go", mode: "auto" }).success).toBe(true);
+    expect(edit.safeParse({ selection, prompt: "go", mode: "yolo" }).success).toBe(false);
+    expect(options.safeParse({ selection, prompt: "go", mode: { visualOnly: false } }).success).toBe(true);
+    expect(options.safeParse({ selection, prompt: "go", mode: "yolo" }).success).toBe(false);
   });
 });
