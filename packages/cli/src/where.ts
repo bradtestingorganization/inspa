@@ -4,8 +4,12 @@
  *  - `shim`: an `inspa` on PATH (the desktop app's "Install the inspa command" shim, a symlink or
  *    a `.cmd`, or a global npm install). Lines inspa prints can say `inspa …`.
  *  - `npx`: no `inspa` on PATH, but the project has one in `node_modules/.bin` (cwd or a parent),
- *    so `npx inspa …` works there.
+ *    so npx reaches it there (and only there).
  *  - `none`: neither. This CLI still runs as `node <its own bin/inspa.js>`.
+ *
+ * The `command` it prints is the ON-7 helper's (`@inspa/protocol`'s `inspaCommand`, the same one
+ * `.mcp.json` and Settings › Connections use): `inspa …` for a shim, else this Node with this CLI's
+ * own bin, which works from any folder.
  *
  * The desktop app reads `inspa where --json`; doctor reports the same (`command` line).
  * `node_modules/.bin` folders on PATH are skipped: npm puts them there for its scripts only.
@@ -13,6 +17,7 @@
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspaCommand, type InspaLauncher } from "@inspa/protocol";
 import type { CliIO } from "./index.js";
 
 export type InspaReach = { how: "shim"; path: string; target: string } | { how: "npx"; path: string; target: string } | { how: "none" };
@@ -99,12 +104,14 @@ export function ownBin(): string {
   }
 }
 
-const quote = (w: string) => (/^[\w@%+=:,./\\-]+$/.test(w) ? w : `"${w.replace(/(["\\$`])/g, "\\$1")}"`);
+/** The ON-7 launcher for this reach: `inspa` on PATH for a shim, else `node <this CLI's bin>`. */
+export function launcherFor(reach: InspaReach, bin: string = ownBin(), node: string = process.execPath): InspaLauncher {
+  return reach.how === "shim" ? { kind: "path" } : { kind: "node", node, bin };
+}
 
-/** The command line that runs `inspa <sub>` given how it is reached. */
+/** The command line that runs `inspa <sub>` given how it is reached (the ON-7 helper's format). */
 export function commandFor(reach: InspaReach, sub = "", bin: string = ownBin(), node: string = process.execPath): string {
-  const head = reach.how === "shim" ? "inspa" : reach.how === "npx" ? "npx inspa" : `${quote(node)} ${quote(bin)}`;
-  return sub ? `${head} ${sub}` : head;
+  return inspaCommand(sub || undefined, launcherFor(reach, bin, node));
 }
 
 /** Where the desktop app installs the shim, for the fix lines. */
@@ -114,8 +121,11 @@ export const WHERE_HELP = `Usage: inspa where [--json]
 
 Prints how the inspa command is reached on this machine:
   shim   \`inspa\` is on PATH (the desktop app's shim, or a global install)
-  npx    only through this project's node_modules (\`npx inspa\`)
-  none   not on PATH; run it as \`node <path to bin/inspa.js>\`
+  npx    not on PATH; only this project's node_modules has it (npx reaches it here only)
+  none   not on PATH at all
+
+Either way it prints the line that runs it from any folder (\`node <path to bin/inspa.js>\`
+until the command is installed).
 
 --json prints { how, path, target, command }. Exits 1 when the answer is none.
 `;
