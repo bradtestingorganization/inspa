@@ -125,6 +125,53 @@ test.describe("reduced motion", () => {
     await expect(page.getByTestId("editor-selbar")).toHaveAttribute("role", "toolbar");
   });
 
+  test("#1793: PageHeader selected in light and dark: its tab never covers \"Invoices\" or the header; the placeholder fits", async ({ page }, info) => {
+    await open(page);
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await select(page, ".page-header", "PageHeader");
+      const tagEl = page.getByTestId("editor-selbar-tag");
+      await expect(tagEl).toBeVisible();
+      await expect(tagEl).toContainText("PageHeader");
+      await expect
+        .poll(async () => meets(await rectOf(page, "editor-selbar-tag"), await inApp(page, ".page-header__title")), { message: `${theme}: tab over "Invoices"` })
+        .toBe(false);
+      const tab = await rectOf(page, "editor-selbar-tag");
+      expect(meets(tab, await inApp(page, ".page-header__actions")), `${theme}: tab over "New invoice"`).toBe(false);
+      expect(meets(tab, await rectOf(page, "editor-frame-header")), `${theme}: tab on the frame header`).toBe(false);
+      expect(meets(tab, await rectOf(page, "editor-selbar")), `${theme}: tab on the bar`).toBe(false);
+      await expect(page.frameLocator("iframe.ed-app").locator(".page-header__title")).toHaveText("Invoices");
+      await page.screenshot({ path: info.outputPath(`pageheader-${theme}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+    }
+    // The composer's placeholder never ends mid-word at 1280 and 1440, with nothing selected and with a target chip.
+    const fits = () =>
+      page.getByTestId("composer-input").evaluate((el: HTMLTextAreaElement) => {
+        const cs = getComputedStyle(el);
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        return { text: el.placeholder, need: ctx.measureText(el.placeholder).width, room };
+      });
+    for (const width of [1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.getByTestId("composer-input").click();
+      const none = await fits();
+      expect(none.need, `${width}: "${none.text}" needs ${none.need}, has ${none.room}`).toBeLessThanOrEqual(none.room);
+      await page.keyboard.press("Escape");
+      await select(page, ".page-header", "PageHeader");
+      await page.getByTestId("composer-input").click();
+      const chip = await fits();
+      expect(chip.text).toBe("Describe a change");
+      expect(chip.need, `${width}: "${chip.text}" needs ${chip.need}, has ${chip.room}`).toBeLessThanOrEqual(chip.room);
+      await page.screenshot({ path: info.outputPath(`composer-${width}.png`) });
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    }
+  });
+
   test("T-SEL-06: the frame's root: the tab is inside the ring, off the header; the bar is below", async ({ page }) => {
     await open(page);
     // The app's root fills the frame: Shift+Enter from the sidebar's brand walks up to it.
