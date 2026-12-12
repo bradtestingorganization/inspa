@@ -152,13 +152,6 @@ export function statusAnnouncement(
   }
 }
 
-/** The one banner for a broken build (project level; every frame dims to 40% and none repeats it). */
-export function buildBannerText(depth: Depth = "repo"): string {
-  return depth === "draft"
-    ? "The app can't be shown right now. Your screens are paused until it works again."
-    : "The build is broken. Frames are dimmed until it compiles again.";
-}
-
 /** How much a frame dims under a broken build. */
 export const BUILD_BROKEN_OPACITY = 0.4;
 /** How a snapshot frame draws its last picture. */
