@@ -347,3 +347,39 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
     expect(view.getState().camera).toBe(before);
   });
 });
+
+describe("camera requests on the running spring (CS-1)", () => {
+  it("a pan-only request bending a running fit keeps the fit's label, so no pan-only move zooms", async () => {
+    const { breaksRule } = await import("./cameraRequest.js");
+    const { view, motion } = setup();
+    view.getState().setCamera({ x: 0, y: 0, zoom: 1 }, "user");
+    motion.glideTo({ x: 100, y: 50, zoom: 0.5 }, "camera", { kind: "fit" });
+    frames(3);
+    // The chrome changes mid-fit (a resize): a pan of the running spring's target.
+    motion.panBy(40, 0, "camera", "chrome");
+    frames();
+    const moves = view.getState().cameraTrace().slice(1);
+    expect(moves.length).toBeGreaterThan(3);
+    expect(moves.every((m) => m.kind === "fit")).toBe(true);
+    expect(moves.some(breaksRule)).toBe(false);
+    expect(view.getState().camera).toEqual({ x: 140, y: 50, zoom: 0.5 });
+  });
+
+  it("a pan-only spring keeps the label of the latest pan-only request", () => {
+    const { view, motion } = setup();
+    view.getState().setCamera({ x: 0, y: 0, zoom: 1 }, "user");
+    motion.panBy(-200, 0, "glide", "panel");
+    frames(2);
+    motion.panBy(30, 0, "glide", "chrome");
+    frames();
+    const kinds = new Set(
+      view
+        .getState()
+        .cameraTrace()
+        .slice(1)
+        .map((m) => m.kind),
+    );
+    expect([...kinds]).toEqual(["panel", "chrome"]);
+    expect(view.getState().camera.zoom).toBe(1);
+  });
+});

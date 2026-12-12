@@ -82,6 +82,8 @@ export function StateChip({ frame }: { frame: Frame }) {
   if (frame.draft || !facts) return null;
   const text = chipText(facts, simple);
   if (!text) return null;
+  // FR-3 (#1450): while the app's states are still unknown, the words carry no "i of n".
+  const line = facts.statesPending ? text.label : chipLine(text);
   const cur = currentState(facts);
   const list = menuStates(facts.states, simple);
   const groups: Array<{ id: string; head: string; rows: FrameStateFact[] }> = [
@@ -108,8 +110,8 @@ export function StateChip({ frame }: { frame: Frame }) {
         ref={chip}
         type="button"
         className={`v-chip ed-chipbtn ed-statechip${badge ? " ed-statechip--badge" : ""}`}
-        aria-label={`${simple ? "Looks like" : "State"}: ${chipLine(text)}`}
-        {...(badge ? tip(chipLine(text)) : {})}
+        aria-label={`${simple ? "Looks like" : "State"}: ${line}`}
+        {...(badge ? tip(line) : {})}
         aria-haspopup="menu"
         aria-expanded={at ? true : undefined}
         data-open={at ? "" : undefined}
@@ -120,16 +122,17 @@ export function StateChip({ frame }: { frame: Frame }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}
       >
+        {/* FR-3 (#1450): no position until the app's states are known, so "1 of 3" never turns into "1 of 5". */}
         {badge ? (
-          <span className="c">
-            {text.index}/{text.count}
-          </span>
+          <span className="c">{facts.statesPending ? "…" : `${text.index}/${text.count}`}</span>
         ) : (
           <>
             {text.label}{" "}
-            <span className="c">
-              · {text.index} of {text.count}
-            </span>
+            {!facts.statesPending && (
+              <span className="c">
+                · {text.index} of {text.count}
+              </span>
+            )}
             <Chevron />
           </>
         )}

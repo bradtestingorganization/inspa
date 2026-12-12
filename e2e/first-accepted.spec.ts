@@ -219,6 +219,17 @@ for (const s of STACKS) {
       if (answer?.status() === 409) {
         const why = (await answer.json().catch(() => ({}))) as { reason?: string; why?: string; error?: string };
         if (why.why === "no-token") {
+          // How far the flow got before the gate, so a run on the desktop bundle still says which phases it reached.
+          let prev = t0;
+          const reached: string[] = [];
+          for (const p of PHASES) {
+            if (at[p] === undefined) break;
+            reached.push(`${p.padEnd(9)} ${String(at[p]! - prev).padStart(6)}`);
+            prev = at[p]!;
+          }
+          console.log(
+            `\nInstall to first accepted change (#1530), ${s.key} (${s.fixture}), reached before #${GATED_BY}:\nruns on: ${runsOn}\n${reached.join("\n")}\n`,
+          );
           test.fail(true, `#${GATED_BY}: a prompt on a project without the build plugin goes with no selection token`);
           throw new Error(`#${GATED_BY}: /api/edit refused the prompt's location (${body.selection?.src}): ${why.error}`);
         }

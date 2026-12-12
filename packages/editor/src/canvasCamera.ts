@@ -25,7 +25,7 @@ import {
   type Chrome,
   type Insets,
 } from "./camera.js";
-import type { CameraRequest } from "./cameraRequest.js";
+import { PAN_ONLY, type CameraRequest } from "./cameraRequest.js";
 import type { ViewStore } from "./view.js";
 
 /** After the last wheel event, how long the canvas waits before it eases back inside the bounds (trackpad momentum). */
@@ -133,7 +133,9 @@ export function createCameraMotion(
     const { w, h } = size();
     if (spring && spring.kind === kind) {
       spring.s.retarget(to);
-      spring.request = request;
+      // A pan-only request (a panel, the chrome) bending a fit or a flight's spring is not who asked for its zoom: the
+      // running request keeps the label, so the trace never shows a pan-only kind zooming (CS-1).
+      if (!(PAN_ONLY.has(request) && !PAN_ONLY.has(spring.request))) spring.request = request;
       return;
     }
     stopSpring();

@@ -3,7 +3,7 @@
 // `GET /api/events`. Saving a source file hot-updates both tabs (no reload) and the socket says it once, as
 // `hmr.applied` naming that file. Opening the app alone (Vite's greeting) says nothing.
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
@@ -115,20 +115,17 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(await hmrEvents()).toEqual([]);
 
   const file = join(app, REL);
-  // Saved as one write in place, the same length, so the dev server hears one change. A plain write is a truncate and
-  // then a write, which a busy dev server can hear as two changes and send as two updates. (Not a temp file renamed
-  // over it: on Linux the project watcher stops hearing a file once it is replaced that way, an engine bug, see #1701.)
+  // Saved as editors (and Inspa) do: a temp file renamed over it, which the dev server hears as one change (a plain
+  // write is a truncate and then a write, which a busy dev server can hear as two). The project watcher must keep
+  // hearing the file after it is replaced that way, for this save, the next one and the next test's (#1741). The temp
+  // name is one the watcher never reports, and no module imports it.
+  let saves = 0;
   const save = (from: string, to: string) => {
-    const next = Buffer.from(readFileSync(file, "utf8").replace(from, to));
-    expect(next.length, "a same-length edit").toBe(statSync(file).size);
-    const fd = openSync(file, "r+");
-    try {
-      writeSync(fd, next, 0, next.length, 0);
-    } finally {
-      closeSync(fd);
-    }
+    const tmp = `${file}.inspa-e2e-${++saves}.tmp`;
+    writeFileSync(tmp, readFileSync(file, "utf8").replace(from, to));
+    renameSync(tmp, file);
   };
-  save('<th scope="col">Status</th>', '<th scope="col">State </th>');
+  save('<th scope="col">Status</th>', '<th scope="col">State</th>');
 
   for (const tab of tabs) {
     await expect(tab.getByRole("columnheader", { name: "State" })).toBeVisible({ timeout: 30_000 });
@@ -146,7 +143,7 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   expect(changed.map((f) => f.event!.by)).toEqual(["outside"]);
 
   // A second save is a second update.
-  save('<th scope="col">State </th>', '<th scope="col">Status</th>');
+  save('<th scope="col">State</th>', '<th scope="col">Status</th>');
   for (const tab of tabs) await expect(tab.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
   await expect.poll(bothHeard(2), { timeout: 10_000 }).toBe("ok");
   await fence();
@@ -193,12 +190,11 @@ test("an edit Inspa makes is file.changed by inspa, and its hot update says how 
   expect(res.status(), await res.text()).toBe(200);
   expect(((await res.json()) as { files: string[] }).files).toContain(REL);
 
-  await expect
-    .poll(async () => (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL)).map((f) => f.event!.by), {
-      timeout: 10_000,
-      message: log,
-    })
-    .toEqual(["inspa"]);
+  // Every file.changed naming it says `inspa`. The run writes the file more than once (two temp-and-rename writes
+  // about 5 s apart under the fake agent); before #1741 the watcher went deaf after the first and hid the second.
+  const byOfChanges = async () => (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL)).map((f) => f.event!.by);
+  await expect.poll(async () => (await byOfChanges()).length, { timeout: 10_000, message: log }).toBeGreaterThan(0);
+  expect(new Set(await byOfChanges())).toEqual(new Set(["inspa"]));
   await expect
     .poll(async () => (await frames()).filter((f) => f.event?.type === "hmr.applied" && f.event.files?.includes(REL)).length, { timeout: 15_000, message: log })
     .toBeGreaterThan(0);
