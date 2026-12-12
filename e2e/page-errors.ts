@@ -62,15 +62,35 @@ export class PageErrors {
 
   constructor(page: Page, baseUrl: string) {
     this.editorOrigin = new URL(baseUrl).origin;
+    this.watch(page);
+  }
+
+  /** Collect `page`'s errors too (a second page the sweep opens). */
+  watch(page: Page): void {
     page.on("pageerror", (err) => this.add("pageerror", firstUrl(err.stack ?? ""), `${err.name}: ${err.message}`));
     page.on("console", (msg) => this.console(msg));
   }
+
+  private readonly pending: Promise<void>[] = [];
 
   private console(msg: ConsoleMessage) {
     if (msg.type() !== "error") return;
     const url = msg.location().url ?? "";
     if (url && safeOrigin(url) === this.editorOrigin) return;
-    this.add("console", url, msg.text());
+    const step = this.step;
+    this.pending.push(
+      textOf(msg).then((text) => {
+        const at = this.step;
+        this.step = step;
+        this.add("console", url, text);
+        this.step = at;
+      }),
+    );
+  }
+
+  /** Wait for the console errors still being read (their arguments are read from the page). */
+  async flush(): Promise<void> {
+    await Promise.all(this.pending.splice(0));
   }
 
   private add(kind: PageErrorHit["kind"], url: string, text: string) {
@@ -83,6 +103,19 @@ export class PageErrors {
   report(): string {
     return this.hits.map((h) => `${h.step}: ${h.first} (${h.kind}${h.url ? `, ${h.url}` : ""})`).join("\n");
   }
+}
+
+/** A console message's text with `%o`-style arguments read from the page (an Error's message, not "%o"). */
+async function textOf(msg: ConsoleMessage): Promise<string> {
+  const text = msg.text();
+  if (!/%[osdifcO]/.test(text)) return text;
+  const args = await Promise.all(
+    msg.args().map((a) =>
+      a.evaluate((v) => (v instanceof Error ? `${v.name}: ${v.message}` : typeof v === "string" ? v : JSON.stringify(v))).catch(() => ""),
+    ),
+  );
+  // The first argument is the format string itself ("%o\n\n%s\n\n%s\n", React's caught-error log).
+  return args.slice(1).filter(Boolean).join(" ") || text;
 }
 
 function safeOrigin(url: string): string {
@@ -240,4 +273,38 @@ export async function visitLibrary(page: Page, errors: PageErrors): Promise<numb
   }
   errors.step = "after the Library";
   return count;
+}
+
+/**
+ * Render every component in the project's catalog (`GET /api/components`) alone, the way the Library's single render
+ * and a component frame on the canvas do: `/__inspa/component?name=...&file=...&single=1` on the app's dev server,
+ * with no props. A component that needs data must say so in its cell ("needs props"), not log an error: that render is
+ * where #1667's InvoiceTable error was. Skipped (returns 0) for a project with no harness (Next). `appUrl` is any
+ * frame's src. Returns how many components rendered.
+ */
+export async function visitComponents(page: Page, errors: PageErrors, baseUrl: string, appUrl: string): Promise<number> {
+  const res = await page.request.get(new URL("/api/components", baseUrl).toString(), { headers: { origin: new URL(baseUrl).origin } });
+  expect(res.status()).toBe(200);
+  const body = (await res.json()) as { components: Array<{ name: string; file: string }>; harness?: boolean };
+  if (body.harness === false) return 0;
+  const solo = await page.context().newPage();
+  errors.watch(solo);
+  try {
+    for (const c of body.components) {
+      errors.step = `Component › ${c.name} (${c.file})`;
+      const u = new URL("/__inspa/component", new URL(appUrl, baseUrl).origin);
+      u.searchParams.set("name", c.name);
+      u.searchParams.set("file", c.file);
+      u.searchParams.set("single", "1");
+      await solo.goto(u.toString(), { waitUntil: "load" });
+      // React renders (and its root logs what a boundary caught) before the second paint.
+      await solo.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      // Read the errors' arguments while their page is still open.
+      await errors.flush();
+    }
+  } finally {
+    await solo.close();
+  }
+  errors.step = "after the components";
+  return body.components.length;
 }

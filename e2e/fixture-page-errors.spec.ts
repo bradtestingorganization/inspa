@@ -3,8 +3,10 @@
 // INSPA_AGENT=fake, with one screen per route GET /api/routes finds (e2e/page-errors.ts):
 //   1. every frame loads, then every state in each screen's state menu (Data, Empty, Error, Loading, Request error, and
 //      any pinned state) is shown in turn;
-//   2. the Library opens and every card's preview (the component rendered alone, `/__inspa/component?...&single=1`)
-//      loads: InvoiceTable's single render is where #1667's error was;
+//   2. the Library opens and every card's preview loads;
+//   3. every component in the catalog renders alone through the app's harness with no props
+//      (`/__inspa/component?...&single=1`, the Library's single render and a component frame's): InvoiceTable's
+//      single render is where #1667's error was;
 // and no frame logged a page error or a console error on the way. A failure names the step (frame and state, or the
 // Library card) and the error's first line. The PR tier runs it when packages/core, packages/ui, packages/vite-plugin,
 // examples/ or e2e/ change (e2e/affected.json `manual`); the router fixtures get the same sweep in
@@ -13,7 +15,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
-import { openCanvas, PageErrors, sweepWorkspace, visitLibrary, visitStates } from "./page-errors";
+import { openCanvas, PageErrors, sweepWorkspace, visitComponents, visitLibrary, visitStates } from "./page-errors";
 
 // Ledgerly's routes (examples/ledgerly/src/App.tsx). The spec checks GET /api/routes still lists them, so a new route
 // is not left out of the sweep without a red test.
@@ -51,5 +53,9 @@ test("Ledgerly: every screen, every state and every Library preview loads with n
   expect(states).toBeGreaterThanOrEqual(ROUTES.length * 5);
   const previews = await visitLibrary(page, errors);
   expect(previews, "the Library shows Ledgerly's component previews").toBeGreaterThan(0);
+  const appUrl = (await page.locator('[data-frame="s1"] iframe.ed-app').getAttribute("src")) ?? "";
+  const components = await visitComponents(page, errors, baseUrl, appUrl);
+  expect(components, "Ledgerly's components each rendered alone").toBeGreaterThan(0);
+  await errors.flush();
   expect(errors.hits, `page errors on Ledgerly:\n${errors.report()}`).toEqual([]);
 });
