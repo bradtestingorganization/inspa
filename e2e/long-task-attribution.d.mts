@@ -21,6 +21,11 @@ export interface LongTaskEntry {
   renderStart?: number;
   styleAndLayoutStart?: number;
   scripts?: LongTaskScript[];
+  /**
+   * longtask only: its culprit, "self" for the observing document's own task, else where it ran (such as
+   * "cross-origin-descendant" for the live app, whose container still reads "window", #1781).
+   */
+  name?: string;
   /** longtask only: its first attribution's container. */
   container?: { type: string; src: string; name: string };
   /** The part the page owns (`owned`), as the in-page observer computed it. */

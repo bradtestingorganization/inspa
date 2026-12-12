@@ -143,6 +143,14 @@ describe("e2e/long-task-attribution.mjs ownedAll (#1599, T-MO-08)", () => {
     expect(ownedAll([before, stallTask])[1]).toBe(107);
   });
 
+  it("keeps the whole duration of a task in a cross-origin live frame, whose container reads window (#1781)", () => {
+    // The perf spec's 80 ms check in the live app: the editor's frame lists no script of it, so pairing read 0.3 ms.
+    const liveFrame = loaf({ startTime: 12099.2, duration: 80.8, renderStart: 12179.7, styleAndLayoutStart: 12180, scripts: [] });
+    const liveTask = longtask({ startTime: 12099.5, duration: 80, name: "cross-origin-descendant" });
+    expect(ownedAll([liveFrame, liveTask])[1]).toBe(80);
+    expect(ownedAll([stallFrame, { ...stallTask, name: "self" }])).toEqual([4.7, 4.7]);
+  });
+
   it("still holds a task the page spends in its own script (#1178's History mount)", () => {
     const mount = loaf({ startTime: 1000, duration: 109.3, renderStart: 0, styleAndLayoutStart: 0, scripts: [script({ duration: 91.2 })] });
     const task = longtask({ startTime: 1000.5, duration: 100 });

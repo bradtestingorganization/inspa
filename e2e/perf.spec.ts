@@ -310,9 +310,12 @@ const longTasksStart = (doc: Doc) =>
         };
       }
       const a = (x.attribution as Array<Record<string, unknown>> | undefined)?.[0];
+      // The longtask's culprit (its `name`): "self" for this document's own task, else the frame it ran in, such as
+      // "cross-origin-descendant" for the live app (#1781): its attribution's container reads "window" either way.
       return a
         ? {
             ...base,
+            name: e.name,
             owned: e.duration,
             container: {
               type: String(a.containerType ?? ""),
@@ -320,7 +323,7 @@ const longTasksStart = (doc: Doc) =>
               name: String(a.containerName ?? ""),
             },
           }
-        : { ...base, owned: e.duration };
+        : { ...base, name: e.name, owned: e.duration };
     };
     // `ownedTop` is the entry `ownedMax` came from, kept even when `keep` longer ones push it out of `kept`, so T-MO-08's
     // reading can always name its entry.
@@ -347,9 +350,10 @@ const longTasksStart = (doc: Doc) =>
         const at = (r: Rec) => r.startTime as number;
         for (const r of all) {
           if (r.entryType === "long-animation-frame") continue;
-          // Only a task of this document itself: one attributed to an iframe keeps its duration.
+          // Only a task of this document itself: one in an iframe keeps its duration. Its culprit says so ("self"); the
+          // container does not for a cross-origin frame such as the live app, which Chrome reports as "window" (#1781).
           const c = (r.container as { type?: string } | undefined)?.type;
-          if (c && c !== "window") continue;
+          if ((c && c !== "window") || (r.name && r.name !== "self")) continue;
           const f = all.find((x) => x.entryType === "long-animation-frame" && at(x) <= at(r) + 1 && at(x) + x.duration >= at(r) + r.duration - 1);
           if (f) {
             r.owned = f.owned;
