@@ -47,6 +47,7 @@ export function shareCommands(base = "", fetchImpl: typeof fetch = (...a) => fet
       const r = await http.postJson<PublishReply>(PATH, {
         title: req.title,
         frames: req.frames,
+        ...(req.drafts?.length ? { drafts: req.drafts } : {}),
         ...(req.acceptNotice ? { publicAcknowledged: true } : {}),
       });
       if (r.ok) {

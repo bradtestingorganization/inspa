@@ -114,8 +114,16 @@ test("with the API off, the frame shows Data, Empty and Error from hand-written 
   const scope = await appFrame.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.scope));
   expect(scope).toBe(`${new URL(appFrame.url()).origin}/`);
   fixture("data", [{ id: "INV-7003", customer: "Edited By Hand", amountCents: 1_000, due: "2026-12-01", status: "Pending" }]);
-  await new Promise((r) => setTimeout(r, 1500));
-  frame = await showState(page, null);
-  await expect(frame.getByText("Edited By Hand")).toBeVisible({ timeout: 15_000 });
+  // The worker re-reads the fixtures set at most once per REFRESH_MS while requests flow, so the first load after the
+  // edit can still answer from the old set: load the frame again until it shows the edit (the state itself, no sleep).
+  await expect(async () => {
+    // Wait for the new document (commit), so the old one's rows are gone before the check below.
+    const committed = page.waitForEvent("framenavigated", (f) => f !== page.mainFrame());
+    frame = await showState(page, null);
+    await committed;
+    // Settled either way: the edited row, or the old set's row; only the first passes.
+    await expect(frame.getByText("Edited By Hand").or(frame.getByText("Hand Written Ltd"))).toBeVisible({ timeout: 15_000 });
+    await expect(frame.getByText("Edited By Hand")).toBeVisible({ timeout: 0 });
+  }).toPass({ timeout: 15_000 });
   await expect(frame.getByText("Hand Written Ltd")).toHaveCount(0);
 });

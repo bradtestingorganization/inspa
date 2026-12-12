@@ -37,20 +37,36 @@ function coordinationTool<N extends McpCoordinationToolName>(
   };
 }
 
+/** What each coordination tool tells the agent (also `inspa mcp`'s bridged tools, mcp/coordination-bridge.ts). */
+export const COORDINATION_TOOL_DESCRIPTIONS: Record<McpCoordinationToolName, string> = {
+  claim_scope:
+    "Ask for a write lease on the files you are about to change, before writing them. Answers granted (write), queued " +
+    "(another agent holds an overlapping lease: wait and call again with the same files) or refused (a locked element). " +
+    "Every tool call keeps your leases alive; one not renewed for 30 s is released. Give it back with release_scope.",
+  release_scope: "Give a lease back when you are done with those files: your edits to them land as one step, and the next agent waiting on them starts.",
+  report_progress: "Tell the designer what you plan and what you are doing now, for the Runs dock. Also keeps your lease alive.",
+  ask_designer:
+    "Ask the designer one short question on the canvas and wait for the answer, instead of guessing past it (which of " +
+    "two screens, apply everywhere or only here). `options` show as buttons; `elementId` (file:line[:col]) pins the card " +
+    "to that element. Do not edit anything the question is about until it is answered. Your leases stay held while you wait.",
+  post_comment:
+    "Pin a comment to an element (file:line[:col]) for the designer, instead of editing it: a review note, a problem you " +
+    "found, a suggestion. It shows on the canvas next to that element.",
+  list_runs: "See every run in this project: who and which agent, the files and elements it holds, and its state. Stay out of the way of running ones.",
+};
+
 /** The coordination tools on `coordinator`. */
 export function coordinationTools(coordinator: ScopeCoordinator): McpTool[] {
   return [
     coordinationTool(
       "claim_scope",
-      "Ask for a write lease on the files you are about to change, before writing them. Answers granted (write), queued " +
-        "(another agent holds an overlapping lease: wait and call again with the same files) or refused (a locked element). " +
-        "Every tool call keeps your leases alive; one not renewed for 30 s is released. Give it back with release_scope.",
+      COORDINATION_TOOL_DESCRIPTIONS.claim_scope,
       (args, ctx, c) => json(c.claim(ctx.client, args.files, args.elements ?? [])),
       coordinator,
     ),
     coordinationTool(
       "release_scope",
-      "Give a lease back when you are done with those files: your edits to them land as one step, and the next agent waiting on them starts.",
+      COORDINATION_TOOL_DESCRIPTIONS.release_scope,
       (args, ctx, c) => {
         const r = c.release(ctx.client, args.leaseId);
         return r.ok ? json({ released: args.leaseId, state: r.state }) : json({ error: r.error }, true);
@@ -59,7 +75,7 @@ export function coordinationTools(coordinator: ScopeCoordinator): McpTool[] {
     ),
     coordinationTool(
       "report_progress",
-      "Tell the designer what you plan and what you are doing now, for the Runs dock. Also keeps your lease alive.",
+      COORDINATION_TOOL_DESCRIPTIONS.report_progress,
       (args, ctx, c) => {
         const progress = { status: args.status, ...(args.plan ? { plan: args.plan } : {}), ...(args.step ? { step: args.step } : {}) };
         return c.report(ctx.client, args.runId, progress) ? json({ ok: true }) : json({ error: `No run ${args.runId} of yours.` }, true);
@@ -68,9 +84,7 @@ export function coordinationTools(coordinator: ScopeCoordinator): McpTool[] {
     ),
     coordinationTool(
       "ask_designer",
-      "Ask the designer one short question on the canvas and wait for the answer, instead of guessing past it (which of " +
-        "two screens, apply everywhere or only here). `options` show as buttons; `elementId` (file:line[:col]) pins the card " +
-        "to that element. Do not edit anything the question is about until it is answered. Your leases stay held while you wait.",
+      COORDINATION_TOOL_DESCRIPTIONS.ask_designer,
       async (args, ctx, c) => {
         const answer = await c.ask(ctx.client, args, ctx.signal);
         return answer === undefined
@@ -81,19 +95,13 @@ export function coordinationTools(coordinator: ScopeCoordinator): McpTool[] {
     ),
     coordinationTool(
       "post_comment",
-      "Pin a comment to an element (file:line[:col]) for the designer, instead of editing it: a review note, a problem you " +
-        "found, a suggestion. It shows on the canvas next to that element.",
+      COORDINATION_TOOL_DESCRIPTIONS.post_comment,
       (args, ctx, c) => {
         const comment = c.comment(ctx.client, args.elementId, args.body);
         return json({ commentId: comment.id, elementId: comment.elementId });
       },
       coordinator,
     ),
-    coordinationTool(
-      "list_runs",
-      "See every run in this project: who and which agent, the files and elements it holds, and its state. Stay out of the way of running ones.",
-      (_args, _ctx, c) => json({ runs: c.list() }),
-      coordinator,
-    ),
+    coordinationTool("list_runs", COORDINATION_TOOL_DESCRIPTIONS.list_runs, (_args, _ctx, c) => json({ runs: c.list() }), coordinator),
   ];
 }

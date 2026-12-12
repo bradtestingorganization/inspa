@@ -51,6 +51,54 @@ const optionShots = [
   { id: "dense-pill-b", name: "Option B", png: png(2), width: 1280, height: 800 },
 ];
 
+describe("assembleSnapshot: draft frames (DX-3, #1197)", () => {
+  const draftShots = [
+    { id: "explore-dense-a", name: "Option A", png: png(3), width: 640, height: 480 },
+    { id: "explore-dense-b", name: "Option B <bold>", png: png(4), width: 640, height: 480 },
+    { id: "explore-dense-c", name: "Option C", png: png(5), width: 640, height: 480 },
+  ];
+
+  it("writes each draft's picture to drafts/<id>.png and shows the set side by side at a lo-fi look", () => {
+    const files = assembleSnapshot({ record, app, drafts: draftShots });
+    expect(files.map((f) => f.path)).toEqual([
+      "index.html",
+      "snapshot.json",
+      "drafts/explore-dense-a.png",
+      "drafts/explore-dense-b.png",
+      "drafts/explore-dense-c.png",
+      "app/index.html",
+      "app/assets/index.js",
+    ]);
+    expect(files[3]!.data).toEqual(png(4));
+    const viewer = String(files[0]!.data);
+    expect(viewer).toContain('<h2 id="drafts">Drafts</h2>\n<div class="side">');
+    expect(viewer.match(/<figure class="lofi" data-draft="/g)).toHaveLength(3);
+    expect(viewer).toContain(
+      '<figure class="lofi" data-draft="explore-dense-b"><figcaption>Option B &lt;bold&gt; <span class="tag">Draft</span></figcaption><img src="drafts/explore-dense-b.png"',
+    );
+    expect(viewer).toMatch(/\.lofi img\{filter:grayscale\(1\)/);
+    // Draft words only (SY-3): nothing about hosts or git in what a guest reads.
+    expect(viewer).not.toMatch(/GitHub|Pages|branch|commit|repo/i);
+    expect(viewer).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(JSON.parse(String(files[1]!.data)).drafts).toEqual(
+      draftShots.map(({ id, name, width, height }) => ({ id, name, image: `drafts/${id}.png`, width, height })),
+    );
+  });
+
+  it("an explore set alone (no routed frame) is a snapshot; nothing at all is still refused", () => {
+    const files = assembleSnapshot({ record: { ...record, frames: [] }, app, drafts: draftShots });
+    expect(String(files[0]!.data)).toContain('id="drafts"');
+    expect(() => assembleSnapshot({ record: { ...record, frames: [] }, app })).toThrow(SnapshotRefusedError);
+  });
+
+  it("no drafts: no section and no drafts key; a draft id that could leave its folder is refused", () => {
+    const files = assembleSnapshot({ record, app });
+    expect(String(files[0]!.data)).not.toContain('id="drafts"');
+    expect(JSON.parse(String(files[1]!.data)).drafts).toBeUndefined();
+    expect(() => assembleSnapshot({ record, app, drafts: [{ ...draftShots[0]!, id: "../x" }] })).toThrow(/Not a draft id/);
+  });
+});
+
 describe("assembleSnapshot: options (#633)", () => {
   it("writes each option's picture to options/<id>.png, lists it in the record and shows it in the viewer", () => {
     const files = assembleSnapshot({ record, app, options: optionShots });

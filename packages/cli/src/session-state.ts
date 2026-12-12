@@ -5,7 +5,7 @@
  * The session starts lazily, right before the first agent action of this server run, so
  * checkpoint 0 is the tree as the designer left it. After a restart (#205), the newest
  * saved session whose base commit is still HEAD is picked up again, so the History
- * panel and undo survive restarting `npx inspa`.
+ * panel and undo survive restarting `inspa`.
  *
  *   GET /api/session → { session: null } | { session: { id, name, cur, steps: [{ n, kind, prompt?, summary?, src?, component?, route?, model?, elapsedMs?, timing?, files?, at }] } }
  *   (`route`: the app route the step was made on, #264; `timing`: where the edit's time went, #1372:

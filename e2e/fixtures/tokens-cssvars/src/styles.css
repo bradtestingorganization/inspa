@@ -1,0 +1,100 @@
+/* App styles: every colour, space and radius is a token from tokens.css. */
+@import "./tokens.css";
+
+body {
+  margin: 0;
+}
+.shell {
+  min-height: 100vh;
+  background: var(--color-neutral-0);
+  color: var(--color-neutral-900);
+  font-family: var(--font-display);
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: var(--space-gutter);
+  border-bottom: 1px solid var(--color-neutral-100);
+}
+.brand {
+  margin-right: 16px;
+  color: var(--color-accent);
+}
+.nav-link {
+  padding: 4px 12px;
+  border-radius: var(--radius-card);
+  color: var(--color-neutral-900);
+  text-decoration: none;
+}
+.nav-link.active {
+  background: var(--color-brand-500);
+  color: var(--color-neutral-0);
+}
+.mode-toggle {
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--color-neutral-100);
+  color: var(--color-neutral-900);
+}
+main {
+  padding: var(--space-gutter);
+}
+.page-title {
+  margin: 0 0 16px;
+  font-size: 24px;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  border-radius: var(--radius-card);
+  background: var(--color-neutral-100);
+}
+.table td {
+  padding: 12px;
+  border-top: 1px solid var(--color-neutral-0);
+}
+.muted {
+  color: var(--color-neutral-500);
+}
+.pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-card);
+  color: var(--color-neutral-0);
+}
+.pill.paid {
+  background: var(--color-success-500);
+}
+.pill.overdue {
+  background: var(--color-warning-500);
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 420px;
+  padding: var(--space-gutter);
+  border-radius: var(--radius-card);
+  background: var(--color-neutral-100);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field input {
+  padding: 8px 12px;
+  border: 1px solid var(--color-neutral-500);
+  border-radius: var(--radius-card);
+  background: var(--color-neutral-0);
+  color: var(--color-neutral-900);
+}
+.button {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--button-bg);
+  color: var(--color-neutral-0);
+}

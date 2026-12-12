@@ -33,10 +33,26 @@ describe("presence commands", () => {
       ["GET", "/api/selection", "presence.selection"],
       ["PUT", "/api/selection", "presence.select"],
       ["GET", "/api/cloud", "presence.cloud"],
+      ["GET", "/api/cloud/bundle", "presence.cloudBundle"],
+      ["GET", "/api/cloud/bundle/cache", "presence.cloudBundleCache"],
+      ["POST", "/api/cloud/bundle/cache", "presence.saveCloudBundleCache"],
     ];
     for (const [method, path, name] of names) expect(findCommand(method, path)?.name, `${method} ${path}`).toBe(name);
     expect(findCommand("HEAD", "/api/selection")?.name).toBe("presence.selection");
     expect(findCommand("POST", "/api/cloud")).toBeUndefined();
+    expect(findCommand("POST", "/api/cloud/bundle")).toBeUndefined();
+  });
+
+  it("describe the Cloud bundle the daemon passes on and caches (#1062)", () => {
+    const bundle = { apiVersion: 1, version: "2026.12.11-1", code: "export default () => {}", signature: "c2ln" };
+    expect(cmd("GET", "/api/cloud/bundle").response.parse({ ...bundle, extra: 1 })).toEqual(bundle);
+    expect(cmd("GET", "/api/cloud/bundle").response.safeParse({ version: "v", code: "" }).success).toBe(false);
+    expect(cmd("GET", "/api/cloud/bundle/cache").response.parse({ bundle: null })).toEqual({ bundle: null });
+    expect(cmd("GET", "/api/cloud/bundle/cache").response.parse({ bundle })).toEqual({ bundle });
+    const save = cmd("POST", "/api/cloud/bundle/cache");
+    expect(save.request.safeParse(bundle).success).toBe(true);
+    expect(save.request.safeParse({ ...bundle, apiVersion: 1.5 }).success).toBe(false);
+    expect(save.response.parse({ ok: true })).toEqual({ ok: true });
   });
 
   it("check each event of the presence stream", () => {

@@ -248,8 +248,10 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
 export function SceneView({ store }: { store: HostStore }) {
   const roots = useSyncExternalStore(store.subscribe, () => store.scene().children[""]);
   const tokens = useSyncExternalStore(store.subscribe, store.tokens) as CSSProperties;
+  const motionCss = useSyncExternalStore(store.subscribe, store.motionCss);
   return (
     <div data-scene style={{ position: "relative", width: "100%", height: "100%", ...tokens }}>
+      {motionCss && <style data-draft-motion>{motionCss}</style>}
       {roots?.map((id) => (
         <Node key={id} store={store} id={id} inFlow={false} />
       ))}

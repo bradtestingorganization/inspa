@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { chooseAppProxy, openApp, pluginConfigured, proxyObstacle, stripComments, type OpenedApp } from "./app-proxy.js";
+import { chooseAppProxy, clearsCrashOnFileChange, openApp, pluginConfigured, proxyObstacle, stripComments, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError } from "./args.js";
 import { serializeFixturesFile } from "@inspa/core";
 import { CLIENT_PATH, FIXTURE_HEADER, SCRIPT_TAG } from "./proxy/index.js";
@@ -93,6 +93,20 @@ describe("choosing between the plugin and the proxy", () => {
       ),
     ).toBe(false);
     expect(pluginConfigured(project({}))).toBe(false);
+  });
+
+  it("clears a crash on a file change only with a plugin's overlay and no proxy (FR-8, #950)", () => {
+    const vite = project({ "vite.config.ts": WITHOUT_PLUGIN });
+    const next = project({ "next.config.mjs": `import withInspa from "@inspa/next";\nexport default withInspa({});\n` });
+    const bareNext = project({ "next.config.mjs": `export default {};\n` });
+    // Vite as before (#442), and now Next with @inspa/next, whose overlay fires inspa:hot-update on Fast Refresh.
+    expect(clearsCrashOnFileChange(vite, false)).toBe(true);
+    expect(clearsCrashOnFileChange(next, false)).toBe(true);
+    // Behind the proxy the dev server's socket clears it; a Next app without the plugin has no overlay to post again.
+    expect(clearsCrashOnFileChange(vite, true)).toBe(false);
+    expect(clearsCrashOnFileChange(next, true)).toBe(false);
+    expect(clearsCrashOnFileChange(bareNext, false)).toBe(false);
+    expect(clearsCrashOnFileChange(project({}), false)).toBe(false);
   });
 
   it("keeps URLs in strings when it strips comments", () => {

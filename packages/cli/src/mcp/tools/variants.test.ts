@@ -1,3 +1,4 @@
+import { inspaHere } from "../../inspa-command.js";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,7 +81,7 @@ describe("make_options MCP tool (was variants)", () => {
     const out = text(r);
     expect(out).toContain("Created 2 options");
     for (const v of variants) expect(out).toContain(v.branch);
-    expect(out).toContain("npx inspa");
+    expect(out).toContain(inspaHere());
     // Left in place for the board.
     expect(existsSync(path.join(repo, SCRATCH_DIR, "worktrees", variants[0]!.id))).toBe(true);
   });

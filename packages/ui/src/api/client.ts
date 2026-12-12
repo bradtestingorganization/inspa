@@ -19,6 +19,7 @@ import { settingsApi, type SettingsApi } from "./settings.js";
 import { cloudApi, controlsApi, type CloudApi, type ControlsApi } from "./controls.js";
 import { iconsApi, type IconsApi } from "./icons.js";
 import { labelsApi, type LabelsApi } from "./labels.js";
+import { motionApi, type MotionApi } from "./motion.js";
 import { intentionalApi, type IntentionalApi } from "./intentional.js";
 import { ticketsApi, type TicketsApi } from "./tickets.js";
 import { proposalsApi, type ProposalsApi } from "./proposals.js";
@@ -49,6 +50,7 @@ export interface InspaApi
     CloudApi,
     IconsApi,
     LabelsApi,
+    MotionApi,
     IntentionalApi,
     TicketsApi,
     ProposalsApi,
@@ -80,6 +82,7 @@ export function createApi(base = "", fetchImpl: typeof fetch = (...a) => fetch(.
     ...cloudApi(http),
     ...iconsApi(http),
     ...labelsApi(http),
+    ...motionApi(http),
     ...intentionalApi(http),
     ...ticketsApi(http),
     ...proposalsApi(http),

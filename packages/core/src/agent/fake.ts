@@ -351,6 +351,46 @@ export function applyFakeEdit(
 }
 
 /**
+ * {@link applyFakeEdit} for a plain HTML file (an HTML take, DX-14 #1601): the same marker and background colour, as
+ * HTML attributes (`data-inspa-edit="B" style="…; background-color: var(--inspa-fake-B, …)"`), never JSX. `styles` are
+ * set as CSS declarations (`backgroundColor` → `background-color`). Re-applying replaces the previous fake edit.
+ */
+export function applyFakeHtmlEdit(
+  source: string,
+  target: { line: number; column?: number },
+  variant = 0,
+  styles: Array<[string, string]> = [],
+  attempt = 1,
+): { source: string; tag: string; edit: FakeEdit } {
+  const edit = fakeEditFor(variant, attempt);
+  const re = /<([A-Za-z][\w:-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>/g;
+  re.lastIndex = offsetOf(source, target.line, target.column);
+  const m = re.exec(source);
+  if (!m) throw new Error(`No HTML opening tag found from line ${target.line}`);
+  const tag = m[1]!;
+  let attrs = m[2] ?? "";
+  const css = (k: string) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  const ours = styles.length ? styles.map(([k, v]) => [css(k), v] as const) : ([["background-color", edit.backgroundColor]] as const);
+  const styleRe = /\sstyle\s*=\s*"([^"]*)"/i;
+  const old = styleRe.exec(attrs)?.[1] ?? "";
+  // Keep the element's own declarations, drop any the fake edit set before or sets now.
+  const keep = old
+    .split(";")
+    .map((d) => d.trim())
+    .filter((d) => d && !ours.some(([k]) => d.toLowerCase().startsWith(`${k}:`)) && !/var\(--inspa-fake-/.test(d));
+  const style = ` style="${[...keep, ...ours.map(([k, v]) => `${k}: ${v}`)].join("; ")}"`;
+  attrs = styleRe.test(attrs) ? attrs.replace(styleRe, style) : `${attrs}${style}`;
+  const marker = ` data-inspa-edit="${edit.marker}"`;
+  attrs = /\sdata-inspa-edit\s*=\s*"[^"]*"/.test(attrs) ? attrs.replace(/\sdata-inspa-edit\s*=\s*"[^"]*"/, marker) : `${marker}${attrs}`;
+  const open = `<${tag}${attrs}${m[3] ? " /" : ""}>`;
+  return {
+    source: source.slice(0, m.index) + open + source.slice(m.index + m[0].length),
+    tag,
+    edit,
+  };
+}
+
+/**
  * Set `name="value"` on the first JSX opening tag at or after `target` (#296: the
  * FakeAgent's stand-in for "use this asset here"), replacing an earlier value.
  */
@@ -733,6 +773,8 @@ export class FakeAgent implements AgentAdapter {
         if (attempt.mode === "scoped" && task.prompt.includes(FAKE_WIDER_HINT)) {
           return { changedFiles: [], summary: `${WIDER_MARKER}: a file outside the plan (${FAKE_WIDER_HINT} in the prompt)`, usage: { ...FAKE_USAGE } };
         }
+        // OP-5 (#1448): held (and delayed) like any other edit, after its plan and before it writes.
+        await this.wait(opts);
         return fakeOpenEdit(task, opts, { ...FAKE_USAGE });
       }
       const stuck = fakeStuckFiles(task.prompt).includes(task.context.target.file);
@@ -743,6 +785,30 @@ export class FakeAgent implements AgentAdapter {
       }
       return this.edit(fakeScreenTask(task, opts.cwd), opts);
     });
+  }
+
+  /**
+   * The delay (`INSPA_FAKE_DELAY_MS`) and the hold (`INSPA_FAKE_HOLD_FILE`) every edit waits through before it writes,
+   * an open run's included (OP-5, #1448). Stop (#256) ends either at once.
+   */
+  private async wait(opts: RunOptions): Promise<void> {
+    if (this.options.delayMs) {
+      await new Promise<void>((r) => {
+        const t = setTimeout(done, this.options.delayMs);
+        function done() {
+          clearTimeout(t);
+          opts.signal?.removeEventListener("abort", done);
+          r();
+        }
+        opts.signal?.addEventListener("abort", done, { once: true });
+      });
+      throwIfAborted(opts.signal);
+    }
+    if (this.options.holdFile) {
+      // Held until the test creates the file.
+      await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
+      throwIfAborted(opts.signal);
+    }
   }
 
   private async edit(task: EditTask, opts: RunOptions): Promise<EditResult> {
@@ -773,7 +839,11 @@ export class FakeAgent implements AgentAdapter {
     emit({ type: "status", message: `FakeAgent: editing ${target.file}:${target.line}` });
     // RN-6: a prompt with `ask: <question>` makes the agent call ask_designer and wait before it edits anything.
     const asked = /\bask:\s*([^\n]+)/i.exec(task.prompt)?.[1]?.trim();
-    if (asked && opts.ask) {
+    // #1201: a question the designer already answered in this run (a check-pass retry, a one fix) is not asked again.
+    const known = asked ? task.answers?.find((a) => a.question === asked) : undefined;
+    if (known) {
+      emit({ type: "status", message: `FakeAgent: already answered "${known.answer}", not asking again` });
+    } else if (asked && opts.ask) {
       const answer = await opts.ask({ text: asked, quickAnswers: ["Yes", "No"], target: `${target.file}:${target.line}` });
       emit({ type: "status", message: `FakeAgent: the designer answered "${answer}"` });
       throwIfAborted(opts.signal);
@@ -785,24 +855,7 @@ export class FakeAgent implements AgentAdapter {
     if (task.images?.length) {
       emit({ type: "status", message: `FakeAgent: received ${task.images.length} image${task.images.length === 1 ? "" : "s"}` });
     }
-    if (this.options.delayMs) {
-      // Stop (#256) ends the wait at once.
-      await new Promise<void>((r) => {
-        const t = setTimeout(done, this.options.delayMs);
-        function done() {
-          clearTimeout(t);
-          opts.signal?.removeEventListener("abort", done);
-          r();
-        }
-        opts.signal?.addEventListener("abort", done, { once: true });
-      });
-      throwIfAborted(opts.signal);
-    }
-    if (this.options.holdFile) {
-      // Held until the test creates the file; Stop (#256) ends the hold at once, like the delay.
-      await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
-      throwIfAborted(opts.signal);
-    }
+    await this.wait(opts);
     sendMark(opts, { type: "first-output" }); // after the delay and the hold: they stand in for the model's first answer
     if (this.options.failFile) {
       const mode = await readFailMode(this.options.failFile);
@@ -920,7 +973,9 @@ export class FakeAgent implements AgentAdapter {
           done.push(`${rel}:${t.line}`);
           continue;
         }
-        const r = applyFakeEdit(source, at, task.variant ?? 0, own ? blocks.get(`${t.file}:${t.line}`)! : styles, task.attempt ?? 1);
+        // An HTML file (an HTML take, DX-14) gets HTML attributes, never JSX.
+        const apply = /\.html?$/i.test(rel) ? applyFakeHtmlEdit : applyFakeEdit;
+        const r = apply(source, at, task.variant ?? 0, own ? blocks.get(`${t.file}:${t.line}`)! : styles, task.attempt ?? 1);
         source = r.source;
         if (t === target && task.asset) source = setFakeAttr(source, at, "data-inspa-asset", task.asset.path);
         if (t === target) first = { tag: r.tag, edit: r.edit };

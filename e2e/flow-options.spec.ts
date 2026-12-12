@@ -3,8 +3,8 @@
 // option shows its metrics; the pick and its reason are found by search", Decisions › "Losing options", C06). On a
 // copy of Ledgerly with a 4-screen flow committed in it and the fake agent: ×3 over the whole flow (one branch per
 // option, every screen changed, each option with its metrics), a mix of A (Invoices, Detail) and C (Pay, Done) that
-// lands as one step, and the option it left out, B, kept as a Rejected explore draft on `refs/inspa/explore/<session>`
-// with its reason, never in the working tree, `inspa/drafts/` or a branch. The pick and its reason are found by the
+// lands as one step, and every option, A, B and C, kept as a Rejected explore draft on `refs/inspa/explore/<session>`
+// (C06 "Keep the mix", #1073), B with its reason, never in the working tree, `inspa/drafts/` or a branch. The pick and its reason are found by the
 // daemon's search and by `searchDecisions` read straight from the repository (what a later run sees), the intent
 // record says which screen came from which option, and Send to dev hands off the four screens only (no explore
 // draft, no unpromoted `inspa/drafts/` file); starts `inspa`.
@@ -72,7 +72,7 @@ interface Option {
   metrics?: Record<string, number>;
 }
 
-test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B stays a Rejected explore draft; the pick is found by search", async ({
+test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; A, B and C stay Rejected explore drafts; the pick is found by search", async ({
   page,
 }) => {
   test.setTimeout(300_000);
@@ -108,7 +108,7 @@ test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B 
     return combined;
   });
 
-  const { session, kept } = await test.step("keep the mix: one step over the whole flow, B kept as a Rejected explore draft", async () => {
+  const { session, kept } = await test.step("keep the mix: one step over the whole flow, A, B and C kept as Rejected explore drafts", async () => {
     const r = await call(page, "POST", "/api/variants/continue", {
       id: mix.id,
       keepRejected: "late-invoices",
@@ -122,17 +122,21 @@ test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B 
     return { session: s, kept: r.body["kept"] as { ref: string; takes: Array<{ letter: string; verdict: string; explore?: string; files: string[] }> } };
   });
 
-  await test.step("B is on refs/inspa/explore/<session> with every screen, and only there", async () => {
+  await test.step("A, B and C are on refs/inspa/explore/<session> with every screen, and only there", async () => {
     expect(kept.ref).toBe(`refs/inspa/explore/${session.id}`);
     expect(git(tmp, "for-each-ref", "--format=%(refname)", "refs/inspa/explore/")).toBe(kept.ref);
-    // C06 wants A and C kept as Rejected too after a mix (drafts' keepRejectedOptions keeps only the unused option
-    // today, raised on #594), so this pins B and the pick, not the absence of A and C.
+    // C06: after a mix every option stays, the ones it took sections from too (#1073); their verdict says they were used.
     const takeB = kept.takes.find((t) => t.letter === "B")!;
     expect(takeB).toMatchObject({ verdict: "rejected", explore: "late-invoices-b" });
-    expect(kept.takes.filter((t) => t.letter === "A" || t.letter === "C").map((t) => t.verdict)).toEqual(["picked", "picked"]);
+    expect(kept.takes.filter((t) => t.letter === "A" || t.letter === "C").map((t) => [t.verdict, t.explore])).toEqual([
+      ["picked", "late-invoices-a"],
+      ["picked", "late-invoices-c"],
+    ]);
     const tree = git(tmp, "ls-tree", "-r", "--name-only", kept.ref).split("\n");
-    for (const s of SCREENS) expect(tree).toContain(`late-invoices-b/${rel(s)}`);
-    expect(git(tmp, "show", `${kept.ref}:late-invoices-b/${rel("Pay")}`)).toContain('data-inspa-edit="b"');
+    for (const l of ["a", "b", "c"]) {
+      for (const s of SCREENS) expect(tree).toContain(`late-invoices-${l}/${rel(s)}`);
+      expect(git(tmp, "show", `${kept.ref}:late-invoices-${l}/${rel("Pay")}`)).toContain(`data-inspa-edit="${l}"`);
+    }
 
     // Never in the working tree, inspa/drafts/, the index or a branch (Decisions › Losing options).
     expect(existsSync(path.join(tmp, "inspa", "drafts"))).toBe(false);
@@ -150,8 +154,10 @@ test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B 
     }
   });
 
-  await test.step("B is Rejected with its reason; the pick's intent record lists it rejected", async () => {
+  await test.step("A, B and C are Rejected, against the mix; B with its reason; the intent record links every take", async () => {
     const losers = await core.rejectedOf(tmp, session.id, "late-invoices");
+    expect(losers.map((r) => r.id).sort()).toEqual(["late-invoices-a", "late-invoices-b", "late-invoices-c"]);
+    for (const r of losers) expect(r.rejected?.won).toBe("Detail from A, Invoices from A, Done from C, Pay from C");
     const rb = losers.find((r) => r.id === "late-invoices-b");
     expect(rb?.rejected?.reasons).toEqual(["headline amount buries the overdue rows"]);
     const intent = (await core.readPickIntent(tmp, session.id, "late-invoices"))!;
@@ -160,7 +166,7 @@ test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B 
     expect(intent.status).toBe("picked mix");
     for (const l of ["A", "C"])
       expect(notes.find((n) => n.startsWith(`${l} `))).toBe(
-        `${l} picked: Detail from A, Invoices from A, Done from C, Pay from C, overdue rows read at a glance`,
+        `${l} picked: Detail from A, Invoices from A, Done from C, Pay from C, overdue rows read at a glance · explore/late-invoices-${l.toLowerCase()}`,
       );
     expect(notes.find((n) => n.startsWith("B "))).toBe("B rejected: headline amount buries the overdue rows · explore/late-invoices-b");
   });

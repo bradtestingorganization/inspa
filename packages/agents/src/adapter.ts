@@ -154,6 +154,12 @@ export interface EditTask {
    */
   check?: { attempt: 2; findings: CheckFinding[]; shots?: CheckShot[] };
   /**
+   * RN-6 (#1201): what the designer already answered during this run (`ask_designer`), in the order asked. A run
+   * that calls the agent again (the check pass's retry, RN-10's one fix) is a fresh call that would not know them;
+   * the prompt lists them and tells the agent not to ask again. Omitted when nothing was asked.
+   */
+  answers?: DesignerAnswer[];
+  /**
    * More like this (#444): the option this run starts from. Its changes are already in the
    * files; the run explores a close variation of it.
    */
@@ -233,6 +239,12 @@ export interface EditTask {
    * files and their stylesheets. Not `mode: "open"`, which lifts every limit.
    */
   openRun?: OpenRunContext;
+}
+
+/** A question the agent asked the designer during a run (RN-6) and the answer it got (#1201). */
+export interface DesignerAnswer {
+  question: string;
+  answer: string;
 }
 
 /** One of the agent calls a multi-select change runs as at once (#1367). */

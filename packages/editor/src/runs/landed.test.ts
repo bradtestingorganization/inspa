@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ElementRef } from "../overlay/selection.js";
-import { createLineLife, LINE_MS, newlyEnded, newlyLanded, washTargets, type LineClock } from "./landed.js";
+import { createLineLife, keptPast, LINE_MS, newlyEnded, newlyLanded, washTargets, type LineClock } from "./landed.js";
 import type { Run } from "./store.js";
 
 /** A hand-wound clock: tests never wait. */
@@ -114,5 +114,16 @@ describe("RN-9 landed wash", () => {
   it("washes nothing when the run's element isn't in the canvas's selection, or the run has no source", () => {
     expect(washTargets({ src: "src/T.tsx:4:11" }, [el("src/T.tsx:9:3")])).toEqual([]);
     expect(washTargets({}, [el("src/T.tsx:4:11")])).toEqual([]);
+  });
+});
+
+describe("keptPast (V3-09 C, #1311)", () => {
+  it("is true only when a landed or stopped line has outlived its 4 s", () => {
+    const now = 10_000;
+    expect(keptPast([{ state: "landed", endedAt: now - 3_999 }], now)).toBe(false);
+    expect(keptPast([{ state: "landed", endedAt: now - LINE_MS }], now)).toBe(true);
+    expect(keptPast([{ state: "stopped", endedAt: now - 5_000 }], now)).toBe(true);
+    expect(keptPast([{ state: "running", endedAt: now - 5_000 }], now)).toBe(false);
+    expect(keptPast([], now)).toBe(false);
   });
 });

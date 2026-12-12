@@ -5,3 +5,7 @@
 .ed-statemenu { display: contents; }
 .ed-chipmenu:has(.ed-statemenu) { width: 290px; }
 img.v-tn { object-fit: cover; object-position: top left; }
+/* #1412: under 200 px of frame on screen the state chip is its badge, "2/5", so a phone-width frame at 24% keeps it
+   inside its own edge. The place alone, in mono with tabular numbers, in the chip's own colour (it is the whole chip). */
+.ed-statechip--badge { padding: 0 6px; }
+.ed-statechip--badge .c { color: inherit; font-variant-numeric: tabular-nums; }

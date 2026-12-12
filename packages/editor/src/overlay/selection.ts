@@ -25,6 +25,8 @@ export interface ElementRef {
   usage?: string;
   /** SR-4: part of the app's shell, drawn on every screen (reached by ⌘-click): the chip says "on every screen". */
   shared?: boolean;
+  /** #1413 (C07): a shared section of an HTML/CSS project (`site-header`): the chip reads `<site-header>`. */
+  section?: string;
 }
 
 /** Active "All like this" bloom (V3-03 Stage 3, ⌘⇧A / "Like this · n"): rings all matches while keeping one primary selection. */
@@ -131,14 +133,18 @@ export function sharedName(name: string): string {
   return `${name} · ${ON_EVERY_SCREEN}`;
 }
 
-/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 · StatusPill" for multi. */
+/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 layers" for multi, "Sidebar · on every screen" for the shell (SR-4). */
 export function chipText(sel: readonly ElementRef[], simple = false, likeCount = 0): string {
   const first = sel[0];
   if (!first) return "";
   const name = first.isComponent && !simple ? `◇ ${first.name}` : first.name;
-  if (sel.length > 1) return `${sel.length} · ${first.name}`;
+  // V3-03 (#1191 AC2): a multi-selection's tab counts its layers, "2 layers".
+  if (sel.length > 1) return `${sel.length} layers`;
   if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
-  return first.shared ? sharedName(name) : name;
+  if (first.section) return `<${first.section}>`;
+  // SR-4 (master doc › PM-Specs-SR): a shell element's tab reads "Sidebar · on every screen", no ◇, as the bar's tag did
+  // before #1191 made this the one tab.
+  return first.shared ? sharedName(first.name) : name;
 }
 
 export type RingPhase = "entering" | "open" | "closing";

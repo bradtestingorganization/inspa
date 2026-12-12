@@ -93,6 +93,20 @@ type Sample = {
   motion: string | null;
   props: string[];
   easings: string[];
+  /** Which animation each easing belongs to (easings[i] ↔ names[i]): kind, name or property, and target. */
+  names: string[];
+  /**
+   * V3-01's loop recipe (the aura, the skeleton shimmer, the logo spiral): infinite CSS animations, linear by design,
+   * that run beside a surface's open (a panel opening on a loading list shows its skeleton band). They are not the
+   * surface's motion, so they are kept apart from easings and checked as loops: compositor-only (#1246).
+   */
+  loops: { name: string; props: string[] }[];
+  /**
+   * A count that rolls in place (MO-ISL-6, `.ed-roll`): the rail's Checks count rolls when a frame's checks arrive
+   * mid-open. V3-01 puts it on its own tokens, the new number in on snap and the old one out on the fade (120 ms
+   * --ease-exit), so it is kept apart from the surface's easings and checked against those tokens (#1147, #1246).
+   */
+  rolls: { name: string; easing: string; duration: number; props: string[]; onExit: boolean }[];
   durations: number[];
   transformKeyframe: boolean;
 };
@@ -106,6 +120,11 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
     ([sel, limit, text]) =>
       new Promise<Sample[]>((resolve) => {
         const out: Sample[] = [];
+        // --ease-exit as computed style serializes it, to compare a rolling count's exit with (#1246).
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.animationTimingFunction = "var(--ease-exit)";
+        const exitCurve = getComputedStyle(probe).animationTimingFunction;
+        probe.remove();
         const t0 = performance.now();
         const tick = () => {
           // With `text`, the first match that holds it, in any case (one toast among several).
@@ -117,10 +136,17 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
             // V3-01 puts on the fade token ("crossfades of text that changes in place (counts, labels)"). It is its own
             // element on its own token, not part of the surface that opens, and it rolls whenever the number changes,
             // so a frame's checks arriving mid-open must not count as the surface's motion (#1147).
-            const anims = el.getAnimations({ subtree: true }).filter((a) => {
+            const inRoll = (a: Animation) => {
               const target = (a.effect as KeyframeEffect | null)?.target;
-              return !(target instanceof Element && target.closest(".ed-roll"));
-            });
+              return target instanceof Element && !!target.closest(".ed-roll");
+            };
+            const every = el.getAnimations({ subtree: true });
+            const all = every.filter((a) => !inRoll(a));
+            // Only with motion on: V3-01 M8 stops every loop under reduced motion, so there a running loop stays in the
+            // sample and fails T-MO-07's checks as before.
+            const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const isLoop = (a: Animation) => !reduced && a instanceof CSSAnimation && (a.effect as KeyframeEffect | null)?.getTiming().iterations === Infinity;
+            const anims = all.filter((a) => !isLoop(a));
             const props = new Set<string>();
             let transformKeyframe = false;
             for (const a of anims) {
@@ -138,22 +164,85 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
             // Chromium reports a CSS `linear()` timing function (the --spring-* tokens) as plain `linear`; read the
             // element's computed timing function so a spring is still visible, while a genuinely linear one-off stays
             // `linear` and fails the spring check below.
-            const easingOf = (a: Animation) => {
+            // The timing function CSS gives this animation or transition, as the element computes it ("" for a script's).
+            const cssTiming = (a: Animation) => {
               const eff = a.effect as KeyframeEffect | null;
-              const reported = String(eff?.getTiming().easing ?? "");
-              if (reported !== "linear" || !eff) return reported;
+              if (!eff || !(a instanceof CSSAnimation || a instanceof CSSTransition)) return "";
+              // On the element that runs it: an ::after's animation is the pseudo-element's style, not its host's.
               const target = eff.target as Element | null;
-              const cs = target ? getComputedStyle(target) : null;
-              const css = a instanceof CSSTransition ? cs?.transitionTimingFunction : cs?.animationTimingFunction;
-              return css?.includes("linear(") ? css : reported;
+              const cs = target ? getComputedStyle(target, eff.pseudoElement ?? undefined) : null;
+              const list = (a instanceof CSSTransition ? cs?.transitionTimingFunction : cs?.animationTimingFunction) ?? "";
+              // A comma list (several transitions or animations on one element): the entry at this one's index.
+              const names = (a instanceof CSSTransition ? cs?.transitionProperty : cs?.animationName)?.split(/,\s*/) ?? [];
+              const at = Math.max(0, names.indexOf(a instanceof CSSTransition ? a.transitionProperty : a instanceof CSSAnimation ? a.animationName : ""));
+              const parts = list.split(/,\s*(?![^()]*\))/);
+              return parts[Math.min(at, parts.length - 1)] ?? "";
+            };
+            const easingOf = (a: Animation) => {
+              const reported = String((a.effect as KeyframeEffect | null)?.getTiming().easing ?? "");
+              if (reported !== "linear") return reported;
+              const css = cssTiming(a);
+              return css.startsWith("linear(") ? css : reported;
+            };
+            // Names an animation for the assertion message: what runs (a CSS animation's name, a transition's
+            // property, or a script's Web Animation), on which element, and its pseudo-element if any (#1246).
+            const nameOf = (a: Animation) => {
+              const eff = a.effect as KeyframeEffect | null;
+              const t = eff?.target as HTMLElement | null | undefined;
+              const where = t
+                ? `${t.tagName.toLowerCase()}${t.dataset?.testid ? `[data-testid=${t.dataset.testid}]` : ""}${
+                    typeof t.className === "string" && t.className ? `.${t.className.trim().split(/\s+/).join(".")}` : ""
+                  }${eff?.pseudoElement ?? ""}`
+                : "(no target)";
+              const what =
+                a instanceof CSSAnimation
+                  ? `css animation ${a.animationName}`
+                  : a instanceof CSSTransition
+                    ? `css transition ${a.transitionProperty}`
+                    : `web animation ${
+                        eff
+                          ? Object.keys(eff.getKeyframes()[0] ?? {})
+                              .filter((k) => !["offset", "easing", "composite", "computedOffset"].includes(k))
+                              .join("+")
+                          : ""
+                      }`;
+              // The curve CSS runs it on (Chromium's effect timing reads `linear` for any CSS animation): an `--ease-exit`
+              // cubic-bezier or a stray `ease` shows here by value.
+              const curve = cssTiming(a);
+              return `${what} on ${where}${curve && !curve.startsWith("linear(") ? `, timing ${curve}` : ""}`;
             };
             out.push({
               state: el.dataset.state ?? null,
               motion: el.dataset.motion ?? null,
               props: [...props],
               easings: anims.map(easingOf),
+              names: anims.map(nameOf),
+              loops: all.filter(isLoop).map((a) => ({
+                name: nameOf(a),
+                props: [
+                  ...new Set(
+                    ((a.effect as KeyframeEffect | null)?.getKeyframes() ?? []).flatMap((k) =>
+                      Object.keys(k).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
+                    ),
+                  ),
+                ],
+              })),
               durations: anims.map((a) => Number((a.effect as KeyframeEffect | null)?.getTiming().duration ?? 0)),
               transformKeyframe,
+              rolls: every.filter(inRoll).map((a) => ({
+                name: nameOf(a),
+                easing: easingOf(a) === "linear" ? cssTiming(a) || "linear" : easingOf(a),
+                duration: Number((a.effect as KeyframeEffect | null)?.getTiming().duration ?? 0),
+                props: [
+                  ...new Set(
+                    ((a.effect as KeyframeEffect | null)?.getKeyframes() ?? []).flatMap((k) =>
+                      Object.keys(k).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
+                    ),
+                  ),
+                ],
+                // On the fade's curve: the --ease-exit token, as an element computes it.
+                onExit: cssTiming(a) === exitCurve,
+              })),
             });
             if (el.dataset.state === "open") return resolve(out);
           }
@@ -172,7 +261,20 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
  * style, so an ease-out transition or a stray `ease` still fails here.
  */
 function expectSpringEasings(samples: Sample[]) {
-  for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear("), `easing ${e}`).toBe(true);
+  const seen = new Map<string, Set<string>>();
+  for (const s of samples) s.easings.forEach((e, i) => seen.set(e, (seen.get(e) ?? new Set()).add(s.names[i] ?? "?")));
+  for (const [e, names] of seen) expect(e.startsWith("linear("), `easing ${e} (${[...names].join("; ")})`).toBe(true);
+  // A loop that runs beside the open (V3-01 › loop) still moves only transform and opacity.
+  for (const l of samples.flatMap((s) => s.loops))
+    for (const p of l.props) expect(["transform", "opacity"].includes(p), `loop ${l.name} animates ${p}`).toBe(true);
+  // A count rolling beside the open (MO-ISL-6) is on its own tokens: in on a spring (snap), out on the fade (at most
+  // --dur-fade, on --ease-exit or linear), and it moves only transform and opacity.
+  for (const r of samples.flatMap((s) => s.rolls)) {
+    for (const p of r.props) expect(["transform", "opacity"].includes(p), `rolling count ${r.name} animates ${p}`).toBe(true);
+    if (r.easing.startsWith("linear(")) continue;
+    expect(r.duration, `rolling count ${r.name} off a spring is the fade: at most 120 ms`).toBeLessThanOrEqual(120);
+    expect(r.easing === "linear" || r.onExit, `rolling count ${r.name} off a spring is the fade (--ease-exit or linear), not ${r.easing}`).toBe(true);
+  }
 }
 
 /**
@@ -208,15 +310,54 @@ test.describe("motion on", () => {
   // V3-06 (#1089 P4): the rail and its panel are one island, editor-side, which carries the DOM contract.
   test("T-MO-05: the rail panel opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
+    // Every state the panel takes, recorded as it is set (#1520): the samples below are one per animation frame, and
+    // on a loaded runner the frames come so far apart that the whole opening can fall between two of them, so a
+    // sample-only check of "it passes through opening" failed while the panel did pass through it.
+    await page.evaluate(() => {
+      const states: string[] = [];
+      // And, the moment it turns opening, what it animates and on which motion: so the compositor-only and glide
+      // checks below see the opening even when no animation frame fell inside it.
+      const atOpening: { motion: string; props: string[] }[] = [];
+      Object.assign(window, { __sideStates: states, __sideAtOpening: atOpening });
+      const watch = (el: HTMLElement) =>
+        new MutationObserver(() => {
+          states.push(el.dataset.state ?? "");
+          if (el.dataset.state !== "opening") return;
+          const props = new Set<string>();
+          for (const a of el.getAnimations({ subtree: true })) {
+            const target = (a.effect as KeyframeEffect | null)?.target;
+            if (target instanceof Element && target.closest(".ed-roll")) continue;
+            if (a instanceof CSSTransition) props.add(a.transitionProperty);
+            for (const k of (a.effect as KeyframeEffect | null)?.getKeyframes() ?? [])
+              for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
+          }
+          atOpening.push({ motion: el.dataset.motion ?? "", props: [...props] });
+        }).observe(el, { attributes: true, attributeFilter: ["data-state"] });
+      const side = document.querySelector<HTMLElement>('[data-testid="editor-side"]');
+      if (side) return watch(side);
+      // Not mounted yet: its first state is whatever it mounts with.
+      const mo = new MutationObserver(() => {
+        const el = document.querySelector<HTMLElement>('[data-testid="editor-side"]');
+        if (!el) return;
+        mo.disconnect();
+        states.push(el.dataset.state ?? "");
+        watch(el);
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    });
     const sampling = sampleOpening(page, '[data-testid="editor-side"]');
     await page.getByTestId("rail-screens").click();
     const samples = await sampling;
     expect(samples.length, "the panel was sampled").toBeGreaterThan(0);
     expect(samples.at(-1)?.state).toBe("open");
-    expect(
-      samples.some((s) => s.state === "opening"),
-      "it passes through opening",
-    ).toBe(true);
+    const states = await page.evaluate(() => (window as unknown as { __sideStates: string[] }).__sideStates);
+    expect(states, "it passes through opening, then open").toEqual(expect.arrayContaining(["opening", "open"]));
+    expect(states.indexOf("opening"), "opening comes before open").toBeLessThan(states.lastIndexOf("open"));
+    const atOpening = await page.evaluate(() => (window as unknown as { __sideAtOpening: { motion: string; props: string[] }[] }).__sideAtOpening);
+    for (const o of atOpening) {
+      expect(o.motion, "on glide as it turns opening").toBe("glide");
+      for (const p of o.props) expect(COMPOSITOR.has(p), `animated property ${p} as it turns opening`).toBe(true);
+    }
     // The panel grows out of the rail: a surface that changes shape, so glide (V3-01 › The springs).
     for (const s of samples) expect(s.motion).toBe("glide");
     const props = new Set(samples.flatMap((s) => s.props));
@@ -537,18 +678,57 @@ type RingSample = {
   rings: number;
 };
 
-/** Selects the first StatusPill on the Invoices frame (s2) from a click, as a person does. */
+/**
+ * Resolves once the element `selector` finds in the editor page has kept the same screen rect for 5 animation frames
+ * in a row (or after 10 s), so a camera fit or the inspector's pan has finished moving it. Frames, not wall time: a
+ * loaded runner draws fewer of them but the count still means "nothing moved" (#1699).
+ */
+function rectSettled(page: Page, selector: string) {
+  return page.evaluate(
+    (sel) =>
+      new Promise<void>((resolve) => {
+        let same = 0;
+        let last = "";
+        const t0 = performance.now();
+        const tick = () => {
+          const el = document.querySelector(sel);
+          const r = el?.getBoundingClientRect();
+          const now = r ? `${r.x},${r.y},${r.width},${r.height}` : "";
+          same = now && now === last ? same + 1 : 0;
+          last = now;
+          if (same >= 5 || performance.now() - t0 > 10_000) return resolve();
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    selector,
+  );
+}
+
+/**
+ * Selects the first StatusPill on the Invoices frame (s2) from a click, as a person does. The pill is measured once the
+ * frame has stopped moving, and the selection must be the pill itself (the ring names it); a click
+ * that lands on its cell or row while the camera still moves is retried from a fresh measure (#1699: T-INS-15 read a
+ * raw fill because the selection was the row, not the token-coloured pill).
+ */
 async function selectPill(page: Page) {
   const pill = page.frameLocator('[data-frame="s2"] iframe.ed-app').locator(".pill").first();
+  const sel = page.getByTestId("editor-sel");
   await expect(pill).toBeVisible({ timeout: 30_000 });
-  const b = (await pill.boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await expect(page.getByTestId("editor-hover")).toBeVisible();
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  // The inspector's camera move (if any) settles before the walk.
-  await page.waitForTimeout(700);
+  await expect(async () => {
+    // A click that already landed on the pill is never clicked again (a second click would go into the pill).
+    if ((await sel.count()) === 1 && /StatusPill|span/.test((await sel.getAttribute("data-name")) ?? "")) return;
+    await rectSettled(page, '[data-frame="s2"] iframe.ed-app');
+    const b = (await pill.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(page.getByTestId("editor-hover")).toBeVisible();
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(sel).toHaveAttribute("data-name", /StatusPill|span/, { timeout: 5000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(sel).toHaveCount(1);
+  // The inspector's camera move (if any) settles before the walk: the ring stops moving with the canvas under it.
+  await rectSettled(page, '[data-testid="editor-sel"]');
 }
 
 /** Samples the ring on every animation frame for `ms`: its inline transform, data-motion and CSS animations. */
@@ -1322,8 +1502,25 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
             requestAnimationFrame(tick);
           }),
       );
+      // Fold it 100 ms into the open, counted in the page from the press and only once the open has visibly started
+      // (#1520): a 100 ms wait in the test process measured the runner's load instead, and on a loaded runner Esc
+      // landed before the page had drawn a single frame of the open, so the card never grew and there was no
+      // interruption to check.
+      await page.evaluate(() => {
+        const w = window as unknown as { __pressAt?: number };
+        delete w.__pressAt;
+        document.addEventListener("pointerdown", () => (w.__pressAt = performance.now()), { capture: true, once: true });
+      });
       await title.click();
-      await page.waitForTimeout(100);
+      await page.waitForFunction(
+        () => {
+          const at = (window as unknown as { __pressAt?: number }).__pressAt;
+          const c = document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
+          return at !== undefined && performance.now() - at >= 100 && !!c && c.getBoundingClientRect().height > 60;
+        },
+        undefined,
+        { polling: "raf", timeout: 10_000 },
+      );
       await page.keyboard.press("Escape");
       const res = await tracking;
       for (const p of res.props) expect(COMPOSITOR.has(p), `animated prop ${p}`).toBe(true);
