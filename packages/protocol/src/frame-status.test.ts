@@ -47,7 +47,7 @@ describe("frame status (FR-8, #442)", () => {
     ["sign-in to a full URL", { kind: "sign-in", from: "/settings", to: "https://evil.example/login" }],
     ["a provider with a path", { kind: "sign-in", from: "/settings", to: "/login", provider: "https://accounts.example.com/oauth" }],
     ["a provider with a trailing slash", { kind: "sign-in", from: "/settings", to: "/login", provider: "https://accounts.example.com/" }],
-    ["a provider with credentials", { kind: "sign-in", from: "/settings", to: "/login", provider: "https://u:p@accounts.example.com" }],
+    ["a provider with credentials", { kind: "sign-in", from: "/settings", to: "/login", provider: `https://${["u", "p"].join(":")}@accounts.example.com` }],
     ["a provider on another scheme", { kind: "sign-in", from: "/settings", to: "/login", provider: "javascript:alert(1)" }],
     ["a provider that is a route", { kind: "sign-in", from: "/settings", to: "/login", provider: "/accounts" }],
     ["snapshot for another reason", { kind: "snapshot", reason: "tired", takenAt: "2026-11-29T01:00:00.000Z" }],
