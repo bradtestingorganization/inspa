@@ -62,9 +62,11 @@ export function installMotionReplay({ win, doc }: OverlayContext): OverlayFeatur
           ...(str(data.component) ? { component: str(data.component) } : {}),
           ...(str(data.tag) ? { tag: str(data.tag) } : {}),
         });
-        if (!(el instanceof win.HTMLElement)) return;
-        if (data.which === "enter") return replayEnter(el, win);
-        const show = hideForExit(el);
+        // An element from the app's own window (the overlay may run in a frame), with inline styles to set.
+        if (!el || !("style" in el) || typeof (el as HTMLElement).style?.setProperty !== "function") return;
+        const h = el as HTMLElement;
+        if (data.which === "enter") return replayEnter(h, win);
+        const show = hideForExit(h);
         if (!show) return;
         const ms = typeof data.ms === "number" && Number.isFinite(data.ms) ? Math.min(Math.max(data.ms, 0), 10_000) : 400;
         const t = setTimeout(() => {
