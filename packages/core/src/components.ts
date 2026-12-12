@@ -655,7 +655,6 @@ function scan(root: string, config: InspaConfig): Scan {
   return { components, callSites };
 }
 
-/** All components in the app with props and usage counts; shared components first, then by folder and name. */
 /**
  * Fill the component scan's per-file cache, yielding to the event loop every few milliseconds (#1285), so the first
  * catalog read of a project (the editor asks for it while the app's screens load) does not hold the server up for the
@@ -681,6 +680,7 @@ export async function warmComponentScan(root: string, sliceMs = 8): Promise<void
   }
 }
 
+/** All components in the app with props and usage counts; shared components first, then by folder and name. */
 export function componentCatalog(root: string, config: InspaConfig = loadConfig(root)): CatalogComponent[] {
   const { components, callSites } = scan(root, config);
   // Copies, so a caller that mutates the result cannot corrupt the cache.
