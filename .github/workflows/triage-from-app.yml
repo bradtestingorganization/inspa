@@ -1,0 +1,27 @@
+# Issues opened from inspa's issue forms (label from-app, #1531 FB-3): add the owning lane from the Area or Framework
+# field. The issue text is only read by scripts/triage-from-app.mjs from the event file, never put in a shell line.
+name: triage-from-app
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  triage:
+    if: contains(github.event.issue.labels.*.name, 'from-app')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/triage-from-app.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
