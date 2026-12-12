@@ -143,7 +143,8 @@ export function withDrafts(
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
   const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
   let x = left;
-  for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
+  const rows = shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })));
+  for (const r of besideWinner(rows, explore)) {
     const id = r.id;
     const place = beside.get(id);
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
@@ -692,6 +693,27 @@ export function broughtBack(rec: ExploreDraftRecord, explore: readonly ExploreDr
   if (!m) return false;
   const won = explore.find((e) => e.rejected?.pick === m[1] && !!e.rejected?.won)?.rejected?.won;
   return !!won && won.toUpperCase() !== m[2]!.toUpperCase();
+}
+
+/**
+ * DX-9 (#1597): an option brought back returns beside the take picked over it, right after that take in the explore
+ * row, not wherever its record falls in the list. Every other frame keeps its order.
+ */
+export function besideWinner<T extends { id: string }>(rows: readonly T[], explore: readonly ExploreDraftRecord[]): T[] {
+  const winnerOf = (id: string): string | undefined => {
+    const rec = explore.find((e) => `explore:${e.id}` === id);
+    const m = rec && broughtBack(rec, explore) ? /^(.+)-([a-z])$/.exec(rec.id) : null;
+    const won = m ? explore.find((e) => e.rejected?.pick === m[1] && !!e.rejected?.won)?.rejected?.won : undefined;
+    return m && won ? `explore:${m[1]}-${won.toLowerCase()}` : undefined;
+  };
+  const back = new Map<string, T[]>();
+  const rest: T[] = [];
+  for (const r of rows) {
+    const w = winnerOf(r.id);
+    if (w && w !== r.id && rows.some((x) => x.id === w)) back.set(w, [...(back.get(w) ?? []), r]);
+    else rest.push(r);
+  }
+  return rest.flatMap((r) => [r, ...(back.get(r.id) ?? [])]);
 }
 
 /** Says what a DX-9 step did, or why it couldn't, in a toast. */

@@ -160,6 +160,12 @@ test("#1597: Brought back reads right in History; Pick A again sets B aside, one
   await hoverFrame(page, "plans-b");
   await frame(page, "plans-b").getByTestId("editor-frame-bring-back").click();
   await expect(pile(page)).toHaveText("1 explore draft", { timeout: 15_000 });
+  // B returns beside A, the pick: right of it, top-aligned, with nothing between them.
+  await expect(frame(page, "plans-b").getByTestId("editor-frame-rejected")).toHaveCount(0, { timeout: 15_000 });
+  const [a, b] = [(await frame(page, "plans-a").boundingBox())!, (await frame(page, "plans-b").boundingBox())!];
+  expect(Math.abs(b.y - a.y)).toBeLessThan(2);
+  expect(b.x).toBeGreaterThan(a.x + a.width);
+  expect(b.x - (a.x + a.width)).toBeLessThan(a.width / 4);
   await page.getByTestId("editor-steps").click();
   const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
