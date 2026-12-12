@@ -18,6 +18,32 @@ export const APP_FRAME = '[data-testid="editor-frame"] iframe.ed-app';
 const screenOf = (id) => `[data-testid="editor-frame"][data-frame="${String(id).replace(/["\\]/g, "\\$&")}"]`;
 
 /**
+ * How much of `box` is on the viewport, 0..1: the area of it inside the viewport over the smaller of the two areas,
+ * so a frame bigger than the window (zoomed in) that fills it counts as wholly on screen.
+ */
+export function shareOnViewport(box, viewport) {
+  if (!box || !viewport || !(box.width > 0) || !(box.height > 0)) return 0;
+  const w = Math.max(0, Math.min(box.x + box.width, viewport.width) - Math.max(box.x, 0));
+  const h = Math.max(0, Math.min(box.y + box.height, viewport.height) - Math.max(box.y, 0));
+  const whole = Math.min(box.width * box.height, viewport.width * viewport.height);
+  return whole > 0 ? (w * h) / whole : 0;
+}
+/**
+ * Whether openScreen must fly to a screen before measuring on it (#1764). Live is not visible: the editor keeps a frame
+ * live while it is within one screen of the camera's edge, for 10 s after it leaves (KEEP_ALIVE_MS) and as a warm link
+ * of the focused screen (master doc › E03 SH-3), so a live frame can sit wholly off the viewport, where click-to-source
+ * clicks nothing and its throttled rAF never lets a dblclick count as stable. So fly when the app frame is not attached,
+ * when the zoom is below live zoom (40%: the frame only lingers), when it has no box, or when less than half of it is
+ * on the viewport. With no viewport to compare against (null) the box is not judged.
+ */
+export function needsFlight({ attached, zoom, box, viewport }) {
+  if (!attached) return true;
+  if (zoom !== null && zoom !== undefined && zoom < 40) return true;
+  if (!box) return true;
+  if (!viewport) return false;
+  return shareOnViewport(box, viewport) < 0.5;
+}
+/**
  * Open the screen of `route` on editor 2's canvas and return the selector of its live app (#1007). With several screens
  * (a data router's routes) the editor opens at an overview zoom where every screen is a snapshot and no app runs
  * (master doc › E03 Canvas, SH-3: live from 40%). A double-click on a screen focuses it and flies the camera to it
@@ -54,20 +80,46 @@ export async function openScreen(page, route, { deadline }) {
     const n = Number.parseFloat(text ?? "");
     return Number.isFinite(n) ? n : null;
   };
+  const viewportNow = async () =>
+    page.viewportSize() ??
+    (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => null));
   // Live now but below live zoom (SH-3: from 40%): the frame only lingers (KEEP_ALIVE_MS, 10 s) and then goes, so it
-  // is opened like a snapshot (#1007: next-pages-react19 after the link scan's refit to 39%).
-  const lingering = async () => {
-    const zoom = await zoomNow();
-    return zoom !== null && zoom < 40;
-  };
+  // is opened like a snapshot (#1007: next-pages-react19 after the link scan's refit to 39%). Live but off the
+  // viewport (#1764): opened the same way (needsFlight).
+  const attached = await live.waitFor({ state: "attached", timeout: 3000 }).then(
+    () => true,
+    () => false,
+  );
   if (
-    !(await live.waitFor({ state: "attached", timeout: 3000 }).then(
-      () => true,
-      () => false,
-    )) ||
-    (await lingering())
+    needsFlight({
+      attached,
+      zoom: await zoomNow(),
+      box: attached ? await live.boundingBox().catch(() => null) : null,
+      viewport: await viewportNow(),
+    })
   ) {
-    await screen.locator(".ed-frame").first().dblclick({ timeout: 10_000 });
+    // A screen off the viewport can't be double-clicked: Playwright would scroll the canvas's clipped world under the
+    // camera, or wait on a frame that never paints. ⇧1 (fit all, SH-2) brings every screen into view first. The keys
+    // are the editor page's (a keydown on its document), so focus leaves any app frame first.
+    const frameEl = screen.locator(".ed-frame").first();
+    if (shareOnViewport(await frameEl.boundingBox().catch(() => null), await viewportNow()) < 0.5) {
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)).catch(() => {});
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+Digit1");
+      await sleep(300);
+      await page
+        .locator('[data-testid="editor-world"][data-state="still"]')
+        .waitFor({ state: "attached", timeout: Math.max(1000, Math.min(5000, deadline - Date.now())) })
+        .catch(() => {});
+      // And the screen's own box holds still (the spring can still be settling when the world reads still).
+      let last = "";
+      for (const until = Math.min(deadline, Date.now() + 3000); Date.now() < until; await sleep(150)) {
+        const box = JSON.stringify(await frameEl.boundingBox().catch(() => null));
+        if (box !== "null" && box === last) break;
+        last = box;
+      }
+    }
+    await frameEl.dblclick({ timeout: 10_000 });
     await live.waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
     // The flight has landed when the screen's box holds still: an Escape mid-flight flies the camera back.
     const landed = async () => {
