@@ -1578,8 +1578,9 @@ class BatchRepo:
     merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again.
     `fresh` (#1642): no PR has had a merge-check yet; each is based on main00, so each needs its first one."""
 
-    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False):
+    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False, concurrency=False):
         self.test, self.log = test, log
+        self.concurrency, self.cancels = concurrency, []  # #1871: merge-check.yml's one group, run cancels
         self.main_hist = [("main00", []), ("main01", ["packages/core/src/agent/leases.ts"])]
         self.prs = {n: {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
                     for n in members}
@@ -1646,7 +1647,18 @@ class BatchRepo:
             self.dispatches.append(dict(i))
             self.lock_log.append(("dispatch", tuple(c["id"] for c in self.locks)))
             batch = [(int(x.split(":")[0]), x.split(":")[1]) for x in i["batch"].split()] if i.get("batch") else None
+            if self.concurrency:  # one group, cancel-in-progress off: the newer dispatch replaces the waiting run
+                for c in self.checks:
+                    if c["status"] in board.NOT_STARTED:
+                        c.update(status="completed", conclusion="cancelled")
             self.checks.append(self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch)))
+            return None
+        m = re.search(r"actions/runs/(\d+)/cancel$", path)
+        if method == "POST" and m:  # 202: GitHub cancels it a little later, so it still lists as queued for now
+            run = next(c for c in self.checks if c["id"] == int(m.group(1)))
+            if run["status"] == "completed":
+                raise RuntimeError("409 Cannot cancel a workflow run that is completed")
+            self.cancels.append(run["id"])
             return None
         if method == "GET" and "/actions/workflows/merge-check.yml/runs?event=workflow_dispatch" in path:
             return {"workflow_runs": list(reversed(self.checks))}
@@ -1707,6 +1719,15 @@ class BatchRepo:
             self.lock_log.append(("marker", n, tuple(c["id"] for c in self.locks)))
         if n in self.comments:
             self.comments[n].append((text, stamp()))
+
+    def add_pr(self, n):
+        """A PR that turned green later, based on main00, with no merge-check yet."""
+        self.prs[n] = {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
+        self.comments[n] = []
+
+    def live(self):
+        """The merge-check runs not cancelled (by GitHub's concurrency or a cancel call)."""
+        return [c for c in self.checks if c["conclusion"] != "cancelled" and c["id"] not in self.cancels]
 
     def finish(self, conclusion):
         self.checks[-1].update(status="completed", conclusion=conclusion)
@@ -1771,7 +1792,8 @@ class PrMergeBatch(unittest.TestCase):
         r.comments[43] = []  # no check yet (#1642), but main01 does not overlap it: it merges as is, no run needed
         r.prs[43]["files"] = ["packages/kit/src/f43.ts"]
         r.comments[42][0] = ("<!-- merge-check head=head42 base=main01 -->\nRunning...", stamp(5))
-        r.checks.append(r.run(board.check_title(42, "head42", "main01")))  # already on the current main
+        # already on the current main, and running (#1871: a waiting one would be folded into 41's run)
+        r.checks.append(r.run(board.check_title(42, "head42", "main01"), "in_progress"))
         out = r.pr_merge(41)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
@@ -1887,14 +1909,24 @@ class PrMergeBatch(unittest.TestCase):
 
     def test_pr_merges_one_after_another_never_put_one_pr_in_two_batches(self):
         r = BatchRepo(self, members=(41, 42, 43, 44, 45))
-        for n in (41, 42, 43, 44, 45):
+        for n in (41, 42, 43, 44):
             r.pr_merge(n)
+        # #1871: one run waits at a time, and a full batch waits on this main: #45 does not replace it (that would
+        # drop one of its members); it waits, and joins the next run once that one has a runner.
+        out = r.pr_merge(45)
+        self.assertIn("PENDING: a full batch (4 PRs) waits for a runner on main main01", out)
+        self.assertEqual(len(r.dispatches), 1)
+        r.checks[-1]["status"] = "in_progress"
+        r.pr_merge(45)
         seen = [m for d in r.dispatches for m in (d.get("batch_prs") or d["pr"]).split(",")]
         self.assertEqual(sorted(seen), ["41", "42", "43", "44", "45"])
 
-    def test_merge_check_concurrency_is_keyed_on_the_batch_not_its_first_member(self):
+    def test_merge_check_runs_one_at_a_time_and_a_newer_dispatch_replaces_the_waiting_one(self):
+        # #1871 (was #655's per-batch group): one group for every merge-check, nothing in progress cancelled, so
+        # GitHub keeps one run going and one waiting, and a newer dispatch replaces the waiting one.
         text = (board.ROOT / ".github/workflows/merge-check.yml").read_text()
-        self.assertIn("group: merge-check-${{ inputs.batch_prs || inputs.pr }}", text)
+        self.assertIn("  group: merge-check-${{ github.ref }}\n  cancel-in-progress: false\n", text)
+        self.assertNotIn("inputs.batch_prs || inputs.pr }}", text)
 
     def test_a_mate_whose_own_run_went_green_on_its_rerun_has_the_flake_noted_when_it_joins(self):
         r = BatchRepo(self)
@@ -2119,6 +2151,100 @@ class PrMergeBatch(unittest.TestCase):
             board.dispatch_check(41, "head41", "main", "its batch went red", alone=True)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertEqual([k for k in r.lock_log if k[0] in ("take", "release")], [])
+
+
+class PrMergeStaleBatches(unittest.TestCase):
+    """#1871: merge-check runs one batch at a time on the current main. pr-merge folds the waiting run's PRs into the
+    batch it dispatches and cancels waiting runs on an old main, so stale batches never hold a runner."""
+
+    def setUp(self):
+        patcher = mock.patch.object(board, "MAX_CHECKS", 1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def move_main(self, r, sha):  # something else lands on main, overlapping every PR here (packages/core)
+        r.main_hist.append((sha, ["packages/core/src/agent/leases.ts"]))
+
+    def test_pr_merges_across_three_mains_leave_one_batch_on_the_newest_main(self):
+        # The acceptance demo: 41 and 42 green on main01, 43 green once main02 landed, 44 once main03 landed; every
+        # PR's pr-merge is called each time, and no runner is free the whole while (every run waits).
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        for n in (41, 42):
+            r.pr_merge(n)
+        self.assertEqual([d.get("batch_prs") for d in r.dispatches], ["41,42"])
+        self.move_main(r, "main02")
+        r.add_pr(43)
+        out = r.pr_merge(43)
+        self.assertIn("CANCELLED_STALE: merge-check run 500 on main main01", out)
+        for n in (41, 42):
+            self.assertIn("PENDING", r.pr_merge(n))
+        self.move_main(r, "main03")
+        r.add_pr(44)
+        for n in (41, 42, 43, 44):
+            r.pr_merge(n)
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches],
+                         [("main01", "41,42"), ("main02", "41,42,43"), ("main03", "41,42,43,44")])
+        self.assertEqual(sorted(r.cancels), [500, 501])  # the batches on main01 and main02, before any runner
+        live = r.live()
+        self.assertEqual([c["display_title"] for c in live], [board.check_title(
+            41, "head41", "main03", [(41, "head41"), (42, "head42"), (43, "head43"), (44, "head44")])])
+        for n in (41, 42, 43, 44):  # every member's next pr-merge waits on that one run
+            self.assertIn("PENDING: check on main main03 plus head", r.pr_merge(n))
+        self.assertEqual(len(r.dispatches), 3)
+        live[0].update(status="completed", conclusion="success")
+        r.pr_merge(42)
+        self.assertEqual(r.merged, [41, 42, 43, 44])
+        self.assertEqual(len(r.dispatches), 3)
+        # The dropped runs never ran, and say so, so they never use up a head's one check (MAX_CHECKS = 1).
+        marks = "".join(t for t, _ in r.comments[41])
+        self.assertIn("<!-- merge-check-dropped head=head41 base=main01 -->", marks)
+        self.assertIn("<!-- merge-check-dropped head=head41 base=main02 -->", marks)
+        self.assertIn("never started and this batch on main `main03` replaces it (#1871)",
+                      "".join(t for t, _ in r.comments[43]))
+
+    def test_a_waiting_run_on_the_current_main_is_folded_not_dropped(self):
+        r = BatchRepo(self, members=(41,), fresh=True, concurrency=True)
+        r.pr_merge(41)  # 41 alone on main01, waiting
+        r.add_pr(42)
+        r.pr_merge(42)  # GitHub replaces 41's waiting run: 41 joins 42's batch on the same main
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", None),
+                                                                                    ("main01", "41,42")])
+        self.assertEqual(r.cancels, [])  # same main: GitHub's concurrency replaces it, no cancel call
+        self.assertEqual([c["display_title"] for c in r.live()],
+                         [board.check_title(41, "head41", "main01", [(41, "head41"), (42, "head42")])])
+
+    def test_a_running_batch_on_an_old_main_is_left_to_finish(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        r.checks[-1]["status"] = "in_progress"  # a runner took it
+        self.move_main(r, "main02")
+        r.add_pr(43)
+        r.pr_merge(43)
+        self.assertEqual(r.cancels, [])
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", "41,42"),
+                                                                                    ("main02", None)])
+
+    def test_a_prs_own_waiting_run_on_an_old_main_is_replaced_by_its_next_pr_merge(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        self.move_main(r, "main02")
+        out = r.pr_merge(42)
+        self.assertIn("was still waiting for a runner and main has moved to main02", out)
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", "41,42"),
+                                                                                    ("main02", "41,42")])
+        self.assertEqual(r.cancels, [500])
+
+    def test_a_dropped_run_does_not_use_up_the_heads_one_check(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        self.move_main(r, "main02")
+        r.pr_merge(42)  # main01's batch dropped, main02's dispatched
+        r.live()[0].update(status="completed", conclusion="success")
+        self.move_main(r, "main03")  # main outran the green batch: it runs once more on main03, not merged unchecked
+        out = r.pr_merge(41)
+        self.assertNotIn("check budget used", out)
+        self.assertEqual(r.merged, [])
+        self.assertEqual(r.dispatches[-1]["base"], "main03")
 
 
 class PrMergeFirstCheckBatch(unittest.TestCase):
