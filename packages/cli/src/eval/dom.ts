@@ -3,8 +3,11 @@
  * of the app is served by Vite and each route a check names is rendered in headless Chromium; the page's HTML goes to
  * `<run dir>/dom/<route>.html`.
  *
- * Only for the eval, run from the repo: Vite comes from the app's own install (found from the app folder up) and
- * Chromium from the repo's Playwright. When either is missing, or the app has no Vite config, the task gets no
+ * A Vite app (a vite.config) is served by Vite's createServer; an Astro app (an astro.config) by Astro's own dev()
+ * (Astro runs Vite inside, with its config: plain Vite can't render .astro pages).
+ *
+ * Only for the eval, run from the repo: Vite or Astro comes from the app's own install (found from the app folder up)
+ * and Chromium from the repo's Playwright. When either is missing, or the app has neither config, the task gets no
  * snapshot and the run says why on stderr; check.mjs then fails its dom checks as "no DOM snapshot".
  */
 import { existsSync, symlinkSync } from "node:fs";
@@ -16,20 +19,44 @@ import { pathToFileURL } from "node:url";
 /** Renders `routes` of the app copy at `dir` (made from `appDir`): route to HTML. Throws with why when it can't. */
 export type DomRenderer = (dir: string, appDir: string, routes: readonly string[]) => Promise<Record<string, string>>;
 
-const VITE_CONFIGS = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"];
+const CONFIG_EXTS = ["ts", "mts", "js", "mjs", "cjs"];
 
-/** The nearest `node_modules` from `appDir` up that has Vite in it: the app's own install, or the repo's hoisted one. */
-export function nodeModulesWithVite(appDir: string): string | null {
+/** Which dev server renders the app copy at `dir`: Astro's when it has an astro.config, else Vite's for a vite.config. */
+export function devServerFor(dir: string): { kind: "astro" | "vite"; configFile: string } | null {
+  for (const kind of ["astro", "vite"] as const) {
+    const configFile = CONFIG_EXTS.map((ext) => join(dir, `${kind}.config.${ext}`)).find((f) => existsSync(f));
+    if (configFile) return { kind, configFile };
+  }
+  return null;
+}
+
+/** The nearest `node_modules` from `appDir` up that has `pkg` in it: the app's own install, or the repo's hoisted one. */
+export function nodeModulesWith(appDir: string, pkg: string): string | null {
   for (let at = resolve(appDir); ; at = dirname(at)) {
-    if (existsSync(join(at, "node_modules", "vite", "package.json"))) return join(at, "node_modules");
+    if (existsSync(join(at, "node_modules", pkg, "package.json"))) return join(at, "node_modules");
     if (dirname(at) === at) return null;
   }
+}
+
+/** The nearest `node_modules` from `appDir` up that has Vite in it. */
+export function nodeModulesWithVite(appDir: string): string | null {
+  return nodeModulesWith(appDir, "vite");
 }
 
 interface ViteServer {
   listen(): Promise<unknown>;
   close(): Promise<void>;
   httpServer: { address(): AddressInfo | string | null } | null;
+}
+/** What Astro's programmatic `dev()` resolves to (astro 4 and 5). */
+interface AstroDevServer {
+  address: AddressInfo;
+  stop(): Promise<void>;
+}
+/** A started dev server: where it listens, and how to stop it. */
+interface Started {
+  port: number;
+  close(): Promise<void>;
 }
 interface Browser {
   newPage(): Promise<{
@@ -56,18 +83,13 @@ async function chromium(): Promise<{
   throw new Error("no Playwright to render with (npm ci at the repo root, then npx playwright install chromium)");
 }
 
-export const renderRoutes: DomRenderer = async (dir, appDir, routes) => {
-  if (!routes.length) return {};
-  const configFile = VITE_CONFIGS.map((f) => join(dir, f)).find((f) => existsSync(f));
-  if (!configFile) throw new Error("not a Vite app (no vite.config): no DOM snapshot");
-  const modules = nodeModulesWithVite(appDir);
-  if (!modules) throw new Error(`no Vite installed for ${appDir} (npm install in it first)`);
-  // The copy has no install of its own: borrow the app's. Taken after the run's changed files are read, so the
-  // link never shows as a change; the copy (and the link, not what it points to) is removed after.
-  if (!existsSync(join(dir, "node_modules"))) symlinkSync(modules, join(dir, "node_modules"), "dir");
-  const vite = (await import(pathToFileURL(createRequire(join(dir, "package.json")).resolve("vite")).href)) as {
-    createServer(o: object): Promise<ViteServer>;
-  };
+/** Imports `pkg` as the app copy at `dir` resolves it (through the borrowed `node_modules`). */
+async function importFrom<T>(dir: string, pkg: string): Promise<T> {
+  return (await import(pathToFileURL(createRequire(join(dir, "package.json")).resolve(pkg)).href)) as T;
+}
+
+async function startVite(dir: string, configFile: string): Promise<Started> {
+  const vite = await importFrom<{ createServer(o: object): Promise<ViteServer> }>(dir, "vite");
   const server = await vite.createServer({
     root: dir,
     configFile,
@@ -75,16 +97,49 @@ export const renderRoutes: DomRenderer = async (dir, appDir, routes) => {
     clearScreen: false,
     server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false },
   });
-  let browser: Browser | null = null;
+  const close = () => server.close().catch(() => {});
   try {
     await server.listen();
     const address = server.httpServer?.address();
     if (!address || typeof address === "string") throw new Error("the dev server has no port");
+    return { port: address.port, close };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+async function startAstro(dir: string): Promise<Started> {
+  const astro = await importFrom<{ dev(o: object): Promise<AstroDevServer> }>(dir, "astro");
+  // No telemetry from an eval run; Astro reads this when dev() starts.
+  process.env["ASTRO_TELEMETRY_DISABLED"] ??= "1";
+  const server = await astro.dev({
+    root: dir,
+    logLevel: "silent",
+    devToolbar: { enabled: false },
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  return { port: server.address.port, close: () => server.stop().catch(() => {}) };
+}
+
+export const renderRoutes: DomRenderer = async (dir, appDir, routes) => {
+  if (!routes.length) return {};
+  const found = devServerFor(dir);
+  if (!found) throw new Error("not a Vite or Astro app (no vite.config or astro.config): no DOM snapshot");
+  const label = found.kind === "astro" ? "Astro" : "Vite";
+  const modules = nodeModulesWith(appDir, found.kind);
+  if (!modules) throw new Error(`no ${label} installed for ${appDir} (npm install in it first)`);
+  // The copy has no install of its own: borrow the app's. Taken after the run's changed files are read, so the
+  // link never shows as a change; the copy (and the link, not what it points to) is removed after.
+  if (!existsSync(join(dir, "node_modules"))) symlinkSync(modules, join(dir, "node_modules"), "dir");
+  const server = found.kind === "astro" ? await startAstro(dir) : await startVite(dir, found.configFile);
+  let browser: Browser | null = null;
+  try {
     browser = await (await chromium()).launch({ headless: true });
     const page = await browser.newPage();
     const dom: Record<string, string> = {};
     for (const route of routes) {
-      await page.goto(`http://127.0.0.1:${address.port}${route}`, {
+      await page.goto(`http://127.0.0.1:${server.port}${route}`, {
         waitUntil: "networkidle",
         timeout: 30_000,
       });
@@ -93,6 +148,6 @@ export const renderRoutes: DomRenderer = async (dir, appDir, routes) => {
     return dom;
   } finally {
     await browser?.close().catch(() => {});
-    await server.close().catch(() => {});
+    await server.close();
   }
 };
