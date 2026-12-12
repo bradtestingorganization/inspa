@@ -100,8 +100,10 @@ test("the app's dev server stopping shows the SF-8 error banner; Restart app bri
   await expect(page.getByTestId("editor-banner")).toHaveCount(0, { timeout: 90_000 });
   await expect(island).toHaveText("Running");
   await expect(island).toHaveAttribute("data-status", "running");
-  // It stays running: the next polls agree.
-  await page.waitForTimeout(4_000);
+  // inspa's own status agrees, and the next poll after it keeps the island Running.
+  const status = async () => (await (await page.request.get(new URL("/api/app/status", baseUrl).toString())).json()) as { state: string };
+  await expect.poll(async () => (await status()).state, { timeout: 30_000 }).toBe("running");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(island).toHaveText("Running");
   await expect(page.getByTestId("editor-banner")).toHaveCount(0);
   expect(devServerPids(inspa!.pid!).length, "Restart app started a dev server again").toBeGreaterThan(0);
