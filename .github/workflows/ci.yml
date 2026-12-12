@@ -284,7 +284,7 @@ jobs:
   # its runner so no other spec shares the CPU. It measures hover → outline (16 ms) and direct edit → visible
   # (Inspector change → preview, 100 ms) among the others in e2e/perf-budgets.json, writes the table to the job
   # summary, and fails when an enforced metric's median p95 is over its budget by more than `tolerance` (20%).
-  # A required check (tools/board.py REQUIRED_CHECKS, next to `check` and the e2e shards) since #4: on main's first 29 runs whose build
+  # A required check (tools/board.py REQUIRED_CHECKS, next to `check` and `plan`) since #4: on main's first 29 runs whose build
   # passed it was green every time, every metric under 85% of its fail line. A lone red on a PR that changes nothing
   # on these paths can be the runner (it was once in its first 42 PR runs): read the table, then rerun the job
   # (`gh api -X POST repos/{owner}/{repo}/actions/jobs/<job id>/rerun`) before chasing it.

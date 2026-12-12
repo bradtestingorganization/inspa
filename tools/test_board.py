@@ -17,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board  # noqa: E402
 
-GREEN = {k: "success" for k in board.REQUIRED_CHECKS}
+GREEN = {**{k: "success" for k in board.REQUIRED_CHECKS}, "e2e (1)": "success"}  # #1687: one planned shard
 
 
 def fake_pr(n=40):
