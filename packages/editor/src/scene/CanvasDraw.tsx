@@ -17,7 +17,15 @@
  * Not here yet (DR-4…DR-6, DR-8, DR-9): Stack and Grid, the inspector's Draw section, pen and image, the project's own
  * components, and Make this from a drawing into code. A rotated layer's handles stay axis-aligned.
  */
-import { type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { OverlayContext } from "../overlay/selection.js";
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
@@ -55,7 +63,22 @@ import {
 } from "./draw.js";
 import { onScreen, snapBox, viewRect } from "../frames/guides-geometry.js";
 import { showGuides } from "../frames/Guides.js";
-import { alignOps, distributeOps, duplicateOps, groupOps, toggleFlagOps, ungroupOps, zOrderOps, type AlignEdge, type Axis, type ZMove } from "./arrange.js";
+import {
+  alignOps,
+  copyClip,
+  distributeOps,
+  duplicateOps,
+  groupOps,
+  pasteOps,
+  toggleFlagOps,
+  ungroupOps,
+  zOrderOps,
+  type AlignEdge,
+  type Axis,
+  type Clip,
+  type ZMove,
+} from "./arrange.js";
+import { registerCommand } from "../composer/commands.js";
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
@@ -68,12 +91,43 @@ import "./draw-layer.css";
  * A move carries what it snaps against, read once at the press (WF-2): the picked layers' union box, their siblings on
  * screen and their parent frame, all in canvas px; `into` is the frame the drop goes into (null: the canvas).
  */
-type MoveDrag = { kind: "move"; ids: string[]; a: Pt; d: Pt; base: Rect; others: Rect[]; parent?: Rect; into: string | null; from: string | null };
+type MoveDrag = {
+  kind: "move";
+  ids: string[];
+  a: Pt;
+  d: Pt;
+  base: Rect;
+  others: Rect[];
+  parent?: Rect;
+  into: string | null;
+  from: string | null;
+  dup?: boolean;
+};
 /** A resize by one of the selection's handles: `base` is the union box at the press, `cur` where it is now. */
-type ResizeDrag = { kind: "resize"; ids: string[]; handle: Handle; a: Pt; base: Rect; cur: Rect; others: Rect[]; parent?: Rect };
+type ResizeDrag = {
+  kind: "resize";
+  ids: string[];
+  handle: Handle;
+  a: Pt;
+  base: Rect;
+  cur: Rect;
+  others: Rect[];
+  parent?: Rect;
+};
 /** A turn by the rotate handle, about the union box's centre `c`: `a0` the pointer's angle at the press, `deg` the turn so far. */
-type RotateDrag = { kind: "rotate"; ids: string[]; c: Pt; a0: number; deg: number; base: Rect };
-type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | MoveDrag | ResizeDrag | RotateDrag;
+type RotateDrag = {
+  kind: "rotate";
+  ids: string[];
+  c: Pt;
+  a0: number;
+  deg: number;
+  base: Rect;
+};
+type Drag =
+  | { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] }
+  | MoveDrag
+  | ResizeDrag
+  | RotateDrag;
 
 /** The union box of `ids` on the canvas. */
 function unionBox(scene: Scene, ids: readonly string[]): Rect {
@@ -90,10 +144,13 @@ function unionBox(scene: Scene, ids: readonly string[]): Rect {
     x1 = Math.max(x1, o.x + l.box.w);
     y1 = Math.max(y1, o.y + l.box.h);
   }
-  return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+  return Number.isFinite(x0)
+    ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    : { x: 0, y: 0, w: 0, h: 0 };
 }
 
-const unionOf = (scene: Scene, ids: readonly string[]): Rect => unionBox(scene, ids);
+const unionOf = (scene: Scene, ids: readonly string[]): Rect =>
+  unionBox(scene, ids);
 
 /** A move of `ids` starting at `a`: the snap targets are the first layer's siblings on screen and its parent frame. */
 function startMove(scene: Scene, ids: string[], a: Pt, view: Rect): MoveDrag {
@@ -114,22 +171,43 @@ function startMove(scene: Scene, ids: string[], a: Pt, view: Rect): MoveDrag {
     d: { x: 0, y: 0 },
     base: unionBox(scene, ids),
     others: onScreen(sibs, view),
-    ...(p && po ? { parent: { x: po.x, y: po.y, w: p.box.w, h: p.box.h } } : {}),
+    ...(p && po
+      ? { parent: { x: po.x, y: po.y, w: p.box.w, h: p.box.h } }
+      : {}),
     into: parentId,
     from: parentId,
   };
 }
 
 /** The ops of drawing a layer: the layer, and for a frame drawn on the canvas the top-level layers it covers move into it. */
-export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, path?: readonly Pt[]): SceneOp[] {
+export function drawOps(
+  scene: Scene,
+  tool: Tool,
+  a: Pt,
+  b: Pt,
+  id?: string,
+  path?: readonly Pt[],
+): SceneOp[] {
   // A note is always top level, a note on the canvas, never part of a frame; everything else starts in the frame under it.
   const parent = tool === "note" ? null : frameAt(scene, a);
   if (tool === "pencil") {
     // Freehand: the stroke the pointer made, a path layer in the scene (canvas-only like the rest of a drawing).
-    const op = pencilOp(path ?? [a, b], parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
+    const op = pencilOp(
+      path ?? [a, b],
+      parent,
+      parent ? absOrigin(scene, parent) : { x: 0, y: 0 },
+      id,
+    );
     return op ? [op] : [];
   }
-  const create = createFor(tool, a, b, parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
+  const create = createFor(
+    tool,
+    a,
+    b,
+    parent,
+    parent ? absOrigin(scene, parent) : { x: 0, y: 0 },
+    id,
+  );
   if (create.op !== "create") return [];
   const ops: SceneOp[] = [create];
   const f = create.layer;
@@ -138,35 +216,220 @@ export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, pat
     for (const kid of scene.children[""] ?? []) {
       const l = scene.layers[kid];
       if (!l || l.hidden || l.kind === "note") continue; // a frame never takes a note in
-      const inside = l.box.x >= f.box.x && l.box.y >= f.box.y && l.box.x + l.box.w <= f.box.x + f.box.w && l.box.y + l.box.h <= f.box.y + f.box.h;
+      const inside =
+        l.box.x >= f.box.x &&
+        l.box.y >= f.box.y &&
+        l.box.x + l.box.w <= f.box.x + f.box.w &&
+        l.box.y + l.box.h <= f.box.y + f.box.h;
       if (!inside) continue;
       ops.push({ op: "move", id: kid, parent: f.id });
-      ops.push({ op: "update", id: kid, patch: { box: { ...l.box, x: l.box.x - f.box.x, y: l.box.y - f.box.y } } });
+      ops.push({
+        op: "update",
+        id: kid,
+        patch: {
+          box: { ...l.box, x: l.box.x - f.box.x, y: l.box.y - f.box.y },
+        },
+      });
     }
   }
   return ops;
 }
 
-type ArrangeKey = "duplicate" | "group" | "ungroup" | { align: AlignEdge } | { distribute: Axis } | { z: ZMove } | { flag: "hidden" | "locked" };
+export type ArrangeKey =
+  | "duplicate"
+  | "group"
+  | "ungroup"
+  | { align: AlignEdge }
+  | { distribute: Axis }
+  | { z: ZMove }
+  | { flag: "hidden" | "locked" };
 
-const ALIGN_CODES: Readonly<Record<string, AlignEdge>> = { KeyA: "left", KeyD: "right", KeyH: "hcenter", KeyW: "top", KeyS: "bottom", KeyV: "vcenter" };
+/**
+ * The arrange commands in ⌘K (the composer's `/` list), each with the key `arrangeFor` reads, shown on its row (WF-3:
+ * every command in ⌘K with its shortcut). Named by what they do to layers, so none takes the name of another command.
+ */
+export const ARRANGE_COMMANDS: ReadonlyArray<{
+  name: string;
+  description: string;
+  key: string;
+  does: ArrangeKey | "copy" | "paste";
+}> = [
+  {
+    name: "align-left",
+    description: "the picked layers' left edges",
+    key: "⌥A",
+    does: { align: "left" },
+  },
+  {
+    name: "align-center",
+    description: "the picked layers' centres, across",
+    key: "⌥H",
+    does: { align: "hcenter" },
+  },
+  {
+    name: "align-right",
+    description: "the picked layers' right edges",
+    key: "⌥D",
+    does: { align: "right" },
+  },
+  {
+    name: "align-top",
+    description: "the picked layers' top edges",
+    key: "⌥W",
+    does: { align: "top" },
+  },
+  {
+    name: "align-middle",
+    description: "the picked layers' middles, down",
+    key: "⌥V",
+    does: { align: "vcenter" },
+  },
+  {
+    name: "align-bottom",
+    description: "the picked layers' bottom edges",
+    key: "⌥S",
+    does: { align: "bottom" },
+  },
+  {
+    name: "distribute-across",
+    description: "even gaps between the picked layers, left to right",
+    key: "⌃⌥H",
+    does: { distribute: "h" },
+  },
+  {
+    name: "distribute-down",
+    description: "even gaps between the picked layers, top to bottom",
+    key: "⌃⌥V",
+    does: { distribute: "v" },
+  },
+  {
+    name: "bring-to-front",
+    description: "the picked layers above everything",
+    key: "⌥⌘]",
+    does: { z: "front" },
+  },
+  {
+    name: "bring-forward",
+    description: "the picked layers up one",
+    key: "⌘]",
+    does: { z: "forward" },
+  },
+  {
+    name: "send-backward",
+    description: "the picked layers down one",
+    key: "⌘[",
+    does: { z: "backward" },
+  },
+  {
+    name: "send-to-back",
+    description: "the picked layers below everything",
+    key: "⌥⌘[",
+    does: { z: "back" },
+  },
+  {
+    name: "group-layers",
+    description: "the picked layers into a group",
+    key: "⌘G",
+    does: "group",
+  },
+  {
+    name: "ungroup-layers",
+    description: "take the picked group apart",
+    key: "⇧⌘G",
+    does: "ungroup",
+  },
+  {
+    name: "duplicate-layers",
+    description: "a copy of the picked layers",
+    key: "⌘D",
+    does: "duplicate",
+  },
+  {
+    name: "copy-layers",
+    description: "the picked layers, to paste in another frame",
+    key: "⌘C",
+    does: "copy",
+  },
+  {
+    name: "paste-layers",
+    description: "the copied layers into the picked frame",
+    key: "⌘V",
+    does: "paste",
+  },
+  {
+    name: "hide-layers",
+    description: "hide or show the picked layers",
+    key: "⇧⌘H",
+    does: { flag: "hidden" },
+  },
+  {
+    name: "lock-layers",
+    description: "lock or unlock the picked layers",
+    key: "⇧⌘L",
+    does: { flag: "locked" },
+  },
+];
+
+/** What ⌘C on drawn layers holds, for ⌘V in this frame or another (module-wide: one canvas at a time). */
+let clip: Clip | null = null;
+
+const ALIGN_CODES: Readonly<Record<string, AlignEdge>> = {
+  KeyA: "left",
+  KeyD: "right",
+  KeyH: "hcenter",
+  KeyW: "top",
+  KeyS: "bottom",
+  KeyV: "vcenter",
+};
 
 /**
  * The arrange command a key press names, as in Figma: ⌘D duplicate, ⌘G group, ⇧⌘G ungroup, ⌘] and ⌘[ forward and
  * backward, ⌥⌘] and ⌥⌘[ front and back, ⌥A ⌥D ⌥H ⌥W ⌥S ⌥V align, ⌃⌥H and ⌃⌥V distribute. By `code`, since ⌥ changes `key`.
  */
-export function arrangeFor(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): ArrangeKey | null {
+export function arrangeFor(
+  e: Pick<
+    KeyboardEvent,
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+  >,
+): ArrangeKey | null {
   const cmd = e.metaKey || (e.ctrlKey && !e.altKey);
   if (cmd && !e.altKey && !e.shiftKey && e.code === "KeyD") return "duplicate";
-  if (cmd && !e.altKey && e.code === "KeyG") return e.shiftKey ? "ungroup" : "group";
+  if (cmd && !e.altKey && e.code === "KeyG")
+    return e.shiftKey ? "ungroup" : "group";
   // E16 › DR-3: ⇧⌘H hides, ⇧⌘L locks (with drawn layers picked; otherwise ⇧⌘H stays Home).
-  if (cmd && !e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyL")) return { flag: e.code === "KeyH" ? "hidden" : "locked" };
-  if (cmd && !e.shiftKey && (e.code === "BracketRight" || e.code === "BracketLeft")) {
+  if (
+    cmd &&
+    !e.altKey &&
+    e.shiftKey &&
+    (e.code === "KeyH" || e.code === "KeyL")
+  )
+    return { flag: e.code === "KeyH" ? "hidden" : "locked" };
+  if (
+    cmd &&
+    !e.shiftKey &&
+    (e.code === "BracketRight" || e.code === "BracketLeft")
+  ) {
     const up = e.code === "BracketRight";
-    return { z: e.altKey ? (up ? "front" : "back") : up ? "forward" : "backward" };
+    return {
+      z: e.altKey ? (up ? "front" : "back") : up ? "forward" : "backward",
+    };
   }
-  if (e.altKey && e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) return { distribute: e.code === "KeyH" ? "h" : "v" };
-  if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && ALIGN_CODES[e.code]) return { align: ALIGN_CODES[e.code]! };
+  if (
+    e.altKey &&
+    e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    (e.code === "KeyH" || e.code === "KeyV")
+  )
+    return { distribute: e.code === "KeyH" ? "h" : "v" };
+  if (
+    e.altKey &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.shiftKey &&
+    ALIGN_CODES[e.code]
+  )
+    return { align: ALIGN_CODES[e.code]! };
   return null;
 }
 
@@ -178,7 +441,13 @@ export const refOf = (l: Layer): DrawnRef => ({
   ...("text" in l && l.text ? { text: l.text } : {}),
 });
 
-export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | null>; world: RefObject<HTMLDivElement | null> }) {
+export function CanvasDraw({
+  root,
+  world,
+}: {
+  root: RefObject<HTMLDivElement | null>;
+  world: RefObject<HTMLDivElement | null>;
+}) {
   const view = useViewApi();
   const commands = useCommands();
   const role = useRole();
@@ -210,7 +479,11 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   // The scene lives in the canvas document (the host's workspace write); a reload loads it back.
   const { loadScene, saveScene } = commands;
   useEffect(
-    () => bindSceneStorage(canvasScene(), { ...(loadScene ? { load: loadScene } : {}), ...(saveScene ? { save: saveScene } : {}) }),
+    () =>
+      bindSceneStorage(canvasScene(), {
+        ...(loadScene ? { load: loadScene } : {}),
+        ...(saveScene ? { save: saveScene } : {}),
+      }),
     [loadScene, saveScene],
   );
 
@@ -231,7 +504,10 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   }, [store, selection]);
   useEffect(() => {
     const live = selRef.current.filter((r) => layers.layers[r.id]);
-    if (live.length !== selRef.current.length) view.getState().setDrawSelection(live.map((r) => refOf(layers.layers[r.id]!)));
+    if (live.length !== selRef.current.length)
+      view
+        .getState()
+        .setDrawSelection(live.map((r) => refOf(layers.layers[r.id]!)));
   }, [layers, view]);
 
   // The motion on the drawn elements (#1600, DX-13), previewed live: hovering or pressing a draft element plays its state.
@@ -239,7 +515,13 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   useEffect(() => {
     let live = true;
     loadDraftMotion?.().then(
-      (m) => live && store.setMotionCss(draftMotionPreviewCss(m as Parameters<typeof draftMotionPreviewCss>[0])),
+      (m) =>
+        live &&
+        store.setMotionCss(
+          draftMotionPreviewCss(
+            m as Parameters<typeof draftMotionPreviewCss>[0],
+          ),
+        ),
       () => undefined,
     );
     return () => {
@@ -251,7 +533,15 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   useEffect(() => {
     let live = true;
     commands.getTokens?.().then(
-      (ts) => live && store.setTokens(Object.fromEntries(ts.filter((t) => t.name.startsWith("--")).map((t) => [t.name, t.value]))),
+      (ts) =>
+        live &&
+        store.setTokens(
+          Object.fromEntries(
+            ts
+              .filter((t) => t.name.startsWith("--"))
+              .map((t) => [t.name, t.value]),
+          ),
+        ),
       () => undefined,
     );
     return () => {
@@ -287,7 +577,12 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   useEffect(
     () =>
       overlayStore?.subscribe((s, p) => {
-        if (s.selection !== p.selection && s.selection.length && view.getState().drawSelection.length) view.getState().setDrawSelection([]);
+        if (
+          s.selection !== p.selection &&
+          s.selection.length &&
+          view.getState().drawSelection.length
+        )
+          view.getState().setDrawSelection([]);
       }),
     [overlayStore, view],
   );
@@ -304,12 +599,105 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   const select = useCallback(
     (ids: readonly string[]) => {
       const scene = readScene(doc);
-      view.getState().setDrawSelection(ids.flatMap((id) => (scene.layers[id] ? [refOf(scene.layers[id]!)] : [])));
+      view
+        .getState()
+        .setDrawSelection(
+          ids.flatMap((id) =>
+            scene.layers[id] ? [refOf(scene.layers[id]!)] : [],
+          ),
+        );
     },
     [doc, view],
   );
 
-  const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
+  const run = useCallback(
+    (ops: SceneOp[]) =>
+      doc.transact(
+        () => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)),
+        CANVAS_ORIGIN,
+      ),
+    [doc],
+  );
+
+  // Arrange (WF-3, DR-4) on the picked drawn layers, from a key or from ⌘K: each command is one transaction, so one undo
+  // step. Copy takes the picked layers; paste puts them in the picked frame (or where they came from). False: nothing to do.
+  const arrange = useCallback(
+    (a: ArrangeKey | "copy" | "paste"): boolean => {
+      const scene = readScene(doc);
+      const ids = view
+        .getState()
+        .drawSelection.map((r) => r.id)
+        .filter((id) => scene.layers[id]);
+      if (a === "paste") {
+        if (!clip) return false;
+        const one = ids.length === 1 ? scene.layers[ids[0]!] : undefined;
+        // Into the picked frame; with another layer picked, beside it in its frame; with nothing picked, where it came from.
+        const into = one
+          ? one.kind === "frame"
+            ? one.id
+            : one.parent
+          : undefined;
+        const { ops, ids: made } = pasteOps(scene, clip, into);
+        if (!ops.length) return false;
+        run(ops);
+        select(made);
+        return true;
+      }
+      if (!ids.length) return false;
+      if (a === "copy") {
+        clip = copyClip(scene, ids);
+        return !!clip;
+      }
+      if (a === "duplicate") {
+        const { ops, ids: made } = duplicateOps(scene, ids);
+        if (!ops.length) return false;
+        run(ops);
+        select(made);
+        return true;
+      }
+      if (a === "group") {
+        const gid = newLayerId();
+        const ops = groupOps(scene, ids, gid);
+        if (!ops.length) return true;
+        run(ops);
+        select([gid]);
+        return true;
+      }
+      if (a === "ungroup") {
+        const ops = ungroupOps(scene, ids);
+        if (!ops.length) return true;
+        const kids = ids.flatMap((id) => scene.children[id] ?? []);
+        run(ops);
+        select(kids);
+        return true;
+      }
+      const ops =
+        "flag" in a
+          ? toggleFlagOps(scene, ids, a.flag)
+          : "align" in a
+            ? alignOps(scene, ids, a.align)
+            : "distribute" in a
+              ? distributeOps(scene, ids, a.distribute)
+              : zOrderOps(scene, ids, a.z);
+      if (ops.length) run(ops);
+      return true;
+    },
+    [doc, view, run, select],
+  );
+
+  // Every arrange command in ⌘K, its key on its row.
+  useEffect(() => {
+    if (!editable) return;
+    const off = ARRANGE_COMMANDS.map((c) =>
+      registerCommand({
+        name: c.name,
+        description: c.description,
+        key: c.key,
+        run: () => void arrange(c.does),
+      }),
+    );
+    return () => off.forEach((f) => f());
+  }, [editable, arrange]);
 
   // The Library drops a component card here when no live screen is under it (or a drawn frame is): a component layer, centred
   // on the pointer, in the frame under it.
@@ -318,7 +706,13 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       registerSceneDrop({
         frameUnder: (x, y) => {
           const r = root.current?.getBoundingClientRect();
-          return !!r && frameAt(readScene(doc), toCanvas(view.getState().camera, x - r.left, y - r.top)) !== null;
+          return (
+            !!r &&
+            frameAt(
+              readScene(doc),
+              toCanvas(view.getState().camera, x - r.left, y - r.top),
+            ) !== null
+          );
         },
         put: (c, x, y) => {
           const r = root.current?.getBoundingClientRect();
@@ -328,8 +722,25 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           const parent = frameAt(scene, p);
           const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
           const id = newLayerId();
-          const box = { x: Math.round(p.x - COMPONENT_DROP_SIZE.w / 2 - o.x), y: Math.round(p.y - COMPONENT_DROP_SIZE.h / 2 - o.y), ...COMPONENT_DROP_SIZE };
-          run([{ op: "create", layer: { id, kind: "component", name: c.name, parent, box, component: c.name, ...(c.props ? { props: c.props } : {}) } }]);
+          const box = {
+            x: Math.round(p.x - COMPONENT_DROP_SIZE.w / 2 - o.x),
+            y: Math.round(p.y - COMPONENT_DROP_SIZE.h / 2 - o.y),
+            ...COMPONENT_DROP_SIZE,
+          };
+          run([
+            {
+              op: "create",
+              layer: {
+                id,
+                kind: "component",
+                name: c.name,
+                parent,
+                box,
+                component: c.name,
+                ...(c.props ? { props: c.props } : {}),
+              },
+            },
+          ]);
           select([id]);
         },
       }),
@@ -344,7 +755,11 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     if (!el || !editable) return;
     const at = (e: { clientX: number; clientY: number }): Pt => {
       const r = el.getBoundingClientRect();
-      return toCanvas(view.getState().camera, e.clientX - r.left, e.clientY - r.top);
+      return toCanvas(
+        view.getState().camera,
+        e.clientX - r.left,
+        e.clientY - r.top,
+      );
     };
     const stop = () => {
       showGuides([]);
@@ -356,13 +771,28 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       const d = dragRef.current;
       if (!d) return;
       const p = at(e);
-      if (d.kind === "draw") return setDragBoth({ ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) });
-      if (d.kind === "rotate") return setDragBoth({ ...d, deg: rotateBy(d.a0, angleAt(d.c, p), e.shiftKey) });
+      if (d.kind === "draw")
+        return setDragBoth({
+          ...d,
+          b: p,
+          ...(d.path ? { path: [...d.path, p] } : {}),
+        });
+      if (d.kind === "rotate")
+        return setDragBoth({
+          ...d,
+          deg: rotateBy(d.a0, angleAt(d.c, p), e.shiftKey),
+        });
       if (d.kind === "resize") {
         // ⇧ keeps the aspect, ⌥ resizes from the centre; a plain resize snaps the edges in hand (⌘ or Ctrl: no snap).
-        const raw = resizeBox(d.base, d.handle, { x: p.x - d.a.x, y: p.y - d.a.y }, { aspect: e.shiftKey, centre: e.altKey });
+        const raw = resizeBox(
+          d.base,
+          d.handle,
+          { x: p.x - d.a.x, y: p.y - d.a.y },
+          { aspect: e.shiftKey, centre: e.altKey },
+        );
         const ax = handleAxes(d.handle);
-        const edge = (v: number) => (v < 0 ? "lo" : v > 0 ? "hi" : "fixed") as "lo" | "hi" | "fixed";
+        const edge = (v: number) =>
+          (v < 0 ? "lo" : v > 0 ? "hi" : "fixed") as "lo" | "hi" | "fixed";
         const s =
           e.shiftKey || e.altKey
             ? { box: raw, guides: [] }
@@ -373,17 +803,28 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
                 ...(d.parent ? { parent: d.parent } : {}),
               });
         showGuides(s.guides);
-        return setDragBoth({ ...d, cur: { ...s.box, w: Math.max(1, s.box.w), h: Math.max(1, s.box.h) } });
+        return setDragBoth({
+          ...d,
+          cur: { ...s.box, w: Math.max(1, s.box.w), h: Math.max(1, s.box.h) },
+        });
       }
       // Snap the union box (⌘ or Ctrl held: no snap), and find the frame the drop would go into.
       const raw = { x: p.x - d.a.x, y: p.y - d.a.y };
-      const s = snapBox({ ...d.base, x: d.base.x + raw.x, y: d.base.y + raw.y }, d.others, {
-        zoom: view.getState().camera.zoom,
-        off: e.metaKey || e.ctrlKey,
-        ...(d.parent ? { parent: d.parent } : {}),
-      });
+      const s = snapBox(
+        { ...d.base, x: d.base.x + raw.x, y: d.base.y + raw.y },
+        d.others,
+        {
+          zoom: view.getState().camera.zoom,
+          off: e.metaKey || e.ctrlKey,
+          ...(d.parent ? { parent: d.parent } : {}),
+        },
+      );
       showGuides(s.guides);
-      setDragBoth({ ...d, d: { x: s.box.x - d.base.x, y: s.box.y - d.base.y }, into: dropTarget(readScene(doc), d.ids, p) });
+      setDragBoth({
+        ...d,
+        d: { x: s.box.x - d.base.x, y: s.box.y - d.base.y },
+        into: dropTarget(readScene(doc), d.ids, p),
+      });
     };
     const onUp = (e: PointerEvent) => {
       stop();
@@ -395,7 +836,14 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       setDragBoth(null);
       if (!d) return; // Esc ended the gesture
       if (d.kind === "draw") {
-        const ops = drawOps(readScene(doc), d.tool, d.a, d.b, undefined, d.path);
+        const ops = drawOps(
+          readScene(doc),
+          d.tool,
+          d.a,
+          d.b,
+          undefined,
+          d.path,
+        );
         if (!ops.length) return;
         run(ops); // one transaction: one undo step
         const first = ops[0]!;
@@ -414,35 +862,102 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       }
       if (d.kind === "resize") {
         const c = d.cur;
-        if (c.x !== d.base.x || c.y !== d.base.y || c.w !== d.base.w || c.h !== d.base.h) run(resizeOps(readScene(doc), d.ids, d.base, c));
+        if (
+          c.x !== d.base.x ||
+          c.y !== d.base.y ||
+          c.w !== d.base.w ||
+          c.h !== d.base.h
+        )
+          run(resizeOps(readScene(doc), d.ids, d.base, c));
         return;
       }
-      if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2 && d.into === d.from) return;
+      if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2 && d.into === d.from)
+        return;
+      if (d.dup) {
+        // The copy is made in place and moved, in one transaction: one undo step takes the copy away again.
+        const { ops, ids: made } = duplicateOps(readScene(doc), d.ids, {
+          x: 0,
+          y: 0,
+        });
+        if (!ops.length) return;
+        doc.transact(() => {
+          ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN));
+          moveOps(readScene(doc), made, d.d, d.into).forEach((op) =>
+            applyOp(doc, op, CANVAS_ORIGIN),
+          );
+        }, CANVAS_ORIGIN);
+        select(made);
+        return;
+      }
       // Moved, and into or out of a frame if the drop changed it: one transaction, one undo step.
       run(moveOps(readScene(doc), d.ids, d.d, d.into));
     };
     // By geometry, not by what is under the pointer: a drawn layer wins over a live app frame under it.
-    const layerAt = (e: { clientX: number; clientY: number }): string | undefined =>
-      hitTest(readScene(doc), at(e), null, { x: 0, y: 0 }, 8 / view.getState().camera.zoom, true) ?? undefined;
+    const layerAt = (e: {
+      clientX: number;
+      clientY: number;
+    }): string | undefined =>
+      hitTest(
+        readScene(doc),
+        at(e),
+        null,
+        { x: 0, y: 0 },
+        8 / view.getState().camera.zoom,
+        true,
+      ) ?? undefined;
     const onDown = (e: PointerEvent) => {
       if (!el.contains(e.target as Node)) return;
-      if (e.button !== 0 || el.dataset.space !== undefined || editing || dragRef.current) return;
+      if (
+        e.button !== 0 ||
+        el.dataset.space !== undefined ||
+        editing ||
+        dragRef.current
+      )
+        return;
       const target = e.target as Element | null;
       if (!target) return;
-      const chrome = !!target.closest("button, input, textarea, select, a, [role=menu], [role=dialog], .ed-isl, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom");
+      const chrome = !!target.closest(
+        "button, input, textarea, select, a, [role=menu], [role=dialog], .ed-isl, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom",
+      );
       // A selection handle: resize the picked layers (their union box) from it.
-      const handle = (target.closest("[data-draw-handle]") as HTMLElement | null)?.dataset.drawHandle as Handle | "rotate" | undefined;
+      const handle = (
+        target.closest("[data-draw-handle]") as HTMLElement | null
+      )?.dataset.drawHandle as Handle | "rotate" | undefined;
       if (handle && toolRef.current === null && selRef.current.length) {
         e.stopPropagation();
         e.preventDefault();
         const scene = readScene(doc);
-        const ids = selRef.current.map((r) => r.id).filter((id) => scene.layers[id] && !scene.layers[id]!.locked);
+        const ids = selRef.current
+          .map((r) => r.id)
+          .filter((id) => scene.layers[id] && !scene.layers[id]!.locked);
         if (!ids.length) return;
-        const m = startMove(scene, ids, at(e), viewRect(view.getState().camera, el.clientWidth, el.clientHeight));
+        const m = startMove(
+          scene,
+          ids,
+          at(e),
+          viewRect(view.getState().camera, el.clientWidth, el.clientHeight),
+        );
         if (handle === "rotate") {
           const c = { x: m.base.x + m.base.w / 2, y: m.base.y + m.base.h / 2 };
-          setDragBoth({ kind: "rotate", ids, c, a0: angleAt(c, m.a), deg: 0, base: m.base });
-        } else setDragBoth({ kind: "resize", ids, handle, a: m.a, base: m.base, cur: m.base, others: m.others, ...(m.parent ? { parent: m.parent } : {}) });
+          setDragBoth({
+            kind: "rotate",
+            ids,
+            c,
+            a0: angleAt(c, m.a),
+            deg: 0,
+            base: m.base,
+          });
+        } else
+          setDragBoth({
+            kind: "resize",
+            ids,
+            handle,
+            a: m.a,
+            base: m.base,
+            cur: m.base,
+            others: m.others,
+            ...(m.parent ? { parent: m.parent } : {}),
+          });
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
         window.addEventListener("pointercancel", onUp);
@@ -450,30 +965,67 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       }
       const hit = chrome ? undefined : layerAt(e);
       const t = toolRef.current;
-      const press = pressTarget({ chrome, tool: t !== null, layer: !!hit, element: false, frame: false });
+      const press = pressTarget({
+        chrome,
+        tool: t !== null,
+        layer: !!hit,
+        element: false,
+        frame: false,
+      });
       if (press === "chrome") return;
       if (press === "tool") {
         e.stopPropagation();
         e.preventDefault();
         const p = at(e);
-        setDragBoth({ kind: "draw", tool: t!, a: p, b: p, ...(t === "pencil" ? { path: [p] } : {}) });
+        setDragBoth({
+          kind: "draw",
+          tool: t!,
+          a: p,
+          b: p,
+          ...(t === "pencil" ? { path: [p] } : {}),
+        });
       } else if (press === "layer") {
         // Scene layers win over what is under them (an app frame, its elements). A click picks the top layer in the current
         // scope (⌘-click the deepest); ⇧ adds; dragging a picked layer moves it.
         e.stopPropagation();
         e.preventDefault(); // no mousedown after it: the frame under the layer is not picked
         const scene = readScene(doc);
-        const id = pickInScope(scene, hit!, scopeRef.current, e.metaKey || e.ctrlKey);
+        const id = pickInScope(
+          scene,
+          hit!,
+          scopeRef.current,
+          e.metaKey || e.ctrlKey,
+        );
         const cur = selRef.current.map((r) => r.id);
-        const next = e.shiftKey ? (cur.includes(id) ? cur.filter((i) => i !== id) : [...cur, id]) : cur.includes(id) ? cur : [id];
+        const next = e.shiftKey
+          ? cur.includes(id)
+            ? cur.filter((i) => i !== id)
+            : [...cur, id]
+          : cur.includes(id)
+            ? cur
+            : [id];
         select(next);
         if (!scene.layers[id]?.locked) {
           const c = view.getState().camera;
-          setDragBoth(startMove(scene, next, at(e), viewRect(c, el.clientWidth, el.clientHeight)));
+          // ⌥-drag moves a copy and leaves the originals where they are (WF-3).
+          setDragBoth({
+            ...startMove(
+              scene,
+              next,
+              at(e),
+              viewRect(c, el.clientWidth, el.clientHeight),
+            ),
+            ...(e.altKey ? { dup: true } : {}),
+          });
         }
       } else {
         // The empty canvas: the person's click clears the drawn selection (and the canvas's own press goes on).
-        if (!e.shiftKey && !target.closest("[data-frame], .ed-note, [data-connector]") && selRef.current.length) select([]);
+        if (
+          !e.shiftKey &&
+          !target.closest("[data-frame], .ed-note, [data-connector]") &&
+          selRef.current.length
+        )
+          select([]);
         return;
       }
       window.addEventListener("pointermove", onMove);
@@ -525,11 +1077,17 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         editing ||
         !!document.querySelector("[role=menu]") ||
         (e.target instanceof Element &&
-          !!e.target.closest('[role="listbox"], [role="tree"], [role="dialog"], [role="alertdialog"], .ed-insp, .ed-isl, .ed-pop, .e-sheet'));
+          !!e.target.closest(
+            '[role="listbox"], [role="tree"], [role="dialog"], [role="alertdialog"], .ed-insp, .ed-isl, .ed-pop, .e-sheet',
+          ));
       // Esc: the composer's own first (a text field has it), then a menu, then the ladder.
       if (e.key === "Escape") {
         if (inUi || v.popover) return;
-        const step = escStep(v, { gesture: !!dragRef.current, scope: scopeRef.current, selection: v.drawSelection.length });
+        const step = escStep(v, {
+          gesture: !!dragRef.current,
+          scope: scopeRef.current,
+          selection: v.drawSelection.length,
+        });
         if (step === "none") return;
         eat();
         if (step === "gesture") {
@@ -554,59 +1112,102 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         else undo.undo();
         return;
       }
-      if ((e.key === "Delete" || e.key === "Backspace") && !mod && v.drawSelection.length) {
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        !mod &&
+        v.drawSelection.length
+      ) {
         eat();
         const scene = readScene(doc);
-        run(v.drawSelection.filter((r) => scene.layers[r.id]).map((r) => ({ op: "delete" as const, id: r.id })));
+        run(
+          v.drawSelection
+            .filter((r) => scene.layers[r.id])
+            .map((r) => ({ op: "delete" as const, id: r.id })),
+        );
         select([]);
         return;
       }
       // Arrange (WF-3, DR-4): each command is one transaction, so one undo step.
-      const arrange = v.drawSelection.length && !dragRef.current ? arrangeFor(e) : null;
-      if (arrange) {
-        const scene = readScene(doc);
-        const ids = v.drawSelection.map((r) => r.id);
-        if (arrange === "duplicate") {
-          const { ops, ids: made } = duplicateOps(scene, ids);
-          if (!ops.length) return;
+      const a =
+        v.drawSelection.length && !dragRef.current ? arrangeFor(e) : null;
+      if (a) {
+        if (arrange(a) || a !== "duplicate") eat();
+        return;
+      }
+      // ⌘C and ⌘V: drawn layers between frames (only with drawn layers picked, or layers copied and no element picked).
+      if (
+        mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.code === "KeyC" || e.code === "KeyV") &&
+        !dragRef.current
+      ) {
+        if (e.code === "KeyC" && v.drawSelection.length) {
           eat();
-          run(ops);
-          select(made);
+          arrange("copy");
           return;
         }
-        if (arrange === "group") {
-          const gid = newLayerId();
-          const ops = groupOps(scene, ids, gid);
+        if (
+          e.code === "KeyV" &&
+          clip &&
+          !overlayStore?.getState().selection.length &&
+          arrange("paste")
+        ) {
           eat();
-          if (!ops.length) return;
-          run(ops);
-          select([gid]);
           return;
         }
-        if (arrange === "ungroup") {
-          const ops = ungroupOps(scene, ids);
-          eat();
-          if (!ops.length) return;
-          const kids = ids.flatMap((id) => scene.children[id] ?? []);
-          run(ops);
-          select(kids);
-          return;
-        }
+      }
+      // Enter, ⇧Enter, Tab and ⇧Tab walk the drawn tree (WF-3): into a frame (or edit a text or note), up to the parent,
+      // to the next or previous sibling. The picked layer's handles show where focus is.
+      if (
+        (e.key === "Enter" || e.key === "Tab") &&
+        !mod &&
+        !e.altKey &&
+        v.drawSelection.length === 1 &&
+        !dragRef.current
+      ) {
+        const id = v.drawSelection[0]!.id;
+        const l = layers.layers[id];
+        if (!l) return;
         eat();
-        const ops =
-          "flag" in arrange
-            ? toggleFlagOps(scene, ids, arrange.flag)
-            : "align" in arrange
-              ? alignOps(scene, ids, arrange.align)
-              : "distribute" in arrange
-                ? distributeOps(scene, ids, arrange.distribute)
-                : zOrderOps(scene, ids, arrange.z);
-        if (ops.length) run(ops);
+        if (e.key === "Enter" && e.shiftKey) {
+          if (!l.parent) return;
+          const up = layers.layers[l.parent]?.parent ?? null;
+          setScope(up);
+          select([l.parent]);
+        } else if (e.key === "Enter") {
+          if (l.kind === "text" || l.kind === "note")
+            return void setEditing(id);
+          const kids = (layers.children[id] ?? []).filter(
+            (k) => !layers.layers[k]?.hidden,
+          );
+          if (!kids.length) return;
+          setScope(id);
+          select([kids[kids.length - 1]!]);
+        } else {
+          const sibs = (layers.children[l.parent ?? ""] ?? []).filter(
+            (k) => !layers.layers[k]?.hidden,
+          );
+          const i = sibs.indexOf(id);
+          const n = sibs.length;
+          if (n > 1) select([sibs[(i + (e.shiftKey ? -1 : 1) + n) % n]!]);
+        }
         return;
       }
       // Arrows nudge the picked layers 1 px, ⇧ 10 px: one undo step each, each layer staying in its frame.
-      const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-      if (arrow && !mod && !e.altKey && v.drawSelection.length && !dragRef.current) {
+      const arrow = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      }[e.key];
+      if (
+        arrow &&
+        !mod &&
+        !e.altKey &&
+        v.drawSelection.length &&
+        !dragRef.current
+      ) {
         eat();
         const step = e.shiftKey ? 10 : 1;
         run(
@@ -628,10 +1229,24 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         v.toggleDrawLock();
       } else {
         // V3-04 › Keys: P is Sketch (the pencil), with or without ⇧ (⇧P was its key before V3).
-        const key: Tool | undefined = k === "l" && e.shiftKey ? "arrow" : k === "p" ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
+        const key: Tool | undefined =
+          k === "l" && e.shiftKey
+            ? "arrow"
+            : k === "p"
+              ? "pencil"
+              : !e.shiftKey
+                ? TOOL_KEYS[k]
+                : undefined;
         // With an element selected, L is its lock, not the Line tool (from inside draw mode it is still the tool).
-        const element = key === "line" && v.draw === null && !!overlayStore?.getState().selection.length;
-        if (key && !element && !(key === "frame" && v.draw === null && v.selected)) {
+        const element =
+          key === "line" &&
+          v.draw === null &&
+          !!overlayStore?.getState().selection.length;
+        if (
+          key &&
+          !element &&
+          !(key === "frame" && v.draw === null && v.selected)
+        ) {
           eat();
           v.setDraw(key);
         }
@@ -639,18 +1254,37 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [view, doc, undo, editable, editing, layers, run, select, setDragBoth, overlayStore]);
+  }, [
+    view,
+    doc,
+    undo,
+    editable,
+    editing,
+    layers,
+    run,
+    select,
+    setDragBoth,
+    overlayStore,
+    arrange,
+  ]);
 
   const first = drag?.kind === "move" ? layers.layers[drag.ids[0]!] : undefined;
   const ghost: Rect | null =
     drag?.kind === "draw" && drag.tool !== "pencil"
       ? rectBetween(drag.a, drag.b)
       : drag?.kind === "move" && first
-        ? { x: absOrigin(layers, first.id).x + drag.d.x, y: absOrigin(layers, first.id).y + drag.d.y, w: first.box.w, h: first.box.h }
+        ? {
+            x: absOrigin(layers, first.id).x + drag.d.x,
+            y: absOrigin(layers, first.id).y + drag.d.y,
+            w: first.box.w,
+            h: first.box.h,
+          }
         : null;
   const editLayer = editing ? layers.layers[editing] : undefined;
   // The selection's box and its eight handles (select mode, nothing being drawn or edited): a resize shows the new box.
-  const picked = selection.filter((r) => layers.layers[r.id] && !layers.layers[r.id]!.locked).map((r) => r.id);
+  const picked = selection
+    .filter((r) => layers.layers[r.id] && !layers.layers[r.id]!.locked)
+    .map((r) => r.id);
   const handlesBox: Rect | null =
     drag?.kind === "resize"
       ? drag.cur
@@ -660,8 +1294,20 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           ? unionOf(layers, picked)
           : null;
   // The frame a move would drop into, when it is not where the layers already are.
-  const into = drag?.kind === "move" && drag.into && drag.into !== drag.from && layers.layers[drag.into] ? drag.into : null;
-  const intoBox = into ? { ...absOrigin(layers, into), w: layers.layers[into]!.box.w, h: layers.layers[into]!.box.h } : null;
+  const into =
+    drag?.kind === "move" &&
+    drag.into &&
+    drag.into !== drag.from &&
+    layers.layers[drag.into]
+      ? drag.into
+      : null;
+  const intoBox = into
+    ? {
+        ...absOrigin(layers, into),
+        w: layers.layers[into]!.box.w,
+        h: layers.layers[into]!.box.h,
+      }
+    : null;
   if (!worldEl) return null;
   return createPortal(
     <div className="ed-draw" data-testid="editor-draw-layer">
@@ -676,7 +1322,12 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           className="ed-draw-drop"
           data-testid="editor-draw-drop"
           data-into={into}
-          style={{ left: intoBox.x, top: intoBox.y, width: intoBox.w, height: intoBox.h }}
+          style={{
+            left: intoBox.x,
+            top: intoBox.y,
+            width: intoBox.w,
+            height: intoBox.h,
+          }}
         />
       )}
       {handlesBox && (
@@ -689,31 +1340,56 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
             top: handlesBox.y,
             width: handlesBox.w,
             height: handlesBox.h,
-            ...(drag?.kind === "rotate" ? { transform: `rotate(${drag.deg}deg)` } : {}),
+            ...(drag?.kind === "rotate"
+              ? { transform: `rotate(${drag.deg}deg)` }
+              : {}),
           }}
           data-turn={drag?.kind === "rotate" ? drag.deg : undefined}
         >
-          <span className="ed-draw-handle ed-draw-rotate" data-draw-handle="rotate" data-testid="editor-draw-handle-rotate" aria-label="Rotate" />
+          <span
+            className="ed-draw-handle ed-draw-rotate"
+            data-draw-handle="rotate"
+            data-testid="editor-draw-handle-rotate"
+            aria-label="Rotate"
+          />
           {HANDLES.map((h) => (
-            <span key={h} className="ed-draw-handle" data-draw-handle={h} data-testid={`editor-draw-handle-${h}`} />
+            <span
+              key={h}
+              className="ed-draw-handle"
+              data-draw-handle={h}
+              data-testid={`editor-draw-handle-${h}`}
+            />
           ))}
         </div>
       )}
-      {ghost && <div className="ed-draw-ghost" data-kind={drag?.kind} style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
-      {editLayer && (editLayer.kind === "text" || editLayer.kind === "note") && (
-        <TextEdit
-          key={editLayer.id}
-          layer={editLayer}
-          origin={absOrigin(layers, editLayer.id)}
-          onDone={(text) => {
-            // Empty text or an empty note goes; anything else is kept as typed.
-            if (!text.trim()) run([{ op: "delete", id: editLayer.id }]);
-            else if (text !== editLayer.text) run([{ op: "update", id: editLayer.id, patch: { text } }]);
-            setEditing(null);
-            root.current?.focus({ preventScroll: true });
+      {ghost && (
+        <div
+          className="ed-draw-ghost"
+          data-kind={drag?.kind}
+          style={{
+            left: ghost.x,
+            top: ghost.y,
+            width: ghost.w,
+            height: ghost.h,
           }}
         />
       )}
+      {editLayer &&
+        (editLayer.kind === "text" || editLayer.kind === "note") && (
+          <TextEdit
+            key={editLayer.id}
+            layer={editLayer}
+            origin={absOrigin(layers, editLayer.id)}
+            onDone={(text) => {
+              // Empty text or an empty note goes; anything else is kept as typed.
+              if (!text.trim()) run([{ op: "delete", id: editLayer.id }]);
+              else if (text !== editLayer.text)
+                run([{ op: "update", id: editLayer.id, patch: { text } }]);
+              setEditing(null);
+              root.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
     </div>,
     worldEl,
   );
