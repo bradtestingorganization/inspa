@@ -139,7 +139,7 @@
     },
     {
       "name": "shadcn-admin",
-      "$comment": "CP-3 (#1525). Vite 8 + Tailwind v4 + shadcn/ui (components.json), TanStack Router in plain SPA mode, React 19. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The token round trip (TK-1) reuses this app for its Tailwind v4 theme. Run 48858184343 (2026-12-11): install, dev and both routes ok, click-to-source 1/1 exact, but the direct edit's double-click never found the heading still (#1641, which also broke tailwind-nextjs-blog on main); a local rerun the same day got the edit started but its commit refused 409 no-token (#1615, since fixed). Run 49032695629 on main 0ec4ed98 (2026-12-12): the canvas passed, click-to-source 1/1 exact and the direct edit landed in src/features/dashboard/index.tsx; the row stays red only on the nothing-selected prompt (CP-5, #1610). `verified` stays false until a harness run is green at this sha.",
+      "$comment": "CP-3 (#1525). Vite 8 + Tailwind v4 + shadcn/ui (components.json), TanStack Router in plain SPA mode, React 19. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The token round trip (TK-1) reuses this app for its Tailwind v4 theme. Run 48858184343 (2026-12-11): install, dev and both routes ok, click-to-source 1/1 exact, but the direct edit's double-click never found the heading still (#1641, which also broke tailwind-nextjs-blog on main); a local rerun the same day got the edit started but its commit refused 409 no-token (#1615, since fixed). Run 49032695629 on main 0ec4ed98 (2026-12-12): the canvas passed, click-to-source 1/1 exact and the direct edit landed in src/features/dashboard/index.tsx; the row is red only on the nothing-selected prompt (CP-5, #1894), as every verified app's row is. Verified on that canvas pass, as forge42-base-stack was.",
       "repo": "https://github.com/satnaing/shadcn-admin",
       "sha": "de00d9aecf83d50a2aba9770fdf25c4811b39281",
       "licence": "MIT",
@@ -154,7 +154,7 @@
         "elements": [{ "id": "dashboard-title", "selector": "h1:text-is(\"Dashboard\")", "source": "src/features/dashboard/index.tsx:36:11" }],
         "edit": { "element": "dashboard-title", "text": "Overview", "file": "src/features/dashboard/index.tsx" }
       },
-      "verified": false
+      "verified": true
     },
     {
       "name": "forge42-base-stack",
