@@ -8,8 +8,7 @@ describe("Pages (#264): routes in the overlay", () => {
   let overlay: OverlayHandle;
   let sent: OverlayToUiMessage[];
   const routes = () => sent.filter((m) => m.type === "inspa:route").map((m) => new URL((m as { url: string }).url).pathname);
-  const fromParent = (data: object) =>
-    window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...data }, source: window.parent }));
+  const fromParent = (data: object) => window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...data }, source: window.parent }));
 
   beforeEach(() => {
     window.history.replaceState(null, "", "/invoices");
