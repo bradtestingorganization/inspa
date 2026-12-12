@@ -18,7 +18,7 @@
 // words.
 import { existsSync, mkdtempSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { product, removeDir } from "./helpers";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers";
 
@@ -69,6 +69,60 @@ function draftsIn(dir: string): string[] {
   const drafts = join(dir, "inspa", "drafts");
   if (!existsSync(drafts)) return [];
   return readdirSync(drafts).filter((d) => readdirSync(join(drafts, d)).some((f) => /^[A-Z]\.tsx$/.test(f)));
+}
+
+/** A drag on the canvas, in steps (the tools read pointer moves). */
+async function drag(page: Page, a: [number, number], b: [number, number]) {
+  await page.mouse.move(a[0], a[1]);
+  await page.mouse.down();
+  await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 4 });
+  await page.mouse.move(b[0], b[1], { steps: 4 });
+  await page.mouse.up();
+}
+
+/** The camera has come to rest: the frame's box is the same on two reads in a row. */
+async function resting(frame: Locator) {
+  let last = "";
+  await expect
+    .poll(async () => {
+      const b = JSON.stringify(await frame.boundingBox());
+      const same = b === last;
+      last = b;
+      return same;
+    })
+    .toBe(true);
+}
+
+/** Pan until the frame sits mid-screen, its header clear of the composer. */
+async function bringIntoView(page: Page, frame: Locator) {
+  for (let i = 0; i < 10; i++) {
+    const b = (await frame.boundingBox())!;
+    const [dx, dy] = [b.x + b.width / 2 - 720, b.y - 250];
+    if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
+    await page.waitForTimeout(200);
+  }
+  await resting(frame);
+}
+
+/**
+ * A row of a frame's menu (right-click on its header). A header under 260 px on screen hides its chips and the menu
+ * (FR-2), so zoom to the frame (⇧2) first when it is that narrow.
+ */
+async function frameMenu(page: Page, frame: Locator, item: string) {
+  const header = frame.getByTestId("editor-frame-header");
+  if (((await frame.boundingBox())?.width ?? 0) < 280) {
+    await header.click({ position: { x: 24, y: 10 }, timeout: 15_000 });
+    await page.keyboard.press("Shift+@");
+    await expect(frame.getByTestId("editor-frame-menu-chip")).toHaveCount(1);
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  }
+  await header.click({ button: "right", timeout: 15_000 });
+  const menu = page.getByTestId("editor-frame-menu");
+  await expect(menu).toBeVisible();
+  await menu.locator(`[data-item="${item}"]`).click();
+  await expect(menu).toHaveCount(0);
 }
 
 test("no repo: From a prompt → first draft → ×3 → pick → Make it real, under 5 minutes", async ({ page }, info) => {
@@ -135,31 +189,76 @@ test("no repo: From a prompt → first draft → ×3 → pick → Make it real, 
   // It starts from the inspa starter kit: a prompt draft has no design system of its own.
   const { designSystem } = await call<{ designSystem: { source: string } }>(page, "GET", "/api/explore");
   expect(designSystem.source).toBe("starter");
-  const made = await call<{ explore: Array<{ id: string }> }>(page, "POST", "/api/sketch-drafts", { marks: MARKS, takes: 3, name: "pricing" });
-  expect(made.explore, "three drafts").toHaveLength(3);
-  const [a, b, c] = made.explore.map((d) => d.id) as [string, string, string];
-  const picked = await call<{ ok: boolean }>(page, "POST", `/api/explore-drafts/${encodeURIComponent(b)}/pick`, {
-    losers: [a, c],
-    why: "B shows the three teas side by side",
-    reasons: { [a]: ["too busy"], [c]: ["weak on phone"] },
-  });
-  expect(picked.ok).toBe(true);
-  at.pick = now();
-  await shot("3-picked");
+  // ×3 through the canvas, as a designer does it (PF-Explore 02 Sketch, "×3 when you ask"): rough the page out beside
+  // the draft (a header box over a row of plans), marquee the drawing, ×3 on the selection bar.
+  const before = new Set((await call<{ drafts: Array<{ id: string }> }>(page, "GET", "/api/explore-drafts")).drafts.map((d) => d.id));
+  const draftFrame = page.locator(`[data-frame-name="${slug}"]`).first();
+  // Pan the screens up for room to draw under them (a wheel pans the canvas).
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(0, 600);
+  await resting(draftFrame);
+  const bottoms = await page.locator("[data-frame]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+  const x0 = 400;
+  const y0 = Math.max(160, ...bottoms.filter((b) => b < 900)) + 60;
+  expect(900 - y0, "room under the screens").toBeGreaterThan(380);
+  await page.keyboard.press("r");
+  await drag(page, [x0, y0], [x0 + 320, y0 + 50]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("r");
+  await drag(page, [x0, y0 + 80], [x0 + 320, y0 + 280]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("v");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-layer]")).toHaveCount(2);
+  await drag(page, [x0 - 20, y0 - 30], [x0 + 340, y0 + 300]);
+  const x3 = page.getByTestId("editor-selbar-make-this-x3");
+  await expect(x3).toHaveText("×3");
+  await shot("3-drawn");
+  await x3.click();
+  await expect(page.getByTestId("editor-toast").filter({ hasText: "Made 3 lo-fi drafts to pick from" })).toBeVisible({ timeout: 45_000 });
+  const set = (await call<{ drafts: Array<{ id: string }> }>(page, "GET", "/api/explore-drafts")).drafts.filter((d) => !before.has(d.id));
+  expect(set.map((d) => d.id.slice(-2)).sort(), "three drafts").toEqual(["-a", "-b", "-c"]);
+  const stem = set[0]!.id.slice(0, -2);
+  const frame = (l: string) => page.locator(`[data-frame="explore:${stem}-${l}"]`);
+  for (const l of ["a", "b", "c"]) await expect(frame(l)).toHaveCount(1, { timeout: 30_000 });
+  // The rough drawing has done its job: clear it, so it doesn't sit over the drafts' headers.
+  const marks = page.locator("[data-layer]");
+  for (let i = 0; i < 4 && (await marks.count()) > 0; i++) {
+    await marks.first().click({ timeout: 15_000 });
+    await page.keyboard.press("Delete");
+  }
+  await expect(marks).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
-  const real = await call<{ ok: boolean; made: { files: string[] } }>(page, "POST", `/api/explore-drafts/${encodeURIComponent(b)}/make-real`, {
-    to: "draft",
-    name: "pricing",
-  });
-  expect(real.ok).toBe(true);
-  expect(real.made.files.length, "the pick landed files").toBeGreaterThan(0);
-  for (const f of real.made.files) expect(existsSync(join(dir, f)) || existsSync(f), `${f} is on disk`).toBe(true);
-  expect(
-    real.made.files.some((f) => f.includes("inspa/drafts/")),
-    `the pick is in inspa/drafts/: ${real.made.files.join(", ")}`,
-  ).toBe(true);
+  // Pick B from its header chip (V3-02 › Header chips: they show on hover).
+  await bringIntoView(page, frame("b"));
+  const pickB = frame("b").getByTestId("editor-frame-pick-explore");
+  const bb = (await frame("b").boundingBox())!;
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + Math.min(bb.height / 2, 200));
+  await expect(pickB).toBeVisible();
+  await shot("4-three-drafts");
+  await pickB.click();
+  await expect(frame("b").getByTestId("editor-frame-pick-explore")).toHaveCount(0, { timeout: 15_000 });
+  await expect
+    .poll(async () =>
+      (await call<{ drafts: Array<{ id: string; rejected?: boolean }> }>(page, "GET", "/api/explore-drafts")).drafts
+        .filter((d) => d.id.startsWith(`${stem}-`) && d.rejected)
+        .map((d) => d.id)
+        .sort(),
+    )
+    .toEqual([`${stem}-a`, `${stem}-c`]);
+  at.pick = now();
+  await shot("5-picked");
+
+  // Make it real in Drafts from B's frame menu: it moves into inspa/drafts/.
+  await bringIntoView(page, frame("b"));
+  await frameMenu(page, frame("b"), "makeReal");
+  await expect(page.getByTestId("editor-toast").filter({ hasText: /^Made .+ real as the draft / })).toBeVisible({ timeout: 30_000 });
+  await expect(frame("b")).toHaveCount(0, { timeout: 15_000 });
+  // The pick's files are on disk, a screen draft of its own beside the first one.
+  await expect.poll(() => draftsIn(dir).length, { timeout: 15_000 }).toBe(2);
   at.accepted = now();
-  await shot("4-made-real");
+  await shot("6-made-real");
 
   // Out of the timed window: the run cards read in drafts words.
   const runWords = await runs.innerText().catch(() => "");
