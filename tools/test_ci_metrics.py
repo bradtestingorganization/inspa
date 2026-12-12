@@ -99,7 +99,7 @@ class Jobs(unittest.TestCase):
     def test_render_says_each_number(self):
         out = cm.render(self.m, "last 7 days")
         for want in ("push to green p75: 30.0 min", "success-path p75: 18.0 min", "all-runs p75: 14.0 min",
-                     "first-pass green rate: 25%", "required jobs: 6", "job queue wait p75: 4.0 min",
+                     "first-pass green rate: 25%", "required jobs: 3", "job queue wait p75: 4.0 min",
                      "red runs by failing required job: perf 2, e2e (3) 1"):
             self.assertIn(want, out)
 
@@ -319,6 +319,40 @@ class MergeCheck(unittest.TestCase):
             "packages/ui/src/broken.test.ts",
         ])
 
+    def test_runs_per_merged_pr(self):
+        # #1642: 6 runs over 4 merged PRs; #10, #11, #12 were checked in a run, #10 and #11 in a batch, #99 in none.
+        m = cm.merge_check(MC_RUNS, MC_STEPS, merged=[10, 11, 12, 99])
+        self.assertEqual(m["per_merged_pr"], {"merged": 4, "runs_per_merged": 1.5, "checked": 3, "batched": 2})
+        self.assertIn("merge-check runs per merged PR: 1.5 (6 runs, 4 PRs merged; 3 of them checked in a run, 2 in a "
+                      "batch)", cm.render_merge_check(m))
+        self.assertIsNone(self.m["per_merged_pr"])  # not read: no line
+        self.assertNotIn("per merged PR", cm.render_merge_check(self.m))
+        none = cm.merge_check(MC_RUNS, MC_STEPS, merged=[])
+        self.assertIn("merge-check runs per merged PR: - (6 runs, 0 PRs merged", cm.render_merge_check(none))
+
+    def test_fetch_merged_reads_closed_pulls_until_one_was_updated_before_the_window(self):
+        calls = []
+
+        def pr(n, merged, updated):
+            return {"number": n, "merged_at": merged, "updated_at": updated}
+
+        page1 = [pr(i, "2026-12-11T12:00:00Z", "2026-12-11T12:00:00Z") for i in range(100)]
+        page1[5]["merged_at"] = None  # closed without merging
+        page2 = [pr(200, "2026-12-11T10:30:00Z", "2026-12-11T10:30:00Z"),
+                 pr(201, "2026-12-11T09:00:00Z", "2026-12-11T11:00:00Z"),  # merged before the window, updated in it
+                 pr(202, "2026-12-10T09:00:00Z", "2026-12-10T09:00:00Z")] + \
+            [pr(300 + i, "2026-12-10T08:00:00Z", "2026-12-10T08:00:00Z") for i in range(97)]
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            return {1: page1, 2: page2}.get(int(path.rsplit("page=", 1)[1]), [])
+
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"):
+            got = cm.fetch_merged("2026-12-11T10:00:00Z")
+        self.assertEqual(got, [i for i in range(100) if i != 5] + [200])
+        self.assertEqual(len(calls), 2)  # page 2 ends before the window: no page 3
+        self.assertIn("pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1", calls[0])
+
     def test_main_reads_the_log_of_check_reds_only(self):
         logs = []
 
@@ -344,6 +378,96 @@ class MergeCheck(unittest.TestCase):
         self.assertIn("check red: run 5 (#12; first run) in Run node e2e/affected.mjs --vitest: src/a.test.ts › b",
                       out.getvalue())
 
+
+class RunnerMinutes(unittest.TestCase):
+    """#1522: runner-minutes per PR run and per workflow, the shard balance of full-suite runs, spec durations."""
+
+    @staticmethod
+    def shards(*mins, conclusion="success"):
+        return [job(f"e2e ({i + 1})", conclusion, T(0), T(m)) for i, m in enumerate(mins)]
+
+    def test_shard_balance_only_on_full_suite_green_runs(self):
+        b = cm.shard_balance(self.shards(6, 8, 10, 12) + [job("perf", "success", T(0), T(9))])
+        self.assertEqual(b["shards"], [6.0, 8.0, 10.0, 12.0])
+        self.assertEqual(b["max"], 12.0)
+        self.assertAlmostEqual(b["ratio"], 12 / 9)
+        # An affected-only plan: shards 3 and 4 skip their steps in seconds.
+        skip = [job("e2e (3)", "success", T(0), "2026-12-10T10:00:20Z"), job("e2e (4)", "success", T(0), T(0))]
+        self.assertIsNone(cm.shard_balance(self.shards(6, 8) + skip))
+        red = self.shards(1, 1, 1, 4, conclusion="failure")[3:]
+        self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10, 12)[:3] + red))
+        self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10)))
+
+    def test_runner_minutes_per_pr_run_and_per_workflow(self):
+        pr = [dict(GREEN_D, name="ci"), dict(RED_B, name="ci")]
+        other = {"id": 9, "name": "merge-check", "conclusion": "success"}
+        pr_jobs = {5: self.shards(6, 8, 10, 12) + [job("check", "success", T(0), T(4))],
+                   3: [job("check", "failure", T(0), T(2))]}
+        all_jobs = {**pr_jobs, 9: [job("check", "success", T(0), T(10))]}
+        m = cm.runner_minutes(pr, pr_jobs, pr + [other], all_jobs)
+        self.assertEqual((m["pr_runs"], m["pr_run_p50"], m["pr_run_p75"], m["pr_total"]), (2, 2.0, 40.0, 42.0))
+        self.assertEqual(m["total"], 52.0)
+        self.assertAlmostEqual(m["pr_share"], 42 / 52)
+        self.assertEqual(list(m["workflows"]), ["ci", "merge-check"])
+        self.assertEqual(m["workflows"]["ci"], {"runs": 2, "minutes": 42.0, "per_run_p50": 2.0})
+        self.assertEqual((m["full_suite_runs"], m["slowest_shard_max"]), (1, 12.0))
+        self.assertAlmostEqual(m["shard_ratio_p50"], 12 / 9)
+        text = cm.render_runner_minutes(m)
+        self.assertIn("runner-minutes per ci.yml PR run: p50 2.0 min, p75 40.0 min over 2 runs (42.0 min, 81%", text)
+        self.assertIn("slowest/mean shard p50 1.33x", text)
+        self.assertIn("shards: 6.0, 8.0, 10.0, 12.0 min", text)
+
+    def test_spec_durations_sums_every_attempt_per_file(self):
+        log = "\n".join([
+            "2026-12-11T17:45:28.80Z   ✓    2 [prod] › e2e/prod.spec.ts:5:1 › renders (406ms)",
+            "2026-12-11T17:45:35.80Z   ✓    5 [e2e] › e2e/blast-radius.spec.ts:87:1 › a (Changes 2) (5.0s)",
+            "2026-12-11T17:52:38.75Z   ✘  142 [e2e] › e2e/blast-radius.spec.ts:211:1 › b (7.8s)",
+            "2026-12-11T17:52:47.82Z   ✘  145 [e2e] › e2e/blast-radius.spec.ts:211:1 › b (retry #1) (1.2m)",
+            "2026-12-11T17:45:27.30Z   -    1 [draw-perf] › e2e/draw-perf.spec.ts:142:1 › skipped (DR-11)",
+            "2026-12-11T17:53:45.26Z   1) [e2e] › e2e/editor-lod.spec.ts:211:1 › summary header (3.0s)",
+        ])
+        self.assertEqual(cm.spec_durations([log, log]), {"e2e/blast-radius.spec.ts": 169.6, "e2e/prod.spec.ts": 0.8})
+
+    def test_main_runner_minutes_and_spec_durations(self):
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                return {"jobs": [dict(j, id=i) for i, j in enumerate(self.shards(6, 8, 10, 12))]}
+            if "actions/workflows/" in path:
+                return {"workflow_runs": [dict(GREEN_D, name="ci")]}
+            return {"workflow_runs": [dict(GREEN_D, name="ci")]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--runner-minutes"]), 0)
+        self.assertIn("runner-minutes per ci.yml PR run: p50 36.0 min", out.getvalue())
+        self.assertIn("full-suite PR runs (4 green e2e shards): 1", out.getvalue())
+
+        out = io.StringIO()
+        log = "2026-12-11T17:45:28.80Z   ✓    2 [prod] › e2e/prod.spec.ts:5:1 › renders (2.0s)"
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", lambda jid: log), redirect_stdout(out):
+            self.assertEqual(cm.main(["--spec-durations", "7"]), 0)
+        self.assertEqual(out.getvalue().strip(), '{\n  "e2e/prod.spec.ts": 8.0\n}')
+
+
+    def test_runner_minutes_reads_at_most_max_runs_jobs(self):
+        calls = []
+        many = [dict(GREEN_D, id=100 + i, name="ci", created_at=T(i)) for i in range(10)]
+
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                calls.append(path)
+                return {"jobs": self.shards(6, 8, 10, 12)}
+            return {"workflow_runs": many}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--runner-minutes", "--max-runs", "3"]), 0)
+        self.assertEqual(len(calls), 3)
+        self.assertIn("actions/runs/109/jobs", calls[0])
+        self.assertIn("over the newest 3 runs", out.getvalue())
 
 if __name__ == "__main__":
     unittest.main()

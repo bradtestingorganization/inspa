@@ -358,7 +358,7 @@ const toOverlay: Family[] = [
   {
     name: "states",
     schema: StatesToOverlayMessageSchema,
-    valid: { type: "inspa:force-state", version, state: "expanded" },
+    valid: { type: "inspa:force-state", version, state: "expanded", src: "src/T.tsx:2:3", component: "T", tag: "button" },
     invalid: { type: "inspa:force-state", version, state: "pressed" },
   },
   {

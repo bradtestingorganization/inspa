@@ -51,10 +51,11 @@ import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
 import { frameOf, inspected, isOpen, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { AppliesTo } from "./AppliesTo.js";
 import { useFrameTree } from "../layers/LayersPanel.js";
+import { usedOnSentence, type UsedOnFacts } from "./usedOnSentence.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
-import { clearShift, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
+import { clearShift, clearShiftAll, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
@@ -141,11 +142,22 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
     const vw = canvas?.clientWidth ?? 0;
     const vh = canvas?.clientHeight ?? 0;
     if (!vw || !vh) return;
-    const cam = view.getState().camera;
-    const r = selectionRect(what, cam);
-    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
+    const v = view.getState();
+    const cam = v.camera;
+    const panel = panelRect(vw, vh, store.getState().width);
+    let dx: number;
+    if (what.kind === "frame") {
+      // Every selected frame, not only the first (#1157): the canvas yields when any of them is covered.
+      const ids = new Set(v.selection);
+      ids.add(what.frame.id);
+      const rects = frames.filter((f) => ids.has(f.id)).map((f) => frameRect(f, cam));
+      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, RAIL_EDGE);
+    } else {
+      const r = selectionRect(what, cam);
+      dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
+    }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [active, open, what, view, store]);
+  }, [active, open, what, view, store, frames]);
 
   if (!present || (active === "inspect" && content.kind === "none")) return null;
   return (
@@ -348,7 +360,10 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
   const frame = frameOf(what);
   const multi = what.kind === "multi";
   const el = multi ? what.els[0]! : what.el;
-  const name = multi ? multiTitle(what.els.length) : el.name;
+  // C07 (#1413): a shared section of an HTML/CSS project reads `<site-header>`, "all pages" and its partial's path.
+  const sections = useDoc((s) => s.sections);
+  const section = !multi && el.section ? (sections?.find((x) => x.name === el.section) ?? null) : null;
+  const name = multi ? multiTitle(what.els.length) : section ? `<${section.name}>` : el.name;
   const kind = multi ? null : what.kind === "component" ? "component" : "element";
   const current = tab;
   const tabs: Array<{ id: "design" | "code"; label: string }> = [
@@ -382,10 +397,20 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
           <span key={who} className="n ed-xfade" data-testid="editor-inspector-name">
             {name}
           </span>
-          {frame && <ScopeChip frame={frame} />}
+          {section ? (
+            <span className="v-scope" data-testid="editor-inspector-scope" title={`Changes every page that has <${section.name}>`}>
+              {SECTION_SCOPE}
+            </span>
+          ) : (
+            frame && <ScopeChip frame={frame} />
+          )}
           <CloseButton />
         </div>
-        {multi ? (
+        {section ? (
+          <span key={who} className="src ed-xfade" data-testid="editor-inspector-src" title={section.file}>
+            {section.file}
+          </span>
+        ) : multi ? (
           <span key={who} className="src ed-xfade" data-testid="editor-inspector-src">
             {multiSummary(what.els)}
           </span>
@@ -463,6 +488,9 @@ function SourceLine({ src, frame, open }: { src: string; frame: Frame | null; op
     </button>
   );
 }
+
+/** C07 (#1413): the scope a shared section's edits have. */
+const SECTION_SCOPE = "all pages";
 
 /** IN-3: the scope chip and its menu. */
 function ScopeChip({ frame }: { frame: Frame }) {
@@ -623,16 +651,20 @@ function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame |
   const commands = useCommands();
   // The host sends an instance's edit to the agent at its call site, so This one and Like this can be picked; Component stays the default (a direct write).
   const facts: AppliesFacts = { canCarry: !!commands.writeStyle, ...counts };
-  const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : "component", facts);
+  // V3-07 state 1 (AU-6): a new selection opens on Like this when it can be picked, never Everywhere (validAppliesTo's default).
+  const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : null, facts);
   const edit = useMemo(() => appliesTarget(choice, el.src), [choice, el.src]);
   const options = appliesOptions(facts);
   // MO-INS-5: Like this rings every element in the scope on the canvas (overlay/LikeRings.tsx draws them).
   const inspector = useInspectorApi();
+  // Only a pick rings them (MO-INS-5 "Applies to changes"): the Like this a sheet opens on (AU-6) leaves the canvas to
+  // V3-03, where a selection shows one ring until ⌘⇧A or the bar's Like this blooms the rest.
+  const picked = chosen?.src === el.src && chosen.choice === "like";
   useEffect(() => {
-    if (choice !== "like") return;
+    if (choice !== "like" || !picked) return;
     inspector.getState().setLike({ frameId: el.frameId, src: el.src, ...(el.usage ? { usage: el.usage } : {}) });
     return () => inspector.getState().setLike(null);
-  }, [choice, el.frameId, el.src, el.usage, inspector]);
+  }, [choice, picked, el.frameId, el.src, el.usage, inspector]);
   // V3-07 Announcements: "Applies to Like this, 3 elements" on a scope change (not on select: the overlay says that).
   const [said, setSaid] = useState("");
   const pick = (next: AppliesChoice) => {
@@ -649,7 +681,7 @@ function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame |
       <PropsSection el={el} {...(frame?.route ? { route: frame.route } : {})} />
       {el.usage && <SlotsSection site={el.usage} {...(frame?.route ? { route: frame.route } : {})} version={0} onDone={() => undefined} />}
       <DesignSections frame={frame} els={[el]} appliesTo={choice} kind="component" />
-      <UsedOnSection el={el} edit={edit} canvas={canvas} />
+      <UsedOnSection el={el} edit={edit} canvas={canvas} say={{ choice, name: el.name, screen: frame?.name ?? null, ...counts }} />
     </>
   );
 }
@@ -677,7 +709,20 @@ function useAppliesCounts(el: ElementRef, frame: Frame | null): Pick<AppliesFact
 }
 
 /** IN-11 Used on: the blast radius of an edit at the Applies to choice, before it lands (P0-8). */
-function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readonly ElementRef[]; edit: BlastTarget | null; canvas: () => HTMLElement | null }) {
+function UsedOnSection({
+  el,
+  els,
+  edit,
+  canvas,
+  say,
+}: {
+  el: ElementRef;
+  els?: readonly ElementRef[];
+  edit: BlastTarget | null;
+  canvas: () => HTMLElement | null;
+  /** One component selected: what the sentence says the current Applies to changes (V3-07 Used on, AU-6). */
+  say?: Omit<UsedOnFacts, "screens">;
+}) {
   const view = useViewApi();
   const store = useInspectorApi();
   const frames = useDoc((s) => s.frames);
@@ -695,8 +740,14 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
       for (const f of one.screens) if (!screens.includes(f)) screens.push(f);
       for (const id of one.changes) if (!changes.includes(id)) changes.push(id);
     }
+    // V3-07 Used on is always there for one component (AU-6): on one screen it is that screen, and the sentence says
+    // the edit stays on it. Several things selected keep IN-11's rule: nothing to warn about on one screen.
+    if (!screens.length && say) {
+      const here = frames.find((f) => f.id === el.frameId);
+      if (here) return { screens: [here], changes: [here.id] };
+    }
     return { screens: [...screens.filter((f) => changes.includes(f.id)), ...screens.filter((f) => !changes.includes(f.id))], changes };
-  }, [frames, srcs, edit, all]);
+  }, [frames, srcs, edit, all, say, el.frameId]);
   if (!u.screens.length) return null;
   const go = (f: Frame) => {
     const c = canvas();
@@ -709,7 +760,8 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
     <div className="v-sec" data-testid="editor-inspector-usedon">
       <span className="v-sh">
         Used on
-        <span className="n">{u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}</span>
+        {/* C07: a shared section of an HTML/CSS site is on pages. */}
+        <span className="n">{u.screens.length === 1 ? `1 ${el.section ? "page" : "screen"}` : `${u.screens.length} ${el.section ? "pages" : "screens"}`}</span>
       </span>
       {
         <div className="v-blast">
@@ -723,10 +775,16 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
           )}
         </div>
       }
+      {/* V3-07 Used on: one sentence saying what the current scope will change; it crossfades when Applies to changes (MO-INS-6). */}
+      {say && (
+        <p key={say.choice} className="ed-insp-note ed-insp-blast ed-xfade" aria-live="polite" data-testid="editor-usedon-sentence">
+          {usedOnSentence({ ...say, screens: u.changes.length })}
+        </p>
+      )}
       {/* P0-8: before the edit lands, how many screens it changes (the outlined ones), the current one included. */}
       {u.changes.length > 1 && (
         <p className="ed-insp-note ed-insp-blast" data-testid="editor-usedon-changes">
-          Changes {u.changes.length} screens
+          Changes {u.changes.length} {el.section ? "pages" : "screens"}
         </p>
       )}
     </div>

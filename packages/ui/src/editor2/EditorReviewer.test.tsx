@@ -67,6 +67,7 @@ async function selectStatusPill(win: Window) {
   });
   const body = document.querySelector('[data-frame="inv"] .ed-frame')!;
   act(() => void body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: FRAME.x + 310, clientY: FRAME.y + 48 })));
+  act(() => void body.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: FRAME.x + 310, clientY: FRAME.y + 48 })));
 }
 
 const input = () => screen.getByTestId("composer-input") as HTMLTextAreaElement;

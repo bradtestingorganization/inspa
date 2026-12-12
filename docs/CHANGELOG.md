@@ -2,6 +2,17 @@
 
 What changed for people using inspa, one section per day (UTC).
 
+## 2026-12-11
+
+- **Prompt with nothing selected:** you can now type a prompt with nothing on the canvas selected. inspa plans from your real pages and layout, sends any image you drop in, and works the same with Claude Code, Codex and Cursor. An app with no routes still gets the change.
+- **Screens are routes:** Make it real can turn a drawing into a new routed page (Next App and Pages routers, TanStack file routes) or replace the screen it explored, as one undo step. On a plain HTML/CSS site it writes a new `.html` page with your shared sections and can add it to the menu.
+- **Make this ×3 on a drawing or a screen:** three lo-fi takes land as one explore set. The ones you don't pick fold into a pile chip beside the winner, and you can unfold them again.
+- **Selection matches the design:** corner handles, plain-drag marquee, a count of "like this" elements and a Locked chip. Enter presses a selection-bar button, and Esc steps out one level inside a component.
+- **A steadier camera:** opening the inspector or a panel, or hiding them with ⌘\, no longer pushes the frames you're working on out of view.
+- **History reads better:** a change's style is described in words with token names, the Code view shows the side-by-side diff, Restore or Undo scrolls to the new card, and a second Restore waits for the first to finish.
+- **Getting started:** the launcher opens Create React App, webpack and config-less Vite apps, asks for the address when it can't find where your app runs, and you can sign your agent in from inside inspa.
+- **Sturdier:** inspa stays up when your dev server exits, a step that breaks the build or types is stopped before it lands, and Drafts on Home can be renamed, duplicated or thrown away with a 30-day restore.
+
 ## 2026-12-10
 
 - **Attach to a live preview:** point inspa at a remote https preview of a React 19 app and selections on the canvas now resolve to the right place in your local copy of the code.
