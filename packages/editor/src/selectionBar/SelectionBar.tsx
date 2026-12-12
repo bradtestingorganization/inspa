@@ -324,6 +324,8 @@ export function SelectionBar(props: SelectionBarProps) {
       const p = placeBar(a, { w: b.offsetWidth, h: b.offsetHeight }, { w: W, h: H }, cam.zoom, {
         safe: { top: s.top, left: s.left, right: W - s.right, bottom: H - s.bottom },
         ...(frame && f ? { frame, header: headerLaneOnScreen(f, cam) } : {}),
+        // #1793: a drawn mark's bar keeps off every frame's name strip too.
+        ...(t.source === "scene" ? { headers: framesRef.current.map((x) => headerLaneOnScreen(x, cam)) } : {}),
       });
       b.hidden = !p.visible;
       const key =

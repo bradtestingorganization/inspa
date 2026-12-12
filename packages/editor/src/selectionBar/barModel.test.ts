@@ -224,3 +224,24 @@ describe("placeTag (#1793: the one tab rule, off the header and off the element'
     expect(q).toEqual({ x: 146, y: 54, inside: true });
   });
 });
+
+describe("placeBar keeps a drawn mark's bar off every frame's name strip (#1793)", () => {
+  const win = { w: 1400, h: 900 };
+  const bar = { w: 200, h: 36 };
+  it("a mark just above a frame: below would land on the frame's name strip, so the bar flips above", () => {
+    const mark = { x: 300, y: 300, w: 100, h: 40 };
+    const strip = { x: 200, y: 350, w: 600, h: 28 };
+    const p = placeBar(mark, bar, win, 1, { headers: [strip] });
+    expect(p.below).toBe(false);
+    expect(p.y).toBe(300 - 8 - 36);
+  });
+  it("a strip elsewhere changes nothing: below as usual", () => {
+    const p = placeBar({ x: 300, y: 300, w: 100, h: 40 }, bar, win, 1, { headers: [{ x: 900, y: 350, w: 300, h: 28 }] });
+    expect(p).toMatchObject({ below: true, y: 348 });
+  });
+  it("no room above either: just under the strip, never on it", () => {
+    const p = placeBar({ x: 300, y: 10, w: 100, h: 40 }, bar, win, 1, { headers: [{ x: 200, y: 58, w: 600, h: 28 }] });
+    expect(p.below).toBe(true);
+    expect(p.y).toBe(58 + 28 + 8);
+  });
+});

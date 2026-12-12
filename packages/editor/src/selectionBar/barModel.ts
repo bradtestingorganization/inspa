@@ -78,6 +78,8 @@ export interface PlaceOptions {
   frame?: Rect;
   /** The frame's header lane on screen (V3-02): the bar never lands on it. */
   header?: Rect;
+  /** Every other frame's name strip on screen (#1793): a drawn mark's bar never lands on one either. */
+  headers?: readonly Rect[];
 }
 
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -105,16 +107,27 @@ export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: 
   const bottom = Math.min(safe.bottom, win.h - EDGE);
   const belowY = anchor.y + anchor.h + GAP;
   const aboveY = anchor.y - GAP - bar.h;
-  const onHeader = (y: number) => !!opts.header && meets({ x, y, w: bar.w, h: bar.h }, opts.header);
+  const lanes = [...(opts.header ? [opts.header] : []), ...(opts.headers ?? [])];
+  const hitLane = (y: number) => lanes.find((l) => meets({ x, y, w: bar.w, h: bar.h }, l));
+  const onHeader = (y: number) => !!hitLane(y);
   const fitsBelow = belowY + bar.h <= bottom;
   const fitsAbove = aboveY >= Math.max(safe.top, EDGE) && !onHeader(aboveY);
   let below = fitsBelow || !fitsAbove;
   let y = below ? belowY : aboveY;
   // Nowhere outside the selection: stay on screen (and inside the safe area) over the selection's lower part.
   y = Math.max(EDGE, Math.min(y, Math.max(EDGE, bottom - bar.h)));
-  if (onHeader(y) && opts.header) {
-    y = opts.header.y + opts.header.h + GAP;
-    below = true;
+  const lane = hitLane(y);
+  if (lane) {
+    // Above the strip when the bar was going above (or that clears it), else just under it.
+    const overY = lane.y - GAP - bar.h;
+    if (!below && overY >= Math.max(safe.top, EDGE) && !hitLane(overY)) y = overY;
+    else if (below && fitsAbove) {
+      y = aboveY;
+      below = false;
+    } else {
+      y = lane.y + lane.h + GAP;
+      below = true;
+    }
   }
   return { x, y, below, clamped: x !== wantX, visible: zoom >= MIN_ZOOM };
 }

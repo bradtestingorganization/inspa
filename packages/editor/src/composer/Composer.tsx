@@ -257,6 +257,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const drawn = useView((v) => v.drawSelection);
+  // #1793: the Context chip sits in the row too, so it shortens the placeholder like the others.
+  const [contextCount, setContextCount] = useState(0);
   // SR-3: the focused screen is the prompt's scope; its chip names the route.
   const focused = useView((v) => v.focusedFrame);
   const focusedLanded = useLandedOf(focused, frames);
@@ -1121,7 +1123,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     </button>
                   </span>
                 ))}
-              {!s.goTo && <ContextChips />}
+              {!s.goTo && <ContextChips onCount={setContextCount} />}
               {contextPicker.input}
               {!s.goTo && s.skill && (
                 <span className="v-chip2" data-testid="composer-skill">
@@ -1158,7 +1160,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 aria-label="Composer"
                 aria-controls={rows.length ? "composer-sugg" : undefined}
                 aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
-                placeholder={s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer, drawn.length + s.mentions.length + s.attachments.length > 0 || !!s.skill)}
+                placeholder={s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer, drawn.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill)}
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
                 onChange={(e) => {
