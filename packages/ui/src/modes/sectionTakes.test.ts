@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sectionTakesAsk, sectionTakesMade } from "./sectionTakes.js";
+import { sectionPageCount, sectionTakesAsk, sectionTakesMade } from "./sectionTakes.js";
 
 const prompt = (over: Partial<{ x3: boolean; section: string | undefined; src: string | undefined }> = {}) => {
   // A key given as undefined means "none", not the default.
@@ -47,7 +47,22 @@ describe("sectionTakesAsk (DX-14, #1601)", () => {
     expect(sectionTakesAsk(prompt(), "pricing.html")).toBeNull();
   });
 
-  it("says a pick changes every page that has the section", () => {
-    expect(sectionTakesMade("site-header")).toBe("Made 3 takes of <site-header> to pick from. The one you make real changes every page that has it.");
+  it("says once how many pages the pick changes", () => {
+    expect(sectionTakesMade("site-header", 3)).toBe("Made 3 takes of <site-header> to pick from. The one you make real changes all 3 pages");
+    expect(sectionTakesMade("site-header", 1)).toBe("Made 3 takes of <site-header> to pick from. The one you make real changes the 1 page that has it");
+    expect(sectionTakesMade("site-header")).toBe("Made 3 takes of <site-header> to pick from. The one you make real changes every page that has it");
+  });
+
+  it("counts a section's pages from GET /api/sections", () => {
+    const answer = {
+      sections: [
+        { name: "site-header", label: "3 pages", pages: ["index.html", "pricing.html", "story.html"] },
+        { name: "x", pages: [] },
+      ],
+    };
+    expect(sectionPageCount(answer, "site-header")).toBe(3);
+    expect(sectionPageCount(answer, "nope")).toBeUndefined();
+    expect(sectionPageCount({}, "site-header")).toBeUndefined();
+    expect(sectionPageCount(null, "site-header")).toBeUndefined();
   });
 });

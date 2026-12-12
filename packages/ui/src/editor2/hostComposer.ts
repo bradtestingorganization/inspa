@@ -24,7 +24,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
-import { sectionTakesAsk, sectionTakesMade, type SectionTakesAsk } from "../modes/sectionTakes.js";
+import { sectionPageCount, sectionTakesAsk, sectionTakesMade, type SectionTakesAsk } from "../modes/sectionTakes.js";
 
 /** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
 export function agentConnected(setup: AgentSetup | null): boolean {
@@ -335,7 +335,12 @@ async function makeSectionTakes(
   runs.store.getState().remove(id);
   if (error) return fail(ask.prompt, error);
   window.dispatchEvent(new Event("inspa:drafts-changed"));
-  toast(sectionTakesMade(section));
+  // C07: how many pages the pick changes, said once.
+  const pages = await fetch("/api/sections")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((a: unknown) => sectionPageCount(a, section))
+    .catch(() => undefined);
+  toast(sectionTakesMade(section, pages));
 }
 
 function sendEvent(detail: PromptDetail): void {

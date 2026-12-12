@@ -3,8 +3,8 @@
 //   1. Screens › Shared sections › site-header selects the section (chip `<site-header>`).
 //   2. ×3 on, a prompt, Enter: the composer asks `POST /api/explore-drafts` for three takes of the section's own file
 //      (`parent: { route, file: components/site-header.html }`), not `/api/variants` for page options.
-//   3. Three explore frames (site-header-a, -b, -c) land on the canvas, each take is HTML (A.html), the toast says a
-//      pick changes every page, and no project file changed before a pick.
+//   3. Three explore frames (site-header-a, -b, -c) land on the canvas, each take is HTML (A.html), the toast says once
+//      how many pages the pick changes ("all 2 pages"), and no project file changed before a pick.
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -53,7 +53,7 @@ async function open(page: Page): Promise<void> {
   await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "screens");
 }
 
-test("×3 with <site-header> selected makes three HTML takes of the section, beside the page", async ({ page }) => {
+test("×3 with <site-header> selected makes three HTML takes of the section, beside the page", async ({ page }, info) => {
   test.setTimeout(240_000);
   await open(page);
   const before = git(app, "status", "--porcelain", "-uall");
@@ -85,8 +85,10 @@ test("×3 with <site-header> selected makes three HTML takes of the section, bes
   // The set lands on the canvas, and the toast says the pick changes every page.
   for (const id of ["site-header-a", "site-header-b", "site-header-c"])
     await expect(page.locator(`[data-frame="explore:${id}"]`)).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.getByText("Made 3 takes of <site-header> to pick from.", { exact: false })).toBeVisible();
+  // C07's page count, said once: the template's header is on both its pages.
+  await expect(page.getByText("Made 3 takes of <site-header> to pick from. The one you make real changes all 2 pages")).toBeVisible();
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("section-takes.png") });
 
   // Each take is HTML of the section; nothing in the project changed before a pick.
   const headers = { origin: new URL(baseUrl).origin };

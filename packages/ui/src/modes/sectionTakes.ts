@@ -46,7 +46,20 @@ export function sectionTakesAsk(p: SectionPromptLike, route: string): SectionTak
   return { prompt: p.text, takes: 3, name, parent: { route, file } };
 }
 
-/** What the toast says once the takes are on the canvas: the section by its tag, and that a pick changes every page. */
-export function sectionTakesMade(section: string): string {
-  return `Made 3 takes of <${section}> to pick from. The one you make real changes every page that has it.`;
+/**
+ * What the toast says once the takes are on the canvas: the section by its tag, and how many pages the pick changes,
+ * said once (C07's "3 pages"; `pages` from `GET /api/sections`). Without a count it says "every page that has it". No
+ * closing full stop: toasts drop it.
+ */
+export function sectionTakesMade(section: string, pages?: number): string {
+  const where = pages && pages > 1 ? `all ${pages} pages` : pages === 1 ? "the 1 page that has it" : "every page that has it";
+  return `Made 3 takes of <${section}> to pick from. The one you make real changes ${where}`;
+}
+
+/** How many pages include `section`, from `GET /api/sections`' answer (`{ sections: [{ name, pages }] }`); undefined if unknown. */
+export function sectionPageCount(answer: unknown, section: string): number | undefined {
+  const list = (answer as { sections?: unknown } | null)?.sections;
+  if (!Array.isArray(list)) return undefined;
+  const row = list.find((s) => (s as { name?: unknown })?.name === section) as { pages?: unknown } | undefined;
+  return Array.isArray(row?.pages) ? row.pages.length : undefined;
 }
