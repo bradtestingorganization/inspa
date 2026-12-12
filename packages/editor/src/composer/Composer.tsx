@@ -120,6 +120,11 @@ export interface ComposerCommands {
   signInFix?: string;
   /** Read the agent's sign-in again ("Check again" after signing in). */
   recheckAgent?: () => void;
+  /**
+   * Sign in (#1442): the daemon runs the agent's own login (or gives it `apiKey` to store); resolves once it ended and
+   * the sign-in was read again, so the composer connects with no reload. Left out when the host can't sign in.
+   */
+  signIn?: (apiKey?: string) => Promise<void>;
   /** CM-3b: this project's skills, then the team's, listed after the built-in commands when / is typed. */
   skills?: ReadonlyArray<{
     name: string;

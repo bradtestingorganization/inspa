@@ -10,10 +10,12 @@
  * (claude-warm.ts), then the planners (plan.ts, edit-plan.ts) and the Claude adapter itself (claude.ts), then the Cursor
  * adapter (cursor.ts) with the working-tree snapshots it reads (git.ts), then the fake agent's open runs (fake-open.ts)
  * with the atomic writer they call (atomic-write.ts) and the write marks it sets (write-marks.ts), then the Codex
- * adapter (openai.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
+ * adapter (openai.ts), then the breakpoint helpers the fake agent calls (breakpoints.ts) with the per-file cache they
+ * use (file-cache.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
 export * from "./atomic-write.js";
+export * from "./breakpoints.js";
 export * from "./claude.js";
 export * from "./claude-ask.js";
 export * from "./claude-marks.js";
@@ -25,6 +27,7 @@ export * from "./edit-plan.js";
 export * from "./errors.js";
 export * from "./fake-fixtures.js";
 export * from "./fake-open.js";
+export * from "./file-cache.js";
 export * from "./figma-tools.js";
 export * from "./follow-up.js";
 export * from "./git.js";
