@@ -17,6 +17,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { installClock, stillAfter } from "./clock.js";
 import { isWindows, removeDir } from "./helpers.js";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 import { fakeSecret } from "./test-secrets.ts";
@@ -53,7 +54,13 @@ createServer((req, res) => { res.writeHead(200, { "content-type": "text/html" })
 `;
 const tgz = (name: string) => `npm http fetch GET 200 https://registry.npmjs.org/${name}/-/${name}-1.0.0.tgz 12ms`;
 const INSTALLS = { lines: ["npm info using npm@10.9.9", tgz("is-odd"), tgz("is-number"), tgz("kind-of"), "added 3 packages in 2s"], pause: 250 };
-const OFFLINE = { lines: ["npm error code ENOTFOUND", "npm error network request to https://registry.npmjs.org/is-odd failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org"], exit: 1 };
+const OFFLINE = {
+  lines: [
+    "npm error code ENOTFOUND",
+    "npm error network request to https://registry.npmjs.org/is-odd failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org",
+  ],
+  exit: 1,
+};
 const T_INSTALL = "Installing what this project needs";
 const T_ENV = "This project needs a few settings";
 const T_APP = "Starting your app";
@@ -74,8 +81,14 @@ function writeProject(dir: string, name: string): void {
   writeFileSync(join(dir, "vite.config.js"), "export default {};\n");
   writeFileSync(join(dir, ".gitignore"), "node_modules\n.env.local\n.inspa\n*.txt\nfake-install.json\ncrash.flag\n");
   writeFileSync(join(dir, ".env.example"), "# Where the API lives\nAPI_URL=\n");
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { "is-odd": "^1.0.0" } }));
-  writeFileSync(join(dir, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: { "": { name }, "node_modules/is-odd": {}, "node_modules/is-number": {}, "node_modules/kind-of": {} } }));
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { "is-odd": "^1.0.0" } }),
+  );
+  writeFileSync(
+    join(dir, "package-lock.json"),
+    JSON.stringify({ lockfileVersion: 3, packages: { "": { name }, "node_modules/is-odd": {}, "node_modules/is-number": {}, "node_modules/kind-of": {} } }),
+  );
   // What the fake npm does on install is part of the fixture, so a clone has it too.
   writeFileSync(join(dir, "dev.mjs"), DEV);
 }
@@ -84,7 +97,12 @@ function writeProject(dir: string, name: string): void {
 function fixture(name: string, o: { plan?: object; env?: boolean; installed?: boolean; crash?: boolean } = {}): string {
   const dir = join(tmp, name);
   writeProject(dir, name);
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "baseline", "--no-gpg-sign"]]) git(dir, launcher.gitEnv, ...args);
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["add", "-A"],
+    ["commit", "-q", "-m", "baseline", "--no-gpg-sign"],
+  ])
+    git(dir, launcher.gitEnv, ...args);
   writeFileSync(join(dir, "fake-install.json"), JSON.stringify(o.plan ?? INSTALLS));
   if (o.env) writeFileSync(join(dir, ".env.local"), "API_URL=http://localhost:1\n");
   if (o.installed) mkdirSync(join(dir, "node_modules"));
@@ -109,9 +127,22 @@ interface Server_ {
   state: string;
   editorUrl: string | null;
 }
-const api = async <T>(path: string): Promise<T> => (await fetch(new URL(path, launcher.url), { headers: { "X-Inspa-Token": launcher.token } })).json() as Promise<T>;
+const api = async <T>(path: string): Promise<T> =>
+  (await fetch(new URL(path, launcher.url), { headers: { "X-Inspa-Token": launcher.token } })).json() as Promise<T>;
 const servers = async () => (await api<{ servers: Server_[] }>("/api/launcher/devserver")).servers;
 const openProjects = async () => (await api<{ projects: Array<{ path: string }> }>("/api/launcher/health")).projects.map((p) => p.path);
+
+/**
+ * The home's next look at what runs (its `GET /api/launcher/devserver`, every 2 s while it shows), answered: the paths
+ * it was told about. Waiting for the home's own polls instead of wall time.
+ */
+async function homePoll(page: Page): Promise<string[]> {
+  const res = await page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return r.request().method() === "GET" && url.pathname === "/api/launcher/devserver" && url.search === "";
+  });
+  return ((await res.json()) as { servers: Server_[] }).servers.map((s) => s.path);
+}
 
 /** Type a folder into the home's path field and open it: keyboard only. */
 async function openFolder(page: Page, dir: string): Promise<void> {
@@ -136,7 +167,12 @@ async function watch(page: Page): Promise<void> {
     new MutationObserver(read).observe(document.body, { childList: true, subtree: true, characterData: true });
     document.addEventListener("focusin", (e) => {
       const el = e.target as HTMLElement;
-      push(seen.focus, el.id === "ipl-setup-title" ? `heading: ${el.textContent}` : `${el.tagName.toLowerCase()}: ${el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40)}`);
+      push(
+        seen.focus,
+        el.id === "ipl-setup-title"
+          ? `heading: ${el.textContent}`
+          : `${el.tagName.toLowerCase()}: ${el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40)}`,
+      );
     });
     read();
   });
@@ -173,7 +209,13 @@ async function startGithub(): Promise<Server> {
   const work = join(tmp, "upstream");
   writeProject(work, "shop");
   writeFileSync(join(work, "fake-install.json"), JSON.stringify(INSTALLS));
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["add", "-f", "fake-install.json"], ["commit", "-q", "-m", "first", "--no-gpg-sign"]]) git(work, gitEnv, ...args);
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["add", "-A"],
+    ["add", "-f", "fake-install.json"],
+    ["commit", "-q", "-m", "first", "--no-gpg-sign"],
+  ])
+    git(work, gitEnv, ...args);
   mkdirSync(join(gitRoot, "ana"), { recursive: true });
   git(work, gitEnv, "clone", "-q", "--bare", work, join(gitRoot, "ana", "shop.git"));
 
@@ -229,9 +271,18 @@ async function startGithub(): Promise<Server> {
       res.end(JSON.stringify(body));
     };
     req.resume();
-    const repo = { full_name: "ana/shop", private: false, pushed_at: "2026-11-10T00:00:00Z", description: "The shop", default_branch: "main", clone_url: `${base}/git/ana/shop.git` };
-    if (req.method === "POST" && url.pathname === "/api/login/device/code") return send(200, { device_code: "e2e-device", user_code: "E2E7-PIPE", verification_uri: `${base}/login/device`, expires_in: 900, interval: 1 });
-    if (req.method === "POST" && url.pathname === "/api/login/oauth/access_token") return send(200, { access_token: TOKEN, token_type: "bearer", scope: "repo" });
+    const repo = {
+      full_name: "ana/shop",
+      private: false,
+      pushed_at: "2026-11-10T00:00:00Z",
+      description: "The shop",
+      default_branch: "main",
+      clone_url: `${base}/git/ana/shop.git`,
+    };
+    if (req.method === "POST" && url.pathname === "/api/login/device/code")
+      return send(200, { device_code: "e2e-device", user_code: "E2E7-PIPE", verification_uri: `${base}/login/device`, expires_in: 900, interval: 1 });
+    if (req.method === "POST" && url.pathname === "/api/login/oauth/access_token")
+      return send(200, { access_token: TOKEN, token_type: "bearer", scope: "repo" });
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { message: "Bad credentials" });
     if (url.pathname === "/api/user") return send(200, { login: "ana", avatar_url: null });
     if (url.pathname === "/api/user/repos") return send(200, Number(url.searchParams.get("page") ?? 1) === 1 ? [repo] : []);
@@ -266,7 +317,9 @@ test.afterAll(async () => {
   if (tmp) await removeDir(tmp);
 });
 
-test("a fresh clone from GitHub: install, settings, the app and the editor as one sequence from the keyboard; then one click from Recent projects", async ({ page }) => {
+test("a fresh clone from GitHub: install, settings, the app and the editor as one sequence from the keyboard; then one click from Recent projects", async ({
+  page,
+}) => {
   test.setTimeout(300_000);
   await page.goto(launcher.url);
   await watch(page);
@@ -350,7 +403,12 @@ test("the sequence has no gaps: no 'Opening' between two steps, no sentence that
   const before = await seen(page);
   expect(before.headings).toEqual([`Opening gaps`, T_INSTALL, T_ENV, T_APP]);
   expect(before.waits).toEqual([]);
-  expect(before.focus.filter((f) => f.startsWith("heading:"))).toEqual([`heading: Opening gaps`, `heading: ${T_INSTALL}`, `heading: ${T_ENV}`, `heading: ${T_APP}`]);
+  expect(before.focus.filter((f) => f.startsWith("heading:"))).toEqual([
+    `heading: Opening gaps`,
+    `heading: ${T_INSTALL}`,
+    `heading: ${T_ENV}`,
+    `heading: ${T_APP}`,
+  ]);
 
   // Fill in the settings: back to that step only. The install is not run again.
   await tabTo(page, "Fill in the settings");
@@ -369,6 +427,8 @@ test("the sequence has no gaps: no 'Opening' between two steps, no sentence that
 test("an install that fails keeps the designer on that step with the reason and Retry; Cancel leaves nothing and returns focus", async ({ page }) => {
   test.setTimeout(300_000);
   const project = fixture("offline", { plan: OFFLINE });
+  // The page clock, so "it stays there" fast-forwards the page's timers instead of waiting on wall time (e2e/clock.ts).
+  await installClock(page);
   await page.goto(launcher.url);
   await watch(page);
   await openFolder(page, project);
@@ -384,9 +444,17 @@ test("an install that fails keeps the designer on that step with the reason and 
     await expect(failure).toBeVisible();
     await page.screenshot({ path: test.info().outputPath(`pipeline-install-failed-${colorScheme}.png`) });
   }
-  // It stays there: no later step was started, nothing is open, no app runs.
-  await page.waitForTimeout(1500);
-  expect((await seen(page)).headings).toEqual([`Opening offline`, T_INSTALL]);
+  // It stays there: no later step was started, nothing is open, no app runs. Every request the page makes from here is
+  // recorded; 1.5 s of the page's timers later it has asked for nothing and shows the same step.
+  const asked: string[] = [];
+  const record = (r: { method(): string; url(): string }) => asked.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  page.on("request", record);
+  await stillAfter(page, 1_500, async () => {
+    expect((await seen(page)).headings).toEqual([`Opening offline`, T_INSTALL]);
+    await expect(failure).toBeVisible({ timeout: 1_000 });
+  });
+  page.off("request", record);
+  expect(asked.filter((a) => a.startsWith("POST"))).toEqual([]);
   expect(lines(project, "dev-pids.txt")).toEqual([]);
   expect((await servers()).map((s) => s.path)).not.toContain(project);
   expect(await openProjects()).not.toContain(project);
@@ -448,7 +516,8 @@ test("an app that crashes after the install stays on its step; Restart does not 
   await expect(page.getByTestId("launcher-home")).toBeVisible();
   await expect(page.getByLabel("Folder path")).toBeFocused();
   await expect.poll(async () => (await servers()).map((s) => s.path), { timeout: 15_000 }).not.toContain(project);
-  await page.waitForTimeout(2500); // past the home's next look at what runs
+  // Past the home's next two looks at what runs (the first one's answer is drawn by the second): never told about it.
+  for (let i = 0; i < 2; i++) expect(await homePoll(page)).not.toContain(project);
   expect(await page.evaluate(() => (window as unknown as { __cards: number }).__cards)).toBe(0);
   expect(devRunning(project)).toEqual([]);
 
@@ -477,7 +546,8 @@ test("a project that is already set up opens in one click; Cancel while its edit
   // Nothing is left: no editor session, no app, no card. Not now, and not a little later.
   await expect.poll(async () => [await openProjects(), (await servers()).map((s) => s.path)].flat(), { timeout: 20_000 }).not.toContain(project);
   await expect.poll(() => devRunning(project), { timeout: 15_000 }).toEqual([]);
-  await page.waitForTimeout(3000);
+  // A little later: two more of the home's looks at what runs, neither told about it.
+  for (let i = 0; i < 2; i++) expect(await homePoll(page)).not.toContain(project);
   expect(await openProjects()).not.toContain(project);
   expect((await servers()).map((s) => s.path)).not.toContain(project);
   await expect(page.locator(`[data-path="${project}"]`)).toHaveCount(0);
