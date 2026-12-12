@@ -733,9 +733,13 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   const frames = page.getByTestId("editor-frame");
   const a = await box(frames.nth(0));
   const b = await box(frames.nth(1));
-  await page.mouse.move(a.x + 10, a.y + a.height + 40);
+  // #1700: the marquee starts above the screens, on empty canvas. Under them sit the explore drafts the ×3 tests before
+  // this one kept (their name strips 14 px under the screens); a drag started there moved a draft instead.
+  const start = { x: a.x + 10, y: a.y - 40 };
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-frame]")?.getAttribute("data-frame") ?? null, start)).toBeNull();
+  await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(b.x + 20, b.y + b.height - 20, { steps: 6 });
+  await page.mouse.move(b.x + 20, b.y + 20, { steps: 6 });
   await page.mouse.up();
   await expect(page.locator('[data-testid="editor-frame"][data-selected]')).toHaveCount(2);
   // One chip per selected screen, each with its own ×.
