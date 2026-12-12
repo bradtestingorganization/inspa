@@ -43,8 +43,12 @@ describe("the build banner's line (E12 SF-6, #1728)", () => {
     expect(buildLine({ ok: false, message: "TypeError: b.boom is not a function", source: { file: "src/hooks/useInvoices.ts", line: 18 } })).toBe(
       "TypeError in useInvoices.ts:18",
     );
-    expect(buildLine(vite)).toBe("Error in InvoicesPage.tsx:120");
-    expect(pickBanner({ build: buildLine(vite) })?.text).toBe("Build broken · Error in InvoicesPage.tsx:120");
+    expect(buildLine(vite)).toBe("SyntaxError in InvoicesPage.tsx:120");
+    expect(buildLine({ ok: false, message: "Transform failed with 1 error:\n[PARSE_ERROR] Unexpected token", source: { file: "src/App.tsx", line: 60 } })).toBe(
+      "SyntaxError in App.tsx:60",
+    );
+    expect(buildLine({ ok: false, message: "Could not resolve './x'", source: { file: "src/App.tsx", line: 2 } })).toBe("Error in App.tsx:2");
+    expect(pickBanner({ build: buildLine(vite) })?.text).toBe("Build broken · SyntaxError in InvoicesPage.tsx:120");
   });
   it("without a file and line it is the first line, cut to fit the pill", () => {
     expect(buildLine({ ok: false, message: "\nCannot find module './x'\n  at y" })).toBe("Cannot find module './x'");

@@ -410,3 +410,8 @@
   font: var(--fw-medium) 11.5px / 16px var(--mono);
   color: var(--ink);
 }
+/* It comes down from the banner on the 120 ms fade with a short drop (transform and opacity only); reduced motion: none. */
+@keyframes ed-build-detail-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-build-detail { animation: ed-build-detail-in var(--dur-fade) var(--ease-out); }
+}

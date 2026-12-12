@@ -68,13 +68,16 @@ export interface BrokenBuild {
   source?: { file: string; line: number } | undefined;
 }
 
+/** A parse error as Vite's transformers word it (Rolldown/oxc `PARSE_ERROR`, esbuild and Babel "Unexpected …"). */
+const SYNTAX = /\bPARSE_ERROR\b|\bSyntaxError\b|Unexpected (?:token|character|"|end of)|Unterminated |Expected ".+" but found/;
+
 /** The longest line the 34 px pill carries for a build error with no file and line. */
 const BUILD_LINE_MAX = 60;
 
 /**
  * The broken build's one line for the SF-6 banner (master doc › E12 Surfaces: "Build broken · TypeError in
  * useInvoices.ts:18"): the error's kind and where, never the dev server's whole multi-line message. The kind is the
- * first `SomethingError` the first line names, else "Error". No file and line: the first line, cut. Null when the build
+ * first `SomethingError` the first line names, else SyntaxError for a parse error, else "Error". No file and line: the first line, cut. Null when the build
  * is fine. In Simple (a draft file) no file, no message: `true`, and the banner says {@link BUILD_SIMPLE_TEXT}.
  */
 export function buildLine(build: BrokenBuild, depth: "draft" | "repo" = "repo"): string | true | null {
@@ -82,7 +85,8 @@ export function buildLine(build: BrokenBuild, depth: "draft" | "repo" = "repo"):
   if (depth === "draft") return true;
   const first = (build.message ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
   if (build.source) {
-    const kind = /\b([A-Z][A-Za-z]*Error)\b/.exec(first)?.[1] ?? "Error";
+    const all = build.message ?? "";
+    const kind = /\b([A-Z][A-Za-z]*Error)\b/.exec(first)?.[1] ?? (SYNTAX.test(all) ? "SyntaxError" : "Error");
     const base = build.source.file.split("/").pop() || build.source.file;
     return `${kind} in ${base}:${build.source.line}`;
   }
