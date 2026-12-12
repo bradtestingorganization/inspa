@@ -104,7 +104,71 @@ class Jobs(unittest.TestCase):
             self.assertIn(want, out)
 
 
+class PushToGreenParts(unittest.TestCase):
+    """#1135: where each green head's push-to-green minutes went, so a platform run knows which lever is the limit."""
+
+    def test_without_jobs_splits_reruns_from_the_green_run(self):
+        p = cm.summarize(RUNS)["push_to_green_parts"]
+        # a: 10:00 -> green attempt starts 10:12 (12 before), runs 18; d: 0 before, runs 8. 38 minutes in all.
+        self.assertEqual((p["heads"], p["heads_with_jobs"]), (2, 0))
+        self.assertEqual((p["before_green_attempt"]["p50"], p["before_green_attempt"]["p75"]), (0.0, 12.0))
+        self.assertAlmostEqual(p["before_green_attempt"]["share"], 12 / 38)
+        self.assertAlmostEqual(p["green_run"]["share"], 26 / 38)
+        self.assertIsNone(p["green_queue"]["p50"])
+        self.assertEqual(p["limit"], "green_run")
+
+    def test_jobs_split_runner_wait_from_job_time(self):
+        jobs = {2: [job("check", "success", T(12), T(19)), job("perf", "success", T(20), T(30))],
+                5: [job("check", "success", T(0), T(8))]}
+        p = cm.summarize(RUNS, jobs)["push_to_green_parts"]
+        # a: queue 10:12 -> perf's start 10:20 = 8, work 10; d: queue 0, work 8.
+        self.assertEqual(p["heads_with_jobs"], 2)
+        self.assertEqual((p["green_queue"]["p50"], p["green_queue"]["p75"]), (0.0, 8.0))
+        self.assertAlmostEqual(p["green_queue"]["share"], 8 / 38)
+        self.assertAlmostEqual(p["green_work"]["share"], 18 / 38)
+        self.assertEqual(p["limit"], "green_work")
+
+    def test_a_long_runner_wait_is_named_the_limit(self):
+        g = run(9, "q", "success", T(0), T(0), T(50))
+        jobs = {9: [job("check", "success", T(0), T(7)), job("perf", "success", T(40), T(50))]}
+        p = cm.summarize([g], jobs)["push_to_green_parts"]
+        self.assertEqual((p["green_queue"]["p75"], p["green_work"]["p75"]), (40.0, 10.0))
+        self.assertEqual(p["limit"], "green_queue")
+        out = cm.render(cm.summarize([g], jobs), "last 1 days")
+        self.assertIn("green run waiting for runners: p75 40.0 min (p50 40.0 min), 80% of push-to-green minutes", out)
+        self.assertIn("limit: green run waiting for runners", out)
+
+    def test_no_green_head_has_no_parts(self):
+        self.assertIsNone(cm.summarize([RED_B, CANCEL_C])["push_to_green_parts"])
+        self.assertNotIn("limit:", cm.render(cm.summarize([RED_B]), "x"))
+
+    def test_render_names_the_limit_and_each_target(self):
+        out = cm.render(cm.summarize(RUNS), "last 7 days")
+        self.assertIn("before the green attempt (reds, reruns, its wait to start): p75 12.0 min (p50 0.0 min), "
+                      "32% of push-to-green minutes", out)
+        self.assertIn("limit: green run, start to end (add --jobs to split runner wait from job time)", out)
+        # push to green p75 30 (target < 12), first pass 1 of 4 (target 75%).
+        self.assertIn("targets: push to green p75 < 12 min MISSED; first-pass green >= 75% MISSED; required jobs 3",
+                      out)
+        met = cm.render(cm.summarize([GREEN_D]), "x")
+        self.assertIn("targets: push to green p75 < 12 min met; first-pass green >= 75% met", met)
+
+
 class Main(unittest.TestCase):
+    def test_fractional_days(self):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            return {"workflow_runs": []}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "0.25"]), 0)
+        self.assertIn("last 0.25 days (since ", out.getvalue())
+        self.assertIn("targets: push to green p75 < 12 min -; first-pass green >= 75% -", out.getvalue())
+
     def test_since_and_jobs_read_only_through_board_gh(self):
         calls = []
 
