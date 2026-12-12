@@ -31,12 +31,12 @@ function deps(over: { commands?: Record<string, ExecResult | null>; files?: Reco
 
 const READY = async () => ({ state: "ready" as const, browser: "Microsoft Edge" });
 
-/** The machine-level lines only: the project checks have their own tests (doctor-project.test.ts). */
+/** The machine-level lines only: the project checks (doctor-project.test.ts) and the command line (where.test.ts) have their own tests. */
 async function doctor(d: DoctorDeps, color?: boolean, argv: string[] = []) {
   let out = "";
   let err = "";
   const io = { out: (t: string) => (out += t), err: (t: string) => (err += t), ...(color === undefined ? {} : { color }) };
-  const code = await run(["doctor", ...argv], io, "/app", { doctor: { deps: d, project: false, devServer: false, findBrowser: READY } });
+  const code = await run(["doctor", ...argv], io, "/app", { doctor: { deps: d, project: false, command: false, devServer: false, findBrowser: READY } });
   return { code, out, err };
 }
 
@@ -113,10 +113,10 @@ describe("inspa doctor", () => {
     let out = "";
     const io = { out: (t: string) => (out += t), err: () => {} };
     const findBrowser = async () => (browsers++, { state: "ready" as const, browser: "Microsoft Edge" });
-    await run(["doctor"], io, "/app", { doctor: { deps: deps(), project: false, devServer: false, findBrowser } });
+    await run(["doctor"], io, "/app", { doctor: { deps: deps(), project: false, command: false, devServer: false, findBrowser } });
     expect(browsers).toBe(0);
     expect(out).not.toContain("Screenshot browser");
-    await run(["doctor", "--deep"], io, "/app", { doctor: { deps: deps(), project: false, devServer: false, findBrowser } });
+    await run(["doctor", "--deep"], io, "/app", { doctor: { deps: deps(), project: false, command: false, devServer: false, findBrowser } });
     expect(browsers).toBe(1);
     expect(out).toContain("✓ Screenshot browser: Microsoft Edge");
   });
@@ -129,7 +129,7 @@ describe("inspa doctor", () => {
     const code = await run(["doctor", "--deep"], io, "/app", {
       doctor: {
         deps: d,
-        project: false,
+        project: false, command: false,
         devServer: false,
         findBrowser: async (onProgress) => {
           onProgress("Downloading the screenshot browser, one time, ~100 MB...");
@@ -150,7 +150,7 @@ describe("inspa doctor", () => {
 
     out = "";
     const signedIn = { ...d, env: { ANTHROPIC_API_KEY: "sk-test" } };
-    await run(["doctor", "--deep"], io, "/app", { doctor: { deps: signedIn, project: false, devServer: false, findBrowser: READY } });
+    await run(["doctor", "--deep"], io, "/app", { doctor: { deps: signedIn, project: false, command: false, devServer: false, findBrowser: READY } });
     expect(out).toContain("✓ Claude Code is signed in (ANTHROPIC_API_KEY)");
     expect(out).toContain("✓ Screenshot browser: Microsoft Edge");
     expect(out).toContain("All checks passed");
@@ -248,7 +248,7 @@ describe("inspa doctor: the dev server check (#1447)", () => {
     let out = "";
     const io = { out: (t: string) => (out += t), err: () => {} };
     const code = await run(["doctor", "--deep"], io, "/app", {
-      doctor: { deps: deps(), project: false, findBrowser: async () => ({ state: "ready", browser: "Microsoft Edge" }), devServer: { detect: () => project, repo: () => null, ...devServer } },
+      doctor: { deps: deps(), project: false, command: false, findBrowser: async () => ({ state: "ready", browser: "Microsoft Edge" }), devServer: { detect: () => project, repo: () => null, ...devServer } },
     });
     return { code, out };
   }

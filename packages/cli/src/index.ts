@@ -151,6 +151,7 @@ export const HELP = `Usage: inspa [options]
        inspa init [--dry-run] [--yes] [--agent [claude|cursor|codex]] [--write-agents-md] [--remove]
        inspa doctor [--app <name|path>] [--json] [--deep] [--fail-on error|warn|never] | doctor --timings
        inspa mcp [--root <dir>]
+       inspa where [--json]
        inspa check [--base <ref>] [--format text|json|markdown] [--fail-on error|warn|never]
        inspa share [--session <id>] [--out <file>] [--dry-run]
        inspa login [--cloud <url>] | logout | whoami
@@ -191,6 +192,8 @@ Commands:
   mcp            Start an MCP server over stdio so your coding agent (Claude Code, Cursor,
                  Codex) can ask Inspa where an element lives in source (--root <dir>
                  for a project other than this folder)
+  where          How the inspa command is reached on this computer: shim (on PATH), npx
+                 (this project only) or none, with the line that runs it (--json for scripts)
   check          Design Check: flag hard-coded colours/spacing on added lines that bypass your
                  design tokens (inspa check --help for options)
   share          Write one self-contained, read-only HTML review file of a design session
@@ -680,6 +683,8 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   // Score an agent on the fixed task set (#1504, QH-2). Lazy: only an eval loads the runner.
   if (argv[0] === "eval") return (await import("./eval/run.js")).runEval(argv.slice(1), io, cwd);
   // The agent hooks `init --agent` installs (#1380). Lazy: only a hook run loads the module.
+  // How the inspa command is reached on this machine (ON-7b, #1671). Lazy, like the other one-off commands.
+  if (argv[0] === "where") return (await import("./where.js")).runWhere(argv.slice(1), io, cwd);
   if (argv[0] === "hook") return (await import("./agent-hooks.js")).runHook(argv.slice(1), io, cwd);
   // Inspa no longer hosts whole projects (https://inspa.app/docs/no-project-hosting.html): `inspa share <folder>` and `inspa pull` say so.
   if (argv[0] === "share" && argv[1] && !argv[1].startsWith("-") && isFolder(resolvePath(cwd, argv[1]))) return runRemovedProjectHosting("share <folder>", io);
