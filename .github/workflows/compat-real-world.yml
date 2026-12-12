@@ -177,13 +177,13 @@ jobs:
           if [ -s "$BUGS" ]; then count=$(jq 'length' "$BUGS"); fi
           if [ "$count" -gt 0 ]; then
             # One bug per failing app, in the lane that owns the failure (bugs.json, written by matrix.mjs):
-            # the canvas and its direct edit are the engine's, checkout, install, dev server and routes platform's.
+            # the canvas and its direct edit are the engine's, checkout, install, dev server and routes platform's, a Make it real red (CP-6) drafts'.
             for i in $(seq 0 $((count - 1))); do
               APP=$(jq -r ".[$i].app" "$BUGS")
               LANE=$(jq -r ".[$i].lane" "$BUGS")
               # The file came from a job that ran other people's code: check it before it names an issue.
               [[ "$APP" =~ ^[a-z0-9-]+$ ]] || { echo "bad app name in bugs.json: '$APP'" >&2; exit 1; }
-              case "$LANE" in engine|platform) ;; *) echo "bad lane in bugs.json: '$LANE'" >&2; exit 1 ;; esac
+              case "$LANE" in engine|platform|drafts) ;; *) echo "bad lane in bugs.json: '$LANE'" >&2; exit 1 ;; esac
               {
                 echo "**$APP is red on the real-world apps check on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
                 echo
