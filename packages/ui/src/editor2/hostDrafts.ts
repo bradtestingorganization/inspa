@@ -923,7 +923,10 @@ export async function makeDrawnFrameReal(
   const name = newScreenName(frame.name);
   const made = await make({ name, frame: frame.id });
   if (!made.ok) {
-    toast(made.error);
+    // An app whose pages are switched by hand: the agent is offered the router and the page as one run, as SR-6 does.
+    const route = proposedScreenRoute(name);
+    if (made.reason === "no-router") toast(made.error, { action: { label: "Ask the agent", run: () => askAgentForPage(name, route) } });
+    else toast(made.error);
     return null;
   }
   const step = (made as { step?: unknown }).step;
