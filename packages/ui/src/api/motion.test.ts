@@ -15,7 +15,14 @@ describe("motionFrom enter and exit (MO-3 #1754)", () => {
       enter: { preset: "rise", from: { opacity: 0, transform: "translateY(8px)" }, duration: 220, easing: "ease-out", delay: 0, writable: true },
       exit: { preset: "none", from: {}, duration: 0, easing: "ease", delay: 0, writable: false, supported: false, reason: "removed by React" },
     });
-    expect(m.enter).toEqual({ preset: "rise", from: { opacity: 0, transform: "translateY(8px)" }, duration: 220, easing: "ease-out", delay: 0, writable: true });
+    expect(m.enter).toEqual({
+      preset: "rise",
+      from: { opacity: 0, transform: "translateY(8px)" },
+      duration: 220,
+      easing: "ease-out",
+      delay: 0,
+      writable: true,
+    });
     expect(m.exit).toMatchObject({ preset: "none", supported: false, writable: false, reason: "removed by React" });
   });
 

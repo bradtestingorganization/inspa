@@ -3,16 +3,7 @@
  * tokens and springs, which the daemon writes as their `linear()` approximation), the curve the section draws, the
  * transition and state patches it sends to `POST /api/motion`, and the state names the overlay forces.
  */
-import type {
-  MotionAnim,
-  MotionAnimPatch,
-  MotionAnimPreset,
-  MotionDecl,
-  MotionInfo,
-  MotionPatch,
-  MotionState,
-  MotionTransition,
-} from "./commands.js";
+import type { MotionAnim, MotionAnimPatch, MotionAnimPreset, MotionDecl, MotionInfo, MotionPatch, MotionState, MotionTransition } from "./commands.js";
 
 export interface EasingPreset {
   id: string;
@@ -209,9 +200,7 @@ export const ANIM_PRESETS: ReadonlyArray<{ id: MotionAnimPreset; label: string }
 
 /** MO-3: a new enter or exit's timing: POL-Motion's 220 ms ease-out for an enter, its exit curve, shorter, for an exit. */
 export function defaultAnim(kind: "enter" | "exit"): Pick<MotionAnimPatch, "duration" | "easing" | "delay"> {
-  return kind === "enter"
-    ? { duration: 220, easing: "ease-out", delay: 0 }
-    : { duration: 160, easing: "cubic-bezier(0.4, 0, 1, 1)", delay: 0 };
+  return kind === "enter" ? { duration: 220, easing: "ease-out", delay: 0 } : { duration: 160, easing: "cubic-bezier(0.4, 0, 1, 1)", delay: 0 };
 }
 
 /** MO-3: the row folds to its preset menu when there is no animation (None). */
