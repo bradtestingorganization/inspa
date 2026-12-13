@@ -513,8 +513,12 @@ export function perfSpecFiles(root = product, spec = PERF_SPEC) {
     seen.add(file);
     if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
     for (const m of readFileSync(abs, "utf8").matchAll(RELATIVE_IMPORT)) {
-      const target = join(dirname(file), m[1] ?? m[2]).split(sep).join("/");
-      const found = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"].map((ext) => target + ext).find((c) => existsSync(join(root, c)) && statSync(join(root, c)).isFile());
+      const target = join(dirname(file), m[1] ?? m[2])
+        .split(sep)
+        .join("/");
+      const found = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"]
+        .map((ext) => target + ext)
+        .find((c) => existsSync(join(root, c)) && statSync(join(root, c)).isFile());
       if (found) queue.push(found);
     }
   }
