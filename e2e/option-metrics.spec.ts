@@ -1,7 +1,7 @@
 // Playwright project `option-metrics` (derived from this file, see e2e/projects.mjs): option metrics (#456; master doc › E15 › RN-13 Option criteria, Build order P0-11): on Ledgerly with the fake agent, ×3 returns three options, each with the check pass's on-system score, contrast and accessibility findings and the bundle size change (Ledgerly is a Vite app, so it is built and measured), stored with the option, served again by the options list and sent on the event socket as `options.measured`; starts `inspa` itself
 //
 // The editor shows these numbers on every option and in the vote; this spec reads them from the daemon's options
-// route, from the editor's own page, as the editor will.
+// route and event socket, on the editor's origin, as the editor will.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -53,7 +53,11 @@ interface Option {
 
 test("×3 on Ledgerly: every option carries onSystem, contrastIssues, a11yFindings and bundleDeltaBytes, on create and on list", async ({ page }) => {
   test.setTimeout(300_000);
-  await page.goto(inspaUrl);
+  // A page on the daemon's origin that is not the editor. The editor's canvas tiles, frame shots and state thumbs
+  // launch the process's shared screenshot browser even with the browser check skipped (a cold first open shoots its
+  // first tiles at once, #1631), and once that browser is up ×3 measures LCP. This test is about a daemon with no
+  // screenshot browser, so nothing here may start one; the LCP case is the next test.
+  await page.goto(new URL("/api/health", inspaUrl).href);
   // The event socket (#12), opened before ×3 runs, as the editor keeps it open.
   await page.evaluate(async () => {
     const w = window as unknown as { __frames: unknown[] };
