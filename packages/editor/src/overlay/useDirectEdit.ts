@@ -42,6 +42,11 @@ export interface DirectEdit {
 }
 
 /** The messages a frame's overlay sends back while its text is being edited. Call from the bridge's listener. */
+/** How long the frame has, once asked, to offer the text for editing before the host says why it can't. */
+export const DECLINE_MS = 4000;
+/** How long to wait for the frame's layers tree after the double-click. */
+export const TREE_MS = 15000;
+
 export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   const d = useRef(deps);
   d.current = deps;
@@ -58,6 +63,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     // let the host find where they are written (a `{title}` prop's literal at its call site); then begin.
     let asked = false;
     let answered = false;
+    let decline: ReturnType<typeof setTimeout> | undefined;
     const off = b.onMessage((m) => {
       if (m.type === "inspa:tree" && !asked) {
         const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
@@ -69,13 +75,17 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
           return undefined;
         };
         const node = find(m.nodes);
+        clearTimeout(noTree);
         if (!node) return (off(), notify("Couldn't find that element in the page to edit its text.", true));
         asked = true;
+        // The frame has DECLINE_MS from being asked (not from the gesture) to offer the text for editing.
+        decline = setTimeout(declined, DECLINE_MS);
         b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
         // The overlay selects on its next frame; ask once it has.
         setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
       } else if (m.type === "inspa:text-request" && m.src === src) {
         answered = true;
+        clearTimeout(decline);
         off();
         // The lookup can take seconds on a busy dev server (#1285): past 300 ms the selection says it is working (#1622).
         const text = textEditingOf(d.current.store);
@@ -107,9 +117,16 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         );
       }
     });
-    setTimeout(() => {
+    // A busy page (24 screens re-rendering, #1874) can take seconds to send its layers tree: wait for it up to
+    // TREE_MS, then say so rather than dropping the double-click without a word.
+    const noTree = setTimeout(() => {
+      if (asked) return;
       off();
-      if (!asked || answered) return;
+      notify("The page didn't answer in time to start editing its text; try again.", true);
+    }, TREE_MS);
+    function declined() {
+      off();
+      if (answered) return;
       // The frame didn't offer the text for editing (it isn't plain static text there): say why, from the host.
       void read(frameId, src, usage).then(
         (info) =>
@@ -122,10 +139,14 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
           ),
         (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
       );
-    }, 4000);
+    }
     // Page text goes only to a window that said hello.
-    b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
-    b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
+    const sent = b.post({ type: "inspa:hello", version: PROTOCOL_VERSION }) && b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
+    if (!sent) {
+      clearTimeout(noTree);
+      off();
+      notify("The page isn't ready to edit its text yet; try again in a moment.", true);
+    }
   };
 
   const onFrameMessage = (frameId: string, m: FrameMessage) => {
