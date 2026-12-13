@@ -1,6 +1,7 @@
 import { createDocStore } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
+import { ignoreFrameWindow } from "../api/source-rev.js";
 import { HOT_UPDATE_MESSAGE } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
 import { BOOT_MS, createDaemonSnapshots, RELOAD_TILE_DELAY_MS } from "./hostSnapshots.js";
@@ -108,6 +109,23 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
     post("inspa:ready", a);
     post("inspa:selection", a);
     expect(vOf(snaps.get("a"))).toBe("s-0");
+    snaps.dispose();
+  });
+
+  it("the hidden page-scan frame's readies and hot updates bump nothing and do not end the boot window", () => {
+    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
+    const snaps = createDaemonSnapshots(doc);
+    const asked = vi.fn();
+    snaps.subscribe(asked);
+    const scan = frameWindow();
+    const undo = ignoreFrameWindow(scan);
+    for (let i = 0; i < 4; i++) post("inspa:ready", scan); // one per page it scans
+    post(HOT_UPDATE_MESSAGE, scan);
+    expect(asked).not.toHaveBeenCalled();
+    const u = new URL(snaps.get("a") ?? "", "http://x");
+    expect(u.searchParams.get("v")).toBe("s-0");
+    expect(u.searchParams.get("cache")).toBe("only");
+    undo();
     snaps.dispose();
   });
 });
