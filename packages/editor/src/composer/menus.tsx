@@ -17,6 +17,8 @@ export interface PlusItem {
   label: string;
   key?: string;
   run: () => void;
+  /** A show/hide row (V3-08: "Show comments", C): a menuitemcheckbox whose aria-checked is this. */
+  checked?: boolean;
 }
 
 export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem[]; tools: readonly { id: string; name: string }[]; onConnect?: () => void }) {
@@ -25,9 +27,23 @@ export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem
       {/* V3-08 MO-CM-8 (#1310): one highlight pill glides between the rows (data-glide=list-hover). */}
       <GlideHover rows='[role^="menuitem"]' />
       {items.map((it) => (
-        <button key={it.id} type="button" role="menuitem" className="v-li" data-testid={`composer-plus-${it.id}`} onMouseDown={noBlur} onClick={it.run}>
+        <button
+          key={it.id}
+          type="button"
+          role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+          aria-checked={it.checked}
+          className="v-li"
+          data-testid={`composer-plus-${it.id}`}
+          onMouseDown={noBlur}
+          onClick={it.run}
+        >
           <span>{it.label}</span>
           {it.key && <span className="k2">{it.key}</span>}
+          {it.checked !== undefined && (
+            <svg className="ed-cmenu-check" viewBox="0 0 16 16" aria-hidden="true" data-on={it.checked ? "" : undefined}>
+              <path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
         </button>
       ))}
       {(tools.length > 0 || onConnect) && <div className="v-sep" role="separator" />}

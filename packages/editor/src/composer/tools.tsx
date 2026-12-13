@@ -4,10 +4,9 @@
  * composer is expanded the island folds to the active tool and opens on hover or keyboard focus.
  *
  * The buttons call the existing handlers and never bind the keys again: V and I stay `useOverlayKeys.ts`'s
- * (`setInteract`, OV-14, #487), the Draw keys `scene/CanvasDraw.tsx`'s (E16), C the
- * rail's (E08 PN-9: show or hide the comments, through `railCounts.startComment`), Space the canvas's.
- * Comment is a show/hide switch (role="switch", never pressed beside the active tool, #1192), left out while the host can't add a comment (never shown disabled). Space held
- * is the hand: the canvas marks itself `data-space` and the active tool's slot shows the hand until Space is let go.
+ * (`setInteract`, OV-14, #487), the Draw keys `scene/CanvasDraw.tsx`'s (E16), Space the canvas's.
+ * There is no Comment tool (V3-08 CM-2, #1310): C shows or hides comments, and the + menu's "Show comments" row does
+ * the same (Composer.tsx). Space held is the hand: the canvas marks itself `data-space` and the active tool's slot shows the hand until Space is let go.
  * Without an overlay store above (no live frames), there are no tools at all.
  */
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
@@ -15,8 +14,6 @@ import { OverlayContext } from "../overlay/selection.js";
 import { useView, useViewApi } from "../stores.js";
 import { TOOLS as DRAW_TOOLS } from "../scene/draw.js";
 import { DrawIcon } from "../scene/drawIcons.js";
-import { useStore } from "zustand";
-import { railCounts } from "../panels/counts.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
@@ -70,18 +67,6 @@ const HAND = (
   />
 );
 
-// A speech bubble: a comment pinned on what you click.
-const COMMENT = (
-  <path
-    d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 3 9.5z"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.3"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  />
-);
-
 const GLYPH: Record<ToolId, ReactElement> = {
   // An arrow pointer.
   select: <path d="M4 2.5l8 5.2-3.6.8 2 3.9-1.6.8-2-3.9L4 11.6z" fill="currentColor" />,
@@ -114,7 +99,6 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
   const drawLocked = useView((st) => st.drawLocked);
   // The Draw strip is the whole row: it stays while the card is open.
   const hidden = hiddenIn && draw === null;
-  const startComment = useStore(railCounts, (s) => s.startComment);
   const hand = useSpaceHand();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   const track = useRef<HTMLDivElement>(null);
@@ -158,8 +142,6 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
     );
   };
   const showDraw = canDraw;
-  const showComment = !!startComment;
-  const showComments = useView((st) => st.showComments);
   return (
     <div className="ed-tisl" data-testid="composer-tools-island" data-hidden={hidden ? "" : undefined} aria-hidden={hidden ? true : undefined} inert={hidden}>
       {draw !== null ? (
@@ -215,31 +197,6 @@ export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
               }}
             >
               <DrawIcon tool="draw" />
-            </button>
-          )}
-          {/* Comment C (E10 CM-2, E08 PN-9; V3-08: "C shows or hides comments", not a tool): a show/hide switch, so it is never
-              pressed or filled beside the active tool (#1192). Its glyph is struck through while the comments are hidden. */}
-          {showComment && (
-            <button
-              key="comment"
-              type="button"
-              role="switch"
-              aria-checked={showComments}
-              aria-label="Show comments"
-              className="v-ib"
-              {...tip("Show comments", "C")}
-              data-testid="composer-tool-comment"
-              data-off={showComments ? undefined : ""}
-              onMouseDown={keepComposer}
-              onClick={() => {
-                done();
-                startComment();
-              }}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                {COMMENT}
-                {!showComments && <path d="M2.5 2.5l11 11" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />}
-              </svg>
             </button>
           )}
         </div>

@@ -103,7 +103,7 @@ export function Rail() {
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
   // C: show or hide the comments on the canvas (a plain toggle; a new one is made from the selected object).
-  // The composer's Comment button calls the same action through railCounts.startComment.
+  // The composer's + menu row Show comments (C) calls the same action through railCounts.startComment (#1310).
   useEffect(() => {
     const start = () => view.getState().toggleComments();
     const onKey = (e: globalThis.KeyboardEvent) => {

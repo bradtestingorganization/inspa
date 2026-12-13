@@ -32,6 +32,7 @@ import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { driftOf, OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { runView, type RunView } from "../runs/checkView.js";
+import { railCounts } from "../panels/counts.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
 import { drawnContext } from "../scene/draw.js";
@@ -304,6 +305,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
   // In draw mode the composer shows only the drawn layers' chips: no screen or element targets.
   const drawing = useView((v) => v.draw !== null);
+  const startComment = useStore(railCounts, (s) => s.startComment);
+  const showComments = useView((v) => v.showComments);
   const [composeTarget, setComposeTarget] = useState<PromptTarget | null>(null);
   const targets = useMemo(
     () =>
@@ -746,6 +749,17 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
             }),
         );
       }),
+    });
+
+  // V3-08 CM-2 (#1310): there is no Comment tool; C shows or hides comments, and so does this row (the rail's action,
+  // through railCounts.startComment). Left out while the host can't add a comment, never shown disabled.
+  if (startComment)
+    plusItems.push({
+      id: "comments",
+      label: "Show comments",
+      key: "C",
+      checked: showComments,
+      run: closeThen(startComment),
     });
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {

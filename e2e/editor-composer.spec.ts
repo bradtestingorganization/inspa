@@ -177,29 +177,44 @@ test("V3-08 reduced motion: the tool pill jumps to the tool, no glide", async ({
   expect(Math.abs(p!.x - t!.x)).toBeLessThanOrEqual(1);
   await page.getByTestId("composer-tool-select").click();
 });
-test("CM-2 Comment C is a toggle (on by default), like C; Space held shows the hand", async ({ page }, info) => {
+// V3-08 CM-2 (#1310): there is no Comment tool; C shows or hides comments, and the + menu's "Show comments" row does too.
+const commentsRow = async (page: Page) => {
+  await page.getByTestId("composer-plus").click();
+  const row = page.getByTestId("composer-plus-menu").getByTestId("composer-plus-comments");
+  await expect(row).toBeVisible();
+  return row;
+};
+const closeMenu = async (page: Page) => {
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+};
+
+test("CM-2 no Comment tool: the + menu's Show comments (C) row toggles the comments (on by default), like C; Space held shows the hand", async ({ page }, info) => {
   for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
-    const comment = page.getByTestId("composer-tool-comment");
-    await expect(comment).toHaveAttribute("data-tip", "Show comments");
-    await expect(comment).toHaveAttribute("data-tip-key", "C");
-    await expect(comment).toHaveAttribute("aria-label", "Show comments");
-    // A show/hide switch, never pressed beside the active tool (#1192).
-    await expect(comment).toHaveAttribute("role", "switch");
-    await expect(comment).toHaveAttribute("aria-checked", "true");
-    await expect(comment).not.toHaveAttribute("aria-pressed");
+    await expect(page.getByTestId("composer-tool-comment")).toHaveCount(0);
+    let row = await commentsRow(page);
+    await expect(row).toHaveAttribute("role", "menuitemcheckbox");
+    await expect(row).toContainText("Show comments");
+    await expect(row.locator(".k2")).toHaveText("C");
+    await expect(row).toHaveAttribute("aria-checked", "true");
     await page.screenshot({
       path: info.outputPath(`composer-comment-on-${theme}.png`),
     });
-    await comment.click();
-    await expect(comment).toHaveAttribute("aria-checked", "false");
+    await row.click();
+    await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
+    row = await commentsRow(page);
+    await expect(row).toHaveAttribute("aria-checked", "false");
     await page.screenshot({
       path: info.outputPath(`composer-comment-off-${theme}.png`),
     });
+    await closeMenu(page);
     // C does the same from the canvas.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("c");
-    await expect(comment).toHaveAttribute("aria-checked", "true");
+    row = await commentsRow(page);
+    await expect(row).toHaveAttribute("aria-checked", "true");
+    await closeMenu(page);
 
     // Space held: the active tool's slot (Select) is the hand, in ink; let go, Select again. No slot moves.
     const select = page.getByTestId("composer-tool-select");
@@ -219,15 +234,19 @@ test("CM-2 Comment C is a toggle (on by default), like C; Space held shows the h
   }
 });
 
-test("CM-2 Comment steps aside with the tools while the card is open and comes back with them", async ({ page }) => {
+test("CM-2 the tools step aside while the card is open and come back with them; Show comments stays in the + menu", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByTestId("composer-tools-island")).toHaveAttribute("data-hidden", "");
-  await expect(page.getByTestId("composer-tool-comment")).toBeHidden();
+  const row = await commentsRow(page);
+  await row.click();
+  await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
+  await expect(await commentsRow(page)).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-tool-comment")).toBeVisible();
-  await page.getByTestId("composer-tool-comment").click();
-  await expect(page.getByTestId("composer-tool-comment")).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-tools-island")).not.toHaveAttribute("data-hidden", "");
+  await expect(page.getByTestId("composer-tool-select")).toBeVisible();
 });
 
 test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile, 44 x 30 in a 38 px row", async ({ page }, info) => {

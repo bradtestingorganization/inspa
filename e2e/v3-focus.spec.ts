@@ -412,25 +412,25 @@ const pressedTools = (page: Page) =>
     Array.from(document.querySelectorAll<HTMLElement>('[data-testid="composer-tools-island"] [aria-pressed="true"]')).map((b) => b.dataset.testid),
   );
 
-test("#1192 AC1: at rest exactly one tool is pressed (Select); Interact moves it; the Comment switch is never pressed", async ({ page }, info) => {
+// V3-08 CM-2 (#1310): there is no Comment tool; whether comments show is read from the + menu's Show comments row.
+const commentsShown = async (page: Page) => {
+  await page.getByTestId("composer-plus").click();
+  const checked = await page.getByTestId("composer-plus-comments").getAttribute("aria-checked");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  return checked;
+};
+
+test("#1192 AC1: at rest exactly one tool is pressed (Select); Interact moves it; there is no Comment tool", async ({ page }, info) => {
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await open(page);
-    const comment = page.getByTestId("composer-tool-comment");
-    await expect(comment).toHaveAttribute("role", "switch");
-    await expect(comment).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("composer-tool-comment")).toHaveCount(0);
     expect(await pressedTools(page)).toEqual(["composer-tool-select"]);
-    // Filled: the pressed tool sits on the ink pill and has no fill of its own; Comment has none either.
-    const fills = await page.evaluate(() =>
-      ["composer-tool-select", "composer-tool-comment"].map((id) => getComputedStyle(document.querySelector(`[data-testid="${id}"]`)!).backgroundColor),
-    );
-    expect(fills).toEqual(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"]);
+    // Filled: the pressed tool sits on the ink pill and has no fill of its own.
+    expect(await page.getByTestId("composer-tool-select").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
     await page.getByTestId("composer-tools").screenshot({ path: info.outputPath(`tools-rest-${theme}.png`) });
-    await comment.click();
-    await expect(comment).toHaveAttribute("aria-checked", "false");
-    expect(await pressedTools(page)).toEqual(["composer-tool-select"]);
-    await page.getByTestId("composer-tools").screenshot({ path: info.outputPath(`tools-comments-hidden-${theme}.png`) });
-    await comment.click();
     await page.mouse.click(700, 60);
     await page.keyboard.press("i");
     await expect.poll(() => pressedTools(page)).toEqual(["composer-tool-interact"]);
@@ -471,10 +471,11 @@ test("#1192 AC2: select an element, P keeps the selection; one Esc is back to Se
     // C (comments shown or hidden) is not a tool: the selection stays and nothing else is pressed.
     await selectPill(page);
     await page.keyboard.press("c");
-    await expect(page.getByTestId("composer-tool-comment")).toHaveAttribute("aria-checked", "false");
     await expect(sel).toHaveCount(1);
     expect(await pressedTools(page)).toEqual(["composer-tool-select"]);
+    expect(await commentsShown(page)).toBe("false");
     await page.keyboard.press("c");
+    expect(await commentsShown(page)).toBe("true");
   }
 });
 

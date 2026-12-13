@@ -67,7 +67,7 @@ export function InlineComment() {
   const leave = () => view.getState().openComment(null);
   // Cancel and Esc: the draft goes; focus goes back to where it came from.
   const cancel = () => {
-    const back = came.current?.isConnected ? came.current : document.querySelector<HTMLElement>('[data-testid="composer-tool-comment"]');
+    const back = came.current?.isConnected ? came.current : document.querySelector<HTMLElement>('[data-testid="composer-input"]');
     leave();
     back?.focus();
   };

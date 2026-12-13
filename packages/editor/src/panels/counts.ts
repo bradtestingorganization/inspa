@@ -17,7 +17,7 @@ export interface RailCounts {
   requestCompose: () => void;
   /**
    * C's action (E08 PN-9), set by the rail while the host can add a comment: open Comments with its field focused. The
-   * composer's Comment tool (E10 CM-2) calls the same handler; null, and the tool is left out.
+   * composer's + menu row Show comments (V3-08 CM-2, #1310) calls the same handler; null, and the row is left out.
    */
   startComment: (() => void) | null;
   setStartComment: (fn: (() => void) | null) => void;

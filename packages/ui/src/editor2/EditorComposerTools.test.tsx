@@ -1,6 +1,7 @@
-// The composer's Comment toggle and the Space hand (#609, master doc › E10 Composer CM-2), mounted in a real Editor under
-// jsdom. Comment C is a toggle that calls the rail's C handler (comments shown or hidden on the canvas), shown
-// only while the host can add a comment; Space held over the canvas shows the hand in the active tool's slot.
+// The composer's comments row and the Space hand (#609, #1310, master doc › V3-08 Composer CM-2), mounted in a real Editor
+// under jsdom. There is no Comment tool: the + menu's "Show comments" row (C) calls the rail's C handler (comments shown or
+// hidden on the canvas), shown only while the host can add a comment; Space held over the canvas shows the hand in the
+// active tool's slot.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type EditorCommands, type Frame } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,28 +34,50 @@ const canComment: EditorCommands = {
   panels: { loadNotes: async () => [], addNote: async () => ({ id: "n1", n: 1, text: "", resolved: false }) },
 } as unknown as EditorCommands;
 
-describe("the composer's Comment toggle and hand (E10 CM-2)", () => {
-  it("is left out while the host can't add a comment", () => {
+const openPlus = async () => {
+  // The + chip is on the open composer's controls row.
+  if (!screen.queryByTestId("composer-plus")) {
+    const input = screen.getByTestId("composer-input");
+    await act(async () => {
+      input.focus();
+      fireEvent.focus(input);
+      fireEvent.mouseDown(input);
+    });
+  }
+  await act(async () => fireEvent.click(screen.getByTestId("composer-plus")));
+  return screen.getByTestId("composer-plus-menu");
+};
+
+describe("the composer's comments row and hand (V3-08 CM-2, #1310)", () => {
+  it("has no Comment tool, and no comments row while the host can't add a comment", async () => {
     mount({} as EditorCommands);
     expect(screen.queryByTestId("composer-tool-select")).toBeTruthy();
     expect(screen.queryByTestId("composer-tool-comment")).toBeNull();
+    await openPlus();
+    expect(screen.queryByTestId("composer-plus-comments")).toBeNull();
   });
 
-  it("comes last, reads 'Show comments (C)', and is a switch (never pressed beside the tool) that toggles the comments like C (on by default)", async () => {
+  it("the tools segment is Select, Interact, Draw; the + menu's 'Show comments (C)' row is a checkbox that toggles the comments like C (on by default)", async () => {
     mount(canComment);
-    const comment = screen.getByTestId("composer-tool-comment");
-    expect(comment.getAttribute("data-tip")).toBe("Show comments");
-    expect(comment.getAttribute("role")).toBe("switch");
-    expect(comment.hasAttribute("aria-pressed")).toBe(false);
-    expect(screen.getByTestId("composer-tools").querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
-    expect(comment.getAttribute("data-tip-key")).toBe("C");
+    expect(screen.queryByTestId("composer-tool-comment")).toBeNull();
     const ids = [...screen.getByTestId("composer-tools").querySelectorAll("button")].map((b) => b.dataset.testid);
-    expect(ids.at(-1)).toBe("composer-tool-comment");
-    expect(comment.getAttribute("aria-checked")).toBe("true");
-    await act(async () => fireEvent.click(comment));
-    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-checked")).toBe("false");
+    expect(ids).toEqual(["composer-tool-select", "composer-tool-interact", "composer-tool-draw"]);
+    expect(screen.getByTestId("composer-tools").querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
+    await openPlus();
+    const row = screen.getByTestId("composer-plus-comments");
+    expect(row.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(row.textContent).toContain("Show comments");
+    expect(row.textContent).toContain("C");
+    expect(row.getAttribute("aria-checked")).toBe("true");
+    await act(async () => fireEvent.click(row));
+    // A pick closes the menu; reopened, the row reads the comments hidden.
+    expect(screen.queryByTestId("composer-plus-menu")).toBeNull();
+    await openPlus();
+    expect(screen.getByTestId("composer-plus-comments").getAttribute("aria-checked")).toBe("false");
+    await act(async () => fireEvent.click(screen.getByTestId("composer-plus")));
     await act(async () => fireEvent.keyDown(document.body, { key: "c", code: "KeyC" }));
-    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-checked")).toBe("true");
+    await openPlus();
+    expect(screen.getByTestId("composer-plus-comments").getAttribute("aria-checked")).toBe("true");
   });
 
   it("shows the hand in the active tool's slot while Space is held over the canvas", async () => {
