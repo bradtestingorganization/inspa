@@ -4,12 +4,23 @@ from __future__ import annotations
 import io
 import os
 import sys
+import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ci_metrics as cm  # noqa: E402
+
+_ENV = mock.patch.dict(os.environ, {"INSPA_CI_METRICS_NO_CACHE": "1"})  # fixtures reuse run ids: no shared cache
+
+
+def setUpModule():
+    _ENV.start()
+
+
+def tearDownModule():
+    _ENV.stop()
 
 
 def run(rid, sha, conclusion, created, started, updated, attempt=1):
@@ -812,6 +823,121 @@ class RunnerMinutes(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertIn("actions/runs/109/jobs", calls[0])
         self.assertIn("over the newest 3 runs", out.getvalue())
+
+class Quota(unittest.TestCase):
+    """#1957: ci_metrics estimates its REST calls, refuses under the shared floor, and caches finished runs' jobs."""
+
+    RUNS = [dict(GREEN_D, id=200 + i, created_at=T(i)) for i in range(5)]
+
+    def setUp(self):
+        self.calls = []
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = tmp.name
+
+    def gh(self, runs=None):
+        def gh(method, path, body=None, ok404=False):
+            self.calls.append(path)
+            if "/jobs" in path:
+                return {"jobs": [job("check", "success", T(0), T(6))]}
+            return {"workflow_runs": self.RUNS if runs is None else runs}
+        return gh
+
+    def run_main(self, argv, quota=None, cache=False, runs=None):
+        out, err = io.StringIO(), io.StringIO()
+        env = {"INSPA_CI_METRICS_CACHE": self.cache} if cache else {}
+        with mock.patch.object(cm.board, "gh", self.gh(runs)), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.dict(cm.board.QUOTA, quota or {"remaining": None, "reset": None}), \
+                mock.patch.dict(os.environ, env), redirect_stdout(out), redirect_stderr(err):
+            if cache:
+                os.environ.pop("INSPA_CI_METRICS_NO_CACHE", None)
+            code = cm.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def jobs_calls(self):
+        return [p for p in self.calls if "/jobs" in p]
+
+    def test_prints_the_estimate_before_reading_jobs(self):
+        code, _, err = self.run_main(["--days", "1", "--jobs"])
+        self.assertEqual(code, 0)
+        self.assertIn("estimate 5 REST calls for jobs and logs (5 jobs reads, 0 cached; 0 log reads)", err)
+        self.assertIn("ci_metrics: 6 REST calls made", err)  # one list page + five jobs reads
+
+    def test_reds_count_a_log_read_per_red_run(self):
+        runs = [dict(RED_B, id=300 + i, created_at=T(i)) for i in range(2)]
+        _, _, err = self.run_main(["--days", "1", "--reds"], runs=runs)
+        # the PR runs' 2 jobs reads, and (the stub serves the same list for main-e2e, all red but not on main) 2 logs
+        self.assertIn("(2 jobs reads, 0 cached; 2 log reads)", err)
+
+    def test_refuses_under_the_floor_with_the_reset_time_and_reads_no_jobs(self):
+        reset = 1797126840  # 2026-12-13T01:54:00Z
+        code, out, err = self.run_main(["--days", "1", "--jobs"], quota={"remaining": 900, "reset": reset})
+        self.assertEqual(code, 3)
+        self.assertEqual(out, "")
+        self.assertEqual(self.jobs_calls(), [])
+        line = err.strip().splitlines()[-1]
+        self.assertIn("refusing: GitHub REST quota at 900", line)
+        self.assertIn("resets at 01:54 UTC", line)
+        self.assertIn("--force-quota", line)
+
+    def test_refuses_when_the_estimate_would_cross_the_floor(self):
+        code, _, _ = self.run_main(["--days", "1", "--jobs"], quota={"remaining": 1004, "reset": 1797126840})
+        self.assertEqual(code, 3)
+        code, _, _ = self.run_main(["--days", "1", "--jobs"], quota={"remaining": 1005, "reset": 1797126840})
+        self.assertEqual(code, 0)
+
+    def test_force_quota_reads_anyway(self):
+        code, out, _ = self.run_main(["--days", "1", "--jobs", "--force-quota"],
+                                     quota={"remaining": 900, "reset": 1797126840})
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.jobs_calls()), 5)
+        self.assertIn("5 completed", out)
+
+    def test_compare_refuses_too(self):
+        code, _, err = self.run_main(["--compare", "2026-12-10T10:30:00Z", "--days", "1", "--jobs"],
+                                     quota={"remaining": 900, "reset": 1797126840})
+        self.assertEqual(code, 3)
+        self.assertEqual(self.jobs_calls(), [])
+        self.assertIn("refusing", err)
+
+    def test_jobs_honours_max_runs(self):
+        code, out, _ = self.run_main(["--days", "1", "--jobs", "--max-runs", "3"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.jobs_calls(), [f"repos/o/r/actions/runs/{i}/jobs?per_page=100" for i in (204, 203, 202)])
+        self.assertIn("jobs read for the newest 3 of 5 PR runs, --max-runs 3", out)
+
+    def test_a_second_run_reads_only_jobs_it_has_not_cached(self):
+        _, first, _ = self.run_main(["--days", "1", "--jobs"], cache=True)
+        self.assertEqual(len(self.jobs_calls()), 5)
+        self.calls.clear()
+        _, second, err = self.run_main(["--days", "1", "--jobs"], cache=True)
+        self.assertEqual(self.jobs_calls(), [])
+        self.assertIn("(0 jobs reads, 5 cached; 0 log reads)", err)
+        self.assertIn("ci_metrics: 1 REST calls made", err)
+        self.assertEqual(first, second)
+        # A new run in the window: only it is read.
+        self.calls.clear()
+        self.run_main(["--days", "1", "--jobs"], cache=True, runs=[*self.RUNS, dict(GREEN_D, id=299, created_at=T(9))])
+        self.assertEqual(self.jobs_calls(), ["repos/o/r/actions/runs/299/jobs?per_page=100"])
+
+    def test_cache_is_keyed_by_attempt_and_skips_unfinished_jobs(self):
+        with mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.dict(os.environ, {"INSPA_CI_METRICS_CACHE": self.cache}):
+            os.environ.pop("INSPA_CI_METRICS_NO_CACHE", None)
+            with mock.patch.object(cm.board, "gh", self.gh()):
+                cm.fetch_jobs(7, 1)
+                cm.fetch_jobs(7, 1)
+                cm.fetch_jobs(7, 2)  # a rerun: a new attempt is read again
+                cm.fetch_jobs(7)  # no attempt known (--spec-durations): never cached
+                cm.fetch_jobs(7)
+            self.assertEqual(len(self.jobs_calls()), 4)
+            running = {"jobs": [dict(job("check", None, T(0), None), status="in_progress")]}
+            with mock.patch.object(cm.board, "gh", lambda *a, **k: self.calls.append(a[1]) or running):
+                cm.fetch_jobs(8, 1)
+                cm.fetch_jobs(8, 1)
+            self.assertEqual(len(self.jobs_calls()), 6)
+            self.assertEqual(sorted(os.listdir(self.cache)), ["o_r-7-1.json", "o_r-7-2.json"])
+
 
 if __name__ == "__main__":
     unittest.main()
