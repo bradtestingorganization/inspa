@@ -1,4 +1,4 @@
-// The no-churn checker (e2e/token-churn.mjs, TK-fx #1529): an identity writer passes on every token fixture, and
+// The no-churn checker (e2e/token-churn.mjs, TK-fx #1529 and TK-fx2 #1691): an identity writer passes on every token fixture, and
 // writers that reformat, reorder or rename fail with that label. editOnly accepts a one-value edit and nothing more.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,12 +16,13 @@ const BAD = {
   // Swaps the first two token declarations (a writer that sorts or rebuilds from a map).
   reorder: (text) => {
     const lines = text.split("\n");
-    const i = lines.findIndex((l) => /^\s*(--[\w-]+\s*:|"[^"]+"\s*:\s*\{\s*"\$type")/.test(l));
+    // A CSS declaration, a JSON token (`$type` or `$value` first), or a resolver context (`"light": [{ "$ref" … }]`).
+    const i = lines.findIndex((l) => /^\s*(--[\w-]+\s*:|"[^"]+"\s*:\s*\{\s*"\$(type|value)"|"[^"]+"\s*:\s*\[\{\s*"\$ref")/.test(l));
     [lines[i], lines[i + 1]] = [lines[i + 1], lines[i]];
     return lines.join("\n");
   },
-  // Renames the first token (a writer that normalizes names).
-  rename: (text) => text.replace(/--color-brand-500|"500"/, (m) => (m.startsWith("--") ? "--color-brand-five" : '"five"')),
+  // Renames the first token (a writer that normalizes names); in a resolver file, the first context.
+  rename: (text) => text.replace(/--color-brand-500|"500"|"light"/, (m) => (m.startsWith("--") ? "--color-brand-five" : '"five"')),
 };
 
 describe("roundTrip", () => {

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
-import type { AgentAdapter, EditTask } from "./agent/types.js";
+import type { AgentAdapter, EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import { describeDirection } from "./plan.js";
 import { cleanupVariants, createVariants, liveVariantIds, moreLikeVariant, regenerateVariant, variantPatch } from "./variants.js";
@@ -30,7 +30,10 @@ function mockStarter() {
 }
 
 function branches(repo: string): string[] {
-  return git(repo, "branch", "--format=%(refname:short)").split("\n").filter((b) => b.startsWith("inspa/")).sort();
+  return git(repo, "branch", "--format=%(refname:short)")
+    .split("\n")
+    .filter((b) => b.startsWith("inspa/"))
+    .sort();
 }
 
 function worktrees(repo: string): string[] {
@@ -114,9 +117,9 @@ describe("regenerateVariant (Retry, #444)", () => {
     const dev = mockStarter();
     const set = await threeOptions(dev.start);
     const failing: AgentAdapter = { name: "boom", run: async () => Promise.reject(new Error("agent exploded")) };
-    await expect(
-      regenerateVariant({ root: repo, variants: set, id: set[0]!.id, task, agent: failing, startDevServer: dev.start }),
-    ).rejects.toThrow(/Retry of option A failed: .*agent exploded/);
+    await expect(regenerateVariant({ root: repo, variants: set, id: set[0]!.id, task, agent: failing, startDevServer: dev.start })).rejects.toThrow(
+      /Retry of option A failed: .*agent exploded/,
+    );
     expect(existsSync(set[0]!.worktree)).toBe(true);
     expect(branches(repo)).toEqual(["inspa/stand-out-a", "inspa/stand-out-b", "inspa/stand-out-c"]);
     expect(dev.stopped).toEqual([]);
@@ -186,9 +189,7 @@ describe("moreLikeVariant (More like this, #444)", () => {
   it("refuses when there is nothing else to replace", async () => {
     const dev = mockStarter();
     const set = await createVariants({ root: repo, n: 1, slug: "solo", task, agent: new FakeAgent(), startDevServer: dev.start });
-    await expect(moreLikeVariant({ root: repo, variants: set, id: set[0]!.id, task, agent: new FakeAgent() })).rejects.toThrow(
-      /no other options/,
-    );
+    await expect(moreLikeVariant({ root: repo, variants: set, id: set[0]!.id, task, agent: new FakeAgent() })).rejects.toThrow(/no other options/);
     await cleanupVariants({ root: repo, variants: set });
   });
 });

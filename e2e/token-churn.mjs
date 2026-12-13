@@ -1,6 +1,7 @@
-// The no-churn checker for token writers (TK-fx, #1529; master doc › PM-Specs-TK). TK-1 (#1505) reads, edits and
-// writes tokens back in Tailwind v4 @theme, CSS custom properties and W3C token JSON; writing must never churn the
-// file. Two checks, each over the file's text:
+// The no-churn checker for token writers (TK-fx, #1529; TK-fx2, #1691; master doc › PM-Specs-TK). TK-1 (#1505)
+// reads, edits and writes tokens back in Tailwind v4 @theme, CSS custom properties and W3C token JSON, and TK-6/TK-7
+// (#1694, #1695) in DTCG 2025.10 and Resolver Module files; writing must never churn the file. Two checks, each over
+// the file's text:
 // - roundTrip: a file read and written back with no edit is byte-identical.
 // - editOnly: one token edit changes exactly one line, and on it only the value (the rest of the line, every other
 //   line, the order and the names stay).
@@ -14,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const TOKEN_FIXTURES = ["tokens-tailwind4", "tokens-cssvars", "tokens-json"];
+export const TOKEN_FIXTURES = ["tokens-tailwind4", "tokens-cssvars", "tokens-json", "tokens-dtcg2025", "tokens-resolver"];
 export const FIXTURES_DIR = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
 /** The names a token file declares, in order: CSS custom properties (`--x:`) and JSON keys (`"x":`). */
