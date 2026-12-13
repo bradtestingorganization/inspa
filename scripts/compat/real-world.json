@@ -131,7 +131,7 @@
     },
     {
       "name": "tailwind-landing-page",
-      "$comment": "C07 HTML/CSS (#1523): one hand-written page, index.html at the repo's root, no build step and no package.json, with Tailwind 2 and jQuery from CDNs. Replaces startbootstrap-agency, whose pages are built from Pug into dist/, so a direct edit of the served HTML is not an edit of its source. `dev` is a pinned plain static server for the routes stage; the canvas stage starts inspa in the folder with no --url, so Inspa serves it and stamps each element's source from the HTML on disk, as it does for a designer.",
+      "$comment": "C07 HTML/CSS (#1523): one hand-written page, index.html at the repo's root, no build step and no package.json, with Tailwind 2 and jQuery from CDNs. Replaces startbootstrap-agency, whose pages are built from Pug into dist/, so a direct edit of the served HTML is not an edit of its source. `dev` is a pinned plain static server for the routes stage; the canvas stage starts inspa in the folder with no --url, so Inspa serves it and stamps each element's source from the HTML on disk, as it does for a designer. Verified 13 Dec on main 33c617e2 (local real run): routes ok, click-to-source 1/1 exact, the direct edit landed in index.html, both prompts landed in index.html.",
       "repo": "https://github.com/tailwindtoolbox/Landing-Page",
       "sha": "545f89eb26e0997d7cdd15fe77dda35df73e575a",
       "licence": "MIT",
@@ -146,7 +146,7 @@
         "elements": [{ "id": "hero", "selector": "h1:text-is(\"Main Hero Message to sell yourself!\")", "source": "index.html:76:11" }],
         "edit": { "element": "hero", "text": "Design the real thing", "file": "index.html" }
       },
-      "verified": false
+      "verified": true
     },
     {
       "name": "shadcn-admin",
