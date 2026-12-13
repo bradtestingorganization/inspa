@@ -10,17 +10,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FAKE_USAGE, FakeAgent } from "./agent/fake.js";
-import type { EditTask } from "./agent/types.js";
+import type { EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
-import {
-  applyStep,
-  checkpoint,
-  createSession,
-  handEditedFiles,
-  SessionConflictError,
-  undo,
-  type Session,
-} from "./session/session.js";
+import { applyStep, checkpoint, createSession, handEditedFiles, SessionConflictError, undo, type Session } from "./session/session.js";
 import { readStepShots } from "./session/shots.js";
 import { cleanupVariants, continueWithVariant, createVariants, liveVariantIds, variantPatch } from "./variants.js";
 
@@ -203,7 +195,11 @@ describe("continueWithVariant (#208)", () => {
       variant: variants[0]!,
       variants,
       prompt: task.prompt,
-      shots: { screenshot: async () => { throw new Error("no browser"); } },
+      shots: {
+        screenshot: async () => {
+          throw new Error("no browser");
+        },
+      },
     });
     expect(s.cur).toBe(1);
     const [m] = await readStepShots(s);

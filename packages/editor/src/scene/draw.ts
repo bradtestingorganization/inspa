@@ -53,15 +53,18 @@ export function absOrigin(scene: Scene, id: string): Pt {
 
 const contains = (r: Rect, p: Pt) => p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
 
-/** The topmost layer under `p` (the last child wins; a layer's children are checked before it). Hidden layers are skipped. */
-export function hitTest(scene: Scene, p: Pt, within: string | null = null, origin: Pt = { x: 0, y: 0 }, pad = 0): string | null {
+/**
+ * The topmost layer under `p` (the last child wins; a layer's children are checked before it). Hidden layers are skipped;
+ * with `skipLocked`, so are locked ones and what they hold (a click on the canvas can't pick them; Layers still can).
+ */
+export function hitTest(scene: Scene, p: Pt, within: string | null = null, origin: Pt = { x: 0, y: 0 }, pad = 0, skipLocked = false): string | null {
   const kids = scene.children[within ?? ""] ?? [];
   for (let i = kids.length - 1; i >= 0; i--) {
     const l = scene.layers[kids[i]!];
-    if (!l || l.hidden) continue;
+    if (!l || l.hidden || (skipLocked && l.locked)) continue;
     const r = { x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h };
     if (l.kind === "frame") {
-      const inner = hitTest(scene, p, l.id, r, pad);
+      const inner = hitTest(scene, p, l.id, r, pad, skipLocked);
       if (inner) return inner;
     }
     // A thin stroke is hard to hit: its box is padded.

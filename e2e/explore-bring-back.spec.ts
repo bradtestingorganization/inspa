@@ -47,15 +47,45 @@ const repoState = () => ({
 const frame = (page: Page, id: string) => page.locator(`[data-frame="explore:${id}"]`);
 const pile = (page: Page) => page.locator('[data-frame="s1"]').getByTestId("explore-pile");
 
+/**
+ * Wheels the canvas by (dx, dy) from mid-screen and waits on signals, never wall time: the camera trace (CS-1's test
+ * hook, window.__inspaCameraTrace) records the wheel's move, and the world layer is painted at that move's camera
+ * (the writer paints on the next frame). A loaded runner can take as long as it needs; an idle one doesn't wait.
+ */
+async function wheelPan(page: Page, dx: number, dy: number) {
+  const lastMove = () =>
+    page.evaluate(() => {
+      const moves = (window as unknown as { __inspaCameraTrace?: () => { t: number }[] }).__inspaCameraTrace?.() ?? [];
+      return moves.at(-1)?.t ?? -1;
+    });
+  const before = await lastMove();
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(dx, dy);
+  await expect.poll(lastMove, { message: "the wheel's move lands in the camera trace" }).toBeGreaterThan(before);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          type Move = { to: { x: number; y: number; zoom: number } };
+          const moves = (window as unknown as { __inspaCameraTrace?: () => Move[] }).__inspaCameraTrace?.() ?? [];
+          const to = moves.at(-1)?.to;
+          const world = document.querySelector<HTMLElement>('[data-testid="editor-world"]');
+          // The writer sets `translate(xpx, ypx) scale(zoom)`; the browser may reformat the numbers, so compare them.
+          const [x = Number.NaN, y = Number.NaN, zoom = Number.NaN] = (world?.style.transform.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+          return !!to && Math.abs(x - to.x) < 0.5 && Math.abs(y - to.y) < 0.5 && Math.abs(zoom - to.zoom) < 1e-4;
+        }),
+      { message: "the world layer is painted at the camera's latest move" },
+    )
+    .toBe(true);
+}
+
 /** Pans the canvas until `f`'s top is mid-screen. */
 async function panTo(page: Page, f: ReturnType<Page["locator"]>) {
   for (let i = 0; i < 10; i++) {
     const b = (await f.boundingBox())!;
     const [dx, dy] = [b.x + Math.min(b.width / 2, 300) - 720, b.y - 250];
     if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
-    await page.mouse.move(720, 450);
-    await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
-    await page.waitForTimeout(200);
+    await wheelPan(page, Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
   }
 }
 
@@ -67,9 +97,7 @@ async function hoverFrame(page: Page, id: string) {
     const b = (await f.boundingBox())!;
     const [dx, dy] = [b.x + b.width / 2 - 720, b.y - 250];
     if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
-    await page.mouse.move(720, 450);
-    await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
-    await page.waitForTimeout(200);
+    await wheelPan(page, Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
   }
   const bb = (await f.boundingBox())!;
   await page.mouse.move(bb.x + bb.width / 2, bb.y + Math.min(bb.height / 2, 200));

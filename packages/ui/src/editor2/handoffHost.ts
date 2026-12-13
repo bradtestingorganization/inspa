@@ -63,10 +63,16 @@ export function handoffCommands(api: InspaApi, store: SessionStore): Pick<Editor
         if (!out.ok) throw new Error("error" in out && out.error ? out.error : "The zip couldn't be made");
         return { text: "Saved the zip" };
       }
-      const r = await api.sessionHandoff!({ exclude, ...(notes ? { notes } : {}) });
-      const h = r.handoff as typeof r.handoff & { compareUrl?: string };
-      if (h.prUrl) return { text: "Sent to dev", url: h.prUrl, urlLabel: "See the pull request" };
-      if (h.compareUrl) return { text: "Sent to dev: one more click opens the request", url: h.compareUrl, urlLabel: "Open draft PR" };
+      const r = await api.sessionHandoff!({ exclude, ...(notes ? { notes } : {}), ...(kind === "push" ? { push: true } : {}) });
+      const h = r.handoff as typeof r.handoff & { compareUrl?: string; pushed?: true };
+      if (kind === "push") {
+        // Push ("I ship code" only, so git words are fine): the branch is on the remote, the pull request one click away.
+        if (h.pushed) return { text: `Branch pushed: ${h.branch}`, ...(h.compareUrl ? { url: h.compareUrl, urlLabel: "Open pull request" } : {}) };
+        return { text: h.manualReason ?? `Saved on ${h.branch}`, ...(h.manualSteps ? { manual: h.manualSteps } : {}) };
+      }
+      if (h.prUrl) return { text: "Sent to dev", url: h.prUrl, urlLabel: "See what the engineers see" };
+      // Send to dev is seen without "I ship code" too, so no git words here (Decisions › No git words, #722).
+      if (h.compareUrl) return { text: "Sent to dev: one more click opens the request", url: h.compareUrl, urlLabel: "Open the request" };
       return { text: h.manualReason ?? `Saved on ${h.branch}`, ...(h.manualSteps ? { manual: h.manualSteps } : {}) };
     },
     ...(api.createTicket

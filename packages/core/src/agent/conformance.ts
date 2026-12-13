@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parsePlan, PlanParseError, planVariants, type PlanRequest } from "../plan.js";
 import { FAKE_WIDER_HINT } from "./fake.js";
-import { WIDER_MARKER } from "./mode.js";
+import { WIDER_MARKER } from "@inspa/agents";
 import { isInside } from "@inspa/agents";
 import { isWellFormedUsage } from "@inspa/agents";
 import type { AgentAdapter, EditImage, EditTask, RunOptions } from "./types.js";
@@ -284,7 +284,10 @@ export function describeAgentConformance(name: string, makeAgent: MakeConformanc
       expect(result.summary).toContain("Needed a wider search");
       expect(result.summary).not.toContain(WIDER_MARKER);
       expect(result.changedFiles).toContain("src/App.tsx");
-      expect(statuses.some((s) => /wider search/i.test(s)), "progress says why it runs again").toBe(true);
+      expect(
+        statuses.some((s) => /wider search/i.test(s)),
+        "progress says why it runs again",
+      ).toBe(true);
       expect(isWellFormedUsage(result.usage), JSON.stringify(result.usage)).toBe(true);
       if (h.prompts) {
         expect(h.prompts, "one scoped run, then one open run").toHaveLength(2);
