@@ -84,9 +84,13 @@ fail there by design; what matters is that a change shows as a diff.
 
 #### DOM snapshots
 
-For a task with `dom` checks, after the run its copy of the app is served by Vite and each route a check names is
-rendered in headless Chromium into `<runs>/<task id>/dom/<route>.html` (`/` is `index.html`, `/billing/new` is
-`billing__new.html`), the snapshot check.mjs's `dom` checks read. It needs the app's own install (Vite is found from
-the app folder up: the repo's for Ledgerly, the app's `node_modules` for a fetched one) and Playwright's Chromium
-(`npx playwright install chromium` once). An app with no `vite.config` (Astro) gets no snapshot, and the run says why
-on stderr for each task; check.mjs then fails those checks as "no DOM snapshot". `--no-dom` skips rendering.
+For a task with `dom` checks, after the run its copy of the app is served by its dev server and each route a check
+names is rendered in headless Chromium into `<runs>/<task id>/dom/<route>.html` (`/` is `index.html`, `/billing/new`
+is `billing__new.html`), the snapshot check.mjs's `dom` checks read. An app with an `astro.config` is served by Astro's
+own `dev()` (Astro), one with a `vite.config` by Vite (Ledgerly, TanStack Start). It needs the app's own install (Vite
+or Astro is found from the app folder up: the repo's for Ledgerly, the app's `node_modules` for a fetched one, so run
+`npm install` in each fetched app) and Playwright's Chromium (`npx playwright install chromium` once). The copy gets a
+`node_modules` folder of links to the install's packages, never a link to the whole folder: Nitro (TanStack Start)
+writes its dev worker into `node_modules/.nitro/`. A route that answers an error status (a route the run never made),
+or an app with neither config, gets no snapshot, and the run says why on stderr for each task; check.mjs then fails
+those checks as "no DOM snapshot". `--no-dom` skips rendering.
