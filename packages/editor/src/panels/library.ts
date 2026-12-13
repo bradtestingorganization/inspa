@@ -44,10 +44,14 @@ export type TokenKind = "color" | "spacing" | "radius" | "other";
 
 const COLOR_VALUE = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(.*\))$/i;
 
-/** A token's kind, from its name first, then its value. */
-export function tokenKind(t: Pick<LibToken, "name" | "value">): TokenKind {
+/**
+ * A token's kind, from its name first, then its value. With `all`, an alias (`var(--x)`) is read through to the value
+ * it settles on, so `--color-accent: var(--color-brand-600)` is a colour; without it an alias stays "other".
+ */
+export function tokenKind(t: Pick<LibToken, "name" | "value">, all?: readonly Pick<LibToken, "name" | "value">[]): TokenKind {
   const name = t.name.toLowerCase();
-  const value = t.value.trim();
+  const literal = t.value.trim();
+  const value = all && VAR.test(literal) ? (resolveValue(literal, all) ?? literal) : literal;
   if (/radius|rounded|corner/.test(name)) return "radius";
   if (/(^|[-_.])(space|spacing|gap|gutter|inset|pad|padding|margin)([-_.]|$)/.test(name)) return "spacing";
   if (COLOR_VALUE.test(value)) return "color";
@@ -58,9 +62,10 @@ export function tokenKind(t: Pick<LibToken, "name" | "value">): TokenKind {
 export const KIND_LABELS: Record<TokenKind, string> = { color: "Colour", spacing: "Spacing", radius: "Radius", other: "Other" };
 const ORDER: TokenKind[] = ["color", "spacing", "radius", "other"];
 
-export function groupTokens(tokens: readonly LibToken[]): Array<{ kind: TokenKind; tokens: LibToken[] }> {
+/** By kind, in a stable order. `all` is the whole list aliases are read through (pass it when `tokens` is filtered). */
+export function groupTokens(tokens: readonly LibToken[], all: readonly LibToken[] = tokens): Array<{ kind: TokenKind; tokens: LibToken[] }> {
   const by = new Map<TokenKind, LibToken[]>(ORDER.map((k) => [k, []]));
-  for (const t of tokens) by.get(tokenKind(t))!.push(t);
+  for (const t of tokens) by.get(tokenKind(t, all))!.push(t);
   return ORDER.map((kind) => ({ kind, tokens: by.get(kind)! })).filter((g) => g.tokens.length);
 }
 
@@ -90,12 +95,18 @@ export function resolveValue(value: string, tokens: readonly Pick<LibToken, "nam
   return null;
 }
 
-/** A token's colour in the light and dark theme, resolved; dark falls back to light. Null when it isn't a colour. */
+const darkOf = (t: Pick<LibToken, "themes">): string | null => (t.themes ? (Object.entries(t.themes).find(([k]) => /dark/i.test(k))?.[1] ?? null) : null);
+
+/**
+ * A token's colour in the light and dark theme, resolved; dark falls back to light. Null when it isn't a colour. The
+ * dark colour reads every alias through the dark values, so `--color-accent: var(--color-brand-600)` with no dark value
+ * of its own shows brand-600's dark colour.
+ */
 export function swatches(t: LibToken, all: readonly LibToken[]): { light: string; dark: string } | null {
   const light = resolveValue(t.value, all);
   if (!light || !COLOR_VALUE.test(light)) return null;
-  const darkRaw = t.themes ? (Object.entries(t.themes).find(([k]) => /dark/i.test(k))?.[1] ?? null) : null;
-  const dark = darkRaw ? resolveValue(darkRaw, all) : null;
+  const darkAll = all.map((x) => ({ name: x.name, value: darkOf(x) ?? x.value }));
+  const dark = resolveValue(darkOf(t) ?? t.value, darkAll);
   return { light, dark: dark && COLOR_VALUE.test(dark) ? dark : light };
 }
 
