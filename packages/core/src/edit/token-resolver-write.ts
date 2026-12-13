@@ -61,8 +61,7 @@ export function resolverWritePlan(root: string, edit: TokenValueEdit): ResolverW
   };
   if (!layout.files.some((f) => defines(f.file))) return null;
   const writable = layout.resolvers.filter((r) => !r.readOnly);
-  const modes =
-    edit.mode === ALL_MODES ? [...new Set(writable.flatMap((r) => Object.keys(r.layers ?? {})))] : [modeOf(edit.mode)];
+  const modes = edit.mode === ALL_MODES ? [...new Set(writable.flatMap((r) => Object.keys(r.layers ?? {})))] : [modeOf(edit.mode)];
   const targets: ResolverWritePlan["targets"] = [];
   for (const mode of modes.length ? modes : [BASE_MODE]) {
     const t = resolverTarget(layout, mode, defines);

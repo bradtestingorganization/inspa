@@ -87,7 +87,12 @@ describe("model from a resolver (AC1)", () => {
 describe("edits through a resolver (AC2)", () => {
   it("a dark edit changes one line in theme/dark.json (and the generated CSS), nothing else", async () => {
     const dir = project();
-    const before = { light: read(dir, "tokens/theme/light.json"), dark: read(dir, "tokens/theme/dark.json"), base: read(dir, "tokens/base.json"), css: read(dir, "src/tokens.css") };
+    const before = {
+      light: read(dir, "tokens/theme/light.json"),
+      dark: read(dir, "tokens/theme/dark.json"),
+      base: read(dir, "tokens/base.json"),
+      css: read(dir, "src/tokens.css"),
+    };
     const r = await setTokenValue(dir, { name: "--color-brand-500", value: "#ff0000", mode: "dark" });
     expect(r.tokensFile).toBe("tokens/theme/dark.json");
     expect(r.files).toEqual(["tokens/theme/dark.json", "src/tokens.css"]);

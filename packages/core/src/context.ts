@@ -504,7 +504,12 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
   } else {
     const all = walk(root);
     resolverFiles = all.filter((f) => isResolverFile(path.basename(f)));
-    layout = resolverFiles.length ? readResolverLayout(root, resolverFiles.map((f) => toPosix(path.relative(root, f)))) : null;
+    layout = resolverFiles.length
+      ? readResolverLayout(
+          root,
+          resolverFiles.map((f) => toPosix(path.relative(root, f))),
+        )
+      : null;
     // Beside a single-modifier resolver, files only a brand × theme matrix lists are left out of the modes (the golden's
     // `readOnly`); an edit of their tokens is still refused with the matrix's reason (edit/token-resolver-write.ts).
     const single = layout?.resolvers.some((r) => !r.readOnly);
