@@ -95,11 +95,13 @@ async function cameraStill(page: Page) {
         const w = document.querySelector<HTMLElement>("[data-world]");
         let last = "";
         let same = 0;
+        const t0 = performance.now();
         const tick = () => {
           const t = w?.style.transform ?? "";
           same = t === last && w?.dataset.state === "still" ? same + 1 : 0;
           last = t;
-          if (same >= 10) return resolve();
+          // A camera that never rests gives up after 10 s, so the box assertion after it names what is wrong.
+          if (same >= 10 || performance.now() - t0 > 10_000) return resolve();
           requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
