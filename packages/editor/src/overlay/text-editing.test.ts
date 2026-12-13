@@ -51,11 +51,10 @@ describe("text editing state (OV-9)", () => {
     expect(text.getState().editing).toBeNull();
   });
 
-  it("is one store per overlay store, and the chip doesn't promise Esc keeps", () => {
+  it("is one store per overlay store, and the chip says Esc keeps (the overlay commits on Esc, #906)", () => {
     const { overlay, text } = setup();
     expect(textEditingOf(overlay)).toBe(text);
-    expect(EDITING_TEXT_CHIP).toMatch(/^Editing text/);
-    expect(EDITING_TEXT_CHIP).not.toContain("Esc");
+    expect(EDITING_TEXT_CHIP).toBe("Editing text · Esc keeps");
   });
 });
 

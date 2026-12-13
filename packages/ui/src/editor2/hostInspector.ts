@@ -198,6 +198,9 @@ export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdi
       // IN-3: the scope chip's media query and themes (#703); left out, the element's own rule.
       await api.styleEdit({
         src: req.src,
+        // #995: an overlay resize on an instance with a computed className lands at its call site. Other writes
+        // (the inspector's Component edits among them) never send it: those are the definition's.
+        ...(req.callSite && req.usage ? { usage: req.usage } : {}),
         changes: req.changes,
         ...(req.media ? { media: req.media } : {}),
         ...(req.themes?.length ? { themes: req.themes } : {}),

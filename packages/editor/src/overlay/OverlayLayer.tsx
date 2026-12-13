@@ -312,6 +312,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   }, []);
   const [treeOf] = useState(() => (id: string) => trees.current.get(id)?.tree);
   const bridges = useRef(new Map<string, { src: string; bridge: Bridge }>());
+  const [bridgeOf] = useState(() => (id: string) => bridges.current.get(id)?.bridge);
   const schedule = useRef<() => void>(() => {});
   /** The selection was cleared because its element is gone after a reload (the live region says so). */
   const lost = useRef(false);
@@ -1110,7 +1111,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           <>
             <SpacingHandles treeOf={treeOf} />
             <ResizeHandles />
-            <ReorderDrag store={store} treeOf={treeOf} notify={notify} />
+            <ReorderDrag store={store} treeOf={treeOf} bridgeOf={bridgeOf} notify={notify} />
           </>
         )}
         <ElementMarquee

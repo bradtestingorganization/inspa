@@ -7,6 +7,7 @@
 //   4. OV-3: the chip's label crossfades (.k-label-out) when its words change, a click on the chip opens Layers to the
 //      selection, and SY-2 announces the frame's size and theme and "N like this".
 //   5. OV-8 (#561): ⌘↓ and a drag (2 px insertion line, no long task) reorder the header's buttons in the JSX; ⌘Z.
+//      Mid-drag the neighbours make room in the frame (#906's inspa:reorder-room, the CSS translate).
 //   6. OV-9 (#561): a double-click on the page title types into the live app and writes the `title` prop at its call
 //      site; ⌘Z reverts. Text from data says so and nothing becomes editable.
 //      #1622: while a slow text lookup (held 1.5 s) runs, the chip reads "Finding the text…"; a refusal clears it.
@@ -14,7 +15,8 @@
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
 //   9. OV-7 (#561): dragging the Hug actions row's right edge ("W Hug → N", previewed, no long task) writes a fixed
-//      width in its rule; double-clicking the edge writes Hug (fit-content); ⌘Z undoes each.
+//      width in its rule; double-clicking the edge writes Hug (fit-content); ⌘Z undoes each. The same on the New
+//      invoice button (◇ Button, a computed className): written at its call site (#995).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -584,6 +586,15 @@ test("OV-8: dragging the selected header button past its neighbour shows the ins
   // The buttons sit in a row, so the 2 px insertion line stands upright, and the lifted box follows the pointer.
   await expect(line).toHaveClass(/k-insert--v/);
   await expect(page.getByTestId("editor-reorder-ghost")).toBeVisible();
+  // The neighbours make room (#906, inspa:reorder-room): "New invoice" slides left into the first place, by the CSS
+  // `translate` only, while "Export" slides right.
+  const drawnX = (n: number) =>
+    page
+      .frameLocator("iframe.ed-app")
+      .locator(`.page-header__actions > :nth-child(${n})`)
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).translate.split(" ")[0] || "0") || 0);
+  await expect.poll(() => drawnX(2), { timeout: 5_000 }).toBeLessThan(-10);
+  await expect.poll(() => drawnX(1), { timeout: 5_000 }).toBeGreaterThan(10);
   const moved = editAnswer(page, /^\/api\/move$/);
   await page.mouse.up();
   await expect(line).toBeHidden();
@@ -610,7 +621,7 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   // The frame's own overlay makes the title editable in place, and the frame takes the keyboard.
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   // No handles while typing, and the chip says so (E06 OV-9).
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · ↵ keeps");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · Esc keeps");
   // The chip sits on the title's box (its left edge), not at the window's corner: just above it, or, the title being at
   // the frame's top (the header lane stays clear, V3-02 T-CV-06), below it and the bar. Never on the text (#1502).
   await expect
@@ -667,7 +678,7 @@ test("OV-9: at 80% (⇧2) and 50% the Editing text chip stays off the title near
   await doubleClickText(page, "PageHeader", "h1");
   const app2 = page.frameLocator("iframe.ed-app");
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · ↵ keeps");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · Esc keeps");
   // The chip meets neither the title being typed into nor the bar, whichever side it is on. (At 80% the title is
   // ~25.5 px under the frame's top on screen, a hair inside the 26 px with no room above; at 82% it is just outside.)
   const off = async (below: boolean) => {
@@ -692,7 +703,7 @@ test("OV-9: at 80% (⇧2) and 50% the Editing text chip stays off the title near
   await focusCanvas(page);
   await doubleClickText(page, "PageHeader", "h1");
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · ↵ keeps");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · Esc keeps");
   expect((await appRect(page, "h1")).y - (await frameAt(page)).y).toBeLessThan(26);
   await expect.poll(() => off(true)).toBe(true);
   await page.keyboard.press("Escape");
@@ -760,7 +771,7 @@ test("OV-9 (#1622): while a slow text lookup runs the chip says Finding the text
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
   // Then the lookup answers and typing begins as usual.
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
-  await expect(chip).toHaveText("Editing text · ↵ keeps");
+  await expect(chip).toHaveText("Editing text · Esc keeps");
   // ↵ with nothing typed ends it with no change.
   await page.keyboard.press("Enter");
   await expect(chip).not.toContainText("Editing text");
@@ -1007,6 +1018,74 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug �
   } finally {
     // The demo copy is shared: never leave a resized header behind for the other cases.
     if (headerCss() !== before) writeFileSync(join(app, "src", "layout", "PageHeader.css"), before);
+  }
+});
+
+// OV-7 on a component instance (#995): the New invoice button's element builds its className at run time, so its
+// resize is written at its call site (a class of its own on `<Button>New invoice</Button>`), never on the shared `.btn`.
+test("OV-7: dragging the New invoice button's right edge writes a fixed width at its call site (W Hug → N), double-click for Hug, ⌘Z restores it", async ({
+  page,
+}) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const button = ".page-header__actions > :nth-child(2)";
+  const cssFile = join(app, "src", "components", "Button.css");
+  const pageFile = join(app, "src", "billing", "InvoicesPage.tsx");
+  const before = { css: readFileSync(cssFile, "utf8"), page: source() };
+  const width = () =>
+    page
+      .frameLocator("iframe.ed-app")
+      .locator(button)
+      .evaluate((el) => el.getBoundingClientRect().width);
+  try {
+    await clickAt(page, button);
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveText("◇ Button");
+    const handle = page.locator("[data-testid=editor-resize-edge][data-edge=e]");
+    await expect(handle).toHaveCount(1);
+    const natural = await width();
+    const h = (await handle.boundingBox())!;
+    const from = { x: h.x + h.width / 2, y: h.y + h.height / 2 };
+    await watchLongTasks(page);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 40 * 0.75, from.y, { steps: 10 });
+    const label = page.getByTestId("editor-resize-label");
+    await expect(label).toHaveText(/^W Hug → \d+$/);
+    const to = Number((await label.textContent())!.split("→ ")[1]);
+    expect(Math.abs(to - (natural + 40)), `label ${to} vs ${natural} + 40`).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: test.info().outputPath("resize-instance-mid-drag.png") });
+    const written = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
+    await page.mouse.up();
+    expect(await longTasks(page)).toEqual([]);
+    const res = await written;
+    expect(res.status(), await res.text()).toBe(200);
+    // The call site gets a class of its own; the shared .btn rule keeps no width.
+    await expect.poll(source, { timeout: 15_000 }).toMatch(/<Button className="[\w-]+">New invoice<\/Button>/);
+    expect(readFileSync(cssFile, "utf8")).toMatch(new RegExp(`width: ${to}px;`));
+    expect(readFileSync(cssFile, "utf8").match(/\.btn \{[^}]*\}/)?.[0]).toBe(before.css.match(/\.btn \{[^}]*\}/)?.[0]);
+    await expect.poll(async () => Math.round(await width()), { timeout: 15_000 }).toBe(to);
+    // Double-click the same edge: back to Hug.
+    const h2 = (await handle.boundingBox())!;
+    const hugged = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
+    await page.mouse.dblclick(h2.x + h2.width / 2, h2.y + h2.height / 2);
+    expect((await hugged).status()).toBe(200);
+    await expect.poll(async () => Math.abs((await width()) - natural), { timeout: 15_000 }).toBeLessThanOrEqual(1);
+    // ⌘Z twice: Hug, then the fixed width (and the call site's class) are undone.
+    await focusCanvas(page);
+    const undo = async () => {
+      const done = page.waitForResponse((r) => /\/api\/(session\/)?undo$/.test(new URL(r.url()).pathname));
+      await page.keyboard.press("ControlOrMeta+z");
+      expect((await done).status()).toBe(200);
+    };
+    await undo();
+    await undo();
+    await expect.poll(source, { timeout: 15_000 }).toBe(before.page);
+    await expect.poll(() => readFileSync(cssFile, "utf8"), { timeout: 15_000 }).toBe(before.css);
+  } finally {
+    // The demo copy is shared: never leave a resized button behind for the other cases.
+    if (readFileSync(cssFile, "utf8") !== before.css) writeFileSync(cssFile, before.css);
+    if (source() !== before.page) writeFileSync(pageFile, before.page);
   }
 });
 

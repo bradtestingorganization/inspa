@@ -8,12 +8,12 @@ export type TextInfo =
       text: string;
       src: string;
       /** #337: where the text lives, for the editor chip. */
-      kind?: "jsx-text" | "prop" | "constant" | "data";
+      kind?: "jsx-text" | "prop" | "constant" | "data" | "locale";
       /** `file:line[:col]` of the literal that will change; sent back as `at`. */
       at?: string;
       file?: string;
       line?: number;
-      /** How it was reached: `<PageHeader title>`, `STATUS_LABEL`, `customer`. */
+      /** How it was reached: `<PageHeader title>`, `STATUS_LABEL`, `customer`; for `locale`, the key (`invoices.title`). */
       via?: string;
     }
   | {
@@ -115,7 +115,7 @@ export function textApi({ base, fetchImpl, call }: Http): TextApi {
       }`;
       const body = await call<Record<string, unknown>>(`/api/text?${q}`);
       if (body.editable === true && typeof body.text === "string") {
-        const kinds = ["jsx-text", "prop", "constant", "data"] as const;
+        const kinds = ["jsx-text", "prop", "constant", "data", "locale"] as const;
         const kind = kinds.find((k) => k === body.kind);
         return {
           editable: true,

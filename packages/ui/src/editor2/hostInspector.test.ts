@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api.js";
 import type { MotionReadResponse } from "../api/motion.js";
 import { motionApi } from "../api/motion.js";
-import { inspectorCommands, motionPrompt } from "./hostInspector.js";
+import { inspectorCommands, motionPrompt, writeDesign } from "./hostInspector.js";
 import { PROMPT_EVENT } from "./hostRuns.js";
 
 const read: MotionReadResponse = {
@@ -116,5 +116,26 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
     ).toBe(
       "Give <Button> a transition on transform of 140 ms, easing ease-out, delay 20 ms; scale: 0.97 while pressed; no color on hover. Write it in the styling this element already uses (its CSS rule, CSS module or Tailwind classes), and respect prefers-reduced-motion.",
     );
+  });
+});
+
+describe("writeDesign's call site (#995)", () => {
+  const change = [{ prop: "width", value: "156px", from: "116px" }];
+  const sent = async (req: Parameters<typeof writeDesign>[2]) => {
+    const styleEdit = vi.fn(async () => ({ files: [], message: "ok" }));
+    expect(await writeDesign({ styleEdit }, null, req)).toBe(true);
+    return (styleEdit.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+  };
+
+  it("sends an overlay resize's instance write with its call site", async () => {
+    expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", callSite: true, changes: change })).toMatchObject({
+      src: "Button.tsx:10:10",
+      usage: "InvoicesPage.tsx:33:13",
+    });
+  });
+
+  it("never sends it for an inspector edit, which names the element only (Component is the definition's)", async () => {
+    expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", appliesTo: "component", changes: change })).not.toHaveProperty("usage");
+    expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", changes: change })).not.toHaveProperty("usage");
   });
 });
