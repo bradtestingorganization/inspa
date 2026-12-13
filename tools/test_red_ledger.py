@@ -13,6 +13,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ci_metrics as cm  # noqa: E402
 import red_ledger as rl  # noqa: E402
 
+_ENV = mock.patch.dict(os.environ, {"INSPA_CI_METRICS_NO_CACHE": "1"})  # #1957: fixtures reuse run ids: no jobs cache
+
+
+def setUpModule():
+    _ENV.start()
+
+
+def tearDownModule():
+    _ENV.stop()
+
 T = "2026-12-11T10:{:02d}:00Z".format
 X = "e2e/v3-canvas.spec.ts › reduced motion › T-CV-06: header lane"
 Y = "e2e/editor-surfaces.spec.ts › SF-8: drop a component on a frame"
