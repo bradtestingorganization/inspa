@@ -23,7 +23,7 @@
 // the checkout is cached and reused by the next run.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { INSPA_OWN } from "./real-world-canvas.mjs";
+import { INSPA_OWN, inspaLaunch } from "./real-world-canvas.mjs";
 import { COPY_SKIP } from "./prepare.mjs";
 import { loadPlaywright, openScreen, startInspa, stopInspa } from "./measure.mjs";
 
@@ -392,7 +392,8 @@ export async function runPrompts(
   let seen;
   try {
     inspa = await start(appDir, {
-      args: ["--url", devUrl, "--proxy"],
+      // The same launch as the canvas stage: an html-css app is served by Inspa itself (#1523).
+      args: inspaLaunch(app, devUrl).args,
       env,
       timeoutMs,
     });

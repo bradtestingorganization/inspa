@@ -10,6 +10,11 @@
 //     "edit": { "element": "<id>", "text": "<new text>", "file": "<path in the app>" } }
 // Apps without one stop after the routes, as before.
 //
+// An `html-css` app (C07: a folder of hand-written pages, edited in place) is opened the way a designer
+// opens one: `inspa` in its folder with no `--url`, so Inspa serves the folder itself and stamps each
+// element's `data-inspa-src` from the HTML on disk (#1523). Through `--url` the proxy would look for React
+// fibers, which a plain page has none of. The app's own `dev` command still serves the routes stage.
+//
 // The checkout is cached between runs, so the edited file is put back byte for byte when the stage
 // ends, pass or fail; otherwise the next run would start with the new text already there.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -70,6 +75,15 @@ export function validateCanvas(canvas, where) {
   return errors;
 }
 
+/**
+ * How the harness starts Inspa on an app, and what `measure` is told about the path: an html-css app is
+ * served by Inspa itself (`static`); every other app through the proxy on its own dev server.
+ */
+export function inspaLaunch(app, devUrl) {
+  if (app.framework === "html-css") return { args: [], via: "static" };
+  return { args: ["--url", devUrl, "--proxy"], via: "proxy" };
+}
+
 /** The `measure` manifest for an app's canvas entry. */
 export function canvasManifest(app) {
   const c = app.canvas;
@@ -120,9 +134,10 @@ export async function runCanvas(
     changedFiles: [],
   };
   let inspa = null;
+  const launch = inspaLaunch(app, devUrl);
   try {
     inspa = await start(appDir, {
-      args: ["--url", devUrl, "--proxy"],
+      args: launch.args,
       env,
       timeoutMs,
     });
@@ -133,7 +148,7 @@ export async function runCanvas(
       t0: inspa.t0,
       manifest: canvasManifest(app),
       workDir: appDir,
-      via: "proxy",
+      via: launch.via,
       timeoutMs,
       log: (m) => log(`${app.name}: ${m}`),
     });

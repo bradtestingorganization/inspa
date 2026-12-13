@@ -130,18 +130,23 @@
       "verified": true
     },
     {
-      "name": "startbootstrap-agency",
-      "$comment": "A plain HTML/CSS/JS theme: `npm start` builds its Pug templates to dist/ and serves that with browser-sync, on its own port (3000, or the next free one). The pages are generated, so an edit to the served HTML is not an edit to the source: the canvas part of #229 has to edit src/pug or swap this app for a hand-written HTML site.",
-      "repo": "https://github.com/StartBootstrap/startbootstrap-agency",
-      "sha": "b2d5d5c6b1396bc5b0e8dd92c693b106cfb7cee1",
+      "name": "tailwind-landing-page",
+      "$comment": "C07 HTML/CSS (#1523): one hand-written page, index.html at the repo's root, no build step and no package.json, with Tailwind 2 and jQuery from CDNs. Replaces startbootstrap-agency, whose pages are built from Pug into dist/, so a direct edit of the served HTML is not an edit of its source. `dev` is a pinned plain static server for the routes stage; the canvas stage starts inspa in the folder with no --url, so Inspa serves it and stamps each element's source from the HTML on disk, as it does for a designer.",
+      "repo": "https://github.com/tailwindtoolbox/Landing-Page",
+      "sha": "545f89eb26e0997d7cdd15fe77dda35df73e575a",
       "licence": "MIT",
       "framework": "html-css",
       "packageManager": "npm",
-      "lockfile": "package-lock.json",
-      "install": ["npm", "ci", "--no-audit", "--no-fund"],
-      "dev": ["npm", "start"],
+      "lockfile": null,
+      "install": ["npx", "--yes", "http-server@14.1.1", "--help"],
+      "dev": ["npx", "--yes", "http-server@14.1.1", "-p", "{port}", "-a", "127.0.0.1", "-c-1", "--silent"],
       "routes": ["/"],
-      "verified": true
+      "canvas": {
+        "route": "/",
+        "elements": [{ "id": "hero", "selector": "h1:text-is(\"Main Hero Message to sell yourself!\")", "source": "index.html:76:11" }],
+        "edit": { "element": "hero", "text": "Design the real thing", "file": "index.html" }
+      },
+      "verified": false
     },
     {
       "name": "shadcn-admin",

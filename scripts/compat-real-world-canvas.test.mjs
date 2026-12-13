@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { canvasManifest, INSPA_OWN, judgeCanvas, runCanvas, validateCanvas } from "./compat/lib/real-world-canvas.mjs";
+import { canvasManifest, INSPA_OWN, inspaLaunch, judgeCanvas, runCanvas, validateCanvas } from "./compat/lib/real-world-canvas.mjs";
 import { loadRealWorld, validateRealWorld } from "./compat/lib/real-world.mjs";
 import { parseArgs, realWorldMain, UsageError } from "./compat/matrix.mjs";
 
@@ -147,6 +147,52 @@ describe("runCanvas", () => {
       ["stop", 7],
     ]);
     expect(readFileSync(join(dir, "src", "Counter.tsx"), "utf8")).toBe("<button>+</button>\n");
+  });
+
+  it("opens an html-css app the way a designer does: inspa in its folder with no --url, so Inspa serves and stamps it (#1523)", async () => {
+    const dir = fresh();
+    writeFileSync(join(dir, "index.html"), "<h1>Hello</h1>\n");
+    const calls = [];
+    const a = app({
+      framework: "html-css",
+      canvas: canvas({
+        elements: [{ id: "hero", selector: "h1", source: "index.html:1:1" }],
+        edit: { element: "hero", text: "Hi", file: "index.html" },
+      }),
+    });
+    const r = await runCanvas(a, dir, "http://127.0.0.1:8080", {
+      start: async (cwd, opts) => {
+        calls.push(["start", cwd, opts.args]);
+        return { child: { pid: 5 }, url: "http://127.0.0.1:9001", t0: 1, readyMs: 300 };
+      },
+      drive: async (input) => {
+        calls.push(["drive", input.via]);
+        writeFileSync(join(dir, "index.html"), "<h1>Hi</h1>\n");
+        return seen({ edit: { ...seen().edit, element: "hero", text: "Hi", file: "index.html", changedFiles: ["index.html"] } });
+      },
+      stop: async () => {},
+    });
+    expect(r).toMatchObject({ ok: true, changedFiles: ["index.html"] });
+    expect(calls).toEqual([
+      ["start", dir, []],
+      ["drive", "static"],
+    ]);
+    expect(readFileSync(join(dir, "index.html"), "utf8")).toBe("<h1>Hello</h1>\n");
+  });
+
+  it("inspaLaunch: the proxy on the dev server for every framework but html-css", () => {
+    expect(inspaLaunch(app({ framework: "html-css" }), "http://x")).toEqual({ args: [], via: "static" });
+    for (const framework of ["next-app", "next-pages", "vite-react", "react-router7", "tanstack-start", "astro-react"])
+      expect(inspaLaunch(app({ framework }), "http://x")).toEqual({ args: ["--url", "http://x", "--proxy"], via: "proxy" });
+  });
+
+  it("every html-css app in real-world.json has a canvas entry that edits an .html file in place (C07)", () => {
+    const apps = loadRealWorld().apps.filter((x) => x.framework === "html-css");
+    expect(apps.length).toBeGreaterThan(0);
+    for (const x of apps) {
+      expect(x.canvas, x.name).toBeDefined();
+      expect(x.canvas.edit.file, x.name).toMatch(/\.html$/);
+    }
   });
 
   it("reports an inspa that never started, and still puts the file back", async () => {
