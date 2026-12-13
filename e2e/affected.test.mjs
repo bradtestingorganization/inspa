@@ -23,6 +23,7 @@ import {
   loadMap,
   perfPlan,
   perfPlanOutput,
+  perfSpecFiles,
   SHARED_CARVE_OUTS,
   select,
   UNIT_ALWAYS,
@@ -594,7 +595,7 @@ group("e2e/affected.mjs", () => {
     });
   });
 
-  it("cli/core unit tests alone run only the always-run projects; perf still runs for them (#1135)", () => {
+  it("cli/core unit tests alone run only the always-run projects and skip perf (#1135, #1872)", () => {
     for (const f of [
       "packages/core/src/decisions.test.ts",
       "packages/cli/test/check.integration.test.ts",
@@ -604,8 +605,11 @@ group("e2e/affected.mjs", () => {
       expect(sel.all, f).toBe(false);
       expect(sel.projects, f).toEqual(loadHandWritten().always);
       expect(sel.unitAll, f).toBe(true);
-      expect(perfPlan([f]).run, f).toBe(true);
+      // No perf build or spec loads a unit test or snapshot (check runs them), so they alone never start perf.
+      expect(perfPlan([f]), f).toEqual({ run: false, summary: "perf skipped: no path it measures changed" });
     }
+    // Next to the source it tests, perf runs.
+    expect(perfPlan(["packages/core/src/decisions.test.ts", "packages/core/src/decisions.ts"]).run).toBe(true);
     // A cli/core test helper that is not a *.test.* file is still shared.
     expect(select(["packages/cli/test/self-signed.ts"]).all).toBe(true);
     expect(perfPlan(["packages/core/src/figma-import.ts"]).summary).toBe("perf: run (shared file changed: packages/core/src/figma-import.ts)");
@@ -795,8 +799,62 @@ group("perf and unit plans (#674)", () => {
     // One measured file among them still runs it.
     expect(perfPlan(["scripts/compat/run.mjs", "scripts/tsc-cached.mjs"]).run).toBe(true);
     expect(perfPlan(["packages/editor/src/history/turns.test.ts", "packages/editor/src/history/turns.ts"]).run).toBe(true);
-    // A unit test under a shared path still forces everything, as before.
-    expect(perfPlan(["packages/core/src/decisions.test.ts"]).run).toBe(true);
+    // A unit test or Markdown under a shared path skips perf too (#1872); a shared source still runs it.
+    expect(perfPlan(["packages/core/src/decisions.test.ts"]).run).toBe(false);
+    expect(perfPlan(["packages/cli/README.md", "packages/core/src/edit/__snapshots__/x.test.ts.snap"]).run).toBe(false);
+    expect(perfPlan(["packages/core/src/decisions.test.ts", "packages/cli/test/self-signed.ts"]).run).toBe(true);
+  });
+
+  it("every file perf.spec.ts imports runs perf, followed through helpers.ts (#1872)", () => {
+    const files = perfSpecFiles();
+    for (const f of [
+      "e2e/perf.spec.ts",
+      "e2e/helpers.ts",
+      "e2e/inspa-process.ts",
+      "e2e/clock.ts",
+      "e2e/fake-presence-room.ts",
+      "e2e/long-task-attribution.mjs",
+      "e2e/perf-cold-start.ts",
+      "e2e/perf-fitness.ts",
+      "e2e/perf-stats.mjs",
+      "e2e/canvas-screens.mjs",
+    ])
+      expect(files, f).toContain(f);
+    for (const f of files) expect(perfPlan([f]).run, f).toBe(true);
+    // Only e2e/ files, and never another spec.
+    for (const f of files) expect(f, f).toMatch(/^e2e\/[^/]+$/);
+    expect(files.filter((f) => f.endsWith(".spec.ts"))).toEqual(["e2e/perf.spec.ts"]);
+  });
+
+  it("perfSpecFiles follows import, export-from, side-effect and dynamic imports, and ignores missing files", () => {
+    const root = mkdtempSync(join(tmpdir(), "perf-spec-files-"));
+    try {
+      mkdirSync(join(root, "e2e", "lib"), { recursive: true });
+      writeFileSync(
+        join(root, "e2e", "perf.spec.ts"),
+        'import { a } from "./a";\nimport "./side.mjs";\nexport * from "./lib/b.ts";\nconst c = await import("./c.js");\nimport { x } from "@playwright/test";\nimport { gone } from "./gone";\n// from "./comment-only"\n',
+      );
+      writeFileSync(join(root, "e2e", "a.ts"), 'import { d } from "./lib";\n');
+      writeFileSync(join(root, "e2e", "side.mjs"), "");
+      writeFileSync(join(root, "e2e", "lib", "b.ts"), 'export { a } from "../a";\n');
+      writeFileSync(join(root, "e2e", "lib", "index.ts"), "");
+      writeFileSync(join(root, "e2e", "c.js"), "");
+      writeFileSync(join(root, "e2e", "comment-only.ts"), "");
+      expect(perfSpecFiles(root)).toEqual(["e2e/a.ts", "e2e/c.js", "e2e/lib/b.ts", "e2e/lib/index.ts", "e2e/perf.spec.ts", "e2e/side.mjs"]);
+      expect(perfSpecFiles(join(root, "nowhere"))).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("other specs' e2e/fixtures skip perf: perf runs a copy of examples/ledgerly, never a fixture (#1872)", () => {
+    expect(perfPlan(["e2e/fixtures/tokens-resolver/vite.config.mjs", "e2e/fixtures/tokens-dtcg2025/tsconfig.json"])).toEqual({
+      run: false,
+      summary: "perf skipped: no path it measures changed",
+    });
+    // If perf ever loads a fixture, take e2e/fixtures/** out of perfIgnore (affected.json) first.
+    for (const f of perfSpecFiles()) expect(readFileSync(join(product, f), "utf8"), f).not.toMatch(/makeDemoCopy\([^)]*fixtures/);
+    expect(readFileSync(join(product, "e2e", "perf.spec.ts"), "utf8")).not.toContain("fixtures/");
   });
 
   it("vitest.config.ts, the lockfile, scripts/, a test-setup file or a path in no workspace run the whole unit suite", () => {

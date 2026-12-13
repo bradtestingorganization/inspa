@@ -389,8 +389,10 @@ jobs:
   # (`gh api -X POST repos/{owner}/{repo}/actions/jobs/<job id>/rerun`) before chasing it.
   # Affected-only (#674): the `plan` job's perf plan (perfPlan in e2e/affected.mjs, from the same changed paths and map
   # as the e2e plan) runs perf when a path it measures changed (affected.json's `perfPaths`: every package the editor,
-  # the daemon and the demo are built from, the perf spec and its helpers, the configs, the lockfile, scripts/), or a
-  # shared file, a CI_PR_PATHS file (this workflow, .github/scripts/) or a source no project maps changed. Otherwise
+  # the daemon and the demo are built from, the configs, the lockfile, scripts/; and every file e2e/perf.spec.ts
+  # imports, followed transitively, #1872), or a shared file, a CI_PR_PATHS file (this workflow, .github/scripts/) or
+  # a source no project maps changed. Unit tests, snapshots, Markdown and e2e/fixtures alone never run it, even under a
+  # shared path (affected.json's `perfIgnore`, #1872: check runs the tests; no perf build or spec loads them). Otherwise
   # the job is skipped at job level and takes no runner (#1687): the ruleset and board.py count a skipped `perf` as
   # passing; the plan job's summary says why. A merge group (no plan job there) and a failed plan job run it. main
   # runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
