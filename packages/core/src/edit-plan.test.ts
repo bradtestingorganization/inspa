@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildClaudePrompt, ClaudeAgent, type SdkMessage } from "./agent/claude.js";
+import { buildClaudePrompt, ClaudeAgent, type SdkMessage } from "@inspa/agents";
 import { FAKE_PLAN_QUESTION, FakeAgent, fakeEditPlanFor } from "./agent/fake.js";
 import type { AgentAdapter, EditContext } from "./agent/types.js";
 import {

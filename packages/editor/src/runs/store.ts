@@ -58,6 +58,11 @@ export interface Run {
   /** Why the last answer to what it needs didn't go through ("Another run is going"). */
   needsError?: string;
   /**
+   * SR-3 / SR-6 (#1386): the prompt's screen has no page of its own yet (a placeholder, or a links-only router), so
+   * nothing was changed. Its card offers Make it a page ({@link RunsCommands.makePage}); `busy` while that is asked.
+   */
+  noPage?: { name: string; route: string; busy?: boolean };
+  /**
    * CM-9 (E10): a step of the run changes behaviour (logic, data, routing), from the edit's `done.behaviourChange`.
    * Flagged "Behaviour change" on its card in every mode: held in Ask and Visual only, landed flagged in Auto, and
    * still flagged once allowed.
@@ -191,6 +196,8 @@ export interface RunsCommands {
   undo?: (id: string) => void;
   /** RN-10 Fix it: a new run on the same element with the failed run's error attached. */
   fix?: (id: string) => void;
+  /** SR-3 / SR-6 Make it a page: run `id`'s screen ({@link Run.noPage}) gets a page of its own at its route. */
+  makePage?: (id: string) => void;
   /** RN-6: answer run `id`'s question. */
   answer?: (id: string, questionId: string, answer: string) => void;
   /** RN-7: pick on run `id`'s clash card. */

@@ -1,7 +1,7 @@
 import type { FrameFacts } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
-import { pinsOf, srcFor, withDataState, withStates } from "./hostStates.js";
+import { pinsOf, srcFor, statesChangedOf, thumbsOf, withDataState, withStates } from "./hostStates.js";
 
 const ws = {
   schemaVersion: 2,
@@ -78,5 +78,55 @@ describe("hostStates (FR-3)", () => {
     // Unchanged pins keep the object; a removed pin drops its row.
     expect(withStates(out, { query: "state", values: ["empty"] }, pins).s1).toBe(out.s1);
     expect(withStates(out, { query: "state", values: ["empty"] }, {}).s1!.states.some((s) => s.kind === "pinned")).toBe(false);
+  });
+
+  it("puts the daemon's pictures on Data and the pins only, never on a state it didn't picture (#1456)", () => {
+    const live = "/api/frames/s1/states/live/thumb.png?v=1";
+    const pin = "/api/frames/s1/states/pin-new-ab12cd/thumb.png?v=1";
+    const report = {
+      frameId: "s1",
+      route: "/invoices",
+      current: "live",
+      states: [
+        { id: "live", name: "Data", kind: "data", source: { from: "live" }, thumbnail: live },
+        // A fixtures file the daemon pictures through its own state parameter: not the editor's "empty" row.
+        { id: "empty", name: "Empty", kind: "empty", source: { from: "fixtures", name: "empty" }, thumbnail: "/api/frames/s1/states/empty/thumb.png?v=1" },
+        { id: "pin-new-ab12cd", name: "New", kind: "modal", source: { from: "pinned" }, thumbnail: pin },
+        { id: "pin-other-00aa11", name: "Other", kind: "modal", source: { from: "pinned" } },
+      ],
+    };
+    const pics = thumbsOf(report);
+    expect(pics).toEqual({ "": live, "pin-new-ab12cd": pin });
+    expect(thumbsOf(null)).toEqual({});
+    expect(thumbsOf({ states: [{ id: "live", source: { from: "live" }, thumbnail: "https://elsewhere/x.png" }] })).toEqual({});
+
+    const recipe = { version: 1, steps: [] };
+    const pins = pinsOf([{ id: "s1~pin-pin-new-ab12cd", name: "New", route: "/invoices", stateOf: "s1", recipe }]);
+    const frames = { s1: facts("route"), s2: facts("route") };
+    const decl = { query: "state", values: ["empty"] };
+    const out = withStates(frames, decl, pins, [], false, { s1: pics });
+    const row = (id: string) => out.s1!.states.find((s) => s.id === id);
+    expect(row("")!.thumbnail).toBe(live);
+    expect(row("pin-new-ab12cd")!.thumbnail).toBe(pin);
+    // Declared and held states keep the loading fill: no picture is made up for them.
+    for (const id of ["empty", "loading", "request-error"]) expect(row(id)).not.toHaveProperty("thumbnail");
+    expect(out.s2!.states.some((s) => s.thumbnail)).toBe(false);
+    // The same pictures keep the object; a new picture is a new one.
+    expect(withStates(out, decl, pins, [], false, { s1: pics }).s1).toBe(out.s1);
+    const newer = withStates(out, decl, pins, [], false, { s1: { ...pics, "": "/api/frames/s1/states/live/thumb.png?v=2" } });
+    expect(newer.s1).not.toBe(out.s1);
+    expect(newer.s2).toBe(out.s2);
+  });
+
+  it("reads frames.states.changed off the event socket and ignores every other frame", () => {
+    const report = { frameId: "s1", states: [] };
+    expect(statesChangedOf(JSON.stringify({ kind: "event", seq: 3, at: "now", event: { type: "frames.states.changed", frameId: "s1", report } }))).toEqual({
+      frameId: "s1",
+      report,
+    });
+    expect(statesChangedOf(JSON.stringify({ kind: "hello", boot: "b", seq: 0 }))).toBeNull();
+    expect(statesChangedOf(JSON.stringify({ kind: "event", seq: 4, at: "now", event: { type: "step.added" } }))).toBeNull();
+    expect(statesChangedOf("not json")).toBeNull();
+    expect(statesChangedOf(new ArrayBuffer(2))).toBeNull();
   });
 });

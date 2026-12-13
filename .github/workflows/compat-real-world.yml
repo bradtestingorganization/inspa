@@ -20,7 +20,11 @@
 # browser install before the run. The steps before the canvas use only Node's own modules.
 #
 # Triggers:
-#   - daily at 04:37 UTC (off the hour, and before the fixture matrix at 05:23);
+#   - daily at 04:37 UTC (off the hour, and before the fixture matrix at 05:23). docs/company.md (CI targets)
+#     runs the heavy suites weekly unless a release is being cut, so the `when` job lets a scheduled run go
+#     ahead on Sundays, and on other days only while a release is being cut: while any issue labelled
+#     `v1-push` is open (#1523: the v1 bar is seven nightly greens in a row). When the push ends, the
+#     check is weekly again with no change here;
 #   - workflow_dispatch: `apps` = all, or app names separated by commas (* matches anything).
 #     gh workflow run compat-real-world.yml -f apps=excalidraw
 #
@@ -43,14 +47,16 @@
 # stops the running dev server and its process group before it exits.
 #
 # Permissions: the job that runs code can read the repository and nothing else, and the token is not
-# left in the checkout. Only the `notify` job, which runs no code from the repository, may write issues.
+# left in the checkout. `when` may read issues and runs no code from the repository. Only the `notify`
+# job, which runs no code from the repository either, may write issues.
 name: compat-real-world
 run-name: "${{ github.event_name == 'schedule' && 'compat real-world main' || format('compat real-world {0} ({1})', github.ref_name, inputs.apps) }}"
 
 on:
   schedule:
-    # Weekly (Sunday) since the company setup (docs/company.md, CI targets): daily runs held PR runners for ~45 min.
-    - cron: "37 4 * * 0"
+    # Daily, but the `when` job skips it on days other than Sunday unless a release is being cut
+    # (docs/company.md, CI targets: a daily run holds a hosted runner for ~45 min).
+    - cron: "37 4 * * *"
   workflow_dispatch:
     inputs:
       apps:
@@ -66,7 +72,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Whether this run goes ahead: always on demand and on Sundays; on other days, only while an issue
+  # labelled RELEASE_LABEL is open. Seconds on a runner, no checkout. If GitHub can't be asked, the run
+  # goes ahead: a missed night costs more than one extra run.
+  when:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: read
+    outputs:
+      go: ${{ steps.when.outputs.go }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EVENT: ${{ github.event_name }}
+      RELEASE_LABEL: v1-push
+    steps:
+      - name: weekly, or daily while a release is being cut
+        id: when
+        run: |
+          if [ "$EVENT" != schedule ]; then
+            run=true why="on demand"
+          elif [ "$(date -u +%u)" = 7 ]; then
+            run=true why="the weekly run (Sunday)"
+          elif open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=$RELEASE_LABEL&per_page=1" --jq length); then
+            if [ "$open" -gt 0 ] 2>/dev/null; then
+              run=true why="a release is being cut (open \`$RELEASE_LABEL\` issues)"
+            else
+              run=false why="skipped: not Sunday, and no open \`$RELEASE_LABEL\` issue (docs/company.md, CI targets)"
+            fi
+          else
+            run=true why="GitHub's issue list could not be read, so the run goes ahead"
+          fi
+          echo "go=$run" >> "$GITHUB_OUTPUT"
+          echo "compat real-world: $why" >> "$GITHUB_STEP_SUMMARY"
+
   apps:
+    needs: when
+    if: needs.when.outputs.go == 'true'
     runs-on: ubuntu-latest
     # Every app is installed cold; a dev server's start is limited by --cell-timeout (600 s each).
     timeout-minutes: 90

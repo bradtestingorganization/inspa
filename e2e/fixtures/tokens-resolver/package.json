@@ -1,0 +1,11 @@
+{
+  "name": "e2e-fixture-tokens-resolver",
+  "version": "0.0.0",
+  "description": "e2e token fixture (TK-fx2, #1691): Vite + React with a DTCG Resolver Module 2025.10 tokens.resolver.json (a base set and a theme modifier, light by default and dark, each context its own file under tokens/), built to src/tokens.css (:root and [data-theme=\"dark\"]) by build-tokens.mjs (`npm run tokens`; the built file is committed). brand.resolver.json is a brand x theme resolver over the same files: the read-only matrix case. Same shell and screens as tokens-json. tokens.golden.json is the contract the engine tests against. Run in a copy under examples/ (e2e/token-fixtures.spec.ts).",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "tokens": "node build-tokens.mjs"
+  }
+}

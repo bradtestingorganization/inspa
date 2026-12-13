@@ -536,6 +536,62 @@ group("e2e/affected.mjs", () => {
       expect(select(["packages/core/src/figma-import.ts"], map, SHARED_CARVE_OUTS, NOW).projects).toContain("flow-options");
       expect(select(["packages/core/src/figma-import.ts"], map, SHARED_CARVE_OUTS, NOW).projects).not.toContain("editor-sheets");
     });
+
+    // The committed map (core-map.yml run 48903748748 on main ea50e390). Each test is evaluated at the map's own
+    // `generated` time, so it holds until the weekly refresh replaces the map; a refresh that changes these sets
+    // updates the expectations with it.
+    group("the committed e2e/core-map.json", () => {
+      const committed = loadCoreMap(join(product, "e2e", "core-map.json"));
+      const at = () => Date.parse(committed.generated);
+      const withCommitted = () => ({ ...loadMap(), coreMap: committed });
+      const holders = (f) => Object.keys(committed.projects).filter((p) => committed.projects[p].loaded.includes(f));
+
+      it("records the main sha it was built on and when", () => {
+        expect(committed).not.toBeNull();
+        expect(committed.sha).toMatch(/^[0-9a-f]{40}$/);
+        expect(Number.isNaN(at())).toBe(false);
+      });
+
+      it("a file only some daemons load selects its loaders, the unmapped and new projects and smoke, not all", () => {
+        // Taken from the map, so a weekly refresh that moves the sets keeps this true: the first source some but not
+        // all mapped daemons load (launcher/* on the map of 12 Dec).
+        const mapped = Object.keys(committed.projects);
+        const all = [...new Set(mapped.flatMap((p) => committed.projects[p].loaded))].sort();
+        const partial = all.find((f) => /^packages\/(cli|core)\/src\/.+\.tsx?$/.test(f) && !/\.test\./.test(f) && holders(f).length < mapped.length);
+        expect(partial).toBeDefined();
+        const sel = select([partial], withCommitted(), SHARED_CARVE_OUTS, at());
+        expect(sel.all).toBe(false);
+        expect(sel.measured).toEqual([partial]);
+        expect(sel.projects).toEqual(expect.arrayContaining([...holders(partial), ...smoke()]));
+        // A mapped project that never loads it is left out.
+        const outside = mapped.filter((p) => !holders(partial).includes(p) && !smoke().includes(p));
+        expect(outside.length).toBeGreaterThan(0);
+        for (const p of outside) expect(sel.projects).not.toContain(p);
+        expect(sel.projects.length).toBeLessThan(sel.total);
+      });
+
+      it("command-check.ts selects exactly its loaders plus every project the map doesn't hold (#1679 AC2)", () => {
+        // On the map of 12 Dec it is in every mapped daemon's `loaded` set, so it selects all 164 projects: the daemon's
+        // static import closure loads it in every spec that starts inspa, and `loaded` counts as reached (#1830).
+        const CMD = "packages/cli/src/command-check.ts";
+        const sel = select([CMD], withCommitted(), SHARED_CARVE_OUTS, at());
+        expect(sel.measured).toEqual([CMD]);
+        const names = Object.keys(loadMap().projects);
+        const notMapped = new Set([...committed.unmapped, ...committed.red, ...Object.keys(committed.lost)]);
+        const expected = names.filter((p) => !Object.hasOwn(committed.projects, p) || notMapped.has(p) || holders(CMD).includes(p) || smoke().includes(p));
+        expect(sel.projects.sort()).toEqual(expected.sort());
+      });
+
+      it("the map's unmapped, lost and red projects run for every placed file", () => {
+        const LAUNCHER = "packages/cli/src/launcher/server.ts";
+        const sel = select([LAUNCHER], withCommitted(), SHARED_CARVE_OUTS, at());
+        const notMapped = [...committed.unmapped, ...committed.red, ...Object.keys(committed.lost)];
+        const names = Object.keys(loadMap().projects);
+        expect(sel.projects).toEqual(expect.arrayContaining(notMapped.filter((p) => names.includes(p))));
+        // A spec added after the map was built is in no set: it runs too.
+        expect(sel.projects).toEqual(expect.arrayContaining(names.filter((p) => !Object.hasOwn(committed.projects, p))));
+      });
+    });
   });
 
   it("cli/core unit tests alone run only the always-run projects; perf still runs for them (#1135)", () => {

@@ -253,6 +253,32 @@ test.describe("reduced motion", () => {
     expect(back.width).toBeCloseTo(s1.width, 0);
   });
 
+  test("T-CV-05 / MO-CV-3: the audit's order, the inspector open on a frame and then the Screens panel: no frame under either, without ⇧1 (#1157)", async ({
+    page,
+  }) => {
+    // #1157's steps 2 and 3 as the audit ran them: first open's fit, a click on a frame's header (the inspector opens),
+    // then the Screens rail icon. The frames are checked right after the panel opens, never after a fit.
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page, "?debug=safe");
+    await cameraStill(page);
+    await selectFrame(page, "s1");
+    const insp = page.getByTestId("editor-inspector");
+    await expect(insp).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+    await expect(insp).toHaveAttribute("data-state", "open");
+    await cameraStill(page);
+    if (dir) await page.screenshot({ path: join(dir, "cv-1157-4-inspector-then-screens.png") });
+    const i = await boxOf(insp);
+    const side = await boxOf(page.getByTestId("editor-side"));
+    for (const id of ["s1", "s2", "s3", "s4"]) {
+      const f = await boxOf(frame(page, id));
+      expect(f.x, `${id} clear of the Screens panel`).toBeGreaterThanOrEqual(side.x + side.width);
+      expect(f.x + f.width, `${id} clear of the inspector`).toBeLessThanOrEqual(i.x);
+    }
+  });
+
   test("T-CV-05 / MO-CV-3: a selection above the Screens panel's rows, though over it on x: the frame below still ends clear of it (#1157 part 4)", async ({
     page,
   }) => {

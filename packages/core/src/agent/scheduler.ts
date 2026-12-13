@@ -27,7 +27,9 @@
  *
  * The queue (#14, master doc › AG-Features › Many prompts): {@link RunScheduler.enqueue} asks one prompt over many
  * targets, one run per target; {@link RunScheduler.reorder} moves queued runs ahead of others (running and ended runs
- * keep their place); {@link RunScheduler.subscribeQueue} hears the queued ids after every change of the queue.
+ * keep their place); {@link RunScheduler.edit} changes a queued run's prompt or budget before it starts;
+ * {@link RunScheduler.pause} holds every queued run the scheduler drives until {@link RunScheduler.resume} (going runs
+ * go on); {@link RunScheduler.subscribeQueue} hears the queued ids, and whether the queue is paused, after every change.
  *
  * Budgets (#14, master doc › AG-Features › Staying in control › Budgets per run): a run's `budget` is a ceiling on its
  * tokens (`inputTokens + outputTokens`) and dollars (`costUsd`, only when the provider reports it). The usage a step
@@ -49,7 +51,7 @@
  * Not here yet (the rest of #13, #14 and their follow-ups): `runEdit` and the local API going through this scheduler
  * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, the
  * per-session ceiling, the daemon owning a scheduler (and with it the lanes setting).
- * {@link RunRecord} mirrors `@inspa/protocol`'s `RunRecordSchema` by hand; a question is checked with its `RunQuestionSchema`.
+ * {@link RunRecord} is `@inspa/protocol`'s `RunRecordSchema` type (#1287); a question is checked with its `RunQuestionSchema`.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -58,16 +60,15 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "@inspa/agents";
-import { RunQuestionSchema } from "@inspa/protocol";
+import { MAX_RUN_LINE, RunQuestionSchema, type RunAuthor, type RunRecord } from "@inspa/protocol";
 import { getFreePort, type DevServerStarter, type RunningDevServer } from "../devserver.js";
-import type { NeedsApproval } from "../edit/events.js";
 import { repoPaths } from "../edit/git.js";
 import { RUN_REF_PREFIX } from "../edit/held-runs.js";
 import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
 import { ACTIVE_RUN_STATES, type RunState } from "@inspa/agents";
 import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
-import type { AgentUsage, DrawnMark, MentionRefs } from "./types.js";
+import type { AgentUsage, DrawnMark, MentionRefs } from "@inspa/agents";
 
 export type { RunState } from "@inspa/agents";
 export type { RunMerge, RunMergeVersion } from "./merge-card.js";
@@ -84,106 +85,30 @@ const IDENTITY = { GIT_AUTHOR_NAME: "Inspa", GIT_AUTHOR_EMAIL: "inspa@localhost"
 /** How many times landing builds again when the session moved while it merged. */
 const LAND_ATTEMPTS = 5;
 
-/** Who asked for a run and what ran it (`RunAuthorSchema`). */
-export interface RunAuthor {
-  person?: string;
-  agent: string;
-  model?: string;
-}
+/**
+ * The run record and its parts are `@inspa/protocol`'s (`RunRecordSchema`, `RunAuthorSchema`, master doc › AG-Runtime ›
+ * "The run record"), never typed by hand here (#1287): a field the scheduler records goes into the schema first.
+ * `lane` is `main` or the absolute path of the run's worktree; `scope.files` is what it holds a write lease on.
+ */
+export type { RunAuthor, RunRecord } from "@inspa/protocol";
 
-/** The run record (`@inspa/protocol` `RunRecordSchema`), plus what the scheduler adds below `parentRunId`. */
-export interface RunRecord {
-  id: string;
-  sessionId?: string;
-  author: RunAuthor;
-  prompt: string;
-  /** The elements asked about, `file:line[:col]`. */
-  targets: string[];
-  marks: DrawnMark[];
-  mentions?: MentionRefs;
-  /** `files` is what the run holds a write lease on, root-relative. */
-  scope: { files: string[]; elements: string[] };
-  /** `main` (the one working tree), or the absolute path of the run's worktree lane. */
-  lane: string;
-  /** The session checkpoint it started from; absent while queued. */
-  base?: string;
-  /** The tip of `refs/inspa/runs/<id>`; absent until its first step. */
-  head?: string;
-  state: RunState;
-  budget?: { tokens?: number; usd?: number };
-  usage?: AgentUsage;
-  needsApproval?: NeedsApproval;
-  parentRunId?: string;
-  /** Scheduler only (not in the protocol record yet): files it only reads (shared lease). */
-  reads?: string[];
-  /** Scheduler only: once `landed`, the session step it became and how. Absent for a run that changed nothing. */
-  landed?: { step: number; sha: string; how: "fast-forward" | "merge" };
-  /** Scheduler only: for `conflict`, the files both the session and the run changed. */
-  conflict?: { files: string[] };
-  /** While `waiting`: the question it asked, until it is answered. */
-  question?: RunQuestion;
-  /** For `failed` when its work threw: the step held back and the choices. */
-  failure?: RunFailure;
-  /** Scheduler only: for `failed` when its work threw, the held-back step's commit on {@link heldStepRef}; absent when it changed nothing. */
-  heldStep?: string;
-  /** Scheduler only: why it `failed` or was `stopped`. */
-  error?: string;
-  /** Why it was `stopped`: `budget` when it reached its ceiling; absent when a person (or the scheduler closing) stopped it. */
-  stopReason?: "budget";
-  /** For `conflict`: both versions of the element the run and the session clashed on (RN-7); absent when they could not be read. */
-  merge?: RunMerge;
-  /**
-   * What it waits for (RN-3 Waiting card, `@inspa/protocol` `RunWaitSchema`): while `queued` because another run holds
-   * (or is about to hold) its files, and while `running` in a lane whose work is done and waits for the holder's lease
-   * to land. Absent while it waits only for a free slot, and once it goes.
-   */
-  waitingOn?: RunWait;
-  /** Scheduler only: ISO times. */
-  queuedAt: string;
-  startedAt?: string;
-  endedAt?: string;
-}
+/** What a waiting run waits for (`@inspa/protocol` `RunWaitSchema`, RN-3): the run in its way, whose it is, and on what. */
+export type RunWait = NonNullable<RunRecord["waitingOn"]>;
 
-/** What a waiting run waits for (`@inspa/protocol` `RunWaitSchema`): the run in its way, whose it is, and on what. */
-export interface RunWait {
-  runId?: string;
-  /** The holder's name: the person who asked for it, else its agent ("Maya", "Claude Code"). */
-  holder: string;
-  /** The files it waits for, by name: "StatusPill.tsx", "StatusPill.tsx and 2 more files". */
-  scope: string;
-}
-
-/** The longest one-line text a run event carries (`@inspa/protocol` `MAX_RUN_LINE`). */
-const MAX_WAIT_LINE = 200;
+/** The longest one-line text a run event carries. */
+const MAX_WAIT_LINE = MAX_RUN_LINE;
 
 /** What a run asks the designer (`@inspa/protocol` `RunQuestionSchema`, RN-6). */
-export interface RunQuestion {
-  questionId: string;
-  text: string;
-  /** Shown as buttons beside the answer field. At most `@inspa/protocol` `MAX_QUICK_ANSWERS`. */
-  quickAnswers?: string[];
-  /** The element it is about, `file:line[:col]`. */
-  target?: string;
-}
+export type RunQuestion = NonNullable<RunRecord["question"]>;
 
 /** {@link RunScheduler.ask}: a question; its id is made up when absent. */
 export type RunQuestionInput = Omit<RunQuestion, "questionId"> & { questionId?: string };
 
-/** What a failure card offers (`@inspa/protocol` `RunFailureChoiceSchema`, RN-10). */
-export type RunFailureChoice = "fix" | "undo-step" | "retry-from-last-good";
-
 /** A step held back from the session because the run's work threw (`@inspa/protocol` `RunFailureSchema`, RN-10). */
-export interface RunFailure {
-  /** The step held back, 1-based. */
-  step: number;
-  error: { kind?: string; message: string; location?: string };
-  /** The agent already tried one fix itself. */
-  triedFix: boolean;
-  /** `retry-from-last-good` only when an earlier step was committed. */
-  choices: RunFailureChoice[];
-  /** Where the held step is kept ({@link heldStepRef}, `refs/inspa/held-steps/<id>`), when it changed a file. Its last good step is the run's `head`. */
-  ref?: string;
-}
+export type RunFailure = NonNullable<RunRecord["failure"]>;
+
+/** What a failure card offers (`@inspa/protocol` `RunFailureChoiceSchema`, RN-10). */
+export type RunFailureChoice = RunFailure["choices"][number];
 
 /** {@link RunScheduler.answer}: `ok`, no such run (404), or the run is not waiting on that question (409). */
 export type RunAnswerResult = "ok" | "not-found" | "not-asked";
@@ -422,8 +347,10 @@ export class RunScheduler {
   private readonly entries = new Map<string, Entry>();
   private readonly order: string[] = [];
   private readonly listeners = new Set<(run: RunRecord) => void>();
-  private readonly queueListeners = new Set<(queued: string[]) => void>();
+  private readonly queueListeners = new Set<(queued: string[], paused: boolean) => void>();
   private lastQueue = "";
+  /** The queue is paused (`runs.pause`): no queued run the scheduler drives starts until {@link resume}. */
+  private queuePaused = false;
   private readonly sweeper: ReturnType<typeof setInterval>;
   private landing: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -545,8 +472,60 @@ export class RunScheduler {
     return true;
   }
 
-  /** Listen to the queue: the queued ids in order, after every change of it. Returns the unsubscribe. */
-  subscribeQueue(fn: (queued: string[]) => void): () => void {
+  /**
+   * Edit a queued run before it starts (`runs.edit`, master doc › AG-Features › Prompt queue: "edit before it starts"):
+   * its prompt and its budget (`null` takes the ceiling off). Its work reads the prompt from its record when it starts
+   * (`ctx.record().prompt`). The edited record, or undefined (nothing changes) when the run is not queued.
+   */
+  edit(id: string, change: { prompt?: string; budget?: RunRecord["budget"] | null }): RunRecord | undefined {
+    const e = this.entries.get(id);
+    if (!e || e.over || e.run.state !== "queued") return undefined;
+    if (change.prompt !== undefined) {
+      if (!change.prompt.trim()) throw new Error("A run needs a prompt.");
+      e.run.prompt = change.prompt;
+      e.req = { ...e.req, prompt: change.prompt };
+    }
+    if (change.budget === null) {
+      delete e.run.budget;
+      const { budget: _drop, ...req } = e.req;
+      e.req = req;
+    } else if (change.budget !== undefined) {
+      e.run.budget = { ...change.budget };
+      e.req = { ...e.req, budget: { ...change.budget } };
+    }
+    this.changed(e);
+    return this.snapshot(e);
+  }
+
+  /**
+   * Pause the queue (AG-Features › Stop all, pause queue): queued runs the scheduler drives stay queued; going runs go
+   * on and land, a lane run done working still lands, and an MCP client's claim (`heartbeat: "manual"`, an agent
+   * already working in the user's terminal) is still granted. Queue listeners hear it. False when it was paused already.
+   */
+  pause(): boolean {
+    if (this.queuePaused) return false;
+    this.queuePaused = true;
+    this.pump(); // a paused run names no holder: it waits for the queue, not a run
+    this.queueChanged();
+    return true;
+  }
+
+  /** Resume the queue: queued runs start again in order. False when it was not paused. */
+  resume(): boolean {
+    if (!this.queuePaused) return false;
+    this.queuePaused = false;
+    this.queueChanged();
+    this.pump();
+    return true;
+  }
+
+  /** Whether the queue is paused. */
+  get paused(): boolean {
+    return this.queuePaused;
+  }
+
+  /** Listen to the queue: the queued ids in order and whether it is paused, after every change of either. Returns the unsubscribe. */
+  subscribeQueue(fn: (queued: string[], paused: boolean) => void): () => void {
     this.queueListeners.add(fn);
     return () => this.queueListeners.delete(fn);
   }
@@ -667,12 +646,12 @@ export class RunScheduler {
   /** Tell queue listeners when the queued ids (or their order) changed. */
   private queueChanged(): void {
     const queued = this.queued();
-    const key = queued.join(",");
+    const key = `${this.queuePaused ? "paused:" : ""}${queued.join(",")}`;
     if (key === this.lastQueue) return;
     this.lastQueue = key;
     for (const fn of this.queueListeners) {
       try {
-        fn([...queued]);
+        fn([...queued], this.queuePaused);
       } catch {
         // A listener never breaks the scheduler.
       }
@@ -741,6 +720,11 @@ export class RunScheduler {
         continue;
       }
       if (e.run.state !== "queued") continue;
+      if (this.queuePaused && (e.req.heartbeat ?? "auto") === "auto") {
+        // Paused: it waits for the queue, not for a run, and holds no place ahead of a claim that may still go.
+        this.waitOn(e, []);
+        continue;
+      }
       if (queuedAhead.length) {
         // An earlier queued run takes these files first; the run that holds them now is the one to name, if any.
         this.waitOn(e, [...this.leases.blockers(e.scope, id), ...queuedAhead]);

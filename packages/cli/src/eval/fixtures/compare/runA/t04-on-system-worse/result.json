@@ -1,0 +1,1 @@
+{"schemaVersion":1,"task":"t04-on-system-worse","agent":"fake","landed":true,"files":["src/components/StatusPill.tsx"],"checkPass":"clean","onSystem":0.95,"critics":0.9,"typecheck":true,"costUsd":0.02,"tokens":1700,"ms":10000,"error":null}
