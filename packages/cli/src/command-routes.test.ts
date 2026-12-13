@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commandRead, commandReadReply, commandRoute, createProjectCommands, type CommandRoute } from "./command-routes.js";
+import { createRecipeCommands } from "./routes/recipes.js";
 import { createTokenCommands } from "./routes/tokens.js";
 import { sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
@@ -240,5 +241,64 @@ describe("the token reads as Hono handlers (#12)", () => {
     const { port } = await start([throws, rejects]);
     expect(await send(port, "/api/settings", "GET")).toMatchObject({ status: 500, body: JSON.stringify({ error: "broken" }) });
     expect(await send(port, "/api/controls", "GET")).toMatchObject({ status: 500, body: JSON.stringify({ error: "gone" }) });
+  });
+});
+
+describe("the prompt recipes as Hono handlers (#12)", () => {
+  it("serves GET, HEAD and POST /api/recipes itself, and 405 for any other method; nothing reaches the mounted handler", async () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "p" }));
+    const { port, seen } = await start(createRecipeCommands({ projectRoot: dir }));
+    const listed = await send(port, "/api/recipes", "GET");
+    expect(listed.status).toBe(200);
+    expect(listed.type).toBe("application/json; charset=utf-8");
+    const builtIn = JSON.parse(listed.body).recipes as Array<{ name: string; builtIn?: true }>;
+    expect(builtIn.length).toBeGreaterThan(0);
+    expect(builtIn.every((r) => r.builtIn)).toBe(true);
+    expect(await send(port, "/api/recipes", "HEAD")).toMatchObject({ status: 200, body: "", type: "application/json; charset=utf-8" });
+    const saved = await send(port, "/api/recipes", "POST", JSON.stringify({ name: "Tidy", prompt: "Tidy up spacing", scope: "screen" }));
+    expect(saved.status).toBe(200);
+    const savedBody = JSON.parse(saved.body) as { file: string; recipes: unknown[] };
+    expect(savedBody.file).toBe("inspa.config.json");
+    expect(savedBody.recipes[0]).toEqual({ name: "Tidy", prompt: "Tidy up spacing", scope: "screen" });
+    expect(JSON.parse(readFileSync(join(dir, "inspa.config.json"), "utf8")).recipes).toEqual([{ name: "Tidy", prompt: "Tidy up spacing", scope: "screen" }]);
+    expect(JSON.parse((await send(port, "/api/recipes", "GET")).body).recipes[0]).toMatchObject({ name: "Tidy" });
+    for (const method of ["PUT", "DELETE", "PATCH"]) {
+      expect([method, await send(port, "/api/recipes", method)]).toMatchObject([
+        method,
+        { status: 405, body: JSON.stringify({ error: "method not allowed" }) },
+      ]);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it("keeps the route's own refusals: missing name or prompt, bad JSON, too large, core's 400 for a bad scope", async () => {
+    const { port } = await start(createRecipeCommands({ projectRoot: dir }));
+    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ prompt: "p" }))).toMatchObject({
+      status: 400,
+      body: JSON.stringify({ error: '"name" is required' }),
+    });
+    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ name: "n" }))).toMatchObject({
+      status: 400,
+      body: JSON.stringify({ error: '"prompt" is required' }),
+    });
+    expect(await send(port, "/api/recipes", "POST", "")).toMatchObject({ status: 400, body: JSON.stringify({ error: '"name" is required' }) });
+    expect(await send(port, "/api/recipes", "POST", "{nope")).toMatchObject({ status: 400, body: JSON.stringify({ error: "Body must be a JSON object" }) });
+    const big = JSON.stringify({ name: "n", prompt: "x".repeat(100_001) });
+    expect(await send(port, "/api/recipes", "POST", big)).toMatchObject({ status: 413, body: JSON.stringify({ error: "Request body too large" }) });
+    const scope = await send(port, "/api/recipes", "POST", JSON.stringify({ name: "n", prompt: "p", scope: "planet" }));
+    expect(scope.status).toBe(400);
+  });
+
+  it("without a project: lists the built-in recipes, saving answers 404 before reading the body, other methods 405", async () => {
+    const { port, seen } = await start(createRecipeCommands({}));
+    const listed = await send(port, "/api/recipes", "GET");
+    expect(listed.status).toBe(200);
+    expect((JSON.parse(listed.body).recipes as Array<{ builtIn?: true }>).every((r) => r.builtIn)).toBe(true);
+    expect(await send(port, "/api/recipes", "POST", JSON.stringify({ name: "n", prompt: "p" }))).toMatchObject({
+      status: 404,
+      body: JSON.stringify({ error: "no project root" }),
+    });
+    expect((await send(port, "/api/recipes", "PUT", "{}")).status).toBe(405);
+    expect(seen).toEqual([]);
   });
 });
