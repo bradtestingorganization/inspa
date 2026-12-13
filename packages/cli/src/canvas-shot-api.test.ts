@@ -405,8 +405,7 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
     try {
       const { port } = http.address() as AddressInfo;
-      const at = (q: string, signal?: AbortSignal) =>
-        fetch(`http://127.0.0.1:${port}/api/canvas/shot?${q}`, { signal }).catch(() => "aborted" as const);
+      const at = (q: string, signal?: AbortSignal) => fetch(`http://127.0.0.1:${port}/api/canvas/shot?${q}`, { signal }).catch(() => "aborted" as const);
       const tick = () => new Promise((r) => setTimeout(r, 60));
       const busy = [at("route=/a&w=200&h=200&v=s-0"), at("route=/b&w=200&h=200&v=s-0")];
       await vi.waitFor(() => expect(shot).toHaveLength(2));
