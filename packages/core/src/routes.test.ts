@@ -129,6 +129,13 @@ describe("route discovery (#264)", () => {
     expect(labelFromPath("/team-settings/:id")).toBe("Team settings / :id");
     expect(fileRoutePath("invoices.$id.tsx")).toBe("/invoices/:id");
     expect(fileRoutePath("docs/[...slug].tsx")).toBe("/docs/*");
+    // #1894: `_index` is its folder's index; a `_` segment is pathless; a `_` file or a pathless folder's `route` is a layout.
+    expect(fileRoutePath("_index.tsx")).toBe("/");
+    expect(fileRoutePath("_auth.login.tsx")).toBe("/login");
+    expect(fileRoutePath("_authenticated/index.tsx")).toBe("/");
+    expect(fileRoutePath("_authenticated/tasks/index.tsx")).toBe("/tasks");
+    expect(fileRoutePath("index.astro")).toBe("/");
+    for (const layout of ["__root.tsx", "_layout.tsx", "_app.tsx", "_auth.tsx", "_authenticated/route.tsx"]) expect(fileRoutePath(layout)).toBeNull();
     expect(extractLinks(`const x = <a href="/billing?tab=1#top">Billing</a>;`, "a.tsx")).toEqual([
       { path: "/billing", label: "Billing", source: "link", file: "a.tsx", line: 1 },
     ]);

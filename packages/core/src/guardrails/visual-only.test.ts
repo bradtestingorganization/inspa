@@ -341,3 +341,34 @@ describe("classifyChanges: one step over several files (#239)", () => {
     expect(classifyChanges([{ file: "src/a.css", before: ".a{}", after: ".a{color:red}" }])).toEqual({ kind: "visual", reasons: [] });
   });
 });
+
+describe("classifyChange: Astro pages (#1894)", () => {
+  const page = `---
+import Counter from "../components/Counter";
+const items = ["a", "b"];
+---
+
+<html lang="en">
+  <body class="page">
+    <h1>Hello</h1>
+    <ul>{items.map((i) => <li>{i}</li>)}</ul>
+    <Counter client:visible />
+  </body>
+</html>
+`;
+  it("markup, classes, style, copy and Inspa's markers are visual", () => {
+    const after = page
+      .replace('<html lang="en">', '<html data-inspa-edit="a" style={{ backgroundColor: "var(--x, #fde68a)" }} lang="en">')
+      .replace('class="page"', 'class="page wide"')
+      .replace("Hello", "Hello there")
+      .replace("<h1>", "<section><h1>")
+      .replace("</h1>", "</h1></section>");
+    expect(classifyChange("src/pages/index.astro", page, after)).toEqual({ kind: "visual", reasons: [] });
+  });
+  it("frontmatter code, template expressions, scripts and handlers are behaviour", () => {
+    expect(classifyChange("src/pages/index.astro", page, page.replace('["a", "b"]', "await load()")).kind).toBe("behaviour");
+    expect(classifyChange("src/pages/index.astro", page, page.replace("items.map", "items.slice(1).map")).reasons[0]).toMatch(/^expression: /);
+    expect(classifyChange("src/pages/index.astro", page, page.replace("</body>", "<script>go()</script></body>")).reasons).toEqual(["a <script> changed"]);
+    expect(classifyChange("src/pages/index.astro", page, page.replace("<h1>", '<h1 onclick="x()">')).reasons).toEqual(["event handler onclick"]);
+  });
+});
