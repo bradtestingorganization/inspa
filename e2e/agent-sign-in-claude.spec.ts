@@ -70,7 +70,9 @@ test("Cancel stops the login while it waits on the browser; still signed out", a
     return { status: res.status, body: (await res.json()) as { signedIn: boolean } };
   });
   await expect.poll(statusNow).toEqual({ state: "running", url: "https://claude.example.test/oauth/authorize?client=stub" });
-  const cancelled = await page.evaluate(async () => (await fetch("/api/agents/claude/sign-in/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json());
+  const cancelled = await page.evaluate(async () =>
+    (await fetch("/api/agents/claude/sign-in/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json(),
+  );
   expect(cancelled).toEqual({ cancelled: true });
   expect(await pending).toMatchObject({ status: 200, body: { signedIn: false } });
   expect(await statusNow()).toEqual({ state: "failed", message: "Sign-in cancelled." });
@@ -117,11 +119,18 @@ test("from the composer's sign-in line to a sent prompt, with no terminal and no
   await page.screenshot({ path: info.outputPath("claude-signin-after.png") });
 
   // A sent prompt: the run starts the agent (the stub, first on PATH), not a sign-in.
-  const runs = () => readFileSync(log, "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("auth ")).length;
+  const runs = () =>
+    readFileSync(log, "utf8")
+      .split("\n")
+      .filter((l) => l.trim() && !l.startsWith("auth ")).length;
   const before = runs();
   await input.fill("make the title red");
   await input.press("Enter");
   await expect.poll(runs, { timeout: 60_000 }).toBeGreaterThan(before);
   // The Claude Agent SDK started it for the prompt (stream-json), not another sign-in.
-  expect(readFileSync(log, "utf8").split("\n").some((l) => l.includes("--input-format stream-json"))).toBe(true);
+  expect(
+    readFileSync(log, "utf8")
+      .split("\n")
+      .some((l) => l.includes("--input-format stream-json")),
+  ).toBe(true);
 });

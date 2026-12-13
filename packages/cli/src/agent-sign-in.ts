@@ -146,9 +146,7 @@ export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
     const { agent, state, message, url } = event;
     last.set(
       agent,
-      state === "started" || state === "waiting"
-        ? { state: "running", ...(url ? { url } : {}) }
-        : { state, ...(message !== undefined ? { message } : {}) },
+      state === "started" || state === "waiting" ? { state: "running", ...(url ? { url } : {}) } : { state, ...(message !== undefined ? { message } : {}) },
     );
     opts.publish(event);
   };
