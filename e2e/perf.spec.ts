@@ -1941,6 +1941,11 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
         await motionLongTask(`${s.name} opened and closed five times`, async () => {
           const ms: number[] = [];
           for (let i = 0; i < 5; i++) {
+            // The header is read again before each round, outside the measured window: History opening the inspector
+            // over a screen that no longer fits beside it refits the camera, which never zooms back in when it closes
+            // (MO-CV-3), so a point read once goes stale (#1884: with the pages bar in the islands' row the first fit
+            // is larger and History's refit moves the screen).
+            header = (await page.getByTestId("editor-frame-header").first().boundingBox())!;
             await longTasksStart(page);
             await s.open();
             await s.close();
