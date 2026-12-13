@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ClaudeAgent } from "./agent/claude.js";
+import { ClaudeAgent } from "@inspa/agents";
 import { FakeAgent } from "./agent/fake.js";
 import { main, parseTryAgentArgs } from "./try-agent-cli.js";
 import { DEFAULT_DEMO_DIR, firstJsxLine, tryAgent } from "./try-agent.js";

@@ -17,6 +17,11 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board  # noqa: E402
 
+# #1605: board.py keeps ETags, the call log and the last quota seen (quota.json) in INSPA_BOARD_CACHE; the tests never
+# read or write the machine's real one (a real low quota there would make a stubbed call wait for its reset).
+_CACHE = tempfile.TemporaryDirectory()
+os.environ["INSPA_BOARD_CACHE"] = _CACHE.name
+
 GREEN = {**{k: "success" for k in board.REQUIRED_CHECKS}, "e2e (1)": "success"}  # #1687: one planned shard
 
 
@@ -60,6 +65,7 @@ class NoQaGate(unittest.TestCase):
         with mock.patch.object(board, "gh", lambda *a, **k: pr or fake_pr()), \
                 mock.patch.object(board, "ticket_of_pr", lambda pr: 128), \
                 mock.patch.object(board, "last_unhold", lambda t, before=None: unhold), \
+                mock.patch.object(board, "leave_queue", lambda pr: None), \
                 mock.patch.object(board.time, "sleep", lambda s: None), \
                 mock.patch.object(board, "comments", lambda n, since=None: got), \
                 mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
@@ -200,6 +206,16 @@ class FakeQueue:
                 self.timeline.append({"event": "auto_merge_enabled", "created_at": self.stamp(),
                                       "actor": {"login": "bot"}})
             return {}
+        if method == "DELETE" and path.endswith("/ccr/auto_merge"):  # #1777: a send-back turns auto-merge off
+            if self.ccr == "refused":
+                raise RuntimeError("404 Not Found")
+            if self.pr.get("auto_merge"):
+                self.pr["auto_merge"] = None
+                self.timeline.append({"event": "auto_merge_disabled", "created_at": self.stamp(),
+                                      "actor": {"login": "bot"}})
+            return None
+        if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
+            return None
         if method == "PUT" and path.endswith(f"/pulls/{n}/merge"):
             return {"merged": True}
         if method == "GET" and "/compare/" in path:
@@ -212,6 +228,11 @@ class FakeQueue:
         self.calls.append(("GRAPHQL", variables.get("id")))
         if not self.graphql_ok:
             raise RuntimeError("GraphQL is not available (HTTP 403)")
+        if "dequeuePullRequest" in query:  # #1777
+            self.calls.append(("DEQUEUE", variables.get("id")))
+            self.timeline.append({"event": "removed_from_merge_queue", "created_at": self.stamp(),
+                                  "actor": {"login": "bot"}})
+            return {"data": {"dequeuePullRequest": {"mergeQueueEntry": None}}}
         self.timeline.append({"event": "added_to_merge_queue", "created_at": self.stamp(), "actor": {"login": "bot"}})
         return {"data": {"enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}}
 
@@ -219,14 +240,15 @@ class FakeQueue:
         self.slept += 1
         self.clock += dt.timedelta(seconds=s)
 
-    def pr_merge(self, confirm=None):
+    def pr_merge(self, confirm=None, checks=None):
         out = io.StringIO()
         a = argparse.Namespace(number=self.pr["number"], minutes=1)
         if confirm is not None:
             a.confirm_minutes = confirm
+        got = dict(GREEN) if checks is None else checks
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
                 mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "graphql", self.graphql), \
-                mock.patch.object(board, "wait_head", lambda n, m, sha=None: (self.pr["head"]["sha"], dict(GREEN))), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: (self.pr["head"]["sha"], dict(got))), \
                 mock.patch.object(board, "comment", lambda n, text: self.notes.append((n, text))), \
                 mock.patch.object(board, "now", lambda: self.clock), \
                 mock.patch.object(board.time, "time", lambda: self.clock.timestamp()), \
@@ -235,11 +257,21 @@ class FakeQueue:
         return out.getvalue()
 
     def enqueued(self):
-        return [c for c in self.calls if c[0] == "GRAPHQL" or c[1].endswith("/ccr/auto_merge")]
+        return [c for c in self.calls if c[0] == "GRAPHQL" or (c[0] == "PUT" and c[1].endswith("/ccr/auto_merge"))]
+
+    def reject(self, reason="the desktop job is red"):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "graphql", self.graphql), \
+                mock.patch.object(board, "ticket_of_pr", lambda pr: None), \
+                mock.patch.object(board, "comment", lambda n, text: self.notes.append((n, text))), \
+                mock.patch.object(board, "now", lambda: self.clock), contextlib.redirect_stdout(out):
+            board.reject(self.pr["number"], reason)
+        return out.getvalue()
 
 
 def queue_pr(**kw):
-    return dict(fake_pr(), auto_merge=None, merged=False, **kw)
+    return {**fake_pr(), "auto_merge": None, "merged": False, **kw}
 
 
 class PrMergeQueue(unittest.TestCase):
@@ -317,6 +349,112 @@ class PrMergeQueue(unittest.TestCase):
         self.assertIn("DROPPED #40: removed_from_merge_queue at 2026-12-12T02:20:00Z by b; enqueueing it again", out)
         self.assertIn("QUEUED #40: in the queue: added_to_merge_queue at 2026-12-12T03:00:00Z", out)
         self.assertEqual(len(f.enqueued()), 1)
+
+
+class SentBackLeavesQueue(unittest.TestCase):
+    """#1777: a send-back takes the PR out of auto-merge and the merge queue (#1762 entered the queue red), pr-merge
+    never merges or queues a PR labelled changes-requested (#1723 merged red), and a red job nobody requires (desktop,
+    bundle) on the PR's own head keeps it out of the queue."""
+    AT = "2026-12-12T05:20:00Z"
+    ON = {"enabled_by": {"login": "bot"}, "merge_method": "squash"}
+
+    def test_send_back_turns_auto_merge_off_and_says_so(self):
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False,
+                      timeline=[{"event": "auto_merge_enabled", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.reject()
+        self.assertIn(("DELETE", "repos/o/r/pulls/40/ccr/auto_merge"), f.calls)
+        self.assertIsNone(f.pr["auto_merge"])
+        self.assertIn("DEQUEUED #40: auto-merge turned off", out)
+        back = [t for n, t in f.notes if n == 40 and board.SENT_BACK in t][0]
+        self.assertIn("Taken out of the queue (#1777): auto-merge turned off", back)
+
+    def test_send_back_dequeues_a_queue_entry(self):
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=True,
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:26:00Z"}])
+        f.clock = board.parse_time("2026-12-12T05:30:00Z")
+        out = f.reject()
+        self.assertIn(("DEQUEUE", "PR_kwDOtest"), f.calls)
+        self.assertIn("removed from the merge queue", out)
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", f.gh), \
+                mock.patch.object(board, "now", lambda: f.clock):
+            self.assertIn(board.queue_state(40, "main")["state"], ("DROPPED", "ABSENT"))
+
+    def test_send_back_that_cannot_dequeue_says_so(self):
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False, ccr="refused",
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.reject()
+        self.assertIn("DEQUEUE_FAILED #40", out)
+        back = [t for n, t in f.notes if n == 40 and board.SENT_BACK in t][0]
+        self.assertIn("could not take it out of the queue", back)
+        self.assertIn("still in the merge queue", back)
+        self.assertIn("Remove from queue", back)
+
+    def test_auto_merge_off_that_took_the_entry_out_is_no_failure(self):
+        # Without GraphQL, turning auto-merge off is the only route; when GitHub then shows the entry removed, the
+        # send-back says it left the queue, not that it is stuck.
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False,
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:16:00Z"}])
+        gh = f.gh
+
+        def gh_drops(method, path, body=None, ok404=False):
+            if method == "DELETE" and path.endswith("/ccr/auto_merge"):
+                f.timeline.append({"event": "removed_from_merge_queue", "created_at": f.stamp()})
+            return gh(method, path, body, ok404)
+        f.gh = gh_drops
+        out = f.reject()
+        self.assertNotIn("DEQUEUE_FAILED", out)
+        self.assertIn("DEQUEUED #40: auto-merge turned off", out)
+
+    def test_send_back_of_a_pr_in_no_queue_touches_nothing(self):
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=True)
+        out = f.reject()
+        self.assertNotIn("DEQUEUE", out)
+        self.assertFalse([c for c in f.calls if c[0] in ("DEQUEUE", "GRAPHQL") or c[1].endswith("/ccr/auto_merge")])
+
+    def test_pr_merge_never_queues_a_changes_requested_pr(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, graphql_ok=True)
+        out = f.pr_merge(confirm=0)
+        self.assertIn("CHANGES_REQUESTED: #40", out)
+        self.assertEqual(f.enqueued(), [])
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_pr_merge_never_merges_a_changes_requested_pr_directly(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, rules=[])
+        out = f.pr_merge(confirm=0)
+        self.assertIn("CHANGES_REQUESTED", out)
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_pr_merge_takes_a_queued_changes_requested_pr_out_within_one_run(self):
+        # #1762: sent back, then auto-merge turned on and queued. The next pr-merge takes it out.
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}], auto_merge=dict(self.ON)), self.AT,
+                      graphql_ok=False, timeline=[{"event": "auto_merge_enabled", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.pr_merge(confirm=0)
+        self.assertIn("DEQUEUED #40", out)
+        self.assertIsNone(f.pr["auto_merge"])
+        self.assertEqual(f.enqueued(), [])
+
+    def test_enqueue_refuses_a_changes_requested_pr(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, graphql_ok=True)
+        with mock.patch.object(board, "gh", f.gh), mock.patch.object(board, "graphql", f.graphql), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(board.enqueue(f.pr))
+        self.assertEqual(f.enqueued(), [])
+
+    def test_red_job_nobody_requires_is_red_before_queueing(self):
+        for name in ("desktop", "bundle"):
+            for state in ("failure", "cancelled", "timed_out"):
+                f = FakeQueue(queue_pr(), self.AT, graphql_ok=True)
+                out = f.pr_merge(confirm=0, checks={**GREEN, name: state})
+                self.assertIn("RED", out, (name, state))
+                self.assertEqual(f.enqueued(), [], (name, state))
+
+    def test_batch_member_sent_back_since_its_batch_does_not_land(self):
+        pr = dict(fake_pr(41), labels=[{"name": "changes-requested"}], head={"sha": "h41", "ref": "b"})
+        with mock.patch.object(board, "gh", lambda *a, **k: pr), \
+                mock.patch.object(board, "checks_of", lambda sha: dict(GREEN)):
+            block = board.batch_block(41, "h41", {"base": "m0", "batch": [(41, "h41")]}, "main", {}, {})
+        self.assertIsNotNone(block)
+        self.assertIn("sent back", block[1])
 
 
 class RecordedQueue1698(unittest.TestCase):
@@ -1024,6 +1162,8 @@ class FakeRepo:
             return None
         if method == "GET" and path.endswith("/issues/40/comments?per_page=100"):
             return [{"body": b, "created_at": at} for b, at in self.pr_comments]
+        if method == "GET" and "/timeline?" in path:  # #1777: a send-back reads the PR's queue events
+            return []
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def comment(self, n, text):
@@ -1578,8 +1718,9 @@ class BatchRepo:
     merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again.
     `fresh` (#1642): no PR has had a merge-check yet; each is based on main00, so each needs its first one."""
 
-    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False):
+    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False, concurrency=False):
         self.test, self.log = test, log
+        self.concurrency, self.cancels = concurrency, []  # #1871: merge-check.yml's one group, run cancels
         self.main_hist = [("main00", []), ("main01", ["packages/core/src/agent/leases.ts"])]
         self.prs = {n: {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
                     for n in members}
@@ -1646,7 +1787,22 @@ class BatchRepo:
             self.dispatches.append(dict(i))
             self.lock_log.append(("dispatch", tuple(c["id"] for c in self.locks)))
             batch = [(int(x.split(":")[0]), x.split(":")[1]) for x in i["batch"].split()] if i.get("batch") else None
-            self.checks.append(self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch)))
+            run = self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch))
+            if self.concurrency:  # one group, cancel-in-progress off: GitHub's holder (queued for a runner, or in
+                # progress) is never replaced; a newer dispatch waits behind it as `pending` and replaces the pending
+                for c in self.checks:
+                    if c["status"] == "pending":
+                        c.update(status="completed", conclusion="cancelled")
+                if any(c["status"] in ("queued", "in_progress") and c["id"] not in self.cancels for c in self.checks):
+                    run["status"] = "pending"
+            self.checks.append(run)
+            return None
+        m = re.search(r"actions/runs/(\d+)/cancel$", path)
+        if method == "POST" and m:  # 202: GitHub cancels it a little later, so it still lists as queued for now
+            run = next(c for c in self.checks if c["id"] == int(m.group(1)))
+            if run["status"] == "completed":
+                raise RuntimeError("409 Cannot cancel a workflow run that is completed")
+            self.cancels.append(run["id"])
             return None
         if method == "GET" and "/actions/workflows/merge-check.yml/runs?event=workflow_dispatch" in path:
             return {"workflow_runs": list(reversed(self.checks))}
@@ -1699,6 +1855,8 @@ class BatchRepo:
         m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
         if method == "GET" and m:
             return [{"body": b, "created_at": at} for b, at in self.comments.get(int(m.group(1)), [])]
+        if method == "GET" and "/timeline?" in path:  # #1777: a send-back reads the PR's queue events
+            return []
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def comment(self, n, text):
@@ -1708,10 +1866,22 @@ class BatchRepo:
         if n in self.comments:
             self.comments[n].append((text, stamp()))
 
+    def add_pr(self, n):
+        """A PR that turned green later, based on main00, with no merge-check yet."""
+        self.prs[n] = {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
+        self.comments[n] = []
+
+    def live(self):
+        """The merge-check runs not cancelled (by GitHub's concurrency or a cancel call)."""
+        return [c for c in self.checks if c["conclusion"] != "cancelled" and c["id"] not in self.cancels]
+
     def finish(self, conclusion):
         self.checks[-1].update(status="completed", conclusion=conclusion)
 
     def pr_merge(self, n):
+        for c in self.checks:  # #1871: a cancel asked for in an earlier pr-merge has taken effect by now
+            if c["id"] in self.cancels and c["status"] != "completed":
+                c.update(status="completed", conclusion="cancelled")
         out = io.StringIO()
         environ = {k: v for k, v in os.environ.items() if k != board.OVERLAP_SWITCH}
         environ.update({"INSPA_REPO": "o/r"})
@@ -1771,7 +1941,8 @@ class PrMergeBatch(unittest.TestCase):
         r.comments[43] = []  # no check yet (#1642), but main01 does not overlap it: it merges as is, no run needed
         r.prs[43]["files"] = ["packages/kit/src/f43.ts"]
         r.comments[42][0] = ("<!-- merge-check head=head42 base=main01 -->\nRunning...", stamp(5))
-        r.checks.append(r.run(board.check_title(42, "head42", "main01")))  # already on the current main
+        # already on the current main, and running (#1871: a waiting one would be folded into 41's run)
+        r.checks.append(r.run(board.check_title(42, "head42", "main01"), "in_progress"))
         out = r.pr_merge(41)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
@@ -1887,14 +2058,24 @@ class PrMergeBatch(unittest.TestCase):
 
     def test_pr_merges_one_after_another_never_put_one_pr_in_two_batches(self):
         r = BatchRepo(self, members=(41, 42, 43, 44, 45))
-        for n in (41, 42, 43, 44, 45):
+        for n in (41, 42, 43, 44):
             r.pr_merge(n)
+        # #1871: one run waits at a time, and a full batch waits on this main: #45 does not replace it (that would
+        # drop one of its members); it waits, and joins the next run once that one has a runner.
+        out = r.pr_merge(45)
+        self.assertIn("PENDING: a full batch (4 PRs) waits for a runner on main main01", out)
+        self.assertEqual(len(r.dispatches), 1)
+        r.checks[-1]["status"] = "in_progress"
+        r.pr_merge(45)
         seen = [m for d in r.dispatches for m in (d.get("batch_prs") or d["pr"]).split(",")]
         self.assertEqual(sorted(seen), ["41", "42", "43", "44", "45"])
 
-    def test_merge_check_concurrency_is_keyed_on_the_batch_not_its_first_member(self):
+    def test_merge_check_runs_one_at_a_time_and_a_newer_dispatch_replaces_the_waiting_one(self):
+        # #1871 (was #655's per-batch group): one group for every merge-check, nothing in progress cancelled, so
+        # GitHub keeps one run going and one waiting, and a newer dispatch replaces the waiting one.
         text = (board.ROOT / ".github/workflows/merge-check.yml").read_text()
-        self.assertIn("group: merge-check-${{ inputs.batch_prs || inputs.pr }}", text)
+        self.assertIn("  group: merge-check-${{ github.ref }}\n  cancel-in-progress: false\n", text)
+        self.assertNotIn("inputs.batch_prs || inputs.pr }}", text)
 
     def test_a_mate_whose_own_run_went_green_on_its_rerun_has_the_flake_noted_when_it_joins(self):
         r = BatchRepo(self)
@@ -2121,6 +2302,107 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual([k for k in r.lock_log if k[0] in ("take", "release")], [])
 
 
+class PrMergeStaleBatches(unittest.TestCase):
+    """#1871: merge-check runs one batch at a time on the current main. pr-merge folds the waiting run's PRs into the
+    batch it dispatches and cancels waiting runs on an old main, so stale batches never hold a runner."""
+
+    def setUp(self):
+        patcher = mock.patch.object(board, "MAX_CHECKS", 1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def move_main(self, r, sha):  # something else lands on main, overlapping every PR here (packages/core)
+        r.main_hist.append((sha, ["packages/core/src/agent/leases.ts"]))
+
+    def test_pr_merges_across_three_mains_leave_one_batch_on_the_newest_main(self):
+        # The acceptance demo: 41 and 42 green on main01, 43 green once main02 landed, 44 once main03 landed; every
+        # PR's pr-merge is called each time, and no runner is free the whole while (every run waits).
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        for n in (41, 42):
+            r.pr_merge(n)
+        self.assertEqual([d.get("batch_prs") for d in r.dispatches], ["41,42"])
+        self.move_main(r, "main02")
+        r.add_pr(43)
+        out = r.pr_merge(43)
+        self.assertIn("CANCELLED_STALE: merge-check run 500 on main main01", out)
+        for n in (41, 42):
+            self.assertIn("PENDING", r.pr_merge(n))
+        self.move_main(r, "main03")
+        r.add_pr(44)
+        for n in (41, 42, 43, 44):
+            r.pr_merge(n)
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches],
+                         [("main01", "41,42"), ("main02", "41,42,43"), ("main03", "41,42,43,44")])
+        self.assertEqual(sorted(r.cancels), [500, 501])  # the batches on main01 and main02, before any runner
+        live = r.live()
+        self.assertEqual([c["display_title"] for c in live], [board.check_title(
+            41, "head41", "main03", [(41, "head41"), (42, "head42"), (43, "head43"), (44, "head44")])])
+        for n in (41, 42, 43, 44):  # every member's next pr-merge waits on that one run
+            self.assertIn("PENDING: check on main main03 plus head", r.pr_merge(n))
+        self.assertEqual(len(r.dispatches), 3)
+        live[0].update(status="completed", conclusion="success")
+        r.pr_merge(42)
+        self.assertEqual(r.merged, [41, 42, 43, 44])
+        self.assertEqual(len(r.dispatches), 3)
+        # The dropped runs never ran, and say so, so they never use up a head's one check (MAX_CHECKS = 1).
+        marks = "".join(t for t, _ in r.comments[41])
+        self.assertIn("<!-- merge-check-dropped head=head41 base=main01 -->", marks)
+        self.assertIn("<!-- merge-check-dropped head=head41 base=main02 -->", marks)
+        self.assertIn("never started and this batch on main `main03` replaces it (#1871)",
+                      "".join(t for t, _ in r.comments[43]))
+
+    def test_a_waiting_run_on_the_current_main_is_folded_and_cancelled(self):
+        r = BatchRepo(self, members=(41,), fresh=True, concurrency=True)
+        r.pr_merge(41)  # 41 alone on main01, waiting
+        r.add_pr(42)
+        r.pr_merge(42)  # GitHub replaces 41's waiting run: 41 joins 42's batch on the same main
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", None),
+                                                                                    ("main01", "41,42")])
+        self.assertEqual(r.cancels, [500])  # GitHub never replaces its group's holder: pr-merge cancels it
+        self.assertEqual([c["display_title"] for c in r.live()],
+                         [board.check_title(41, "head41", "main01", [(41, "head41"), (42, "head42")])])
+
+    def test_a_running_batch_on_an_old_main_is_left_to_finish(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        r.checks[-1]["status"] = "in_progress"  # a runner took it
+        self.move_main(r, "main02")
+        r.add_pr(43)
+        r.pr_merge(43)
+        self.assertEqual(r.cancels, [])
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", "41,42"),
+                                                                                    ("main02", None)])
+
+    def test_a_prs_own_waiting_run_on_an_old_main_is_replaced_by_its_next_pr_merge(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        self.move_main(r, "main02")
+        out = r.pr_merge(42)
+        self.assertIn("was still waiting for a runner and main has moved to main02", out)
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", "41,42"),
+                                                                                    ("main02", "41,42")])
+        self.assertEqual(r.cancels, [500])
+
+    def test_used_checks_takes_off_one_marker_per_dropped_run(self):
+        def hist(marks, dropped):
+            return {"checks": [{"head": "h", "base": b} for b in marks], "main_red": set(), "dropped": dropped}
+        self.assertEqual(board.used_checks(hist(["m1", "m2"], [("h", "m1")]), "h"), 1)  # stale run on m1 dropped
+        self.assertEqual(board.used_checks(hist(["m1", "m1"], [("h", "m1")]), "h"), 1)  # replaced on the same main
+        self.assertEqual(board.used_checks(hist(["m1", "m2"], []), "h"), 2)
+
+    def test_a_dropped_run_does_not_use_up_the_heads_one_check(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        self.move_main(r, "main02")
+        r.pr_merge(42)  # main01's batch dropped, main02's dispatched
+        r.live()[0].update(status="completed", conclusion="success")
+        self.move_main(r, "main03")  # main outran the green batch: it runs once more on main03, not merged unchecked
+        out = r.pr_merge(41)
+        self.assertNotIn("check budget used", out)
+        self.assertEqual(r.merged, [])
+        self.assertEqual(r.dispatches[-1]["base"], "main03")
+
+
 class PrMergeFirstCheckBatch(unittest.TestCase):
     """#1642: with one merge-check per head (MAX_CHECKS = 1, #1135), green PRs that each need their FIRST check on the
     same main share one batch run (#655) instead of one run each; a red batch sends them to runs of their own."""
@@ -2294,6 +2576,18 @@ class ClaimDependencies(unittest.TestCase):
         out, tried = self.claim(gh, lane="platform")
         self.assertEqual(tried, [200])
         self.assertIn(("GET", "repos/o/r/issues?state=open&per_page=100&page=2"), calls)
+        # #1605 part 2: the status issue (drain), the open numbers and the todo tickets all come from that one read.
+        reads = [p for m, p in calls if m == "GET" and "issues?" in p]
+        self.assertEqual(reads, ["repos/o/r/issues?state=open&per_page=100&page=1",
+                                 "repos/o/r/issues?state=open&per_page=100&page=2"])
+
+    def test_lane_claim_sees_drain_in_its_one_read(self):
+        status = issue(1, labels=("company-status", "drain"))
+        gh, calls = self.board_with([[status, issue(200)]], todo=[issue(200)])
+        out, tried = self.claim(gh, lane="platform")
+        self.assertIn("DRAINING", out)
+        self.assertEqual(tried, [])
+        self.assertEqual([p for m, p in calls if "issues?" in p], ["repos/o/r/issues?state=open&per_page=100&page=1"])
 
     def test_lane_claim_takes_the_ticket_once_its_dependency_is_closed(self):
         ticket = issue(197, body="Depends on #13")
@@ -2535,7 +2829,8 @@ class OneWinner(unittest.TestCase):
     def test_claim_warns_on_stderr_when_agent_id_is_unset(self):
         env = {k: v for k, v in os.environ.items() if k != "AGENT_ID"}
         err = io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(board, "draining", lambda: True), \
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(board, "draining", lambda e=None: True), \
+                mock.patch.object(board, "issues", lambda **k: []), \
                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             board.cmd_claim(argparse.Namespace(number=None, lane="editor"))
         self.assertIn("AGENT_ID is unset", err.getvalue())
@@ -2576,10 +2871,10 @@ class SlotSpread(unittest.TestCase):
                 claim(nxt)
 
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
-                mock.patch.object(board.time, "sleep", sleep), mock.patch.object(board, "draining", lambda: False), \
-                mock.patch.object(board, "lane_prs", lambda lane: []), \
-                mock.patch.object(board, "claimable", lambda lane: list(listing)), \
-                mock.patch.object(board, "running_slots", lambda lane, mine: list(running)), \
+                mock.patch.object(board.time, "sleep", sleep), mock.patch.object(board, "draining", lambda e=None: False), \
+                mock.patch.object(board, "issues", lambda **k: []), mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "claimable", lambda lane, e=None: list(listing)), \
+                mock.patch.object(board, "running_slots", lambda lane, mine, e=None: list(running)), \
                 mock.patch.object(board, "show_ticket", lambda i: got.setdefault(os.environ["AGENT_ID"], i["number"])), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             if running is None:  # no slot known: the plain priority order, as before #1734
@@ -2656,14 +2951,14 @@ class SlotSpread(unittest.TestCase):
               {"body": "<!-- lock lane=editor slot=12 agent=editor-s12-x -->", "created_at": at(5)},
               {"body": "<!-- lock lane=engine slot=3 agent=engine-s3-x -->", "created_at": at(5)},
               {"body": "<!-- lock lane=editor slot=5 agent=editor-s5-x -->", "created_at": at(90)}]
-        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+        with mock.patch.object(board, "status_issue", lambda e=None: {"number": 1}), \
                 mock.patch.object(board, "comments", lambda n, since=None: list(cs)), \
                 mock.patch.object(board, "now", lambda: t0):
             self.assertEqual(board.running_slots("editor", 3), [1, 3, 4, 12])
 
         def broken(n, since=None):
             raise RuntimeError("gh api GET: HTTP 502")
-        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+        with mock.patch.object(board, "status_issue", lambda e=None: {"number": 1}), \
                 mock.patch.object(board, "comments", broken), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(board.running_slots("editor", 6), [1, 2, 3, 4, 6])
 
@@ -2672,10 +2967,10 @@ class SlotSpread(unittest.TestCase):
         ticket, other = issue(197), issue(198)
         gh = lambda method, path, body=None, ok404=False: {197: ticket, 198: other}[int(path.rsplit("/", 1)[1])]  # noqa: E731
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": "platform-s3-20261212T2208-eng-1"}), \
-                mock.patch.object(board, "gh", gh), mock.patch.object(board, "draining", lambda: False), \
+                mock.patch.object(board, "gh", gh), mock.patch.object(board, "draining", lambda e=None: False), \
                 mock.patch.object(board, "lane_prs", lambda lane: []), \
-                mock.patch.object(board, "claimable", lambda lane: [ticket, other]), \
-                mock.patch.object(board, "running_slots", lambda lane, mine: [mine]), \
+                mock.patch.object(board, "claimable", lambda lane, e=None: [ticket, other]), \
+                mock.patch.object(board, "running_slots", lambda lane, mine, e=None: [mine]), \
                 mock.patch.object(board, "try_claim", lambda i: tried.append(i["number"]) or i["number"] not in lost), \
                 mock.patch.object(board, "show_ticket", lambda i: print(f"#{i['number']}")), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -3262,6 +3557,177 @@ class PrOpenFormatPreflight(unittest.TestCase):
         self.assertEqual(self.calls, [True])
 
 
+class PrOpenLocalGate(unittest.TestCase):
+    """#1802: pr-open runs CI's fast gate (format, lint, build) and pushes only when it is green; a red gate exits
+    non-zero before any push or GitHub call. --skip-local-gate REASON pushes anyway and writes the reason on the PR."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.top = pathlib.Path(self.tmp.name)
+        (self.top / "node_modules").mkdir()
+        self.calls, self.opened = [], []
+
+    def fake_run(self, red=None, dirty=""):
+        """subprocess.run with git and npm faked: `red` names the gate step ("lint", "build") that fails."""
+        def run(args, **kw):
+            self.calls.append(args)
+            if args[:2] == ["git", "rev-parse"]:
+                out = "agent/1802-x\n" if "--abbrev-ref" in args else f"{self.top}\n"
+                return mock.Mock(returncode=0, stdout=out, stderr="")
+            if args[:2] == ["git", "status"]:
+                return mock.Mock(returncode=0, stdout=dirty, stderr="")
+            if args[:2] == ["git", "push"]:
+                return mock.Mock(returncode=0, stdout="", stderr="")
+            if args[:2] == ["npm", "run"]:
+                if args[2] == red:
+                    return mock.Mock(returncode=1, stdout="", stderr=f"x.ts\n  1:1  error  {red} is red\n")
+                return mock.Mock(returncode=0, stdout="ok", stderr="")
+            raise AssertionError(f"unexpected subprocess {args}")
+        return run
+
+    def gh(self, method, path, body=None, ok404=False):
+        if not any(c[:2] == ["git", "push"] for c in self.calls):
+            raise AssertionError("no GitHub call before the push")
+        if method == "GET" and path.endswith("/issues/1802"):
+            return {"number": 1802, "labels": [{"name": "lane:platform"}]}
+        if method == "GET" and "/pulls?" in path:
+            return []
+        if method == "POST" and path.endswith("/pulls"):
+            self.opened.append(body)
+            return {"number": 9, "html_url": "https://example.test/pull/9"}
+        return None
+
+    def pr_open(self, red=None, skip=None, dirty=""):
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=skip)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", self.fake_run(red, dirty)), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "format_preflight", lambda: None), \
+                mock.patch.object(board, "comment", lambda n, text: None), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            board.cmd_pr_open(args)
+        return err.getvalue()
+
+    def pushes(self):
+        return [c for c in self.calls if c[:2] == ["git", "push"]]
+
+    def npm_steps(self):
+        return [c[2] for c in self.calls if c[:2] == ["npm", "run"]]
+
+    def test_gate_red_on_lint_refuses_with_its_output_and_pushes_nothing(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(red="lint")
+        msg = str(e.exception.code)
+        self.assertIn("`npm run lint` failed", msg)
+        self.assertIn("lint is red", msg)
+        self.assertIn("--skip-local-gate", msg)
+        self.assertEqual(self.pushes(), [])
+        self.assertEqual(self.opened, [])
+        self.assertEqual(self.npm_steps(), ["lint"])  # stops at the first red: no build
+
+    def test_gate_red_on_build_pushes_nothing_and_names_uncommitted_changes(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(red="build", dirty=" M packages/core/src/x.ts\n")
+        self.assertIn("`npm run build` failed", str(e.exception.code))
+        self.assertIn("uncommitted changes", str(e.exception.code))
+        self.assertEqual(self.pushes(), [])
+
+    def test_a_format_miss_stops_before_lint(self):
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=None)
+        with mock.patch.object(board.subprocess, "run", self.fake_run()), \
+                mock.patch.object(board, "format_preflight", lambda: "pr-open: CI's `check` would fail its format"):
+            with self.assertRaises(SystemExit):
+                board.cmd_pr_open(args)
+        self.assertEqual(self.npm_steps(), [])
+        self.assertEqual(self.pushes(), [])
+
+    def test_gate_green_runs_lint_then_build_then_pushes_then_opens(self):
+        self.pr_open()
+        self.assertEqual(self.npm_steps(), ["lint", "build"])
+        self.assertEqual(self.pushes(), [["git", "push", "-u", "origin", "HEAD"]])
+        self.assertEqual(len(self.opened), 1)
+        self.assertNotIn("Local gate skipped", self.opened[0]["body"])
+
+    def test_skip_local_gate_pushes_without_the_gate_and_writes_the_reason_on_the_pr(self):
+        self.pr_open(red="lint", skip="main is red on lint, fixed in #1800")
+        self.assertEqual(self.npm_steps(), [])
+        self.assertEqual(len(self.pushes()), 1)
+        self.assertIn("**Local gate skipped** (`pr-open --skip-local-gate`): main is red on lint, fixed in #1800",
+                      self.opened[0]["body"])
+
+    def test_skip_local_gate_on_an_open_pr_comments_the_reason_on_it(self):
+        comments = []
+        gh = self.gh
+
+        def gh_existing(method, path, body=None, ok404=False):
+            if method == "GET" and "/pulls?" in path:
+                return [{"number": 9, "html_url": "https://example.test/pull/9"}]
+            return gh(method, path, body, ok404)
+
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate="flaky build cache")
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", self.fake_run()), mock.patch.object(board, "gh", gh_existing), \
+                mock.patch.object(board, "comment", lambda n, text: comments.append((n, text))), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_pr_open(args)
+        self.assertEqual(self.opened, [])
+        self.assertIn((9, "**Local gate skipped** (`pr-open --skip-local-gate`) for this push: flaky build cache"),
+                      comments)
+
+    def test_skip_local_gate_needs_a_reason(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(skip="  ")
+        self.assertIn("needs a reason", str(e.exception.code))
+        self.assertEqual(self.pushes(), [])
+        with mock.patch.object(sys, "argv", ["board.py", "pr-open", "5", "--title", "t", "--body", "b",
+                                             "--skip-local-gate"]), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                board.main()
+
+    def test_a_failed_push_opens_no_pr(self):
+        run = self.fake_run()
+
+        def failing_push(args, **kw):
+            if args[:2] == ["git", "push"]:
+                self.calls.append(args)
+                return mock.Mock(returncode=1, stdout="", stderr="rejected (non-fast-forward)")
+            return run(args, **kw)
+
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=None)
+        with mock.patch.object(board.subprocess, "run", failing_push), \
+                mock.patch.object(board, "format_preflight", lambda: None), \
+                mock.patch.object(board, "gh", self.gh), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:
+                board.cmd_pr_open(args)
+        self.assertIn("non-fast-forward", str(e.exception.code))
+        self.assertEqual(self.opened, [])
+
+    def test_no_node_modules_warns_and_still_pushes(self):
+        (self.top / "node_modules").rmdir()
+        err = self.pr_open()
+        self.assertIn("lint and build skipped", err)
+        self.assertEqual(len(self.pushes()), 1)
+
+    def test_the_gate_is_ci_check_s_own_steps_in_fail_fast_order(self):
+        """FAST_GATE's commands are check's `run:` lines, and check runs format, then lint, before the build."""
+        ci = (pathlib.Path(board.__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml").read_text()
+        check = ci.split("\n  check:\n", 1)[1].split("\n  plan:\n", 1)[0]
+        runs = [line.strip()[len("- run: "):] for line in check.splitlines() if line.strip().startswith("- run: ")]
+        for _, cmd, _ in board.FAST_GATE:
+            self.assertIn(" ".join(cmd), runs)
+        fmt = check.index("npm run format:check")
+        lint, build = check.index("- run: npm run lint"), check.index("- run: npm run build")
+        self.assertLess(fmt, lint)
+        self.assertLess(lint, build)
+        self.assertEqual([n for n, _, _ in board.FAST_GATE], ["lint", "build"])
+
+
 def gh_out(status: int, body: str = "", etag: str | None = None, remaining: int = 4000, reset: int = 2_000_000_000) -> str:
     """What `gh api -i` prints: a status line, CRLF headers, a blank line, the body."""
     head = [f"HTTP/1.1 {status} {'OK' if status == 200 else 'Not Modified'}", f"X-Ratelimit-Remaining: {remaining}\r",
@@ -3281,6 +3747,9 @@ class RestQuota(unittest.TestCase):
         quota = mock.patch.dict(board.QUOTA, {"remaining": None, "reset": None, "warned": False})
         quota.start()
         self.addCleanup(quota.stop)
+        buckets = mock.patch.dict(board.TOKENS, clear=True)
+        buckets.start()
+        self.addCleanup(buckets.stop)
         self.calls, self.replies, self.sleeps = [], [], []
 
     def run_stub(self, args, input=None, capture_output=True, text=True):
@@ -3409,6 +3878,142 @@ class RestQuota(unittest.TestCase):
         self.assertIn("304s (free): 1", out.getvalue())
         self.assertRegex(out.getvalue(), r"3  pr-wait")
         self.assertRegex(out.getvalue(), r"3  GET commits/\{sha\}/check-runs")
+
+    # ---- part 2
+    def test_a_low_token_does_not_hold_up_calls_while_another_has_room(self):
+        # 12 Dec 22:15-22:18, measured: the proxy answered the same endpoints from two tokens (200 and 2000 used).
+        r1, r2 = int(board.time.time()) + 120, int(board.time.time()) + 600
+        self.replies = [(0, gh_out(200, "{}", remaining=4800, reset=r2), ""),
+                        (0, gh_out(200, "{}", remaining=50, reset=r1), ""),
+                        (0, gh_out(200, "{}", remaining=60, reset=r2 + 1), ""),  # the second token, 1 s apart
+                        (0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/1")
+        self.call("GET", "repos/o/r/commits/" + "a" * 40 + "/check-runs")
+        self.call("GET", "repos/o/r/issues/2")  # the last call said 50, but the other token had 4800: no wait
+        self.assertEqual(self.sleeps, [])
+        self.assertEqual(len(board.read_tokens()), 2)
+        self.call("GET", "repos/o/r/issues/3")  # every token seen is under 100: wait for the earliest reset
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertTrue(115 <= self.sleeps[0] <= 122, self.sleeps)
+
+    def test_a_rate_limited_403_retries_at_once_when_another_token_has_room(self):
+        reset = int(board.time.time()) + 600
+        pathlib.Path(self.tmp.name, "quota.json").write_text(
+            json.dumps({str(reset + 900): {"remaining": 3000, "reset": reset + 900}}))
+        self.replies = [(1, gh_out(403, '{"message": "API rate limit exceeded"}', remaining=0, reset=reset),
+                         "gh: API rate limit exceeded (HTTP 403)"), (0, gh_out(200, '{"ok": 1}', reset=reset + 900), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
+        self.assertEqual(self.sleeps, [])
+
+    def test_a_second_rate_limited_403_waits_for_that_replys_reset(self):
+        reset = int(board.time.time()) + 600
+        pathlib.Path(self.tmp.name, "quota.json").write_text(
+            json.dumps({str(reset + 900): {"remaining": 3000, "reset": reset + 900}}))
+        limited = (1, gh_out(403, '{"message": "API rate limit exceeded"}', remaining=0, reset=reset),
+                   "gh: API rate limit exceeded (HTTP 403)")
+        self.replies = [limited, limited, (0, gh_out(200, '{"ok": 1}', reset=reset + 900), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertTrue(595 <= self.sleeps[0] <= 602, self.sleeps)
+        self.assertIn("waiting", self.err)
+        self.assertEqual(len(self.calls), 3)
+
+    def test_the_next_run_knows_the_quota_before_its_first_call(self):
+        reset = int(board.time.time()) + 120
+        self.replies = [(0, gh_out(200, "{}", remaining=60, reset=reset), "")]
+        self.call("GET", "repos/o/r/issues/1")
+        saved = json.loads(pathlib.Path(self.tmp.name, "quota.json").read_text())
+        self.assertEqual(saved, {str(reset): {"remaining": 60, "reset": reset}})
+        board.TOKENS.clear()  # a new board.py process
+        board.QUOTA.update(remaining=None, reset=None)
+        self.replies = [(0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/2")
+        self.assertEqual(len(self.sleeps), 1)  # waited before its first call, from quota.json
+        self.assertIn("waiting", self.err)
+
+    def test_an_expired_window_in_quota_json_is_ignored(self):
+        old = int(board.time.time()) - 5
+        pathlib.Path(self.tmp.name, "quota.json").write_text(json.dumps({str(old): {"remaining": 10, "reset": old}}))
+        self.replies = [(0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/2")
+        self.assertEqual(self.sleeps, [])
+
+    def test_polling_refuses_only_when_every_token_seen_is_under_500(self):
+        def run(saved_remaining):
+            board.TOKENS.clear()
+            board.QUOTA.update(remaining=None, reset=None)
+            pathlib.Path(self.tmp.name, "quota.json").write_text(
+                json.dumps({"1999999000": {"remaining": saved_remaining, "reset": 1_999_999_000}}))
+            rl = json.dumps({"resources": {"core": {"remaining": 450, "reset": 2_000_000_000}}})
+            self.replies = [(0, gh_out(200, rl, remaining=450), "")]
+            ran = []
+            with mock.patch.object(sys, "argv", ["board.py", "pr-wait", "40"]), \
+                    mock.patch.object(board, "cmd_pr_wait", ran.append), \
+                    mock.patch.object(board.subprocess, "run", self.run_stub):
+                try:
+                    board.main()
+                except SystemExit as e:
+                    return ran, str(e)
+            return ran, ""
+        ran, why = run(300)  # /rate_limit's token at 450, the other one an earlier run saw at 300
+        self.assertEqual(ran, [])
+        self.assertIn("450", why)
+        self.assertIn("every token seen", why)
+        ran, why = run(3000)  # the other token has room: polling goes on
+        self.assertEqual((len(ran), why), (1, ""))
+
+    def test_raw_gh_calls_are_logged_and_guarded(self):
+        self.replies = [(0, '{"data": {}}', ""), (0, "diff --git a b", ""), (0, "log line", "")]
+        with mock.patch.object(board.subprocess, "run", self.run_stub), contextlib.redirect_stdout(io.StringIO()):
+            board.graphql("query { viewer { login } }")
+            board.cmd_pr_diff(argparse.Namespace(number=40))
+            self.assertEqual(board.job_log(7), "log line")
+        log = [json.loads(line) for line in pathlib.Path(self.tmp.name, "calls.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["method"], r["endpoint"]) for r in log],
+                         [("POST", "graphql"), ("GET", "pulls/{n}"), ("GET", "actions/jobs/{n}/logs")])
+
+    def test_api_calls_reports_the_peak_use_per_token(self):
+        log = pathlib.Path(self.tmp.name, "calls.jsonl")
+        ts = board.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        # The 12 Dec 22:15 readings: one token resets at 22:54:02/03, the other at 22:53:01.
+        rows = [(1797116043, 1987), (1797116042, 2020), (1797115981, 206), (1797115981, None)]
+        log.write_text("".join(json.dumps({"ts": ts, "cmd": "pr-wait", "method": "GET", "endpoint": "x", "status": 200,
+                                           "reset": str(r), "used": u, "limit": "5000"}) + "\n" for r, u in rows))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            board.cmd_api_calls(argparse.Namespace(hours=1, top=5))
+        self.assertRegex(out.getvalue(), r"reset 22:54:03Z\s+2020/5000 \(40%\)")
+        self.assertRegex(out.getvalue(), r"reset 22:53:01Z\s+206/5000 \(4%\)")
+        self.assertLess(out.getvalue().index("22:54:03Z"), out.getvalue().index("22:53:01Z"))
+
+    def test_status_lane_leaves_the_runs_rest_numbers_in_a_hidden_line(self):
+        log = pathlib.Path(self.tmp.name, "calls.jsonl")
+        ts = board.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [("pr-merge", 200, "2020", "1797116042")] * 2 + [("list", 304, "206", "1797115981"),
+                                                                ("claim", 200, "210", "1797115981")]
+        log.write_text("".join(json.dumps({"ts": ts, "cmd": c, "method": "GET", "endpoint": "x", "status": st,
+                                           "used": u, "limit": "5000", "reset": r}) + "\n" for c, st, u, r in rows))
+        status = {"number": 1, "body": "top\n\n<!-- lane:platform -->\nold\n<!-- /lane:platform -->\n", "labels": []}
+        sent = []
+        with mock.patch.object(board, "status_issue", lambda: status), \
+                mock.patch.object(board, "gh", lambda m, p, body=None, **k: sent.append(body)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_status_lane(argparse.Namespace(lane="platform", text="All green."))
+        body = sent[0]["body"]
+        self.assertIn("All green.\n<!-- rest-calls (#1605) last 1 h on this machine: 3 counted, 1 free 304s; "
+                      "top: pr-merge 2, claim 1; peak used per token: reset 22:54:02Z 2020/5000, reset 22:53:01Z 210/5000 -->\n"
+                      "<!-- /lane:platform -->", body)
+        self.assertNotIn("old", body)
+
+    def test_status_lane_with_no_log_adds_nothing(self):
+        status = {"number": 1, "body": "", "labels": []}
+        sent = []
+        with mock.patch.object(board, "status_issue", lambda: status), \
+                mock.patch.object(board, "gh", lambda m, p, body=None, **k: sent.append(body)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_status_lane(argparse.Namespace(lane="kit", text="Paused."))
+        self.assertIn("Paused.\n<!-- /lane:kit -->", sent[0]["body"])
+        self.assertNotIn("rest-calls", sent[0]["body"])
 
     def test_endpoint_shapes(self):
         self.assertEqual(board.endpoint_of("repos/o/r/commits/" + "a" * 40 + "/check-runs?per_page=100"),
@@ -3568,3 +4173,37 @@ class StaleGroupSweep(unittest.TestCase):
                 mock.patch.object(board, "sweep_stale_groups", lambda **k: swept.append(1) or []):
             board.cmd_reap(argparse.Namespace(lane=None, hours=2, review_hours=1))
         self.assertEqual(swept, [1])
+
+
+class JobLog(unittest.TestCase):
+    """#1527: the runner's newer gh refuses a colored job log unless passed --allow-escape-sequences; an older gh
+    doesn't know the flag. job_log asks again with it only when gh asks for it, and says why a log stayed unread."""
+
+    def run_with(self, answers):
+        calls = []
+
+        def run(args, **kw):
+            calls.append(args)
+            code, out, err = answers[len(calls) - 1]
+            return mock.Mock(returncode=code, stdout=out, stderr=err)
+
+        err = io.StringIO()
+        with mock.patch.object(board, "repo", lambda: "o/r"), mock.patch.object(board.subprocess, "run", run), \
+                contextlib.redirect_stderr(err):
+            return board.job_log(7), calls, err.getvalue()
+
+    def test_an_old_gh_reads_it_in_one_call(self):
+        log, calls, err = self.run_with([(0, "\x1b[31m  1 failed\x1b[0m", "")])
+        self.assertEqual((log, len(calls), err), ("\x1b[31m  1 failed\x1b[0m", 1, ""))
+
+    def test_a_new_gh_is_asked_again_with_the_flag(self):
+        refusal = "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+        log, calls, err = self.run_with([(1, "", refusal), (0, "\x1b[31m  1 failed", "")])
+        self.assertEqual(log, "\x1b[31m  1 failed")
+        self.assertEqual(calls[1], ["gh", "api", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"])
+        self.assertEqual(err, "")
+
+    def test_an_unread_log_is_empty_and_says_why(self):
+        log, calls, err = self.run_with([(1, "", "HTTP 404: Not Found")])
+        self.assertEqual((log, len(calls)), ("", 1))
+        self.assertIn("job 7 log unread: HTTP 404", err)

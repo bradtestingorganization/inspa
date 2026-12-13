@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { diffSnapshots, snapshotTree } from "./git.js";
+import { diffSnapshots, isGeneratedOutput, snapshotTree } from "./git.js";
 
 // #1455: a project with no .gitignore. Vite's dep optimizer writes node_modules/.vite/** during a turn; none of it
 // is an edit's file.
@@ -65,6 +65,38 @@ describe("snapshotTree skips node_modules (#1455)", () => {
       expect(diffSnapshots(before, await snapshotTree(repo))).toEqual(["app/src/App.tsx"]);
     } finally {
       await rm(target, { recursive: true, force: true });
+    }
+  });
+});
+
+// #1715: Next 16 appends to `.next/dev/logs/next-development.log` while the dev server runs. In a project with no
+// .gitignore every run "changed" it, and a held run could never be allowed (it moved again before Allow).
+describe("snapshotTree skips dev-server and build output (#1715)", () => {
+  async function devServerWrites(n: number): Promise<void> {
+    await write("app/.next/dev/logs/next-development.log", `line ${n}\n`);
+    await write("app/.next/cache/webpack/x.pack", `pack ${n}`);
+    await write("app/dist/assets/index.js", `bundle ${n}`);
+    await write("app/.vite/deps/react.js", `dep ${n}`);
+    await write("app/.turbo/cache/a.log", `turbo ${n}`);
+    await write("apps/web/.next/server/page.js", `page ${n}`);
+  }
+
+  it("leaves out .next, dist, .vite and .turbo at any depth, with no .gitignore", async () => {
+    await devServerWrites(1);
+    const before = await snapshotTree(repo);
+    expect([...before.keys()]).toEqual([]);
+    await devServerWrites(2);
+    await write("app/src/App.tsx", "export const App = () => <h1 />;\n");
+    expect(diffSnapshots(before, await snapshotTree(repo))).toEqual(["app/src/App.tsx"]);
+    expect(diffSnapshots(before, await snapshotTree(join(repo, "app")))).toEqual(["src/App.tsx"]);
+  });
+
+  it("isGeneratedOutput matches whole path segments only", () => {
+    for (const p of [".next/dev/logs/next-development.log", "dist/index.js", "apps/web/.next/x", "node_modules", ".vite/deps/a.js", "a/.svelte-kit/b"]) {
+      expect(isGeneratedOutput(p)).toBe(true);
+    }
+    for (const p of ["src/dist.ts", "src/distance/a.ts", "next.config.js", "src/.nextrc", "inspa/drafts/a.tsx"]) {
+      expect(isGeneratedOutput(p)).toBe(false);
     }
   });
 });

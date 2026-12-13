@@ -45,6 +45,8 @@
  * `busy`, 422 `no-history` (no session, or a folder with no history yet), 500 `explore-failed`.
  */
 import { readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -83,12 +85,19 @@ import {
   type MakeItRealTarget,
   type Session,
   withOriginPage,
+  DRAFT_SHOT_VIEWPORT,
+  pickTrailOfWinner,
+  playwrightScreenshotter,
+  type Screenshotter,
+  sharedScreenshotBrowser,
+  writeExploreTakeShot,
 } from "@inspa/core";
 import { FIDELITIES, type Fidelity, pickExploreDraftCommand, restoreExploreDraftsCommand } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import type { EditApiOptions } from "./edit-api.js";
 import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
+import { applyStep, applyVariantInstead, isVariantPickOption, planVariantPickInstead } from "@inspa/core";
 
 export const EXPLORE_DRAFTS_PATH = "/api/explore-drafts";
 /** Most files one explore draft sends. */
@@ -310,6 +319,21 @@ export function defaultExportName(source: string): string | undefined {
  * never errors, so the reply is 200 whatever it found.
  */
 export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck) {
+  return {
+    ok: true as const,
+    draft: copy.record,
+    fidelity: copy.record.fidelity,
+    takes: copy.takes,
+    pages: takePages(root, copy),
+    files: copy.files,
+    folder: copy.dir,
+    changed: copy.refreshed,
+    check: { offToken: check.offToken, proposals: check.proposals },
+  };
+}
+
+/** The app page each take of a rendered copy renders at (the component page, from that copy), by take letter. */
+export function takePages(root: string, copy: ExploreCopy): Record<string, string> {
   const pages: Record<string, string> = {};
   const state = copy.record.parent?.state;
   for (const take of copy.takes) {
@@ -325,17 +349,46 @@ export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck
     if (state) query[FRAME_STATE_PARAM] = state;
     pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams(query)}`;
   }
-  return {
-    ok: true as const,
-    draft: copy.record,
-    fidelity: copy.record.fidelity,
-    takes: copy.takes,
-    pages,
-    files: copy.files,
-    folder: copy.dir,
-    changed: copy.refreshed,
-    check: { offToken: check.offToken, proposals: check.proposals },
-  };
+  return pages;
+}
+
+/** How long Make it real waits for its takes' thumbnails (DX-15) before it goes on without them. */
+export const PICK_SHOTS_TIMEOUT_MS = 30_000;
+
+/**
+ * The PR says why (DX-15, #1602): when explore draft `id` is a pick's winner, shoot every take of that pick (the
+ * winner and each option not picked) on its component page at desktop width and keep each picture on the explore ref
+ * at `<id>/shots/<letter>.png`, for the hand-off's "Explored" section. Run right before Make it real, while every take
+ * is still on the ref. A take that can't be shot is left without a picture; never throws. Returns `<id>/<letter>` of
+ * each take shot.
+ */
+export async function shootPickTakes(root: string, sessionId: string, id: string, appUrl: string, screenshot: Screenshotter): Promise<string[]> {
+  const trail = await pickTrailOfWinner(root, sessionId, id).catch(() => undefined);
+  if (!trail) return [];
+  const base = appUrl.replace(/\/+$/, "");
+  const shot: string[] = [];
+  const tmp = await mkdtemp(path.join(tmpdir(), "inspa-take-shots-"));
+  try {
+    for (const o of [{ id: trail.winner, option: trail.option }, ...trail.losers]) {
+      try {
+        if (!isDraftName(o.id) || !/^[A-Z]$/.test(o.option)) continue;
+        const copy = await materializeExploreDraft(root, sessionId, o.id);
+        if (!copy) continue;
+        const pages = takePages(root, copy);
+        const page = pages[o.option] ?? (copy.takes[0] ? pages[copy.takes[0]] : undefined);
+        if (!page) continue;
+        const file = path.join(tmp, `${o.id}-${o.option}.png`);
+        const out = await screenshot([{ url: `${base}${page}`, pageFile: file, viewport: { ...DRAFT_SHOT_VIEWPORT } }]);
+        if (!out.some((f) => path.resolve(f) === file)) continue;
+        if (await writeExploreTakeShot(root, sessionId, o.id, o.option, await readFile(file))) shot.push(`${o.id}/${o.option}`);
+      } catch {
+        // This take goes to the hand-off without a picture; the section says so in words.
+      }
+    }
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+  return shot;
 }
 
 /** The path segment of the undo for a set (`POST /api/explore-drafts/_restore`): no draft's id starts with `_`. */
@@ -504,6 +557,23 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
     }
+    if (action === "pick-instead" && earlier === null && (await isVariantPickOption(await session(), id))) {
+      // DX-9 (#1597): an option of a composer ×3 pick ("Continue with this option"): the winner's code is in the files,
+      // so picking this one instead swaps the code as ONE History step (hand edits go in first, as their own step) and
+      // the explore ref follows it. One ⌘Z puts the old pick's code and the decision back.
+      const input = parsePickInsteadRequest(await body(req));
+      const s = await session();
+      const hand = (await handEditedFiles(s).catch(() => [])).length > 0;
+      const plan = await planVariantPickInstead(s, id, { ...input, step: s.cur + 1 + (hand ? 1 : 0) });
+      const step = await applyStep(s, plan.patch, {
+        kind: "pick",
+        prompt: `Picked ${plan.option} instead of ${plan.instead} · ${plan.name}`,
+        summary: `${plan.option}'s code in place of ${plan.instead}'s; ${plan.instead} kept as a rejected take`,
+        component: plan.name,
+      });
+      await applyVariantInstead(opts.root, s.id, step.at, plan.files);
+      return sendJson(res, 200, { ok: true, name: plan.name, option: plan.option, instead: plan.instead, step: s.cur });
+    }
     if (action === "pick") {
       const input = parsePickRequest(id, await body(req));
       const s = await session();
@@ -554,6 +624,17 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     }
     const target = parseMakeRealRequest(await body(req));
     const s = await session();
+    // DX-15: a pick's winner takes a picture of every take of the pick first, while they are all still on the ref, so
+    // the hand-off's PR can show them. Only with a screenshot browser ready; bounded, and never fails Make it real.
+    if (opts.shots?.url) {
+      const status = (opts.shots.browserStatus ?? (() => sharedScreenshotBrowser().getStatus()))();
+      if (opts.shots.screenshot || status.state === "ready") {
+        const shooting = shootPickTakes(opts.root, earlier ?? s.id, id, opts.shots.url, opts.shots.screenshot ?? playwrightScreenshotter).catch(() => []);
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([shooting, new Promise((r) => (timer = setTimeout(r, PICK_SHOTS_TIMEOUT_MS)))]);
+        clearTimeout(timer);
+      }
+    }
     const made = await makeExploreDraftReal(s, id, target, { from: earlier ?? s.id });
     return sendJson(res, 200, {
       ok: true,

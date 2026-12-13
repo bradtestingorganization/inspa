@@ -684,6 +684,8 @@ export async function checkExploreDraft(root: string, sessionId: string, id: str
   const after: Record<string, string> = {};
   const tokens = [...discoverTokens(root, loadConfig(root)).tokens];
   for (const [file, data] of found.files) {
+    // A take's thumbnail (DX-15) is a picture for the hand-off, not code to check.
+    if (file.startsWith("shots/")) continue;
     const text = data.toString("utf8");
     // The kit is the draft's design system, not its take: its tokens count, its own source isn't checked.
     if (file.startsWith(`${KIT_DIR}/`)) {
@@ -1034,7 +1036,9 @@ export async function makeExploreDraftReal(
     } else {
       name = freeName(id, (n) => folderHasFiles(draftDir(root, n)));
     }
-    for (const [file, data] of files) writes.push({ file: `${DRAFTS_PATH}/${name}/${file}`, data });
+    // A take's thumbnail on the ref (DX-15) is named by its letter in the pick, not in this draft: the draft's own
+    // shots are taken again once it is in the drafts folder (#305).
+    for (const [file, data] of files) if (!file.startsWith("shots/")) writes.push({ file: `${DRAFTS_PATH}/${name}/${file}`, data });
     made = { to: "draft", name };
     summary = `Make it real: ${name}`;
   }
@@ -1648,12 +1652,15 @@ export async function reconcileExploreSteps(s: Session): Promise<boolean> {
   if (!notes.length) return false;
   notes.sort((a, b) => a.made.localeCompare(b.made));
   // Each file as History says it should be: the last live step's after, unless an undone (or dropped) step came later.
-  const want = new Map<string, { text: string | null; known: Set<string | null> }>();
+  const want = new Map<string, { text: string | null; known: Set<string | null>; absent?: boolean }>();
   const undoneSeen = new Set<string>();
   for (const n of notes) {
     for (const [file, { before, after }] of Object.entries(n.files)) {
       const w = want.get(file) ?? { text: null, known: new Set<string | null>() };
       w.known.add(before).add(after);
+      // A step that added or removed the file (#1597: Pick it instead on a ×3 pick keeps the old winner as a draft and
+      // removes the one it picked) may add or remove it again on undo and redo; any other missing file is left alone.
+      if (before === null || after === null) w.absent = true;
       if (n.state === "live") w.text = after;
       else if (n.state === "gone") w.text = before;
       else if (!undoneSeen.has(file)) {
@@ -1668,7 +1675,7 @@ export async function reconcileExploreSteps(s: Session): Promise<boolean> {
     let any = false;
     for (const [file, w] of want) {
       const now = await blobAt(top, t, file);
-      if (now === w.text || !w.known.has(now) || now === null) continue;
+      if (now === w.text || !w.known.has(now) || (now === null && !w.absent)) continue;
       if (w.text === null) await git(top, ["update-index", "--force-remove", "--", file], { env });
       else await addBlob(top, env, file, w.text);
       any = true;
@@ -1823,3 +1830,42 @@ export async function pickSummaryForHandoff(
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// ---- take thumbnails for the hand-off (DX-15, part 2) --------------------
+
+/** The pick whose winner is explore draft `id`, newest first when there are several; undefined when it wasn't picked. */
+export async function pickTrailOfWinner(root: string, sessionId: string, id: string): Promise<ExplorePickTrail | undefined> {
+  if (!isDraftName(id) || !SESSION_ID.test(sessionId)) return undefined;
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return undefined;
+  const tip = await tipOf(top, exploreRef(sessionId));
+  if (!tip) return undefined;
+  const names = ((await gitOk(top, ["ls-tree", "--name-only", `${tip}:${EXPLORE_PICKS_DIR}`])) ?? "").split("\n").filter((n) => n && !n.startsWith("."));
+  let found: ExplorePickTrail | undefined;
+  for (const name of names) {
+    const trail = await readExplorePickTrail(root, sessionId, name);
+    if (trail?.winner === id && (!found || (trail.at ?? "") > (found.at ?? ""))) found = trail;
+  }
+  return found;
+}
+
+/**
+ * Keep take `option`'s thumbnail inside explore draft `id` on the explore ref, at `<id>/shots/<option>.png` (the drafts
+ * folder's convention, #305), for {@link pickSummaryForHandoff} to push with a hand-off's screenshots. The draft's record
+ * and file list stay as they are: a thumbnail is never one of its files. False when the session has no such draft.
+ */
+export async function writeExploreTakeShot(root: string, sessionId: string, id: string, option: string, png: Uint8Array): Promise<boolean> {
+  if (!isDraftName(id) || !/^[A-Z]$/.test(option) || !png.length) return false;
+  const top = await topOf(root);
+  let wrote = false;
+  await commitChange(top, exploreRef(sessionId), `inspa explore: thumbnail of ${id} ${option}`, async (env, tip) => {
+    wrote = false;
+    if (!tip) return false;
+    const has = (await listTree(top, tip, id)).some((e) => e.path === `${id}/${EXPLORE_RECORD_FILE}`);
+    if (!has) return false;
+    await addBlob(top, env, takeShotPath(id, option), png);
+    wrote = true;
+    return true;
+  });
+  return wrote;
+}

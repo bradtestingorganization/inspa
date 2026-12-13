@@ -1,0 +1,387 @@
+{
+  "about": "The contract the engine (TK-4, TK-6, TK-7) tests against (TK-fx2, #1691), in the shape of tokens-json's (#1529). One entry per token, in source order. modes holds each mode the source declares; a mode left out inherits base. value is the CSS text the model exposes for that mode's $value (a colour object is its hex when it has one, else color(<colorSpace> c1 c2 c3 [/ alpha]); a dimension object is <value><unit>; a font family list is joined with commas; an alias, {a.b} or a whole-token $ref, is var(--a-b)); raw is the $value exactly as the JSON holds it; alias the token it points at (or null); resolved its final value in that mode; source the file:line of the declaration (one token per line). type is the $type, inherited from the closest group. A token with readOnly: true (a property-level $ref) is shown, never edited (research §2.3). e2e/token-fixtures.test.mjs checks this file against the source.",
+  "fixture": "tokens-dtcg2025",
+  "format": "dtcg-2025.10",
+  "modes": [
+    "base",
+    "dark"
+  ],
+  "modeConvention": "$extensions.mode",
+  "files": [
+    "tokens/tokens.json"
+  ],
+  "built": "src/tokens.css",
+  "tokens": [
+    {
+      "name": "color.brand.500",
+      "type": "color",
+      "css": "--color-brand-500",
+      "modes": {
+        "base": {
+          "value": "#3b5bdb",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.2314,
+              0.3569,
+              0.8588
+            ],
+            "hex": "#3b5bdb"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:5",
+          "resolved": "#3b5bdb"
+        },
+        "dark": {
+          "value": "#748ffc",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.4549,
+              0.5608,
+              0.9882
+            ],
+            "hex": "#748ffc"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:5",
+          "resolved": "#748ffc"
+        }
+      }
+    },
+    {
+      "name": "color.brand.600",
+      "type": "color",
+      "css": "--color-brand-600",
+      "modes": {
+        "base": {
+          "value": "#2f4ac0",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.1843,
+              0.2902,
+              0.7529
+            ],
+            "hex": "#2f4ac0"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:6",
+          "resolved": "#2f4ac0"
+        },
+        "dark": {
+          "value": "#91a7ff",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.5686,
+              0.6549,
+              1
+            ],
+            "hex": "#91a7ff"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:6",
+          "resolved": "#91a7ff"
+        }
+      }
+    },
+    {
+      "name": "color.neutral.0",
+      "type": "color",
+      "css": "--color-neutral-0",
+      "modes": {
+        "base": {
+          "value": "#ffffff",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              1,
+              1,
+              1
+            ],
+            "hex": "#ffffff"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:9",
+          "resolved": "#ffffff"
+        },
+        "dark": {
+          "value": "#141517",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.0784,
+              0.0824,
+              0.0902
+            ],
+            "hex": "#141517"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:9",
+          "resolved": "#141517"
+        }
+      }
+    },
+    {
+      "name": "color.neutral.100",
+      "type": "color",
+      "css": "--color-neutral-100",
+      "modes": {
+        "base": {
+          "value": "#f1f3f5",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.9451,
+              0.9529,
+              0.9608
+            ],
+            "hex": "#f1f3f5"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:10",
+          "resolved": "#f1f3f5"
+        },
+        "dark": {
+          "value": "#25262b",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.1451,
+              0.149,
+              0.1686
+            ],
+            "hex": "#25262b"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:10",
+          "resolved": "#25262b"
+        }
+      }
+    },
+    {
+      "name": "color.neutral.500",
+      "type": "color",
+      "css": "--color-neutral-500",
+      "modes": {
+        "base": {
+          "value": "color(srgb 0.5255 0.5569 0.5882)",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.5255,
+              0.5569,
+              0.5882
+            ]
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:11",
+          "resolved": "color(srgb 0.5255 0.5569 0.5882)"
+        }
+      }
+    },
+    {
+      "name": "color.neutral.900",
+      "type": "color",
+      "css": "--color-neutral-900",
+      "modes": {
+        "base": {
+          "value": "#1a1b1e",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.102,
+              0.1059,
+              0.1176
+            ],
+            "hex": "#1a1b1e"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:12",
+          "resolved": "#1a1b1e"
+        },
+        "dark": {
+          "value": "#f8f9fa",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.9725,
+              0.9765,
+              0.9804
+            ],
+            "hex": "#f8f9fa"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:12",
+          "resolved": "#f8f9fa"
+        }
+      }
+    },
+    {
+      "name": "color.accent",
+      "type": "color",
+      "css": "--color-accent",
+      "modes": {
+        "base": {
+          "value": "var(--color-brand-600)",
+          "raw": "{color.brand.600}",
+          "alias": "color.brand.600",
+          "source": "tokens/tokens.json:14",
+          "resolved": "#2f4ac0"
+        }
+      }
+    },
+    {
+      "name": "color.success.500",
+      "type": "color",
+      "css": "--color-success-500",
+      "modes": {
+        "base": {
+          "value": "#2f9e44",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.1843,
+              0.6196,
+              0.2667
+            ],
+            "hex": "#2f9e44"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:16",
+          "resolved": "#2f9e44"
+        },
+        "dark": {
+          "value": "#51cf66",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.3176,
+              0.8118,
+              0.4
+            ],
+            "hex": "#51cf66"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:16",
+          "resolved": "#51cf66"
+        }
+      }
+    },
+    {
+      "name": "color.warning.500",
+      "type": "color",
+      "css": "--color-warning-500",
+      "modes": {
+        "base": {
+          "value": "color(srgb 0.9098 0.349 0.0471)",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              0.9098,
+              0.349,
+              0.0471
+            ],
+            "alpha": 1
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:19",
+          "resolved": "color(srgb 0.9098 0.349 0.0471)"
+        }
+      }
+    },
+    {
+      "name": "color.focus",
+      "type": "color",
+      "css": "--color-focus",
+      "readOnly": true,
+      "modes": {
+        "base": {
+          "value": "color(srgb 0.1843 0.4471 0.5216)",
+          "raw": {
+            "colorSpace": "srgb",
+            "components": [
+              {
+                "$ref": "#/color/brand/600/$value/components/0"
+              },
+              0.4471,
+              0.5216
+            ]
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:21",
+          "resolved": "color(srgb 0.1843 0.4471 0.5216)"
+        }
+      }
+    },
+    {
+      "name": "button.bg",
+      "type": "color",
+      "css": "--button-bg",
+      "modes": {
+        "base": {
+          "value": "var(--color-accent)",
+          "raw": {
+            "$ref": "#/color/accent/$value"
+          },
+          "alias": "color.accent",
+          "source": "tokens/tokens.json:25",
+          "resolved": "#2f4ac0"
+        }
+      }
+    },
+    {
+      "name": "space.gutter",
+      "type": "dimension",
+      "css": "--space-gutter",
+      "modes": {
+        "base": {
+          "value": "1.5rem",
+          "raw": {
+            "value": 1.5,
+            "unit": "rem"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:29",
+          "resolved": "1.5rem"
+        }
+      }
+    },
+    {
+      "name": "radius.card",
+      "type": "dimension",
+      "css": "--radius-card",
+      "modes": {
+        "base": {
+          "value": "0.75rem",
+          "raw": {
+            "value": 0.75,
+            "unit": "rem"
+          },
+          "alias": null,
+          "source": "tokens/tokens.json:33",
+          "resolved": "0.75rem"
+        }
+      }
+    },
+    {
+      "name": "font.display",
+      "type": "fontFamily",
+      "css": "--font-display",
+      "modes": {
+        "base": {
+          "value": "\"Instrument Sans\", system-ui, sans-serif",
+          "raw": [
+            "Instrument Sans",
+            "system-ui",
+            "sans-serif"
+          ],
+          "alias": null,
+          "source": "tokens/tokens.json:36",
+          "resolved": "\"Instrument Sans\", system-ui, sans-serif"
+        }
+      }
+    }
+  ]
+}

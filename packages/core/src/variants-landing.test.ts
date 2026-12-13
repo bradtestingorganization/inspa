@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
-import type { AgentAdapter } from "./agent/types.js";
+import type { AgentAdapter } from "@inspa/agents";
 import { cleanupVariants, createVariants } from "./variants.js";
 
 const FIXTURE = fileURLToPath(new URL("../test/fixtures/basic", import.meta.url));
