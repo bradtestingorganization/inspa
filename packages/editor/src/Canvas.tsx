@@ -431,6 +431,9 @@ function useSafeAreaCamera(
       const cam = motion.target() ?? v.camera;
       // An element inside a frame is the inspector's to make room for (MO-INS-1); the canvas leaves those alone.
       if ((overlay?.getState().selection.length ?? 0) > 0) return;
+      // Drawn layers picked (DR-6, #1696): the inspector opens on them with its Draw section, and the canvas stays put, so a
+      // marquee or a drag that picked them never slides away from the pointer.
+      if (v.drawSelection.length > 0) return;
       const ids = new Set(v.selection);
       if (v.selected) ids.add(v.selected);
       // With their header lanes, as the chrome measures the selection (frameRect, frameBox).

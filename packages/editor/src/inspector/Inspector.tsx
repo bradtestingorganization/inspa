@@ -54,6 +54,7 @@ import { useFrameTree } from "../layers/LayersPanel.js";
 import { usedOnSentence, type UsedOnFacts } from "./usedOnSentence.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
+import { DrawContext } from "./Draw.js";
 import { PropsSection } from "./Props.js";
 import { clearShift, clearShiftAll, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
@@ -112,8 +113,9 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
   const sheet = useView((s) => s.sheet);
   const chromeHidden = useView((s) => s.chromeHidden);
   const frames = useDoc((s) => s.frames);
+  const drawn = useView((s) => s.drawSelection);
   const runInspecting = useStore(runs?.store ?? EMPTY_RUNS_STORE, (s) => s.inspecting);
-  const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
+  const what = useMemo(() => inspected(selection, selected, frames, drawn), [selection, selected, frames, drawn]);
   // V3-07 / V3-10: one right-slot island hosts inspect, run, or history cleanly, keeping underlying selection intact.
   const hasSelection = isOpen(what, false);
   const tenant = activeTenant({ historyOpen: sheet === "history", runInspecting, hasSelection });
@@ -349,10 +351,11 @@ function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
 
 function Body({ what, canvas }: { what: Exclude<Inspected, { kind: "none" }>; canvas: () => HTMLElement | null }) {
   if (what.kind === "frame") return <FrameContext frame={what.frame} />;
+  if (what.kind === "drawn") return <DrawContext ids={what.ids} close={<CloseButton />} />;
   return <SelectionContext what={what} canvas={canvas} />;
 }
 
-function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "none" | "frame" }>; canvas: () => HTMLElement | null }) {
+function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "none" | "frame" | "drawn" }>; canvas: () => HTMLElement | null }) {
   const commands = useCommands();
   const tab = useInspector((s) => s.tab);
   const store = useInspectorApi();
