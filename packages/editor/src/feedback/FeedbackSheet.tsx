@@ -26,6 +26,9 @@ import {
   type FeedbackStart,
 } from "./feedback.js";
 
+/** What the sheet says when inspa itself is not answering, so it has no diagnostics to add. */
+export const NO_DAEMON = "inspa isn't answering, so it can't add its diagnostics. What you write here still goes.";
+
 export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
   const c = useCommands();
   // A crash's Send report opens the sheet on that crash's report; the menu opens plain feedback.
@@ -52,7 +55,8 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
         const said = doingOf(r.body);
         if (said) setDoing((d) => d || said);
       },
-      (e: Error) => live && setFailed(e.message || "inspa could not read its diagnostics"),
+      // A fetch that never reached inspa (the daemon-lost banner's Send report) says so plainly, not "Failed to fetch".
+      (e: Error) => live && setFailed(e instanceof TypeError ? NO_DAEMON : e.message || "inspa could not read its diagnostics"),
     );
     return () => {
       live = false;
@@ -127,7 +131,11 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
         {include && (
           <details className="ed-fb-field" data-testid="feedback-details">
             <summary className="ed-quiet ed-fb-sum">
-              {report ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)` : "Reading diagnostics…"}
+              {report
+                ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)`
+                : failed
+                  ? "No diagnostics to add"
+                  : "Reading diagnostics…"}
             </summary>
             <textarea
               className="ip-kit-input ed-mono"

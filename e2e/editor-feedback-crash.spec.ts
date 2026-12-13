@@ -176,6 +176,9 @@ test.describe("crash reports from a frame and from inspa going away (FB-2, #1535
     await banner.getByTestId("editor-banner-report").click();
     await expect(page.getByTestId("sheet-feedback")).toBeVisible();
     await expect(page.getByTestId("feedback-doing")).toHaveValue(/inspa stopped answering/);
+    // Plain words, not the browser's "Failed to fetch", and no "Reading diagnostics…" that never ends.
+    await expect(page.getByTestId("feedback-error")).toHaveText("inspa isn't answering, so it can't add its diagnostics. What you write here still goes.");
+    await expect(page.getByTestId("feedback-details").locator("summary")).toHaveText("No diagnostics to add");
     await shot(page, "banner-report-sheet");
     const url = await openInGitHub(page, opened);
     expect(url.pathname).toMatch(/\/issues\/new$/);
