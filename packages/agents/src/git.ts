@@ -60,25 +60,29 @@ async function hashFile(abs: string): Promise<string> {
 }
 
 /**
- * Never part of an edit's files (#1455): installed packages and what tools write into them during
- * a turn (Vite's dep optimizer fills `node_modules/.vite/deps/**` and `deps_temp_*`). A project
- * with no `.gitignore`, common on first open, otherwise lists every one of them as untracked, and
- * the snapshot hashed each installed file on every turn.
+ * Never part of an edit's files (#1455, #1715): installed packages and what dev servers and build tools keep writing
+ * while a run is going (Vite's dep optimizer fills `node_modules/.vite/deps/**`; Next 16 appends to
+ * `.next/dev/logs/next-development.log`). A project with no `.gitignore`, common on first open, otherwise lists every
+ * one of them as untracked: the snapshot hashed each file on every turn, and a run held for approval could never land,
+ * because a log it "changed" had moved again by the time Allow was clicked. Matched as a whole path segment at any
+ * depth, so a monorepo's `apps/web/.next/` is left out too.
  */
-const NODE_MODULES_PATHSPEC = ":(exclude,glob)**/node_modules/**";
+export const GENERATED_DIRS: readonly string[] = ["node_modules", ".next", ".vite", "dist", ".turbo", ".svelte-kit", ".nuxt", ".parcel-cache"];
 
-/** Whether a root-relative path is `node_modules` or inside one, at any depth. */
-function inNodeModules(rel: string): boolean {
-  return rel.split("/").includes("node_modules");
+const GENERATED_PATHSPECS = GENERATED_DIRS.map((d) => `:(exclude,glob)**/${d}/**`);
+
+/** Whether a root-relative path is in (or is) one of {@link GENERATED_DIRS}, at any depth. */
+export function isGeneratedOutput(rel: string): boolean {
+  return rel.split("/").some((seg) => GENERATED_DIRS.includes(seg));
 }
 
-/** Snapshot the dirty (modified, added, deleted, untracked) files under `root`, minus anything in `node_modules/`. */
+/** Snapshot the dirty (modified, added, deleted, untracked) files under `root`, minus installed packages and dev-server output ({@link GENERATED_DIRS}). */
 export async function snapshotTree(root: string): Promise<TreeSnapshot> {
   // Porcelain paths are relative to the repo top level. Strip root's prefix within the
   // repo rather than comparing absolute paths: on Windows, os.tmpdir() can be an 8.3
   // short path (RUNNER~1) while git reports the long one, so path.relative() breaks.
   const { prefix } = await repoPaths(root);
-  const out = await git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".", NODE_MODULES_PATHSPEC]);
+  const out = await git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".", ...GENERATED_PATHSPECS]);
   const entries = out.split("\0");
   const snap: TreeSnapshot = new Map();
   for (let i = 0; i < entries.length; i++) {
@@ -90,9 +94,9 @@ export async function snapshotTree(root: string): Promise<TreeSnapshot> {
     if (status[0] === "R" || status[0] === "C") i++;
     if (!path.startsWith(prefix)) continue;
     const rel = path.slice(prefix.length);
-    // The pathspec keeps git from listing them; this also drops a symlinked `node_modules`, which
+    // The pathspecs keep git from listing them; this also drops a symlinked `node_modules`, which
     // git lists as one bare entry the glob doesn't match.
-    if (inNodeModules(rel)) continue;
+    if (isGeneratedOutput(rel)) continue;
     snap.set(rel, `${status}:${await hashFile(join(root, rel))}`);
   }
   // Drafts (prototype screens and component proposals, #28) live in the committed `inspa/drafts/`,

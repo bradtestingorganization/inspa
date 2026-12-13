@@ -3,7 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createExploreDraft, makeExploreDraftReal, pickExploreDraft, pickShotName, pickSummaryForHandoff } from "./explore-drafts.js";
+import {
+  createExploreDraft,
+  makeExploreDraftReal,
+  pickExploreDraft,
+  pickShotName,
+  pickSummaryForHandoff,
+  pickTrailOfWinner,
+  writeExploreTakeShot,
+} from "./explore-drafts.js";
 import { defaultRunner, type CommandRunner } from "./handoff.js";
 import { handoffSession } from "./session/handoff.js";
 import { checkpoint, createSession, type Session } from "./session/session.js";
@@ -225,5 +233,26 @@ describe("pickSummaryForHandoff (DX-15, #1602)", () => {
     await handoffSession(s, { baseRef: "main", run, gh: true });
     expect(body).toContain("Get started");
     expect(body).not.toContain("## Explored");
+  });
+});
+
+describe("writeExploreTakeShot and pickTrailOfWinner (DX-15, part 2)", () => {
+  it("keeps a take's picture on the ref beside its draft, never in its record, and finds the pick a winner won", async () => {
+    const parent = { route: "/welcome", file: "src/pages/Welcome.tsx" };
+    const [a, b] = [
+      await createExploreDraft(root, s.id, { name: "hero a", parent, intent: { asked: "take A" }, files: { "A.tsx": welcome("A") } }),
+      await createExploreDraft(root, s.id, { name: "hero b", parent, intent: { asked: "take B" }, files: { "B.tsx": welcome("B") } }),
+    ];
+    expect(await pickTrailOfWinner(root, s.id, b.id)).toBeUndefined();
+    await pickExploreDraft(root, s.id, { name: "hero", winner: b.id, losers: [a.id], why: "bolder" });
+    expect(await pickTrailOfWinner(root, s.id, b.id)).toMatchObject({ name: "hero", winner: b.id, option: "B" });
+    expect(await pickTrailOfWinner(root, s.id, a.id)).toBeUndefined();
+
+    expect(await writeExploreTakeShot(root, s.id, b.id, "B", png("B"))).toBe(true);
+    expect(await writeExploreTakeShot(root, s.id, "no-such-draft", "B", png("B"))).toBe(false);
+    expect(await writeExploreTakeShot(root, s.id, b.id, "b", png("B"))).toBe(false);
+    const ref = `refs/inspa/explore/${s.id}`;
+    expect(execFileSync("git", ["cat-file", "blob", `${ref}:${b.id}/shots/B.png`], { cwd: root })).toEqual(png("B"));
+    expect(JSON.parse(sh(root, "cat-file", "blob", `${ref}:${b.id}/explore.json`)).files).not.toContain("shots/B.png");
   });
 });

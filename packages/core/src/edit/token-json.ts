@@ -10,9 +10,19 @@
  * Aliases are W3C references: `"{color.brand}"` points at the token at that path.
  */
 import { BASE_MODE } from "../token-themes.js";
+import {
+  cssToDtcgColor,
+  cssToDtcgDimension,
+  dtcgAliasRef,
+  dtcgObjectToCss,
+  dtcgRefAlias,
+  formatDtcgNumber,
+  hasPropertyRef,
+  resolveDtcgRefs,
+} from "../dtcg-values.js";
 
 /** One string or number value in the JSON text, with where it sits. */
-interface JsonLeaf {
+export interface JsonLeaf {
   /** Keys from the root to this value. */
   path: string[];
   /** Offsets of the value as written (quotes included for a string). */
@@ -23,7 +33,7 @@ interface JsonLeaf {
 }
 
 /** One object in the JSON text: its path, braces and members (key spans and value ends). */
-interface JsonObject {
+export interface JsonObject {
   path: string[];
   open: number;
   close: number;
@@ -43,10 +53,19 @@ export interface JsonTokenDeclaration {
   end: number;
   /** 1-based line. */
   line: number;
+  /**
+   * A DTCG 2025.10 object value (#1694): `start`/`end` span the whole object, `value` is its CSS
+   * text, `type` the token's own or inherited `$type`, `valuePath` the object's key path.
+   */
+  object?: { type: string | undefined; valuePath: string[] };
+  /** Why this value can't be written (a property-level `$ref`, or a group with `$extends`). */
+  readOnly?: string;
 }
 
 export interface JsonTokenScan {
   declarations: JsonTokenDeclaration[];
+  /** Every string or number value, with offsets. */
+  leaves: JsonLeaf[];
   /** Every object, keyed by its path joined with `\u0000`. */
   objects: Map<string, JsonObject>;
 }
@@ -172,16 +191,76 @@ export function scanJsonTokens(text: string): JsonTokenScan {
   const tokenNodes = new Set<string>();
   const declarations: JsonTokenDeclaration[] = [];
   const nameOf = (p: readonly string[]) => `--${p.join("-").replace(/^-+/, "")}`;
+  // DTCG (#1694): `$type` is inherited from the nearest group; a group with `$extends` is read-only.
+  const types = new Map<string, string>();
+  for (const l of leaves) if (l.kind === "string" && l.path[l.path.length - 1] === "$type") types.set(key(l.path.slice(0, -1)), l.value);
+  const typeAt = (p: readonly string[]) => {
+    for (let n = p.length; n >= 0; n--) {
+      const t = types.get(key(p.slice(0, n)));
+      if (t !== undefined) return t;
+    }
+    return undefined;
+  };
+  const extending = [...objects.values()].filter((o) => o.members.some((m) => m.key === "$extends")).map((o) => o.path);
+  const extendsReason = (p: readonly string[]) =>
+    extending.some((g) => g.length < p.length && key(p.slice(0, g.length)) === key(g))
+      ? "Its group extends another group ($extends), which inspa reads but doesn't write yet; edit it in the file"
+      : undefined;
+  let doc: unknown;
+  const parsedDoc = () => (doc ??= JSON.parse(text));
+  /** A declaration for a DTCG object value at `valuePath`, or undefined when inspa doesn't model it. */
+  const objectDecl = (node: string[], mode: string, valuePath: string[]): JsonTokenDeclaration | undefined => {
+    const o = objects.get(key(valuePath));
+    if (!o) return undefined;
+    const raw: unknown = JSON.parse(text.slice(o.open, o.close + 1));
+    const type = typeAt(node);
+    const propRef = hasPropertyRef(raw);
+    const css = dtcgObjectToCss(propRef ? resolveDtcgRefs(raw, parsedDoc()) : raw, type);
+    if (css === undefined) return undefined;
+    const readOnly = propRef ? "Part of this value points at another token ($ref), which inspa reads but doesn't write yet; edit it in the file" : undefined;
+    return {
+      name: nameOf(node),
+      path: node,
+      mode,
+      value: css,
+      start: o.open,
+      end: o.close + 1,
+      line: lineOf(text, o.open),
+      object: { type, valuePath },
+      ...(readOnly ? { readOnly } : {}),
+    };
+  };
   // Token nodes first: `$value` wins over `value`, as in parseJsonTokens.
   for (const obj of objects.values()) {
     const own = (k: string) =>
       leaves.find((l) => l.path.length === obj.path.length + 1 && l.path[l.path.length - 1] === k && key(l.path.slice(0, -1)) === key(obj.path));
+    if (obj.path.some((k) => k.startsWith("$")) || obj.path.length === 0) continue;
     const v = own("$value") ?? own("value");
-    if (!v || obj.path.some((k) => k.startsWith("$")) || obj.path.length === 0) continue;
+    // A DTCG 2025.10 object `$value` (#1694).
+    const od = v ? undefined : objectDecl(obj.path, BASE_MODE, [...obj.path, "$value"]);
+    if (!v && !od) continue;
     // A token node inside another token node is not read (parseJsonTokens stops at the outer one).
     if ([...tokenNodes].some((t) => key(obj.path).startsWith(`${t}\u0000`))) continue;
     tokenNodes.add(key(obj.path));
-    declarations.push({ name: nameOf(obj.path), path: obj.path, mode: BASE_MODE, value: v.value, start: v.start, end: v.end, line: lineOf(text, v.start) });
+    if (od) declarations.push(od);
+    else
+      declarations.push({
+        name: nameOf(obj.path),
+        path: obj.path,
+        mode: BASE_MODE,
+        value: v!.value,
+        start: v!.start,
+        end: v!.end,
+        line: lineOf(text, v!.start),
+      });
+    // Object-valued modes (string ones are leaves, below), as parseJsonTokens reads them.
+    for (const mk of ["mode", "modes"]) {
+      const modes = objects.get(key([...obj.path, "$extensions", mk]));
+      for (const m of modes?.members ?? []) {
+        const md = objectDecl(obj.path, m.key, [...obj.path, "$extensions", mk, m.key]);
+        if (md) declarations.push(md);
+      }
+    }
   }
   for (const l of leaves) {
     const owner = [...tokenNodes].find((t) => key(l.path).startsWith(`${t}\u0000`));
@@ -199,8 +278,12 @@ export function scanJsonTokens(text: string): JsonTokenScan {
     if (!objects.has(key(l.path.slice(0, -1)))) continue;
     declarations.push({ name: nameOf(l.path), path: l.path, mode: BASE_MODE, value: l.value, start: l.start, end: l.end, line: lineOf(text, l.start) });
   }
+  for (const d of declarations) {
+    const why = d.readOnly ?? extendsReason(d.path);
+    if (why) d.readOnly = why;
+  }
   declarations.sort((a, b) => a.start - b.start);
-  return { declarations, objects };
+  return { declarations, leaves, objects };
 }
 
 /** The value as it goes back into the file, in the kind it had (a number stays a number). */
@@ -234,17 +317,21 @@ export function setJsonTokenValue(text: string, name: string, value: string, mod
   const target = decls.find((d) => d.mode === mode) ?? (mode === "light" ? decls.find((d) => d.mode === BASE_MODE) : undefined);
   if (target) {
     if (target.value === value) return text;
+    if (target.readOnly) throw new JsonTokenError(`${name}: ${target.readOnly}`, "unsupported");
+    if (target.object) return setDtcgObject(text, scan, target, value);
     const kind = text[target.start] === '"' ? "string" : "number";
     return text.slice(0, target.start) + encode(value, kind) + text.slice(target.end);
   }
   const base = decls.find((d) => d.mode === BASE_MODE)!;
+  if (base.readOnly) throw new JsonTokenError(`${name}: ${base.readOnly}`, "unsupported");
   const node = scan.objects.get(key(base.path));
   // A flat token (`"color-bg": "#fff"`) has no object to hold modes.
   if (!node || !node.members.some((m) => m.key === "$value" || m.key === "value")) {
     throw new JsonTokenError(`${name} is a plain value in this tokens file, so it has no place for a ${mode} value; nothing was written`, "no-mode");
   }
   const modes = scan.objects.get(key([...base.path, "$extensions", "mode"])) ?? scan.objects.get(key([...base.path, "$extensions", "modes"]));
-  const entry = `${JSON.stringify(mode)}: ${JSON.stringify(value)}`;
+  // A 2025.10 token gets its new mode in the same object shape as its base value (#1694).
+  const entry = `${JSON.stringify(mode)}: ${base.object ? dtcgObjectText(value, base, text) : JSON.stringify(value)}`;
   const insertAfter = (obj: JsonObject, member: string): string => {
     const last = obj.members[obj.members.length - 1];
     if (!last) return `${text.slice(0, obj.open + 1)} ${member} ${text.slice(obj.close)}`;
@@ -256,6 +343,83 @@ export function setJsonTokenValue(text: string, name: string, value: string, mod
   const ext = scan.objects.get(key([...base.path, "$extensions"]));
   if (ext) return insertAfter(ext, `"mode": { ${entry} }`);
   return insertAfter(node, `"$extensions": { "mode": { ${entry} } }`);
+}
+
+/** Decimal places of a number as written (`0.502` → 3). */
+const decimalsOf = (n: string) => /\.(\d+)/.exec(n)?.[1]?.length ?? 0;
+
+/**
+ * `value` as the JSON text of a DTCG object in the shape of `like` (its colour space, and `hex`
+ * when it has one). Throws JsonTokenError("unsupported") when `value` doesn't convert.
+ */
+function dtcgObjectText(value: string, like: JsonTokenDeclaration, text: string): string {
+  const raw = JSON.parse(text.slice(like.start, like.end)) as Record<string, unknown>;
+  const ref = dtcgAliasRef(value);
+  if (ref) return JSON.stringify({ $ref: ref });
+  if (like.object!.type === "color") {
+    const space = typeof raw.colorSpace === "string" ? raw.colorSpace : "srgb";
+    const c = cssToDtcgColor(value, space);
+    if (!c) throw new JsonTokenError(`${value} can't be written as a ${space} colour`, "unsupported");
+    if (!("hex" in raw)) delete c.hex;
+    return JSON.stringify(c).replace(/,/g, ", ").replace(/:/g, ": ");
+  }
+  const d = cssToDtcgDimension(value, like.object!.type === "duration" ? new Set(["ms", "s"]) : undefined);
+  if (!d) throw new JsonTokenError(`${value} isn't a ${like.object!.type ?? "dimension"} DTCG 2025.10 can hold (px or rem)`, "unsupported");
+  return JSON.stringify(d).replace(/,/g, ", ").replace(/:/g, ": ");
+}
+
+/**
+ * `text` with the DTCG object value `target` set to `value`, splicing only the parts that change:
+ * `components` / `hex` / `alpha` of a colour, `value` / `unit` of a dimension, the pointer of a
+ * whole-token `$ref`. Key order, spacing and the colour space stay as written.
+ */
+function setDtcgObject(text: string, scan: JsonTokenScan, target: JsonTokenDeclaration, value: string): string {
+  const vp = target.object!.valuePath;
+  const raw = JSON.parse(text.slice(target.start, target.end)) as Record<string, unknown>;
+  const leaf = (...k: string[]) => scan.leaves.find((l) => key(l.path) === key([...vp, ...k]));
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  const put = (l: JsonLeaf | undefined, next: string) => {
+    if (l && text.slice(l.start, l.end) !== next) edits.push({ start: l.start, end: l.end, text: next });
+  };
+  const putNum = (l: JsonLeaf | undefined, n: number, decimals: number) => {
+    if (l && (l.kind !== "number" || Number(formatDtcgNumber(Number(l.value), decimals)) !== Number(formatDtcgNumber(n, decimals)))) {
+      edits.push({ start: l.start, end: l.end, text: formatDtcgNumber(n, decimals) });
+    }
+  };
+  if (dtcgRefAlias(raw)) {
+    const ref = dtcgAliasRef(value);
+    if (ref) put(leaf("$ref"), JSON.stringify(ref));
+    else
+      edits.push({
+        start: target.start,
+        end: target.end,
+        text: dtcgObjectText(value, { ...target, object: { ...target.object!, type: target.object!.type } }, text),
+      });
+  } else if (target.object!.type === "color") {
+    const space = String(raw.colorSpace);
+    const comps = (raw.components as unknown[]).map(String);
+    const decimals = Math.min(6, Math.max(4, ...comps.map(decimalsOf)));
+    const c = cssToDtcgColor(value, space, decimals);
+    if (!c) throw new JsonTokenError(`${value} can't be written as a ${space} colour`, "unsupported");
+    c.components.forEach((n, i) => putNum(leaf("components", String(i)), n as number, decimals));
+    const hex = leaf("hex");
+    if (hex && c.hex) put(hex, JSON.stringify(/[A-F]/.test(hex.value) ? c.hex.toUpperCase() : c.hex));
+    const alpha = leaf("alpha");
+    if (alpha) putNum(alpha, c.alpha ?? 1, 4);
+    else if (c.alpha !== undefined) {
+      const obj = scan.objects.get(key(vp))!;
+      const last = obj.members[obj.members.length - 1]!;
+      edits.push({ start: last.valueEnd, end: last.valueEnd, text: `, "alpha": ${formatDtcgNumber(c.alpha, 4)}` });
+    }
+  } else {
+    const d = cssToDtcgDimension(value, target.object!.type === "duration" ? new Set(["ms", "s"]) : undefined);
+    if (!d) throw new JsonTokenError(`${value} isn't a ${target.object!.type ?? "dimension"} DTCG 2025.10 can hold (px or rem)`, "unsupported");
+    putNum(leaf("value"), d.value, 6);
+    put(leaf("unit"), JSON.stringify(d.unit));
+  }
+  let out = text;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out;
 }
 
 /** `"{color.brand}"` → `--color-brand`; anything else → null. */
@@ -312,6 +476,12 @@ export function renameJsonTokenInText(text: string, from: string, to: string): s
       const prefix = `--${group.join("-")}${group.length ? "-" : ""}`;
       if (!to.startsWith(prefix) || to.length === prefix.length) continue;
       next = [...group, to.slice(prefix.length)].join(".");
+    }
+    // A whole-token DTCG `$ref` (#1694): rewrite its pointer.
+    const ref = d.object ? scan.leaves.find((l) => key(l.path) === key([...d.object!.valuePath, "$ref"])) : undefined;
+    if (ref) {
+      edits.push({ start: ref.start, end: ref.end, text: JSON.stringify(dtcgAliasRef(`{${next}}`)) });
+      continue;
     }
     const raw = text.slice(d.start, d.end);
     edits.push({ start: d.start, end: d.end, text: raw.replace(`{${dotted}}`, `{${next}}`) });

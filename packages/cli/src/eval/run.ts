@@ -76,6 +76,8 @@ another task set has no committed baseline: pass --baseline <file>.
   --no-baseline         Don't compare.
   --update-baseline     Write this run's report.json as the baseline (the task set's
                         committed one, or --baseline <file>).
+
+inspa eval compare <runA> <runB> compares two runs task by task (inspa eval compare --help).
 `;
 
 export class EvalUsageError extends Error {}
@@ -554,6 +556,8 @@ export async function runEval(
   cwd: string,
   deps: { core?: EvalCore; env?: NodeJS.ProcessEnv; renderDom?: DomRenderer } = {},
 ): Promise<number> {
+  // `inspa eval compare <runA> <runB>` (#1752, QH-2b): reads two runs' result.json files, runs nothing.
+  if (argv[0] === "compare") return (await import("./compare.js")).runCompare(argv.slice(1), io, cwd);
   let opts: EvalOptions;
   let set: TaskSet;
   try {

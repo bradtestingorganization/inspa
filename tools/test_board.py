@@ -1713,8 +1713,9 @@ class BatchRepo:
     merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again.
     `fresh` (#1642): no PR has had a merge-check yet; each is based on main00, so each needs its first one."""
 
-    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False):
+    def __init__(self, test, members=(41, 42, 43), log="noise\n", fresh=False, concurrency=False):
         self.test, self.log = test, log
+        self.concurrency, self.cancels = concurrency, []  # #1871: merge-check.yml's one group, run cancels
         self.main_hist = [("main00", []), ("main01", ["packages/core/src/agent/leases.ts"])]
         self.prs = {n: {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
                     for n in members}
@@ -1781,7 +1782,22 @@ class BatchRepo:
             self.dispatches.append(dict(i))
             self.lock_log.append(("dispatch", tuple(c["id"] for c in self.locks)))
             batch = [(int(x.split(":")[0]), x.split(":")[1]) for x in i["batch"].split()] if i.get("batch") else None
-            self.checks.append(self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch)))
+            run = self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch))
+            if self.concurrency:  # one group, cancel-in-progress off: GitHub's holder (queued for a runner, or in
+                # progress) is never replaced; a newer dispatch waits behind it as `pending` and replaces the pending
+                for c in self.checks:
+                    if c["status"] == "pending":
+                        c.update(status="completed", conclusion="cancelled")
+                if any(c["status"] in ("queued", "in_progress") and c["id"] not in self.cancels for c in self.checks):
+                    run["status"] = "pending"
+            self.checks.append(run)
+            return None
+        m = re.search(r"actions/runs/(\d+)/cancel$", path)
+        if method == "POST" and m:  # 202: GitHub cancels it a little later, so it still lists as queued for now
+            run = next(c for c in self.checks if c["id"] == int(m.group(1)))
+            if run["status"] == "completed":
+                raise RuntimeError("409 Cannot cancel a workflow run that is completed")
+            self.cancels.append(run["id"])
             return None
         if method == "GET" and "/actions/workflows/merge-check.yml/runs?event=workflow_dispatch" in path:
             return {"workflow_runs": list(reversed(self.checks))}
@@ -1845,10 +1861,22 @@ class BatchRepo:
         if n in self.comments:
             self.comments[n].append((text, stamp()))
 
+    def add_pr(self, n):
+        """A PR that turned green later, based on main00, with no merge-check yet."""
+        self.prs[n] = {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
+        self.comments[n] = []
+
+    def live(self):
+        """The merge-check runs not cancelled (by GitHub's concurrency or a cancel call)."""
+        return [c for c in self.checks if c["conclusion"] != "cancelled" and c["id"] not in self.cancels]
+
     def finish(self, conclusion):
         self.checks[-1].update(status="completed", conclusion=conclusion)
 
     def pr_merge(self, n):
+        for c in self.checks:  # #1871: a cancel asked for in an earlier pr-merge has taken effect by now
+            if c["id"] in self.cancels and c["status"] != "completed":
+                c.update(status="completed", conclusion="cancelled")
         out = io.StringIO()
         environ = {k: v for k, v in os.environ.items() if k != board.OVERLAP_SWITCH}
         environ.update({"INSPA_REPO": "o/r"})
@@ -1908,7 +1936,8 @@ class PrMergeBatch(unittest.TestCase):
         r.comments[43] = []  # no check yet (#1642), but main01 does not overlap it: it merges as is, no run needed
         r.prs[43]["files"] = ["packages/kit/src/f43.ts"]
         r.comments[42][0] = ("<!-- merge-check head=head42 base=main01 -->\nRunning...", stamp(5))
-        r.checks.append(r.run(board.check_title(42, "head42", "main01")))  # already on the current main
+        # already on the current main, and running (#1871: a waiting one would be folded into 41's run)
+        r.checks.append(r.run(board.check_title(42, "head42", "main01"), "in_progress"))
         out = r.pr_merge(41)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
@@ -2024,14 +2053,24 @@ class PrMergeBatch(unittest.TestCase):
 
     def test_pr_merges_one_after_another_never_put_one_pr_in_two_batches(self):
         r = BatchRepo(self, members=(41, 42, 43, 44, 45))
-        for n in (41, 42, 43, 44, 45):
+        for n in (41, 42, 43, 44):
             r.pr_merge(n)
+        # #1871: one run waits at a time, and a full batch waits on this main: #45 does not replace it (that would
+        # drop one of its members); it waits, and joins the next run once that one has a runner.
+        out = r.pr_merge(45)
+        self.assertIn("PENDING: a full batch (4 PRs) waits for a runner on main main01", out)
+        self.assertEqual(len(r.dispatches), 1)
+        r.checks[-1]["status"] = "in_progress"
+        r.pr_merge(45)
         seen = [m for d in r.dispatches for m in (d.get("batch_prs") or d["pr"]).split(",")]
         self.assertEqual(sorted(seen), ["41", "42", "43", "44", "45"])
 
-    def test_merge_check_concurrency_is_keyed_on_the_batch_not_its_first_member(self):
+    def test_merge_check_runs_one_at_a_time_and_a_newer_dispatch_replaces_the_waiting_one(self):
+        # #1871 (was #655's per-batch group): one group for every merge-check, nothing in progress cancelled, so
+        # GitHub keeps one run going and one waiting, and a newer dispatch replaces the waiting one.
         text = (board.ROOT / ".github/workflows/merge-check.yml").read_text()
-        self.assertIn("group: merge-check-${{ inputs.batch_prs || inputs.pr }}", text)
+        self.assertIn("  group: merge-check-${{ github.ref }}\n  cancel-in-progress: false\n", text)
+        self.assertNotIn("inputs.batch_prs || inputs.pr }}", text)
 
     def test_a_mate_whose_own_run_went_green_on_its_rerun_has_the_flake_noted_when_it_joins(self):
         r = BatchRepo(self)
@@ -2256,6 +2295,107 @@ class PrMergeBatch(unittest.TestCase):
             board.dispatch_check(41, "head41", "main", "its batch went red", alone=True)
         self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
         self.assertEqual([k for k in r.lock_log if k[0] in ("take", "release")], [])
+
+
+class PrMergeStaleBatches(unittest.TestCase):
+    """#1871: merge-check runs one batch at a time on the current main. pr-merge folds the waiting run's PRs into the
+    batch it dispatches and cancels waiting runs on an old main, so stale batches never hold a runner."""
+
+    def setUp(self):
+        patcher = mock.patch.object(board, "MAX_CHECKS", 1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def move_main(self, r, sha):  # something else lands on main, overlapping every PR here (packages/core)
+        r.main_hist.append((sha, ["packages/core/src/agent/leases.ts"]))
+
+    def test_pr_merges_across_three_mains_leave_one_batch_on_the_newest_main(self):
+        # The acceptance demo: 41 and 42 green on main01, 43 green once main02 landed, 44 once main03 landed; every
+        # PR's pr-merge is called each time, and no runner is free the whole while (every run waits).
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        for n in (41, 42):
+            r.pr_merge(n)
+        self.assertEqual([d.get("batch_prs") for d in r.dispatches], ["41,42"])
+        self.move_main(r, "main02")
+        r.add_pr(43)
+        out = r.pr_merge(43)
+        self.assertIn("CANCELLED_STALE: merge-check run 500 on main main01", out)
+        for n in (41, 42):
+            self.assertIn("PENDING", r.pr_merge(n))
+        self.move_main(r, "main03")
+        r.add_pr(44)
+        for n in (41, 42, 43, 44):
+            r.pr_merge(n)
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches],
+                         [("main01", "41,42"), ("main02", "41,42,43"), ("main03", "41,42,43,44")])
+        self.assertEqual(sorted(r.cancels), [500, 501])  # the batches on main01 and main02, before any runner
+        live = r.live()
+        self.assertEqual([c["display_title"] for c in live], [board.check_title(
+            41, "head41", "main03", [(41, "head41"), (42, "head42"), (43, "head43"), (44, "head44")])])
+        for n in (41, 42, 43, 44):  # every member's next pr-merge waits on that one run
+            self.assertIn("PENDING: check on main main03 plus head", r.pr_merge(n))
+        self.assertEqual(len(r.dispatches), 3)
+        live[0].update(status="completed", conclusion="success")
+        r.pr_merge(42)
+        self.assertEqual(r.merged, [41, 42, 43, 44])
+        self.assertEqual(len(r.dispatches), 3)
+        # The dropped runs never ran, and say so, so they never use up a head's one check (MAX_CHECKS = 1).
+        marks = "".join(t for t, _ in r.comments[41])
+        self.assertIn("<!-- merge-check-dropped head=head41 base=main01 -->", marks)
+        self.assertIn("<!-- merge-check-dropped head=head41 base=main02 -->", marks)
+        self.assertIn("never started and this batch on main `main03` replaces it (#1871)",
+                      "".join(t for t, _ in r.comments[43]))
+
+    def test_a_waiting_run_on_the_current_main_is_folded_and_cancelled(self):
+        r = BatchRepo(self, members=(41,), fresh=True, concurrency=True)
+        r.pr_merge(41)  # 41 alone on main01, waiting
+        r.add_pr(42)
+        r.pr_merge(42)  # GitHub replaces 41's waiting run: 41 joins 42's batch on the same main
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", None),
+                                                                                    ("main01", "41,42")])
+        self.assertEqual(r.cancels, [500])  # GitHub never replaces its group's holder: pr-merge cancels it
+        self.assertEqual([c["display_title"] for c in r.live()],
+                         [board.check_title(41, "head41", "main01", [(41, "head41"), (42, "head42")])])
+
+    def test_a_running_batch_on_an_old_main_is_left_to_finish(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        r.checks[-1]["status"] = "in_progress"  # a runner took it
+        self.move_main(r, "main02")
+        r.add_pr(43)
+        r.pr_merge(43)
+        self.assertEqual(r.cancels, [])
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", "41,42"),
+                                                                                    ("main02", None)])
+
+    def test_a_prs_own_waiting_run_on_an_old_main_is_replaced_by_its_next_pr_merge(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        self.move_main(r, "main02")
+        out = r.pr_merge(42)
+        self.assertIn("was still waiting for a runner and main has moved to main02", out)
+        self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", "41,42"),
+                                                                                    ("main02", "41,42")])
+        self.assertEqual(r.cancels, [500])
+
+    def test_used_checks_takes_off_one_marker_per_dropped_run(self):
+        def hist(marks, dropped):
+            return {"checks": [{"head": "h", "base": b} for b in marks], "main_red": set(), "dropped": dropped}
+        self.assertEqual(board.used_checks(hist(["m1", "m2"], [("h", "m1")]), "h"), 1)  # stale run on m1 dropped
+        self.assertEqual(board.used_checks(hist(["m1", "m1"], [("h", "m1")]), "h"), 1)  # replaced on the same main
+        self.assertEqual(board.used_checks(hist(["m1", "m2"], []), "h"), 2)
+
+    def test_a_dropped_run_does_not_use_up_the_heads_one_check(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        self.move_main(r, "main02")
+        r.pr_merge(42)  # main01's batch dropped, main02's dispatched
+        r.live()[0].update(status="completed", conclusion="success")
+        self.move_main(r, "main03")  # main outran the green batch: it runs once more on main03, not merged unchecked
+        out = r.pr_merge(41)
+        self.assertNotIn("check budget used", out)
+        self.assertEqual(r.merged, [])
+        self.assertEqual(r.dispatches[-1]["base"], "main03")
 
 
 class PrMergeFirstCheckBatch(unittest.TestCase):
@@ -3397,6 +3537,177 @@ class PrOpenFormatPreflight(unittest.TestCase):
                 mock.patch.object(board, "cmd_pr_open", lambda a: self.calls.append(a.skip_format_check)):
             board.main()
         self.assertEqual(self.calls, [True])
+
+
+class PrOpenLocalGate(unittest.TestCase):
+    """#1802: pr-open runs CI's fast gate (format, lint, build) and pushes only when it is green; a red gate exits
+    non-zero before any push or GitHub call. --skip-local-gate REASON pushes anyway and writes the reason on the PR."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.top = pathlib.Path(self.tmp.name)
+        (self.top / "node_modules").mkdir()
+        self.calls, self.opened = [], []
+
+    def fake_run(self, red=None, dirty=""):
+        """subprocess.run with git and npm faked: `red` names the gate step ("lint", "build") that fails."""
+        def run(args, **kw):
+            self.calls.append(args)
+            if args[:2] == ["git", "rev-parse"]:
+                out = "agent/1802-x\n" if "--abbrev-ref" in args else f"{self.top}\n"
+                return mock.Mock(returncode=0, stdout=out, stderr="")
+            if args[:2] == ["git", "status"]:
+                return mock.Mock(returncode=0, stdout=dirty, stderr="")
+            if args[:2] == ["git", "push"]:
+                return mock.Mock(returncode=0, stdout="", stderr="")
+            if args[:2] == ["npm", "run"]:
+                if args[2] == red:
+                    return mock.Mock(returncode=1, stdout="", stderr=f"x.ts\n  1:1  error  {red} is red\n")
+                return mock.Mock(returncode=0, stdout="ok", stderr="")
+            raise AssertionError(f"unexpected subprocess {args}")
+        return run
+
+    def gh(self, method, path, body=None, ok404=False):
+        if not any(c[:2] == ["git", "push"] for c in self.calls):
+            raise AssertionError("no GitHub call before the push")
+        if method == "GET" and path.endswith("/issues/1802"):
+            return {"number": 1802, "labels": [{"name": "lane:platform"}]}
+        if method == "GET" and "/pulls?" in path:
+            return []
+        if method == "POST" and path.endswith("/pulls"):
+            self.opened.append(body)
+            return {"number": 9, "html_url": "https://example.test/pull/9"}
+        return None
+
+    def pr_open(self, red=None, skip=None, dirty=""):
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=skip)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", self.fake_run(red, dirty)), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "format_preflight", lambda: None), \
+                mock.patch.object(board, "comment", lambda n, text: None), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            board.cmd_pr_open(args)
+        return err.getvalue()
+
+    def pushes(self):
+        return [c for c in self.calls if c[:2] == ["git", "push"]]
+
+    def npm_steps(self):
+        return [c[2] for c in self.calls if c[:2] == ["npm", "run"]]
+
+    def test_gate_red_on_lint_refuses_with_its_output_and_pushes_nothing(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(red="lint")
+        msg = str(e.exception.code)
+        self.assertIn("`npm run lint` failed", msg)
+        self.assertIn("lint is red", msg)
+        self.assertIn("--skip-local-gate", msg)
+        self.assertEqual(self.pushes(), [])
+        self.assertEqual(self.opened, [])
+        self.assertEqual(self.npm_steps(), ["lint"])  # stops at the first red: no build
+
+    def test_gate_red_on_build_pushes_nothing_and_names_uncommitted_changes(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(red="build", dirty=" M packages/core/src/x.ts\n")
+        self.assertIn("`npm run build` failed", str(e.exception.code))
+        self.assertIn("uncommitted changes", str(e.exception.code))
+        self.assertEqual(self.pushes(), [])
+
+    def test_a_format_miss_stops_before_lint(self):
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=None)
+        with mock.patch.object(board.subprocess, "run", self.fake_run()), \
+                mock.patch.object(board, "format_preflight", lambda: "pr-open: CI's `check` would fail its format"):
+            with self.assertRaises(SystemExit):
+                board.cmd_pr_open(args)
+        self.assertEqual(self.npm_steps(), [])
+        self.assertEqual(self.pushes(), [])
+
+    def test_gate_green_runs_lint_then_build_then_pushes_then_opens(self):
+        self.pr_open()
+        self.assertEqual(self.npm_steps(), ["lint", "build"])
+        self.assertEqual(self.pushes(), [["git", "push", "-u", "origin", "HEAD"]])
+        self.assertEqual(len(self.opened), 1)
+        self.assertNotIn("Local gate skipped", self.opened[0]["body"])
+
+    def test_skip_local_gate_pushes_without_the_gate_and_writes_the_reason_on_the_pr(self):
+        self.pr_open(red="lint", skip="main is red on lint, fixed in #1800")
+        self.assertEqual(self.npm_steps(), [])
+        self.assertEqual(len(self.pushes()), 1)
+        self.assertIn("**Local gate skipped** (`pr-open --skip-local-gate`): main is red on lint, fixed in #1800",
+                      self.opened[0]["body"])
+
+    def test_skip_local_gate_on_an_open_pr_comments_the_reason_on_it(self):
+        comments = []
+        gh = self.gh
+
+        def gh_existing(method, path, body=None, ok404=False):
+            if method == "GET" and "/pulls?" in path:
+                return [{"number": 9, "html_url": "https://example.test/pull/9"}]
+            return gh(method, path, body, ok404)
+
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate="flaky build cache")
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", self.fake_run()), mock.patch.object(board, "gh", gh_existing), \
+                mock.patch.object(board, "comment", lambda n, text: comments.append((n, text))), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_pr_open(args)
+        self.assertEqual(self.opened, [])
+        self.assertIn((9, "**Local gate skipped** (`pr-open --skip-local-gate`) for this push: flaky build cache"),
+                      comments)
+
+    def test_skip_local_gate_needs_a_reason(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(skip="  ")
+        self.assertIn("needs a reason", str(e.exception.code))
+        self.assertEqual(self.pushes(), [])
+        with mock.patch.object(sys, "argv", ["board.py", "pr-open", "5", "--title", "t", "--body", "b",
+                                             "--skip-local-gate"]), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                board.main()
+
+    def test_a_failed_push_opens_no_pr(self):
+        run = self.fake_run()
+
+        def failing_push(args, **kw):
+            if args[:2] == ["git", "push"]:
+                self.calls.append(args)
+                return mock.Mock(returncode=1, stdout="", stderr="rejected (non-fast-forward)")
+            return run(args, **kw)
+
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=None)
+        with mock.patch.object(board.subprocess, "run", failing_push), \
+                mock.patch.object(board, "format_preflight", lambda: None), \
+                mock.patch.object(board, "gh", self.gh), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:
+                board.cmd_pr_open(args)
+        self.assertIn("non-fast-forward", str(e.exception.code))
+        self.assertEqual(self.opened, [])
+
+    def test_no_node_modules_warns_and_still_pushes(self):
+        (self.top / "node_modules").rmdir()
+        err = self.pr_open()
+        self.assertIn("lint and build skipped", err)
+        self.assertEqual(len(self.pushes()), 1)
+
+    def test_the_gate_is_ci_check_s_own_steps_in_fail_fast_order(self):
+        """FAST_GATE's commands are check's `run:` lines, and check runs format, then lint, before the build."""
+        ci = (pathlib.Path(board.__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml").read_text()
+        check = ci.split("\n  check:\n", 1)[1].split("\n  plan:\n", 1)[0]
+        runs = [line.strip()[len("- run: "):] for line in check.splitlines() if line.strip().startswith("- run: ")]
+        for _, cmd, _ in board.FAST_GATE:
+            self.assertIn(" ".join(cmd), runs)
+        fmt = check.index("npm run format:check")
+        lint, build = check.index("- run: npm run lint"), check.index("- run: npm run build")
+        self.assertLess(fmt, lint)
+        self.assertLess(lint, build)
+        self.assertEqual([n for n, _, _ in board.FAST_GATE], ["lint", "build"])
 
 
 def gh_out(status: int, body: str = "", etag: str | None = None, remaining: int = 4000, reset: int = 2_000_000_000) -> str:

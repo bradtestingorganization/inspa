@@ -3,10 +3,13 @@
 // - changing one dark-mode colour (`POST /api/tokens/value { mode: "dark" }`) is a one-line diff in src/tokens.css,
 //   and every frame that uses the token shows the new colour without a reload;
 // - renaming a token rewrites its definition and every usage, and one Undo takes the whole rename back;
-// - `GET /api/tokens/model` reads the token back with its value per mode, definitions and usages.
+// - `GET /api/tokens/model` reads the token back with its value per mode, definitions and usages;
+// - a DTCG 2025.10 tokens.json (#1694: colour and dimension objects, inherited $type, $ref) reads into the
+//   model as CSS text, and an edit through the API splices only the object's components/hex or value/unit.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -118,4 +121,43 @@ test("renaming a token rewrites its definition and every usage, and one Undo tak
   const undo = await request.post(url("/api/session/undo"), { headers: headers(), data: {} });
   expect(undo.status(), await undo.text()).toBe(200);
   expect(git("diff")).toBe(before);
+});
+
+test("a DTCG 2025.10 tokens.json reads into the model and an edit splices only components and hex (#1694)", async ({ request }) => {
+  test.setTimeout(60_000);
+  const rel = "design/tokens.json";
+  const file = path.join(app, rel);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const text = [
+    "{",
+    '  "dtcg": {',
+    '    "$type": "color",',
+    '    "brand": {',
+    '      "$value": { "colorSpace": "srgb", "components": [0.2314, 0.3569, 0.8588], "hex": "#3b5bdb" },',
+    '      "$extensions": { "mode": { "dark": { "colorSpace": "srgb", "components": [0.4549, 0.5608, 0.9882], "hex": "#748ffc" } } }',
+    "    },",
+    '    "link": { "$value": { "$ref": "#/dtcg/brand/$value" } },',
+    '    "gap": { "$type": "dimension", "$value": { "value": 1.5, "unit": "rem" } }',
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(file, text);
+
+  const model = await request.get(url("/api/tokens/model"), { headers: headers() });
+  expect(model.status()).toBe(200);
+  const tokens = ((await model.json()) as { tokens: Array<Record<string, unknown>> }).tokens;
+  const byName = (n: string) => tokens.find((x) => x.name === n);
+  expect(byName("--dtcg-brand")).toMatchObject({ format: "json", file: rel, values: { base: "#3b5bdb", dark: "#748ffc" } });
+  expect(byName("--dtcg-link")).toMatchObject({ values: { base: "{dtcg.brand}" }, resolved: { base: "#3b5bdb" } });
+  expect(byName("--dtcg-gap")).toMatchObject({ values: { base: "1.5rem" } });
+
+  const res = await request.post(url("/api/tokens/value"), { headers: headers(), data: { name: "--dtcg-brand", value: "#123456", mode: "dark" } });
+  expect(res.status(), await res.text()).toBe(200);
+  expect(await res.json()).toMatchObject({ ok: true, tokensFile: rel, mode: "dark" });
+  const before = text.split("\n");
+  const after = readFileSync(file, "utf8").split("\n");
+  expect(after.length).toBe(before.length);
+  const changed = before.flatMap((l, i) => (l === after[i] ? [] : [[l, after[i]]]));
+  expect(changed).toEqual([[before[5], before[5]!.replace("[0.4549, 0.5608, 0.9882]", "[0.0706, 0.2039, 0.3373]").replace('"#748ffc"', '"#123456"')]]);
 });

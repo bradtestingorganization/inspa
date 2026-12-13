@@ -18,7 +18,7 @@ Label it `drain` to stop new claims: open PRs still land.
                                                       # r-th tries each priority's items r, r+k, r+2k, ... first,
                                                       # then its rest (P1 before P2 always); a lost race moves on
   python3 tools/board.py comment 12 "took items 1-2"
-  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format check first (#1135)
+  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format, lint, build, then pushes (#1135, #1802)
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
   python3 tools/board.py pr-approve 40                # optional: label qa-approved, then merge when green
@@ -818,20 +818,69 @@ def format_preflight() -> str | None:
             "pr-open again (--skip-format-check opens it anyway).")
 
 
+# #1802: the fast gate pr-open runs before it pushes, in ci.yml check's order: the format check (format_preflight),
+# then these, each the exact `run:` line of a check step (tools/test_board.py fails if ci.yml drops or reorders one).
+# 33 of 36 sampled red check runs (12 Dec) failed on format, lint or build: each cost a push and a whole queue wait.
+FAST_GATE = (("lint", ["npm", "run", "lint"], 600), ("build", ["npm", "run", "build"], 1200))
+
+
+def local_gate(format_check: bool = True) -> str | None:
+    """#1802: CI's fast steps on this worktree before pr-open pushes: format (format_preflight), lint, build, stopping
+    at the first red. Returns the refusal (the failing step and its output's tail) or None when green. Fail-open like
+    #1135 when it can't run here (no node_modules, no npm, a timeout): a warning, not a verdict. Lint and build see the
+    working tree, so a red with uncommitted tracked changes says they may be the cause."""
+    refusal = format_preflight() if format_check else None
+    if refusal:
+        return refusal
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    if not top or not pathlib.Path(top, "node_modules").is_dir():
+        print("pr-open: lint and build skipped (no node_modules; run `npm ci` to check before CI does)", file=sys.stderr)
+        return None
+    for name, cmd, timeout in FAST_GATE:
+        print(f"pr-open: {' '.join(cmd)} (CI's check runs it too)...", file=sys.stderr)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, cwd=top, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"pr-open: {name} skipped ({e})", file=sys.stderr)
+            continue
+        if r.returncode == 0:
+            continue
+        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-60:])
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True,
+                               text=True, cwd=top).stdout.strip()
+        note = ("\nNote: the worktree has uncommitted changes, which lint and build saw but CI won't; commit or "
+                "drop them and run pr-open again.\n" if dirty else "")
+        return (f"pr-open: `{' '.join(cmd)}` failed (exit {r.returncode}), so CI's `check` would go red. Nothing "
+                f"was pushed and no PR opened.\n\n{tail}\n{note}\nFix it, commit, then pr-open again "
+                "(--skip-local-gate \"<reason>\" pushes and opens anyway, with the reason on the PR).")
+    return None
+
+
 def cmd_pr_open(a):
     branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
     if branch in ("", "HEAD", "main"):
         sys.exit("pr-open: check out your agent/<n>-<slug> branch first and push it")
-    if not getattr(a, "skip_format_check", False):
-        refusal = format_preflight()
+    skip = (getattr(a, "skip_local_gate", None) or "").strip()
+    if getattr(a, "skip_local_gate", None) is not None and not skip:
+        sys.exit("pr-open: --skip-local-gate needs a reason; it is written on the PR")
+    if not skip:
+        refusal = local_gate(format_check=not getattr(a, "skip_format_check", False))
         if refusal:
             sys.exit(refusal)
+    # #1802: pr-open pushes the branch itself, after the gate, so a red branch never reaches a PR (ci.yml runs only on
+    # pull_request and merge_group). Running pr-open again on an open PR pushes through the gate the same way.
+    push = subprocess.run(["git", "push", "-u", "origin", "HEAD"], capture_output=True, text=True)
+    if push.returncode != 0:
+        sys.exit(f"pr-open: git push failed (exit {push.returncode}):\n{(push.stdout + push.stderr).strip()}")
     t = gh("GET", R(f"issues/{a.number}"))
     closes = "" if a.part else f"\n\nCloses #{a.number}"
-    body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    skipped = f"\n\n**Local gate skipped** (`pr-open --skip-local-gate`): {skip}" if skip else ""
+    body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{skipped}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
     owner = repo().split("/")[0]
     existing = gh("GET", R(f"pulls?state=open&head={owner}:{branch}"))
     pr = existing[0] if existing else gh("POST", R("pulls"), {"title": a.title, "head": branch, "base": "main", "body": body})
+    if skip and existing:  # #1802: the body is already written; the skip goes on the PR as a comment instead
+        comment(pr["number"], f"**Local gate skipped** (`pr-open --skip-local-gate`) for this push: {skip}")
     keep = [l for l in labels_of(t) if l.startswith("lane:") or l in PRIO or l in ("bug", "docs")]
     if keep:
         gh("POST", R(f"issues/{pr['number']}/labels"), {"labels": keep})
@@ -1035,19 +1084,19 @@ def cmd_pr_merge(a):
             since = f"the {base} that check ran on" if mine else "this PR's base"
             why = (f"{base} moved {behind} commit{'s' * (behind != 1)} since {since}, overlapping it in "
                    f"{', '.join(sorted(hits))}")
-        used = [k for k in hist["checks"] if k["head"] == sha and (k["head"], k["base"]) not in hist["main_red"]]
+        used = used_checks(hist, sha)
         # #655: a batch run counts once per member. A head whose newest run is a red batch never merges on the budget,
         # though: that red may be its own, so it runs once more by itself first.
         last = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
         red_last = bool(last and last.get("batch") and (last["head"], last["base"]) in hist["batch_red"])
         # A green batch that main outran (stopped) gets one run more than MAX_CHECKS (#655): the remaining members
         # are checked again together on the new main, not each merged unchecked on the budget.
-        if hits and (len(used) < MAX_CHECKS + bool(stopped) or red_last):
+        if hits and (used < MAX_CHECKS + bool(stopped) or red_last):
             dispatch_check(a.number, sha, base, why, alone=sha in hist["batch_red_heads"])
             return
         if hits:
             path = "check budget used, merged without another run"
-            note = (f"check ran on {base} plus `{sha[:7]}` {len(used)} time{'s' * (len(used) != 1)} already (at most "
+            note = (f"check ran on {base} plus `{sha[:7]}` {used} time{'s' * (used != 1)} already (at most "
                     f"{MAX_CHECKS} per head), so merged without another run although {why}. Those commits were not "
                     "checked with it.")
         elif mine:
@@ -1079,6 +1128,11 @@ MERGE_CHECK = "merge-check.yml"  # the one-job `check` of main plus a PR's head 
 CHECK_MARK = re.compile(r"<!-- merge-check head=(\w+) base=(\w+)(?: batch=([\w:,]+))? -->")
 MAIN_RED_MARK = re.compile(r"<!-- merge-main-red head=(\w+) base=(\w+) -->")
 BATCH_RED_MARK = re.compile(r"<!-- merge-batch-red head=(\w+) base=(\w+) -->")
+# #1871: a run that never started because pr-merge folded its PRs into a newer batch (and cancelled it, or GitHub's
+# concurrency replaced it). It checked nothing, so it never uses up the head's MAX_CHECKS.
+DROPPED_MARK = re.compile(r"<!-- merge-check-dropped head=(\w+) base=(\w+) -->")
+NOT_STARTED = {"queued", "pending", "waiting", "requested"}  # a run's REST status before a runner took it
+CHECK_BASE = re.compile(r"^merge-check #\d+ \w+ onto (\w+)")  # the main sha in a merge-check run-name
 CONFLICT_LINE = re.compile(r"#(\d+) conflicts with main at ")
 MAX_BATCH = 4  # PRs in one batch run (#655): more members, more PRs a red run sends back to the per-PR path
 LOST_MINUTES = 20  # a dispatched merge-check that has no run after this long is dispatched again
@@ -1104,7 +1158,7 @@ def check_history(n: int) -> dict:
     PR's head, the main sha it was merged onto, when), and the (head, base) pairs whose red was main's own failure
     (those do not use up the PR's runs)."""
     def fresh():
-        return {"checks": [], "main_red": set(), "batch_red": set(), "batch_red_heads": set()}
+        return {"checks": [], "main_red": set(), "batch_red": set(), "batch_red_heads": set(), "dropped": []}
     out = fresh()
     for c in comments(n) or []:
         body = c.get("body") or ""
@@ -1114,8 +1168,21 @@ def check_history(n: int) -> dict:
                           for h, b, m in CHECK_MARK.findall(body)]
         out["main_red"] |= set(MAIN_RED_MARK.findall(body))
         out["batch_red"] |= set(BATCH_RED_MARK.findall(body))
+        out["dropped"] += DROPPED_MARK.findall(body)
     out["batch_red_heads"] = {h for h, _ in out["batch_red"]}
     return out
+
+
+def used_checks(hist: dict, head: str) -> int:
+    """How many of its MAX_CHECKS head has used: its markers, less the ones whose red was main's own, less one per
+    run that never started because a newer batch replaced it (#1871: a dropped marker names that run's (head, base),
+    which can be the same main as the batch that replaced it, so it takes off one marker, not every one)."""
+    marks = [(k["head"], k["base"]) for k in hist["checks"] if k["head"] == head]
+    marks = [m for m in marks if m not in hist["main_red"]]
+    for d in hist["dropped"]:
+        if d in marks:
+            marks.remove(d)
+    return len(marks)
 
 
 def parse_batch(text: str) -> list[tuple[int, str]] | None:
@@ -1146,7 +1213,7 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
     plus every member's head, merged in PR order. Each member gets the batch's marker, so its own pr-merge joins that
     run instead of dispatching one of its own. `alone` (a head whose batch went red) runs by itself."""
     print(f"path: {why}; running check on {base} plus this PR")
-    lock = None
+    lock, folded, cancel = None, {}, []
     try:
         tip = gh("GET", R(f"commits/{base}"))["sha"]
         mates = [] if alone else batch_mates(n, base, tip)
@@ -1159,13 +1226,34 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
                 if mates:
                     print(f"#{n} runs alone: no batch without the lock")
                 mates = []
-            elif taken(n, sha, base, tip):
-                release_dispatch_lock(lock)
-                print(f"PENDING: #{n} is in a merge-check another pr-merge dispatched on {base} {tip[:7]} meanwhile; "
-                      "run pr-merge again once it is done")
-                return
             else:
-                mates = still_free(mates, base, tip)
+                # #1871: one merge-check runs and one waits (merge-check.yml's concurrency). The PRs of every run that
+                # no runner has taken yet join this batch on today's main, and those runs are cancelled: a stale batch
+                # never takes a runner, and no PR is in two runs.
+                waiting = waiting_runs(base)
+                stale = frozenset(r["id"] for r in waiting if check_base(r) != tip)
+                if taken(n, sha, base, tip, stale):
+                    release_dispatch_lock(lock)
+                    print(f"PENDING: #{n} is in a merge-check another pr-merge dispatched on {base} {tip[:7]} "
+                          "meanwhile; run pr-merge again once it is done")
+                    return
+                folded, cancel, full = fold_waiting(n, base, tip, waiting)
+                if full:
+                    release_dispatch_lock(lock)
+                    print(f"PENDING: a full batch ({MAX_BATCH} PRs) waits for a runner on {base} {tip[:7]}; #{n} "
+                          "joins the next one: run pr-merge again once that one has started")
+                    return
+                mates = [(m, h) for m, (h, _) in folded.items()] \
+                    + [m for m in still_free(mates, base, tip) if m[0] not in folded]
+                mates = mates[:MAX_BATCH - 1]
+                for r in cancel:  # before the dispatch: once it lands, GitHub may have replaced a pending one itself
+                    try:  # 202, and the run still lists as queued for a while; one that started meanwhile: 409
+                        gh("POST", R(f"actions/runs/{r['id']}/cancel"))
+                        kind = "STALE" if check_base(r) != tip else "FOLDED"
+                        print(f"CANCELLED_{kind}: merge-check run {r['id']} on {base} {(check_base(r) or '')[:7]} "
+                              f"({r.get('display_title')})")
+                    except RuntimeError as e:
+                        print(f"CANCEL_FAILED: merge-check run {r['id']}: {str(e)[:200]}")
         batch = sorted([(n, sha)] + mates) if mates else None
         inputs = {"pr": str(n), "head": sha, "base": tip}
         if batch:
@@ -1176,15 +1264,25 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
         release_dispatch_lock(lock)
         print(f"DISPATCH_FAILED: #{n} was not checked or sent back: {str(e)[:300]}")
         return
+    in_batch = {m for m, _ in batch or [(n, sha)]}
+    dropped = {m: old for m, (_, old) in folded.items() if m in in_batch}
+    own = next((check_base(r) for r in cancel if n in run_members(r)), None)
+    if own:  # this PR's own waiting run, cancelled: it checked nothing either
+        dropped[n] = own
     try:
-        post_check_markers(n, sha, base, tip, why, batch)
+        post_check_markers(n, sha, base, tip, why, batch, dropped)
     finally:
         release_dispatch_lock(lock)  # after the markers: the next holder's still_free reads them
 
 
-def post_check_markers(n: int, sha: str, base: str, tip: str, why: str, batch: list[tuple[int, str]] | None) -> None:
+def post_check_markers(n: int, sha: str, base: str, tip: str, why: str, batch: list[tuple[int, str]] | None,
+                       dropped: dict[int, str] | None = None) -> None:
+    """`dropped` (#1871): member -> the main sha of the waiting run it was folded out of, which never ran."""
+    dropped = dropped or {}
     if not batch:
-        comment(n, f"<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because {why}: "
+        drop = f"<!-- merge-check-dropped head={sha} base={dropped[n]} -->\n" if n in dropped else ""
+        comment(n, f"{drop}<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because "
+                   f"{why}: "
                    f"{MERGE_CHECK} merges `{sha[:7]}` onto {base} `{tip[:7]}` and runs ci.yml's `check` steps, one job "
                    f"and no push to this branch. A later pr-merge merges `{sha[:7]}` when that run is green and nothing "
                    f"overlapping has landed on {base} since (#402).")
@@ -1196,7 +1294,12 @@ def post_check_markers(n: int, sha: str, base: str, tip: str, why: str, batch: l
     for m, h in batch:
         others = ", ".join(f"#{o}" for o, _ in batch if o != m)
         because = why if m == n else f"it waits on a check too, and #{n} needed one ({why})"
-        comment(m, f"<!-- merge-check head={h} base={tip} batch={mark} -->\nRunning check on {base} plus this PR in a "
+        if m in dropped:
+            because = (f"its waiting run on {base} `{dropped[m][:7]}` never started and this batch on {base} "
+                       f"`{tip[:7]}` replaces it (#1871)")
+        drop = f"<!-- merge-check-dropped head={h} base={dropped[m]} -->\n" if m in dropped else ""
+        comment(m, f"{drop}<!-- merge-check head={h} base={tip} batch={mark} -->\nRunning check on {base} plus this "
+                   "PR in a "
                    f"batch with {others} because {because}: {MERGE_CHECK} merges {names} onto {base} `{tip[:7]}` in "
                    f"that order and runs ci.yml's `check` steps once (#655). When it is green, pr-merge merges them all "
                    f"in order, each pinned to its head; when it is red, each goes back to its own check.")
@@ -1207,13 +1310,76 @@ def post_check_markers(n: int, sha: str, base: str, tip: str, why: str, batch: l
 CHECK_TITLE = re.compile(r"^merge-check #(\d+) \w+ onto \w+(?: batch ([\d,]+))?$")
 
 
-def in_flight(runs: dict, base: str) -> set[int]:
+def check_base(run: dict) -> str | None:
+    """The main sha a merge-check run was dispatched onto, from its run-name (#1871)."""
+    m = CHECK_BASE.match(run.get("display_title") or "")
+    return m.group(1) if m else None
+
+
+def run_members(run: dict) -> list[int]:
+    """The PR numbers a merge-check run checks, from its run-name: the batch's, or its one PR's."""
+    m = CHECK_TITLE.match(run.get("display_title") or "")
+    if not m:
+        return []
+    return [int(x) for x in m.group(2).split(",") if x] if m.group(2) else [int(m.group(1))]
+
+
+def waiting_runs(base: str) -> list[dict]:
+    """The merge-check runs dispatched on `base` that no runner has taken yet (#1871), oldest first."""
+    try:
+        runs = gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {}
+    except RuntimeError:
+        return []
+    out = [r for r in runs.get("workflow_runs") or [] if r.get("head_branch") == base
+           and r.get("status") in NOT_STARTED and run_members(r)]
+    return sorted(out, key=lambda r: (r.get("created_at") or "", r.get("id") or 0))
+
+
+def fold_waiting(n: int, base: str, tip: str,
+                 waiting: list[dict]) -> tuple[dict[int, tuple[str, str]], list[dict], bool]:
+    """What this dispatch takes over from the waiting runs (#1871): ({pr: (head, the main its waiting run was on)},
+    the runs to cancel, full).
+    A member joins when its run is still its current check: open, same head, and its latest marker names that run
+    (a member whose head moved has no check to carry over). At most MAX_BATCH - 1 join, oldest run first. Every
+    waiting run is cancelled: one on an old main is stale, and one on `tip` is checked again, by this batch, with
+    every member still current (GitHub's concurrency replaces only the run waiting behind the group's holder, never
+    the holder itself, even before a runner takes it, so a folded holder left alone would check its PRs twice).
+    `full` when a run on `tip` has a current member that does not fit beside this PR: the caller waits instead of
+    dropping it."""
+    try:
+        open_prs = {p["number"]: p for p in prs()}
+    except RuntimeError:
+        return {}, [], False
+    folded: dict[int, tuple[str, str]] = {}
+    for r in waiting:
+        for m in run_members(r):
+            if m == n or m in folded or m not in open_prs or "changes-requested" in labels_of(open_prs[m]):
+                continue
+            head = (open_prs[m].get("head") or {}).get("sha")
+            try:
+                k = latest_check(check_history(m), head) if head else None
+            except RuntimeError:
+                continue
+            if not k:
+                continue
+            b = k.get("batch")
+            want = check_title(b[0][0], b[0][1], k["base"], b) if b else check_title(m, k["head"], k["base"])
+            if want == r.get("display_title"):
+                folded[m] = (head, k["base"])
+    room = dict(list(folded.items())[:MAX_BATCH - 1])
+    full = any(check_base(r) == tip and any(m != n and m in folded and m not in room for m in run_members(r))
+               for r in waiting)
+    return room, list(waiting), full
+
+
+def in_flight(runs: dict, base: str, skip: frozenset = frozenset()) -> set[int]:
     """The PRs named in a merge-check run on `base` that has not finished (#655): a PR in one is not a batch mate, so
-    parallel pr-merge calls do not each put it in a batch of their own."""
+    parallel pr-merge calls do not each put it in a batch of their own. Runs whose ids are in `skip` (waiting runs on an
+    old main that this dispatch cancels, #1871) do not count."""
     out = set()
     for r in runs.get("workflow_runs") or []:
         m = CHECK_TITLE.match(r.get("display_title") or "")
-        if m and r.get("head_branch") == base and r.get("status") != "completed":
+        if m and r.get("head_branch") == base and r.get("status") != "completed" and r.get("id") not in skip:
             out |= {int(m.group(1))} | {int(x) for x in (m.group(2) or "").split(",") if x}
     return out
 
@@ -1297,13 +1463,13 @@ def release_dispatch_lock(lock: tuple[int, int] | None) -> None:
         print(f"DISPATCH_LOCK_LEFT: lock comment {lock[1]} could not be deleted; it expires in {DISPATCH_LOCK_TTL} s")
 
 
-def taken(n: int, sha: str, base: str, tip: str) -> bool:
+def taken(n: int, sha: str, base: str, tip: str, skip: frozenset = frozenset()) -> bool:
     """PR n is already in a merge-check on `tip` that another pr-merge dispatched (#655): it is named in a run that
     has not finished, or its head has a marker on `tip` (a batch's, or its own run's from a parallel pr-merge of the
     same PR) whose run has not shown up yet (young, not lost)."""
     try:
         runs = gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {}
-        if n in in_flight(runs, base):
+        if n in in_flight(runs, base, skip):
             return True
         k = latest_check(check_history(n), sha)
     except RuntimeError:
@@ -1358,8 +1524,7 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
                 continue
             if k["base"] == tip:
                 continue
-            used = [c for c in hist["checks"] if c["head"] == head and (c["head"], c["base"]) not in hist["main_red"]]
-            if len(used) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
+            if used_checks(hist, head) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
                 continue
             want = check_title(m, k["head"], k["base"], k.get("batch")) if not k.get("batch") else \
                 check_title(k["batch"][0][0], k["batch"][0][1], k["base"], k["batch"])
@@ -1410,6 +1575,16 @@ def judge_check_run(n: int, sha: str, base: str, k: dict, run: dict | None, hist
             return "LOST"
         print(f"PENDING: {label} has not started yet; run pr-merge again once it is done")
         return "PENDING"
+    if run.get("status") in NOT_STARTED:
+        # #1871: a run still waiting for a runner on a main that has moved since checks a main nobody will merge onto.
+        # Replace it with one on today's main (dispatch_check cancels it and folds its other PRs in).
+        try:
+            tip = gh("GET", R(f"commits/{base}"))["sha"]
+        except (RuntimeError, KeyError, TypeError):
+            tip = k["base"]
+        if tip != k["base"]:
+            dispatch_check(n, sha, base, f"{label} was still waiting for a runner and {base} has moved to {tip[:7]}")
+            return "STALE"
     if run.get("status") != "completed":
         print(f"PENDING: {label} is {run.get('status')} ({run.get('html_url')}); run pr-merge again once it is done")
         return "PENDING"
@@ -2672,7 +2847,7 @@ def main():
     s = sub.add_parser("comment"); s.add_argument("number", type=int); s.add_argument("text"); s.set_defaults(f=cmd_comment)
     s = sub.add_parser("move"); s.add_argument("number", type=int); s.add_argument("status", choices=["todo", "in-progress", "in-review"]); s.add_argument("--note"); s.set_defaults(f=cmd_move)
     s = sub.add_parser("create"); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--priority", choices=list(PRIO), default="P2"); s.add_argument("--label", action="append"); s.set_defaults(f=cmd_create)
-    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="open it even when CI's format check would fail (#1135)"); s.set_defaults(f=cmd_pr_open)
+    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="skip only the format check of the local gate (#1135); lint and build still run"); s.add_argument("--skip-local-gate", metavar="REASON", help="push and open even when the local gate (format, lint, build) would fail; REASON is written on the PR (#1802)"); s.set_defaults(f=cmd_pr_open)
     s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
     s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)
