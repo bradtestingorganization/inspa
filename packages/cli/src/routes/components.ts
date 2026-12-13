@@ -1,11 +1,14 @@
-import { componentCatalog, componentCatalogue, componentDetail, isNextProject, loadConfig, warmComponentScan } from "@inspa/core";
+import { componentCatalog, componentCatalogue, componentDetail, loadConfig, warmComponentScan } from "@inspa/core";
+import { servesComponentHarness } from "../app-proxy.js";
 import { isRead, reply, type RouteFactory } from "./types.js";
 
 /**
  * `GET /api/components` (catalog) and `GET /api/components/:name` (detail) (#210).
  * The list also carries the catalogue (#1607: export, variants, Used on, still); stills are `component-stills-api.ts`. The catalog
  * says whether the app serves the component harness page (`harness`: the Vite plugin's; a Next
- * app has none yet, #1219), which is what a component node on the canvas draws (#1377).
+ * app has none yet, #1219), which is what a component node on the canvas draws (#1377). A Vite app with no plugin, or
+ * any app behind the proxy, has none either (#1887: `servesComponentHarness`), so its Library shows no previews and its
+ * components carry no `stillUrl`.
  */
 export const createComponentsRoutes: RouteFactory = (ctx) => (req, res, path) => {
   if ((path !== "/api/components" && !path.startsWith("/api/components/")) || !isRead(req)) return false;
@@ -17,6 +20,7 @@ export const createComponentsRoutes: RouteFactory = (ctx) => (req, res, path) =>
     try {
       if (path === "/api/components") {
         const config = loadConfig(root);
+        const harness = servesComponentHarness(root, ctx.appProxied ?? false);
         // The catalogue (#1607): each component also carries its export, variants, Used on and still.
         const catalogue = new Map(componentCatalogue(root, config).map((c) => [`${c.file}#${c.name}`, c]));
         const components = componentCatalog(root, config).map((c) => {
@@ -29,10 +33,10 @@ export const createComponentsRoutes: RouteFactory = (ctx) => (req, res, path) =>
             exportName: k.exportName,
             variants: k.variants,
             usedOn: k.usedOn,
-            ...(k.stillUrl ? { stillUrl: k.stillUrl } : {}),
+            ...(harness && k.stillUrl ? { stillUrl: k.stillUrl } : {}),
           };
         });
-        return reply(res, { components, harness: !isNextProject(root) });
+        return reply(res, { components, harness });
       }
       const name = path.slice("/api/components/".length);
       const detail = componentDetail(root, name, loadConfig(root));

@@ -57,6 +57,8 @@ export interface InspaServerOptions {
   edit?: EditApiOptions;
   /** Project root for read-only endpoints like `GET /api/tokens`. Defaults to `edit.root`. */
   projectRoot?: string;
+  /** The app is opened through the local proxy (#1424): it serves no component harness page (#1887). Default false. */
+  appProxied?: boolean;
   /** First-run setup status for `GET /api/setup` (sign-in, screenshot browser; #184). */
   setup?: () => unknown;
   /** Runs the agent's own login for `POST /api/agents/:agent/sign-in` (#1442). */
@@ -166,6 +168,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const routes = createRoutes({
     appUrl: opts.appUrl,
     projectRoot,
+    ...(opts.appProxied ? { appProxied: true } : {}),
     editEnabled: !!editRoutes,
     ...(opts.setup ? { setup: opts.setup } : {}),
     ...(opts.signIn ? { signIn: opts.signIn } : {}),
@@ -196,7 +199,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     events,
   });
   // Component stills (#1607): one variant alone in the harness, shot like a frame snapshot.
-  const componentStills = createComponentStillsApi({ root: projectRoot, shots: canvasShots.frames });
+  const componentStills = createComponentStillsApi({ root: projectRoot, shots: canvasShots.frames, proxied: !!opts.appProxied });
   // #444 (RN-11 › Render): the check pass renders a run's route at the sizes the canvas's frames show it in.
   if (opts.edit) editState(opts.edit).canvasFrames = () => frameSnapshots.frames();
   // Where drafts live (#431): applied on project open, and draft writes go to inspa/workspace under side-branch.

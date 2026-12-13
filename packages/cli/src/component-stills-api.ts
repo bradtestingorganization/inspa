@@ -7,14 +7,16 @@
  * capture path as frame snapshots (the canvas shots' `frames`: one shared headless browser, its concurrency cap and its
  * memory and disk caches), keyed by the hash of the component's file, so an untouched component is never shot twice.
  *
- * 404 `not-found` (no such component) or `no-variant`; 501 `no-harness` in a Next app (no harness page yet, #1219);
+ * 404 `not-found` (no such component) or `no-variant`; 501 `no-harness` when the app serves no harness page (a Next app,
+ * #1219; a Vite app with no plugin, or any app behind the proxy, #1887);
  * 502 when the shot fails (the app is stopped).
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { catalogueComponent, isNextProject, loadConfig, type CatalogueComponent, type CatalogueVariant } from "@inspa/core";
+import { catalogueComponent, loadConfig, type CatalogueComponent, type CatalogueVariant } from "@inspa/core";
+import { servesComponentHarness } from "./app-proxy.js";
 import type { FrameShots, FrameShotSpec } from "./canvas-shot-api.js";
 import { sendJson } from "./http.js";
 
@@ -31,6 +33,8 @@ export interface ComponentStillsOptions {
   root: string | undefined;
   /** The canvas shots' frame API (`createCanvasShotApi(...).frames`). */
   shots: FrameShots;
+  /** Whether the app is opened through the local proxy, which serves no harness page (#1887). Default false. */
+  proxied?: boolean;
 }
 
 /** The harness URL (route) that renders one variant: only the variant's fixture props go on it. */
@@ -64,7 +68,8 @@ export function createComponentStillsApi(opts: ComponentStillsOptions) {
     const variantLabel = new URL(req.url ?? "/", "http://x").searchParams.get("variant");
     void (async () => {
       try {
-        if (isNextProject(root)) return sendJson(res, 501, { error: "this app serves no component harness yet", reason: "no-harness" });
+        if (!servesComponentHarness(root, opts.proxied ?? false))
+          return sendJson(res, 501, { error: "this app serves no component harness yet", reason: "no-harness" });
         const c = catalogueComponent(root, id, loadConfig(root));
         if (!c) return sendJson(res, 404, { error: `no component named ${JSON.stringify(id)}`, reason: "not-found" });
         const v = variantLabel === null ? c.variants[0] : c.variants.find((x) => x.label === variantLabel);

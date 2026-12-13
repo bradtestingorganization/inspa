@@ -616,6 +616,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       uiDir,
       appUrl,
       port: opts.port,
+      // #1887: behind the proxy the app serves no component harness page, so the Library shows no previews.
+      appProxied: app.proxied,
       edit: {
         root: opts.cwd,
         session,
