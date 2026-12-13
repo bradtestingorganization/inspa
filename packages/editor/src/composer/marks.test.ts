@@ -21,7 +21,16 @@ describe("promptMarks (CM-6)", () => {
     const s = scene([
       rect("a", 10),
       { id: "n", kind: "note", parent: null, text: "  make   this bold ", box: { x: 520, y: 30, w: 100, h: 60 } },
-      { id: "p", kind: "pencil", parent: null, points: [[0, 0], [30, 10]], box: { x: 60, y: 100, w: 30, h: 10 } },
+      {
+        id: "p",
+        kind: "pencil",
+        parent: null,
+        points: [
+          [0, 0],
+          [30, 10],
+        ],
+        box: { x: 60, y: 100, w: 30, h: 10 },
+      },
     ]);
     expect(promptMarks(s, FRAMES, ["invoices"])).toEqual([
       { n: 1, kind: "box", rect: { x: 10, y: 20, width: 40, height: 20 } },
@@ -43,7 +52,16 @@ describe("promptMarks (CM-6)", () => {
 
   it("maps arrows and text, and keeps at most 20", () => {
     const s = scene([
-      { id: "ar", kind: "arrow", parent: null, points: [[0, 0], [50, 50]], box: { x: 5, y: 5, w: 50, h: 50 } },
+      {
+        id: "ar",
+        kind: "arrow",
+        parent: null,
+        points: [
+          [0, 0],
+          [50, 50],
+        ],
+        box: { x: 5, y: 5, w: 50, h: 50 },
+      },
       { id: "t", kind: "text", parent: null, text: "Bigger", box: { x: 5, y: 80, w: 50, h: 20 } },
     ]);
     expect(promptMarks(s, FRAMES, ["invoices"]).map((m) => [m.kind, m.text])).toEqual([

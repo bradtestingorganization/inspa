@@ -340,7 +340,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // CM-6 (#1515): the marks drawn over the target's screen (nothing selected: over the live screens) go with the prompt;
   // their chip counts them, and follows the drawing.
   const drawRev = useSceneRev();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: drawRev is the scene changing, which marksFor reads.
+  // drawRev is the scene changing, which marksFor reads.
   const marks = useMemo(() => marksFor(targets, frames), [targets, frames, drawRev]);
   const marksChip = chipFor([], frames, marks.length);
   // The reviewer's note answers one send: new words or a new selection put the live hint back.
@@ -1208,7 +1208,12 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     ? "A screen"
                     : viewingAt && !reviewer
                       ? viewingPlaceholder(viewingAt)
-                      : placeholderFor(targets, canPrompt, reviewer, drawn.length + marks.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill)
+                      : placeholderFor(
+                          targets,
+                          canPrompt,
+                          reviewer,
+                          drawn.length + marks.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill,
+                        )
                 }
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}

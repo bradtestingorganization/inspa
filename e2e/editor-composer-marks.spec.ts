@@ -86,9 +86,7 @@ async function boxOverInvoices(page: Page) {
 type Mark = { n: number; kind: string; rect: { x: number; y: number; width: number; height: number } };
 
 for (const theme of ["light", "dark"] as const) {
-  test(`AC1: a mark on /invoices, nothing selected: the open run carries marks[1] and the agent says "with 1 mark" (${theme})`, async ({
-    page,
-  }, info) => {
+  test(`AC1: a mark on /invoices, nothing selected: the open run carries marks[1] and the agent says "with 1 mark" (${theme})`, async ({ page }, info) => {
     test.setTimeout(180_000);
     await open(page, theme);
     await boxOverInvoices(page);

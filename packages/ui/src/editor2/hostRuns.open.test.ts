@@ -128,6 +128,11 @@ describe("open runs from the editor (#1134)", () => {
     await until(c.store, () => c.store.getState().runs.some((r) => r.state === "landed"));
     expect(reqs[0]!.images).toEqual([image]);
     expect(reqs[0]!.target).toEqual({ kind: "open" });
+    // CM-6 (#1515): the drawn marks ride the edit too.
+    const marks = [{ n: 1, kind: "note" as const, text: "this one", rect: { x: 1, y: 2, width: 0, height: 0 } }];
+    c.send({ prompt: "Like this mark", target: { kind: "open" }, marks });
+    await until(c.store, () => reqs.length === 2);
+    expect(reqs[1]!.marks).toEqual(marks);
   });
 
   it("×3 with nothing selected draws each option on every screen it changed, in its own row under the screens (#1270 AC3)", async () => {
