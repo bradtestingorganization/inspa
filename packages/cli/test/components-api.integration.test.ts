@@ -36,6 +36,34 @@ describe("GET /api/components (#210)", () => {
     expect(components.slice(0, 4).every((c) => c.shared)).toBe(true);
   });
 
+  it("says the app serves the harness only with the Vite plugin, opened directly (#1887)", async () => {
+    // Ledgerly loads @inspa/vite-plugin: the Library draws previews from its harness page, and the catalogue has stills.
+    const res = await get("/api/components", invoices);
+    const body = (await res.json()) as { harness: boolean; components: Array<{ stillUrl?: string }> };
+    expect(body.harness).toBe(true);
+    expect(body.components.some((c) => c.stillUrl)).toBe(true);
+  });
+
+  it("serves no harness for a Vite app with no plugin, or one behind the proxy (#1887)", async () => {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "vite.config.ts"), 'import react from "@vitejs/plugin-react";\nexport default { plugins: [react()] };\n');
+    writeFileSync(join(dir, "src/Card.tsx"), 'export function Card({ title = "Hi" }: { title?: string }) { return <div>{title}</div>; }\n');
+    const res = await get("/api/components", dir);
+    const body = (await res.json()) as { harness: boolean; components: Array<{ name: string; stillUrl?: string }> };
+    expect(body.harness).toBe(false);
+    expect(body.components.map((c) => c.name)).toContain("Card");
+    expect(body.components.every((c) => !c.stillUrl)).toBe(true);
+    // A component's still is a 501 too, not a picture of a 404 page.
+    expect((await get("/api/components/Card/still")).status).toBe(501);
+
+    // The plugin's app opened through the proxy (--proxy): the proxy answers /__inspa/component itself, with a 404.
+    await server?.close();
+    server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://localhost:5999/", port: 0, projectRoot: invoices, appProxied: true });
+    const proxied = (await (await fetch(new URL("/api/components", server.url))).json()) as { harness: boolean; components: Array<{ stillUrl?: string }> };
+    expect(proxied.harness).toBe(false);
+    expect(proxied.components.every((c) => !c.stillUrl)).toBe(true);
+  });
+
   it("returns one component's detail with call sites", async () => {
     const res = await get("/api/components/Button", invoices);
     expect(res.status).toBe(200);

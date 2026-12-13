@@ -55,7 +55,7 @@ import {
   startProxy,
   type ProxyHandle,
 } from "./proxy/index.js";
-import { noteRuntimeSession } from "@inspa/core";
+import { isNextProject, noteRuntimeSession } from "@inspa/core";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
 
@@ -84,6 +84,17 @@ export function pluginConfigured(cwd: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether the app serves the component harness page (`/__inspa/component`, #1887): the Library's previews, component
+ * stills and component nodes all load it. Only `@inspa/vite-plugin` serves it, and only when the app is opened directly:
+ * the proxy answers every `/__inspa/` URL itself (./proxy/index.ts), so behind it that page is a 404. A Next app has no
+ * harness yet (#1219), and neither has an HTML/CSS project or a Vite app with no plugin.
+ */
+export function servesComponentHarness(cwd: string, proxied: boolean): boolean {
+  if (proxied || isNextProject(cwd) || !findViteConfig(cwd)) return false;
+  return pluginConfigured(cwd);
 }
 
 /**

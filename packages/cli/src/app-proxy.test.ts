@@ -8,7 +8,16 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { chooseAppProxy, clearsCrashOnFileChange, openApp, pluginConfigured, proxyObstacle, stripComments, type OpenedApp } from "./app-proxy.js";
+import {
+  chooseAppProxy,
+  clearsCrashOnFileChange,
+  openApp,
+  pluginConfigured,
+  proxyObstacle,
+  servesComponentHarness,
+  stripComments,
+  type OpenedApp,
+} from "./app-proxy.js";
 import { parseArgs, UsageError } from "./args.js";
 import { serializeFixturesFile } from "@inspa/core";
 import { CLIENT_PATH, FIXTURE_HEADER, SCRIPT_TAG } from "./proxy/index.js";
@@ -93,6 +102,17 @@ describe("choosing between the plugin and the proxy", () => {
       ),
     ).toBe(false);
     expect(pluginConfigured(project({}))).toBe(false);
+  });
+
+  it("says the app serves the component harness only with the Vite plugin and no proxy (#1887)", () => {
+    const withPlugin = project({ "vite.config.ts": WITH_PLUGIN });
+    // The plugin serves /__inspa/component; the proxy answers every /__inspa/ URL itself, so behind it there is none.
+    expect(servesComponentHarness(withPlugin, false)).toBe(true);
+    expect(servesComponentHarness(withPlugin, true)).toBe(false);
+    // A Vite app with no plugin (the zero-config default), a Next app (#1219) and a folder with no config: none.
+    expect(servesComponentHarness(project({ "vite.config.ts": WITHOUT_PLUGIN }), false)).toBe(false);
+    expect(servesComponentHarness(project({ "next.config.mjs": `import withInspa from "@inspa/next";\nexport default withInspa({});\n` }), false)).toBe(false);
+    expect(servesComponentHarness(project({ "index.html": PAGE }), false)).toBe(false);
   });
 
   it("clears a crash on a file change only with a plugin's overlay and no proxy (FR-8, #950)", () => {

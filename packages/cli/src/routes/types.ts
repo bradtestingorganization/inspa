@@ -13,6 +13,8 @@ export interface RouteContext {
   appUrl: string;
   /** Project root for project-reading endpoints; undefined when the server has none. */
   projectRoot?: string;
+  /** Whether the app is opened through the local proxy (#1424), which answers every `/__inspa/` URL itself (#1887). */
+  appProxied?: boolean;
   /** Whether the edit API (`/api/edit`, …) is enabled. */
   editEnabled: boolean;
   /** First-run setup status for `GET /api/setup` (#184). */
