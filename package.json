@@ -14,6 +14,7 @@
   "scripts": {
     "build": "node scripts/clear-bundle-dist.mjs && turbo run build --output-logs=new-only",
     "postinstall": "node scripts/lockfile-libc.mjs && node scripts/lockfile-pnpm.mjs --postinstall",
+    "prepare": "node scripts/pre-push.mjs --install",
     "typecheck": "npm run typecheck:built",
     "typecheck:built": "turbo run typecheck --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=@inspa/next --filter=@inspa/editor --filter=ledgerly && turbo run typecheck:kit --output-logs=new-only && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
     "typecheck:kit": "tsc -p scripts/kit-types/tsconfig.emit.json && node scripts/tsc-cached.mjs -p scripts/kit-types/tsconfig.json",
