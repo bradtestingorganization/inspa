@@ -255,18 +255,20 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   const atStep = useSession(historyKey);
   const sourceTokens = useRef<Readonly<Record<string, string>>>({});
   const previewed = useRef(new Map<string, string>());
+  // The design system's own list (`loadTokens`: per-theme values, no usage audit to wait for) when the host gives it.
   const { getTokens } = commands;
-  const readTokens = useCallback(
-    () =>
-      getTokens?.().then(
-        (ts) => {
-          sourceTokens.current = tokenVars(ts as readonly ThemedToken[], editorTheme());
-          return true;
-        },
-        () => false,
-      ) ?? Promise.resolve(false),
-    [getTokens],
-  );
+  const loadTokens = commands.panels?.loadTokens;
+  const readTokens = useCallback(() => {
+    const list: Promise<readonly ThemedToken[]> | undefined = loadTokens ? loadTokens().then((r) => r.tokens) : getTokens?.();
+    if (!list) return Promise.resolve(false);
+    return list.then(
+      (ts) => {
+        sourceTokens.current = tokenVars(ts, editorTheme());
+        return true;
+      },
+      () => false,
+    );
+  }, [getTokens, loadTokens]);
   useEffect(() => {
     let live = true;
     void readTokens().then((read) => live && read && store.setTokens(withPreviews(sourceTokens.current, previewed.current)));

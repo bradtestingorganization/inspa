@@ -13,8 +13,6 @@ export interface DesignToken {
   value: string;
   group: string;
   uses?: number;
-  /** Per-theme values (`{ dark: "#5b7cff" }`), so drawn layers in a dark editor draw the dark value (DX-20, #1997). */
-  themes?: Record<string, string>;
 }
 
 const AUDIT_MS = 800;
@@ -26,7 +24,7 @@ export async function designTokens(api: Pick<InspaApi, "getTokens" | "getSystemA
   const [list, audit] = await Promise.all([api.getTokens(), api.getSystemAudit ? withTimeout(api.getSystemAudit().catch(() => null)) : Promise.resolve(null)]);
   return list.tokens.map((t) => {
     const n = audit?.uses[t.name]?.n;
-    return { name: t.name, value: t.value, group: GROUP[tokenKind(t)], ...(n !== undefined ? { uses: n } : {}), ...(t.themes ? { themes: t.themes } : {}) };
+    return { name: t.name, value: t.value, group: GROUP[tokenKind(t)], ...(n !== undefined ? { uses: n } : {}) };
   });
 }
 
