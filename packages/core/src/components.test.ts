@@ -142,6 +142,7 @@ describe("componentCatalog on examples/ledgerly (#210)", () => {
       "Card",
       "StateMessage",
       "StatusPill",
+      "Toast",
       "DownloadIcon",
       "HelpIcon",
       "InfoIcon",

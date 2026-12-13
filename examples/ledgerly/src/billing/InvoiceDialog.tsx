@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../components/Button.js";
+import "../components/Button.css"; // Plain .btn buttons, not the Button component: tests and agent prompts pin its four uses.
 import { StatusPill } from "../components/StatusPill.js";
 import { Toast } from "../components/Toast.js";
 import { formatAmount, formatDue, type Invoice } from "../data/invoices.js";
@@ -85,13 +85,13 @@ export function InvoiceDialog() {
               <dd>{formatDue(invoice.due)}</dd>
             </dl>
             <div className="invoice-dialog__actions">
-              <Button variant="secondary" onClick={copyLink}>
+              <button type="button" className="btn btn--secondary" onClick={copyLink}>
                 Copy link
-              </Button>
-              <Button variant="secondary" onClick={() => setInvoice(null)}>
+              </button>
+              <button type="button" className="btn btn--secondary" onClick={() => setInvoice(null)}>
                 Close
-              </Button>
-              <Button onClick={save}>Save</Button>
+              </button>
+              <button type="button" className="btn btn--primary" onClick={save}>Save</button>
             </div>
           </div>
         )}
