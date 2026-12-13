@@ -38,7 +38,7 @@
   font-size: var(--font-size-sm);
 }
 
-/* Rows that open the invoice dialog (#1888). */
+/* Rows that open the invoice dialog (ticket 1888). */
 .invoice-table__row--open {
   cursor: pointer;
 }
