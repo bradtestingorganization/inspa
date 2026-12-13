@@ -28,6 +28,16 @@ export interface LibToken {
   themes?: Record<string, string>;
 }
 
+/** One place a token's value is written (`GET /api/tokens/model`, TK-4 #1693): where an edit of that mode goes, or why not. */
+export interface LibTokenDefinition {
+  file: string;
+  /** `base` or a theme id. */
+  mode: string;
+  /** This file is generated from that tokens source; an edit goes there. */
+  generatedFrom?: string;
+  editable: true | { reason: string };
+}
+
 /** One source line that references a token. */
 export interface LibTokenRef {
   file: string;
@@ -149,7 +159,10 @@ export interface PanelsApi {
   /** Library › Tokens. */
   loadTokens?: () => Promise<{ tokens: LibToken[]; files: string[] }>;
   tokenRefs?: (name: string) => Promise<{ refs: LibTokenRef[]; truncated: boolean }>;
-  setTokenValue?: (name: string, value: string, mode?: string) => Promise<void>;
+  /** `notice`: said once after the write, e.g. "Saved to tokens/tokens.json. src/tokens.css is generated; …" (TK-4). */
+  setTokenValue?: (name: string, value: string, mode?: string) => Promise<void | { notice?: string }>;
+  /** Every token's definitions by name, for "Edits go to <file>" and refused tokens (TK-2 line 7, TK-4 #1693). */
+  loadTokenModel?: () => Promise<Record<string, LibTokenDefinition[]>>;
   planTokenRename?: (from: string, to: string) => Promise<LibRenamePlan>;
   renameToken?: (from: string, to: string) => Promise<void>;
   addToken?: (token: { name: string; value: string }) => Promise<void>;

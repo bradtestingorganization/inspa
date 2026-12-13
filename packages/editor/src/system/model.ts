@@ -3,7 +3,7 @@
  * and the health read from the audit (off-token values, unused tokens). Ported in spirit from the classic
  * systemCanvasModel.ts, systemHealthModel.ts and canvasComponents.ts, on the Library's models (../panels/library.ts).
  */
-import type { LibComponent, LibToken, SystemAuditLite } from "../panels/commands.js";
+import type { LibComponent, LibToken, LibTokenDefinition, SystemAuditLite } from "../panels/commands.js";
 import { lengthPx, resolveValue, tokenKind } from "../panels/library.js";
 import type { SystemFix } from "./commands.js";
 
@@ -36,6 +36,38 @@ export function aliasOf(value: string): string | null {
 export function newTokenName(typed: string): string | null {
   const t = typed.trim().replace(/^-*/, "");
   return /^[A-Za-z][A-Za-z0-9_-]{0,62}$/.test(t) ? `--${t}` : null;
+}
+
+/** Where an edit of one mode lands (TK-2 line 7, from TK-4's model), or why it is refused. */
+export type EditTarget = { file: string; generated?: string } | { refused: string };
+
+/**
+ * Where writing `mode` of a token goes, from its definitions (`GET /api/tokens/model`): a definition in a built file
+ * sends the edit to its source (`generatedFrom`); a mode with only refused definitions says why; else the editable
+ * definition's own file. A mode with no definition of its own is written next to the base one. Null when the model
+ * has nothing for the token.
+ */
+export function editTarget(defs: readonly LibTokenDefinition[] | undefined, mode: string): EditTarget | null {
+  if (!defs?.length) return null;
+  const own = defs.filter((d) => d.mode === mode);
+  const base = own.length ? own : defs.filter((d) => d.mode === "base");
+  const pool = base.length ? base : defs;
+  const built = pool.find((d) => d.editable === true && d.generatedFrom);
+  if (built) return { file: built.generatedFrom!, generated: built.file };
+  const plain = pool.find((d) => d.editable === true);
+  if (plain) return { file: plain.file };
+  const refused = pool.find((d) => d.editable !== true);
+  return refused && refused.editable !== true ? { refused: refused.editable.reason } : null;
+}
+
+/** The line the sheet shows before an edit: "Edits go to tokens/tokens.json", one per file when modes differ. */
+export function editTargetLine(targets: ReadonlyArray<{ label: string; target: EditTarget | null }>): string | null {
+  const files = targets.flatMap((t) => (t.target && "file" in t.target ? [{ label: t.label, file: t.target.file, generated: t.target.generated }] : []));
+  if (!files.length) return null;
+  const unique = [...new Set(files.map((f) => f.file))];
+  const built = [...new Set(files.flatMap((f) => (f.generated ? [f.generated] : [])))];
+  const where = unique.length === 1 ? `Edits go to ${unique[0]}` : files.map((f) => `${f.label} edits go to ${f.file}`).join(" · ");
+  return built.length ? `${where}. ${built.join(", ")} ${built.length === 1 ? "is" : "are"} generated from it.` : where;
 }
 
 /** A token's uses in code, or null when the audit has not been read (or does not know the name). */
