@@ -47,6 +47,32 @@ export interface DraftFrame {
   rejected?: RejectedChip;
   /** Off the canvas until Screens › Drafts is on (rejected options only). */
   hidden: boolean;
+  /** An explore draft's badge (#1935, FR-19): its set and take letter, "Pricing · B". Explore drafts only. */
+  badge?: ExploreBadgeInfo;
+}
+
+/**
+ * The Explore badge's words on an explore draft's frame header (#1935; PF-Features FR-19): the set it belongs to (the
+ * screen it was explored from, else the ask) and its take letter when it is one of a ×3 set, so at fit zoom a draft
+ * never reads as a real screen.
+ */
+export interface ExploreBadgeInfo {
+  /** The set's name: the screen's label ("Invoices"), else the ask's first line, else the draft's id as words. */
+  set: string;
+  /** The take's letter in a ×3 set ("B"); none for a single draft. */
+  take?: string;
+  /** What the badge reads: "Invoices · B", or just the set for a single draft. */
+  label: string;
+}
+
+/** The badge an explore draft's frame carries: its set's name and its take's letter. */
+export function exploreBadge(record: Pick<ExploreDraftRecord, "id" | "parent" | "intent">): ExploreBadgeInfo {
+  const take = /\(take ([A-Z])\)\s*$/.exec(record.intent.asked)?.[1];
+  const route = record.parent?.route;
+  const asked = nameOf(record.intent.asked.replace(/\s*\(take [A-Z]\)\s*$/, ""));
+  const stem = take && record.id.endsWith(`-${take.toLowerCase()}`) ? record.id.slice(0, -2) : record.id;
+  const set = route && route.startsWith("/") && !route.startsWith("/__inspa/") ? routeLabel(route) : asked || titleOf(stem);
+  return { set, ...(take ? { take } : {}), label: take ? `${set} · ${take}` : set };
 }
 
 /** `route` on the running app, or null with no app (or a route the URL parser refuses). */
@@ -110,6 +136,7 @@ export function exploreDraftFrame(record: ExploreDraftRecord, opts: { showDrafts
     src: opts.src ?? null,
     facts: { kind: "explore", file: take ? `inspa/drafts/${record.id}/${take}` : `inspa/drafts/${record.id}` },
     hidden: !!rejected && !opts.showDrafts,
+    badge: exploreBadge(record),
   };
   if (rejected) frame.rejected = rejected;
   return frame;

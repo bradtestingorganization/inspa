@@ -86,6 +86,10 @@ export interface FrameFacts {
    * than one, so the frame menu offers "Throw away the set".
    */
   exploreSet?: { name: string; size: number };
+  /** #1935: the Explore badge's set and take ("Invoices · B"), shown after the word Explore on an explore draft. */
+  exploreBadge?: string;
+  /** #1935: the drafts filter shows only drafts, so this real screen is dimmed. */
+  dimmed?: boolean;
   /**
    * SR-8: the screen an explore draft was made beside (its route and the name its frame shows). `page` is false when
    * that screen has no page file of its own to replace (a links-only router, a placeholder screen), with `why`.

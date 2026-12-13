@@ -26,6 +26,11 @@ export function ExploreBadge({ frame }: { frame: Frame }) {
   return (
     <span className="v-chip v-chip--explore" data-testid="editor-frame-explore" title={EXPLORE_TITLE}>
       {EXPLORE_LABEL}
+      {facts?.exploreBadge ? (
+        <span className="ed-explore-set" data-testid="editor-frame-explore-set">
+          {` · ${facts.exploreBadge}`}
+        </span>
+      ) : null}
     </span>
   );
 }

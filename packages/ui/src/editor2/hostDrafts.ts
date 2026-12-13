@@ -35,6 +35,7 @@ import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
+import { draftFilterView, useDraftFilter, type DraftFilter } from "../modes/draftFilter.js";
 import { exploreApi, type SessionExploreDraft } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
 import { askAgentForPage, ownPage, srcFile } from "./hostComposer.js";
@@ -99,6 +100,8 @@ export function withDrafts(
   showRejected = false,
   /** The frames' facts so far (the layout's: theme, data state): a one-take screen draft keeps them as a Draft frame. */
   known: Readonly<Record<string, FrameFacts>> = {},
+  /** #1935: the drafts filter; `screens` leaves the explore drafts off the canvas (the camera stays put). */
+  filter: DraftFilter = "all",
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
@@ -147,6 +150,7 @@ export function withDrafts(
   let x = left;
   for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
+    if (draftFilterView(filter, { explore: true, draft: true }) === "hidden") continue;
     const place = beside.get(id);
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
     frames.push({
@@ -167,6 +171,7 @@ export function withDrafts(
       ...blank("explore", r.facts.file),
       viewport: EXPLORE_W,
       ...(set ? { exploreSet: set } : {}),
+      ...(r.badge?.take ? { exploreBadge: r.badge.label } : {}),
       ...(origin ? { origin } : {}),
       ...(r.rejected
         ? {
@@ -1175,6 +1180,12 @@ export function restoredFacts(now: Readonly<Record<string, FrameFacts>>, mine: R
   return Object.keys(back).length ? back : null;
 }
 
+/** #1935: whether a frame is a real screen the drafts filter dims (options, takes and drafts of any kind never are). */
+export function dimmedUnder(filter: DraftFilter, frame: Pick<Frame, "id" | "draft">, facts: Pick<FrameFacts, "kind" | "proposal">): boolean {
+  const draft = !!frame.draft || facts.kind === "draft" || !!facts.proposal || frame.id.startsWith("option-") || frame.id.includes("~take-");
+  return draftFilterView(filter, { explore: facts.kind === "explore", draft }) === "dim";
+}
+
 /**
  * Feeds the drafts into the doc and the frame facts once the layout has loaded, and again after `refresh()`. The layout
  * is the host's (`useHostFrames` writes it); this only swaps screen drafts for their takes and adds explore frames, so it
@@ -1183,6 +1194,7 @@ export function restoredFacts(now: Readonly<Record<string, FrameFacts>>, mine: R
  */
 export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, appUrl: () => Promise<string | null>, showRejected = false): () => void {
   const [tick, setTick] = useState(0);
+  const filter = useDraftFilter();
   const mine = useRef<Record<string, FrameFacts>>({});
   const swapped = useRef(new Map<string, Frame>());
   const hidden = useRef(new Map<string, Frame>());
@@ -1225,6 +1237,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         read.proposals,
         showRejected,
         facts.getState().frames,
+        filter,
       );
       mine.current = d.facts;
       setExplorePiles(d.piles);
@@ -1245,7 +1258,28 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       off();
       offFacts();
     };
-  }, [api, doc, facts, appUrl, tick, showRejected]);
+  }, [api, doc, facts, appUrl, tick, showRejected, filter]);
+  // #1935: Drafts only dims the real screens. Kept on whatever re-feeds the facts (a move, a reload of the layout).
+  useEffect(() => {
+    const apply = () => {
+      const now = facts.getState().frames;
+      const next: Record<string, FrameFacts> = {};
+      for (const f of doc.getState().frames) {
+        const cur = now[f.id];
+        if (!cur) continue;
+        const want = dimmedUnder(filter, f, cur);
+        if (!!cur.dimmed !== want) next[f.id] = { ...cur, dimmed: want };
+      }
+      if (Object.keys(next).length) facts.getState().mirror({ frames: { ...now, ...next } });
+    };
+    apply();
+    const offFacts = facts.subscribe(apply);
+    const offDoc = doc.subscribe(apply);
+    return () => {
+      offFacts();
+      offDoc();
+    };
+  }, [doc, facts, filter]);
   // Another host part changed what the drafts are (the runs' Pick keeps the losing options as explore drafts, RN-8).
   useEffect(() => {
     const on = () => setTick((t) => t + 1);
