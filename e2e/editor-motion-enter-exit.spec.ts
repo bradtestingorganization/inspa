@@ -6,6 +6,7 @@
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -23,7 +24,11 @@ export function InvoiceDialog({ saved = false }: { saved?: boolean }) {
   );
 }
 `;
-const DIALOG_CSS = `.invoice-dialog {\n  padding: 24px;\n}\n\n.invoice-toast {\n  position: fixed;\n}\n`;
+// `top` keeps the dialog clear of the editor's Pages bar, which sits over the top of the frame.
+const DIALOG_CSS = `.invoice-dialog {\n  top: 320px;\n  padding: 24px;\n}\n\n.invoice-toast {\n  position: fixed;\n  top: 560px;\n  left: 640px;\n  padding: 12px;\n}\n`;
+
+// The config defaults to reduced motion; Replay is about motion (the reduced-motion test sets it back).
+test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -40,7 +45,8 @@ test.beforeAll(async () => {
     appTsx,
     src
       .replace(`import "./App.css";`, `import { InvoiceDialog } from "./billing/InvoiceDialog.js";\nimport "./App.css";`)
-      .replace(`<Sidebar currentPath={path} onNavigate={navigate} />`, `<Sidebar currentPath={path} onNavigate={navigate} />\n      <InvoiceDialog />`),
+      // After <main>, so it is the last box drawn where it sits: the overlay's hit test takes the later sibling on top.
+      .replace(`      </main>\n`, `      </main>\n      <InvoiceDialog saved />\n`),
   );
   execFileSync("git", ["add", "-A"], { cwd: app });
   execFileSync("git", ["commit", "-q", "-m", "invoice dialog", "--no-gpg-sign"], { cwd: app });
@@ -60,12 +66,12 @@ if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
 const read = () => readFileSync(join(app, CSS), "utf8");
 const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 
-async function openAndSelectDialog(page: Page) {
+async function openAndSelect(page: Page, sel = ".invoice-dialog") {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(IFRAME)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  await expect(page.frameLocator(IFRAME).locator(".invoice-dialog")).toBeVisible({ timeout: 60_000 });
+  await expect(page.frameLocator(IFRAME).locator(sel)).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
   await expect(async () => {
     const f = await page.locator(IFRAME).evaluate((el: HTMLIFrameElement) => {
@@ -74,7 +80,7 @@ async function openAndSelectDialog(page: Page) {
     });
     const r = await page
       .frameLocator(IFRAME)
-      .locator(".invoice-dialog")
+      .locator(sel)
       .evaluate((el) => {
         const b = el.getBoundingClientRect();
         return { x: b.left + 12, y: b.top + b.height / 2 };
@@ -83,7 +89,6 @@ async function openAndSelectDialog(page: Page) {
     await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
     await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /./, { timeout: 1000 });
   }).toPass({ timeout: 30_000 });
-  console.log("hover name:", await page.getByTestId("editor-hover").getAttribute("data-name"));
   await page.mouse.down();
   await page.mouse.up();
   const head = page.getByTestId("editor-design-motion-head");
@@ -115,7 +120,7 @@ const replays = (page: Page) =>
 test("MO-3 editor: Enter = Rise 220 ms ease-out lands in source, Replay plays it, one ⌘Z reverts; Exit writes", async ({ page }) => {
   test.setTimeout(240_000);
   const before = read();
-  await openAndSelectDialog(page);
+  await openAndSelect(page);
   const enter = page.getByTestId("editor-motion-enter");
   await expect(enter).toHaveAttribute("data-folded", "true");
 
@@ -136,23 +141,48 @@ test("MO-3 editor: Enter = Rise 220 ms ease-out lands in source, Replay plays it
   expect(read()).toBe(written);
 
   // One ⌘Z takes the enter back out of source.
-  await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.move(5, 5);
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(read, { timeout: 15_000 }).toBe(before);
 
-  // AC2: Exit on the dialog (a CSS-hidden <dialog>) writes too.
-  await openAndSelectDialog(page);
+  // AC2: Exit on the dialog (a CSS-hidden <dialog>) writes too; the dialog is still selected after the undo.
+  await expect(page.getByTestId("editor-motion-anims")).toBeVisible({ timeout: 15_000 });
   const exitRow = page.getByTestId("editor-motion-exit");
   await expect(exitRow.getByTestId("editor-motion-exit-why")).toHaveCount(0);
   await page.getByLabel("Exit animation").selectOption("fade");
   await expect(exitRow).toHaveAttribute("data-folded", "false", { timeout: 15_000 });
   await expect.poll(read, { timeout: 15_000 }).toContain("allow-discrete");
+  await spyReplays(page);
+  await page.getByTestId("editor-motion-replay").click();
+  await expect.poll(() => replays(page), { timeout: 5000 }).toContain("exit");
+
+  // AC3: the section is axe clean, and Tab walks the Enter and Exit fields to Replay.
+  const axe = await new AxeBuilder({ page }).include('[data-testid="editor-motion-anims"]').analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  await page.getByLabel("Enter animation").focus();
+  const seen: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    seen.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? ""));
+    if (seen[seen.length - 1] === "Replay enter and exit on the frame") break;
+  }
+  expect(seen).toContain("Exit animation");
+  expect(seen[seen.length - 1]).toBe("Replay enter and exit on the frame");
+});
+
+test("MO-3 editor: Exit on an element React unmounts is disabled with the reason", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openAndSelect(page, ".invoice-toast");
+  const exitRow = page.getByTestId("editor-motion-exit");
+  await expect(exitRow.getByTestId("editor-motion-exit-why")).toContainText("removed by React", { timeout: 15_000 });
+  await expect(page.getByLabel("Exit animation")).toBeDisabled();
 });
 
 test("MO-3 editor: under reduced motion Replay says so and sends nothing", async ({ page }) => {
   test.setTimeout(180_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await openAndSelectDialog(page);
+  await openAndSelect(page);
   if ((await page.getByTestId("editor-motion-replay").count()) === 0) {
     await page.getByLabel("Enter animation").selectOption("fade");
   }
