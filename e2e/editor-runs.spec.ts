@@ -154,6 +154,30 @@ async function settle(page: Page) {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
 }
 
+/**
+ * Reads the Invoices file once it has gone `quietMs` without changing. A test that compares the file with what it read
+ * at its start reads it through this, so an earlier test's run still landing (its check fix's late write) cannot land
+ * after `before` was read (#1862).
+ */
+async function quietSource(quietMs = 2000) {
+  let last = readFileSync(join(app, REL), "utf8");
+  let changedAt = Date.now();
+  await expect
+    .poll(
+      () => {
+        const now = readFileSync(join(app, REL), "utf8");
+        if (now !== last) {
+          last = now;
+          changedAt = Date.now();
+        }
+        return Date.now() - changedAt >= quietMs;
+      },
+      { message: `the Invoices file is still changing ${quietMs} ms after the last write`, intervals: [250], timeout: 60_000 },
+    )
+    .toBe(true);
+  return last;
+}
+
 const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
 
 /** The run stack (V3-09). */
@@ -876,7 +900,8 @@ test("RN-6 + ⌘.: a run waiting on its question stops; the question closes and 
   test.setTimeout(120_000);
   hold!.release();
   await open(page);
-  const before = readFileSync(join(app, REL), "utf8");
+  // Read once the file is quiet: the earlier test's released run may still be landing into InvoiceTable (#1862).
+  const before = await quietSource();
   await selectHeader(page);
   const earlier = await page.evaluate(async () =>
     ((await (await fetch("/api/runs/questions")).json()) as { questions: Array<{ questionId: string }> }).questions.map((q) => q.questionId),
