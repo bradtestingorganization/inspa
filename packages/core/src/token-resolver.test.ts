@@ -150,8 +150,10 @@ describe("brand × theme is a read-only matrix (AC3)", () => {
 
   it("beside a single resolver: a token only the matrix defines is refused", async () => {
     const dir = project();
-    const brand = readTokenModel(dir).find((t) => t.name === "--color-brand-700")!;
-    expect(brand.values.harbour).toBe("#66d9e8");
+    // The single resolver's modes only (the golden): base and dark; the matrix's brand files aren't modes here.
+    const model = readTokenModel(dir);
+    expect([...new Set(model.flatMap((t) => Object.keys(t.values)))].sort()).toEqual(["base", "dark"]);
+    expect(model.find((t) => t.name === "--color-brand-700")).toBeUndefined();
     const err = await setTokenValue(dir, { name: "--color-brand-700", value: "#ff0000", mode: "dark" }).catch((e: unknown) => e);
     expect((err as TokenValueError).reason).toBe("read-only");
   });
