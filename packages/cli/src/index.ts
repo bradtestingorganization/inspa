@@ -166,6 +166,7 @@ export const HELP = `Usage: inspa [options]
        inspa export --zip [<out.zip>] [--web-components]
        inspa fixtures import <file.har> [--name <name>] [--origin <url>] | fixtures export-msw [--name <name>] [--out <file>]
        inspa eval [--agent fake|claude|openai|cursor] [--fake-mode <mode>] [--out <dir>] [--baseline <file>]  (inspa eval --help)
+       inspa eval compare <runA> <runB> [--json]  (two eval runs side by side; exit 1 on a landed or typecheck regression)
 
 Run it from your React app's folder (Vite, Next.js and other common setups are detected),
 or from a folder of HTML and CSS (an index.html, no build step), which Inspa serves itself.
