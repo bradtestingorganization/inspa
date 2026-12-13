@@ -59,6 +59,24 @@ export function setInstanceProps(doc: Y.Doc, id: string, props: Record<string, P
   applyOp(doc, Object.keys(next).length ? { op: "update", id, patch: { props: next } } : { op: "update", id, patch: {}, unset: ["props"] }, origin);
 }
 
+/**
+ * Where a repo design draws an instance as the real component: the app's component harness (the one the Library's
+ * previews use), with the instance's props. Null for a kit instance, one with no source, or when there is no app.
+ */
+export function harnessSrc(appUrl: string | null | undefined, inst: Instance | null): string | null {
+  if (!appUrl || !inst?.component.from || inst.component.from === KIT_SOURCE) return null;
+  try {
+    const u = new URL("/__inspa/component", new URL(appUrl).origin);
+    u.searchParams.set("name", inst.component.name);
+    u.searchParams.set("file", inst.component.from);
+    u.searchParams.set("single", "1");
+    if (Object.keys(inst.props).length) u.searchParams.set("props", JSON.stringify(inst.props));
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 /** The words an instance shows when it becomes plain layers: its label, else its text, else its component's name. */
 export function instanceText(inst: Instance): string {
   const { label, children, text, title } = inst.props;

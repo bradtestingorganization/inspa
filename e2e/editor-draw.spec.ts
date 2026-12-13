@@ -344,6 +344,11 @@ test("a dropped Button is an instance (DR-6): component and props saved; ⌥⌘B
   const inst = (await saved()).find((l) => l.kind === "component")!;
   expect(inst.from).toMatch(/Button/);
   // The demo's Button has no required props, so the drop sets none (cardProps); props set later round-trip (instance.test.ts).
+  // In a repo design the instance draws as the real Button, through the app's component harness.
+  const real = instance.locator('iframe[data-instance="Button"]');
+  await expect(real).toHaveCount(1);
+  expect(new URL((await real.getAttribute("src"))!).searchParams.get("name")).toBe("Button");
+  await expect(real.contentFrame().locator("button").first()).toBeVisible({ timeout: 15_000 });
   // ⌥⌘B: Edit as layers. The instance becomes a frame with text; nothing is a component any more.
   await page.keyboard.press("ControlOrMeta+Alt+KeyB");
   await expect(instance).toHaveCount(0);

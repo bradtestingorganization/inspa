@@ -26,7 +26,7 @@ import { toCanvas } from "../camera.js";
 import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
-import { useCommands, useView, useViewApi } from "../stores.js";
+import { useCommands, useSession, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
 import {
@@ -59,10 +59,10 @@ import { alignOps, distributeOps, duplicateOps, groupOps, toggleFlagOps, ungroup
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
-import { SceneView } from "./SceneView.js";
+import { InstanceSrcContext, SceneView } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
-import { editAsLayers, isInstance } from "./instance.js";
+import { editAsLayers, harnessSrc, instanceOf, isInstance } from "./instance.js";
 import "./draw-layer.css";
 
 /**
@@ -191,6 +191,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   const tool = useView((s) => s.draw);
   const selection = useView((s) => s.drawSelection);
   const { doc, undo } = canvasScene();
+  // A repo design draws an instance as the real component, through the app's component harness (DR-6).
+  const appUrl = useSession((s) => s.app.url);
+  const instanceSrc = useCallback((l: Layer) => harnessSrc(appUrl, instanceOf(l)), [appUrl]);
   const store = useMemo(() => {
     const s = createHostStore();
     s.load(readScene(doc));
@@ -686,7 +689,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   if (!worldEl) return null;
   return createPortal(
     <div className="ed-draw" data-testid="editor-draw-layer">
-      <SceneView store={store} />
+      <InstanceSrcContext.Provider value={instanceSrc}>
+        <SceneView store={store} />
+      </InstanceSrcContext.Provider>
       {drag?.kind === "draw" && drag.path && drag.path.length > 1 && (
         <svg className="ed-draw-stroke" aria-hidden="true">
           <polyline points={drag.path.map((q) => `${q.x},${q.y}`).join(" ")} />

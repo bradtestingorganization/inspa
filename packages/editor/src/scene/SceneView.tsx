@@ -4,11 +4,19 @@
  * wireframe kit (the project's own bundle is not loaded yet: shortcut, a placeholder box with its name; upgrade with the
  * component bundle in DR-6). Tokens draw as `var(--<token>)`: the host page carries the project's token sheet.
  */
-import { type CSSProperties, memo, useSyncExternalStore } from "react";
+import { type CSSProperties, createContext, memo, useContext, useSyncExternalStore } from "react";
 import { WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
 import "@inspa/kit/wireframe.css";
 import type { Layer, Style, ValueRef } from "@inspa/protocol";
 import type { HostStore } from "./hostStore.js";
+import { instanceOf } from "./instance.js";
+
+/**
+ * Where a repo design draws an instance as the real component (DR-6): a URL of the app's component harness for that
+ * instance and its props, or null to draw it from the wireframe kit. The editor's canvas provides it; the draft host
+ * (no repo) doesn't, so its instances are always the kit.
+ */
+export const InstanceSrcContext = createContext<((layer: Layer) => string | null) | null>(null);
 
 /** A token is the project's CSS custom property by its listed name (`--color-accent`; `color-accent` is taken as the same). */
 export const tokenVar = (name: string): string => `var(${name.startsWith("--") ? name : `--${name}`})`;
@@ -115,6 +123,7 @@ function TextBody({ layer }: { layer: Extract<Layer, { kind: "text" }> }) {
 }
 
 function Body({ layer }: { layer: Layer }) {
+  const instanceSrc = useContext(InstanceSrcContext);
   switch (layer.kind) {
     case "text":
       return <TextBody layer={layer} />;
@@ -181,12 +190,24 @@ function Body({ layer }: { layer: Layer }) {
       );
     }
     case "component": {
+      const src = instanceSrc?.(layer);
+      if (src)
+        return (
+          <iframe
+            src={src}
+            title={layer.name || layer.component}
+            tabIndex={-1}
+            loading="lazy"
+            data-instance={layer.component}
+            style={{ width: "100%", height: "100%", border: 0, pointerEvents: "none", background: "transparent" }}
+          />
+        );
       const c = WIREFRAME_COMPONENTS.find((x) => x.name === layer.component);
       if (!c) return <span className="inspa-draft-missing">{layer.component}</span>;
       const C = c.component;
       return (
         <WireframeRoot style={{ width: "100%", height: "100%", pointerEvents: "none" }}>
-          <C size={{ width: "100%", height: "100%" }} {...(layer.props as object | undefined)} />
+          <C size={{ width: "100%", height: "100%" }} {...instanceOf(layer)?.props} />
         </WireframeRoot>
       );
     }

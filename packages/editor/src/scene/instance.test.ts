@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import type { Layer } from "@inspa/protocol";
-import { KIT_SOURCE, editAsLayers, instanceOf, readInstance, setInstanceProps } from "./instance.js";
+import { KIT_SOURCE, editAsLayers, harnessSrc, instanceOf, readInstance, setInstanceProps } from "./instance.js";
 import { applyOp, loadScene, readScene, saveScene, sceneUndo } from "./yscene.js";
 
 const box = { x: 40, y: 30, w: 240, h: 96 };
@@ -156,5 +156,17 @@ describe("component instances (DR-6, WF-6)", () => {
     applyOp(doc, { op: "create", layer: { id: "r", kind: "rect", parent: null, box } });
     expect(editAsLayers(doc, "r", () => "x")).toBeNull();
     expect(Object.keys(readScene(doc).layers)).toEqual(["r"]);
+  });
+
+  it("a repo instance draws through the app's component harness with its props; a kit one, or no app, doesn't", () => {
+    const inst = { component: { name: "Button", from: "src/components/Button.tsx" }, props: { variant: "primary", label: "Pay", disabled: true } };
+    const u = new URL(harnessSrc("http://127.0.0.1:5173/invoices", inst)!);
+    expect(u.origin + u.pathname).toBe("http://127.0.0.1:5173/__inspa/component");
+    expect(u.searchParams.get("name")).toBe("Button");
+    expect(u.searchParams.get("file")).toBe("src/components/Button.tsx");
+    expect(JSON.parse(u.searchParams.get("props")!)).toEqual({ variant: "primary", label: "Pay", disabled: true });
+    expect(harnessSrc(null, inst)).toBeNull();
+    expect(harnessSrc("http://127.0.0.1:5173", { component: { name: "WFButton", from: KIT_SOURCE }, props: {} })).toBeNull();
+    expect(harnessSrc("http://127.0.0.1:5173", { component: { name: "WFButton" }, props: {} })).toBeNull();
   });
 });
