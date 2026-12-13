@@ -41,3 +41,15 @@
 .ed-tokpick-focus { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 6px 8px; border-radius: var(--r-2); background: var(--fill); font-size: var(--fs-small); }
 .ed-tokpick-focus .n { flex: 1 1 auto; min-width: 0; overflow: hidden; font-family: var(--mono); white-space: nowrap; }
 .ed-tokpick-focus .r { flex: none; color: var(--muted); font-family: var(--mono); }
+
+/* TK-2 (#1534): "Just this one | Edit token" on a field that holds a token, and the Edit token form. */
+.ed-tokpick-seg { display: flex; margin: 0 0 6px; }
+.ed-tokpick-seg > button { flex: 1 1 0; }
+.ed-tokpick-edit { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 8px; }
+.ed-tokpick-edit-n { display: flex; align-items: center; gap: 6px; margin: 0; font-family: var(--mono); font-size: var(--fs-label); }
+.ed-tokpick-edit-n .r { margin-left: auto; color: var(--muted); font-family: inherit; }
+.ed-tokpick-edit-row { display: flex; align-items: center; gap: 6px; }
+.ed-tokpick-edit-row input[type="color"] { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; }
+.ed-tokpick-edit-row input:not([type]) { flex: 1 1 auto; min-width: 0; box-sizing: border-box; font-family: var(--mono); }
+.ed-tokpick-edit-row input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.ed-tokpick-edit > button { align-self: flex-end; }
