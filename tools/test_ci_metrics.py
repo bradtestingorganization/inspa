@@ -736,6 +736,15 @@ class RunnerMinutes(unittest.TestCase):
         self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10, 12)[:3] + red))
         self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10)))
 
+    def test_shard_balance_reads_six_shard_full_suite_runs(self):
+        # #1522 part 4: a full suite runs on 6 shards; a selective plan (at most 5) is not a full suite.
+        b = cm.shard_balance(self.shards(7, 8, 8, 8, 8, 9))
+        self.assertEqual(b["shards"], [7.0, 8.0, 8.0, 8.0, 8.0, 9.0])
+        self.assertAlmostEqual(b["ratio"], 9 / 8)
+        self.assertIsNone(cm.shard_balance(self.shards(7, 8, 8, 8, 9)))
+        red = self.shards(1, 1, 1, 1, 1, 9, conclusion="failure")[5:]
+        self.assertIsNone(cm.shard_balance(self.shards(7, 8, 8, 8, 8) + red))
+
     def test_runner_minutes_per_pr_run_and_per_workflow(self):
         pr = [dict(GREEN_D, name="ci"), dict(RED_B, name="ci")]
         other = {"id": 9, "name": "merge-check", "conclusion": "success"}
@@ -825,7 +834,7 @@ class RunnerMinutes(unittest.TestCase):
                 redirect_stdout(out):
             self.assertEqual(cm.main(["--days", "1", "--runner-minutes"]), 0)
         self.assertIn("runner-minutes per ci.yml PR run: p50 36.0 min", out.getvalue())
-        self.assertIn("full-suite PR runs (4 green e2e shards): 1", out.getvalue())
+        self.assertIn("full-suite PR runs (4 or 6 green e2e shards): 1", out.getvalue())
 
         out = io.StringIO()
         log = "2026-12-11T17:45:28.80Z   ✓    2 [prod] › e2e/prod.spec.ts:5:1 › renders (2.0s)"

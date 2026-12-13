@@ -3,9 +3,9 @@
 //
 //   node e2e/ci-plan.mjs <file of changed paths, one per line>   key=value lines for $GITHUB_OUTPUT
 //
-// The selection is e2e/affected.mjs's, unchanged: `ciPlan` (which projects, on how many of the 4 shards) and
+// The selection is e2e/affected.mjs's, unchanged: `ciPlan` (which projects, on how many of the CI_SHARDS shards) and
 // `perfPlan` (whether perf runs). This file only turns the two into the job outputs ci.yml reads:
-//   shards    how many shards run (0-4); `matrix` is the e2e job's shard list, [1..shards] (JSON)
+//   shards    how many shards run (0-CI_SHARDS, 0-6); `matrix` is the e2e job's shard list, [1..shards] (JSON)
 //   all       the whole suite (`projects` is then empty: one project, oneProjectRun in e2e/projects.mjs)
 //   projects  `--project=<name>` arguments for the shards
 //   perf      true when the perf job runs
