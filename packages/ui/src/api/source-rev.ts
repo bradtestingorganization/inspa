@@ -296,12 +296,23 @@ export function resetSelection(): void {
   tokens = new Map();
   selectionSource = null;
   tokenPaths.clear();
+  provenPaths.clear();
   ownEdits.clear();
   typingSince = undefined;
 }
 
 /** The paths the server has said need tokens (it refused a plain location there). */
 const tokenPaths = new Set<string>();
+
+/**
+ * The paths whose request went bound after the page proved its locations, and that the server took (#1700). A first
+ * prompt made while another element's tokens are held is proven before it goes and never refused, so the server never
+ * says the path needs tokens: the next request there with nothing held (the screen focused through the overlay's boxes
+ * after a page load) went plain and was refused once before it was proven. A path here has its body's locations proven
+ * before it goes, with nothing held too, as it would with any token held; if the page proves nothing in time, it goes
+ * as it was given and a refusal is proven as before.
+ */
+const provenPaths = new Set<string>();
 
 const pathOf = (input: RequestInfo | URL): string => {
   try {
@@ -479,7 +490,10 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
 function sendOnce(fetchImpl: typeof fetch): typeof fetch {
   return async (rawInput, rawInit) => {
     const path = pathOf(rawInput);
-    if (!tokens.size && !tokenPaths.has(path)) {
+    // Nothing held on a path that took a proven token before (see `provenPaths`): the body's locations are proven first.
+    const early = !tokens.size && !tokenPaths.has(path) && provenPaths.has(path) ? untokenedIn(rawInput, rawInit?.body, false) : new Set<string>();
+    const provedEarly = early.size > 0 && (await proveLocations(early));
+    if (!provedEarly && !tokens.size && !tokenPaths.has(path)) {
       // Nothing held (Editor 2 selects through the overlay's boxes, with no `inspa:select`) and the server has not
       // asked for tokens on this path: the request goes as it was given. If the server refuses its plain location
       // (a project without the build plugin, #1399, #1586), the page proves what the request names and it goes bound.
@@ -513,7 +527,13 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
       noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
       return res;
     };
-    if (proved || tokenPaths.has(path)) return bound();
+    if (proved || provedEarly) {
+      const res = await bound();
+      // The server took the page's proof: from now on this path's locations are proven before they go (see `provenPaths`).
+      if (res.ok) provenPaths.add(path);
+      return res;
+    }
+    if (tokenPaths.has(path)) return bound();
     const res = await fetchImpl(input, init);
     // An edit that held a location to the header's token tells its new token here too.
     noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
