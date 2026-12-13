@@ -40,7 +40,7 @@ export function componentKey(c: Pick<LibComponent, "name" | "file">, all: readon
 
 // ---- Tokens ----
 
-export type TokenKind = "color" | "spacing" | "radius" | "other";
+export type TokenKind = "color" | "type" | "spacing" | "radius" | "shadow" | "other";
 
 const COLOR_VALUE = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(.*\))$/i;
 
@@ -52,15 +52,27 @@ export function tokenKind(t: Pick<LibToken, "name" | "value">, all?: readonly Pi
   const name = t.name.toLowerCase();
   const literal = t.value.trim();
   const value = all && VAR.test(literal) ? (resolveValue(literal, all) ?? literal) : literal;
+  const colourName = /(^|[-_.])(color|colour|bg|background|fg|border-color)([-_.]|$)/.test(name);
   if (/radius|rounded|corner/.test(name)) return "radius";
+  // Shadow and type come before spacing: --inset-shadow-sm and --letter-spacing-wide are not spacing steps.
+  if (/shadow|elevation/.test(name) && !COLOR_VALUE.test(value)) return "shadow";
+  if (/(^|[-_.])(font|text|leading|tracking|line-height|letter-spacing|weight|family)([-_.]|$)/.test(name) && !colourName && !COLOR_VALUE.test(value))
+    return "type";
   if (/(^|[-_.])(space|spacing|gap|gutter|inset|pad|padding|margin)([-_.]|$)/.test(name)) return "spacing";
   if (COLOR_VALUE.test(value)) return "color";
-  if (/(^|[-_.])(color|colour|bg|background|fg|border-color)([-_.]|$)/.test(name) && !/^var\(/.test(value)) return "color";
+  if (colourName && !/^var\(/.test(value)) return "color";
   return "other";
 }
 
-export const KIND_LABELS: Record<TokenKind, string> = { color: "Colour", spacing: "Spacing", radius: "Radius", other: "Other" };
-const ORDER: TokenKind[] = ["color", "spacing", "radius", "other"];
+export const KIND_LABELS: Record<TokenKind, string> = {
+  color: "Colour",
+  type: "Type",
+  spacing: "Spacing",
+  radius: "Radius",
+  shadow: "Shadow",
+  other: "Other",
+};
+const ORDER: TokenKind[] = ["color", "type", "spacing", "radius", "shadow", "other"];
 
 /** By kind, in a stable order. `all` is the whole list aliases are read through (pass it when `tokens` is filtered). */
 export function groupTokens(tokens: readonly LibToken[], all: readonly LibToken[] = tokens): Array<{ kind: TokenKind; tokens: LibToken[] }> {

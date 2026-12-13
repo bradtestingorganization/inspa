@@ -2,7 +2,8 @@
 // master doc › PM-Specs-TK), on the tokens-cssvars and tokens-tailwind4 fixtures with the fake agent. A token that is
 // only an alias (--color-accent: var(--color-brand-600); --button-bg: var(--color-accent) on cssvars) is listed under
 // Colour in the Design system sheet, with its light swatch and a dark swatch read through the dark values (#91a7ff,
-// brand-600's dark value), also when the list is filtered by a search that leaves the alias's target out.
+// brand-600's dark value), also when the list is filtered by a search that leaves the alias's target out; and
+// --font-display is listed under Type.
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
@@ -77,6 +78,9 @@ for (const f of FIXTURES) {
         await expect(sw.nth(0)).toHaveCSS("background-color", LIGHT);
         await expect(sw.nth(1)).toHaveCSS("background-color", DARK);
       }
+      // Type is its own group (the checklist's colour, type, space, radius, shadow).
+      await expect(rowOf(sheet.getByRole("region", { name: "Type" }), "font-display")).toHaveCount(1);
+      await expect(other).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`${f.name}-groups.png`) });
 
       // A search that leaves brand-600 out still reads accent through it.

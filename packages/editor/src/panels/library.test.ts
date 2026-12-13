@@ -25,7 +25,7 @@ describe("tokenKind through aliases", () => {
     ["--color-fallback", "color"],
     ["--space-alias", "spacing"],
     ["--loop-a", "other"],
-    ["--font-display", "other"],
+    ["--font-display", "type"],
   ])("%s is %s when the whole list is given", (name, kind) => {
     expect(tokenKind(by(name), ALL)).toBe(kind);
   });
@@ -36,7 +36,29 @@ describe("tokenKind through aliases", () => {
   });
 });
 
+describe("tokenKind: type and shadow", () => {
+  it.each([
+    ["--font-display", '"Instrument Sans", system-ui, sans-serif', "type"],
+    ["--text-sm", "0.875rem", "type"],
+    ["--leading-tight", "1.25", "type"],
+    ["--font-weight-bold", "700", "type"],
+    ["--letter-spacing-wide", "0.025em", "type"],
+    ["--shadow-md", "0 4px 6px -1px rgb(0 0 0 / 0.1)", "shadow"],
+    ["--inset-shadow-sm", "inset 0 1px 1px rgb(0 0 0 / 0.05)", "shadow"],
+    ["--color-text-muted", "#666666", "color"],
+    ["--color-text", "var(--color-neutral-900)", "other"],
+    ["--space-gutter", "1.5rem", "spacing"],
+  ])("%s: %s is %s", (name, value, kind) => {
+    expect(tokenKind({ name, value })).toBe(kind);
+  });
+});
+
 describe("groupTokens", () => {
+  it("orders the groups Colour, Type, Spacing, Radius, Shadow, Other", () => {
+    const kinds = groupTokens([...ALL, tok("--radius-card", "0.75rem"), tok("--shadow-md", "0 1px 2px rgb(0 0 0 / 0.1)")], ALL).map((g) => g.kind);
+    expect(kinds).toEqual(["color", "type", "spacing", "radius", "shadow", "other"]);
+  });
+
   it("puts alias-only colour tokens under Colour", () => {
     const colour = groupTokens(ALL)
       .find((g) => g.kind === "color")!
