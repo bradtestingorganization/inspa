@@ -10,11 +10,11 @@ describe("shardMatrix", () => {
   it("lists the shards that run, none for 0", () => {
     expect(shardMatrix(0)).toEqual([]);
     expect(shardMatrix(1)).toEqual([1]);
-    expect(shardMatrix(CI_SHARDS)).toEqual([1, 2, 3, 4]);
+    expect(shardMatrix(CI_SHARDS)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it("refuses a count outside 0-4", () => {
-    expect(() => shardMatrix(5)).toThrow();
+  it("refuses a count outside 0-6", () => {
+    expect(() => shardMatrix(7)).toThrow();
     expect(() => shardMatrix(-1)).toThrow();
     expect(() => shardMatrix(1.5)).toThrow();
   });
@@ -54,7 +54,7 @@ describe("ciJobPlanOutput", () => {
 
   it("runs every shard and perf when CI itself changed", () => {
     const out = planOf([".github/workflows/ci.yml"]);
-    expect(out.matrix).toBe("[1,2,3,4]");
+    expect(out.matrix).toBe("[1,2,3,4,5,6]");
     expect(out.all).toBe("true");
     expect(out.projects).toBe("");
     expect(out.perf).toBe("true");

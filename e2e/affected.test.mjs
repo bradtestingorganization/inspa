@@ -252,7 +252,7 @@ group("e2e/affected.mjs", () => {
     expect(plan.shards).toBe(1);
     expect(plan.projects).toEqual(["loop", "settings"]);
     expect(CI_SKIP).toEqual(["perf", "draw-perf"]);
-    expect(plan.summary).toMatch(/^e2e: 2 of \d+ projects \(affected by packages\/ui\/src\/Settings.tsx\) on 1 of 4 shards$/);
+    expect(plan.summary).toMatch(/^e2e: 2 of \d+ projects \(affected by packages\/ui\/src\/Settings.tsx\) on 1 of 6 shards$/);
     expect(ciPlanOutput(plan).split("\n")).toEqual([
       "all=false",
       "shards=1",
