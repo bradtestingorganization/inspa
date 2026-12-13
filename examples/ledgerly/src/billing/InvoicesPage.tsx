@@ -49,7 +49,7 @@ export function InvoicesPage({ state = "normal", invoices: loaded, loading = fal
             action={<Button>New invoice</Button>}
           />
         ) : (
-          <InvoiceTable invoices={invoices} />
+          <InvoiceTable invoices={invoices} onOpen={openInvoice} />
         )}
       </Card>
       {/* Summary cards (#429): a small CSS grid (`.invoice-summary` in App.css) for the Inspector's grid controls. */}
@@ -69,6 +69,8 @@ export function InvoicesPage({ state = "normal", invoices: loaded, loading = fal
           </div>
         </div>
       )}
+      {/* The invoice dialog and its toasts (#1888): a row click opens it; MO-3 (#1753) designs their enter and exit. */}
+      <InvoiceDialog />
     </>
   );
 }
@@ -93,3 +95,6 @@ function InvoicesLoadingStatus() {
 function totalOf(invoices: Invoice[], status?: Invoice["status"]): string {
   return formatAmount(invoices.filter((i) => !status || i.status === status).reduce((sum, i) => sum + i.amountCents, 0));
 }
+
+// Last, not with the imports above: e2e specs address this file's elements by file:line:col (#1888).
+import { InvoiceDialog, openInvoice } from "./InvoiceDialog.js";

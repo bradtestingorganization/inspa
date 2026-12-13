@@ -3,10 +3,10 @@ import { formatAmount, formatDue, type Invoice } from "../data/invoices.js";
 import "./InvoiceTable.css";
 
 export interface InvoiceTableProps {
-  invoices: Invoice[];
+  invoices: Invoice[]; /** A click on a row opens that invoice (#1888). */ onOpen?: (invoice: Invoice) => void;
 }
 
-export function InvoiceTable({ invoices }: InvoiceTableProps) {
+export function InvoiceTable({ invoices, onOpen }: InvoiceTableProps) {
   return (
     <table className="invoice-table">
       <thead>
@@ -21,7 +21,7 @@ export function InvoiceTable({ invoices }: InvoiceTableProps) {
       </thead>
       <tbody>
         {invoices.map((inv) => (
-          <tr key={inv.id}>
+          <tr key={inv.id} className={onOpen ? "invoice-table__row--open" : undefined} onClick={onOpen && (() => onOpen(inv))}>
             <td>
               <div className="invoice-table__customer">{inv.customer}</div>
               <div className="invoice-table__id">{inv.id}</div>

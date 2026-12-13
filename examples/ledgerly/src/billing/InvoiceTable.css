@@ -37,3 +37,12 @@
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
 }
+
+/* Rows that open the invoice dialog (#1888). */
+.invoice-table__row--open {
+  cursor: pointer;
+}
+
+.invoice-table__row--open:hover td {
+  background: var(--color-surface-muted);
+}
