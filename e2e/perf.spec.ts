@@ -1167,6 +1167,8 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     let edits = 0;
     await metric("editOverhead", async () => {
       const out: number[] = [];
+      const split: string[] = [];
+      const t0 = Date.now();
       for (let i = 0; i < WARMUP + SAMPLES; i++) {
         const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {
           headers,
@@ -1192,7 +1194,12 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         };
         const t = session.steps.at(-1)!.timing!;
         out.push(t.doneMs - (t.agentFinishedMs - t.agentStartedMs));
+        split.push(`${Math.round(t.agentStartedMs)}+${Math.round(t.doneMs - t.agentFinishedMs)}@${((Date.now() - t0) / 1000).toFixed(1)}`);
       }
+      // Every edit of the round, warm-ups first (#1599): where in a round the slow edits fall, and on which side of the
+      // agent's run (queued → agent started + agent finished → step recorded, @ seconds into the round).
+      console.log(`editOverhead round, edits ${edits - out.length + 1} to ${edits}: ${out.map((v) => Math.round(v)).join(" ")}`);
+      console.log(`editOverhead round split: ${split.join(" ")}`);
       return out.slice(-SAMPLES);
     });
   });
