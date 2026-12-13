@@ -10,6 +10,7 @@ import {
   blankDraftLibrary,
   DRAFT_IMPORT_SENTENCE,
   draftImportWarning,
+  nameFromPrompt,
   parseBlankPlacements,
   parseMakePage,
   prototypeImportWarning,
@@ -30,6 +31,16 @@ beforeEach(() => {
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
+});
+
+describe("nameFromPrompt (#1604)", () => {
+  it("takes the first words and never ends on one that leaves the name hanging", () => {
+    expect(nameFromPrompt("a pricing page for a tea shop")).toBe("a pricing page");
+    expect(nameFromPrompt("  A habit   tracker with a daily view")).toBe("A habit tracker");
+    expect(nameFromPrompt("Settings page for billing and plans")).toBe("Settings page for billing");
+    expect(nameFromPrompt("the")).toBe("the");
+    expect(nameFromPrompt("   ")).toBe("New screen");
+  });
 });
 
 describe("queuePrototypeShot (#305)", () => {

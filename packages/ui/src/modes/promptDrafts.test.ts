@@ -1,7 +1,15 @@
 /** Home › From a prompt (#1195): the editor's first drafts run, drafts only, with a card that names what it made. */
 import { createRunsStore } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
-import { draftKindOf, firstDraftsPrompt, PROMPT_DRAFT_COPY, promptDraftName, startFirstDrafts, withFirstDrafts } from "./promptDrafts.js";
+import {
+  draftKindOf,
+  draftWords,
+  firstDraftsPrompt,
+  PROMPT_DRAFT_COPY,
+  promptDraftName,
+  startFirstDrafts,
+  withFirstDrafts,
+} from "./promptDrafts.js";
 
 const proto = {
   slug: "a-habit-tracker-with-a-daily-view",
@@ -31,14 +39,30 @@ describe("From a prompt: first drafts", () => {
     expect(newPrototype).toHaveBeenCalledTimes(1);
     expect(newPrototype.mock.calls[0]![0]!.prompt).toMatch(/^A habit tracker with a daily view\n\nWrite the first screen of this as a draft\./);
     resolve(proto);
-    expect(await done).toEqual([proto]);
+    expect(await done).toEqual([{ ...proto, name: "A habit tracker with a daily view" }]);
     const card = runs.getState().runs[0]!;
     expect(card.state).toBe("landed");
     expect(card.changed).toEqual([proto.file]);
     expect(card.changed!.every((f) => f.startsWith("inspa/drafts/"))).toBe(true);
-    expect(card.activity).toBe(`Made the draft ${proto.slug}`);
-    expect(card.prompt).toBe(`First drafts · Made the draft ${proto.slug}`);
+    expect(card.activity).toBe("Made the draft “A habit tracker with a daily view”");
+    expect(card.prompt).toBe("First drafts · Made the draft “A habit tracker with a daily view”");
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("names the draft in words, whole, never by its folder name (#1604)", async () => {
+    expect(draftWords("a pricing page for a tea shop", "a-pricing-page")).toBe("A pricing page for a tea shop");
+    expect(draftWords("a pricing page for a tea shop. Three tiers", "a-pricing-page")).toBe("A pricing page for a tea shop");
+    expect(draftWords("   ", "tea-shop")).toBe("Tea shop");
+    const runs = createRunsStore();
+    const tea = { slug: "a-pricing-page", file: "inspa/drafts/a-pricing-page/A.tsx", route: "/__inspa/proto/a-pricing-page" };
+    const place = vi.fn(async () => undefined);
+    await startFirstDrafts({ newPrototype: vi.fn(async () => tea) }, runs, "a pricing page for a tea shop", { id: "r3", place });
+    expect(place).toHaveBeenCalledWith({ ...tea, name: "A pricing page for a tea shop" });
+    const card = runs.getState().runs[0]!;
+    expect(card.activity).toBe("Made the draft “A pricing page for a tea shop”");
+    const words = [card.prompt, card.activity, ...(card.log ?? [])].join(" ");
+    expect(words).toContain("A pricing page for a tea shop");
+    expect(words).not.toMatch(/[a-z]+-[a-z]+|inspa\/drafts|\.tsx/);
   });
 
   it("a failure shows on the card", async () => {

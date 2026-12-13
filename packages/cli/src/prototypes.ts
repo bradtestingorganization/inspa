@@ -475,10 +475,14 @@ export function pickPrototypeTake(
   };
 }
 
-/** A short name from the description: its first few words. */
+/** Words a short name never ends on: "a pricing page for a" reads cut off, "a pricing page" doesn't (#1604). */
+const DANGLING_WORD = /^(a|an|the|for|of|with|to|and|or|in|on|at|by|from|into|my|our|your|their|its|that|which)$/i;
+
+/** A short name from the description: its first few words, never ending on a word that leaves it hanging. */
 export function nameFromPrompt(prompt: string): string {
-  const words = prompt.replace(/\s+/g, " ").trim().split(" ").slice(0, 5).join(" ");
-  return words.slice(0, MAX_PROTOTYPE_NAME) || "New screen";
+  const words = prompt.replace(/\s+/g, " ").trim().split(" ").slice(0, 5);
+  while (words.length > 1 && DANGLING_WORD.test(words[words.length - 1]!)) words.pop();
+  return words.join(" ").slice(0, MAX_PROTOTYPE_NAME) || "New screen";
 }
 
 /**

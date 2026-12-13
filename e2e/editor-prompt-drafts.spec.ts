@@ -47,8 +47,9 @@ test("a prompt project's first run starts by itself and writes draft frames, nev
     .poll(() => (existsSync(drafts) ? readdirSync(drafts).filter((d) => existsSync(join(drafts, d, "A.tsx"))) : []), { timeout: 60_000 })
     .toHaveLength(1);
   const slug = readdirSync(drafts).find((d) => existsSync(join(drafts, d, "A.tsx")))!;
-  // The run card says which draft it made.
-  await expect(page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft ${slug}`)}]`)).toHaveCount(1, {
+  // Its folder keeps whole words; the run card says which draft it made, in words (C02: no file names).
+  expect(slug).toBe("a-habit-tracker");
+  await expect(page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft “${PROMPT}”`)}]`)).toHaveCount(1, {
     timeout: 30_000,
   });
   // The layout holds it as a frame at the draft's own page (the harness), never an app route; the canvas draws it.
@@ -63,11 +64,11 @@ test("a prompt project's first run starts by itself and writes draft frames, nev
   await expect.poll(() => readLayout().screens.some((s) => s.route === `/__inspa/proto/${slug}`), { timeout: 30_000 }).toBe(true);
   const layout = readLayout();
   const screen = layout.screens.find((s) => s.route === `/__inspa/proto/${slug}`);
-  expect(screen?.label).toBe(slug);
+  expect(screen?.label).toBe(PROMPT);
   expect(layout.screens.filter((s) => !s.route.startsWith("/__inspa/proto/")).map((s) => s.route)).not.toContain(`/${slug}`);
   const frame = page.locator(`[data-frame="${screen!.id}"]`);
   await expect(frame).toHaveCount(1, { timeout: 30_000 });
-  await expect(frame).toHaveAttribute("data-frame-name", slug);
+  await expect(frame).toHaveAttribute("data-frame-name", PROMPT);
   expect(tracked()).toBe(srcBefore);
 
   // A reload does not start it again.

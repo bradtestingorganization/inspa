@@ -27,6 +27,8 @@ import { conclude, config as rules, type MachineReading, readMachine, type Resul
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
 const PROMPT = "a pricing page for a tea shop";
+/** The draft's name in words, on its frame and its run card (C02: never its folder name). */
+const NAME = "A pricing page for a tea shop";
 const PHASES = ["launch", "open", "first-draft", "pick", "accepted"] as const;
 type Phase = (typeof PHASES)[number];
 /** Per-phase budgets (ms): e2e/no-repo-first-change-budget.json, the rule of ON-8's e2e/first-accepted-budget.json. */
@@ -187,12 +189,13 @@ test("no repo: From a prompt → first draft → ×3 → pick → Make it real, 
     timeout: 60_000,
   });
   await expect.poll(() => draftsIn(dir), { timeout: 120_000 }).toHaveLength(1);
-  const slug = draftsIn(dir)[0]!;
-  await expect(page.locator(`[data-frame-name="${slug}"]`).first()).toBeVisible({ timeout: 60_000 });
+  // Its folder name keeps whole words (not "a-pricing-page-for-a"); the canvas names it in words.
+  expect(draftsIn(dir)[0]).toBe("a-pricing-page");
+  await expect(page.locator(`[data-frame-name="${NAME}"]`).first()).toBeVisible({ timeout: 60_000 });
   at["first-draft"] = now();
   await shot("2-first-draft");
   const runs = page.getByTestId("runs-stack");
-  await expect(runs.locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft ${slug}`)}]`)).toHaveCount(1, {
+  await expect(runs.locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft “${NAME}”`)}]`)).toHaveCount(1, {
     timeout: 30_000,
   });
 
@@ -202,7 +205,7 @@ test("no repo: From a prompt → first draft → ×3 → pick → Make it real, 
   // ×3 through the canvas, as a designer does it (PF-Explore 02 Sketch, "×3 when you ask"): rough the page out beside
   // the draft (a header box over a row of plans), marquee the drawing, ×3 on the selection bar.
   const before = new Set((await call<{ drafts: Array<{ id: string }> }>(page, "GET", "/api/explore-drafts")).drafts.map((d) => d.id));
-  const draftFrame = page.locator(`[data-frame-name="${slug}"]`).first();
+  const draftFrame = page.locator(`[data-frame-name="${NAME}"]`).first();
   // Pan the screens up for room to draw under them (a wheel pans the canvas).
   await page.mouse.move(720, 450);
   await page.mouse.wheel(0, 600);
