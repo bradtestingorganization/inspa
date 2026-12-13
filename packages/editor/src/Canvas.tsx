@@ -67,7 +67,7 @@ import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
 import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
-import { addDraftAt, pasteTextAt } from "./scene/canvasMenu.js";
+import { addDraftAt, draftBeside, draftSize, pasteTextAt, registerDraftAdder, topLevelBoxes } from "./scene/canvasMenu.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
 import { layersIn } from "./scene/draw.js";
@@ -255,8 +255,10 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     const pick = (l: ReturnType<typeof addDraftAt>) => {
       if (l) view.getState().setDrawSelection([refOf(l)]);
     };
+    // A draft takes the focused screen's size chip, else the selected screen's (#1932).
+    const size = () => draftSize(docApi.getState().frames, [view.getState().focusedFrame, view.getState().selected]);
     return {
-      addDraft: () => pick(addDraftAt(where())),
+      addDraft: () => pick(addDraftAt(where(), size())),
       paste: () => {
         const at = where();
         navigator.clipboard?.readText?.().then(
@@ -265,7 +267,26 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         );
       },
     };
-  }, [editable, view]);
+  }, [editable, view, docApi]);
+  // Home › Blank draft in an open project (#1932, PF-Explore › P0-7): a draft frame on this canvas, beside every frame and
+  // drawing, the focused screen's size, picked and flown to. One undo step, like Add a draft.
+  useEffect(() => {
+    if (!editable) return;
+    return registerDraftAdder(() => {
+      const frames = docApi.getState().frames;
+      const size = draftSize(frames, [view.getState().focusedFrame, view.getState().selected]);
+      const at = draftBeside(frames, topLevelBoxes(readScene(canvasScene().doc)));
+      const layer = addDraftAt(at, size);
+      if (!layer) return null;
+      view.getState().pickMany([], [refOf(layer)]);
+      const el = root.current;
+      if (el) {
+        touched.current = true;
+        motion.fly(fitFrames([{ ...at, ...size }], el.clientWidth, el.clientHeight, safe()));
+      }
+      return layer;
+    });
+  }, [editable, view, docApi, motion, safe]);
   useEffect(
     () =>
       registerMenu(

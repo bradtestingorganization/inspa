@@ -8,12 +8,61 @@ import { CANVAS_ORIGIN, canvasScene } from "./canvasScene.js";
 import { createFor, frameAt, absOrigin, newLayerId, type Pt } from "./draw.js";
 import { applyOp, readScene } from "./yscene.js";
 
-/** The ops of adding a draft frame with its top-left at `at`: the click size of the Frame tool, top level. */
-export function draftOps(at: Pt, id = newLayerId()): SceneOp[] {
+/** A draft's size: a screen's size chip (its frame's width and height). */
+export interface DraftSize {
+  w: number;
+  h: number;
+}
+
+/** A new draft's size when no screen is focused or selected: the desktop size chip. */
+export const DRAFT_SIZE: DraftSize = { w: 1280, h: 800 };
+
+/** Room between a new draft and what is already on the canvas. */
+export const DRAFT_GAP = 80;
+
+/**
+ * The ops of adding a draft frame with its top-left at `at`, top level: `size` when given (a screen's size chip, #1932),
+ * else the click size of the Frame tool.
+ */
+export function draftOps(at: Pt, id = newLayerId(), size?: DraftSize): SceneOp[] {
   const p = { x: Math.round(at.x), y: Math.round(at.y) };
   const op = createFor("frame", p, p, null, { x: 0, y: 0 }, id);
   if (op.op !== "create") return [];
-  return [{ ...op, layer: { ...op.layer, name: "Draft" } as Layer }];
+  const box = size ? { ...op.layer.box, w: Math.max(1, Math.round(size.w)), h: Math.max(1, Math.round(size.h)) } : op.layer.box;
+  return [{ ...op, layer: { ...op.layer, name: "Draft", box } as Layer }];
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * The size a new draft takes (#1932, PF-Explore › P0-7): the focused screen's size chip, else the selected one's (the
+ * first of `ids` that is a frame on the canvas), else {@link DRAFT_SIZE}.
+ */
+export function draftSize(frames: readonly (Box & { id: string })[], ids: readonly (string | null | undefined)[]): DraftSize {
+  for (const id of ids) {
+    const f = id ? frames.find((x) => x.id === id) : undefined;
+    if (f && f.w > 0 && f.h > 0) return { w: Math.round(f.w), h: Math.round(f.h) };
+  }
+  return DRAFT_SIZE;
+}
+
+/**
+ * Where a new draft goes beside the screens (#1932): right of every frame and every top-level drawn layer, {@link DRAFT_GAP}
+ * apart, level with the topmost frame; at the origin on an empty canvas. So it is never under another.
+ */
+export function draftBeside(frames: readonly Box[], layers: readonly Box[]): Pt {
+  const all = [...frames, ...layers];
+  if (!all.length) return { x: 0, y: 0 };
+  const right = Math.max(...all.map((b) => b.x + b.w));
+  const top = frames.length ? Math.min(...frames.map((f) => f.y)) : Math.min(...layers.map((l) => l.y));
+  return { x: Math.round(right + DRAFT_GAP), y: Math.round(top) };
+}
+
+/** The top-level drawn layers' boxes, in canvas px. */
+export function topLevelBoxes(scene: Scene): Box[] {
+  return Object.values(scene.layers)
+    .filter((l) => l.parent === null)
+    .map((l) => l.box);
 }
 
 /** Longest pasted text kept as one layer; past it the text is cut (a paste is a label, not a document). */
@@ -45,9 +94,31 @@ function apply(ops: SceneOp[]): Layer | null {
   return readScene(doc).layers[first.layer.id] ?? null;
 }
 
-/** Adds a draft frame at `at` (canvas px) to the canvas scene. */
-export function addDraftAt(at: Pt): Layer | null {
-  return apply(draftOps(at));
+/** Adds a draft frame at `at` (canvas px) to the canvas scene, `size` big when given. */
+export function addDraftAt(at: Pt, size?: DraftSize): Layer | null {
+  return apply(draftOps(at, newLayerId(), size));
+}
+
+/**
+ * The open canvas's "a blank draft beside the screens" (#1932): the canvas registers it while it can draw, and Home ›
+ * Blank draft calls it, so a draft in an open project lands on this canvas instead of a new project.
+ */
+let beside: (() => Layer | null) | null = null;
+
+/** Registers the canvas's draft adder; returns the unregister. */
+export function registerDraftAdder(add: () => Layer | null): () => void {
+  beside = add;
+  return () => {
+    if (beside === add) beside = null;
+  };
+}
+
+/** Whether an open canvas can take a new draft now. */
+export const canAddDraft = (): boolean => beside !== null;
+
+/** Adds a blank draft beside the screens on the open canvas; null when no canvas can draw (a viewer, or none open). */
+export function addDraftBeside(): Layer | null {
+  return beside ? beside() : null;
 }
 
 /** Pastes `text` at `at` (canvas px) into the canvas scene as a text layer. */

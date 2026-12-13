@@ -18,6 +18,7 @@ import { Sheet } from "../sheets/Sheet.js";
 import { Logo } from "../Logo.js";
 import { confirm } from "../surfaces/Overlays.js";
 import { toast } from "../surfaces/toasts.js";
+import { addDraftBeside, canAddDraft } from "../scene/canvasMenu.js";
 import { deleteFolderAsk, nextFolderName } from "./folderName.js";
 import {
   useCommands,
@@ -274,7 +275,14 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   };
   const begin = (kind: StartCard) => {
     if (kind === "import") return view.getState().openSheet("import");
-    // A blank start or a prompt makes a NEW project: the launcher's New project asks where to save it.
+    // A blank draft in an open project lands on this canvas, beside the screens, on the project's own components and
+    // tokens (#1932, PF-Explore › P0-7); no new project, no second server.
+    if (kind === "blank" && openProject && canAddDraft()) {
+      onClose();
+      addDraftBeside();
+      return;
+    }
+    // A blank start with no project open, or a prompt, makes a NEW project: the launcher's New project asks where to save it.
     if ((kind === "blank" || kind === "prompt") && c.startNew) {
       onClose();
       return c.startNew(kind);
