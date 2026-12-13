@@ -378,18 +378,24 @@ test("#1732 RN-8: Keep all settles the run: the line reads Kept 3 options and le
         const s = `${el.dataset.status}|${title}|${acts.join(",")}`;
         if (seen[seen.length - 1] !== s) seen.push(s);
       }
+      // The toast is brief too: keep what it said.
+      for (const t of document.querySelectorAll('[data-testid="editor-toast"]')) {
+        const s = `toast|${t.textContent ?? ""}`;
+        if (!seen.includes(s)) seen.push(s);
+      }
     };
     new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   }, prompt);
   await page.mouse.click(5, 450);
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("editor-toast").filter({ hasText: "Kept 3 as explore drafts" })).toBeVisible();
-  // The run settles: the landed mark and "Kept 3 options", no Decide, no See changes.
   const seen = () => page.evaluate(() => (window as unknown as { __lineSeen: string[] }).__lineSeen);
+  await expect.poll(async () => (await seen()).some((l) => l.startsWith("toast|") && l.includes("Kept 3 as explore drafts")), { timeout: 10_000 }).toBe(true);
+  // The run settles: the landed mark and "Kept 3 options", no Decide, no See changes.
   await expect.poll(seen, { timeout: 10_000 }).toContain(`landed|Kept 3 options · ${prompt}|`);
   // After the need, the only look the line had was the settled one (never "need" again).
   const looks = await seen();
-  expect(looks.slice(looks.findIndex((l) => l.startsWith("landed|"))).every((l) => l.startsWith("landed|Kept 3 options"))).toBe(true);
+  const lineLooks = looks.filter((l) => !l.startsWith("toast|"));
+  expect(lineLooks.slice(lineLooks.findIndex((l) => l.startsWith("landed|"))).every((l) => l.startsWith("landed|Kept 3 options"))).toBe(true);
   await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
   // History: the turn reads settled (kept as explore drafts), never Working.
   await page.keyboard.press("Shift+H");
