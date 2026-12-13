@@ -38,7 +38,9 @@ describe("tokenKind through aliases", () => {
 
 describe("groupTokens", () => {
   it("puts alias-only colour tokens under Colour", () => {
-    const colour = groupTokens(ALL).find((g) => g.kind === "color")!.tokens.map((t) => t.name);
+    const colour = groupTokens(ALL)
+      .find((g) => g.kind === "color")!
+      .tokens.map((t) => t.name);
     expect(colour).toEqual(expect.arrayContaining(["--color-accent", "--button-bg"]));
   });
 
