@@ -606,6 +606,34 @@ describe("inspa init says so before touching a file git can't restore", () => {
     expect(readFileSync(file, "utf8")).toContain("// mine\n");
     expect(gitApply("vite.config.js", `// mine\n${SOURCE}`, shownDiff(dirty.out))).toBe(readFileSync(file, "utf8"));
   });
+
+  it("with { git: false } the plan reads as the change only, in every git state; a created file keeps its note (#1866)", () => {
+    const file = join(dir, "vite.config.js");
+    writeFileSync(file, SOURCE);
+    const states: string[] = [];
+    const check = () => {
+      const plan = planInit(dir);
+      states.push(plan.files[0]!.git!);
+      const text = renderInitPlan(plan, false, { git: false });
+      expect(text.startsWith("--- a/vite.config.js\n")).toBe(true);
+      expect(text).not.toMatch(/\bgit\b|Note:/);
+      expect(text).toBe(plan.files[0]!.diff);
+    };
+    check();
+    git("init", "-q");
+    check();
+    git("add", "vite.config.js");
+    git("commit", "-q", "-m", "config");
+    writeFileSync(file, `// mine\n${SOURCE}`);
+    check();
+    expect(states).toEqual(["unknown", "untracked", "modified"]);
+    // The default (what `inspa init` prints in a terminal) still has the git note.
+    expect(renderInitPlan(planInit(dir))).toContain("Note: vite.config.js has uncommitted changes");
+
+    const created = { name: "_app.tsx", create: true, git: "unknown" as const, diff: "--- /dev/null\n+++ b/_app.tsx\n" };
+    const plan = { files: [created] } as unknown as Parameters<typeof renderInitPlan>[0];
+    expect(renderInitPlan(plan, false, { git: false })).toBe("Note: _app.tsx does not exist yet; this creates it.\n--- /dev/null\n+++ b/_app.tsx\n");
+  });
 });
 
 describe("the install command uses the project's package manager", () => {
