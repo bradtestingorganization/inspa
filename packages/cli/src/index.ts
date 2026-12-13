@@ -157,6 +157,7 @@ export const HELP = `Usage: inspa [options]
        inspa init [--dry-run] [--yes] [--agent [claude|cursor|codex]] [--write-agents-md] [--remove]
        inspa doctor [--app <name|path>] [--json] [--deep] [--fail-on error|warn|never] | doctor --timings
        inspa mcp [--root <dir>]
+       inspa where [--json]
        inspa check [--base <ref>] [--format text|json|markdown] [--fail-on error|warn|never]
        inspa share [--session <id>] [--out <file>] [--dry-run]
        inspa login [--cloud <url>] | logout | whoami
@@ -197,6 +198,8 @@ Commands:
   mcp            Start an MCP server over stdio so your coding agent (Claude Code, Cursor,
                  Codex) can ask Inspa where an element lives in source (--root <dir>
                  for a project other than this folder)
+  where          How the inspa command is reached on this computer: shim (on PATH), npx
+                 (this project only) or none, with the line that runs it (--json for scripts)
   check          Design Check: flag hard-coded colours/spacing on added lines that bypass your
                  design tokens (inspa check --help for options)
   share          Write one self-contained, read-only HTML review file of a design session
@@ -443,7 +446,12 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   let appUrl = connected.url;
   // A deployed preview (`--url https://…` in a clone, #851): edits are written to the clone, and the frame shows them
   // after the preview is deployed again, or the clone could run a local dev server. Said once here and in /api/config.
-  const frameUpdates = frameUpdatesFor({ url: connected.url, how: connected.how, project: plan.project, hasNodeModules: hasNodeModules(opts.cwd) });
+  const frameUpdates = frameUpdatesFor({
+    url: connected.url,
+    how: connected.how,
+    project: plan.project,
+    hasNodeModules: hasNodeModules(opts.cwd),
+  });
   if (frameUpdates) io.out(`${frameUpdates.message}\n`);
   // The event socket (#12): History's steps and moves, and frame status (FR-8), are published on the bus the server
   // sends from.
@@ -488,7 +496,12 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   appUrl = app.url;
   // `via: "local"` (#851): the clone's own dev server starts on request (POST /api/frame-updates/local), never here.
   // Its proxy shares the app proxy's fixtures (#242), so its API calls record, replay and fall back as the preview's do.
-  const localFrame = createLocalFrame({ cwd: opts.cwd, frameUpdates, startDevServer: app.startLocalDevServer, out: io.out });
+  const localFrame = createLocalFrame({
+    cwd: opts.cwd,
+    frameUpdates,
+    startDevServer: app.startLocalDevServer,
+    out: io.out,
+  });
   // With a build plugin (Vite, or Next with @inspa/next) and no proxy the daemon hears no hot-reload socket: a crash
   // is cleared when its file changes instead (the plugin's overlay posts the error again if the page still throws).
   // See ./frame-status.ts and clearsCrashOnFileChange in ./app-proxy.ts.
@@ -547,7 +560,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     events,
     onReady: (frameId) => void frameStatesApi.thumbsReady(frameId),
   });
-  const frameStatesApi = createFrameStatesApi({ root: opts.cwd, events, thumbs: stateThumbs });
+  const frameStatesApi = createFrameStatesApi({
+    root: opts.cwd,
+    events,
+    thumbs: stateThumbs,
+  });
   // The project's skills for the composer's / list (./skills-api.ts).
   const skillsApi = createSkillsApi(opts.cwd);
   // @agent asks, the Comments panel's "proposed runs" (E13 PP-7, ./agent-asks-api.ts).
@@ -582,15 +599,27 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     },
   });
   // Fixtures (#242): record, replay or fall back to inspa/fixtures/ through the app's proxy (./fixtures-api.ts).
-  const fixturesApi = createFixturesApi({ root: opts.cwd, control: () => app.fixtures });
+  const fixturesApi = createFixturesApi({
+    root: opts.cwd,
+    control: () => app.fixtures,
+  });
   // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
   // Options (#633): a picture of each option of the open set, from the option shot endpoint below (current set only).
   const shareSnapshotApi = createShareSnapshotApi({
     root: opts.cwd,
-    options: () => variantsApi.current().map((v) => ({ id: v.id, name: `Option ${v.letter.toUpperCase()}${v.headline ? ` · ${v.headline}` : ""}` })),
+    options: () =>
+      variantsApi.current().map((v) => ({
+        id: v.id,
+        name: `Option ${v.letter.toUpperCase()}${v.headline ? ` · ${v.headline}` : ""}`,
+      })),
     shootOption: async (id, shot) => {
       if (!late.inspa) throw new Error("Inspa isn't running yet.");
-      const q = new URLSearchParams({ option: id, route: shot.route, w: String(shot.width), h: String(shot.height) });
+      const q = new URLSearchParams({
+        option: id,
+        route: shot.route,
+        w: String(shot.width),
+        h: String(shot.height),
+      });
       const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
         headers: { "x-inspa-token": late.inspa.token },
         signal: AbortSignal.timeout(90_000),
@@ -601,7 +630,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     // Draft frames (DX-3, #1197): a picture of the draft's harness page on the app, from the same shot endpoint.
     shootDraft: async (shot) => {
       if (!late.inspa) throw new Error("Inspa isn't running yet.");
-      const q = new URLSearchParams({ route: shot.route, w: String(shot.width), h: String(shot.height) });
+      const q = new URLSearchParams({
+        route: shot.route,
+        w: String(shot.width),
+        h: String(shot.height),
+      });
       const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
         headers: { "x-inspa-token": late.inspa.token },
         signal: AbortSignal.timeout(90_000),
@@ -614,13 +647,21 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const importProjectApi = createImportProjectApi();
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
-  const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures, appUrl: () => app.url });
+  const sampleDataApi = createSampleDataApi({
+    root: opts.cwd,
+    control: () => app.fixtures,
+    appUrl: () => app.url,
+  });
   // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).
   const dataApi = createDataApi({
     root: opts.cwd,
     events,
     session,
-    ...(opts.edit?.agent ? { agent: () => (typeof opts.edit?.agent === "function" ? opts.edit.agent() : (opts.edit?.agent ?? null)) } : {}),
+    ...(opts.edit?.agent
+      ? {
+          agent: () => (typeof opts.edit?.agent === "function" ? opts.edit.agent() : (opts.edit?.agent ?? null)),
+        }
+      : {}),
   });
   let inspa: InspaServer;
   try {
@@ -720,6 +761,8 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   if (argv[0] === "fixtures") return (await import("./fixtures-cli.js")).runFixtures(argv.slice(1), io, cwd);
   // Score an agent on the fixed task set (#1504, QH-2). Lazy: only an eval loads the runner.
   if (argv[0] === "eval") return (await import("./eval/run.js")).runEval(argv.slice(1), io, cwd);
+  // How the inspa command is reached on this machine (ON-7b, #1671). Lazy, like the other one-off commands.
+  if (argv[0] === "where") return (await import("./where.js")).runWhere(argv.slice(1), io, cwd);
   // The agent hooks `init --agent` installs (#1380). Lazy: only a hook run loads the module.
   if (argv[0] === "hook") return (await import("./agent-hooks.js")).runHook(argv.slice(1), io, cwd);
   // Inspa no longer hosts whole projects (https://inspa.app/docs/no-project-hosting.html): `inspa share <folder>` and `inspa pull` say so.
@@ -787,7 +830,12 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
       return 1;
     }
     // #556: claim_scope and the other coordination tools go to the daemon's run scheduler.
-    return runMcpServer({ root, version: getVersion(), log: io.err, coordinationBridge: true });
+    return runMcpServer({
+      root,
+      version: getVersion(),
+      log: io.err,
+      coordinationBridge: true,
+    });
   }
 
   let session: Session;

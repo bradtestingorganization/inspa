@@ -7,9 +7,10 @@
  * with a lightweight declaration scan + brace matching, which is good enough to
  * hand the agent the right region; the agent still reads the real file.
  */
+import { dtcgObjectToCss, hasPropertyRef, resolveDtcgRefs } from "./dtcg-values.js";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { DesignToken, EditContext, MentionRefs } from "./agent/types.js";
+import type { DesignToken, EditContext, MentionRefs } from "@inspa/agents";
 import { describeMentions } from "@inspa/agents";
 
 /** Moved to `@inspa/agents` (#200) with the edit prompt, which builds on it. */
@@ -23,6 +24,12 @@ import { parseCssTokenPlaces, resolveTokenPlaces, type ThemedToken, type TokenPl
 export interface InspaConfig {
   /** Token files (relative to root): `.json` or `.css`. Overrides discovery. */
   tokens?: string[];
+  /**
+   * TK-4 (#1693), from `"tokens": { "source": [...], "generated": [...] }`: token files that are the source of truth
+   * (edits land here) and files built from them (never edited alone). Both are read on top of discovery.
+   */
+  tokenSource?: string[];
+  tokenGenerated?: string[];
   /** Directories (relative to root) holding shared components. Default `["src/components"]`. */
   components?: string[];
   /** Lines of context on each side of the selected line. Default 15. */
@@ -222,7 +229,24 @@ export function loadConfig(root: string): InspaConfig {
     return v as string[];
   };
   const out: InspaConfig = {};
-  const tokens = strArray("tokens");
+  // `tokens` is a list of files (overrides discovery), or `{ files?, source?, generated? }` (TK-4, #1693).
+  const tokenCfg = cfg.tokens;
+  if (tokenCfg && typeof tokenCfg === "object" && !Array.isArray(tokenCfg)) {
+    const t = tokenCfg as Record<string, unknown>;
+    for (const [k, into] of [
+      ["files", "tokens"],
+      ["source", "tokenSource"],
+      ["generated", "tokenGenerated"],
+    ] as const) {
+      const v = t[k];
+      if (v === undefined) continue;
+      if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) {
+        throw new Error(`Invalid inspa.config.json: "tokens.${k}" must be an array of strings`);
+      }
+      out[into] = v as string[];
+    }
+  }
+  const tokens = tokenCfg && typeof tokenCfg === "object" && !Array.isArray(tokenCfg) ? undefined : strArray("tokens");
   const components = strArray("components");
   if (tokens) out.tokens = tokens;
   if (components) out.components = components;
@@ -398,14 +422,21 @@ export function parseCssTokens(css: string): Array<{ name: string; value: string
  * read: they are tool-specific, and a `dark` group already parses as
  * `--dark-…` tokens, which renaming would break. Those files get no `themes`.
  */
-function jsonModes(obj: Record<string, unknown>): Record<string, string> | undefined {
+function jsonModes(obj: Record<string, unknown>, type?: string): Record<string, string> | undefined {
   const ext = obj.$extensions;
   if (!ext || typeof ext !== "object" || Array.isArray(ext)) return undefined;
   const e = ext as Record<string, unknown>;
   const modes = e.mode ?? e.modes;
   if (!modes || typeof modes !== "object" || Array.isArray(modes)) return undefined;
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(modes)) if (typeof v === "string" || typeof v === "number") out[k] = String(v);
+  for (const [k, v] of Object.entries(modes)) {
+    if (typeof v === "string" || typeof v === "number") out[k] = String(v);
+    else {
+      // DTCG 2025.10 object values (#1694), read by the token's $type.
+      const css = dtcgObjectToCss(v, type);
+      if (css !== undefined) out[k] = css;
+    }
+  }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -416,7 +447,7 @@ function jsonModes(obj: Record<string, unknown>): Record<string, string> | undef
  */
 export function parseJsonTokens(json: unknown): ThemedToken[] {
   const out: ThemedToken[] = [];
-  const visit = (node: unknown, prefix: string[], themes?: Record<string, string>) => {
+  const visit = (node: unknown, prefix: string[], themes?: Record<string, string>, inherited?: string) => {
     if (typeof node === "string" || typeof node === "number") {
       if (prefix.length === 0) return;
       const name = prefix.join("-").replace(/^-+/, "");
@@ -425,13 +456,21 @@ export function parseJsonTokens(json: unknown): ThemedToken[] {
     }
     if (!node || typeof node !== "object" || Array.isArray(node)) return;
     const obj = node as Record<string, unknown>;
+    // DTCG: $type is inherited from the nearest group that sets it (#1694).
+    const type = typeof obj.$type === "string" ? obj.$type : inherited;
     for (const key of ["$value", "value"]) {
       const v = obj[key];
-      if (typeof v === "string" || typeof v === "number") return visit(v, prefix, jsonModes(obj));
+      if (typeof v === "string" || typeof v === "number") return visit(v, prefix, jsonModes(obj, type));
+      // A DTCG 2025.10 colour / dimension object or a whole-token $ref (#1694).
+      if (key === "$value" && v && typeof v === "object" && !Array.isArray(v)) {
+        const css = dtcgObjectToCss(hasPropertyRef(v) ? resolveDtcgRefs(v, json) : v, type);
+        if (css !== undefined) return visit(css, prefix, jsonModes(obj, type));
+        return;
+      }
     }
     for (const [k, v] of Object.entries(obj)) {
       if (k.startsWith("$")) continue;
-      visit(v, [...prefix, k]);
+      visit(v, [...prefix, k], undefined, type);
     }
   };
   visit(json, []);
@@ -479,6 +518,11 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
     const globals = all.filter((f) => GLOBALS_CSS.has(toPosix(path.relative(root, f))) && !explicit.has(f));
     nextGlobals = new Set(globals);
     files = [...css, ...json, ...tw, ...globals.filter((f) => !tailwind.has(f))];
+    // TK-4 (#1693): configured sources and generated files are token files too, wherever they are.
+    for (const rel of [...(config.tokenGenerated ?? []), ...(config.tokenSource ?? [])]) {
+      const abs = resolveInsideRoot(root, rel);
+      if (existsSync(abs) && !files.includes(abs)) files.push(abs);
+    }
   }
   // Per name, in first-seen order: the raw places across files, and the file of its first base value.
   const cache = tokenCache(root);

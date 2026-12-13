@@ -12,6 +12,7 @@ describe("runs.followUp (#197)", () => {
     scope: { files: ["src/App.tsx"], elements: ["src/App.tsx:7:7"] },
     lane: "main",
     state: "queued",
+    queuedAt: "2026-12-12T22:00:00.000Z",
     parentRunId: parent,
   };
 
