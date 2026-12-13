@@ -1,5 +1,7 @@
 import { ApiError, type FileDiff, type Finding, type OpenEditTarget, parseDiffs, parseFindings } from "./api.js";
 import type { EditSelection } from "./protocol.js";
+import type { ApprovedEditPlanSchema, HandoffResultSchema } from "@inspa/protocol";
+import type { Infer } from "./api/infer.js";
 
 /**
  * Typed client for the variants + handoff API served by the local Inspa server
@@ -143,13 +145,8 @@ export interface EditPlanInfo {
   questions: string[];
 }
 
-/** The plan the designer approved: edited steps plus answers. Mirrors core's `ApprovedPlan`. */
-export interface ApprovedPlan {
-  steps: string[];
-  answers?: Array<{ question: string; answer: string }>;
-  /** An open run's approved plan (#1270, #1308): the files it edits, and no other. */
-  files?: string[];
-}
+/** The plan the designer approved: edited steps plus answers (#736): `ApprovedEditPlanSchema` in @inspa/protocol. */
+export type ApprovedPlan = Infer<typeof ApprovedEditPlanSchema>;
 
 /** `{ plan }` from `POST /api/edit-plan`, read defensively. */
 export function parseEditPlan(v: unknown): EditPlanInfo {
@@ -169,24 +166,20 @@ export interface HandoffRequest {
   prompt?: string;
 }
 
-/** Mirrors `HandoffResult` from @inspa/core. */
-export interface HandoffInfo {
-  branch: string;
-  prUrl: string | null;
-  screenshots: string[];
-  /** Exact manual steps (numbered: push, compare URL, title, body), when the PR was not opened. */
-  manualSteps?: string;
-  /** One plain sentence: why the PR wasn't opened and what was (not) pushed (#192). */
-  manualReason?: string;
+/**
+ * What a handoff made: the fields the UI reads of `HandoffResultSchema` in @inspa/protocol (core's `HandoffResult`),
+ * plus three the CLI's `/api/handoff` adds that the schema doesn't describe yet (listed on #1493 for engine).
+ */
+export type HandoffInfo = Pick<HandoffResult, "branch" | "prUrl" | "screenshots" | "manualSteps" | "manualReason" | "warning"> & {
   /** Raw git/gh output, for a collapsed "Details" section (#192). */
   manualDetails?: string;
-  /** Loud warning: the branch was pushed but no PR was opened and it couldn't be deleted (#192). */
-  warning?: string;
   /** Why the handoff completed without screenshots (e.g. offline; #184). */
   screenshotsSkipped?: string;
   /** Raw (shortened) browser error behind `screenshotsSkipped`; shown here, never in the PR body (#288). */
   screenshotsSkippedDetails?: string;
-}
+};
+
+type HandoffResult = Infer<typeof HandoffResultSchema>;
 
 export interface HandoffResponse {
   handoff: HandoffInfo;

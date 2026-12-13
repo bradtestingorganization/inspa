@@ -1,10 +1,11 @@
 // The design session: history steps, diff, design check, screenshots, prompt thread and handoff (`/api/session/*`).
 import type { ContrastFinding } from "@inspa/core/contrast";
-import { StepCheckSchema, type StepCheck } from "@inspa/protocol";
+import { StepCheckSchema, type SessionHandoffResultSchema, type StepCheck } from "@inspa/protocol";
 import { parseEditTiming, type EditTiming } from "@inspa/core/timing";
 import type { HandoffInfo } from "../variantsApi.js";
 import { parseThread, type ThreadEntry } from "../threadModel.js";
 import { ApiError, readJson, strings, type Http } from "./http.js";
+import type { Infer } from "./infer.js";
 import { parseDiffs, parseFindings, type FileDiff, type Finding } from "./edit.js";
 import type { PrototypePromotion } from "./prototypes.js";
 import type { FlowReportPayload } from "../flowReportModel.js";
@@ -105,14 +106,18 @@ export interface SessionHandoffRequest {
   flowReports?: FlowReportPayload[];
 }
 
-/** Mirrors core's `SessionHandoffResult` (a `HandoffResult` plus the steps on the branch). */
+/**
+ * A session handoff (`SessionHandoffResultSchema` in @inspa/protocol, core's `SessionHandoffResult`): a `HandoffResult`
+ * plus the steps on the branch. The schema leaves `steps` and `promoted` loose; their element shapes here are what the
+ * UI reads (listed on #1493 for engine).
+ */
 export interface SessionHandoffResponse {
-  handoff: HandoffInfo & {
-    steps?: Array<{ n: number; text: string; files: string[] }>;
-    excluded?: number[];
-    /** Prototype screens promoted to real pages (#437). */
-    promoted?: Array<{ slug: string; file: string; route: string }>;
-  };
+  handoff: HandoffInfo &
+    Partial<Pick<Infer<typeof SessionHandoffResultSchema>, "excluded">> & {
+      steps?: Array<{ n: number; text: string; files: string[] }>;
+      /** Prototype screens promoted to real pages (#437). */
+      promoted?: Array<{ slug: string; file: string; route: string }>;
+    };
   kept: string;
 }
 

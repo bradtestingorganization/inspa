@@ -3,6 +3,7 @@ import type { RequestImage } from "../images.js";
 import type { AssetUploadRequest } from "../assets.js";
 import type { MultiEditSelection } from "../protocol.js";
 import type { DrawnMark } from "@inspa/editor";
+import type { DesignFinding, FileDiff as ProtocolFileDiff } from "@inspa/protocol";
 import { ApiError, readJson, STALE_SOURCE, type Http } from "./http.js";
 import { noteOwnEdit } from "./source-rev.js";
 
@@ -93,9 +94,9 @@ export interface EditStreamEvent {
   /** On `error` with `reason: "agent-failed"` (#1222): a one-line fix (sign in, install, pick another model). */
   hint?: string;
   files?: string[];
-  /** On `done`: per-file unified diffs (#127). Mirrors core's `FileDiff`. */
+  /** On `done`: per-file unified diffs (#127). */
   diffs?: FileDiff[];
-  /** On `done`: off-system values the edit added (#117). Mirrors core's guardrail `Finding`. */
+  /** On `done`: off-system values the edit added (#117). */
   findings?: Finding[];
   durationMs?: number;
   event?: { type: string; message: string };
@@ -122,34 +123,15 @@ export interface EditStreamEvent {
   items?: Array<{ file: string; screen?: string; why?: string }>;
 }
 
-/** One changed file's diff, as core computes it (`FileDiff` in edit/diff.ts). */
-export interface FileDiff {
-  file: string;
-  status: "added" | "modified" | "deleted";
-  /** Unified diff hunks, starting at the first `@@` line. */
-  diff: string;
-  added: number;
-  removed: number;
-  /** First changed line in the new file. */
-  line?: number;
-  binary?: boolean;
-  truncated?: boolean;
-}
+/** One changed file's diff: `FileDiffSchema` in @inspa/protocol (core's `FileDiff`). */
+export type FileDiff = ProtocolFileDiff;
 
 /**
- * One finding an edit added (core's `Finding` in guardrails/offSystem.ts): an off-system
- * value, or a `client-boundary` one (#1174) — a Next Server Component using a client-only
- * feature, explained by `message`.
+ * One finding an edit added: `DesignFindingSchema` in @inspa/protocol (core's `Finding` in guardrails/offSystem.ts), an
+ * off-system value or a `client-boundary` one (#1174) explained by `message`. `kind` stays open: `parseFindings` keeps
+ * kinds a newer server adds.
  */
-export interface Finding {
-  file: string;
-  line: number;
-  kind: "color" | "spacing" | "font-size" | "radius" | "client-boundary" | (string & {});
-  value: string;
-  suggestion?: string;
-  /** Human-readable explanation; set for `client-boundary` findings. */
-  message?: string;
-}
+export type Finding = Omit<DesignFinding, "kind"> & { kind: DesignFinding["kind"] | (string & {}) };
 
 /**
  * Keep only well-formed findings from untrusted JSON. Returns undefined when the
