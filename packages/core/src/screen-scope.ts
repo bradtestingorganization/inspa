@@ -147,7 +147,9 @@ export function screenSelectionSrc(root: string, screen: Pick<ScreenScope, "page
   try {
     const text = readFileSync(resolveInsideRoot(root, file), "utf8");
     const lines = text.split("\n");
-    for (let i = Math.max(0, line - 1); i < lines.length; i++) {
+    // #1894: an Astro page's markup starts after its `---` frontmatter (TypeScript, where `<T>` is no element).
+    const fence = file.endsWith(".astro") && lines[0]?.trim() === "---" ? lines.findIndex((l, i) => i > 0 && l.trim() === "---") : -1;
+    for (let i = Math.max(0, line - 1, fence + 1); i < lines.length; i++) {
       const col = lines[i]!.search(/<[A-Za-z_$]/);
       if (col < 0) continue;
       return makeSelectionToken(`${file}:${i + 1}:${col + 1}`, text, i + 1, col + 1) ?? `${file}:${i + 1}:${col + 1}`;

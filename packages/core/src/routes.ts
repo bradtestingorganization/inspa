@@ -60,6 +60,11 @@ export interface RouteDiscovery {
 
 const SOURCE_FILE = /\.(?:tsx|jsx|ts|js|mts|mjs)$/;
 const SKIP_FILE = /(?:\.test|\.spec|\.stories|\.d)\.[^.]+$|(?:^|[\\/])__tests__[\\/]/;
+/**
+ * #1894: the project's top-level test folders. A test's router stub (`createRoutesStub([{ path: "/" ... }])` in
+ * `tests/setup.browser.tsx`) is not the app's router, and must not stand in for its file routes.
+ */
+const TEST_DIR = /^(?:tests?|e2e|cypress|playwright)\//;
 const ROUTER_IMPORT = /from\s+["'](?:react-router|react-router-dom)["']|require\(\s*["'](?:react-router|react-router-dom)["']\s*\)/;
 const MAX_ROUTES = 200;
 const LABEL_KEYS = new Set(["label", "title", "name", "text"]);
@@ -455,12 +460,20 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
 export function fileRoutePath(rel: string): string | null {
   const noExt = rel.replace(/\.[^./]+$/, "");
   const segs: string[] = [];
-  for (const raw of noExt.split("/")) {
-    if (raw.startsWith("_")) return null; // layouts, _app, _document
+  const parts = noExt.split("/");
+  // #1894: a `_` segment is pathless (TanStack `_authenticated/`, Remix `_auth.login`) and `_index` is its folder's
+  // index route. A file that is itself a `_` name (`__root`, `_layout`, `_app`, `_document`, `_auth.tsx`), or the
+  // `route` file of a pathless folder, is a layout, not a page.
+  const flat = (raw: string) => (/^\[.*\]$/.test(raw) ? [raw] : raw.split("."));
+  const last = flat(parts[parts.length - 1]!);
+  const stem = last[last.length - 1]!;
+  if (stem.startsWith("_") && stem !== "_index") return null;
+  if (stem === "route" && parts.length > 1 && parts[parts.length - 2]!.startsWith("_")) return null;
+  for (const raw of parts) {
     if (/^\(.*\)$/.test(raw)) continue; // (group) folders
     // Remix flat routes: `invoices.$id` → `invoices/$id`.
-    for (const s of /^\[.*\]$/.test(raw) ? [raw] : raw.split(".")) {
-      if (s === "index" || s === "route" || s === "") continue;
+    for (const s of flat(raw)) {
+      if (s === "index" || s === "_index" || s === "route" || s === "" || s.startsWith("_")) continue;
       const param = /^\[(.+)\]$/.exec(s)?.[1];
       if (param) segs.push(param.startsWith("...") ? "*" : `:${param}`);
       else if (s.startsWith("$")) segs.push(s === "$" ? "*" : `:${s.slice(1)}`);
@@ -583,6 +596,18 @@ export function fileRouteLayouts(root: string, rel: string, next: boolean): stri
   return out.filter((f) => LAYOUT_FILE.test(f.split("/").pop()!));
 }
 
+/** The component a TanStack file route's `component:` names, resolved to where it is written; undefined otherwise. */
+function fileRouteComponent(abs: string, rel: string, resolver: PageResolver): AppRoute["page"] | undefined {
+  if (!/\.[jt]sx?$/.test(rel)) return undefined;
+  try {
+    const text = readFileSync(path.join(abs, rel), "utf8");
+    const m = /\bcreateFileRoute\s*\([^)]*\)\s*\(\s*\{[\s\S]*?\bcomponent\s*:\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/.exec(text);
+    return m ? resolver.resolve(rel, { kind: "name", name: m[1]! }) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What one source file declares: router routes and in-app links (before page resolution). */
 interface FileRoutes {
   router: Found[];
@@ -614,7 +639,8 @@ export function clearRouteCache(root?: string): void {
 }
 
 /** A file route discovery reads: a source file, not a test, story or declaration, outside node_modules. */
-const isRouteSource = (rel: string) => SOURCE_FILE.test(rel) && !SKIP_FILE.test(rel) && !rel.split("/").includes("node_modules");
+const isRouteSource = (rel: string) =>
+  SOURCE_FILE.test(rel) && !SKIP_FILE.test(rel) && !TEST_DIR.test(rel) && !rel.split("/").includes("node_modules");
 
 function scanRouteFile(abs: string, f: string, rel: string, dep: (p: string) => void): FileRoutes {
   const out: FileRoutes = { router: [], links: [] };
@@ -693,6 +719,11 @@ export function discoverRoutes(root: string): RouteDiscovery {
       const p = nextDir?.[1](rel.slice(nextDir[0].length));
       if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
     }
+    // #1894: Astro pages (`src/pages/**/*.astro`) are file routes too; a React island is not the screen's page.
+    if (!next && rel.startsWith("src/pages/") && rel.endsWith(".astro")) {
+      const p = fileRoutePath(rel.slice("src/pages/".length));
+      if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
+    }
     if (!isRouteSource(rel)) continue;
     seen.add(f);
     const found = cache.get(f, (dep) => scanRouteFile(abs, f, rel, dep));
@@ -706,6 +737,7 @@ export function discoverRoutes(root: string): RouteDiscovery {
       if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
     }
   }
+
 
   cache.prune(seen);
 
@@ -723,7 +755,9 @@ export function discoverRoutes(root: string): RouteDiscovery {
     }
   }
   for (const r of files) {
-    r.page = { file: r.file, line: 1 };
+    // #1894: a TanStack file route names its component (`createFileRoute("/")({ component: Dashboard })`), often
+    // imported from a feature folder: that component's file draws the screen, not the route file.
+    r.page = fileRouteComponent(abs, r.file, resolver) ?? { file: r.file, line: 1 };
     const layouts = fileRouteLayouts(abs, r.file, next);
     if (layouts.length) r.layouts = layouts;
   }

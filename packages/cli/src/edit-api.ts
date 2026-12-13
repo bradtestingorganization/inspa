@@ -159,6 +159,8 @@ import {
   openRunContext,
   screenScope,
   screenSelectionSrc,
+  splitSelectionToken,
+  isRuntimeSession,
   type ScreenScope,
   getGuestAgent,
   DEFAULT_MODEL,
@@ -402,8 +404,16 @@ export function createEditApi(opts: EditApiOptions) {
         const src = input.selection.src.trim();
         // `src/App.tsx:18`, `src/App.tsx:18:9` and its token all name the route's declaration (today's frame target).
         const at = /^(.+?):(\d+)/.exec(src.split("#")[0]!);
-        if (screenScoped && (!src || (at && `${at[1]}:${at[2]}` === screenScoped.declaredAt)))
-          input = { ...input, selection: { src: screenSelectionSrc(opts.root, screenScoped) } };
+        // #1894: discovery knows the page, so the run is anchored on it. The editor's anchor is kept only when it is an
+        // element the frame drew in that page and can be proved (a token, or a build-plugin session); a shell or
+        // component file (the frame's first element), the page's bare `file:line` or a plain location in a runtime
+        // session (refused `no-token`) is replaced by the page's own token, which the server makes.
+        const keep =
+          !!at &&
+          at[1] === screenScoped?.page.file &&
+          Number(at[2]) !== screenScoped.page.line &&
+          (!!splitSelectionToken(src) || !isRuntimeSession(opts.root));
+        if (screenScoped && (!src || !keep)) input = { ...input, selection: { src: screenSelectionSrc(opts.root, screenScoped) } };
         else if (!src) throw new BadRequest(`Couldn't tell which file draws ${input.screen.route}. Select what to change on it first.`);
       }
       // The selection is held to the files before anything starts (#1422): the agent is told where
