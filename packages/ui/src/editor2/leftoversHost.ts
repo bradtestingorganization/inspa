@@ -71,7 +71,19 @@ export function leftoverCommands(
       // Opened before the wait, inside the click, so a browser does not block it as a popup; pointed at the link after.
       const tab = window.open("about:blank", "_blank");
       try {
-        const r = await fetch("/api/feedback/url", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, body }) });
+        // inspa gone (the daemon-lost banner's Send report): no daemon to build the link, so the browser builds it from
+        // what the sheet shows, which is the person's words and diagnostics the daemon already redacted, if any.
+        const r = await fetch("/api/feedback/url", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, body }) }).catch(
+          () => null,
+        );
+        if (!r) {
+          const url = `${REPO}/issues/new?${new URLSearchParams({ title, body: body.slice(0, 6000) }).toString()}`;
+          if (tab) {
+            tab.opener = null;
+            tab.location.href = url;
+          } else open(url);
+          return;
+        }
         const out = (await r.json()) as { url?: string; error?: string };
         if (!r.ok || !out.url) throw new Error(out.error ?? `inspa could not build the link (${r.status})`);
         if (tab) {
