@@ -180,7 +180,15 @@ describe("a drawn frame made a page (#1932, PF-Explore › P0-7)", () => {
       version: SCENE_VERSION,
       layers: [
         { id: "d1", kind: "frame", name: "Draft", parent: null, box: { x: 2000, y: 0, w: 1280, h: 800 } },
-        { id: "c1", kind: "component", name: "Sidebar", component: "Sidebar", from: "src/layout/Sidebar.tsx", parent: "d1", box: { x: 0, y: 0, w: 240, h: 800 } },
+        {
+          id: "c1",
+          kind: "component",
+          name: "Sidebar",
+          component: "Sidebar",
+          from: "src/layout/Sidebar.tsx",
+          parent: "d1",
+          box: { x: 0, y: 0, w: 240, h: 800 },
+        },
       ],
     };
     expect((await put({ scene })).status).toBe(200);

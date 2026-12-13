@@ -386,7 +386,10 @@ describe("makeDraftPage on a react-router app", () => {
     const page = read("src/pages/Draft.tsx");
     expect(page).toContain('from "../components/Button"');
     expect(page).toContain("export default function Draft(");
-    const other = makeDraftPage(root, { name: "Plans", source: { from: "inspa/drafts/Draft.tsx", code: "export default function Draft() {\n  return null;\n}\n" } });
+    const other = makeDraftPage(root, {
+      name: "Plans",
+      source: { from: "inspa/drafts/Draft.tsx", code: "export default function Draft() {\n  return null;\n}\n" },
+    });
     expect(read(other.file)).toContain("export default function Plans(");
   });
 
