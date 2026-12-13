@@ -96,6 +96,36 @@ export function tanstackRoutesDir(root: string): string | null {
   return null;
 }
 
+/** React Router 7 framework mode's route config (`app/routes.ts`, importing a React Router route helper), root-relative, or null. */
+function reactRouterConfig(root: string): string | null {
+  for (const ext of ["ts", "tsx", "js", "jsx", "mts", "mjs"]) {
+    const rel = `app/routes.${ext}`;
+    const abs = path.join(root, rel);
+    if (
+      existsSync(abs) &&
+      /from\s+["'](?:@react-router\/(?:dev\/routes|fs-routes)|react-router-auto-routes|remix-flat-routes)["']/.test(readFileSync(abs, "utf8"))
+    )
+      return rel;
+  }
+  return null;
+}
+
+/** The folder a React Router 7 framework app keeps its route modules in (`app/routes`), or null. */
+export function reactRouterRoutesDir(root: string): string | null {
+  return reactRouterConfig(root) ? "app/routes" : null;
+}
+
+/**
+ * A React Router 7 app whose routes come from its files (#1736): `app/routes.ts` builds them with `flatRoutes()`
+ * (`@react-router/fs-routes`), `autoRoutes()` (`react-router-auto-routes`) or remix-flat-routes, so a page file in
+ * `app/routes/` is the route and no router file changes.
+ */
+export function reactRouterFileRoutes(root: string): boolean {
+  const rel = reactRouterConfig(root);
+  if (!rel) return false;
+  return /from\s+["'](?:@react-router\/fs-routes|react-router-auto-routes|remix-flat-routes)["']/.test(readFileSync(path.join(root, rel), "utf8"));
+}
+
 /**
  * Where prototype `slug` goes when it's promoted, following the repo's conventions:
  *
@@ -104,6 +134,7 @@ export function tanstackRoutesDir(root: string): string | null {
  *   lower-case name, since Next serves a page at its file name (SR-10).
  * - TanStack Router file routes (`src/routes/__root.*`): `src/routes/<slug>.tsx`; its code gets
  *   `createFileRoute` (see {@link fileRoutedPage}).
+ * - React Router 7 framework mode (`app/routes.ts` from `@react-router/dev/routes`): `app/routes/<slug>.tsx`.
  * - A pages folder (`src/pages`, `src/routes`, `pages`): `<dir>/<Name>.tsx`, named like the
  *   files already there (PascalCase unless they are kebab/lower case).
  * - Otherwise: `src/pages/<PascalName>.tsx` (or `pages/` when there is no `src/`).
@@ -124,6 +155,9 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
   }
   const tanstack = tanstackRoutesDir(root);
   if (tanstack) return { slug, file: `${tanstack}/${slug}.tsx`, route };
+  // React Router 7 framework mode (#1736): route modules live in `app/routes/`, lower case like the route.
+  const rr7 = reactRouterRoutesDir(root);
+  if (rr7) return { slug, file: `${rr7}/${slug}.tsx`, route };
   for (const dir of ["src/pages", "src/routes", "pages"]) {
     const abs = path.join(root, dir);
     if (!isDir(abs)) continue;
@@ -654,10 +688,12 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   const component = /^[A-Z]/.test(named) ? named : `Page${named}`;
   const abs = path.join(root, file);
   if (existsSync(abs)) throw new DraftPageError(`${file} already exists, so the page wasn't made`, "taken");
+  // A React Router 7 app routed by its files: the page file is the route, so no router file is read or changed.
+  const fileRouted = !input.existing && reactRouterFileRoutes(root);
   // Asked before the page is written: a new pages folder can make a hand-rolled app look like a file router.
-  const router = discoverRoutes(root).router;
+  const router = fileRouted ? "file-routes" : discoverRoutes(root).router;
   if (router === "links" || router === "none")
-    throw new DraftPageError("This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made", "no-router");
+    throw new DraftPageError("This app's routes aren't in a file inspa can edit, so the page wasn't made", "no-router");
 
   let code = draftPageSource(component, name || titleOfSlug(slug));
   if (input.draft !== undefined) {
@@ -666,23 +702,44 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
     const src = path.join(root, from);
     if (existsSync(src)) code = promotePrototypeSource(readFileSync(src, "utf8"), from, file, new Map()).code;
   }
+  // TanStack file routes (#1736): the page serves only through its `createFileRoute` export, and a route tree that
+  // no plugin regenerates gets its entry. Asked before anything is written, so a refusal leaves the tree as it was.
+  let routed: ReturnType<typeof fileRoutedPage>;
+  try {
+    routed = fileRoutedPage(root, file, route, code);
+  } catch (e) {
+    if (e instanceof PrototypePromotionError) throw new DraftPageError(e.message, "unsupported");
+    throw e;
+  }
+  code = routed.code;
+  const also = routed.also;
 
   // The first folder this write makes, so a refusal takes it away again.
   let made: string | undefined;
   for (let dir = path.dirname(abs); dir.startsWith(root) && dir !== root && !existsSync(dir); dir = path.dirname(dir)) made = dir;
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, code);
+  const restore: Array<{ abs: string; data: string }> = [];
   try {
-    const wired = (input.existing ? repointRouteDeclaration : addRouteDeclaration)(root, route, file, component);
+    for (const a of also) {
+      const at = path.join(root, a.file);
+      restore.push({ abs: at, data: readFileSync(at, "utf8") });
+      writeFileSync(at, a.data);
+    }
+    const wired = fileRouted
+      ? { router, changed: false, file: undefined }
+      : (input.existing ? repointRouteDeclaration : addRouteDeclaration)(root, route, file, component);
+    const routerFiles = wired.changed && wired.file ? [wired.file] : also.map((a) => a.file);
     return {
       route,
       file,
       component,
       router: wired.router,
-      ...(wired.file ? { routerFile: wired.file } : {}),
-      files: wired.changed && wired.file ? [file, wired.file] : [file],
+      ...(wired.file ? { routerFile: wired.file } : also[0] ? { routerFile: also[0].file } : {}),
+      files: [file, ...routerFiles.filter((f) => f !== file)],
     };
   } catch (e) {
+    for (const r of restore) writeFileSync(r.abs, r.data);
     rmSync(abs, { force: true });
     if (made) rmSync(made, { recursive: true, force: true });
     if (e instanceof RouteWireError) throw new DraftPageError(e.message, e.reason);
