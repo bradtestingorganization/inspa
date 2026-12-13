@@ -680,7 +680,7 @@ function TokensTab() {
         <PanelState title={`No tokens match "${query.trim()}"`} />
       ) : (
         <div className="v-list" data-testid="library-tokens">
-          {groupTokens(shown).map((g) => (
+          {groupTokens(shown, all).map((g) => (
             <div key={g.kind} className="ed-pan-group" role="group" aria-label={KIND_LABELS[g.kind]}>
               <span className="v-gh">
                 {KIND_LABELS[g.kind]}

@@ -136,7 +136,7 @@ function Swatch({ value, all }: { value: string; all: readonly LibToken[] }) {
 function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
   const [query, setQuery] = useState("");
   const [name, setName] = useState<string | null>(null);
-  const shown = useMemo(() => groupTokens(filterTokens(data.tokens, query)), [data.tokens, query]);
+  const shown = useMemo(() => groupTokens(filterTokens(data.tokens, query), data.tokens), [data.tokens, query]);
   const max = useMemo(() => Math.max(0, ...data.tokens.map((t) => usesOf(data.audit, t.name) ?? 0)), [data]);
   const token = data.tokens.find((t) => t.name === name) ?? null;
   return (
