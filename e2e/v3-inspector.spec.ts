@@ -409,6 +409,8 @@ test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope c
     expect(n).toBeGreaterThanOrEqual(1);
     const every = page.getByTestId("editor-applies-component").locator(".c");
     if (await every.count()) expect(Number(await every.textContent())).toBeGreaterThanOrEqual(n);
+    // AC1, one count: the selection bar's Like this reads the inspector's n (both from layers/matchingCount.ts likeThisCount).
+    await expect(page.getByTestId("editor-selbar-like")).toHaveText(`Like this · ${n > 40 ? "40+" : n}`, { timeout: 15_000 });
     // At rest the canvas keeps V3-03's one ring: only a pick blooms the Like this rings (MO-INS-5).
     await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
     // AC3: the source line names the screen, not its route.
@@ -418,6 +420,12 @@ test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope c
     await expect(usedOn.getByTestId("editor-usedon-screen").first()).toBeVisible({ timeout: 15_000 });
     const sentence = page.getByTestId("editor-usedon-sentence");
     await expect(sentence).toHaveText(`Like this changes the ${n} StatusPills like this one on Invoices only.`);
+    // AC2: the thumbnail is the screen's snapshot (a loaded picture, not an empty tile), ringed as a screen this edit changes.
+    const hit = usedOn.locator('[data-testid="editor-usedon-screen"].hit').first();
+    await expect(hit).toBeVisible();
+    const pic = hit.getByTestId("editor-usedon-thumb");
+    await expect(pic).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => pic.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { timeout: 30_000 }).toBe(true);
     if (dir) await insp.screenshot({ path: join(dir, `au6-rest-like-${scheme}.png`) });
     await page.getByTestId("editor-applies-one").click();
     await expect(sentence).toHaveText("This one changes only this StatusPill on Invoices.");
@@ -429,6 +437,10 @@ test("AU-6 (#1255): Applies to opens on Like this, Used on says what the scope c
       });
     await page.getByTestId("editor-applies-like").click();
     await expect(sentence).toHaveText(`Like this changes the ${n} StatusPills like this one on Invoices only.`);
+    // AC1: a pick blooms the rings (MO-INS-5), one per like-this pill in view: never more than the count says.
+    const rings = page.getByTestId("editor-overlay").locator("[data-like]");
+    await expect(rings.first()).toBeAttached({ timeout: 15_000 });
+    expect(await rings.count()).toBeLessThanOrEqual(n);
     // AC4: at 296 px every folded summary ends on a whole token or "+n", and none overflows its header.
     expect(Math.round((await insp.boundingBox())!.width)).toBeLessThanOrEqual(296);
     const sums = insp.getByTestId("editor-fold-summary");
