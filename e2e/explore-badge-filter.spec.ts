@@ -67,9 +67,7 @@ async function settled(page: Page, id: string): Promise<string> {
 const setFilter = (page: Page, filter: string) => page.evaluate((f) => window.dispatchEvent(new CustomEvent("inspa:draft-filter", { detail: f })), filter);
 const badges = (page: Page) => page.getByTestId("editor-frame-explore-set");
 
-test("×3 on Invoices: three frames badged Invoices · A/B/C; screens hides them with no camera move; reload keeps the badges", async ({
-  page,
-}, info) => {
+test("×3 on Invoices: three frames badged Invoices · A/B/C; screens hides them with no camera move; reload keeps the badges", async ({ page }, info) => {
   test.setTimeout(240_000);
   const statusBefore = git(app, "status", "--porcelain");
   await page.setViewportSize({ width: 1440, height: 900 });

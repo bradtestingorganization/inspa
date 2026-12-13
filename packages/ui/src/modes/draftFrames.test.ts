@@ -137,7 +137,11 @@ describe("a take explored from a screen pinned to a state (DX-11, #1539)", () =>
 
 describe("the Explore badge names the set and the take (#1935, FR-19)", () => {
   const take = (letter: string) =>
-    explore({ id: `invoices-x3-${letter.toLowerCase()}`, parent: { route: "/invoices" }, intent: { asked: `Make it calmer (take ${letter})`, references: [] } });
+    explore({
+      id: `invoices-x3-${letter.toLowerCase()}`,
+      parent: { route: "/invoices" },
+      intent: { asked: `Make it calmer (take ${letter})`, references: [] },
+    });
 
   it("reads the screen's name and the take's letter for each take of a ×3 set", () => {
     expect(["A", "B", "C"].map((l) => exploreDraftFrame(take(l), { showDrafts: false }).badge)).toEqual([
