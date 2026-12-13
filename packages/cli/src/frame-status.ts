@@ -65,7 +65,7 @@ import {
 } from "@inspa/protocol";
 import { buildStatusOf, projectFile } from "./build-status.js";
 import type { EventBus } from "./event-bus.js";
-import type { AppSignal } from "./proxy/app-signals.js";
+import type { AppSignal, HmrKind } from "./proxy/app-signals.js";
 
 /** A frame on the canvas: its id and the route it shows. */
 export interface FrameRef {
@@ -117,6 +117,12 @@ export interface FrameStatusTracker {
    * error again after a hot update.
    */
   filesChanged(files: readonly string[]): void;
+  /**
+   * One hot-reload message the daemon heard on a socket of its own (the plugin path, ../vite-hmr-listener.ts, #1763):
+   * read for the build only. No page loads code from that socket, so it clears no crash; on that path a crash is
+   * cleared when its file changes ({@link filesChanged}).
+   */
+  buildMessage(via: HmrKind, message: unknown): void;
   /** Settles once the work started by the signals so far is done (tests). */
   idle(): Promise<void>;
   /** Stop the probe timer. */
@@ -505,6 +511,15 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
           if (status.kind !== "crashed" || !status.source || !changed.has(status.source.file)) continue;
           if ((crashedAt.get(id) ?? 0) <= before) setFrame(id, { kind: "live" });
         }
+      } catch (e) {
+        opts.onError?.(e);
+      }
+    },
+    buildMessage(via, message) {
+      if (closed) return;
+      try {
+        const status = buildStatusOf(via, message, opts.root);
+        if (status) setBuild(status);
       } catch (e) {
         opts.onError?.(e);
       }

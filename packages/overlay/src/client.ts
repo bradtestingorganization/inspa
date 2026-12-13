@@ -88,6 +88,7 @@
  * and answers `inspa:stress-result` with the broken elements; `inspa:stress-select`
  * selects one. Inline text editing doesn't start while a text mode is on.
  */
+import { hideViteErrorOverlay } from "./vite-overlay.js";
 import { createCheckOverlay } from "./check.js";
 import type { OverlayContext } from "./context.js";
 import {
@@ -1372,6 +1373,8 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
         // Only a real origin can receive pins; opaque ("null") parents get none.
         if (typeof e.origin === "string" && /^https?:\/\/[^/]+$/.test(e.origin)) parentOrigin = e.origin;
         ft.hello();
+        // In the editor, its banner explains a broken build; Vite's own overlay would cover the frame (#1763).
+        hideViteErrorOverlay();
       },
       "inspa:announce": () => sayReady(),
       "inspa:present": (data) => setPresent(data.on === true),
