@@ -290,3 +290,54 @@ export function renameOps(scene: Scene, id: string, name: string): SceneOp[] {
   if ((l.name ?? "") === n) return [];
   return [n ? { op: "update", id, patch: { name: n } } : { op: "update", id, patch: {}, unset: ["name"] }];
 }
+
+/** What ⌘C holds: the scene as it was at the copy and the picked layers (a layer inside another picked one goes with it). */
+export interface Clip {
+  scene: Scene;
+  ids: string[];
+}
+
+export function copyClip(scene: Scene, ids: readonly string[]): Clip | null {
+  const picked = live(scene, ids);
+  const covered = (id: string) => {
+    for (let p = scene.layers[id]!.parent; p; p = scene.layers[p]?.parent ?? null) if (picked.includes(p)) return true;
+    return false;
+  };
+  const roots = picked.filter((id) => !covered(id));
+  return roots.length ? { scene, ids: roots } : null;
+}
+
+/**
+ * Paste what ⌘C held (WF-3): each copied layer and everything in it, with new ids, on top of `into` (a frame), or of the
+ * frame it came from when `into` is undefined (the canvas when that frame is gone), or of the canvas when `into` is null.
+ * Between frames a layer keeps its place in the frame; onto the canvas it keeps its place on the canvas; from the canvas
+ * into a frame it keeps its canvas place, pulled inside the frame. A note never goes into a frame (DR-13).
+ */
+export function pasteOps(scene: Scene, clip: Clip, into: string | null | undefined, makeId: () => string = newLayerId): Duplicated {
+  const src = clip.scene;
+  const ops: SceneOp[] = [];
+  const ids: string[] = [];
+  const copy = (id: string, parent: string | null, box: Layer["box"]): string => {
+    const l = src.layers[id]!;
+    const nid = makeId();
+    ops.push({ op: "create", layer: { ...l, id: nid, parent, box } as Layer });
+    for (const kid of src.children[id] ?? []) copy(kid, nid, src.layers[kid]!.box);
+    return nid;
+  };
+  const frame = (id: string | null | undefined) => (id && scene.layers[id]?.kind === "frame" ? id : null);
+  for (const id of clip.ids) {
+    const l = src.layers[id];
+    if (!l) continue;
+    const parent = l.kind === "note" ? null : frame(into === undefined ? l.parent : into);
+    let box = l.box;
+    if (parent === null) box = { ...l.box, ...absOrigin(src, id) };
+    else if (l.parent === null) {
+      const o = absOrigin(scene, parent);
+      const f = scene.layers[parent]!.box;
+      const clamp = (v: number, size: number, room: number) => Math.max(0, Math.min(v, Math.max(0, room - size)));
+      box = { ...l.box, x: clamp(l.box.x - o.x, l.box.w, f.w), y: clamp(l.box.y - o.y, l.box.h, f.h) };
+    }
+    ids.push(copy(id, parent, box));
+  }
+  return { ops, ids };
+}

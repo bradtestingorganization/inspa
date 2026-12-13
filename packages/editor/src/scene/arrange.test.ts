@@ -1,7 +1,20 @@
 import * as Y from "yjs";
 import { describe, expect, it } from "vitest";
 import type { Layer, SceneOp } from "@inspa/protocol";
-import { alignOps, distributeOps, duplicateOps, groupOps, renameOps, toggleFlagOps, treeDropOps, ungroupOps, zOrderOps, GROUP_NAME } from "./arrange.js";
+import {
+  alignOps,
+  copyClip,
+  distributeOps,
+  duplicateOps,
+  groupOps,
+  pasteOps,
+  renameOps,
+  toggleFlagOps,
+  treeDropOps,
+  ungroupOps,
+  zOrderOps,
+  GROUP_NAME,
+} from "./arrange.js";
 import { hitTest } from "./draw.js";
 import { applyOp, readScene, sceneUndo } from "./yscene.js";
 
@@ -189,5 +202,43 @@ describe("hitTest skipLocked", () => {
     ]);
     expect(hitTest(s.scene(), { x: 15, y: 15 })).toBe("r");
     expect(hitTest(s.scene(), { x: 15, y: 15 }, null, { x: 0, y: 0 }, 0, true)).toBe("f");
+  });
+});
+
+describe("copy and paste (WF-3)", () => {
+  const frame = (id: string, x: number, y: number, w = 200, h = 200): Layer => ({ id, kind: "frame", parent: null, box: { x, y, w, h } });
+  let n = 0;
+  const ids = () => `p${n++}`;
+
+  it("pastes into another frame at the same place in the frame, with everything inside, as new layers", () => {
+    const s = setup([frame("f1", 0, 0), frame("f2", 400, 0), { ...frame("g", 10, 20, 50, 50), parent: "f1" }, rect("in", 5, 5, 10, 10, "g")]);
+    const clip = copyClip(s.scene(), ["g", "in"])!;
+    expect(clip.ids).toEqual(["g"]); // what is inside goes with its parent, not twice
+    const { ops, ids: made } = pasteOps(s.scene(), clip, "f2", ids);
+    s.run(ops);
+    const sc = s.scene();
+    expect(sc.layers[made[0]!]!.parent).toBe("f2");
+    expect(sc.layers[made[0]!]!.box).toMatchObject({ x: 10, y: 20 });
+    expect(sc.children[made[0]!]!.length).toBe(1);
+    expect(sc.layers.g!.parent).toBe("f1"); // the original stays
+    s.undo.undo();
+    expect(s.scene().layers[made[0]!]).toBeUndefined(); // one undo step
+  });
+
+  it("onto the canvas keeps the canvas place; from the canvas into a frame stays inside it; a note never enters a frame", () => {
+    const s = setup([
+      frame("f1", 100, 100),
+      rect("in", 10, 10, 20, 20, "f1"),
+      rect("top", 900, 900),
+      { id: "nt", kind: "note", parent: null, box: { x: 0, y: 0, w: 10, h: 10 } } as Layer,
+    ]);
+    const out = pasteOps(s.scene(), copyClip(s.scene(), ["in"])!, null, ids);
+    s.run(out.ops);
+    expect(s.scene().layers[out.ids[0]!]).toMatchObject({ parent: null, box: { x: 110, y: 110 } });
+    const into = pasteOps(s.scene(), copyClip(s.scene(), ["top", "nt"])!, "f1", ids);
+    s.run(into.ops);
+    const [r, nt] = into.ids.map((id) => s.scene().layers[id]!);
+    expect(r).toMatchObject({ parent: "f1", box: { x: 180, y: 180 } }); // pulled inside the 200 px frame
+    expect(nt!.parent).toBeNull();
   });
 });

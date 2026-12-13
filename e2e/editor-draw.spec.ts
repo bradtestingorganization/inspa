@@ -317,9 +317,7 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
   // Drop on empty canvas below s1 (s1/s2 positions depend on the V3-02 safe-area fit once Library is open).
   const fb = await page.locator('[data-frame="s1"]').boundingBox();
   if (!fb) throw new Error("no frame");
-  await card.dragTo(page.getByTestId("editor-canvas"), {
-    targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 },
-  });
+  await card.dragTo(page.getByTestId("editor-canvas"), { targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 } });
   await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
   await expect(chips(page)).toHaveCount(1);
 });
@@ -613,4 +611,121 @@ test("Layers (WF-3): a row dragged into another frame moves there under one pare
   await expect.poll(ring).toEqual({ visible: true, ring: true });
   await page.keyboard.press("Enter");
   await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+});
+
+// WF-3 part 2: the canvas walks the drawn tree by keyboard, ⌘C/⌘V carries layers between frames, ⌥-drag copies, and every
+// arrange command is in ⌘K with its key.
+test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into another frame, ⌥-drag copies, arrange from ⌘K", async ({ page }, info) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await clickGap(page);
+  await page.keyboard.press("f");
+  await drag(page, [cx - 200, cy - 100], [cx, cy + 100]);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 150, cy - 60], [cx - 110, cy - 20]);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 90, cy - 30], [cx - 50, cy + 10]);
+  await page.keyboard.press("f");
+  await drag(page, [cx + 60, cy - 100], [cx + 200, cy + 100]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const frames = page.locator('[data-layer][data-kind="frame"]');
+  await expect(frames).toHaveCount(2);
+  const [a, b] = [await frames.nth(0).getAttribute("data-layer"), await frames.nth(1).getAttribute("data-layer")];
+  const rects = page.locator('[data-layer][data-kind="rect"]');
+  await expect(rects).toHaveCount(2);
+  const [r1, r2] = await rects.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.layer!));
+  const el = (id: string | null | undefined) => page.locator(`[data-layer="${id}"]`);
+  const picked = () => page.locator('[data-layer][data-selected="true"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.layer));
+
+  // AC4: Enter goes into the frame (its top layer), Tab and ⇧Tab walk the siblings, ⇧Enter goes back up; handles show where.
+  const fa = await el(a).boundingBox();
+  await page.mouse.click(fa!.x + 10, fa!.y + fa!.height - 10);
+  await expect.poll(picked).toEqual([a]);
+  await page.keyboard.press("Enter");
+  await expect.poll(picked).toEqual([r2]);
+  await expect(page.getByTestId("editor-draw-handles")).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: info.outputPath(`wf3-enter-walks-in-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Tab");
+  await expect.poll(picked).toEqual([r1]);
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(picked).toEqual([r2]);
+  await page.keyboard.press("Shift+Enter");
+  await expect.poll(picked).toEqual([a]);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect.poll(picked).toEqual([r1]);
+
+  // ⌘C, pick the other frame, ⌘V: a copy in that frame, at the same place in it; one ⌘Z takes it away.
+  await page.keyboard.press("ControlOrMeta+c");
+  const fb = await el(b).boundingBox();
+  await page.mouse.click(fb!.x + fb!.width - 10, fb!.y + fb!.height - 10);
+  await expect.poll(picked).toEqual([b]);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(rects).toHaveCount(3);
+  const pasted = (await picked())[0];
+  await page.screenshot({ path: info.outputPath("wf3-pasted-into-other-frame-light.png") });
+  expect(pasted).not.toBe(r1);
+  expect(await el(pasted).evaluate((e) => e.parentElement?.closest('[data-kind="frame"]')?.getAttribute("data-layer"))).toBe(b);
+  const [o, c] = [(await el(r1).boundingBox())!, (await el(pasted).boundingBox())!];
+  expect(Math.abs(c.x - fb!.x - (o.x - fa!.x))).toBeLessThan(1);
+  expect(Math.abs(c.y - fb!.y - (o.y - fa!.y))).toBeLessThan(1);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rects).toHaveCount(2);
+
+  // ⌥-drag: a copy goes where the pointer lets go, the original stays; one ⌘Z takes the copy away.
+  const at = (await el(r1).boundingBox())!;
+  await page.keyboard.down("Alt");
+  await drag(page, [at.x + at.width / 2, at.y + at.height / 2], [at.x + at.width / 2, at.y + at.height / 2 + 80]);
+  await page.keyboard.up("Alt");
+  await expect(rects).toHaveCount(3);
+  expect(Math.abs((await el(r1).boundingBox())!.y - at.y)).toBeLessThan(1);
+  const copy = (await picked())[0];
+  expect([r1, r2]).not.toContain(copy);
+  expect(Math.abs((await el(copy).boundingBox())!.y - at.y - 80)).toBeLessThan(2);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rects).toHaveCount(2);
+
+  // Every arrange command in ⌘K with its key on its row and in its tooltip; running one arranges the picked layers.
+  await page.mouse.click(at.x + 5, at.y + 5);
+  await expect.poll(picked).toEqual([r1]);
+  const at2 = (await el(r2).boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.click(at2.x + at2.width / 2, at2.y + at2.height / 2);
+  await page.keyboard.up("Shift");
+  await expect.poll(async () => (await picked()).sort()).toEqual([r1, r2].sort());
+  await page.keyboard.press("ControlOrMeta+k");
+  // The list shows a few rows at a time: each command is found by typing its name.
+  for (const [name, key] of [
+    ["align-left", "⌥A"],
+    ["distribute-across", "⌃⌥H"],
+    ["bring-to-front", "⌥⌘]"],
+    ["group-layers", "⌘G"],
+    ["duplicate-layers", "⌘D"],
+    ["paste-layers", "⌘V"],
+  ]) {
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(`/${name}`);
+    const row = page.getByTestId(`composer-row-command-${name}`);
+    await expect(row).toContainText(key!);
+    await expect(row).toHaveAttribute("title", new RegExp(`\\(${key!.replace(/[[\]]/g, "\\$&")}\\)$`));
+  }
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("/align");
+  // Polish evidence: the arrange rows with their keys, light and dark.
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: info.outputPath(`wf3-arrange-commands-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("/align-left");
+  await page.getByTestId("composer-row-command-align-left").click();
+  await expect.poll(async () => Math.abs((await el(r1).boundingBox())!.x - (await el(r2).boundingBox())!.x)).toBeLessThan(1);
 });

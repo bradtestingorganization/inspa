@@ -55,7 +55,22 @@ import {
 } from "./draw.js";
 import { onScreen, snapBox, viewRect } from "../frames/guides-geometry.js";
 import { showGuides } from "../frames/Guides.js";
-import { alignOps, distributeOps, duplicateOps, groupOps, toggleFlagOps, ungroupOps, zOrderOps, type AlignEdge, type Axis, type ZMove } from "./arrange.js";
+import {
+  alignOps,
+  copyClip,
+  distributeOps,
+  duplicateOps,
+  groupOps,
+  pasteOps,
+  toggleFlagOps,
+  ungroupOps,
+  zOrderOps,
+  type AlignEdge,
+  type Axis,
+  type Clip,
+  type ZMove,
+} from "./arrange.js";
+import { registerCommand } from "../composer/commands.js";
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
@@ -68,7 +83,18 @@ import "./draw-layer.css";
  * A move carries what it snaps against, read once at the press (WF-2): the picked layers' union box, their siblings on
  * screen and their parent frame, all in canvas px; `into` is the frame the drop goes into (null: the canvas).
  */
-type MoveDrag = { kind: "move"; ids: string[]; a: Pt; d: Pt; base: Rect; others: Rect[]; parent?: Rect; into: string | null; from: string | null };
+type MoveDrag = {
+  kind: "move";
+  ids: string[];
+  a: Pt;
+  d: Pt;
+  base: Rect;
+  others: Rect[];
+  parent?: Rect;
+  into: string | null;
+  from: string | null;
+  dup?: boolean;
+};
 /** A resize by one of the selection's handles: `base` is the union box at the press, `cur` where it is now. */
 type ResizeDrag = { kind: "resize"; ids: string[]; handle: Handle; a: Pt; base: Rect; cur: Rect; others: Rect[]; parent?: Rect };
 /** A turn by the rotate handle, about the union box's centre `c`: `a0` the pointer's angle at the press, `deg` the turn so far. */
@@ -147,7 +173,36 @@ export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, pat
   return ops;
 }
 
-type ArrangeKey = "duplicate" | "group" | "ungroup" | { align: AlignEdge } | { distribute: Axis } | { z: ZMove } | { flag: "hidden" | "locked" };
+export type ArrangeKey = "duplicate" | "group" | "ungroup" | { align: AlignEdge } | { distribute: Axis } | { z: ZMove } | { flag: "hidden" | "locked" };
+
+/**
+ * The arrange commands in ⌘K (the composer's `/` list), each with the key `arrangeFor` reads, shown on its row (WF-3:
+ * every command in ⌘K with its shortcut). Named by what they do to layers, so none takes the name of another command.
+ */
+export const ARRANGE_COMMANDS: ReadonlyArray<{ name: string; description: string; key: string; does: ArrangeKey | "copy" | "paste" }> = [
+  { name: "align-left", description: "the picked layers' left edges", key: "⌥A", does: { align: "left" } },
+  { name: "align-center", description: "the picked layers' centres, across", key: "⌥H", does: { align: "hcenter" } },
+  { name: "align-right", description: "the picked layers' right edges", key: "⌥D", does: { align: "right" } },
+  { name: "align-top", description: "the picked layers' top edges", key: "⌥W", does: { align: "top" } },
+  { name: "align-middle", description: "the picked layers' middles, down", key: "⌥V", does: { align: "vcenter" } },
+  { name: "align-bottom", description: "the picked layers' bottom edges", key: "⌥S", does: { align: "bottom" } },
+  { name: "distribute-across", description: "even gaps between the picked layers, left to right", key: "⌃⌥H", does: { distribute: "h" } },
+  { name: "distribute-down", description: "even gaps between the picked layers, top to bottom", key: "⌃⌥V", does: { distribute: "v" } },
+  { name: "bring-to-front", description: "the picked layers above everything", key: "⌥⌘]", does: { z: "front" } },
+  { name: "bring-forward", description: "the picked layers up one", key: "⌘]", does: { z: "forward" } },
+  { name: "send-backward", description: "the picked layers down one", key: "⌘[", does: { z: "backward" } },
+  { name: "send-to-back", description: "the picked layers below everything", key: "⌥⌘[", does: { z: "back" } },
+  { name: "group-layers", description: "the picked layers into a group", key: "⌘G", does: "group" },
+  { name: "ungroup-layers", description: "take the picked group apart", key: "⇧⌘G", does: "ungroup" },
+  { name: "duplicate-layers", description: "a copy of the picked layers", key: "⌘D", does: "duplicate" },
+  { name: "copy-layers", description: "the picked layers, to paste in another frame", key: "⌘C", does: "copy" },
+  { name: "paste-layers", description: "the copied layers into the picked frame", key: "⌘V", does: "paste" },
+  { name: "hide-layers", description: "hide or show the picked layers", key: "⇧⌘H", does: { flag: "hidden" } },
+  { name: "lock-layers", description: "lock or unlock the picked layers", key: "⇧⌘L", does: { flag: "locked" } },
+];
+
+/** What ⌘C on drawn layers holds, for ⌘V in this frame or another (module-wide: one canvas at a time). */
+let clip: Clip | null = null;
 
 const ALIGN_CODES: Readonly<Record<string, AlignEdge>> = { KeyA: "left", KeyD: "right", KeyH: "hcenter", KeyW: "top", KeyS: "bottom", KeyV: "vcenter" };
 
@@ -311,6 +366,75 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
 
   const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
 
+  // Arrange (WF-3, DR-4) on the picked drawn layers, from a key or from ⌘K: each command is one transaction, so one undo
+  // step. Copy takes the picked layers; paste puts them in the picked frame (or where they came from). False: nothing to do.
+  const arrange = useCallback(
+    (a: ArrangeKey | "copy" | "paste"): boolean => {
+      const scene = readScene(doc);
+      const ids = view
+        .getState()
+        .drawSelection.map((r) => r.id)
+        .filter((id) => scene.layers[id]);
+      if (a === "paste") {
+        if (!clip) return false;
+        const one = ids.length === 1 ? scene.layers[ids[0]!] : undefined;
+        // Into the picked frame; with another layer picked, beside it in its frame; with nothing picked, where it came from.
+        const into = one ? (one.kind === "frame" ? one.id : one.parent) : undefined;
+        const { ops, ids: made } = pasteOps(scene, clip, into);
+        if (!ops.length) return false;
+        run(ops);
+        select(made);
+        return true;
+      }
+      if (!ids.length) return false;
+      if (a === "copy") {
+        clip = copyClip(scene, ids);
+        return !!clip;
+      }
+      if (a === "duplicate") {
+        const { ops, ids: made } = duplicateOps(scene, ids);
+        if (!ops.length) return false;
+        run(ops);
+        select(made);
+        return true;
+      }
+      if (a === "group") {
+        const gid = newLayerId();
+        const ops = groupOps(scene, ids, gid);
+        if (!ops.length) return true;
+        run(ops);
+        select([gid]);
+        return true;
+      }
+      if (a === "ungroup") {
+        const ops = ungroupOps(scene, ids);
+        if (!ops.length) return true;
+        const kids = ids.flatMap((id) => scene.children[id] ?? []);
+        run(ops);
+        select(kids);
+        return true;
+      }
+      const ops =
+        "flag" in a
+          ? toggleFlagOps(scene, ids, a.flag)
+          : "align" in a
+            ? alignOps(scene, ids, a.align)
+            : "distribute" in a
+              ? distributeOps(scene, ids, a.distribute)
+              : zOrderOps(scene, ids, a.z);
+      if (ops.length) run(ops);
+      return true;
+    },
+    [doc, view, run, select],
+  );
+
+  // Every arrange command in ⌘K, its key on its row.
+  useEffect(() => {
+    if (!editable) return;
+    const off = ARRANGE_COMMANDS.map((c) => registerCommand({ name: c.name, description: c.description, key: c.key, run: () => void arrange(c.does) }));
+    return () => off.forEach((f) => f());
+  }, [editable, arrange]);
+
   // The Library drops a component card here when no live screen is under it (or a drawn frame is): a component layer, centred
   // on the pointer, in the frame under it.
   useEffect(
@@ -418,6 +542,17 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         return;
       }
       if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2 && d.into === d.from) return;
+      if (d.dup) {
+        // The copy is made in place and moved, in one transaction: one undo step takes the copy away again.
+        const { ops, ids: made } = duplicateOps(readScene(doc), d.ids, { x: 0, y: 0 });
+        if (!ops.length) return;
+        doc.transact(() => {
+          ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN));
+          moveOps(readScene(doc), made, d.d, d.into).forEach((op) => applyOp(doc, op, CANVAS_ORIGIN));
+        }, CANVAS_ORIGIN);
+        select(made);
+        return;
+      }
       // Moved, and into or out of a frame if the drop changed it: one transaction, one undo step.
       run(moveOps(readScene(doc), d.ids, d.d, d.into));
     };
@@ -469,7 +604,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         select(next);
         if (!scene.layers[id]?.locked) {
           const c = view.getState().camera;
-          setDragBoth(startMove(scene, next, at(e), viewRect(c, el.clientWidth, el.clientHeight)));
+          // ⌥-drag moves a copy and leaves the originals where they are (WF-3).
+          setDragBoth({ ...startMove(scene, next, at(e), viewRect(c, el.clientWidth, el.clientHeight)), ...(e.altKey ? { dup: true } : {}) });
         }
       } else {
         // The empty canvas: the person's click clears the drawn selection (and the canvas's own press goes on).
@@ -562,46 +698,47 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         return;
       }
       // Arrange (WF-3, DR-4): each command is one transaction, so one undo step.
-      const arrange = v.drawSelection.length && !dragRef.current ? arrangeFor(e) : null;
-      if (arrange) {
-        const scene = readScene(doc);
-        const ids = v.drawSelection.map((r) => r.id);
-        if (arrange === "duplicate") {
-          const { ops, ids: made } = duplicateOps(scene, ids);
-          if (!ops.length) return;
+      const a = v.drawSelection.length && !dragRef.current ? arrangeFor(e) : null;
+      if (a) {
+        if (arrange(a) || a !== "duplicate") eat();
+        return;
+      }
+      // ⌘C and ⌘V: drawn layers between frames (only with drawn layers picked, or layers copied and no element picked).
+      if (mod && !e.altKey && !e.shiftKey && (e.code === "KeyC" || e.code === "KeyV") && !dragRef.current) {
+        if (e.code === "KeyC" && v.drawSelection.length) {
           eat();
-          run(ops);
-          select(made);
+          arrange("copy");
           return;
         }
-        if (arrange === "group") {
-          const gid = newLayerId();
-          const ops = groupOps(scene, ids, gid);
+        if (e.code === "KeyV" && clip && !overlayStore?.getState().selection.length && arrange("paste")) {
           eat();
-          if (!ops.length) return;
-          run(ops);
-          select([gid]);
           return;
         }
-        if (arrange === "ungroup") {
-          const ops = ungroupOps(scene, ids);
-          eat();
-          if (!ops.length) return;
-          const kids = ids.flatMap((id) => scene.children[id] ?? []);
-          run(ops);
-          select(kids);
-          return;
-        }
+      }
+      // Enter, ⇧Enter, Tab and ⇧Tab walk the drawn tree (WF-3): into a frame (or edit a text or note), up to the parent,
+      // to the next or previous sibling. The picked layer's handles show where focus is.
+      if ((e.key === "Enter" || e.key === "Tab") && !mod && !e.altKey && v.drawSelection.length === 1 && !dragRef.current) {
+        const id = v.drawSelection[0]!.id;
+        const l = layers.layers[id];
+        if (!l) return;
         eat();
-        const ops =
-          "flag" in arrange
-            ? toggleFlagOps(scene, ids, arrange.flag)
-            : "align" in arrange
-              ? alignOps(scene, ids, arrange.align)
-              : "distribute" in arrange
-                ? distributeOps(scene, ids, arrange.distribute)
-                : zOrderOps(scene, ids, arrange.z);
-        if (ops.length) run(ops);
+        if (e.key === "Enter" && e.shiftKey) {
+          if (!l.parent) return;
+          const up = layers.layers[l.parent]?.parent ?? null;
+          setScope(up);
+          select([l.parent]);
+        } else if (e.key === "Enter") {
+          if (l.kind === "text" || l.kind === "note") return void setEditing(id);
+          const kids = (layers.children[id] ?? []).filter((k) => !layers.layers[k]?.hidden);
+          if (!kids.length) return;
+          setScope(id);
+          select([kids[kids.length - 1]!]);
+        } else {
+          const sibs = (layers.children[l.parent ?? ""] ?? []).filter((k) => !layers.layers[k]?.hidden);
+          const i = sibs.indexOf(id);
+          const n = sibs.length;
+          if (n > 1) select([sibs[(i + (e.shiftKey ? -1 : 1) + n) % n]!]);
+        }
         return;
       }
       // Arrows nudge the picked layers 1 px, ⇧ 10 px: one undo step each, each layer staying in its frame.
@@ -639,7 +776,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [view, doc, undo, editable, editing, layers, run, select, setDragBoth, overlayStore]);
+  }, [view, doc, undo, editable, editing, layers, run, select, setDragBoth, overlayStore, arrange]);
 
   const first = drag?.kind === "move" ? layers.layers[drag.ids[0]!] : undefined;
   const ghost: Rect | null =

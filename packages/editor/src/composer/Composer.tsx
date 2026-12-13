@@ -1384,7 +1384,11 @@ function SuggestionRow({
   };
   if (row.kind === "command") {
     return (
-      <div {...props} data-testid={`composer-row-command-${row.command.name}`}>
+      <div
+        {...props}
+        data-testid={`composer-row-command-${row.command.name}`}
+        title={row.command.key ? `${row.command.description} (${row.command.key})` : undefined}
+      >
         <span>/{row.command.name}</span>
         <span className="ed-sdesc">{row.command.description}</span>
         {row.command.key && <span className="k2">{row.command.key}</span>}
