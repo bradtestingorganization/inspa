@@ -13,6 +13,12 @@
  * `applyOp` here gives the same scene (yscene.test.ts). `order` never leaves this file: `Layer`s and `canvas.json`
  * keep order as list order, unchanged.
  *
+ * A component instance (DR-6, WF-6, `instance.ts`) keeps its name and source as ONE field, `@component`: `{ name, from }`,
+ * so a swap is one write and never mixes two people's halves; each prop is its own field, `@prop:<key>`, so two people
+ * setting different props at once both land. `Layer`s and `canvas.json` keep the protocol's flat `component`, `from`
+ * and `props`. A component layer written before WF-6 (flat fields in the doc) reads the same, and moves onto the new
+ * fields the first time it is updated (`migrateInstance`).
+ *
  * Docs written before WF-1 kept `parent` on the layer and a `scene.children` map of id arrays; `migrateScene` turns
  * them into `@place` (the layer's own `parent` wins over the arrays, duplicates are dropped), and `readScene` reads
  * them the same way before they are migrated.
@@ -40,6 +46,9 @@ interface Place {
   order: string;
 }
 const PLACE = "@place";
+const COMPONENT = "@component";
+const PROP = "@prop:";
+const INSTANCE_FIELDS = ["component", "from", "props"] as const;
 const MIGRATE_ORIGIN = "scene-migrate";
 
 const layersOf = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("scene.layers");
@@ -126,8 +135,56 @@ const placeOf = (layers: Y.Map<Y.Map<unknown>>, id: string, m: Y.Map<unknown>, l
 
 const toLayer = (m: Y.Map<unknown>, place: Place): Layer => {
   const { [PLACE]: _place, ...fields } = m.toJSON() as Record<string, unknown>;
+  if (fields[COMPONENT]) {
+    const { name, from } = fields[COMPONENT] as { name: string; from?: string };
+    delete fields[COMPONENT];
+    const props: Record<string, unknown> = {};
+    for (const k of Object.keys(fields))
+      if (k.startsWith(PROP)) {
+        props[k.slice(PROP.length)] = fields[k];
+        delete fields[k];
+      }
+    Object.assign(fields, { component: name, ...(from ? { from } : {}), ...(Object.keys(props).length ? { props } : {}) });
+  }
   return { ...fields, parent: place.parent } as Layer;
 };
+
+/** A component layer's own fields as the doc keeps them: `@component` and one `@prop:<key>` per prop. */
+function instanceFields(fields: Record<string, unknown>): [string, unknown][] {
+  const { component, from, props, ...rest } = fields;
+  return [
+    ...Object.entries(rest),
+    [COMPONENT, { name: component, ...(from ? { from } : {}) }],
+    ...Object.entries((props as Record<string, unknown> | undefined) ?? {}).map(([k, v]): [string, unknown] => [PROP + k, v]),
+  ];
+}
+const docFields = (fields: Record<string, unknown>): [string, unknown][] =>
+  fields.kind === "component" ? instanceFields(fields) : Object.entries(fields);
+
+/** Moves a component layer written before WF-6 (flat `component`, `from`, `props`) onto `@component` and `@prop:` fields. */
+function migrateInstance(m: Y.Map<unknown>): void {
+  if (m.get("kind") !== "component" || m.has(COMPONENT)) return;
+  const flat = Object.fromEntries(INSTANCE_FIELDS.filter((k) => m.has(k)).map((k) => [k, m.get(k)]));
+  for (const k of INSTANCE_FIELDS) m.delete(k);
+  for (const [k, v] of instanceFields({ kind: "component", ...flat })) if (k !== "kind") m.set(k, v);
+}
+
+/** An update's patch and unset on a component layer: the name and source rewritten as one field, props key by key. */
+function updateInstance(m: Y.Map<unknown>, patch: Record<string, unknown>, unset: readonly string[]): void {
+  const cur = m.get(COMPONENT) as { name: string; from?: string };
+  if ("component" in patch || "from" in patch || unset.includes("from")) {
+    const name = (patch.component as string | undefined) ?? cur.name;
+    const from = unset.includes("from") ? undefined : "from" in patch ? (patch.from as string | undefined) : cur.from;
+    m.set(COMPONENT, { name, ...(from ? { from } : {}) });
+  }
+  if ("props" in patch || unset.includes("props")) {
+    const next = unset.includes("props") ? {} : ((patch.props as Record<string, unknown> | undefined) ?? {});
+    for (const k of [...m.keys()]) if (k.startsWith(PROP) && !(k.slice(PROP.length) in next)) m.delete(k);
+    for (const [k, v] of Object.entries(next)) if (JSON.stringify(m.get(PROP + k)) !== JSON.stringify(v)) m.set(PROP + k, v);
+  }
+  for (const [k, v] of Object.entries(patch)) if (!(INSTANCE_FIELDS as readonly string[]).includes(k)) m.set(k, v);
+  for (const k of unset) if (!(INSTANCE_FIELDS as readonly string[]).includes(k)) m.delete(k);
+}
 
 const byOrder = (a: { order: string; id: string }, b: { order: string; id: string }) =>
   a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -224,11 +281,16 @@ export function applyOp(doc: Y.Doc, rawOp: SceneOp, origin?: unknown): void {
       case "create": {
         const { parent, ...fields } = op.layer;
         const place: Place = { parent, order: orderAt(doc, parent, op.index) };
-        layers.set(op.layer.id, new Y.Map<unknown>([...Object.entries(fields), [PLACE, place]]));
+        layers.set(op.layer.id, new Y.Map<unknown>([...docFields(fields), [PLACE, place]]));
         break;
       }
       case "update": {
         const m = layers.get(op.id)!;
+        if (m.get("kind") === "component") {
+          migrateInstance(m);
+          updateInstance(m, op.patch, op.unset ?? []);
+          break;
+        }
         for (const [k, v] of Object.entries(op.patch)) m.set(k, v);
         for (const k of op.unset ?? []) m.delete(k);
         break;
@@ -267,7 +329,7 @@ export function loadScene(doc: Y.Doc, json: unknown, origin?: unknown): void {
       const orders = keysBetween(null, null, ids.length);
       ids.forEach((id, i) => {
         const { parent, ...fields } = scene.layers[id]!;
-        layers.set(id, new Y.Map<unknown>([...Object.entries(fields), [PLACE, { parent, order: orders[i]! } satisfies Place]]));
+        layers.set(id, new Y.Map<unknown>([...docFields(fields), [PLACE, { parent, order: orders[i]! } satisfies Place]]));
       });
     }
   }, origin);
