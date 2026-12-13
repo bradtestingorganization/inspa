@@ -104,8 +104,9 @@ const DEFAULTS = {
  *                     every daemon start (#1273), and V8 coverage of check-pass shows it run (e2e/core-map.mjs);
  *                     mcp/server.ts loads only for `inspa mcp` (a dynamic import in index.ts), which no spec starts:
  *                     e2e runs the fake agent, which uses no MCP server.
- *   core figma-*      figma-import.ts and figma-tokens.ts are called only by cli/src/figma-api.ts (`/api/figma/*`),
- *                     which only the Import sheet calls (ImportSheet.tsx), and only flow-options opens it.
+ *   (core figma-*     carved out to flow-options until #1830: dropped, because the measured map shows every mapped
+ *                     daemon runs figma-import.ts's top-level table and loads figma-tokens.ts, so a change that breaks
+ *                     either at load breaks every spec that starts inspa. Both now go through the map like any source.)
  * The agent, edit, session, router (command-check), launcher and handoff modules stay shared: most specs reach them.
  * `SHARED_UNIT_TESTS` are cli/core's unit tests and snapshots: vitest runs them (core and cli still run the whole unit
  * suite), no spec loads them, so on their own they select only the always-run projects.
@@ -124,12 +125,10 @@ const MCP_DAEMON = [
   "packages/cli/src/mcp/tools/**",
   "packages/cli/src/routes/mcp-status.ts",
 ];
-const FIGMA_IMPORT = ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"];
 export const SHARED_CARVE_OUTS = {
   "editor-sheets": MCP_DAEMON,
   "editor-composer-core": MCP_DAEMON,
   "data-gaps": MCP_DAEMON,
-  "flow-options": FIGMA_IMPORT,
 };
 export const SHARED_UNIT_TESTS = [
   "packages/cli/**/*.test.*",
@@ -388,7 +387,7 @@ export function select(files, map = loadMap(), carveOuts = SHARED_CARVE_OUTS, no
     if (f && !reasons[p].includes(f)) reasons[p].push(f);
   };
   if (productFiles.length) for (const p of map.always) add(p);
-  // A carved-out source still loads with the daemon (core's index re-exports figma-import): smoke boots a real inspa.
+  // A carved-out source still loads with the daemon (the daemon imports mcp/presence.ts): smoke boots a real inspa.
   // No reason file, so a carved-out file whose project is gone from the map stays `unmapped` and runs everything.
   if (excepted.some((f) => !matches(SHARED_UNIT_TESTS, f))) for (const p of map.smoke ?? DEFAULTS.smoke) add(p);
   for (const f of excepted) for (const [p, globs] of Object.entries(carveOuts)) if (matches(globs, f)) add(p, f);
