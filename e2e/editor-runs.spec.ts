@@ -868,6 +868,10 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   // answer and does not ask again, so the run lands after its fix. Waiting for it here also keeps this run's late write
   // (the check fix's token) out of the next test, which reads the file at its start (#1700, RN-6 + ⌘.).
   await expect(page.getByTestId("runs-live")).toHaveText("Bolder header ask: Bold or caps? landed", { timeout: 90_000 });
+  // #1891: the run has ended, so nothing writes under the next test. Its questions are closed on the server, and the
+  // file goes back to how this test found it, so the tests after this one start from the demo's own source.
+  await expect.poll(openQuestions, { timeout: 30_000 }).toEqual([]);
+  writeFileSync(join(app, REL), before);
 });
 
 // #610 (12-10 21:21): ⌘. on a run parked on its question. The run never guesses past it, and it never waits on it forever
