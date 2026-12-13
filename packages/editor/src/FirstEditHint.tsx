@@ -5,11 +5,10 @@
  * modal (Decisions: lead with direct edits on the live app). Only for people who can edit, over a canvas with frames.
  *
  * Getting into a screen comes first (audit #1727, product 12 Dec): while the frames are pictures (zoom under 40%, the
- * snapshot and block tiers of lod.ts) a click on the app does nothing, so the same card first says how to go in:
- * "Click a screen, then press F to go in." Once a screen is focused or the zoom makes the frames live, its line turns
- * to the edit line. One card, its words follow where the person is; it is still one hint. Only F is taught: at those
- * zooms a double-click on a screen is taken by the overlay (it enters the App component) and never focuses it (#1393
- * comment, bug filed); add the double-click once that is fixed.
+ * snapshot and block tiers of lod.ts) a click on the app selects the screen, not what is in it, so the same card first
+ * says how to go in: "Double-click a screen, or click it and press F, to go in." (E04 FR-1: double-click or F focuses;
+ * #1770 made the double-click reach the screen at those zooms). Once a screen is focused or the zoom makes the frames
+ * live, its line turns to the edit line. One card, its words follow where the person is; it is still one hint.
  *
  * "Seen" is per project and per machine, in localStorage (`inspa.hint.first-edit.<project>`); storage that throws
  * (private window, blocked) just means the hint shows this time and is not remembered.
@@ -23,7 +22,7 @@ import { useLiquid } from "./useLiquid.js";
 
 export const FIRST_EDIT_HINT = "Click anything in your app, then change it in the inspector.";
 /** The hint's first line while the frames are pictures: how to get into a screen before an edit can happen. */
-export const STEP_IN_HINT = "Click a screen, then press F to go in.";
+export const STEP_IN_HINT = "Double-click a screen, or click it and press F, to go in.";
 const KEY_PREFIX = "inspa.hint.first-edit.";
 
 export function hintKey(project: string): string {

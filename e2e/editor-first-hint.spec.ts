@@ -7,6 +7,8 @@
 //   4. An inspector edit (spacing X on a status pill) is a first landed edit too: the hint goes.
 //   5. While the frames are pictures (zoomed out under 40%) the hint first says how to go into a screen; click the
 //      screen and F goes in, and the same hint then says how to edit (audit #1727).
+//   6. Zoomed out to pictures, a double-click on the screen focuses it and the camera flies in (E04 FR-1): the overlay
+//      no longer hovers, selects or enters the picture's elements (#1770).
 import { type ChildProcess, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +22,7 @@ const WORKSPACE = {
   flows: [],
 };
 const HINT = "Click anything in your app, then change it in the inspector.";
-const STEP_IN = "Click a screen, then press F to go in.";
+const STEP_IN = "Double-click a screen, or click it and press F, to go in.";
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -207,4 +209,67 @@ test("zoomed out to pictures, the hint first says how to go in; click the screen
   await page.mouse.up();
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
   await expect(hint).toHaveAttribute("data-step", "edit");
+});
+
+test("zoomed out to pictures, a double-click on the screen focuses it and flies in, as F does (E04 FR-1, #1770)", async ({ page }) => {
+  await open(page);
+  const hint = page.getByTestId("editor-first-edit-hint");
+  const canvas = page.locator(".ed-canvas");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // ⌘− until the frame is its snapshot tile (15 to 40%), not yet a block.
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+Minus");
+    await expect(canvas).toHaveAttribute("data-lod", "snapshot", { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+  const body = page.locator('[data-frame="s2"] .ed-frame');
+  await expect(body).toHaveAttribute("data-detail", "snapshot");
+  await expect(hint).toHaveAttribute("data-step", "step-in");
+  await expect(hint).toContainText(STEP_IN);
+
+  const frame = page.locator('[data-testid="editor-frame"][data-frame="s2"]');
+  let box = await frame.boundingBox();
+  await expect
+    .poll(async () => {
+      const prev = box;
+      box = await frame.boundingBox();
+      return !!prev && !!box && prev.x === box.x && prev.y === box.y && prev.width === box.width;
+    })
+    .toBe(true);
+  if (!box) throw new Error("no frame on the canvas");
+  const zoomBefore = await page.getByTestId("editor-world").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+  expect(zoomBefore).toBeLessThan(0.4);
+
+  // A picture has no elements under the pointer: no element hover (it used to outline App), and a click selects the
+  // screen itself, not an element in it.
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx - 20, cy - 20);
+  await page.mouse.move(cx, cy);
+  await page.waitForTimeout(200);
+  await expect(page.getByTestId("editor-hover")).toBeHidden();
+  await page.mouse.click(cx, cy);
+  await expect(frame).toHaveAttribute("data-selected", "");
+  await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+
+  // The double-click focuses the screen and the camera flies to it; nothing is entered.
+  await page.mouse.dblclick(cx, cy);
+  await expect(frame).toHaveAttribute("data-focused", "", { timeout: 10_000 });
+  await expect(canvas).toHaveAttribute("data-lod", "live", { timeout: 10_000 });
+  await expect(body).toHaveAttribute("data-detail", "live");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+  await expect(hint).toHaveAttribute("data-step", "edit", { timeout: 10_000 });
+  const zoomAfter = await page.getByTestId("editor-world").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+  expect(zoomAfter).toBeGreaterThanOrEqual(0.4);
+  await page.screenshot({ path: test.info().outputPath("dblclick-focused.png") });
+
+  // Live again, the app's elements are under the pointer once more: hovering the title outlines it.
+  await expect(page.frameLocator("iframe.ed-app").locator("h1")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(async () => {
+    const m = await middle(page, "h1");
+    await page.mouse.move(5, 450);
+    await page.mouse.move(m.x, m.y);
+    await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
 });
