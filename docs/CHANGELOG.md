@@ -5,7 +5,7 @@ What changed for people using inspa, one section per day (UTC).
 ## 2026-12-12
 
 - **Bring back what you didn't pick:** an option you passed over in a ×3 can be brought back, or picked instead of the winner, each as one undo step. Explorations now outlive the session, listed under Earlier explorations, and a mix keeps every option as a rejected draft you can return to.
-- **Drafts get closer to code:** drafts speak your repo's tokens, and Make it real snaps them onto those tokens and tells you what it left. Drawn layers get handles, snapping and smart guides, can carry hover and press motion that plays live, and undoing Make it real puts the drawing back.
+- **Drafts get closer to code:** drafts speak your project's tokens, and Make it real snaps them onto those tokens and tells you what it left. Drawn layers get handles, snapping and smart guides, can carry hover and press motion that plays live, and undoing Make it real puts the drawing back.
 - **Motion in the inspector:** a Motion section edits transitions, easing and state styles, pins a state such as Press to see it live, and writes the result into your CSS, CSS modules, Tailwind or inline styles.
 - **Tokens and components:** inspa reads and writes Tailwind v4, CSS variables and token JSON without churning your files, shows where each token is used, and a component catalogue lists every component's props, variants and the screens that use it.
 - **History and the inspector explain themselves:** scrubbing History edges and pictures the frame that changed and dims the rest, and the inspector says how many elements an edit will change and where they are used.
