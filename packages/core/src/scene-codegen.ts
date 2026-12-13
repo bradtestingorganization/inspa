@@ -17,6 +17,7 @@
  */
 import { type Layer, type Layout, type Scene, type Style, type ValueRef, isCanvasOnly, isSafeHref, ROOT } from "@inspa/protocol";
 import { type DraftLayoutNode, type DraftPlacement, inferDraftLayout } from "./draft-layout.js";
+import type { DraftMotion, DraftSceneMotion } from "./draft-scene.js";
 
 export type MakeRealFormat = "tsx" | "html";
 
@@ -31,6 +32,12 @@ export interface MakeRealOptions {
   tokens?: ReadonlyArray<{ name: string; value: string }>;
   /** Where the files go, relative to the project root. */
   dir?: string;
+  /**
+   * The drawing's motion, layer id → its transition and hover, press, focus and enter states (`readDraftMotion`;
+   * MO-4 / DX-13). HTML gets the rules beside each layer's class rule; TSX gets a sibling CSS module, since states can't
+   * live in an inline style. Durations and easings use the project's motion tokens where one has the same value.
+   */
+  motion?: Readonly<DraftSceneMotion>;
 }
 
 export interface MadeRealFile {
@@ -104,6 +111,88 @@ interface Ctx {
   imports: Map<string, string>;
 }
 
+/** The rules a layer's motion adds: declarations for its own rule, then state rules and an enter keyframe. */
+interface MotionRules {
+  /** `transition` and `animation`, merged into the layer's own rule. */
+  base: Css;
+  /** `:hover`, `:active`, `:focus-visible` → declarations. */
+  states: Array<[string, Array<[string, string]>]>;
+  /** The enter keyframe's `from` declarations (its name is the layer's class plus `-enter`). */
+  enter?: Array<[string, string]>;
+}
+
+const STATE_PSEUDO: Array<[keyof DraftMotion["states"], string]> = [
+  ["hover", ":hover"],
+  ["active", ":active"],
+  ["focusVisible", ":focus-visible"],
+];
+const TIME = /^(\d*\.?\d+)(ms|s)$/;
+const EASING_VALUE = /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|(cubic-bezier|steps|linear)\(.*\))$/;
+const normEasing = (v: string) => v.replace(/\s+/g, "").toLowerCase();
+
+/** The project's motion tokens: a duration (`150ms`) or an easing, by value → `var(--token)`. */
+function motionTokens(tokens: MakeRealOptions["tokens"]): { durations: Map<number, string>; easings: Map<string, string> } {
+  const durations = new Map<number, string>();
+  const easings = new Map<string, string>();
+  for (const t of tokens ?? []) {
+    const v = t.value.trim();
+    const time = TIME.exec(v);
+    if (time) {
+      const ms = Number(time[1]) * (time[2] === "s" ? 1000 : 1);
+      if (!durations.has(ms)) durations.set(ms, tokenVar(t.name));
+    } else if (EASING_VALUE.test(v) && !easings.has(normEasing(v))) easings.set(normEasing(v), tokenVar(t.name));
+  }
+  return { durations, easings };
+}
+
+/** A state value that is a token, a keyword or a plain number is on-token; a raw colour or length is not. */
+const onToken = (v: string) => v.includes("var(") || /^[a-z-]+$/i.test(v) || /^-?\d*\.?\d+$/.test(v);
+
+/** A layer's motion as CSS, durations and easings on the project's motion tokens, raw values counted as off-token. */
+function motionRules(ctx: Ctx, layer: string, motion: DraftMotion, enterName: string): MotionRules {
+  const { durations, easings } = motionTokens(ctx.opts.tokens);
+  const time = (ms: number, field: string) => {
+    const tok = durations.get(ms);
+    if (tok) return tok;
+    // A project with no duration tokens has nothing to snap to: a raw time is only off-token where tokens exist.
+    if (durations.size) ctx.offToken.push({ layer, field, value: `${ms}ms` });
+    return `${ms}ms`;
+  };
+  const ease = (e: string, field: string) => {
+    const tok = easings.get(normEasing(e));
+    if (tok || e.includes("var(")) return tok ?? e;
+    if (easings.size) ctx.offToken.push({ layer, field, value: e });
+    return e;
+  };
+  const base: Css = {};
+  if (motion.transition.length) {
+    base.transition = motion.transition
+      .map((t) => [t.property, time(t.durationMs, "transition.duration"), ease(t.easing, "transition.easing"), ...(t.delayMs ? [time(t.delayMs, "transition.delay")] : [])].join(" "))
+      .join(", ");
+  }
+  const decls = (state: string, list: DraftMotion["states"]["hover"]): Array<[string, string]> =>
+    (list ?? []).map((d) => {
+      if (!onToken(d.value)) ctx.offToken.push({ layer, field: `${state}.${d.prop}`, value: d.value });
+      return [d.prop, d.value];
+    });
+  const states: MotionRules["states"] = [];
+  for (const [state, pseudo] of STATE_PSEUDO) {
+    const list = decls(state, motion.states[state]);
+    if (list.length) states.push([pseudo, list]);
+  }
+  const out: MotionRules = { base, states };
+  const enter = decls("enter", motion.states.enter);
+  if (enter.length) {
+    const t = motion.transition[0];
+    base.animation = `${enterName} ${time(t?.durationMs ?? 200, "enter.duration")} ${ease(t?.easing ?? "ease-out", "enter.easing")} both`;
+    out.enter = enter;
+  }
+  return out;
+}
+
+const hasMotion = (m: DraftMotion | undefined): m is DraftMotion =>
+  !!m && (m.transition.length > 0 || Object.values(m.states).some((d) => (d?.length ?? 0) > 0));
+
 /** A value as CSS; a raw one is counted as off-token. Bare numbers are px where `px` says so. */
 function val(ctx: Ctx, layer: string, field: string, v: ValueRef | undefined, px = false): string | undefined {
   if (!v) return undefined;
@@ -142,9 +231,16 @@ function size(l: Layer, absolute: boolean): Css {
 
 /** A node in the output tree: an element with a style and children, or text. */
 type Node =
-  | { tag: string; css: Css; attrs: Record<string, string | number | boolean | undefined>; children: Node[]; component?: false }
-  | { tag: string; css: Css; attrs: Record<string, unknown>; children: Node[]; component: true }
+  | { tag: string; css: Css; attrs: Record<string, string | number | boolean | undefined>; children: Node[]; component?: false; motion?: Motioned }
+  | { tag: string; css: Css; attrs: Record<string, unknown>; children: Node[]; component: true; motion?: Motioned }
   | { text: string };
+
+/** A layer that has motion: its id and name (the class it gets) and the motion itself. */
+interface Motioned {
+  layer: string;
+  name?: string;
+  motion: DraftMotion;
+}
 
 const el = (tag: string, css: Css, children: Node[] = [], attrs: Record<string, string | number | boolean | undefined> = {}): Node => ({
   tag,
@@ -267,6 +363,13 @@ function textNode(ctx: Ctx, l: Extract<Layer, { kind: "text" }>, absolute: boole
 const SAFE_SRC = /^(https?:\/\/|\.{0,2}\/(?!\/)|data:image\/(png|jpe?g|gif|webp);)/i;
 
 function layerNode(ctx: Ctx, l: Layer, absolute: boolean): Node {
+  const node = layerShape(ctx, l, absolute);
+  const motion = ctx.opts.motion?.[l.id];
+  if ("tag" in node && hasMotion(motion)) node.motion = { layer: l.id, ...(l.name ? { name: l.name } : {}), motion };
+  return node;
+}
+
+function layerShape(ctx: Ctx, l: Layer, absolute: boolean): Node {
   switch (l.kind) {
     case "frame":
       return frameNode(ctx, l, absolute, false);
@@ -323,33 +426,72 @@ function jsxStyle(css: Css): string {
 
 const ATTR_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-function toJsx(n: Node, depth: number): string {
+/** Where TSX puts layers with motion: one CSS module beside the screen (states can't live in an inline style). */
+interface MotionModule {
+  rules: string[];
+  used: Set<string>;
+  rulesFor: (m: Motioned, cls: string) => MotionRules;
+}
+
+const declLines = (decls: Array<[string, string]>, pad: string) => decls.map(([p, v]) => `${pad}${p}: ${v};`).join("\n");
+
+/** A CSS module class for a layer: its name in camelCase (`Pay button` → `payButton`), never repeated. */
+function moduleClass(mod: MotionModule, m: Motioned): string {
+  const base = componentName(m.name, "Layer");
+  const camel = base[0]!.toLowerCase() + base.slice(1);
+  let name = camel;
+  for (let i = 2; mod.used.has(name); i++) name = `${camel}${i}`;
+  mod.used.add(name);
+  return name;
+}
+
+function toJsx(n: Node, depth: number, mod?: MotionModule): string {
   const pad = "  ".repeat(depth);
   if ("text" in n) return n.text ? `${pad}{${JSON.stringify(n.text)}}` : "";
   const attrs = Object.entries(n.attrs)
     .filter(([k, v]) => v !== undefined && ATTR_NAME.test(k))
     .map(([k, v]) => (v === true ? ` ${k}` : ` ${k}=${jsxValue(v)}`))
     .join("");
-  const open = `${pad}<${n.tag}${attrs}${jsxStyle(n.css)}`;
-  const kids = n.children.map((c) => toJsx(c, depth + 1)).filter(Boolean);
+  let style = jsxStyle(n.css);
+  if (n.motion && mod) {
+    // The whole style moves into the module: an inline style would win over the :hover rule.
+    const cls = moduleClass(mod, n.motion);
+    const m = mod.rulesFor(n.motion, `${cls}Enter`);
+    const block = [`.${cls} {\n${declLines(Object.entries({ ...n.css, ...m.base }).map(([k, v]) => [kebab(k), cssValue(k, v)]), "  ")}\n}`];
+    for (const [pseudo, decls] of m.states) block.push(`.${cls}${pseudo} {\n${declLines(decls, "  ")}\n}`);
+    if (m.enter) block.push(`@keyframes ${cls}Enter {\n  from {\n${declLines(m.enter, "    ")}\n  }\n}`);
+    mod.rules.push(block.join("\n\n"));
+    style = ` className={styles.${cls}}`;
+  }
+  const open = `${pad}<${n.tag}${attrs}${style}`;
+  const kids = n.children.map((c) => toJsx(c, depth + 1, mod)).filter(Boolean);
   if (!kids.length) return `${open} />`;
   return `${open}>\n${kids.join("\n")}\n${pad}</${n.tag}>`;
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+const cssValue = (k: string, v: string | number): string => (typeof v === "number" && !["opacity", "fontWeight", "flex"].includes(k) ? `${v}px` : String(v));
+
 function cssText(css: Css): string {
   return Object.entries(css)
-    .map(([k, v]) => `${kebab(k)}: ${typeof v === "number" && !["opacity", "fontWeight", "flex"].includes(k) ? `${v}px` : v};`)
+    .map(([k, v]) => `${kebab(k)}: ${cssValue(k, v)};`)
     .join(" ");
 }
 
-function toHtml(n: Node, depth: number, rules: string[], cls: string): string {
+function toHtml(n: Node, depth: number, rules: string[], cls: string, rulesFor?: MotionModule["rulesFor"]): string {
   const pad = "  ".repeat(depth);
   if ("text" in n) return n.text ? `${pad}${esc(n.text)}` : "";
   const name = `${cls}-${rules.length}`;
-  const css = cssText(n.css);
-  if (css) rules.push(`.${name} { ${css} }`);
+  const m = n.motion && rulesFor ? rulesFor(n.motion, `${name}-enter`) : undefined;
+  const css = cssText(m ? { ...n.css, ...m.base } : n.css);
+  if (css) {
+    // A layer's motion sits beside its class rule, in one entry, so the classes after it keep their names.
+    const block = [`.${name} { ${css} }`];
+    for (const [pseudo, decls] of m?.states ?? []) block.push(`.${name}${pseudo} { ${declLines(decls, "").split("\n").join(" ")} }`);
+    if (m?.enter) block.push(`@keyframes ${name}-enter { from { ${declLines(m.enter, "").split("\n").join(" ")} } }`);
+    rules.push(block.join("\n"));
+  }
   const tag = n.component ? "div" : n.tag;
   const attrs = n.component
     ? ` data-component="${esc(n.tag)}"`
@@ -360,7 +502,7 @@ function toHtml(n: Node, depth: number, rules: string[], cls: string): string {
   const label = n.component ? String((n.attrs as Record<string, unknown>).label ?? (n.attrs as Record<string, unknown>).children ?? n.tag) : "";
   const open = `${pad}<${tag}${css ? ` class="${name}"` : ""}${attrs}>`;
   if (["img"].includes(tag)) return open;
-  const kids = n.children.map((c) => toHtml(c, depth + 1, rules, cls)).filter(Boolean);
+  const kids = n.children.map((c) => toHtml(c, depth + 1, rules, cls, rulesFor)).filter(Boolean);
   if (label) kids.push(`${pad}  ${esc(label)}`);
   if (!kids.length) return `${open}</${tag}>`;
   return `${open}\n${kids.join("\n")}\n${pad}</${tag}>`;
@@ -399,7 +541,10 @@ export function makeRealFromScene(scene: Scene, opts: MakeRealOptions = {}): Mak
     for (let i = 2; used.has(name); i++) name = `${componentName(frame.name, "Screen")}${i}`;
     used.add(name);
     const ctx: Ctx = { scene, opts, offToken: result.offToken, untidy: result.untidy, imports: new Map() };
+    const rulesFor = (m: Motioned, enterName: string) => motionRules(ctx, m.layer, m.motion, enterName);
     const tree = frameNode(ctx, frame, false, true);
+    const topMotion = opts.motion?.[frame.id];
+    if ("tag" in tree && hasMotion(topMotion)) tree.motion = { layer: frame.id, ...(frame.name ? { name: frame.name } : {}), motion: topMotion };
     const header = `Made real by inspa from the drawn frame "${frame.name ?? frame.id}" (E16 › DR-9). From here it is code: edit it as code.`;
     if (format === "tsx") {
       const bySource = new Map<string, string[]>();
@@ -409,23 +554,27 @@ export function makeRealFromScene(scene: Scene, opts: MakeRealOptions = {}): Mak
       }
       const imports = [...bySource].map(([src, names]) => `import { ${names.join(", ")} } from ${JSON.stringify(src)};`);
       const file = `${dir}/${name}.tsx`;
+      const mod: MotionModule = { rules: [], used: new Set(), rulesFor };
+      const jsx = toJsx(tree, 2, mod);
+      if (mod.rules.length) imports.push(`import styles from "./${name}.module.css";`);
       const content = [
         `// ${header}`,
         ...imports,
         ...(imports.length ? [""] : []),
         `export default function ${name}() {`,
         "  return (",
-        toJsx(tree, 2),
+        jsx,
         "  );",
         "}",
         "",
       ].join("\n");
       result.files.push({ path: file, content });
+      if (mod.rules.length) result.files.push({ path: `${dir}/${name}.module.css`, content: `/* ${header} */\n${mod.rules.join("\n\n")}\n` });
       result.screens.push({ id: frame.id, component: name, file });
     } else {
       const rules: string[] = [];
       const cls = kebab(name).replace(/^-/, "");
-      const body = toHtml(tree, 1, rules, cls);
+      const body = toHtml(tree, 1, rules, cls, rulesFor);
       const file = `${dir}/${name}.html`;
       result.files.push({
         path: file,
