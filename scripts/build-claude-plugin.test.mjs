@@ -44,6 +44,15 @@ describe("Claude Code plugin build (#1479)", () => {
     const problems = checkPluginShape(out);
     expect(problems).toEqual([expect.stringMatching(/not inspa mcp/), expect.stringMatching(/skills\/inspa\/SKILL\.md/)]);
   });
+
+  it("catches this machine's Node and checkout paths in .mcp.json or a hook (the plugin runs on other machines; ON-7b)", () => {
+    const out = assemblePlugin(initFiles, meta);
+    const local = ["/usr/bin/node", "/home/me/inspa/packages/cli/bin/inspa.js"];
+    out[".mcp.json"] = JSON.stringify({ mcpServers: { inspa: { command: local[0], args: [local[1], "mcp"] } } });
+    const hook = { type: "command", command: `${local.join(" ")} hook pre-shell --agent claude` };
+    out["hooks/hooks.json"] = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook] }] } });
+    expect(checkPluginShape(out)).toEqual([expect.stringMatching(/not inspa mcp/), expect.stringMatching(/PreToolUse hook runs .*, not inspa hook/)]);
+  });
 });
 
 describe(".mcpb manifest (#1479)", () => {

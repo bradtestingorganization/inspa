@@ -71,6 +71,15 @@
     "perf": ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json", "e2e/perf-stats.mjs", "e2e/canvas-screens.mjs"],
     "open-run-routers": ["e2e/fixtures/react-router-app/**", "e2e/fixtures/no-router-app/**"],
     "screen-routers": ["e2e/fixtures/next-app-routes/**", "e2e/fixtures/next-pages-routes/**", "e2e/fixtures/tanstack-router-routes/**"],
-    "token-fixtures": ["e2e/fixtures/tokens-*/**"]
+    "token-fixtures": ["e2e/fixtures/tokens-*/**"],
+    "fixture-page-errors": ["packages/ui/src/**", "examples/**", "e2e/*.ts"],
+    "fixture-page-errors-routers": [
+      "e2e/fixtures/react-router-app/**",
+      "e2e/fixtures/no-router-app/**",
+      "e2e/fixtures/next-app-routes/**",
+      "e2e/fixtures/next-pages-routes/**",
+      "e2e/fixtures/tanstack-router-routes/**",
+      "e2e/page-errors.ts"
+    ]
   }
 }

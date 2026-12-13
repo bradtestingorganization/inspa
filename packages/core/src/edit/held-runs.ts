@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { writeFileAtomic } from "../atomic-write.js";
 import type { AskFirstReason } from "../guardrails/ask-first.js";
-import { repoPaths } from "./git.js";
+import { isGeneratedOutput, repoPaths } from "./git.js";
 
 export const RUN_REF_PREFIX = "refs/inspa/runs/";
 const SUBJECT = "inspa: held run";
@@ -268,12 +268,14 @@ export async function readHeldRun(root: string, id: string): Promise<HeldRunInfo
 /**
  * Approve: write the held step back to the files and drop its ref. Throws `conflict` (nothing written) when one of
  * its files is no longer as it was before the step. The caller records the session step from `info.step`.
+ * Dev-server and build output (`.next/`, `dist/`, `node_modules/`…, #1715) is neither checked nor written: a run held
+ * before those were left out of an edit's files can carry a log that has moved on since, and must still land.
  */
 export async function landHeldRun(root: string, id: string): Promise<{ info: HeldRunInfo; files: string[] }> {
   const { top, prefix } = await repoPaths(root);
   const { ref, sha, info } = await heldCommit(top, id);
   const base = `${sha}^`;
-  const todo = (await changes(top, base, sha)).filter((c) => c.path.startsWith(prefix));
+  const todo = (await changes(top, base, sha)).filter((c) => c.path.startsWith(prefix) && !isGeneratedOutput(c.path.slice(prefix.length)));
   const now = await treeWith(
     top,
     base,

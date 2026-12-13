@@ -44,7 +44,12 @@ export const CostCapSchema = z.number().positive().max(10_000);
  * would answer an unknown agent with "Unrecognized key: <the key>", quoting the request back (#1572). Core refuses an
  * unknown agent itself, with a sentence that names only the agents it knows.
  */
-const costCapsOf = <T extends z.ZodType>(cap: T) => z.object({ claude: cap.optional(), openai: cap.optional(), fake: cap.optional() });
+const costCapsOf = <T extends z.ZodType>(cap: T) =>
+  z.object({
+    claude: cap.optional(),
+    openai: cap.optional(),
+    fake: cap.optional(),
+  });
 
 /** The most lanes a project may allow (core `MAX_LANES`); the Settings toggle turns lanes on at 3. */
 export const MAX_LANES = 8;
@@ -165,6 +170,11 @@ export const McpStatusReplySchema = z.object({
   configured: z.array(z.string()),
   /** The command an agent runs to start it, to show and copy. */
   command: z.string(),
+  /**
+   * The line that adds it to Claude Code, to show and copy (C10): `claude mcp add inspa -- <command>`, from the
+   * same ON-7 helper, so it says `inspa mcp` once the inspa command is on PATH (ON-7b, #1671). Optional: older daemons.
+   */
+  addCommand: z.string().optional(),
 });
 
 export const getMcpStatusCommand = defineCommand({
@@ -205,7 +215,9 @@ export const getFeedbackCrashCommand = defineCommand({
   path: "/api/feedback/crash",
   summary: "The daemon's last uncaught error as a crash report (redacted stack), offered once: the next call answers null.",
   request: NoRequestSchema,
-  response: z.object({ crash: FeedbackReportSchema.extend({ at: z.string() }).nullable() }),
+  response: z.object({
+    crash: FeedbackReportSchema.extend({ at: z.string() }).nullable(),
+  }),
 });
 
 export const feedbackUrlCommand = defineCommand({
@@ -271,7 +283,11 @@ export const AgentProviderSchema = z.discriminatedUnion("kind", [
       .regex(/^[\w.@+-]{1,64}$/)
       .optional(),
   }),
-  z.object({ kind: z.literal("vertex"), projectId: z.string().regex(/^[a-z0-9][a-z0-9.:-]{1,62}[a-z0-9]$/), region: RegionSchema }),
+  z.object({
+    kind: z.literal("vertex"),
+    projectId: z.string().regex(/^[a-z0-9][a-z0-9.:-]{1,62}[a-z0-9]$/),
+    region: RegionSchema,
+  }),
   z.object({
     kind: z.literal("azure-openai"),
     /** `https://<resource>.openai.azure.com`, with no user, query or fragment. */
@@ -457,13 +473,21 @@ export const saveRecipeCommand = defineCommand({
     scope: RecipeScopeSchema.optional(),
     checks: z.array(RecipeCheckSchema).optional(),
   }),
-  response: z.object({ recipes: z.array(ListedRecipeSchema), file: z.literal("inspa.config.json") }),
+  response: z.object({
+    recipes: z.array(ListedRecipeSchema),
+    file: z.literal("inspa.config.json"),
+  }),
 });
 
 // ---------------------------------------------------------------------------------------------------------------
 // The canvas layout
 
-const box = { x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() };
+const box = {
+  x: z.number(),
+  y: z.number(),
+  w: z.number().positive(),
+  h: z.number().positive(),
+};
 const point = z.object({ x: z.number(), y: z.number() });
 /** Core `NAME`: a theme, data state or state name. */
 const StateNameSchema = z.string().regex(/^[\w.-]{1,64}$/);
@@ -492,7 +516,11 @@ export const WorkspaceSectionSchema = z.object({
 });
 
 /** Screens to present in order (core `WorkspaceFlow`). */
-export const WorkspaceFlowSchema = z.object({ id: z.string().min(1), name: z.string(), screens: z.array(z.string()) });
+export const WorkspaceFlowSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  screens: z.array(z.string()),
+});
 
 /** A component drawn as a grid of its variants (core `WorkspaceComponent`). */
 export const WorkspaceComponentSchema = z.object({
@@ -506,7 +534,13 @@ export const WorkspaceComponentSchema = z.object({
 /** A mark on a sketch (core `WorkspaceMark`). */
 export const WorkspaceMarkSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pen"), points: z.array(point).min(2) }),
-  z.object({ kind: z.literal("box"), x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() }),
+  z.object({
+    kind: z.literal("box"),
+    x: z.number(),
+    y: z.number(),
+    w: z.number().nonnegative(),
+    h: z.number().nonnegative(),
+  }),
   z.object({ kind: z.literal("arrow"), from: point, to: point }),
   z.object({ kind: z.literal("note"), at: point, text: z.string().min(1) }),
 ]);
@@ -541,7 +575,11 @@ export const getWorkspaceCommand = defineCommand({
   path: "/api/workspace",
   summary: "The canvas layout. `fresh` on the first run (no file yet, the default layout); `warning` when an unreadable file was moved aside.",
   request: NoRequestSchema,
-  response: z.object({ workspace: WorkspaceSchema, warning: z.string().optional(), fresh: z.literal(true).optional() }),
+  response: z.object({
+    workspace: WorkspaceSchema,
+    warning: z.string().optional(),
+    fresh: z.literal(true).optional(),
+  }),
 });
 
 export const putWorkspaceCommand = defineCommand({
@@ -554,7 +592,12 @@ export const putWorkspaceCommand = defineCommand({
     /** Missing is read as 1. */
     schemaVersion: z.union([z.literal(1), z.literal(2)]).optional(),
     /** A preset screen may leave out its size: it gets the preset's. */
-    screens: z.array(WorkspaceScreenSchema.extend({ w: box.w.optional(), h: box.h.optional() })),
+    screens: z.array(
+      WorkspaceScreenSchema.extend({
+        w: box.w.optional(),
+        h: box.h.optional(),
+      }),
+    ),
   }),
   response: z.object({ workspace: WorkspaceSchema }),
 });
@@ -573,7 +616,13 @@ export const AppRouteSchema = z.object({
   file: z.string(),
   line: z.number(),
   /** The component that draws it (SR-1): project-relative file, line and name. Unset when unresolved. */
-  page: z.object({ file: z.string(), line: z.number(), component: z.string().optional() }).optional(),
+  page: z
+    .object({
+      file: z.string(),
+      line: z.number(),
+      component: z.string().optional(),
+    })
+    .optional(),
   /** Layout files that wrap the page, shared with sibling routes, outer first. */
   layouts: z.array(z.string()).optional(),
 });
@@ -586,7 +635,10 @@ export const appRoutesCommand = defineCommand({
   summary:
     "The app's routes for the Pages tab: from its router config, file routes or nav links, or each page of an HTML/CSS project. `none` with no project root.",
   request: NoRequestSchema,
-  response: z.object({ router: z.enum(["react-router", "file-routes", "links", "none"]), routes: z.array(AppRouteSchema) }),
+  response: z.object({
+    router: z.enum(["react-router", "file-routes", "links", "none"]),
+    routes: z.array(AppRouteSchema),
+  }),
 });
 
 export const addRouteCommand = defineCommand({
@@ -596,7 +648,11 @@ export const addRouteCommand = defineCommand({
   path: "/api/routes/add",
   summary:
     "Make a page a route of the app (SR-5): add a <Route> + import, a route object + import, or an RR 7 routes.ts entry, as one session step. A file router needs no write (`changed: false`). Refuses duplicates, unnamed dynamic segments and hand-rolled routers.",
-  request: z.object({ route: z.string(), file: z.string(), component: z.string() }),
+  request: z.object({
+    route: z.string(),
+    file: z.string(),
+    component: z.string(),
+  }),
   response: z.object({
     ok: z.literal(true),
     changed: z.boolean(),

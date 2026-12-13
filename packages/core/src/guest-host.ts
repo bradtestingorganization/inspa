@@ -32,7 +32,7 @@ import { EnqueueRunsRequestSchema, GuestCommandEnvelopeSchema } from "@inspa/pro
 import type { RunAuthor, RunRecord, RunScheduler, RunWork } from "./agent/scheduler.js";
 import { resolveInsideRoot } from "./context.js";
 import { readAgentControls, type AgentControls } from "./controls.js";
-import type { DrawnMark } from "./agent/types.js";
+import type { DrawnMark } from "@inspa/agents";
 import { admitGuestCommand, type GuestAdmission, type GuestAuthor, type GuestCommandEnvelope, type GuestRefusal } from "./guests.js";
 
 /** What the daemon's `work` builder gets for one guest run. */
