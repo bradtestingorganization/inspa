@@ -330,6 +330,7 @@ export {
   CRASH_TOAST,
   CRASH_TOAST_ACTION,
   type CrashReportsChoice,
+  type FeedbackOpened,
   type FeedbackReportView,
   type FeedbackStart,
 } from "./feedback/feedback.js";

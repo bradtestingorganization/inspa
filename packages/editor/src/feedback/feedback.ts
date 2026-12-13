@@ -119,3 +119,47 @@ export async function offerCrash(
   show(CRASH_TOAST, { label: CRASH_TOAST_ACTION, run: () => openSheet({ crash: report }) });
   return true;
 }
+
+/** What a crashed frame puts in "What happened": the same words from its card's Send report and from the toast. */
+export function frameCrashDoing(name: string, message: string): string {
+  return `The screen ${name} crashed: ${message}`;
+}
+
+/** The part of a frame's facts a frame crash offer reads (`FrameFacts` in ../frames/facts.ts). */
+export interface FrameCrashFact {
+  status: { kind: string; message?: string };
+  fix?: "trying" | "tried";
+}
+
+/**
+ * Frame crashes to offer (FB-2): each frame whose status turned crashed, once per frame and message (`offered` keeps the
+ * keys and is updated). A draft frame the agent is still trying its one fix on (FR-8) waits until that fix is done.
+ * Pure: the caller shows the toast.
+ */
+export function frameCrashesToOffer(
+  frames: Readonly<Record<string, FrameCrashFact>>,
+  nameOf: (id: string) => string,
+  offered: Set<string>,
+): FeedbackStart[] {
+  const out: FeedbackStart[] = [];
+  for (const [id, f] of Object.entries(frames)) {
+    if (f.status.kind !== "crashed" || f.fix === "trying") continue;
+    const message = f.status.message ?? "";
+    const key = `${id}\n${message}`;
+    if (offered.has(key)) continue;
+    offered.add(key);
+    out.push({ doing: frameCrashDoing(nameOf(id), message) });
+  }
+  return out;
+}
+
+/**
+ * What Open in GitHub did (the host's `openFeedback`): `copied` when the diagnostics were too long for a link, so the
+ * form's diagnostics box says "paste here" and inspa put them on the clipboard on the click (FB-3's length guard).
+ */
+export interface FeedbackOpened {
+  copied?: boolean;
+}
+
+/** The sheet's line after a long report: the form asks for a paste, and this says where the text is. */
+export const PASTE_LINE = "The diagnostics were too long for a link, so inspa put them on your clipboard. Paste them into the form's diagnostics box.";

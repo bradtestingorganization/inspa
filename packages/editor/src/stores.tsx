@@ -50,7 +50,7 @@ export interface EditorCommands {
   /** The daemon's last crash, offered once (`GET /api/feedback/crash`); null when there is none to offer. */
   loadCrash?: () => Promise<import("./feedback/feedback.js").FeedbackReportView | null>;
   /** Open in GitHub: redact again, build the issue link (`POST /api/feedback/url`) and open it in the browser. Sends nothing else. */
-  openFeedback?: (title: string, body: string) => Promise<void>;
+  openFeedback?: (title: string, body: string) => Promise<void | import("./feedback/feedback.js").FeedbackOpened>;
   quit?: () => void;
   /**
    * The project popover (SH-9): switch to a recent project, open a folder. A folder dropped on the window (E12 SF-8)

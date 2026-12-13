@@ -7,14 +7,20 @@
 import { useEffect, useMemo, useState } from "react";
 import "./feedback.css";
 import { Sheet } from "../sheets/Sheet.js";
-import { useCommands, useSession, useViewApi } from "../stores.js";
+import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
+import { useFramesStore } from "../frames/facts.js";
 import { toast } from "../surfaces/toasts.js";
 import {
   composeFeedback,
   diagnosticsOf,
   doingOf,
+  frameCrashesToOffer,
   offerCrash,
+  readCrashReports,
   setFeedbackStart,
+  PASTE_LINE,
+  CRASH_TOAST,
+  CRASH_TOAST_ACTION,
   takeFeedbackStart,
   type FeedbackReportView,
   type FeedbackStart,
@@ -33,6 +39,7 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
   const [diagnostics, setDiagnostics] = useState(() => (crash ? diagnosticsOf(crash.body) : ""));
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (crash || !c.loadFeedback) return;
@@ -59,7 +66,8 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
     if (busy || !c.openFeedback) return;
     setBusy(true);
     try {
-      await c.openFeedback(issue.title, issue.body);
+      const opened = await c.openFeedback(issue.title, issue.body);
+      setCopied(Boolean(opened && opened.copied));
       setSent(true);
     } catch (e) {
       setFailed((e as Error).message || "Could not open GitHub");
@@ -142,6 +150,11 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
             Opened in your browser. Nothing is posted until you submit it there.
           </span>
         )}
+        {sent && copied && (
+          <span className="ed-quiet" role="status" data-testid="feedback-pasted">
+            {PASTE_LINE}
+          </span>
+        )}
       </div>
     </Sheet>
   );
@@ -149,12 +162,29 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
 
 /**
  * The crash toast (FB-2): on mount and each time inspa comes back after it was gone (the daemon restarted), asks once
- * for a crash to offer. Ask: "inspa hit a problem · Send report"; Never: nothing. Renders nothing.
+ * for a crash to offer, and watches the frames for one that crashes. Ask: "inspa hit a problem · Send report"; Never:
+ * nothing. Renders nothing.
  */
 export function CrashOffer() {
   const c = useCommands();
   const view = useViewApi();
   const gone = useSession((s) => Boolean(s.banners?.disconnected));
+  const frames = useFramesStore();
+  const doc = useDocApi();
+  // A frame crash (FB-2): with Ask, the same toast once per frame and error, opening the sheet on the frame's error.
+  // Read at each change, so a choice of Never made after mount holds; nothing is asked of the daemon.
+  useEffect(() => {
+    if (!c.loadFeedback) return;
+    const offered = new Set<string>();
+    const nameOf = (id: string) => doc.getState().frames.find((f) => f.id === id)?.name ?? "this screen";
+    const check = () => {
+      if (readCrashReports() === "never") return;
+      for (const start of frameCrashesToOffer(frames.getState().frames, nameOf, offered))
+        toast(CRASH_TOAST, { action: { label: CRASH_TOAST_ACTION, run: () => openFeedbackSheet(view, start) } });
+    };
+    check();
+    return frames.subscribe(check);
+  }, [c, view, frames, doc]);
   useEffect(() => {
     if (gone) return;
     void offerCrash(

@@ -14,6 +14,7 @@ import type { Frame } from "../doc.js";
 import type { Depth } from "../session.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { openFeedbackSheet } from "../feedback/FeedbackSheet.js";
+import { frameCrashDoing } from "../feedback/feedback.js";
 import { COMING_SOON } from "./commands.js";
 import { useBuildFact, useFrameCommands, useFrameFacts, type FrameStatusFact } from "./facts.js";
 import { registerFrameChip } from "./FrameHeader.js";
@@ -106,7 +107,7 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => openFeedbackSheet(view, { doing: `The screen ${f.name} crashed: ${status.message}` })}
+                  onClick={() => openFeedbackSheet(view, { doing: frameCrashDoing(f.name, status.message) })}
                   data-testid="editor-frame-status-report"
                 >
                   Send report

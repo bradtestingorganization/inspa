@@ -86,12 +86,22 @@ export function leftoverCommands(
           } else open(url);
           return;
         }
-        const out = (await r.json()) as { url?: string; error?: string };
+        const out = (await r.json()) as { url?: string; clipboard?: string | null; error?: string };
         if (!r.ok || !out.url) throw new Error(out.error ?? `inspa could not build the link (${r.status})`);
+        // FB-3's length guard: diagnostics too long for a link come back as `clipboard`, and the form's diagnostics box
+        // says to paste them. Copied here, still inside the person's click, before the tab is pointed at the form.
+        let copied = false;
+        if (typeof out.clipboard === "string" && out.clipboard) {
+          copied = await navigator.clipboard.writeText(out.clipboard).then(
+            () => true,
+            () => false,
+          );
+        }
         if (tab) {
           tab.opener = null;
           tab.location.href = out.url;
         } else open(out.url);
+        return { copied };
       } catch (e) {
         tab?.close();
         throw e;
