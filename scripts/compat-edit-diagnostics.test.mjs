@@ -1,7 +1,7 @@
 // What a real-world app's direct edit records when no file got the new text (#969): the Inspa server's answer to the
 // text edit, so a red cell says whether the edit was never sent, refused, or written and missed.
 import { describe, expect, it } from "vitest";
-import { isTextApi, serverSaid, textAnswer } from "./compat/lib/measure.mjs";
+import { isTextApi, serverSaid, textAnswer, whyNoField } from "./compat/lib/measure.mjs";
 
 describe("a direct edit no file got: what the Inspa server said (#969)", () => {
   const text = { api: "/api/text", status: 200, editable: true };
@@ -44,6 +44,7 @@ describe("the direct edit's trace: one entry per answer to /api/text or /api/tex
       status: 200,
       src: "app/routes/_marketing/index.tsx:32:3#rev.mark",
       usage: "app/root.tsx:223:6",
+      lookup: "inspector",
       tokens: true,
       editable: false,
     });
@@ -65,5 +66,32 @@ describe("the direct edit's trace: one entry per answer to /api/text or /api/tex
     const answer = textAnswer({ t: 1, url: `${base}/api/text-edit`, status: 200, body: { ok: true }, headers: tokenHeader });
     expect(answer).toEqual({ t: 1, api: "/api/text-edit", status: 200, tokens: true });
     expect(serverSaid([answer])).toBe("");
+  });
+});
+
+describe("a double-click that left no text edit field: which side stopped (#1874)", () => {
+  const base = "http://127.0.0.1:4100";
+  const read = (t, body, status = 200) => textAnswer({ t, url: `${base}/api/text?src=ui/global-nav.tsx:28:11`, status, body });
+  const lookup = (t, body, status = 200) => textAnswer({ t, url: `${base}/api/text?src=ui/global-nav.tsx:28:11&text=Playground`, status, body });
+  it("tells the direct edit's lookup (the page's words) from the Inspector's read", () => {
+    expect(lookup(1, { editable: true }).lookup).toBe("direct-edit");
+    expect(read(1, { editable: true }).lookup).toBe("inspector");
+  });
+  it("says the editor never looked the text up when only the Inspector read it (next-app-router-playground, run 49039381179)", () => {
+    const why = " (the editor never looked the text up after the double-click)";
+    expect(whyNoField([], 100)).toBe(why);
+    expect(whyNoField([read(1121, { editable: true }), read(20211, { editable: true })], 100)).toBe(why);
+    // A lookup from before this gesture is not this gesture's.
+    expect(whyNoField([lookup(50, { editable: true })], 100)).toBe(why);
+  });
+  it("names the server's refusal or its no", () => {
+    const refused = lookup(200, { ok: false, reason: "stale-source", why: "no-token", error: "No token." }, 409);
+    expect(whyNoField([refused], 100)).toBe(" (the text lookup was refused: 409 stale-source (no-token): No token.)");
+    expect(whyNoField([lookup(200, { editable: false })], 100)).toBe(" (the server said the text can't be edited in place)");
+  });
+  it("says the frame made nothing editable when the server said yes", () => {
+    expect(whyNoField([read(150, { editable: true }), lookup(200, { editable: true })], 100)).toBe(
+      " (the server said editable, but the frame made nothing editable)",
+    );
   });
 });

@@ -117,7 +117,7 @@ export async function openScreen(page, route, { deadline }) {
         last = box;
       }
     }
-    await frameEl.dblclick({ timeout: 10_000 });
+    await dblclickClear(page, frameEl);
     await live.waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
     // The flight has landed when the screen's box holds still: an Escape mid-flight flies the camera back.
     const landed = async () => {
@@ -146,6 +146,42 @@ export async function openScreen(page, route, { deadline }) {
   const zoom = await zoomNow();
   return { selector, matched: found.matched, screens: found.count, zoom: zoom === null ? null : `${zoom}%` };
 }
+/**
+ * Double-click the frame `body` where nothing of the editor covers it. At an overview zoom a screen is a few dozen
+ * pixels, and the editor's popovers can sit over it: on a second start the pages bar ("/posts/$postId/deep needs an
+ * example") covers the first screens of a saved layout, so Playwright's double-click on the centre waits on "intercepts
+ * pointer events" until it times out (#1610, tanstack-start-basic). Pick the first point of the box, centre first, that
+ * belongs to the frame; with none, pan the canvas down (a wheel over the canvas, as a person scrolls) and look again.
+ */
+export async function dblclickClear(page, body, { timeout = 10_000 } = {}) {
+  const until = Date.now() + timeout;
+  for (let pans = 0; ; pans++) {
+    await body.waitFor({ state: "visible", timeout: Math.max(1000, until - Date.now()) });
+    const position = await body
+      .evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const steps = [0.5, 0.25, 0.75, 0.1, 0.9];
+        for (const fy of steps)
+          for (const fx of steps) {
+            const x = r.left + r.width * fx;
+            const y = r.top + r.height * fy;
+            const hit = document.elementFromPoint(x, y);
+            if (hit && (hit === el || el.contains(hit) || hit.contains(el))) return { x: x - r.left, y: y - r.top };
+          }
+        return null;
+      })
+      .catch(() => null);
+    if (position) return body.dblclick({ position, timeout: Math.max(1000, until - Date.now()) });
+    if (pans >= 3 || Date.now() >= until) return body.dblclick({ timeout: Math.max(1000, until - Date.now()) });
+    // Covered all over: move the camera so the frame comes out from under the popover. The wheel goes on the canvas
+    // beside the left islands, away from the screens, which sit in the middle at an overview zoom.
+    const view = page.viewportSize() ?? { width: 1440, height: 900 };
+    await page.mouse.move(Math.round(view.width * 0.15), Math.round(view.height * 0.6));
+    await page.mouse.wheel(0, -Math.round(view.height * 0.25));
+    await sleep(250);
+  }
+}
+
 /**
  * Wait for the editor's first-open link scan to end (#1007, #1230), `until` at most, and return how long it took (ms).
  * On a fresh project the editor asks each page for its links in one hidden frame (packages/ui/src/editor2/hostPages.ts,
@@ -320,6 +356,10 @@ export function textAnswer({ t, url, status, body, headers = {} }) {
     const q = new URL(url).searchParams;
     if (q.get("src")) asked.src = q.get("src").slice(0, 160);
     if (q.get("usage")) asked.usage = q.get("usage").slice(0, 160);
+    // `lookup`: whose read this is. The direct edit's (the editor's useDirectEdit, once the frame's overlay offered the
+    // text) sends the words on the page (`&text=`); the Inspector's selection read does not (#1874: the two 200s in
+    // next-app-router-playground's trace were the Inspector's, and the direct edit never looked its text up).
+    asked.lookup = q.has("text") ? "direct-edit" : "inspector";
   }
   const answer = {
     t,
@@ -343,6 +383,22 @@ export function serverSaid(answers) {
   if (!edit) return " (the editor sent the Inspa server no text edit)";
   if (edit.status >= 400) return ` (the Inspa server answered ${edit.status}${edit.reason ? ` ${edit.reason}` : ""}${edit.error ? `: ${edit.error}` : ""})`;
   return "";
+}
+
+/**
+ * Why a double-click left no text edit field in the app frame, from what the Inspa server was asked after it
+ * (`answers` as `textAnswer` records them, `since` the gesture's time). The editor only makes the element editable once
+ * the direct edit's own lookup (`GET /api/text` with the page's words) said yes, so a red cell says which side stopped:
+ * the editor never looked the text up (the frame never offered it, #1874), the server refused or said no, or the server
+ * said yes and the frame still made nothing editable.
+ */
+export function whyNoField(answers, since) {
+  const lookup = answers.filter((a) => a.api === "/api/text" && a.lookup === "direct-edit" && a.t >= since).at(-1);
+  if (!lookup) return " (the editor never looked the text up after the double-click)";
+  if (lookup.status >= 400)
+    return ` (the text lookup was refused: ${lookup.status}${lookup.reason ? ` ${lookup.reason}` : ""}${lookup.why ? ` (${lookup.why})` : ""}${lookup.error ? `: ${lookup.error}` : ""})`;
+  if (lookup.editable !== true) return " (the server said the text can't be edited in place)";
+  return " (the server said editable, but the frame made nothing editable)";
 }
 
 export async function measure({
@@ -844,8 +900,8 @@ export async function measure({
           out.edit.startMs = Date.now() - pressed;
           break;
         }
-        if (gesture === 2) throw editing;
-        log("the double-click did not start a text edit; trying once more");
+        if (gesture === 2) throw new Error(`${editing.message}${whyNoField(answers, pressed)}`);
+        log(`the double-click did not start a text edit${whyNoField(answers, pressed)}; trying once more`);
         await page.keyboard.press("Escape").catch(() => {});
       }
       await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
