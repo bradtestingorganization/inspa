@@ -26,6 +26,8 @@ import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { makeScreenPage, type MadePage } from "../modes/screenPages.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
+import { sectionTakesAsk } from "../modes/sectionTakes.js";
+import { makeSectionTakes } from "../modes/sectionTakesHost.js";
 
 /** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
 export function agentConnected(setup: AgentSetup | null): boolean {
@@ -306,6 +308,9 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     // SR-3: the page the frame shows now (Interact followed a link): prompts are about it, until Keep makes it the route.
     const route = p.landed?.startsWith("/") ? p.landed : frame.route;
     const screen = { name: frame.name, route };
+    // DX-14 (#1601): ×3 on a shared HTML section asks for three HTML takes of the section's own file, not page variants.
+    const takes = sectionTakesAsk(p, route);
+    if (takes) return makeSectionTakes(takes, p.target.section!, runs, fail);
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
     if (el)
