@@ -10,6 +10,7 @@ import {
   rejectedChip,
   screenDraftFrame,
   shownDraftFrames,
+  sketchNameOf,
   stateNameOf,
 } from "./draftFrames.js";
 import { gitWordsIn } from "./shell.js";
@@ -131,6 +132,25 @@ describe("a take explored from a screen pinned to a state (DX-11, #1539)", () =>
   it("keeps the ask's name for the default state or no screen", () => {
     expect(stateNameOf(explore({ parent: { route: "/invoices" } }))).toBeUndefined();
     expect(stateNameOf(explore({ parent: null }))).toBeUndefined();
+    expect(exploreDraftFrame(explore(), { showDrafts: false }).name).toBe("Stat-first, two cards");
+  });
+});
+
+describe("a draft made from a sketch says what it was made from (#1795)", () => {
+  const sketch = (asked: string) =>
+    explore({
+      id: "sketch-ab12",
+      intent: {
+        asked,
+        references: ["From your sketch: 1 box, 1 text, 1 note", "Box 1: a placeholder block 240×120 with Card", 'Text: "Total due", drawn as text'],
+      },
+    });
+  it("names its frame from the sketch, with the take's letter in a set", () => {
+    expect(exploreDraftFrame(sketch('make this: 1 box, 1 text, notes: "bold"'), { showDrafts: false }).name).toBe("From your sketch: 1 box, 1 text, 1 note");
+    expect(sketchNameOf(sketch('make this: 1 box, 1 text (take B)'))).toBe("From your sketch: 1 box, 1 text, 1 note · B");
+  });
+  it("leaves any other draft's name to its ask", () => {
+    expect(sketchNameOf(explore())).toBeUndefined();
     expect(exploreDraftFrame(explore(), { showDrafts: false }).name).toBe("Stat-first, two cards");
   });
 });

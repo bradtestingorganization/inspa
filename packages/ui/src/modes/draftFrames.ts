@@ -106,7 +106,7 @@ export function exploreDraftFrame(record: ExploreDraftRecord, opts: { showDrafts
   const take = record.files.find((f) => /\.tsx$/.test(f)) ?? record.files[0];
   const frame: DraftFrame = {
     id: `explore:${record.id}`,
-    name: stateNameOf(record) ?? (nameOf(record.intent.asked) || titleOf(record.id)),
+    name: stateNameOf(record) ?? sketchNameOf(record) ?? (nameOf(record.intent.asked) || titleOf(record.id)),
     src: opts.src ?? null,
     facts: { kind: "explore", file: take ? `inspa/drafts/${record.id}/${take}` : `inspa/drafts/${record.id}` },
     hidden: !!rejected && !opts.showDrafts,
@@ -125,6 +125,18 @@ export function stateNameOf(record: Pick<ExploreDraftRecord, "parent" | "intent"
   if (!record.parent || !state) return undefined;
   const take = /\(take ([A-Z])\)\s*$/.exec(record.intent.asked)?.[1];
   return [routeLabel(record.parent.route), state, ...(take ? [take] : [])].join(" · ");
+}
+
+/**
+ * #1795 (PF-Explore OV-12 / FR-16): a draft made from a sketch says what it was made from, "From your sketch: 1 box,
+ * 1 text, 1 note" (the first of its intent's references, as the sketch-drafts route writes them), with its take's
+ * letter when it is one of a set. Undefined for any other draft.
+ */
+export function sketchNameOf(record: Pick<ExploreDraftRecord, "intent">): string | undefined {
+  const from = record.intent.references?.find((r) => r.startsWith("From your sketch: "));
+  if (!from) return undefined;
+  const take = /\(take ([A-Z])\)\s*$/.exec(record.intent.asked)?.[1];
+  return take ? `${from} · ${take}` : from;
 }
 
 export interface DraftFramesInput {

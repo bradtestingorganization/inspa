@@ -287,6 +287,76 @@ test.describe("Make this on a drawing", () => {
     await page.screenshot({ path: info.outputPath("make-this-made.png") });
   });
 
+  // #1795 (PF-Explore OV-12 / FR-16): the draft keeps what you drew. A box, the text "Total due" under it and a sticky
+  // note beside them: the draft draws a placeholder block and the text in the same layout, lists the note as an
+  // instruction (never drawn), and says "From your sketch: 1 box, 1 text, 1 note" with each mark's reading.
+  test("a box, a text and a note: the draft shows the block and the text as drawn, the note as an instruction", async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await open(page);
+    const before = await drafts(page);
+    const s1b = (await page.locator('[data-frame="s1"]').boundingBox())!;
+    const x0 = s1b.x + s1b.width + 30;
+    const y0 = s1b.y + 200;
+    await page.keyboard.press("r");
+    await drag(page, [x0, y0], [x0 + 130, y0 + 70]);
+    await page.keyboard.press("t");
+    await page.mouse.click(x0 + 2, y0 + 110);
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("Total due");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("n");
+    await drag(page, [x0, y0 + 160], [x0 + 110, y0 + 230]);
+    await page.keyboard.type("make the total bold");
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("v");
+    await expect(layers(page)).toHaveCount(3);
+    // Pick all three with a marquee from the empty canvas above-left of them.
+    await drag(page, [x0 - 12, y0 - 12], [x0 + 140, y0 + 240]);
+    await expect(page.locator("[data-layer][data-selected]")).toHaveCount(3);
+    const replied = page.waitForResponse((r) => r.url().endsWith("/api/sketch-drafts") && r.request().method() === "POST", { timeout: 60_000 });
+    await makeThis(page).click();
+    const sent = (await replied).request().postDataJSON() as { marks: Array<{ kind: string; text?: string }> };
+    expect(sent.marks.map((m) => m.kind).sort()).toEqual(["box", "note", "text"]);
+    await expect(page.getByTestId("editor-toast").filter({ hasText: "From your sketch: 1 box, 1 text, 1 note" })).toBeVisible({ timeout: 30_000 });
+    const made = (await drafts(page)).filter((d) => !before.some((b) => b.id === d.id)) as Array<Rec & { intent?: { asked?: string; references?: string[] } }>;
+    expect(made).toHaveLength(1);
+    expect(made[0]!.intent?.references).toEqual([
+      "From your sketch: 1 box, 1 text, 1 note",
+      expect.stringMatching(/^Box 1: a placeholder block 1\d\d×\d\d with \w+$/),
+      'Text: "Total due", drawn as text',
+      'Note: "make the total bold", an instruction (not drawn)',
+    ]);
+    const frame = page.locator(`[data-frame="explore:${made[0]!.id}"]`);
+    await expect(frame).toHaveCount(1, { timeout: 30_000 });
+    await page.screenshot({ path: info.outputPath("make-this-keeps-drawing-toast.png") });
+    // Bring the draft into view (fit all, then focus it): an offscreen frame is culled and loads nothing.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+!");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    const fb = (await frame.boundingBox())!;
+    await page.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2);
+    await page.keyboard.press("f");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    await resting(frame);
+    // The frame says what it was made from (its header reads the sketch, not the route's ask).
+    await expect(frame).toHaveAttribute("data-frame-name", "From your sketch: 1 box, 1 text, 1 note");
+    // The draft draws the block, then the text under it, and never the note.
+    const inside = frame.frameLocator("iframe.ed-app");
+    const block = inside.locator('[data-sketch="box"]');
+    const text = inside.locator('[data-sketch="text"]');
+    await expect(block).toHaveCount(1, { timeout: 30_000 });
+    await expect(text).toHaveText("Total due");
+    await expect(inside.getByText("make the total bold")).toHaveCount(0);
+    const [bb, tb] = [(await block.boundingBox())!, (await text.boundingBox())!];
+    expect(tb.y, "the text sits under the block, as drawn").toBeGreaterThanOrEqual(bb.y + bb.height - 1);
+    expect(bb.width / bb.height, "the block keeps the drawn box's shape").toBeGreaterThan(1.4);
+    await page.screenshot({ path: info.outputPath("make-this-keeps-drawing-light.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(text).toHaveText("Total due");
+    await page.screenshot({ path: info.outputPath("make-this-keeps-drawing-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
+  });
+
   test("a rectangle over the Invoices screen: the draft's parent is /invoices", async ({ page }) => {
     test.setTimeout(90_000);
     await open(page);
