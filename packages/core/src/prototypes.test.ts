@@ -390,6 +390,88 @@ describe("makeDraftPage on a react-router app", () => {
   });
 });
 
+describe("Make it real on the nightly's real-world app shapes (#1736)", () => {
+  const put = (f: string, data: string) => {
+    mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+    writeFileSync(path.join(root, f), data);
+  };
+  const text = (f: string) => readFileSync(path.join(root, f), "utf8");
+  // The nightly's recorded one-heading draft.
+  const heading = () => put("inspa/drafts/pricing/A.tsx", "export default function Draft() {\n  return <h1>Pricing plans</h1>;\n}\n");
+  const rootLayout = "export default function App() {\n  return <Outlet />;\n}\n";
+
+  it("React Router 7 with flatRoutes (forge42 base-stack): the page in app/routes/ is the route, no router or test file is touched", () => {
+    put("app/root.tsx", rootLayout);
+    put("app/routes.ts", 'import { flatRoutes } from "@react-router/fs-routes"\n\nexport default flatRoutes({ ignoredRouteFiles: ["**/*.test.{ts,tsx}"] })\n');
+    put("app/routes/_index.tsx", "export default function Index() {\n  return <p>Home</p>;\n}\n");
+    const setup = 'import { Route, Routes } from "react-router";\nexport const stub = <Routes><Route path="/" element={<p />} /></Routes>;\n';
+    put("tests/setup.browser.tsx", setup);
+    heading();
+    const routesTs = text("app/routes.ts");
+    const made = makeDraftPage(root, { name: "Pricing", draft: "pricing" });
+    expect(made).toMatchObject({ route: "/pricing", file: "app/routes/pricing.tsx", router: "file-routes" });
+    expect(made.routerFile).toBeUndefined();
+    expect(made.files).toEqual(["app/routes/pricing.tsx"]);
+    expect(text("app/routes/pricing.tsx")).toContain("<h1>Pricing plans</h1>");
+    expect(text("app/routes.ts")).toBe(routesTs);
+    expect(text("tests/setup.browser.tsx")).toBe(setup);
+    expect(existsSync(path.join(root, "pages"))).toBe(false);
+  });
+
+  it("React Router 7 with autoRoutes (epic-stack): the page in app/routes/, nothing else written", () => {
+    put("app/root.tsx", rootLayout);
+    put(
+      "app/routes.ts",
+      "import { type RouteConfig } from '@react-router/dev/routes'\nimport { autoRoutes } from 'react-router-auto-routes'\n\nexport default autoRoutes({ ignoredRouteFiles: ['.*'] }) satisfies RouteConfig\n",
+    );
+    put("app/routes/_marketing/index.tsx", "export default function Index() {\n  return <p>Home</p>;\n}\n");
+    heading();
+    const made = makeDraftPage(root, { name: "Pricing", draft: "pricing" });
+    expect(made).toMatchObject({ file: "app/routes/pricing.tsx", router: "file-routes", files: ["app/routes/pricing.tsx"] });
+  });
+
+  it("React Router 7 with route() config: the page in app/routes/ and one route() entry in app/routes.ts", () => {
+    put("app/root.tsx", rootLayout);
+    put(
+      "app/routes.ts",
+      'import { index, route, type RouteConfig } from "@react-router/dev/routes";\n\nexport default [\n  index("routes/home.tsx"),\n  route("about", "routes/about.tsx"),\n] satisfies RouteConfig;\n',
+    );
+    put("app/routes/home.tsx", "export default function Home() {\n  return <p>Home</p>;\n}\n");
+    put("app/routes/about.tsx", "export default function About() {\n  return <p>About</p>;\n}\n");
+    const before = text("app/routes.ts");
+    const made = makeDraftPage(root, { name: "Pricing" });
+    expect(made).toMatchObject({ file: "app/routes/pricing.tsx", routerFile: "app/routes.ts", files: ["app/routes/pricing.tsx", "app/routes.ts"] });
+    const after = text("app/routes.ts");
+    expect(after).toContain('route("pricing", "routes/pricing.tsx")');
+    expect(after.replace(/\n\s*route\("pricing", "routes\/pricing\.tsx"\),/, "")).toBe(before);
+  });
+
+  it("TanStack file routes with the router plugin (tanstack start, shadcn-admin): the page serves through createFileRoute, the tree is left to the plugin", () => {
+    put("vite.config.ts", 'import { tanstackRouter } from "@tanstack/router-plugin/vite";\nexport default { plugins: [tanstackRouter()] };\n');
+    put("src/routes/__root.tsx", 'import { createRootRoute } from "@tanstack/react-router";\nexport const Route = createRootRoute({});\n');
+    put("src/routes/index.tsx", 'import { createFileRoute } from "@tanstack/react-router";\nexport const Route = createFileRoute("/")({ component: () => <p /> });\n');
+    put("src/routeTree.gen.ts", "// generated\n");
+    heading();
+    const made = makeDraftPage(root, { name: "Pricing", draft: "pricing" });
+    expect(made).toMatchObject({ file: "src/routes/pricing.tsx", files: ["src/routes/pricing.tsx"] });
+    const page = text("src/routes/pricing.tsx");
+    expect(page).toContain('export const Route = createFileRoute("/pricing")({ component: Draft });');
+    expect(page).toContain('import { createFileRoute } from "@tanstack/react-router";');
+    expect(page).toContain("<h1>Pricing plans</h1>");
+    expect(page).not.toMatch(/export default/);
+    expect(text("src/routeTree.gen.ts")).toBe("// generated\n");
+  });
+
+  it("an app with no router (excalidraw) refuses before writing anything", () => {
+    put("package.json", '{"dependencies":{"react":"19.0.0"}}');
+    put("src/App.tsx", "export default function App() {\n  return <canvas />;\n}\n");
+    heading();
+    expect(() => makeDraftPage(root, { name: "Pricing", draft: "pricing" })).toThrow(expect.objectContaining({ reason: "no-router" }));
+    expect(existsSync(path.join(root, "src/pages"))).toBe(false);
+    expect(existsSync(path.join(root, "pages"))).toBe(false);
+  });
+});
+
 describe("makeDraftPage with existing: Make it a page on a placeholder route (#1462)", () => {
   beforeEach(() => {
     cpSync(fixture, root, { recursive: true });
