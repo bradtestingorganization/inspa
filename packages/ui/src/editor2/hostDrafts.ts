@@ -1137,7 +1137,20 @@ function blankCommands(api: InspaApi, refresh: () => void): NonNullable<FrameCom
         if (!res.ok) return null;
         const b = (await res.json()) as { designSystem?: { source?: string; components?: unknown[]; tokens?: unknown[] } };
         const d = b.designSystem;
-        return d ? { source: d.source === "starter" ? "starter" : "repo", components: d.components?.length ?? 0, tokens: d.tokens?.length ?? 0 } : null;
+        if (!d) return null;
+        // The lists Start exploring seeds the draft with (#1794): well-formed entries only, from untrusted JSON.
+        const str = (o: unknown, k: string) =>
+          o && typeof o === "object" && typeof (o as Record<string, unknown>)[k] === "string" ? ((o as Record<string, unknown>)[k] as string) : null;
+        const components = (d.components ?? []).flatMap((c) => (str(c, "name") && str(c, "file") ? [{ name: str(c, "name")!, file: str(c, "file")! }] : []));
+        const tokens = (d.tokens ?? []).flatMap((t) =>
+          str(t, "name") && str(t, "value") !== null ? [{ name: str(t, "name")!, value: str(t, "value")! }] : [],
+        );
+        return {
+          source: d.source === "starter" ? "starter" : "repo",
+          components: d.components?.length ?? 0,
+          tokens: d.tokens?.length ?? 0,
+          list: { components, tokens },
+        };
       } catch {
         return null;
       }

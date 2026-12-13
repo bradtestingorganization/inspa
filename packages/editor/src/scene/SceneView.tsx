@@ -10,6 +10,16 @@ import "@inspa/kit/wireframe.css";
 import type { Layer, Style, ValueRef } from "@inspa/protocol";
 import type { HostStore } from "./hostStore.js";
 
+/** The app's render of a project component (its Library harness URL), when the host can serve one: the editor sets it. */
+type ProjectSrc = (c: { name: string; file: string }, props: Record<string, string | boolean>) => string | null;
+let projectSrc: ProjectSrc | null = null;
+export function setProjectComponentSrc(f: ProjectSrc | null): void {
+  projectSrc = f;
+}
+
+/** A drawn frame's default name: its tag then says only Sketch. */
+const DEFAULT_FRAME_NAME = "Frame";
+
 /** A token is the project's CSS custom property by its listed name (`--color-accent`; `color-accent` is taken as the same). */
 export const tokenVar = (name: string): string => `var(${name.startsWith("--") ? name : `--${name}`})`;
 const ref = (v: ValueRef | undefined): string | undefined => (!v ? undefined : "token" in v ? tokenVar(v.token) : v.value);
@@ -182,6 +192,19 @@ function Body({ layer }: { layer: Layer }) {
     }
     case "component": {
       const c = WIREFRAME_COMPONENTS.find((x) => x.name === layer.component);
+      // A project component (#1794): the app's own render of it (the Library's harness page), where the host has one.
+      const src =
+        !c && layer.from ? (projectSrc?.({ name: layer.component, file: layer.from }, (layer.props ?? {}) as Record<string, string | boolean>) ?? null) : null;
+      if (src)
+        return (
+          <iframe
+            src={src}
+            title={layer.component}
+            tabIndex={-1}
+            data-scene-component={layer.component}
+            style={{ width: "100%", height: "100%", border: 0, display: "block", pointerEvents: "none", background: "white" }}
+          />
+        );
       if (!c) return <span className="inspa-draft-missing">{layer.component}</span>;
       const C = c.component;
       return (
@@ -235,7 +258,11 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   };
   return (
     <div data-layer={id} data-kind={layer.kind} data-sketch={sketch || undefined} data-selected={selected || undefined} style={style}>
-      {sketch && <span className="ed-sketch-tag">Sketch</span>}
+      {sketch && (
+        <span className="ed-sketch-tag" data-testid="scene-sketch-tag" title={layer.name && layer.name !== DEFAULT_FRAME_NAME ? layer.name : undefined}>
+          {layer.name && layer.name !== DEFAULT_FRAME_NAME ? `Sketch · ${layer.name}` : "Sketch"}
+        </span>
+      )}
       <Body layer={layer} />
       {kids?.map((c) => (
         <Node key={c} store={store} id={c} inFlow={flow} />

@@ -74,7 +74,7 @@ import { registerCommand } from "../composer/commands.js";
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
-import { SceneView } from "./SceneView.js";
+import { SceneView, setProjectComponentSrc } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
 import "./draw-layer.css";
@@ -301,6 +301,13 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       live = false;
     };
   }, [loadDraftMotion, store]);
+
+  // A project component in a drawing renders as the app's own render of it (the Library's harness page, #1794).
+  const cellUrl = commands.system?.cellUrl;
+  useEffect(() => {
+    setProjectComponentSrc(cellUrl ? (c, props) => cellUrl(c, props, null) : null);
+    return () => setProjectComponentSrc(null);
+  }, [cellUrl]);
 
   // The project's tokens as CSS custom properties, so a drawing follows the project's own colours.
   useEffect(() => {

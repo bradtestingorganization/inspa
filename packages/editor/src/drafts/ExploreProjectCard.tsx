@@ -1,17 +1,22 @@
 /**
  * The explore project card (#448; master doc › PF-Explore, P0-12): on a canvas with no screens, a line saying what an
  * explore project starts from (the repo's design system, or the inspa starter kit when there is none) and Start
- * exploring, which makes the first blank draft. Nothing in the project changes until Make it real.
+ * exploring, which draws the explore draft seeded with its components and tokens (#1794). Nothing in the project changes until Make it real.
  */
 import { useEffect, useState } from "react";
 import { useFrameCommands } from "../frames/facts.js";
-import { useViewApi } from "../stores.js";
+import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
+import type { ExploreStart } from "./blank.js";
+import { startExploreFromLibrary } from "./startExplore.js";
 import "./blank-draft.css";
 
 export function ExploreProjectCard() {
   const blank = useFrameCommands().blank;
   const view = useViewApi();
-  const [ds, setDs] = useState<{ source: "repo" | "starter"; components: number; tokens: number } | null>(null);
+  const docApi = useDocApi();
+  const loadComponents = useCommands().panels?.loadComponents;
+  const project = useSession((s) => s.project);
+  const [ds, setDs] = useState<ExploreStart | null>(null);
   useEffect(() => {
     let live = true;
     void blank?.exploreProject?.().then((d) => live && setDs(d));
@@ -32,7 +37,11 @@ export function ExploreProjectCard() {
         type="button"
         className="ip-kit-btn ip-kit-btn--sm"
         data-testid="editor-explore-start"
-        onClick={() => void blank.create!({ x: 0, y: 0 }).then((id) => id && view.getState().select(id))}
+        onClick={() =>
+          ds.list
+            ? void startExploreFromLibrary({ project: (project ?? "").split(/[\\/]/).pop() ?? "", ...ds.list }, loadComponents, docApi, view)
+            : void blank.create!({ x: 0, y: 0 }).then((id) => id && view.getState().select(id))
+        }
       >
         Start exploring
       </button>

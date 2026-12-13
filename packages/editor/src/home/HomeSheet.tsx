@@ -14,6 +14,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileDrop, useFileUploads } from "./FileDrop.js";
 import { useFrameCommands } from "../frames/facts.js";
+import type { ExploreStart } from "../drafts/blank.js";
+import { startExploreFromLibrary } from "../drafts/startExplore.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { Logo } from "../Logo.js";
 import { confirm } from "../surfaces/Overlays.js";
@@ -82,12 +84,6 @@ const START: Array<{ kind: StartCard; title: string; detail: string }> = [
     detail: "Loose ideas from your own components, before any screen exists",
   },
 ];
-
-type ExploreStart = {
-  source: "repo" | "starter";
-  components: number;
-  tokens: number;
-};
 
 /** What an explore project starts from, in plain words (the same line as the empty canvas's card). */
 function exploreFrom(ds: ExploreStart): string {
@@ -286,9 +282,13 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     if (kind === "prompt" || kind === "open" || kind === "explore") return setStart(start === kind ? null : kind);
     c.startNew?.(kind);
   };
+  // Start exploring (#1794): the explore draft, seeded with the design system's components and tokens. With no lists
+  // (an older daemon), a blank draft as before.
   const startExploring = () => {
     onClose();
-    newDraft();
+    const list = explore && explore !== "loading" ? explore.list : undefined;
+    if (!list) return newDraft();
+    void startExploreFromLibrary({ project: (openProject ?? "").split(/[\\/]/).pop() ?? "", ...list }, c.panels?.loadComponents, docApi, view);
   };
   const sendPrompt = async () => {
     const text = promptText.trim();
@@ -939,7 +939,8 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 c.addContext && target
                   ? async (input) => {
                       const { addContext, loadHome } = c;
-                      const added = target.kind === "draft" ? await addContext!(target.id, { ...input, draft: target.id }) : await addContext!(target.id, input);
+                      const added =
+                        target.kind === "draft" ? await addContext!(target.id, { ...input, draft: target.id }) : await addContext!(target.id, input);
                       // The listing again: counts, a draft's "Context · N" and what search can find.
                       if (loadHome) setInfo(await loadHome());
                       return added?.entry;
