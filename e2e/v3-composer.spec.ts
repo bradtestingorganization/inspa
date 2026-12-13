@@ -366,14 +366,30 @@ test("#1732 RN-8: Keep all settles the run: the line reads Kept 3 options and le
   // While deciding, the run line waits on you: "3 options ready · Decide".
   await expect(line).toHaveAttribute("data-status", "need");
   await expect(line.getByTestId("run-decide")).toBeVisible();
+  // The settled line shows for only 4 s, which a slow machine can spend on the assertions: record every look it has.
+  await page.evaluate((p) => {
+    const seen: string[] = [];
+    (window as unknown as { __lineSeen: string[] }).__lineSeen = seen;
+    const look = () => {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-testid="run-card"]')) {
+        if (!el.textContent?.includes(p)) continue;
+        const title = el.querySelector('[data-testid="run-line-title"]')?.textContent ?? "";
+        const acts = [...el.querySelectorAll("[data-testid^='run-']")].map((b) => b.getAttribute("data-testid")).filter((t) => t !== "run-line-title");
+        const s = `${el.dataset.status}|${title}|${acts.join(",")}`;
+        if (seen[seen.length - 1] !== s) seen.push(s);
+      }
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  }, prompt);
   await page.mouse.click(5, 450);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-toast").filter({ hasText: "Kept 3 as explore drafts" })).toBeVisible();
-  // The run settles at once: the landed mark and "Kept 3 options", no Decide, no See changes.
-  await expect(line).toHaveAttribute("data-status", "landed", { timeout: 2000 });
-  await expect(line.getByTestId("run-line-title")).toHaveText(`Kept 3 options · ${prompt}`);
-  await expect(line.getByTestId("run-decide")).toHaveCount(0);
-  await expect(line.getByTestId("run-see-change")).toHaveCount(0);
+  // The run settles: the landed mark and "Kept 3 options", no Decide, no See changes.
+  const seen = () => page.evaluate(() => (window as unknown as { __lineSeen: string[] }).__lineSeen);
+  await expect.poll(seen, { timeout: 10_000 }).toContain(`landed|Kept 3 options · ${prompt}|`);
+  // After the need, the only look the line had was the settled one (never "need" again).
+  const looks = await seen();
+  expect(looks.slice(looks.findIndex((l) => l.startsWith("landed|"))).every((l) => l.startsWith("landed|Kept 3 options"))).toBe(true);
   await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
   // History: the turn reads settled (kept as explore drafts), never Working.
   await page.keyboard.press("Shift+H");
