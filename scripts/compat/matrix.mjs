@@ -261,13 +261,14 @@ export async function realWorldMain(opts, deps = {}) {
           if (!p.ok) record.error = `prompt: ${promptCell(p, { max: Number.POSITIVE_INFINITY })}`;
         }
       }
-      // Make it real (CP-6, #1735): on every app whose routes rendered (canvas entry or not) and whose earlier stages
-      // passed. No wireable router is `n/a`; Inspa not starting is infra (retried); the rest is the drafts lane's.
-      if (record.routes.length && record.routes.every((r) => r.ok) && record.ok && opts.makeReal !== false) {
+      // Make it real (CP-6, #1735): on every app whose routes rendered (canvas entry or not), even when the canvas or
+      // a prompt was red, so its column is never blank for an engine red. No wireable router is `n/a`; Inspa not
+      // starting is infra (retried); the rest is the drafts lane's. An earlier red keeps the row's error.
+      if (record.routes.length && record.routes.every((r) => r.ok) && opts.makeReal !== false) {
         const m = await makeReal(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
         record.makeReal = { ok: m.ok, na: m.na, infra: m.infra, error: m.error, seen: m.seen, ms: m.ms };
-        record.ok = m.ok;
-        if (!m.ok) record.error = `make-real: ${makeRealCell(m, { max: Number.POSITIVE_INFINITY })}`;
+        if (!m.ok && record.ok) record.error = `make-real: ${makeRealCell(m, { max: Number.POSITIVE_INFINITY })}`;
+        record.ok = record.ok && m.ok;
       }
     } catch (err) {
       const why = String(err.message ?? err);

@@ -55,8 +55,10 @@ export function verdict(measured, expected) {
   else if (measured.firstSelectableMs == null) reasons.push("no element became selectable");
   if (measured.sources.total === 0) {
     if (!measured.error) reasons.push("no element was scored");
-  } else if (measured.sources.exact + (measured.sources.refused ?? 0) !== measured.sources.total) reasons.push(`click-to-source ${clickToSource(measured.sources)}`);
-  if (!measured.edit.success && (measured.edit.attempted || !measured.error)) reasons.push(`direct edit failed${measured.edit.error ? `: ${measured.edit.error}` : ""}`);
+  } else if (measured.sources.exact + (measured.sources.refused ?? 0) !== measured.sources.total)
+    reasons.push(`click-to-source ${clickToSource(measured.sources)}`);
+  if (!measured.edit.success && (measured.edit.attempted || !measured.error))
+    reasons.push(`direct edit failed${measured.edit.error ? `: ${measured.edit.error}` : ""}`);
   if (measured.hydration?.length) reasons.push(`the app frame logged ${measured.hydration.length} hydration error(s): ${measured.hydration[0]}`);
   const passed = reasons.length === 0;
   const outcome = expected === "fail" ? (passed ? "unexpected-pass" : "expected-fail") : passed ? "pass" : "fail";
@@ -73,7 +75,11 @@ const seconds = (ms) => (ms == null ? "-" : `${(ms / 1000).toFixed(1)}s`);
 /** One row of the table for a result. */
 export function tableRow(r) {
   const s = r.sources;
-  const edit = !r.edit.attempted ? "not tried" : r.edit.success ? "yes" : `no (file ${r.edit.fileChanged ? "yes" : "no"}, page ${r.edit.pageChanged ? "yes" : "no"})`;
+  const edit = !r.edit.attempted
+    ? "not tried"
+    : r.edit.success
+      ? "yes"
+      : `no (file ${r.edit.fileChanged ? "yes" : "no"}, page ${r.edit.pageChanged ? "yes" : "no"})`;
   const outcome = r.ticket ? `${r.outcome} (#${r.ticket})` : r.outcome;
   return [
     r.fixture,

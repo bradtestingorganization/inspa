@@ -236,7 +236,9 @@ jobs:
                 echo "Reproduce with \`node scripts/compat/matrix.mjs --real-world $APP\`."
                 echo "Close this when a \`compat-real-world\` run on main has $APP green: \`gh workflow run compat-real-world.yml -f apps=$APP\`."
               } > "$BODY"
-              file_bug "compat real-world: $APP failing on main" "$LANE"
+              # The same title as bugTitle in real-world-run.mjs: a Make it real red (drafts) is its own issue.
+              if [ "$LANE" = drafts ]; then TITLE="compat real-world: $APP make it real failing on main"; else TITLE="compat real-world: $APP failing on main"; fi
+              file_bug "$TITLE" "$LANE"
             done
           else
             # No per-app result (the job stopped before the table, or failed outside the apps): one issue for the run.

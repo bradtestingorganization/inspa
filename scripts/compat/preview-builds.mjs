@@ -59,7 +59,11 @@ const isText = (f) => /\.(js|mjs|cjs|html|rsc|json|css)$/.test(f);
 const KINDS = {
   vite: {
     build: (workDir, env) =>
-      spawnSync(process.execPath, [join(workDir, "node_modules", "vite", "bin", "vite.js"), "build", "--outDir", "dist-preview", "--emptyOutDir"], { cwd: workDir, env, encoding: "utf8" }),
+      spawnSync(process.execPath, [join(workDir, "node_modules", "vite", "bin", "vite.js"), "build", "--outDir", "dist-preview", "--emptyOutDir"], {
+        cwd: workDir,
+        env,
+        encoding: "utf8",
+      }),
     output: (workDir) => {
       const all = files(join(workDir, "dist-preview"), isText);
       return { all, client: all.filter((f) => f.endsWith(".js")) };
@@ -67,7 +71,8 @@ const KINDS = {
     clean: (workDir) => rmSync(join(workDir, "dist-preview"), { recursive: true, force: true }),
   },
   next: {
-    build: (workDir, env) => spawnSync(process.execPath, [join(workDir, "node_modules", "next", "dist", "bin", "next"), "build"], { cwd: workDir, env, encoding: "utf8" }),
+    build: (workDir, env) =>
+      spawnSync(process.execPath, [join(workDir, "node_modules", "next", "dist", "bin", "next"), "build"], { cwd: workDir, env, encoding: "utf8" }),
     output: (workDir) => {
       const next = join(workDir, ".next");
       const client = files(join(next, "static"), (f) => f.endsWith(".js"));
@@ -116,10 +121,19 @@ async function runFixture(name, only) {
       const problems = [];
       if (seen.stamped !== s.preview) problems.push(`data-inspa-src ${seen.stamped ? "present" : "absent"}`);
       if (seen.overlay !== s.preview) problems.push(`overlay ${seen.overlay ? "present" : "absent"}`);
-      if ((logLines > 0) !== s.preview) problems.push(`build-log line ${logLines ? "printed" : "missing"}`);
+      if (logLines > 0 !== s.preview) problems.push(`build-log line ${logLines ? "printed" : "missing"}`);
       if (logLines > 1) problems.push(`build-log line printed ${logLines} times`);
       if (seen.leaksRoot) problems.push("client output contains the project's absolute path");
-      rows.push({ fixture: name, scenario: s.name, expect: s.preview, ok: problems.length === 0, why: problems.join("; "), ...seen, logLines, ms: Date.now() - t0 });
+      rows.push({
+        fixture: name,
+        scenario: s.name,
+        expect: s.preview,
+        ok: problems.length === 0,
+        why: problems.join("; "),
+        ...seen,
+        logLines,
+        ms: Date.now() - t0,
+      });
     }
   } finally {
     kind.clean(workDir);
@@ -143,13 +157,17 @@ async function main(argv) {
   console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const r of rows) {
     const size = r.clientBytes === undefined ? "" : `${(r.clientBytes / 1024).toFixed(1)} KB (${(r.clientGzip / 1024).toFixed(1)} KB)`;
-    console.log(`| ${r.fixture} | ${r.scenario} | ${r.expect ? "preview" : "off"} | ${r.stamped ?? ""} | ${r.overlay ?? ""} | ${r.logLines ?? ""} | ${size} | ${r.ok ? "ok" : `FAIL: ${r.why}`} |`);
+    console.log(
+      `| ${r.fixture} | ${r.scenario} | ${r.expect ? "preview" : "off"} | ${r.stamped ?? ""} | ${r.overlay ?? ""} | ${r.logLines ?? ""} | ${size} | ${r.ok ? "ok" : `FAIL: ${r.why}`} |`,
+    );
   }
   for (const fixture of new Set(rows.map((r) => r.fixture))) {
     const off = rows.find((r) => r.fixture === fixture && r.scenario === "no host" && r.ok);
     const on = rows.find((r) => r.fixture === fixture && r.expect && r.ok);
     if (off && on)
-      console.log(`${fixture}: preview mode adds ${((on.clientBytes - off.clientBytes) / 1024).toFixed(1)} KB of client JavaScript (${((on.clientGzip - off.clientGzip) / 1024).toFixed(1)} KB gzipped)`);
+      console.log(
+        `${fixture}: preview mode adds ${((on.clientBytes - off.clientBytes) / 1024).toFixed(1)} KB of client JavaScript (${((on.clientGzip - off.clientGzip) / 1024).toFixed(1)} KB gzipped)`,
+      );
   }
   return rows.every((r) => r.ok) ? 0 : 1;
 }

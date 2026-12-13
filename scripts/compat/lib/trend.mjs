@@ -31,15 +31,20 @@ export function judgeCell(result, budget = {}, cell = null, previous = null) {
   if (!result) return { status: "not-run", required, problems: ["no result: the cell did not run, or the matrix stopped before it"] };
   if (result.outcome === "expected-fail") return { status: "expected-fail", required, problems: [] };
   if (result.outcome === "unexpected-pass") return { status: "unexpected-pass", required, problems: [] };
-  if (result.outcome !== "pass") return { status: "regressed", required, problems: result.reasons?.length ? [...result.reasons] : [`outcome ${result.outcome}`] };
+  if (result.outcome !== "pass")
+    return { status: "regressed", required, problems: result.reasons?.length ? [...result.reasons] : [`outcome ${result.outcome}`] };
   const problems = [];
   const first = result.timings?.firstSelectableMs;
-  if (budget.firstSelectableMs != null && first != null && first > budget.firstSelectableMs) problems.push(`first selectable after ${seconds(first)}, over the ${seconds(budget.firstSelectableMs)} budget`);
+  if (budget.firstSelectableMs != null && first != null && first > budget.firstSelectableMs)
+    problems.push(`first selectable after ${seconds(first)}, over the ${seconds(budget.firstSelectableMs)} budget`);
   const before = previous?.outcome === "pass" ? previous.timings?.firstSelectableMs : null;
   if (budget.maxSlowdown != null && before > 0 && first != null && first > before * budget.maxSlowdown && first > (budget.slowdownFloorMs ?? 0))
-    problems.push(`first selectable after ${seconds(first)}, ${(first / before).toFixed(1)} times the last run's ${seconds(before)} (budget: ${budget.maxSlowdown} times, above ${seconds(budget.slowdownFloorMs ?? 0)})`);
+    problems.push(
+      `first selectable after ${seconds(first)}, ${(first / before).toFixed(1)} times the last run's ${seconds(before)} (budget: ${budget.maxSlowdown} times, above ${seconds(budget.slowdownFloorMs ?? 0)})`,
+    );
   const share = result.sources?.accuracy;
-  if (budget.accuracy != null && share != null && share < budget.accuracy) problems.push(`click-to-source ${accuracy(result.sources)}, under the budget of ${Math.round(budget.accuracy * 100)}%`);
+  if (budget.accuracy != null && share != null && share < budget.accuracy)
+    problems.push(`click-to-source ${accuracy(result.sources)}, under the budget of ${Math.round(budget.accuracy * 100)}%`);
   return { status: problems.length ? "regressed" : "pass", required, problems };
 }
 
@@ -115,7 +120,17 @@ const outcomeWord = (row) => {
  * Returns the rows, the Markdown, and what decides the exit code: `regressions` (required cells and
  * checks that failed), next to `notRequired` (problems that fail nothing) and `unexpectedPasses`.
  */
-export function buildReport({ results, previous = [], hadPreviousRun = previous.length > 0, budgets = {}, plan = null, full = false, checks = [], previousChecks = [], notes = [] }) {
+export function buildReport({
+  results,
+  previous = [],
+  hadPreviousRun = previous.length > 0,
+  budgets = {},
+  plan = null,
+  full = false,
+  checks = [],
+  previousChecks = [],
+  notes = [],
+}) {
   const byId = new Map(results.map((r) => [resultCellId(r), r]));
   const prevById = new Map(previous.map((r) => [resultCellId(r), r]));
   const planned = new Map((plan?.cells ?? []).map((c) => [c.id, c]));
@@ -136,7 +151,13 @@ export function buildReport({ results, previous = [], hadPreviousRun = previous.
     const check = haveChecks.get(id);
     // The report's budgets.json alone says whether a check is required (not the plan's or the record's).
     const required = !checkWaiver(budgets, id);
-    const word = !check ? "not run" : check.skipped ? `skipped: ${check.skipped}` : check.ok ? "ok" : `FAILED (exit ${check.exitCode ?? "none"}${check.timedOut ? ", timed out" : ""})`;
+    const word = !check
+      ? "not run"
+      : check.skipped
+        ? `skipped: ${check.skipped}`
+        : check.ok
+          ? "ok"
+          : `FAILED (exit ${check.exitCode ?? "none"}${check.timedOut ? ", timed out" : ""})`;
     const before = prevChecks.get(id);
     const beforeWord = !before ? null : before.skipped ? "skipped" : before.ok ? "ok" : "failed";
     const nowWord = !check ? "not run" : check.skipped ? "skipped" : check.ok ? "ok" : "failed";
@@ -147,14 +168,22 @@ export function buildReport({ results, previous = [], hadPreviousRun = previous.
   });
 
   const regressions = [
-    ...rows.filter((row) => row.verdict.required && (row.verdict.status === "regressed" || row.verdict.status === "not-run")).map((row) => ({ id: row.id, problems: row.verdict.problems, log: row.result?.log })),
-    ...checkRows.filter((row) => row.failed && row.required).map((row) => ({ id: row.id, problems: [row.check ? `the check failed: ${row.word}` : "the check did not run"], log: row.check?.tail })),
+    ...rows
+      .filter((row) => row.verdict.required && (row.verdict.status === "regressed" || row.verdict.status === "not-run"))
+      .map((row) => ({ id: row.id, problems: row.verdict.problems, log: row.result?.log })),
+    ...checkRows
+      .filter((row) => row.failed && row.required)
+      .map((row) => ({ id: row.id, problems: [row.check ? `the check failed: ${row.word}` : "the check did not run"], log: row.check?.tail })),
   ];
   const notRequired = [
-    ...rows.filter((row) => !row.verdict.required && (row.verdict.status === "regressed" || row.verdict.status === "not-run")).map((row) => ({ id: row.id, problems: row.verdict.problems })),
+    ...rows
+      .filter((row) => !row.verdict.required && (row.verdict.status === "regressed" || row.verdict.status === "not-run"))
+      .map((row) => ({ id: row.id, problems: row.verdict.problems })),
     ...checkRows.filter((row) => row.failed && !row.required).map((row) => ({ id: row.id, problems: [row.word] })),
   ];
-  const unexpectedPasses = rows.filter((row) => row.verdict.status === "unexpected-pass").map((row) => ({ id: row.id, ticket: row.result.ticket ?? null, path: row.result.path ?? row.cell?.path ?? null, mode: row.mode }));
+  const unexpectedPasses = rows
+    .filter((row) => row.verdict.status === "unexpected-pass")
+    .map((row) => ({ id: row.id, ticket: row.result.ticket ?? null, path: row.result.path ?? row.cell?.path ?? null, mode: row.mode }));
   // A cell or check that budgets.json excuses and that passes: its entry can go, or it hides the next real failure.
   const waivedPasses = [
     ...rows.filter((row) => row.verdict.status === "pass" && cellWaiver(budgets, row.id)).map((row) => ({ id: row.id, ...cellWaiver(budgets, row.id) })),
@@ -199,15 +228,19 @@ export function buildReport({ results, previous = [], hadPreviousRun = previous.
     for (const r of notRequired) lines.push(`- \`${r.id}\`: ${r.problems.join("; ")}`);
   }
   if (unexpectedPasses.length) {
-    lines.push("", "**Expected failures that now pass** (take `expected: \"fail\"` and `ticket` off the mode in the fixture's `compat.json`):");
-    for (const u of unexpectedPasses) lines.push(`- \`${u.id}\`${u.ticket ? ` (#${u.ticket})` : ""}${u.path ? `: \`${u.path}/compat.json\`, \`modes.${u.mode}\`` : ""}`);
+    lines.push("", '**Expected failures that now pass** (take `expected: "fail"` and `ticket` off the mode in the fixture\'s `compat.json`):');
+    for (const u of unexpectedPasses)
+      lines.push(`- \`${u.id}\`${u.ticket ? ` (#${u.ticket})` : ""}${u.path ? `: \`${u.path}/compat.json\`, \`modes.${u.mode}\`` : ""}`);
   }
   if (waivedPasses.length) {
     lines.push("", "**Excused in `budgets.json`, and now passing** (delete the entry, so the next failure counts):");
     for (const w of waivedPasses) lines.push(`- \`${w.id}\`${w.ticket ? ` (#${w.ticket})` : ""}: \`scripts/compat/budgets.json\`, \`${w.key}\``);
   }
   if (removed.length) {
-    lines.push("", "**Removed since the last run** (the last full run had them, this one has not: a `compat.json` that is no longer found, or a check taken out):");
+    lines.push(
+      "",
+      "**Removed since the last run** (the last full run had them, this one has not: a `compat.json` that is no longer found, or a check taken out):",
+    );
     for (const id of removed) lines.push(`- \`${id}\``);
   }
   if (!regressions.length) lines.push("", `No required cell regressed (${rows.length} cell(s), ${checkRows.length} check(s)).`);
@@ -215,7 +248,11 @@ export function buildReport({ results, previous = [], hadPreviousRun = previous.
 }
 
 /** The marker that says which marks a flip notice was about, so the same list is not posted twice. */
-export const flipMarker = (unexpectedPasses, waivedPasses = []) => `<!-- compat-flip: ${[...unexpectedPasses, ...waivedPasses].map((u) => u.id).sort().join(",")} -->`;
+export const flipMarker = (unexpectedPasses, waivedPasses = []) =>
+  `<!-- compat-flip: ${[...unexpectedPasses, ...waivedPasses]
+    .map((u) => u.id)
+    .sort()
+    .join(",")} -->`;
 
 // The trend history (#223): since which nightly each cell has not passed. A hosted runner keeps
 // nothing between runs, so the history travels with the results: a run writes it next to its

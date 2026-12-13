@@ -111,12 +111,19 @@ async function main(argv) {
     for (const pm of opts.pms) {
       const app = join(root, pm);
       const started0 = Date.now();
-      let measured = { error: null, sources: { total: 0, exact: 0, lineOnly: 0, skipped: 0, accuracy: null, entries: [] }, edit: { attempted: false, success: false } };
+      let measured = {
+        error: null,
+        sources: { total: 0, exact: 0, lineOnly: 0, skipped: 0, accuracy: null, entries: [] },
+        edit: { attempted: false, success: false },
+      };
       let installMs = null;
       let readyMs = null;
       let inspaLog = "";
       try {
-        cpSync(fixtureDir, app, { recursive: true, filter: (src) => !COPY_SKIP.has(src.split(sep).pop()) && !/(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|compat\.json)$/.test(src) });
+        cpSync(fixtureDir, app, {
+          recursive: true,
+          filter: (src) => !COPY_SKIP.has(src.split(sep).pop()) && !/(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|compat\.json)$/.test(src),
+        });
         for (const [to, from] of Object.entries(modeSpec.files)) cpSync(join(app, from), join(app, to));
         const fixturePkg = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
         writeFileSync(join(app, "package.json"), `${JSON.stringify(tarballAppPackage(fixturePkg, tarballs, pm), null, 2)}\n`);
@@ -164,7 +171,14 @@ async function main(argv) {
         ok: v.ok,
         reasons: v.reasons,
         durationMs: Date.now() - started0,
-        timings: { install: `tarballs (${pm})`, installMs, installCached: false, serverReadyMs: readyMs, firstSelectableMs: measured.firstSelectableMs ?? null, resolutionMs: measured.resolutionMs ?? null },
+        timings: {
+          install: `tarballs (${pm})`,
+          installMs,
+          installCached: false,
+          serverReadyMs: readyMs,
+          firstSelectableMs: measured.firstSelectableMs ?? null,
+          resolutionMs: measured.resolutionMs ?? null,
+        },
         sources: measured.sources,
         edit: measured.edit,
         version,

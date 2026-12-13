@@ -1,37 +1,41 @@
 // Real-world apps, the Make it real stage (CP-6, #1735): once an app's routes rendered, prove the third core flow on
 // it: a drawn draft screen is made real and opens at its new route. The contract with drafts (#1736, DX-18):
 //
-// 1. Start Inspa on the app's dev server (proxy, fake agent), keep a recorded one-heading draft with
-//    `POST /api/explore-drafts`, and make it real with the editor's own route,
-//    `POST /api/explore-drafts/<id>/make-real { to: "route", route: MAKE_REAL_ROUTE }`.
-// 2. Assert (a) a new page file is in the app, (b) at most one other file changed (the router file: none for a file
-//    router), by one entry only (it names the new route and drops at most one line), (c) the route renders with the
-//    draft's heading, (d) one `POST /api/undo` (what ⌘Z sends) puts every file back byte for byte.
+// 1. Put the recorded drawn draft in the app (`inspa/drafts/<DRAFT_NAME>/A.tsx`, the file the editor's draft host
+//    keeps for a drawn screen: one heading), start Inspa on the app's dev server (proxy, fake agent) and make it real
+//    with the editor's own route (hostDrafts.ts `makeDraftReal`):
+//    `POST /api/drafts/make-page { name, route: MAKE_REAL_ROUTE, draft: DRAFT_NAME }`.
+// 2. Assert, reading the reply the way drafts wrote it on #1735 (PR #1950):
+//    (a) one new app file, the page at the reply's `file`;
+//    (b) `routerFile` absent: the app routes by its files (Next app/pages, TanStack with its plugin, RR7 flatRoutes),
+//        so no other file changed; `routerFile` present: that file only changed, by one entry (it names the new route
+//        and drops at most one line);
+//    (c) the route renders the draft's heading;
+//    (d) one `POST /api/undo` (what ⌘Z sends) puts every app file back byte for byte.
 //
-// An app whose routes inspa can't wire answers make-real with the product's own refusal (`reason: "no-router"`, or the
-// sentence route-wire.ts / prototypes.ts write): that is `n/a (no router)`, never red. Which apps are wireable is the
-// product's answer, not a table here: vite-react covers both an app with no router (excalidraw) and one with TanStack
-// file routes (shadcn-admin).
+// A 422 `no-router` ("This app's routes aren't in a file inspa can edit", or core's "no router config inspa can
+// read") is `n/a (no router)`, never red: nothing was written. Which apps are wireable is the product's answer, not a
+// table here.
 //
 // Generated route trees (`routeTree.gen.ts`) are left out of (b): the TanStack router plugin rewrites them whenever a
 // route file appears, so they are not the router file the designer would read.
 //
 // Failures: Inspa not starting is infrastructure (`infra: true`, matrix.mjs retries the app once and reports it as
-// infra); anything after Inspa answered is the product's (drafts lane), never retried. Every file the stage changed is
-// put back when it ends, pass or fail: the checkout is cached and reused by the next run.
+// infra); anything after Inspa answered is the product's (drafts lane), never retried. Every file the stage changed
+// is put back when it ends, pass or fail, the recorded draft too: the checkout is cached and reused by the next run.
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { loadPlaywright, startInspa, stopInspa } from "./measure.mjs";
 import { changedSources, restoreSources, snapshotSources } from "./real-world-prompt.mjs";
 
 /** The route the draft is made real at, and the heading it carries. */
 export const MAKE_REAL_ROUTE = "/inspa-nightly-cp6";
 export const MAKE_REAL_HEADING = "Inspa nightly made this real";
-/** The recorded draft: one screen with one heading, as the editor keeps a drawn one. */
-export const RECORDED_DRAFT = {
-  intent: { asked: "A screen with one heading (nightly CP-6)" },
-  files: {
-    "A.tsx": `export default function NightlyScreen() {\n  return <h1>${MAKE_REAL_HEADING}</h1>;\n}\n`,
-  },
-};
+/** The recorded drawn draft: its name under `inspa/drafts/`, the screen's name, and its one file (one heading). */
+export const DRAFT_NAME = "inspa-nightly-cp6";
+export const SCREEN_NAME = "Nightly CP-6";
+export const DRAFT_FILE = `inspa/drafts/${DRAFT_NAME}/A.tsx`;
+export const RECORDED_DRAFT = `export default function NightlyScreen() {\n  return (\n    <main>\n      <h1>${MAKE_REAL_HEADING}</h1>\n    </main>\n  );\n}\n`;
 
 const GENERATED = /(?:^|\/)routeTree\.gen\.[cm]?[jt]sx?$/;
 const NO_ROUTER = /no router config inspa can read|routes aren't in a file inspa can edit/i;
@@ -63,30 +67,28 @@ export function lineDelta(before, after) {
 
 /**
  * The verdict on one app's Make it real. `seen` is what the driver saw:
- *   { error?, infra?, noRouter?, newFiles, changed: [{ file, added, removed }], rendered, undoneFiles }
+ *   { error?, infra?, noRouter?, route?, file?, routerFile?, newFiles, changed: [{ file, added, removed }], rendered, undoneFiles }
+ * `file` / `routerFile`: the page and the router file make-page's reply names (`routerFile` absent for a file router);
  * `newFiles`: app files that did not exist before; `changed`: files that existed and changed (generated trees aside);
- * `undoneFiles`: app files still different after one undo; `route`: the page's route when the product made it at
- * another than the one asked for.
+ * `undoneFiles`: app files still different after one undo; `route`: the route the product made the page at.
  */
 export function judgeMakeReal(seen, { route: asked = MAKE_REAL_ROUTE } = {}) {
   if (!seen) return { ok: false, na: false, infra: false, error: "did not run" };
-  // The route the product says it made (`made.page.route`), else the one asked for.
-  const route = seen?.route ?? asked;
+  const route = seen.route ?? asked;
   if (seen.noRouter) return { ok: true, na: true, infra: false, error: null };
-  const fail = (error) => ({
-    ok: false,
-    na: false,
-    infra: !!seen.infra,
-    error,
-  });
+  const fail = (error) => ({ ok: false, na: false, infra: !!seen.infra, error });
   if (seen.error) return fail(seen.error);
   const pages = seen.newFiles ?? [];
-  if (!pages.length) return fail("(a) no page file was made");
+  if (!pages.length) return fail(`(a) no page file was made${seen.file ? ` (the reply named ${seen.file})` : ""}`);
   if (pages.length > 1) return fail(`(a) made ${pages.length} new files (${pages.join(", ")}), expected one page`);
+  if (seen.file && pages[0] !== seen.file) return fail(`(a) made ${pages[0]}, but the reply named ${seen.file}`);
   const changed = seen.changed ?? [];
-  if (changed.length > 1) return fail(`(b) changed ${changed.map((c) => c.file).join(", ")}, expected the router file only`);
-  if (changed.length === 1) {
-    const r = changed[0];
+  if (!seen.routerFile && changed.length) return fail(`(b) a file router, yet ${changed.map((c) => c.file).join(", ")} changed (expected the page only)`);
+  if (seen.routerFile) {
+    const others = changed.filter((c) => c.file !== seen.routerFile);
+    if (others.length) return fail(`(b) changed ${others.map((c) => c.file).join(", ")}, expected ${seen.routerFile} only`);
+    const r = changed.find((c) => c.file === seen.routerFile);
+    if (!r) return fail(`(b) the reply named ${seen.routerFile}, but it did not change`);
     const seg = route.replace(/^\//, "");
     if (!r.added.some((l) => l.includes(seg))) return fail(`(b) ${r.file} changed but names no ${route} entry`);
     if (r.removed.length > 1) return fail(`(b) ${r.file} changed by more than one entry (${r.removed.length} lines removed)`);
@@ -141,50 +143,34 @@ async function rendersHeading(url, { timeoutMs = 60_000 } = {}) {
 }
 
 /**
- * Drive Make it real against the Inspa at `url`. Never throws for what the app or Inspa did: returns `seen` as
- * `judgeMakeReal` reads it.
+ * Drive Make it real against the Inspa at `url` (the recorded draft is already in `appDir`). Never throws for what
+ * the app or Inspa did: returns `seen` as `judgeMakeReal` reads it.
  */
 export async function driveMakeReal({ url, devUrl, appDir, route = MAKE_REAL_ROUTE, fetchFn = fetch, render = rendersHeading, log = () => {} }) {
-  const seen = {
-    error: null,
-    newFiles: [],
-    changed: [],
-    rendered: false,
-    undoneFiles: [],
-  };
+  const seen = { error: null, newFiles: [], changed: [], rendered: false, undoneFiles: [] };
   try {
     const before = snapshotSources(appDir);
-    const kept = await api(url, "POST", "/api/explore-drafts", RECORDED_DRAFT, fetchFn);
-    if (kept.status !== 200 || !kept.body?.draft?.id) throw new Error(`keeping the draft answered ${kept.status}: ${kept.body?.error ?? "no draft"}`);
-    const made = await api(url, "POST", `/api/explore-drafts/${encodeURIComponent(kept.body.draft.id)}/make-real`, { to: "route", route }, fetchFn);
+    const made = await api(url, "POST", "/api/drafts/make-page", { name: SCREEN_NAME, route, draft: DRAFT_NAME }, fetchFn);
     if (isNoRouter(made.status, made.body)) {
       seen.noRouter = true;
       log(`make it real: n/a (${made.body?.error ?? "no router"})`);
       return seen;
     }
-    if (made.status !== 200) throw new Error(`make-real answered ${made.status}: ${made.body?.error ?? "no body"}`);
-    // The page's route as the product made it (the router decides; it may not be the one asked for).
-    const page = made.body?.made?.page;
-    if (page?.route && page.route !== route) seen.route = page.route;
+    if (made.status !== 200 || !made.body?.file)
+      throw new Error(`make-page answered ${made.status}: ${made.body?.error ?? "no page file"}${made.body?.reason ? ` (${made.body.reason})` : ""}`);
+    seen.file = made.body.file;
+    if (made.body.routerFile) seen.routerFile = made.body.routerFile;
+    if (made.body.route && made.body.route !== route) seen.route = made.body.route;
     const at = seen.route ?? route;
     const after = snapshotSources(appDir);
     for (const file of changedSources(before, after)) {
       if (GENERATED.test(file)) continue;
       if (!before.has(file)) seen.newFiles.push(file);
-      else if (after.has(file))
-        seen.changed.push({
-          file,
-          ...lineDelta(before.get(file).toString("utf8"), after.get(file).toString("utf8")),
-        });
-      else
-        seen.changed.push({
-          file,
-          added: [],
-          removed: ["(the file was removed)"],
-        });
+      else if (after.has(file)) seen.changed.push({ file, ...lineDelta(before.get(file).toString("utf8"), after.get(file).toString("utf8")) });
+      else seen.changed.push({ file, added: [], removed: ["(the file was removed)"] });
     }
     log(
-      `make it real made ${seen.newFiles.join(", ") || "no page"} at ${at}${seen.changed.length ? `, changed ${seen.changed.map((c) => c.file).join(", ")}` : ""}`,
+      `make it real made ${seen.newFiles.join(", ") || "no page"} at ${at} (${made.body.router ?? "router?"}${seen.routerFile ? `, router file ${seen.routerFile}` : ", file router"})${seen.changed.length ? `, changed ${seen.changed.map((c) => c.file).join(", ")}` : ""}`,
     );
     seen.rendered = await render(new URL(at, devUrl).toString());
     const undo = await api(url, "POST", "/api/undo", undefined, fetchFn);
@@ -195,6 +181,15 @@ export async function driveMakeReal({ url, devUrl, appDir, route = MAKE_REAL_ROU
     seen.error = String(err.message ?? err).split("\n")[0];
   }
   return seen;
+}
+
+/** Put the recorded drawn draft in the app; returns a function that takes it away again (only what it added). */
+export function placeRecordedDraft(appDir) {
+  const dir = join(appDir, "inspa", "drafts", DRAFT_NAME);
+  const firsts = [join(appDir, "inspa"), join(appDir, "inspa", "drafts"), dir].filter((d) => !existsSync(d));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(appDir, DRAFT_FILE), RECORDED_DRAFT);
+  return () => rmSync(firsts[0] ?? join(appDir, DRAFT_FILE), { recursive: true, force: true });
 }
 
 /**
@@ -208,10 +203,12 @@ export async function runMakeReal(
   { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = driveMakeReal, env = {} } = {},
 ) {
   const before = snapshotSources(appDir);
+  let removeDraft = () => {};
   let inspa = null;
   let seen;
   const t0 = Date.now();
   try {
+    removeDraft = placeRecordedDraft(appDir);
     try {
       inspa = await start(appDir, {
         args: ["--url", devUrl, "--proxy"],
@@ -235,6 +232,7 @@ export async function runMakeReal(
   } finally {
     if (inspa?.child) await stop(inspa.child);
     restoreSources(appDir, before);
+    removeDraft();
   }
   const verdict = judgeMakeReal(seen);
   log(`${app.name}: make it real ${makeRealCell(verdict)} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);

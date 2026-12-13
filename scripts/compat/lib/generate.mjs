@@ -15,7 +15,28 @@ const SKIP_DIRS = new Set(["node_modules", "dist", "build", ".next", ".inspa", "
 const SOURCE_FILE = /\.(tsx|jsx)$/;
 const TEST_FILE = /\.(test|spec|stories)\.[jt]sx$/;
 /** Tags whose literal text is safe to click and to retype. No links, buttons or options: a click there does something. */
-const TEXT_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "th", "td", "li", "dt", "dd", "label", "span", "strong", "em", "small", "figcaption", "caption", "legend"]);
+const TEXT_TAGS = new Set([
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "p",
+  "th",
+  "td",
+  "li",
+  "dt",
+  "dd",
+  "label",
+  "span",
+  "strong",
+  "em",
+  "small",
+  "figcaption",
+  "caption",
+  "legend",
+]);
 
 /** @babel/parser is a dependency of @inspa/vite-plugin; resolve it from there (no dependency of our own). */
 function babelParse() {
@@ -60,7 +81,8 @@ export function textElements(code, relPath, parse = babelParse()) {
       if (name?.type === "JSXIdentifier" && TEXT_TAGS.has(name.name) && kids.length === 1 && kids[0].type === "JSXText") {
         const text = kids[0].value.replace(/\s+/g, " ").trim();
         // Plain words only: entities, quotes and braces make brittle selectors and ambiguous edits.
-        if (/^[A-Za-z][A-Za-z0-9 ,.'-]{2,39}$/.test(text) && node.loc) found.push({ tag: name.name, text, source: `${relPath}:${node.loc.start.line}:${node.loc.start.column + 1}` });
+        if (/^[A-Za-z][A-Za-z0-9 ,.'-]{2,39}$/.test(text) && node.loc)
+          found.push({ tag: name.name, text, source: `${relPath}:${node.loc.start.line}:${node.loc.start.column + 1}` });
       }
     }
     for (const [key, value] of Object.entries(node)) {
@@ -72,7 +94,11 @@ export function textElements(code, relPath, parse = babelParse()) {
   return found;
 }
 
-const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 
 /**
  * A manifest for the app in `dir`. Every element is `optional` (a static scan can't know what the
@@ -95,7 +121,8 @@ export function generateManifest(dir, { name, route = "/", max = 8, modes = { pl
     if (row.length === 0) break;
     picked.push(...row.slice(0, max - picked.length));
   }
-  if (picked.length === 0) throw new Error(`no text-only elements found under ${dir}: write its compat.json by hand (https://inspa.app/docs/testing.html, "Compat harness")`);
+  if (picked.length === 0)
+    throw new Error(`no text-only elements found under ${dir}: write its compat.json by hand (https://inspa.app/docs/testing.html, "Compat harness")`);
   const ids = new Set();
   const elements = picked.map((el) => {
     let id = `${el.tag}-${slug(el.text)}`;

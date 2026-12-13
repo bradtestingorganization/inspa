@@ -334,7 +334,7 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
     "",
     "A failure is `infra` (checkout, install, setup, the dev server's start, Inspa not starting for Make it real: retried once) or `product` (a route, the canvas, the direct edit, a prompt, Make it real: never retried).",
     "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and Send to dev are not checked on the canvas yet (#229).",
-    "Make it real (CP-6) runs on every app whose routes rendered: a one-heading draft made real at a new route must add one page, change the router file by one entry only, render the heading, and come back off with one undo. `n/a (no router)` is never red; a red files a drafts bug.",
+    "Make it real (CP-6) runs on every app whose routes rendered: a recorded one-heading drawn draft made real at a new route (the editor's make-page) must add the one page the reply names, change the router file it names by one entry only (no other file for a file router), render the heading, and come back off with one undo. `n/a (no router)` is never red; a red files a drafts bug.",
     "The prompts (fake agent) then send one prompt with that element selected (it must land in the element's file, show in the frame and undo with ⌘Z) and one with nothing selected and the screen focused (it must land in the screen's page, not the shell).",
   ].join("\n");
 }
@@ -344,18 +344,33 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
  * title that stays the same from night to night (so a still-red app gets a comment, not a new issue),
  * and its table row under the header.
  */
+/** A bug's title: the same every night for the same app and lane (the workflow builds the same one). */
+export const bugTitle = (app, lane) => `compat real-world: ${app}${lane === "drafts" ? " make it real" : ""} failing on main`;
+
 export function realWorldBugs(results) {
-  return results
-    .filter((r) => !r.ok)
-    .map((r) => {
-      const failure = failureKind(r);
-      return {
-        app: r.name,
-        lane: owningLane(failure),
-        kind: failure.kind,
-        stage: failure.stage,
-        title: `compat real-world: ${r.name} failing on main`,
-        row: [...TABLE_HEAD, reportRow(r)].join("\n"),
-      };
+  const bugs = [];
+  for (const r of results.filter((x) => !x.ok)) {
+    const failure = failureKind(r);
+    const lane = owningLane(failure);
+    bugs.push({
+      app: r.name,
+      lane,
+      kind: failure.kind,
+      stage: failure.stage,
+      title: bugTitle(r.name, lane),
+      row: [...TABLE_HEAD, reportRow(r)].join("\n"),
     });
+    // CP-6: a Make it real red behind an earlier red (the canvas, a prompt) still files its drafts bug, so every red
+    // Make it real cell links one.
+    if (failure.stage !== "make-real" && r.makeReal && !r.makeReal.ok && !r.makeReal.infra)
+      bugs.push({
+        app: r.name,
+        lane: "drafts",
+        kind: "product",
+        stage: "make-real",
+        title: bugTitle(r.name, "drafts"),
+        row: [...TABLE_HEAD, reportRow(r)].join("\n"),
+      });
+  }
+  return bugs;
 }

@@ -72,7 +72,8 @@ export function compareStandalone(plain, withPlugin) {
   extra("consoleErrors", "console error");
   if (withPlugin.errorDialog && !plain.errorDialog) reasons.push("the framework's error dialog is showing only with the plugin");
   if (plain.hydrated && !withPlugin.hydrated) reasons.push("React did not attach to the page with the plugin (it does without)");
-  if (plain.text !== withPlugin.text) reasons.push(`the visible text differs: "${withPlugin.text.slice(0, 80)}" with the plugin, "${plain.text.slice(0, 80)}" without`);
+  if (plain.text !== withPlugin.text)
+    reasons.push(`the visible text differs: "${withPlugin.text.slice(0, 80)}" with the plugin, "${plain.text.slice(0, 80)}" without`);
   return reasons;
 }
 
@@ -114,7 +115,8 @@ async function startApp(workDir, appDir, route, timeoutMs) {
       await fetch(url, { signal: AbortSignal.timeout(30_000) });
       return { child, url, log: () => log };
     } catch {
-      if (Date.now() > deadline) throw Object.assign(new Error(`the dev server did not answer at ${url} in ${Math.round(timeoutMs / 1000)}s\n${log.slice(-2000)}`), { child });
+      if (Date.now() > deadline)
+        throw Object.assign(new Error(`the dev server did not answer at ${url} in ${Math.round(timeoutMs / 1000)}s\n${log.slice(-2000)}`), { child });
       await sleep(500);
     }
   }
@@ -134,8 +136,12 @@ async function snapshot(url, { headless = true, settleMs = 4000 } = {}) {
     await page.goto(url, { waitUntil: "load" });
     await page.waitForTimeout(settleMs);
     const dom = await page.evaluate(() => {
-      const hydrated = [...document.querySelectorAll("body, body *")].some((el) => Object.keys(el).some((key) => key.startsWith("__reactFiber$") || key.startsWith("__reactContainer$")));
-      const dialog = [...document.querySelectorAll("nextjs-portal, vite-error-overlay")].some((el) => el.tagName === "VITE-ERROR-OVERLAY" || el.shadowRoot?.querySelector("[role=dialog], [data-nextjs-dialog]"));
+      const hydrated = [...document.querySelectorAll("body, body *")].some((el) =>
+        Object.keys(el).some((key) => key.startsWith("__reactFiber$") || key.startsWith("__reactContainer$")),
+      );
+      const dialog = [...document.querySelectorAll("nextjs-portal, vite-error-overlay")].some(
+        (el) => el.tagName === "VITE-ERROR-OVERLAY" || el.shadowRoot?.querySelector("[role=dialog], [data-nextjs-dialog]"),
+      );
       return { hydrated, errorDialog: dialog, text: document.body.innerText.replace(/\s+/g, " ").trim() };
     });
     return { pageErrors, consoleErrors, ...dom };
@@ -172,7 +178,8 @@ export async function main(argv, { log = (line) => console.log(`[standalone] ${l
   } catch (err) {
     throw err instanceof UsageError ? err : new UsageError(err.message);
   }
-  if (installKind(fixtureDir, manifest) !== "lockfile" || !existsSync(join(fixtureDir, "package-lock.json"))) throw new UsageError(`${opts.fixture} is not a lockfile fixture: the standalone check needs an app with its own install`);
+  if (installKind(fixtureDir, manifest) !== "lockfile" || !existsSync(join(fixtureDir, "package-lock.json")))
+    throw new UsageError(`${opts.fixture} is not a lockfile fixture: the standalone check needs an app with its own install`);
 
   const cleanup = [];
   const runCleanup = async () => {
@@ -202,7 +209,9 @@ export async function main(argv, { log = (line) => console.log(`[standalone] ${l
     }
     try {
       const shot = await snapshot(app.url, { headless: !opts.headed });
-      log(`${label}: ${shot.pageErrors.length} page error(s), ${shot.consoleErrors.length} console error(s), React ${shot.hydrated ? "attached" : "not attached"}, ${shot.text.length} characters of text`);
+      log(
+        `${label}: ${shot.pageErrors.length} page error(s), ${shot.consoleErrors.length} console error(s), React ${shot.hydrated ? "attached" : "not attached"}, ${shot.text.length} characters of text`,
+      );
       return shot;
     } finally {
       await stopInspa(app.child);

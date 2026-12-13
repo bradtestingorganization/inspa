@@ -82,7 +82,8 @@ export async function main(argv, { log = (line) => console.log(`[follow-init] ${
   } catch (err) {
     throw err instanceof UsageError ? err : new UsageError(err.message);
   }
-  if (installKind(fixtureDir, manifest) !== "lockfile" || !existsSync(join(fixtureDir, "package-lock.json"))) throw new UsageError(`${opts.fixture} is not a lockfile fixture: this check needs an app with its own install`);
+  if (installKind(fixtureDir, manifest) !== "lockfile" || !existsSync(join(fixtureDir, "package-lock.json")))
+    throw new UsageError(`${opts.fixture} is not a lockfile fixture: this check needs an app with its own install`);
   const fixturePkg = JSON.parse(readFileSync(join(fixtureDir, "package.json"), "utf8"));
   if (!fixturePkg.dependencies?.next) throw new UsageError(`${opts.fixture} is not a Next.js app: this check follows what \`inspa init\` prints for Next`);
   if (!existsSync(join(CLI_BIN, "..", "..", "dist", "index.js"))) throw new UsageError("the CLI is not built: run `npm run build` in product/ first");
@@ -112,7 +113,12 @@ export async function main(argv, { log = (line) => console.log(`[follow-init] ${
     const slot = (name) => join(workDir, "node_modules", ...name.split("/"));
     // The cached install is shared with run.mjs: start without Inspa's packages, and take out what this run installs.
     const removeInstalled = () => {
-      spawnSync("npm", ["uninstall", "--no-audit", "--no-fund", ...INSPA_PACKAGES], { cwd: workDir, env: cleanEnv(), encoding: "utf8", shell: process.platform === "win32" });
+      spawnSync("npm", ["uninstall", "--no-audit", "--no-fund", ...INSPA_PACKAGES], {
+        cwd: workDir,
+        env: cleanEnv(),
+        encoding: "utf8",
+        shell: process.platform === "win32",
+      });
       for (const name of INSPA_PACKAGES) rmSync(slot(name), { recursive: true, force: true });
     };
     for (const name of INSPA_PACKAGES) rmSync(slot(name), { recursive: true, force: true });
@@ -127,7 +133,11 @@ export async function main(argv, { log = (line) => console.log(`[follow-init] ${
     gitBaseline(workDir);
     log(`${manifest.name}: next ${pkg.dependencies.next}, dev script \`${pkg.scripts.dev}\``);
 
-    const init = spawnSync(process.execPath, [CLI_BIN, "init", "--yes"], { cwd: workDir, env: cleanEnv({ NO_COLOR: "1", FORCE_COLOR: "0" }), encoding: "utf8" });
+    const init = spawnSync(process.execPath, [CLI_BIN, "init", "--yes"], {
+      cwd: workDir,
+      env: cleanEnv({ NO_COLOR: "1", FORCE_COLOR: "0" }),
+      encoding: "utf8",
+    });
     const printed = `${init.stdout ?? ""}${init.stderr ?? ""}`;
     process.stdout.write(`${printed.trimEnd().replace(/^/gm, "  | ")}\n`);
     if (init.status !== 0) failures.push(`\`inspa init --yes\` exited ${init.status}`);
@@ -145,7 +155,8 @@ export async function main(argv, { log = (line) => console.log(`[follow-init] ${
     const installed = lstatSync(slot("@inspa/next"), { throwIfNoEntry: false });
     if (!installed) failures.push("@inspa/next is not in node_modules after the printed commands");
     else log(`@inspa/next is installed as a ${installed.isSymbolicLink() ? "link to the checkout" : "real folder"}`);
-    if (installed?.isSymbolicLink() && opts.bundler === "turbopack") failures.push("init printed a linked install for a Turbopack app, which Turbopack cannot load");
+    if (installed?.isSymbolicLink() && opts.bundler === "turbopack")
+      failures.push("init printed a linked install for a Turbopack app, which Turbopack cannot load");
     if (existsSync(slot("vite"))) failures.push("the printed install put `vite` into a Next.js app");
 
     if (failures.length === 0) {
@@ -161,7 +172,12 @@ export async function main(argv, { log = (line) => console.log(`[follow-init] ${
       log(`inspa is up after ${(started.readyMs / 1000).toFixed(1)}s at ${started.url}`);
       // Which bundler really served the app: webpack's page loads its runtime as chunks/webpack.js, Turbopack's has no such chunk.
       const appUrl = /Dev server running at (http:\/\/\S+)/.exec(started.log())?.[1];
-      const html = appUrl ? await fetch(new URL(manifest.route ?? "/", appUrl), { signal: AbortSignal.timeout(opts.timeoutMs) }).then((r) => r.text(), () => "") : "";
+      const html = appUrl
+        ? await fetch(new URL(manifest.route ?? "/", appUrl), { signal: AbortSignal.timeout(opts.timeoutMs) }).then(
+            (r) => r.text(),
+            () => "",
+          )
+        : "";
       const served = /\/_next\/static\/chunks\/webpack[.-]/.test(html) ? "webpack" : html.includes("/_next/static/chunks/") ? "turbopack" : null;
       log(`the app's dev server at ${appUrl ?? "(no URL printed)"} is serving with ${served ?? "an unknown bundler"}`);
       if (served !== opts.bundler) failures.push(`the dev server ran ${served ?? "an unknown bundler"}, not ${opts.bundler}`);

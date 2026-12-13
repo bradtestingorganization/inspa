@@ -55,11 +55,20 @@ export function findFixtures(root = PRODUCT) {
         } catch (err) {
           throw new Error(`${posix(relative(root, file))} is not valid JSON: ${err.message}`, { cause: err });
         }
-        if (!isObject(manifest) || typeof manifest.name !== "string" || !NAME_RE.test(manifest.name)) throw new Error(`${posix(relative(root, file))} has no usable "name"`);
+        if (!isObject(manifest) || typeof manifest.name !== "string" || !NAME_RE.test(manifest.name))
+          throw new Error(`${posix(relative(root, file))} has no usable "name"`);
         const readPkg = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {});
         // `pkg` is the app's (a monorepo fixture names its folder in `app`), `rootPkg` the fixture's own.
         const pkg = readPkg(join(sub, typeof manifest.app === "string" ? manifest.app : "", "package.json"));
-        found.push({ name: manifest.name, dir: sub, path: posix(relative(root, sub)), manifest, pkg, rootPkg: readPkg(join(sub, "package.json")), lockfile: existsSync(join(sub, "package-lock.json")) });
+        found.push({
+          name: manifest.name,
+          dir: sub,
+          path: posix(relative(root, sub)),
+          manifest,
+          pkg,
+          rootPkg: readPkg(join(sub, "package.json")),
+          lockfile: existsSync(join(sub, "package-lock.json")),
+        });
         continue; // a fixture's own folders are an app, not more fixtures
       }
       walk(sub);
@@ -67,7 +76,8 @@ export function findFixtures(root = PRODUCT) {
   };
   walk(root);
   found.sort((a, b) => a.name.localeCompare(b.name));
-  for (let i = 1; i < found.length; i++) if (found[i].name === found[i - 1].name) throw new Error(`two fixtures are named "${found[i].name}": ${found[i - 1].path} and ${found[i].path}`);
+  for (let i = 1; i < found.length; i++)
+    if (found[i].name === found[i - 1].name) throw new Error(`two fixtures are named "${found[i].name}": ${found[i - 1].path} and ${found[i].path}`);
   return found;
 }
 
@@ -82,15 +92,22 @@ const reactOf = (fixture) => fixture.manifest.labels?.react ?? String(deps(fixtu
 export function validateBudgets(cfg) {
   const errors = [];
   if (!isObject(cfg)) return ["budgets.json must be a JSON object"];
-  for (const key of Object.keys(cfg)) if (!["$comment", "schemaVersion", "defaults", "cells", "checks", "renderDiff"].includes(key)) errors.push(`budgets.json: unknown key "${key}"`);
+  for (const key of Object.keys(cfg))
+    if (!["$comment", "schemaVersion", "defaults", "cells", "checks", "renderDiff"].includes(key)) errors.push(`budgets.json: unknown key "${key}"`);
   if (cfg.schemaVersion !== BUDGETS_SCHEMA_VERSION) errors.push(`schemaVersion must be ${BUDGETS_SCHEMA_VERSION}`);
   const budget = (b, where) => {
     if (!isObject(b)) return void errors.push(`${where} must be an object`);
-    for (const key of Object.keys(b)) if (!["$comment", "firstSelectableMs", "accuracy", "maxSlowdown", "slowdownFloorMs", "required"].includes(key)) errors.push(`${where}: unknown key "${key}"`);
-    if (b.maxSlowdown !== undefined && !(Number.isFinite(b.maxSlowdown) && b.maxSlowdown > 1)) errors.push(`${where}.maxSlowdown must be a factor above 1 (times the last run's first-selectable time)`);
-    if (b.slowdownFloorMs !== undefined && !(Number.isFinite(b.slowdownFloorMs) && b.slowdownFloorMs >= 0)) errors.push(`${where}.slowdownFloorMs must be a number of milliseconds, 0 or more`);
-    if (b.firstSelectableMs !== undefined && !(Number.isFinite(b.firstSelectableMs) && b.firstSelectableMs > 0)) errors.push(`${where}.firstSelectableMs must be a number of milliseconds above 0`);
-    if (b.accuracy !== undefined && !(Number.isFinite(b.accuracy) && b.accuracy > 0 && b.accuracy <= 1)) errors.push(`${where}.accuracy must be a share between 0 and 1 (1 = every element exact)`);
+    for (const key of Object.keys(b))
+      if (!["$comment", "firstSelectableMs", "accuracy", "maxSlowdown", "slowdownFloorMs", "required"].includes(key))
+        errors.push(`${where}: unknown key "${key}"`);
+    if (b.maxSlowdown !== undefined && !(Number.isFinite(b.maxSlowdown) && b.maxSlowdown > 1))
+      errors.push(`${where}.maxSlowdown must be a factor above 1 (times the last run's first-selectable time)`);
+    if (b.slowdownFloorMs !== undefined && !(Number.isFinite(b.slowdownFloorMs) && b.slowdownFloorMs >= 0))
+      errors.push(`${where}.slowdownFloorMs must be a number of milliseconds, 0 or more`);
+    if (b.firstSelectableMs !== undefined && !(Number.isFinite(b.firstSelectableMs) && b.firstSelectableMs > 0))
+      errors.push(`${where}.firstSelectableMs must be a number of milliseconds above 0`);
+    if (b.accuracy !== undefined && !(Number.isFinite(b.accuracy) && b.accuracy > 0 && b.accuracy <= 1))
+      errors.push(`${where}.accuracy must be a share between 0 and 1 (1 = every element exact)`);
     if (b.required !== undefined && typeof b.required !== "boolean") errors.push(`${where}.required must be true or false`);
   };
   if (cfg.defaults !== undefined) budget(cfg.defaults, "defaults");
@@ -99,7 +116,8 @@ export function validateBudgets(cfg) {
     else {
       for (const key of Object.keys(cfg.renderDiff)) if (!["$comment", "tolerance"].includes(key)) errors.push(`renderDiff: unknown key "${key}"`);
       const t = cfg.renderDiff.tolerance;
-      if (t !== undefined && !(Number.isFinite(t) && t >= 0 && t < 1)) errors.push("renderDiff.tolerance must be a share of pixels, 0 or more and under 1 (0.005 = 0.5%)");
+      if (t !== undefined && !(Number.isFinite(t) && t >= 0 && t < 1))
+        errors.push("renderDiff.tolerance must be a share of pixels, 0 or more and under 1 (0.005 = 0.5%)");
     }
   }
   if (cfg.cells !== undefined) {
@@ -107,7 +125,13 @@ export function validateBudgets(cfg) {
     else
       for (const [key, b] of Object.entries(cfg.cells)) {
         const parts = key.split("/");
-        if (parts.length < 2 || parts.length > 3 || !NAME_RE.test(parts[0]) || !MODES.includes(parts[1]) || (parts[2] !== undefined && !BROWSERS.includes(parts[2])))
+        if (
+          parts.length < 2 ||
+          parts.length > 3 ||
+          !NAME_RE.test(parts[0]) ||
+          !MODES.includes(parts[1]) ||
+          (parts[2] !== undefined && !BROWSERS.includes(parts[2]))
+        )
           errors.push(`cells["${key}"]: a cell is fixture/mode or fixture/mode/browser (modes: ${MODES.join(", ")}; browsers: ${BROWSERS.join(", ")})`);
         budget(b, `cells["${key}"]`);
       }
@@ -120,14 +144,17 @@ export function validateBudgets(cfg) {
         const where = `checks[${i}]`;
         if (!isObject(c)) return void errors.push(`${where} must be an object`);
         for (const key of Object.keys(c)) if (!["$comment", "id", "run", "fixtures", "required"].includes(key)) errors.push(`${where}: unknown key "${key}"`);
-        if (typeof c.id !== "string" || !/^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)?$/.test(c.id)) errors.push(`${where}.id must be lower-case letters, digits and "-", with at most one "/"`);
+        if (typeof c.id !== "string" || !/^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)?$/.test(c.id))
+          errors.push(`${where}.id must be lower-case letters, digits and "-", with at most one "/"`);
         else if (ids.has(c.id)) errors.push(`${where}.id "${c.id}" is used twice`);
         else ids.add(c.id);
         if (c.required !== undefined && typeof c.required !== "boolean") errors.push(`${where}.required must be true or false`);
         // With only `id` and `required` an entry is not a new check: it says whether a check the harness adds by itself (`<fixture>/standalone`, `<fixture>/render-diff`) is required.
         if (c.run === undefined && c.fixtures === undefined && typeof c.required === "boolean") return;
-        if (!Array.isArray(c.run) || c.run.length === 0 || !c.run.every((a) => typeof a === "string")) errors.push(`${where}.run must be a list: a script under scripts/compat/ and its arguments`);
-        else if (!CHECK_SCRIPT_RE.test(c.run[0])) errors.push(`${where}.run must start with a script of the harness (scripts/compat/<name>.mjs), got "${c.run[0]}"`);
+        if (!Array.isArray(c.run) || c.run.length === 0 || !c.run.every((a) => typeof a === "string"))
+          errors.push(`${where}.run must be a list: a script under scripts/compat/ and its arguments`);
+        else if (!CHECK_SCRIPT_RE.test(c.run[0]))
+          errors.push(`${where}.run must start with a script of the harness (scripts/compat/<name>.mjs), got "${c.run[0]}"`);
         if (!Array.isArray(c.fixtures) || c.fixtures.length === 0 || !c.fixtures.every((f) => typeof f === "string" && NAME_RE.test(f)))
           errors.push(`${where}.fixtures must name the fixture(s) the check runs on (it follows them in a filtered run)`);
       });
@@ -170,7 +197,11 @@ export const AFFECTED_RULES = [
   { name: "the compat harness", test: (p) => p.startsWith("scripts/compat/"), cell: () => true },
   { name: "the proxy", test: (p) => p.startsWith("packages/cli/src/proxy/"), cell: (c) => c.via === "proxy" },
   // packages/overlay/src/runtime-source/ since #140; the old packages/vite-plugin/src/overlay/runtime-source/ still matches.
-  { name: "the runtime source lookup", test: (p) => p.includes("/overlay/runtime-source/") || p.startsWith("packages/overlay/src/runtime-source/"), cell: (c) => c.via === "proxy" },
+  {
+    name: "the runtime source lookup",
+    test: (p) => p.includes("/overlay/runtime-source/") || p.startsWith("packages/overlay/src/runtime-source/"),
+    cell: (c) => c.via === "proxy",
+  },
   { name: "the Next package", test: (p) => p.startsWith("packages/next/"), cell: (c) => c.framework === "next" },
 ];
 
@@ -179,7 +210,13 @@ export function affectedRules(paths) {
   return AFFECTED_RULES.filter((rule) => clean.some(rule.test));
 }
 
-const wildcard = (pattern) => new RegExp(`^${pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+const wildcard = (pattern) =>
+  new RegExp(
+    `^${pattern
+      .split("*")
+      .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+      .join(".*")}$`,
+  );
 
 /**
  * The plan of a run.
@@ -201,7 +238,8 @@ export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths =
   for (const fixture of fixtures) {
     const listed = Array.isArray(fixture.manifest.browsers) && fixture.manifest.browsers.length ? fixture.manifest.browsers : [DEFAULT_BROWSER];
     const unknown = listed.filter((b) => !BROWSERS.includes(b));
-    if (unknown.length) throw new Error(`${fixture.path}/compat.json: browsers lists ${unknown.map((b) => JSON.stringify(b)).join(", ")}, not one of ${BROWSERS.join(", ")}`);
+    if (unknown.length)
+      throw new Error(`${fixture.path}/compat.json: browsers lists ${unknown.map((b) => JSON.stringify(b)).join(", ")}, not one of ${BROWSERS.join(", ")}`);
     const all = [...new Set([...listed, ...(browsers ?? [])])];
     if (all.includes(RENDER_DIFF_BROWSER)) inWebkit.set(fixture.name, listed.includes(RENDER_DIFF_BROWSER));
     for (const mode of MODES) {
@@ -233,12 +271,20 @@ export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths =
     // The standalone check starts the app's own dev server: lockfile fixtures on Next or Vite (standalone.mjs devCommand).
     // It is given the fixture's folder, which also finds a fixture outside scripts/compat/test/fixtures/ (app-rsc).
     if (!fixture.lockfile || !fixture.manifest.modes?.plugin || !standaloneCanStart(fixture)) continue;
-    checks.push({ id: `${fixture.name}/standalone`, kind: "standalone", fixtures: [fixture.name], via: "plugin", run: ["scripts/compat/standalone.mjs", fixture.path, "--mode", "plugin"], required: true });
+    checks.push({
+      id: `${fixture.name}/standalone`,
+      kind: "standalone",
+      fixtures: [fixture.name],
+      via: "plugin",
+      run: ["scripts/compat/standalone.mjs", fixture.path, "--mode", "plugin"],
+      required: true,
+    });
   }
   const tolerance = renderDiffTolerance(budgets);
   for (const fixture of fixtures) {
     // The render-diff check (#225) shoots the app through the proxy, so it needs a mode that goes through it.
-    if (!inWebkit.has(fixture.name) || !Object.entries(fixture.manifest.modes ?? {}).some(([mode, spec]) => (spec?.via ?? DEFAULT_VIA[mode]) === "proxy")) continue;
+    if (!inWebkit.has(fixture.name) || !Object.entries(fixture.manifest.modes ?? {}).some(([mode, spec]) => (spec?.via ?? DEFAULT_VIA[mode]) === "proxy"))
+      continue;
     checks.push({
       id: `${fixture.name}/render-diff`,
       kind: "render-diff",
@@ -278,7 +324,8 @@ export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths =
   }
   if (changedPaths) {
     const rules = affectedRules(changedPaths);
-    if (rules.length === 0) notes.push("none of the changed paths is the proxy, the runtime source lookup, the Next package or the harness: no fixture is affected");
+    if (rules.length === 0)
+      notes.push("none of the changed paths is the proxy, the runtime source lookup, the Next package or the harness: no fixture is affected");
     else notes.push(`affected by a change to ${rules.map((r) => r.name).join(", ")}`);
     const hit = (c) => rules.some((rule) => rule.cell(c));
     keptCells = keptCells.filter(hit);
@@ -292,12 +339,23 @@ export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths =
 export function renderPlan(plan, budgets = {}) {
   const seconds = (ms) => (ms == null ? "-" : `${(ms / 1000).toFixed(0)}s`);
   const head = ["Cell", "React", "Expected", "Required", "First-selectable budget"];
-  const rows = plan.cells.map((c) => [c.id, c.react, c.expected === "fail" ? `fail (#${c.ticket})` : "pass", c.required ? "yes" : "no", c.expected === "fail" ? "-" : seconds(budgetFor(budgets, c.id).firstSelectableMs)]);
+  const rows = plan.cells.map((c) => [
+    c.id,
+    c.react,
+    c.expected === "fail" ? `fail (#${c.ticket})` : "pass",
+    c.required ? "yes" : "no",
+    c.expected === "fail" ? "-" : seconds(budgetFor(budgets, c.id).firstSelectableMs),
+  ]);
   const widths = head.map((_, i) => Math.max(head[i].length, ...rows.map((r) => String(r[i]).length)));
   const line = (row) => `| ${row.map((cell, i) => String(cell).padEnd(widths[i])).join(" | ")} |`;
   const out = [line(head), `| ${widths.map((w) => "-".repeat(w)).join(" | ")} |`, ...rows.map(line), ""];
-  for (const c of plan.checks) out.push(`- check ${c.id}: node ${c.run.join(" ")}${c.screens ? ` (screens: ${c.screens.join(", ")})` : ""}${c.skip ? ` (skipped: ${c.skip})` : ""}${c.required ? "" : " (not required)"}`);
+  for (const c of plan.checks)
+    out.push(
+      `- check ${c.id}: node ${c.run.join(" ")}${c.screens ? ` (screens: ${c.screens.join(", ")})` : ""}${c.skip ? ` (skipped: ${c.skip})` : ""}${c.required ? "" : " (not required)"}`,
+    );
   for (const note of plan.notes) out.push(`- ${note}`);
-  out.push(`- ${plan.cells.length} cell(s), ${plan.checks.filter((c) => !c.skip).length} check(s)${plan.full ? ", the full matrix" : ", a part of the matrix"}`);
+  out.push(
+    `- ${plan.cells.length} cell(s), ${plan.checks.filter((c) => !c.skip).length} check(s)${plan.full ? ", the full matrix" : ", a part of the matrix"}`,
+  );
   return out.join("\n");
 }
