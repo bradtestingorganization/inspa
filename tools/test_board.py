@@ -17,6 +17,11 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board  # noqa: E402
 
+# #1605: board.py keeps ETags, the call log and the last quota seen (quota.json) in INSPA_BOARD_CACHE; the tests never
+# read or write the machine's real one (a real low quota there would make a stubbed call wait for its reset).
+_CACHE = tempfile.TemporaryDirectory()
+os.environ["INSPA_BOARD_CACHE"] = _CACHE.name
+
 GREEN = {**{k: "success" for k in board.REQUIRED_CHECKS}, "e2e (1)": "success"}  # #1687: one planned shard
 
 
@@ -2571,6 +2576,18 @@ class ClaimDependencies(unittest.TestCase):
         out, tried = self.claim(gh, lane="platform")
         self.assertEqual(tried, [200])
         self.assertIn(("GET", "repos/o/r/issues?state=open&per_page=100&page=2"), calls)
+        # #1605 part 2: the status issue (drain), the open numbers and the todo tickets all come from that one read.
+        reads = [p for m, p in calls if m == "GET" and "issues?" in p]
+        self.assertEqual(reads, ["repos/o/r/issues?state=open&per_page=100&page=1",
+                                 "repos/o/r/issues?state=open&per_page=100&page=2"])
+
+    def test_lane_claim_sees_drain_in_its_one_read(self):
+        status = issue(1, labels=("company-status", "drain"))
+        gh, calls = self.board_with([[status, issue(200)]], todo=[issue(200)])
+        out, tried = self.claim(gh, lane="platform")
+        self.assertIn("DRAINING", out)
+        self.assertEqual(tried, [])
+        self.assertEqual([p for m, p in calls if "issues?" in p], ["repos/o/r/issues?state=open&per_page=100&page=1"])
 
     def test_lane_claim_takes_the_ticket_once_its_dependency_is_closed(self):
         ticket = issue(197, body="Depends on #13")
@@ -2812,7 +2829,8 @@ class OneWinner(unittest.TestCase):
     def test_claim_warns_on_stderr_when_agent_id_is_unset(self):
         env = {k: v for k, v in os.environ.items() if k != "AGENT_ID"}
         err = io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(board, "draining", lambda: True), \
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(board, "draining", lambda e=None: True), \
+                mock.patch.object(board, "issues", lambda **k: []), \
                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             board.cmd_claim(argparse.Namespace(number=None, lane="editor"))
         self.assertIn("AGENT_ID is unset", err.getvalue())
@@ -2853,10 +2871,10 @@ class SlotSpread(unittest.TestCase):
                 claim(nxt)
 
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
-                mock.patch.object(board.time, "sleep", sleep), mock.patch.object(board, "draining", lambda: False), \
-                mock.patch.object(board, "lane_prs", lambda lane: []), \
-                mock.patch.object(board, "claimable", lambda lane: list(listing)), \
-                mock.patch.object(board, "running_slots", lambda lane, mine: list(running)), \
+                mock.patch.object(board.time, "sleep", sleep), mock.patch.object(board, "draining", lambda e=None: False), \
+                mock.patch.object(board, "issues", lambda **k: []), mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "claimable", lambda lane, e=None: list(listing)), \
+                mock.patch.object(board, "running_slots", lambda lane, mine, e=None: list(running)), \
                 mock.patch.object(board, "show_ticket", lambda i: got.setdefault(os.environ["AGENT_ID"], i["number"])), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             if running is None:  # no slot known: the plain priority order, as before #1734
@@ -2933,14 +2951,14 @@ class SlotSpread(unittest.TestCase):
               {"body": "<!-- lock lane=editor slot=12 agent=editor-s12-x -->", "created_at": at(5)},
               {"body": "<!-- lock lane=engine slot=3 agent=engine-s3-x -->", "created_at": at(5)},
               {"body": "<!-- lock lane=editor slot=5 agent=editor-s5-x -->", "created_at": at(90)}]
-        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+        with mock.patch.object(board, "status_issue", lambda e=None: {"number": 1}), \
                 mock.patch.object(board, "comments", lambda n, since=None: list(cs)), \
                 mock.patch.object(board, "now", lambda: t0):
             self.assertEqual(board.running_slots("editor", 3), [1, 3, 4, 12])
 
         def broken(n, since=None):
             raise RuntimeError("gh api GET: HTTP 502")
-        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+        with mock.patch.object(board, "status_issue", lambda e=None: {"number": 1}), \
                 mock.patch.object(board, "comments", broken), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(board.running_slots("editor", 6), [1, 2, 3, 4, 6])
 
@@ -2949,10 +2967,10 @@ class SlotSpread(unittest.TestCase):
         ticket, other = issue(197), issue(198)
         gh = lambda method, path, body=None, ok404=False: {197: ticket, 198: other}[int(path.rsplit("/", 1)[1])]  # noqa: E731
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": "platform-s3-20261212T2208-eng-1"}), \
-                mock.patch.object(board, "gh", gh), mock.patch.object(board, "draining", lambda: False), \
+                mock.patch.object(board, "gh", gh), mock.patch.object(board, "draining", lambda e=None: False), \
                 mock.patch.object(board, "lane_prs", lambda lane: []), \
-                mock.patch.object(board, "claimable", lambda lane: [ticket, other]), \
-                mock.patch.object(board, "running_slots", lambda lane, mine: [mine]), \
+                mock.patch.object(board, "claimable", lambda lane, e=None: [ticket, other]), \
+                mock.patch.object(board, "running_slots", lambda lane, mine, e=None: [mine]), \
                 mock.patch.object(board, "try_claim", lambda i: tried.append(i["number"]) or i["number"] not in lost), \
                 mock.patch.object(board, "show_ticket", lambda i: print(f"#{i['number']}")), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -3729,6 +3747,9 @@ class RestQuota(unittest.TestCase):
         quota = mock.patch.dict(board.QUOTA, {"remaining": None, "reset": None, "warned": False})
         quota.start()
         self.addCleanup(quota.stop)
+        buckets = mock.patch.dict(board.TOKENS, clear=True)
+        buckets.start()
+        self.addCleanup(buckets.stop)
         self.calls, self.replies, self.sleeps = [], [], []
 
     def run_stub(self, args, input=None, capture_output=True, text=True):
@@ -3857,6 +3878,142 @@ class RestQuota(unittest.TestCase):
         self.assertIn("304s (free): 1", out.getvalue())
         self.assertRegex(out.getvalue(), r"3  pr-wait")
         self.assertRegex(out.getvalue(), r"3  GET commits/\{sha\}/check-runs")
+
+    # ---- part 2
+    def test_a_low_token_does_not_hold_up_calls_while_another_has_room(self):
+        # 12 Dec 22:15-22:18, measured: the proxy answered the same endpoints from two tokens (200 and 2000 used).
+        r1, r2 = int(board.time.time()) + 120, int(board.time.time()) + 600
+        self.replies = [(0, gh_out(200, "{}", remaining=4800, reset=r2), ""),
+                        (0, gh_out(200, "{}", remaining=50, reset=r1), ""),
+                        (0, gh_out(200, "{}", remaining=60, reset=r2 + 1), ""),  # the second token, 1 s apart
+                        (0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/1")
+        self.call("GET", "repos/o/r/commits/" + "a" * 40 + "/check-runs")
+        self.call("GET", "repos/o/r/issues/2")  # the last call said 50, but the other token had 4800: no wait
+        self.assertEqual(self.sleeps, [])
+        self.assertEqual(len(board.read_tokens()), 2)
+        self.call("GET", "repos/o/r/issues/3")  # every token seen is under 100: wait for the earliest reset
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertTrue(115 <= self.sleeps[0] <= 122, self.sleeps)
+
+    def test_a_rate_limited_403_retries_at_once_when_another_token_has_room(self):
+        reset = int(board.time.time()) + 600
+        pathlib.Path(self.tmp.name, "quota.json").write_text(
+            json.dumps({str(reset + 900): {"remaining": 3000, "reset": reset + 900}}))
+        self.replies = [(1, gh_out(403, '{"message": "API rate limit exceeded"}', remaining=0, reset=reset),
+                         "gh: API rate limit exceeded (HTTP 403)"), (0, gh_out(200, '{"ok": 1}', reset=reset + 900), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
+        self.assertEqual(self.sleeps, [])
+
+    def test_a_second_rate_limited_403_waits_for_that_replys_reset(self):
+        reset = int(board.time.time()) + 600
+        pathlib.Path(self.tmp.name, "quota.json").write_text(
+            json.dumps({str(reset + 900): {"remaining": 3000, "reset": reset + 900}}))
+        limited = (1, gh_out(403, '{"message": "API rate limit exceeded"}', remaining=0, reset=reset),
+                   "gh: API rate limit exceeded (HTTP 403)")
+        self.replies = [limited, limited, (0, gh_out(200, '{"ok": 1}', reset=reset + 900), "")]
+        self.assertEqual(self.call("GET", "repos/o/r/issues/1"), {"ok": 1})
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertTrue(595 <= self.sleeps[0] <= 602, self.sleeps)
+        self.assertIn("waiting", self.err)
+        self.assertEqual(len(self.calls), 3)
+
+    def test_the_next_run_knows_the_quota_before_its_first_call(self):
+        reset = int(board.time.time()) + 120
+        self.replies = [(0, gh_out(200, "{}", remaining=60, reset=reset), "")]
+        self.call("GET", "repos/o/r/issues/1")
+        saved = json.loads(pathlib.Path(self.tmp.name, "quota.json").read_text())
+        self.assertEqual(saved, {str(reset): {"remaining": 60, "reset": reset}})
+        board.TOKENS.clear()  # a new board.py process
+        board.QUOTA.update(remaining=None, reset=None)
+        self.replies = [(0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/2")
+        self.assertEqual(len(self.sleeps), 1)  # waited before its first call, from quota.json
+        self.assertIn("waiting", self.err)
+
+    def test_an_expired_window_in_quota_json_is_ignored(self):
+        old = int(board.time.time()) - 5
+        pathlib.Path(self.tmp.name, "quota.json").write_text(json.dumps({str(old): {"remaining": 10, "reset": old}}))
+        self.replies = [(0, gh_out(200, "{}"), "")]
+        self.call("GET", "repos/o/r/issues/2")
+        self.assertEqual(self.sleeps, [])
+
+    def test_polling_refuses_only_when_every_token_seen_is_under_500(self):
+        def run(saved_remaining):
+            board.TOKENS.clear()
+            board.QUOTA.update(remaining=None, reset=None)
+            pathlib.Path(self.tmp.name, "quota.json").write_text(
+                json.dumps({"1999999000": {"remaining": saved_remaining, "reset": 1_999_999_000}}))
+            rl = json.dumps({"resources": {"core": {"remaining": 450, "reset": 2_000_000_000}}})
+            self.replies = [(0, gh_out(200, rl, remaining=450), "")]
+            ran = []
+            with mock.patch.object(sys, "argv", ["board.py", "pr-wait", "40"]), \
+                    mock.patch.object(board, "cmd_pr_wait", ran.append), \
+                    mock.patch.object(board.subprocess, "run", self.run_stub):
+                try:
+                    board.main()
+                except SystemExit as e:
+                    return ran, str(e)
+            return ran, ""
+        ran, why = run(300)  # /rate_limit's token at 450, the other one an earlier run saw at 300
+        self.assertEqual(ran, [])
+        self.assertIn("450", why)
+        self.assertIn("every token seen", why)
+        ran, why = run(3000)  # the other token has room: polling goes on
+        self.assertEqual((len(ran), why), (1, ""))
+
+    def test_raw_gh_calls_are_logged_and_guarded(self):
+        self.replies = [(0, '{"data": {}}', ""), (0, "diff --git a b", ""), (0, "log line", "")]
+        with mock.patch.object(board.subprocess, "run", self.run_stub), contextlib.redirect_stdout(io.StringIO()):
+            board.graphql("query { viewer { login } }")
+            board.cmd_pr_diff(argparse.Namespace(number=40))
+            self.assertEqual(board.job_log(7), "log line")
+        log = [json.loads(line) for line in pathlib.Path(self.tmp.name, "calls.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["method"], r["endpoint"]) for r in log],
+                         [("POST", "graphql"), ("GET", "pulls/{n}"), ("GET", "actions/jobs/{n}/logs")])
+
+    def test_api_calls_reports_the_peak_use_per_token(self):
+        log = pathlib.Path(self.tmp.name, "calls.jsonl")
+        ts = board.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        # The 12 Dec 22:15 readings: one token resets at 22:54:02/03, the other at 22:53:01.
+        rows = [(1797116043, 1987), (1797116042, 2020), (1797115981, 206), (1797115981, None)]
+        log.write_text("".join(json.dumps({"ts": ts, "cmd": "pr-wait", "method": "GET", "endpoint": "x", "status": 200,
+                                           "reset": str(r), "used": u, "limit": "5000"}) + "\n" for r, u in rows))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            board.cmd_api_calls(argparse.Namespace(hours=1, top=5))
+        self.assertRegex(out.getvalue(), r"reset 22:54:03Z\s+2020/5000 \(40%\)")
+        self.assertRegex(out.getvalue(), r"reset 22:53:01Z\s+206/5000 \(4%\)")
+        self.assertLess(out.getvalue().index("22:54:03Z"), out.getvalue().index("22:53:01Z"))
+
+    def test_status_lane_leaves_the_runs_rest_numbers_in_a_hidden_line(self):
+        log = pathlib.Path(self.tmp.name, "calls.jsonl")
+        ts = board.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [("pr-merge", 200, "2020", "1797116042")] * 2 + [("list", 304, "206", "1797115981"),
+                                                                ("claim", 200, "210", "1797115981")]
+        log.write_text("".join(json.dumps({"ts": ts, "cmd": c, "method": "GET", "endpoint": "x", "status": st,
+                                           "used": u, "limit": "5000", "reset": r}) + "\n" for c, st, u, r in rows))
+        status = {"number": 1, "body": "top\n\n<!-- lane:platform -->\nold\n<!-- /lane:platform -->\n", "labels": []}
+        sent = []
+        with mock.patch.object(board, "status_issue", lambda: status), \
+                mock.patch.object(board, "gh", lambda m, p, body=None, **k: sent.append(body)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_status_lane(argparse.Namespace(lane="platform", text="All green."))
+        body = sent[0]["body"]
+        self.assertIn("All green.\n<!-- rest-calls (#1605) last 1 h on this machine: 3 counted, 1 free 304s; "
+                      "top: pr-merge 2, claim 1; peak used per token: reset 22:54:02Z 2020/5000, reset 22:53:01Z 210/5000 -->\n"
+                      "<!-- /lane:platform -->", body)
+        self.assertNotIn("old", body)
+
+    def test_status_lane_with_no_log_adds_nothing(self):
+        status = {"number": 1, "body": "", "labels": []}
+        sent = []
+        with mock.patch.object(board, "status_issue", lambda: status), \
+                mock.patch.object(board, "gh", lambda m, p, body=None, **k: sent.append(body)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_status_lane(argparse.Namespace(lane="kit", text="Paused."))
+        self.assertIn("Paused.\n<!-- /lane:kit -->", sent[0]["body"])
+        self.assertNotIn("rest-calls", sent[0]["body"])
 
     def test_endpoint_shapes(self):
         self.assertEqual(board.endpoint_of("repos/o/r/commits/" + "a" * 40 + "/check-runs?per_page=100"),

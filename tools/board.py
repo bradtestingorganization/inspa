@@ -51,6 +51,15 @@ INSPA_BOARD_CACHE (default $TMPDIR/inspa-board-<uid>); the log file is INSPA_BOA
 pr-wait / pr-merge poll a pending head every 30 s twice, then every 2 min three times, then every 5 min, up to
 --minutes. Under 500 calls remaining pr-wait and pr-merge refuse with one line (single reads still work); under 100
 every command waits for the quota's reset instead of failing mid-way.
+The quota is per token: the session's proxy spreads calls over more than one token (12 Dec 22:15-22:18: the same
+endpoints answered from a token at 200 used and one at 2000 used, each with its own reset). A token is told apart by
+its X-RateLimit-Reset; the last numbers seen per token are kept in quota.json in the cache, where the next run reads
+them before its first call. The floors apply to the token with the most left: a call waits only when every token seen
+is under 100, polling refuses only when every token seen is under 500; a rate-limited 403 retries once at once (the
+proxy may answer from another token), then waits for that reply's own reset. GraphQL, pr-diff and job logs are guarded and
+logged too. `claim --lane` reads the open issues once and takes the status issue (drain, lane locks), the dependencies and the
+todo tickets from that one read. api-calls also prints, per token, the highest X-RateLimit-Used seen: what every
+session on that token spent in its window, the number to post on #1605 (target: under 60% at peak).
 """
 from __future__ import annotations
 
@@ -151,6 +160,8 @@ QUOTA_POLL_FLOOR = 500
 QUOTA_WAIT_FLOOR = 100
 POLLING_COMMANDS = {"pr-wait", "pr-merge"}
 QUOTA = {"remaining": None, "reset": None, "warned": False}
+TOKENS: dict = {}  # token key (its reset, as text) -> {"remaining", "reset"}; quota.json in the cache keeps it
+SAME_TOKEN_S = 5  # two resets this close are one token's window (one token answered 1797116042 and ...043)
 COMMAND = {"name": None}
 HEAD_SPLIT = re.compile(r"\r?\n\r?\n")
 
@@ -214,7 +225,8 @@ def write_etag(path: str, etag: str, body: str) -> None:
 def log_call(method: str, path: str, status: int | None, headers: dict) -> None:
     rec = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "agent": agent_id(),
            "cmd": COMMAND["name"], "method": method, "endpoint": endpoint_of(path), "status": status,
-           "remaining": headers.get("x-ratelimit-remaining")}
+           "remaining": headers.get("x-ratelimit-remaining"), "used": headers.get("x-ratelimit-used"),
+           "limit": headers.get("x-ratelimit-limit"), "reset": headers.get("x-ratelimit-reset")}
     try:
         with open(call_log(), "a") as f:
             f.write(json.dumps(rec) + "\n")
@@ -229,18 +241,66 @@ def endpoint_of(path: str) -> str:
     return re.sub(r"/\d+(?=/|$)", "/{n}", p)
 
 
+def quota_file() -> pathlib.Path:
+    return cache_dir() / "quota.json"
+
+
+def token_key(reset: int, known: dict) -> str:
+    """The key of the token whose window ends at `reset`: a known one within SAME_TOKEN_S, else a new one."""
+    for k, v in known.items():
+        if abs(int(v.get("reset") or 0) - reset) <= SAME_TOKEN_S:
+            return k
+    return str(reset)
+
+
+def read_tokens() -> dict:
+    """#1605 part 2: the last quota seen per token, from this process or an earlier board.py on this machine (quota.json),
+    windows not yet reset only."""
+    if TOKENS.get("_loaded") is None:
+        TOKENS["_loaded"] = True
+        try:
+            for k, v in json.loads(quota_file().read_text()).items():
+                TOKENS.setdefault(k, v)
+        except (OSError, ValueError, AttributeError):
+            pass
+    t = int(time.time())
+    return {k: v for k, v in TOKENS.items() if k != "_loaded" and isinstance(v, dict) and int(v.get("reset") or 0) > t}
+
+
 def note_quota(headers: dict) -> None:
     try:
-        QUOTA["remaining"] = int(headers["x-ratelimit-remaining"])
-        QUOTA["reset"] = int(headers["x-ratelimit-reset"])
+        left, reset = int(headers["x-ratelimit-remaining"]), int(headers["x-ratelimit-reset"])
     except (KeyError, ValueError):
+        return
+    QUOTA["remaining"], QUOTA["reset"] = left, reset
+    live = read_tokens()
+    live[token_key(reset, live)] = {"remaining": left, "reset": reset}
+    TOKENS.clear()
+    TOKENS.update(live, _loaded=True)
+    f = quota_file()
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(live))
+        os.replace(tmp, f)
+    except OSError:
         pass
 
 
+def pool() -> tuple[int | None, int | None]:
+    """(calls left on the token with the most left, the earliest reset among the tokens seen), over every token seen
+    whose window is still open; on the last call's numbers when none is known. The proxy may send the next call on any
+    of them, so only when every one is low is the session out of quota."""
+    live = read_tokens()
+    if not live:
+        return QUOTA["remaining"], QUOTA["reset"]
+    return max(int(v["remaining"]) for v in live.values()), min(int(v["reset"]) for v in live.values())
+
+
 def guard_quota() -> None:
-    """Before a call: under QUOTA_WAIT_FLOOR wait for the reset (with one line saying so); under QUOTA_POLL_FLOOR say
-    once that polling is off. Only knows the quota after the first call of the run."""
-    left, reset = QUOTA["remaining"], QUOTA["reset"]
+    """Before a call: when every token seen is under QUOTA_WAIT_FLOOR, wait for the earliest reset (with one line
+    saying so); under QUOTA_POLL_FLOOR say once that polling is off. Knows the tokens an earlier board.py on this
+    machine saw (quota.json), so even a run's first call is guarded."""
+    left, reset = pool()
     if left is None:
         return
     if left < QUOTA_WAIT_FLOOR and reset:
@@ -249,6 +309,8 @@ def guard_quota() -> None:
               f"{dt.datetime.fromtimestamp(reset, dt.timezone.utc):%H:%M:%S} UTC (#1605)", file=sys.stderr)
         time.sleep(wait)
         QUOTA["remaining"] = None
+        for k in [k for k, v in TOKENS.items() if k != "_loaded" and int(v.get("reset") or 0) <= reset]:
+            TOKENS.pop(k)
         return
     if left < QUOTA_POLL_FLOOR and not QUOTA["warned"]:
         QUOTA["warned"] = True
@@ -256,8 +318,24 @@ def guard_quota() -> None:
               f"(#1605)", file=sys.stderr)
 
 
+def wait_for_reset(headers: dict) -> None:
+    """Sleep until a rate-limited reply's own X-RateLimit-Reset (one line saying so), then forget that token."""
+    try:
+        reset = int(headers["x-ratelimit-reset"])
+    except (KeyError, ValueError):
+        reset = int(time.time()) + 60
+    wait = max(0, reset - int(time.time())) + 1
+    print(f"board: GitHub REST quota at 0 on the token that answered; waiting {wait}s for its reset at "
+          f"{dt.datetime.fromtimestamp(reset, dt.timezone.utc):%H:%M:%S} UTC (#1605)", file=sys.stderr)
+    time.sleep(wait)
+    for k in [k for k, v in TOKENS.items() if k != "_loaded" and abs(int(v.get("reset") or 0) - reset) <= SAME_TOKEN_S]:
+        TOKENS.pop(k)
+    QUOTA["remaining"] = None
+
+
 def low_quota() -> bool:
-    return QUOTA["remaining"] is not None and QUOTA["remaining"] < QUOTA_POLL_FLOOR
+    left = pool()[0]
+    return left is not None and left < QUOTA_POLL_FLOOR
 
 
 def refuse_polling(cmd: str) -> None:
@@ -265,13 +343,15 @@ def refuse_polling(cmd: str) -> None:
     QUOTA_POLL_FLOOR, so a polling command never starts on a token other sessions need for single reads."""
     try:
         core = (gh("GET", "rate_limit") or {}).get("resources", {}).get("core", {})
-        QUOTA["remaining"], QUOTA["reset"] = int(core["remaining"]), int(core["reset"])
+        note_quota({"x-ratelimit-remaining": core["remaining"], "x-ratelimit-reset": core["reset"]})
     except (RuntimeError, KeyError, TypeError, ValueError):
-        return
+        pass
+    # /rate_limit reports the token that answered it; pool() also counts the others seen (quota.json).
     if low_quota():
-        reset = dt.datetime.fromtimestamp(QUOTA["reset"], dt.timezone.utc)
-        sys.exit(f"board: GitHub REST quota at {QUOTA['remaining']} (< {QUOTA_POLL_FLOOR}); `{cmd}` polls, so it "
-                 f"refuses until the reset at {reset:%H:%M} UTC. Single reads (show, list, status-get) still work (#1605)")
+        left, reset = pool()
+        sys.exit(f"board: GitHub REST quota at {left} (< {QUOTA_POLL_FLOOR}) on every token seen; `{cmd}` polls, so "
+                 f"it refuses until the reset at {dt.datetime.fromtimestamp(reset, dt.timezone.utc):%H:%M} UTC. Single "
+                 "reads (show, list, status-get) still work (#1605)")
 
 
 def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
@@ -281,6 +361,7 @@ def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
         args += ["-H", f"If-None-Match: {cached['etag']}"]
     if body is not None:
         args += ["--input", "-"]
+    limited_before = False
     for attempt in range(4):
         guard_quota()
         r = subprocess.run(args, input=json.dumps(body) if body is not None else None, capture_output=True, text=True)
@@ -297,11 +378,25 @@ def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
             return None
         limited = status in (403, 429) and headers.get("x-ratelimit-remaining") == "0"
         if limited and attempt < 3:
-            continue  # guard_quota waits for the reset before the retry
+            # The first limited reply retries at once (another token may have room: guard_quota decides); a second
+            # one waits for that reply's own reset, since the proxy tends to keep a session on one token for minutes.
+            if limited_before:
+                wait_for_reset(headers)
+            limited_before = True
+            continue
         if any(s in r.stderr for s in ("502", "503", "timeout", "rate limit")) and attempt < 3:
             time.sleep(2 ** attempt * 3)
             continue
         raise RuntimeError(f"gh api {method} {path}: {r.stderr.strip() or text.strip()}")
+
+
+def gh_raw(args: list, method: str, path: str):
+    """#1605 part 2: a `gh` call whose output gh() can't take (a diff, a job log, GraphQL), still guarded by the
+    quota and written to the call log (status 0 = ok, 1 = failed; these replies carry no rate-limit headers here)."""
+    guard_quota()
+    r = subprocess.run(args, capture_output=True, text=True)
+    log_call(method, path, 0 if r.returncode == 0 else 1, {})
+    return r
 
 
 def R(path: str) -> str:
@@ -369,13 +464,15 @@ def set_labels(n: int, add=(), remove=()) -> None:
         gh("POST", R(f"issues/{n}/labels"), {"labels": list(add)})
 
 
-def status_issue():
-    found = issues(labels="company-status")
+def status_issue(everything: list | None = None):
+    """The pinned status issue; out of `everything` (a read of all open issues this run already made) when given."""
+    found = [i for i in everything if "company-status" in labels_of(i)] if everything is not None \
+        else issues(labels="company-status")
     return found[0] if found else None
 
 
-def draining() -> bool:
-    s = status_issue()
+def draining(everything: list | None = None) -> bool:
+    s = status_issue(everything) if everything is not None else status_issue()
     return bool(s and "drain" in labels_of(s))
 
 
@@ -404,11 +501,14 @@ def is_open_issue(n: int) -> bool:
     return bool(i and i.get("state") == "open" and "pull_request" not in i)
 
 
-def claimable(lane: str | None) -> list:
+def claimable(lane: str | None, everything: list | None = None) -> list:
+    """#1605 part 2: one paged read of the open issues (or `everything`, the caller's) gives both the open numbers for
+    the dependency check and the todo tickets; it used to be two paged reads."""
     out = []
-    open_numbers = {i["number"] for i in issues()}
-    for i in issues(labels="todo"):
-        if labels_of(i) & HOLDS:
+    everything = issues() if everything is None else everything
+    open_numbers = {i["number"] for i in everything}
+    for i in everything:
+        if "todo" not in labels_of(i) or labels_of(i) & HOLDS:
             continue
         if lane and lane_of(i) != lane:
             continue
@@ -584,12 +684,12 @@ def slot_of(given: int | None = None) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def running_slots(lane: str, mine: int) -> list[int]:
+def running_slots(lane: str, mine: int, everything: list | None = None) -> list[int]:
     """#1734: the slots of `lane` running now, by their run locks (`lock acquire` markers on the status issue that
     no unlock followed, younger than LOCK_MINUTES), `mine` always among them. Unreadable: slots 1..LANE_SLOTS."""
     slots = {mine}
     try:
-        s = status_issue()
+        s = status_issue(everything)
         recent = comments(s["number"], since=now() - dt.timedelta(minutes=LOCK_MINUTES + 5)) if s else []
     except (RuntimeError, KeyError, TypeError) as e:
         print(f"board: couldn't read the lane locks ({str(e)[:200]}); spreading over {LANE_SLOTS} slots",
@@ -627,12 +727,13 @@ def spread(cands: list, rank: int, k: int) -> list:
     return out
 
 
-def lane_order(lane: str | None, slot: int | None) -> list:
-    """The lane's claimable tickets in the order this slot tries them (plain priority order without a slot)."""
-    cands = claimable(lane)
+def lane_order(lane: str | None, slot: int | None, everything: list | None = None) -> list:
+    """The lane's claimable tickets in the order this slot tries them (plain priority order without a slot).
+    `everything`: the caller's read of all open issues (#1605), so the tickets and the status issue cost no read."""
+    cands = claimable(lane, everything)
     if not lane or not slot or len(cands) < 2:
         return cands
-    slots = running_slots(lane, slot)
+    slots = running_slots(lane, slot, everything)
     return spread(cands, slots.index(slot), len(slots))
 
 
@@ -640,7 +741,8 @@ def cmd_claim(a):
     warn = agent_id_warning()
     if warn:
         print(warn, file=sys.stderr)
-    if draining():
+    everything = None if a.number else issues()  # #1605: drain, claimable tickets and the lane locks share this read
+    if draining(everything):
         print("DRAINING (the status issue is labelled drain)\nNOTHING_TO_CLAIM")
         return
     slot = slot_of(getattr(a, "slot", None))
@@ -665,7 +767,7 @@ def cmd_claim(a):
         print(f"WIP_LIMIT ({WIP_LIMIT} open PRs in lane {a.lane})\nNOTHING_TO_CLAIM")
         return
     # #1239: a lost race moves on to the next candidate; try_claim re-reads each one and posts nothing on a taken one.
-    for i in lane_order(a.lane, slot):
+    for i in lane_order(a.lane, slot, everything):
         if i["number"] != a.number and try_claim(i):
             show_ticket(gh("GET", R(f"issues/{i['number']}")))
             return
@@ -2245,7 +2347,7 @@ def graphql(query: str, **variables) -> dict:
     args = ["gh", "api", "graphql", "-f", f"query={query}"]
     for k, v in variables.items():
         args += ["-f", f"{k}={v}"]
-    r = subprocess.run(args, capture_output=True, text=True)
+    r = gh_raw(args, "POST", "graphql")
     if r.returncode != 0:
         raise RuntimeError(f"gh api graphql: {r.stderr.strip() or r.stdout.strip()}")
     out = json.loads(r.stdout or "{}")
@@ -2707,7 +2809,8 @@ def cmd_status_lane(a):
     body = s["body"] or ""
     start, end = f"<!-- lane:{a.lane} -->", f"<!-- /lane:{a.lane} -->"
     stamp = now().strftime("%Y-%m-%d %H:%M UTC")
-    section = f"{start}\n### {a.lane} · updated {stamp}\n{a.text.strip()}\n{end}"
+    note = calls_note()
+    section = f"{start}\n### {a.lane} · updated {stamp}\n{a.text.strip()}\n{note + chr(10) if note else ''}{end}"
     if start in body and end in body:
         body = body[: body.index(start)] + section + body[body.index(end) + len(end):]
     else:
@@ -2721,7 +2824,8 @@ def cmd_show(a):
 
 
 def cmd_pr_diff(a):
-    r = subprocess.run(["gh", "api", R(f"pulls/{a.number}"), "-H", "Accept: application/vnd.github.v3.diff"], capture_output=True, text=True)
+    r = gh_raw(["gh", "api", R(f"pulls/{a.number}"), "-H", "Accept: application/vnd.github.v3.diff"], "GET",
+               R(f"pulls/{a.number}"))
     print(r.stdout or r.stderr)
 
 
@@ -2768,11 +2872,13 @@ def job_log(job_id: int) -> str:
     """One job's log text; "" when it can't be read, with gh's reason on stderr. A newer gh (the Actions runner's)
     refuses a response with terminal escape sequences, which every colored job log has, unless it is passed
     --allow-escape-sequences; an older gh doesn't know that flag. So ask again with it only when gh asks for it: before
-    this, every log read in a workflow came back empty and the red-test ledger found no red test (#1527)."""
-    args = ["gh", "api", R(f"actions/jobs/{job_id}/logs")]
-    r = subprocess.run(args, capture_output=True, text=True)
+    this, every log read in a workflow came back empty and the red-test ledger found no red test (#1527). Each read
+    goes through gh_raw, so it is quota-guarded and in the call log (#1605)."""
+    path = R(f"actions/jobs/{job_id}/logs")
+    args = ["gh", "api", path]
+    r = gh_raw(args, "GET", path)
     if r.returncode != 0 and "--allow-escape-sequences" in r.stderr:
-        r = subprocess.run(args + ["--allow-escape-sequences"], capture_output=True, text=True)
+        r = gh_raw(args + ["--allow-escape-sequences"], "GET", path)
     if r.returncode != 0:
         print(f"board: job {job_id} log unread: {r.stderr.strip()[:300]}", file=sys.stderr)
     return r.stdout
@@ -2804,20 +2910,62 @@ def cmd_ci_log(a):
     print(failed_logs(sha, a.lines))
 
 
-def cmd_api_calls(a):
-    """#1605: count the logged REST calls of the last --hours by subcommand and by endpoint, and the peak hour."""
-    since = now() - dt.timedelta(hours=a.hours)
+def load_calls(hours: float) -> list[dict]:
+    """The call log's records of the last `hours`."""
+    since = now() - dt.timedelta(hours=hours)
     recs = []
     try:
         for line in call_log().read_text().splitlines():
             try:
                 rec = json.loads(line)
-            except ValueError:
+                if parse_time(rec["ts"]) >= since:
+                    recs.append(rec)
+            except (ValueError, KeyError, TypeError):
                 continue
-            if parse_time(rec["ts"]) >= since:
-                recs.append(rec)
     except OSError:
         pass
+    return recs
+
+
+def token_peaks(recs: list[dict]) -> dict[str, tuple[int, int, str]]:
+    """Per token window (told apart by its reset, token_key), the highest X-RateLimit-Used seen: (used, limit, when),
+    keyed `reset HH:MM:SSZ`. That header counts what every session on the token spent in its window, not only this
+    machine."""
+    windows: dict[str, dict] = {}
+    peaks: dict[str, tuple[int, int, str]] = {}
+    for r in recs:
+        try:
+            used, limit, reset = int(r["used"]), int(r.get("limit") or 5000), int(r["reset"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        k = token_key(reset, windows)
+        windows.setdefault(k, {"reset": reset})
+        if k not in peaks or used > peaks[k][0]:
+            peaks[k] = (used, limit, r["ts"])
+    out = {f"reset {dt.datetime.fromtimestamp(int(k), dt.timezone.utc):%H:%M:%S}Z": v for k, v in peaks.items()}
+    return dict(sorted(out.items(), key=lambda kv: -kv[1][0] / kv[1][1]))
+
+
+def calls_note(hours: float = 1) -> str:
+    """#1605 part 2: one hidden line for a lane's section of the status issue, so each lane's last run leaves its REST
+    numbers where the next reader (ops, #1605) finds them, at no extra call. Empty when nothing was logged."""
+    recs = load_calls(hours)
+    if not recs:
+        return ""
+    cmds: dict[str, int] = {}
+    for r in recs:
+        if r.get("status") != 304:
+            cmds[str(r.get("cmd"))] = cmds.get(str(r.get("cmd")), 0) + 1
+    top = ", ".join(f"{k} {v}" for k, v in sorted(cmds.items(), key=lambda kv: -kv[1])[:5])
+    peaks = ", ".join(f"{b} {u}/{lim}" for b, (u, lim, _) in token_peaks(recs).items())
+    free = sum(1 for r in recs if r.get("status") == 304)
+    return (f"<!-- rest-calls (#1605) last {hours:g} h on this machine: {len(recs) - free} counted, {free} free 304s; "
+            f"top: {top or 'none'}; peak used per token: {peaks or 'unknown'} -->")
+
+
+def cmd_api_calls(a):
+    """#1605: count the logged REST calls of the last --hours by subcommand and by endpoint, and the peak hour."""
+    recs = load_calls(a.hours)
     print(f"{len(recs)} REST calls in the last {a.hours:g} h ({call_log()}); 304s (free): "
           f"{sum(1 for r in recs if r.get('status') == 304)}")
     for key in ("cmd", "endpoint"):
@@ -2835,6 +2983,12 @@ def cmd_api_calls(a):
     if hours:
         h, v = max(hours.items(), key=lambda kv: kv[1])
         print(f"peak hour {h}:00Z: {v} counted calls from this machine ({v / 50:.0f}% of 5000/h)")
+    # Part 2: the peak use the ticket's acceptance measures (under 60% of the hourly quota), per token.
+    peaks = token_peaks(recs)
+    if peaks:
+        print("peak use per token window, every session on that token (X-RateLimit-Used):")
+        for b, (used, limit, ts) in peaks.items():
+            print(f"  {b}  {used:5d}/{limit} ({100 * used / limit:.0f}%) at {ts}")
 
 
 def main():
