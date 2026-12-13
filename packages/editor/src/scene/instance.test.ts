@@ -98,7 +98,9 @@ describe("component instances (DR-6, WF-6)", () => {
     sync(a, b);
     const c = readInstance(a, "btn")!.component;
     expect(readInstance(b, "btn")!.component).toEqual(c);
-    expect([JSON.stringify({ name: "WFButton", from: KIT_SOURCE }), JSON.stringify({ name: "IconButton", from: "src/components/IconButton.tsx" })]).toContain(JSON.stringify(c));
+    expect([JSON.stringify({ name: "WFButton", from: KIT_SOURCE }), JSON.stringify({ name: "IconButton", from: "src/components/IconButton.tsx" })]).toContain(
+      JSON.stringify(c),
+    );
   });
 
   it("null removes a prop; an update that unsets props clears them all", () => {
@@ -122,7 +124,20 @@ describe("component instances (DR-6, WF-6)", () => {
 
   it("leaves a line's own `from` (a stuck end) alone", () => {
     const doc = new Y.Doc();
-    applyOp(doc, { op: "create", layer: { id: "l", kind: "line", parent: null, box, points: [[0, 0], [10, 10]], from: "btn" } });
+    applyOp(doc, {
+      op: "create",
+      layer: {
+        id: "l",
+        kind: "line",
+        parent: null,
+        box,
+        points: [
+          [0, 0],
+          [10, 10],
+        ],
+        from: "btn",
+      },
+    });
     expect(readScene(doc).layers.l).toMatchObject({ from: "btn" });
     expect(instanceOf(readScene(doc).layers.l)).toBeNull();
   });

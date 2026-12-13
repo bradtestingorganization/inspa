@@ -116,7 +116,11 @@ export function editAsLayers(doc: Y.Doc, id: string, newId: () => string, origin
       },
       origin,
     );
-    applyOp(doc, { op: "create", layer: { id: newId(), kind: "text", parent: frame, box: { x: 0, y: 0, w, h }, text: instanceText(inst), align: "center" } }, origin);
+    applyOp(
+      doc,
+      { op: "create", layer: { id: newId(), kind: "text", parent: frame, box: { x: 0, y: 0, w, h }, text: instanceText(inst), align: "center" } },
+      origin,
+    );
   }, origin);
   return frame;
 }

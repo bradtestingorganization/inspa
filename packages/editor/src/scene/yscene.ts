@@ -158,8 +158,7 @@ function instanceFields(fields: Record<string, unknown>): [string, unknown][] {
     ...Object.entries((props as Record<string, unknown> | undefined) ?? {}).map(([k, v]): [string, unknown] => [PROP + k, v]),
   ];
 }
-const docFields = (fields: Record<string, unknown>): [string, unknown][] =>
-  fields.kind === "component" ? instanceFields(fields) : Object.entries(fields);
+const docFields = (fields: Record<string, unknown>): [string, unknown][] => (fields.kind === "component" ? instanceFields(fields) : Object.entries(fields));
 
 /** Moves a component layer written before WF-6 (flat `component`, `from`, `props`) onto `@component` and `@prop:` fields. */
 function migrateInstance(m: Y.Map<unknown>): void {

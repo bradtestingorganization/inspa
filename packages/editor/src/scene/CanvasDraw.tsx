@@ -337,7 +337,21 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
           const id = newLayerId();
           const box = { x: Math.round(p.x - COMPONENT_DROP_SIZE.w / 2 - o.x), y: Math.round(p.y - COMPONENT_DROP_SIZE.h / 2 - o.y), ...COMPONENT_DROP_SIZE };
-          run([{ op: "create", layer: { id, kind: "component", name: c.name, parent, box, component: c.name, ...(c.from ? { from: c.from } : {}), ...(c.props ? { props: c.props } : {}) } }]);
+          run([
+            {
+              op: "create",
+              layer: {
+                id,
+                kind: "component",
+                name: c.name,
+                parent,
+                box,
+                component: c.name,
+                ...(c.from ? { from: c.from } : {}),
+                ...(c.props ? { props: c.props } : {}),
+              },
+            },
+          ]);
           select([id]);
         },
       }),

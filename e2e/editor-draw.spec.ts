@@ -359,7 +359,9 @@ test("a dropped Button is an instance (DR-6): component and props saved; ⌥⌘B
   await page.keyboard.press("ControlOrMeta+z");
   await expect(instance).toHaveCount(1);
   await expect(page.locator('[data-layer][data-kind="frame"], [data-layer][data-kind="text"]')).toHaveCount(0);
-  await expect.poll(async () => (await saved()).find((l) => l.kind === "component"), { timeout: 15_000 }).toMatchObject({ component: "Button", from: inst.from, ...(inst.props ? { props: inst.props } : {}) });
+  await expect
+    .poll(async () => (await saved()).find((l) => l.kind === "component"), { timeout: 15_000 })
+    .toMatchObject({ component: "Button", from: inst.from, ...(inst.props ? { props: inst.props } : {}) });
   // A reload keeps the instance.
   await page.reload();
   await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1, { timeout: 30_000 });
