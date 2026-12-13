@@ -58,6 +58,8 @@ const DEV_WARMUP = 1;
 const DEV_STARTS = 5;
 /** `firstFrameCold` and `whiteBoxCold` (#1454): each open is a whole cold start, so few of them, and their median. */
 const COLD_OPENS = 3;
+/** `editOverheadToken` (#1599): edits to a token value; fewer than `samples`, as each is a whole fake-agent edit. */
+const TOKEN_SAMPLES = 20;
 
 // No retry (#1601): a pass must be a pass of the median of the rounds, not the better of two tries.
 // One test at a time (#1131): the config is fullyParallel, so with the CI runner's 2 workers T-MO-08's long-task
@@ -1156,6 +1158,12 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   // Edit overhead (#1372): what Inspa adds around the agent. Fake-agent edits through the real edit API
   // (the page stays open, so the app hot-reloads each one); each session step's `timing` says when the edit
   // was queued, when the agent started and finished and when the step was recorded. Last, because it edits a file.
+  // Every round makes the same edits (#1599). An edit whose value is one of the demo's spacing tokens (src/tokens.css:
+  // 4, 8, 12, 16, 24, 32, 48 px) takes longer to record than one that is not (about +150 ms on a quiet machine, +1 s on
+  // a loaded one). Rounds that counted 1 px, 2 px... upwards held all seven token values in round 1, one in round 2
+  // and none in round 3, so round 1 alone read 780 to 1300 ms while the others read about 250, and the median judged
+  // different work in each round. `editOverhead` now repeats the same off-token values every round; the token path is
+  // its own row, `editOverheadToken`, reported only until main's perf runs give it a baseline.
   await test.step("edit overhead around the agent", async () => {
     const file = "src/billing/InvoiceTable.tsx";
     const line =
@@ -1163,45 +1171,67 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         .split(/\r?\n/)
         .findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
     expect(line).toBeGreaterThan(0);
+    const tokenPx = new Set([...readFileSync(join(app, "src/tokens.css"), "utf8").matchAll(/--space-[\w-]+:\s*(\d+)px/g)].map((m) => Number(m[1])));
+    expect(tokenPx.size, "the demo's spacing tokens").toBeGreaterThan(1);
+    /** One round's values: distinct, so every edit changes the file, and the last differs from the next round's first. */
+    const offToken: number[] = [];
+    for (let v = 1; offToken.length < WARMUP + SAMPLES; v++) if (!tokenPx.has(v)) offToken.push(v);
+    const onToken = [...tokenPx].sort((a, b) => a - b);
     const headers = { origin: new URL(baseUrl).origin };
     let edits = 0;
-    await metric("editOverhead", async () => {
+    /** One fake-agent edit setting the cell's padding to `px`: its overhead, and its split for the log. */
+    const editOnce = async (px: number, t0: number) => {
+      edits++;
+      const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {
+        headers,
+        data: {
+          selection: {
+            src: `${file}:${line}:11`,
+            component: "InvoiceTable",
+          },
+          prompt: `- padding: ${px}px`,
+        },
+      });
+      expect(res.status(), await res.text()).toBe(200);
+      const { session } = (await (await page.request.get(new URL("/api/session", baseUrl).toString())).json()) as {
+        session: {
+          steps: Array<{
+            prompt?: string;
+            timing?: {
+              agentStartedMs: number;
+              agentFinishedMs: number;
+              doneMs: number;
+            };
+          }>;
+        };
+      };
+      const step = session.steps.at(-1)!;
+      expect(step.prompt, "the last step is this edit's (it changed the file)").toBe(`- padding: ${px}px`);
+      const t = step.timing!;
+      return {
+        value: t.doneMs - (t.agentFinishedMs - t.agentStartedMs),
+        split: `${px}px ${Math.round(t.agentStartedMs)}+${Math.round(t.doneMs - t.agentFinishedMs)}@${((Date.now() - t0) / 1000).toFixed(1)}`,
+      };
+    };
+    /** A round of `n` edits through `values`; logs every edit, warm-ups first, then returns the last `keep`. */
+    const round = async (key: string, values: (i: number) => number, n: number, keep: number) => {
       const out: number[] = [];
       const split: string[] = [];
       const t0 = Date.now();
-      for (let i = 0; i < WARMUP + SAMPLES; i++) {
-        const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {
-          headers,
-          data: {
-            selection: {
-              src: `${file}:${line}:11`,
-              component: "InvoiceTable",
-            },
-            prompt: `- padding: ${++edits}px`,
-          },
-        });
-        expect(res.status(), await res.text()).toBe(200);
-        const { session } = (await (await page.request.get(new URL("/api/session", baseUrl).toString())).json()) as {
-          session: {
-            steps: Array<{
-              timing?: {
-                agentStartedMs: number;
-                agentFinishedMs: number;
-                doneMs: number;
-              };
-            }>;
-          };
-        };
-        const t = session.steps.at(-1)!.timing!;
-        out.push(t.doneMs - (t.agentFinishedMs - t.agentStartedMs));
-        split.push(`${Math.round(t.agentStartedMs)}+${Math.round(t.doneMs - t.agentFinishedMs)}@${((Date.now() - t0) / 1000).toFixed(1)}`);
+      for (let i = 0; i < n; i++) {
+        const e = await editOnce(values(i), t0);
+        out.push(e.value);
+        split.push(e.split);
       }
-      // Every edit of the round, warm-ups first (#1599): where in a round the slow edits fall, and on which side of the
-      // agent's run (queued → agent started + agent finished → step recorded, @ seconds into the round).
-      console.log(`editOverhead round, edits ${edits - out.length + 1} to ${edits}: ${out.map((v) => Math.round(v)).join(" ")}`);
-      console.log(`editOverhead round split: ${split.join(" ")}`);
-      return out.slice(-SAMPLES);
-    });
+      // Where in a round the slow edits fall, and on which side of the agent's run: value, queued → agent started +
+      // agent finished → step recorded, @ seconds into the round.
+      console.log(`${key} round, edits ${edits - n + 1} to ${edits}: ${out.map((v) => Math.round(v)).join(" ")}`);
+      console.log(`${key} round split: ${split.join(" ")}`);
+      return out.slice(-keep);
+    };
+    await metric("editOverhead", () => round("editOverhead", (i) => offToken[i]!, WARMUP + SAMPLES, SAMPLES));
+    // Consecutive values differ (the tokens cycle), so each edit changes the file.
+    await metric("editOverheadToken", () => round("editOverheadToken", (i) => onToken[i % onToken.length]!, WARMUP + TOKEN_SAMPLES, TOKEN_SAMPLES));
   });
 
   // First frame after opening Ledgerly within 1.5 s (#416, master doc › E14-System › SY-6; E03-Canvas › SH-6 and Done
