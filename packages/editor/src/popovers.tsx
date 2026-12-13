@@ -276,7 +276,9 @@ function MainMenu({ animate }: { animate: boolean }) {
         Keyboard shortcuts
       </Item>
       <Item cmd={c.whatsNew}>What's new</Item>
-      <Item cmd={c.feedback}>Send feedback</Item>
+      <Item cmd={c.loadFeedback ? () => view.getState().openSheet("feedback") : c.feedback} testId="editor-menu-feedback">
+        Send feedback
+      </Item>
       {/* SY-8: the Cloud bundle's menu items, when it is mounted (#953). */}
       <MenuSlotItems
         render={(m) => (

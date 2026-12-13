@@ -15,6 +15,7 @@ import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
 import { writeShipCode } from "./shipCode.js";
+import { readCrashReports, writeCrashReports, type CrashReportsChoice } from "../feedback/feedback.js";
 import { flushSync } from "react-dom";
 import { THEMES, readTheme, switchTheme, writeTheme, type Theme } from "./theme.js";
 import "@inspa/kit/tokens-neutral.css";
@@ -39,6 +40,7 @@ const NAV: Array<{ id: SettingsSection; label: string }> = [
   { id: "agents", label: "Agents" },
   { id: "connections", label: "Connections" },
   { id: "shortcuts", label: "Keyboard shortcuts" },
+  { id: "privacy", label: "Privacy" },
 ];
 
 export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () => void; closing?: boolean; extra?: ExtraSettingsSection[] }) {
@@ -81,6 +83,8 @@ export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () =>
             <Agents />
           ) : current === "shortcuts" ? (
             <Shortcuts />
+          ) : current === "privacy" ? (
+            <Privacy />
           ) : current === "appearance" ? (
             <Appearance />
           ) : (
@@ -89,6 +93,37 @@ export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () =>
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * Privacy (FB-2, #1535; PM-Specs-FB): crash reports Ask (default: a toast after a crash, never sent without the click)
+ * or Never (no toast; Send feedback in the inspa menu still works). inspa sends nothing by itself either way.
+ */
+function Privacy() {
+  const [choice, setChoice] = useState<CrashReportsChoice>(() => readCrashReports());
+  const pick = (c: CrashReportsChoice) => {
+    setChoice(c);
+    writeCrashReports(c);
+  };
+  return (
+    <section className="ed-set-sec">
+      <h3 className="ed-set-h">Privacy</h3>
+      <div className="ed-set-row" role="radiogroup" aria-label="Crash reports">
+        <span className="ed-set-n">
+          <b>Crash reports</b>
+          <span className="ed-set-d">After inspa hits a problem, offer to send a report. You see every word first; nothing leaves without your click.</span>
+        </span>
+        <span className="ed-col">
+          {(["ask", "never"] as const).map((c) => (
+            <label key={c} className="ed-li ed-li--static">
+              <input type="radio" name="crash-reports" checked={choice === c} onChange={() => pick(c)} data-testid={`editor-settings-crash-${c}`} />
+              <span>{c === "ask" ? "Ask" : "Never"}</span>
+            </label>
+          ))}
+        </span>
+      </div>
+    </section>
   );
 }
 

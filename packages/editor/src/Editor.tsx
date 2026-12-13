@@ -53,6 +53,7 @@ import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { exposeCameraTrace } from "./cameraRequest.js";
 import { createViewStore, type ViewStore } from "./view.js";
+import { CrashOffer } from "./feedback/FeedbackSheet.js";
 import { CloudSlotsContext, CloudUpdateNotice } from "./cloud/SlotHosts.js";
 import { useCloud, type CloudHost } from "./cloud/useCloud.js";
 
@@ -160,6 +161,7 @@ export function Editor({
                 </div>
                 <Popovers />
                 <Sheets settingsSections={settingsSections} />
+                <CrashOffer />
                 <Surfaces />
                 <ChromeHint />
                 <Tools />
