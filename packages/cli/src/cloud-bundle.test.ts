@@ -155,11 +155,11 @@ describe("fetchCloudBundle (#1062)", () => {
           throw new Error("must not be asked");
         }) as typeof fetch,
       }),
-    ).toEqual([401, { error: expect.stringMatching(/inspa login/) }]);
+    ).toEqual([401, { error: expect.stringMatching(/Not signed in/), signIn: true }]);
     let answer: [number, unknown] = [401, {}];
     const { url } = await fakeCloud((req, res) => json(res, answer[0], answer[1]));
     signIn(url);
-    expect(await fetchCloudBundle({ env: env() })).toEqual([401, { error: expect.stringMatching(/revoked or expired/) }]);
+    expect(await fetchCloudBundle({ env: env() })).toEqual([401, { error: expect.stringMatching(/revoked or has expired/), signIn: true }]);
     answer = [402, { message: "Cloud bundle needs a paid plan" }];
     expect(await fetchCloudBundle({ env: env() })).toEqual([402, { error: "Cloud bundle needs a paid plan" }]);
     answer = [403, {}];

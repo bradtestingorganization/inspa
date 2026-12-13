@@ -12,7 +12,18 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CLOUD_BUNDLE_MAX_BYTES } from "@inspa/protocol";
-import { api, CLOUD_BUNDLE_PATH, CloudError, configDir, credentialsPath, readCredentials, type ApiReply, type CloudDeps, type Env } from "./cloud-auth.js";
+import {
+  api,
+  CLOUD_BUNDLE_PATH,
+  CloudError,
+  configDir,
+  credentialsPath,
+  readCredentials,
+  SIGN_IN_ENDED,
+  type ApiReply,
+  type CloudDeps,
+  type Env,
+} from "./cloud-auth.js";
 
 export { CLOUD_BUNDLE_PATH };
 
@@ -40,7 +51,7 @@ export function asBundle(v: unknown): CloudBundle | null {
 }
 
 /** What the daemon answers for `GET /api/cloud/bundle`: the HTTP status and the JSON body. */
-export type BundleReply = readonly [status: number, body: CloudBundle | { error: string }];
+export type BundleReply = readonly [status: number, body: CloudBundle | { error: string; signIn?: true }];
 
 /**
  * The signed bundle for the signed-in account. 200 with the bundle as Cloud served it; 401 when not signed in or the
@@ -49,7 +60,7 @@ export type BundleReply = readonly [status: number, body: CloudBundle | { error:
  */
 export async function fetchCloudBundle(deps: CloudDeps = {}, timeoutMs = CLOUD_BUNDLE_TIMEOUT_MS): Promise<BundleReply> {
   const creds = readCredentials(credentialsPath(deps.env ?? process.env));
-  if (!creds) return [401, { error: "Not signed in to Inspa Cloud. Run `inspa login`." }];
+  if (!creds) return [401, { error: "Not signed in to inspa Cloud.", signIn: true }];
   let r: ApiReply;
   try {
     r = await api(deps, creds.cloud, "GET", CLOUD_BUNDLE_PATH, { token: creds.token, timeoutMs });
@@ -57,7 +68,7 @@ export async function fetchCloudBundle(deps: CloudDeps = {}, timeoutMs = CLOUD_B
     if (e instanceof CloudError) return [502, { error: e.message }];
     throw e;
   }
-  if (r.status === 401) return [401, { error: "Your Inspa Cloud token was revoked or expired. Run `inspa login` again." }];
+  if (r.status === 401) return [401, { error: SIGN_IN_ENDED, signIn: true }];
   if (r.status === 402 || r.status === 403 || r.status === 404) {
     const why = r.body && typeof r.body.message === "string" ? r.body.message : r.body && typeof r.body.error === "string" ? r.body.error : null;
     return [r.status, { error: why ?? `Inspa Cloud has no bundle for this account (${r.status})` }];
