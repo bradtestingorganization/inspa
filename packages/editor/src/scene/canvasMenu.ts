@@ -24,11 +24,21 @@ export const DRAFT_GAP = 80;
  * The ops of adding a draft frame with its top-left at `at`, top level: `size` when given (a screen's size chip, #1932),
  * else the click size of the Frame tool.
  */
-export function draftOps(at: Pt, id = newLayerId(), size?: DraftSize): SceneOp[] {
+export function draftOps(
+  at: Pt,
+  id = newLayerId(),
+  size?: DraftSize,
+): SceneOp[] {
   const p = { x: Math.round(at.x), y: Math.round(at.y) };
   const op = createFor("frame", p, p, null, { x: 0, y: 0 }, id);
   if (op.op !== "create") return [];
-  const box = size ? { ...op.layer.box, w: Math.max(1, Math.round(size.w)), h: Math.max(1, Math.round(size.h)) } : op.layer.box;
+  const box = size
+    ? {
+        ...op.layer.box,
+        w: Math.max(1, Math.round(size.w)),
+        h: Math.max(1, Math.round(size.h)),
+      }
+    : op.layer.box;
   return [{ ...op, layer: { ...op.layer, name: "Draft", box } as Layer }];
 }
 
@@ -38,10 +48,14 @@ type Box = { x: number; y: number; w: number; h: number };
  * The size a new draft takes (#1932, PF-Explore › P0-7): the focused screen's size chip, else the selected one's (the
  * first of `ids` that is a frame on the canvas), else {@link DRAFT_SIZE}.
  */
-export function draftSize(frames: readonly (Box & { id: string })[], ids: readonly (string | null | undefined)[]): DraftSize {
+export function draftSize(
+  frames: readonly (Box & { id: string })[],
+  ids: readonly (string | null | undefined)[],
+): DraftSize {
   for (const id of ids) {
     const f = id ? frames.find((x) => x.id === id) : undefined;
-    if (f && f.w > 0 && f.h > 0) return { w: Math.round(f.w), h: Math.round(f.h) };
+    if (f && f.w > 0 && f.h > 0)
+      return { w: Math.round(f.w), h: Math.round(f.h) };
   }
   return DRAFT_SIZE;
 }
@@ -50,11 +64,16 @@ export function draftSize(frames: readonly (Box & { id: string })[], ids: readon
  * Where a new draft goes beside the screens (#1932): right of every frame and every top-level drawn layer, {@link DRAFT_GAP}
  * apart, level with the topmost frame; at the origin on an empty canvas. So it is never under another.
  */
-export function draftBeside(frames: readonly Box[], layers: readonly Box[]): Pt {
+export function draftBeside(
+  frames: readonly Box[],
+  layers: readonly Box[],
+): Pt {
   const all = [...frames, ...layers];
   if (!all.length) return { x: 0, y: 0 };
   const right = Math.max(...all.map((b) => b.x + b.w));
-  const top = frames.length ? Math.min(...frames.map((f) => f.y)) : Math.min(...layers.map((l) => l.y));
+  const top = frames.length
+    ? Math.min(...frames.map((f) => f.y))
+    : Math.min(...layers.map((l) => l.y));
   return { x: Math.round(right + DRAFT_GAP), y: Math.round(top) };
 }
 
@@ -72,16 +91,32 @@ export const PASTE_MAX = 2000;
  * The ops of pasting `text` at `at`: one text layer, inside the drawn frame under the point if there is one. Empty or
  * whitespace-only text makes nothing.
  */
-export function pasteOps(scene: Scene, text: string, at: Pt, id = newLayerId()): SceneOp[] {
+export function pasteOps(
+  scene: Scene,
+  text: string,
+  at: Pt,
+  id = newLayerId(),
+): SceneOp[] {
   const t = text.replace(/\r\n?/g, "\n").trim().slice(0, PASTE_MAX);
   if (!t) return [];
   const p = { x: Math.round(at.x), y: Math.round(at.y) };
   const parent = frameAt(scene, p);
-  const op = createFor("text", p, p, parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
+  const op = createFor(
+    "text",
+    p,
+    p,
+    parent,
+    parent ? absOrigin(scene, parent) : { x: 0, y: 0 },
+    id,
+  );
   if (op.op !== "create" || op.layer.kind !== "text") return [];
   const lines = t.split("\n");
   const longest = Math.max(...lines.map((l) => l.length));
-  const box = { ...op.layer.box, w: Math.max(op.layer.box.w, Math.min(480, Math.round(longest * 8 + 16))), h: Math.max(op.layer.box.h, lines.length * 20 + 8) };
+  const box = {
+    ...op.layer.box,
+    w: Math.max(op.layer.box.w, Math.min(480, Math.round(longest * 8 + 16))),
+    h: Math.max(op.layer.box.h, lines.length * 20 + 8),
+  };
   return [{ ...op, layer: { ...op.layer, text: t, box } }];
 }
 
@@ -90,7 +125,10 @@ function apply(ops: SceneOp[]): Layer | null {
   const first = ops[0];
   if (!first || first.op !== "create") return null;
   const { doc } = canvasScene();
-  doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN);
+  doc.transact(
+    () => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)),
+    CANVAS_ORIGIN,
+  );
   return readScene(doc).layers[first.layer.id] ?? null;
 }
 
