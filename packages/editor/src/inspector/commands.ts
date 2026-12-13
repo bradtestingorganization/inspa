@@ -126,12 +126,55 @@ export interface MotionInfo {
   writable: boolean;
   /** Why it can't be written (Framer Motion, GSAP), in plain words. */
   why?: string;
+  /** MO-3 (#1754): the enter animation (`@starting-style`). Left out by a daemon without MO-3. */
+  enter?: MotionAnim;
+  /** MO-3: the exit animation (allow-discrete on a CSS-hidden state); `supported: false` when React unmounts it. */
+  exit?: MotionExit;
+}
+
+/** MO-3: the hidden end of an enter or exit. */
+export interface MotionFrom {
+  opacity?: number;
+  transform?: string;
+}
+
+/** MO-3 (#1754): the Enter and Exit rows' presets (POL-Motion's own), or custom `from` values. */
+export type MotionAnimPreset = "none" | "fade" | "rise" | "scale" | "custom";
+
+/** MO-3: an enter animation as the source says it (MO-2's contract, #1753). Times in ms. */
+export interface MotionAnim {
+  preset: MotionAnimPreset;
+  from: MotionFrom;
+  duration: number;
+  easing: string;
+  delay: number;
+  writable: boolean;
+  /** Why it can't be written (inline style, Tailwind, a JS library, nowhere certain). */
+  reason?: string;
+}
+
+/** MO-3: an exit as read: `supported: false` when nothing in CSS hides the element (React unmounts it). */
+export interface MotionExit extends MotionAnim {
+  supported: boolean;
+}
+
+/** MO-3: an enter or exit to write: a preset or `from` values, with its timing. */
+export interface MotionAnimPatch {
+  preset?: Exclude<MotionAnimPreset, "none">;
+  from?: MotionFrom;
+  duration: number;
+  easing: string;
+  delay?: number;
 }
 
 /** MO-1: a change to write (`POST /api/motion`): the whole transition list, and/or declarations per state. */
 export interface MotionPatch {
   transition?: MotionTransition[];
   states?: Partial<Record<MotionState, MotionDecl[]>>;
+  /** MO-3 (#1754): the enter animation. */
+  enter?: MotionAnimPatch;
+  /** MO-3: the exit animation. */
+  exit?: MotionAnimPatch;
 }
 
 declare module "../stores.js" {

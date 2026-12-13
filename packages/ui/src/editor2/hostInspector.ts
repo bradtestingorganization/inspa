@@ -103,6 +103,13 @@ export function motionPrompt(name: string, patch: MotionPatch): string {
     for (const d of decls ?? [])
       parts.push(d.value ? `${d.prop}: ${d.value} ${words[state as keyof typeof words]}` : `no ${d.prop} ${words[state as keyof typeof words]}`);
   }
+  // MO-3 (#1754): an enter or exit animation.
+  for (const kind of ["enter", "exit"] as const) {
+    const a = patch[kind];
+    if (!a) continue;
+    const what = a.preset ? a.preset : `from ${[a.from?.opacity !== undefined ? `opacity ${a.from.opacity}` : "", a.from?.transform ?? ""].filter(Boolean).join(", ") || "hidden"}`;
+    parts.push(`an ${kind} animation (${what}) of ${a.duration} ms, easing ${a.easing}${a.delay ? `, delay ${a.delay} ms` : ""}`);
+  }
   return `Give <${name || "this element"}> ${parts.join("; ")}. Write it in the styling this element already uses (its CSS rule, CSS module or Tailwind classes), and respect prefers-reduced-motion.`;
 }
 

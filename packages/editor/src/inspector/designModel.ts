@@ -241,6 +241,8 @@ export interface DesignTarget {
   settle: () => void;
   /** MO-1: pin an interaction state on the selection for preview (`inspa:force-state`; null lets it go). Writes nothing. */
   forceState: (state: "hover" | "active" | "focus-visible" | null) => void;
+  /** MO-3 (#1754): play the selection's enter or exit again on the frame (`inspa:motion-replay`). Writes nothing. */
+  replay: (which: "enter" | "exit", ms?: number) => void;
 }
 
 /** V3-01 / docs/polish.md --dur-settle: how long the frame's hot update gets before the preview steps aside. */
@@ -302,6 +304,14 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       // Names the element (#1685): the editor keeps the selection, so the overlay has none of its own to force.
       forceState: (state: "hover" | "active" | "focus-visible" | null) =>
         bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state, ...(targets.at(-1) ?? {}) }),
+      replay: (which: "enter" | "exit", ms?: number) =>
+        bridge.current?.post({
+          type: "inspa:motion-replay",
+          version: PROTOCOL_VERSION,
+          which,
+          ...(targets.at(-1) ?? { src: "" }),
+          ...(ms !== undefined ? { ms: Math.min(Math.max(ms, 0), 10_000) } : {}),
+        }),
       refresh: () => setTick((n) => n + 1),
       settle: () => {
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps

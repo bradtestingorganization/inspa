@@ -118,3 +118,14 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
     );
   });
 });
+
+describe("MO-3 enter and exit in the agent prompt (#1754)", () => {
+  it("names the enter preset and its timing", () => {
+    expect(motionPrompt("Dialog", { enter: { preset: "rise", duration: 220, easing: "ease-out", delay: 0 } })).toContain(
+      "an enter animation (rise) of 220 ms, easing ease-out",
+    );
+    expect(motionPrompt("Dialog", { exit: { from: { opacity: 0 }, duration: 160, easing: "ease-in", delay: 40 } })).toContain(
+      "an exit animation (from opacity 0) of 160 ms, easing ease-in, delay 40 ms",
+    );
+  });
+});

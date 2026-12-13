@@ -3,7 +3,16 @@
  * tokens and springs, which the daemon writes as their `linear()` approximation), the curve the section draws, the
  * transition and state patches it sends to `POST /api/motion`, and the state names the overlay forces.
  */
-import type { MotionDecl, MotionInfo, MotionPatch, MotionState, MotionTransition } from "./commands.js";
+import type {
+  MotionAnim,
+  MotionAnimPatch,
+  MotionAnimPreset,
+  MotionDecl,
+  MotionInfo,
+  MotionPatch,
+  MotionState,
+  MotionTransition,
+} from "./commands.js";
 
 export interface EasingPreset {
   id: string;
@@ -188,3 +197,63 @@ export function reducedNote(info: MotionInfo): string | null {
     .some(Boolean);
   return moves ? "Moves on screen: offer people who reduce motion a fade instead." : null;
 }
+
+/** MO-3 (#1754): the Enter and Exit rows' presets, in the menu's order (POL-Motion's own). */
+export const ANIM_PRESETS: ReadonlyArray<{ id: MotionAnimPreset; label: string }> = [
+  { id: "none", label: "None" },
+  { id: "fade", label: "Fade" },
+  { id: "rise", label: "Rise" },
+  { id: "scale", label: "Scale" },
+  { id: "custom", label: "Custom" },
+];
+
+/** MO-3: a new enter or exit's timing: POL-Motion's 220 ms ease-out for an enter, its exit curve, shorter, for an exit. */
+export function defaultAnim(kind: "enter" | "exit"): Pick<MotionAnimPatch, "duration" | "easing" | "delay"> {
+  return kind === "enter"
+    ? { duration: 220, easing: "ease-out", delay: 0 }
+    : { duration: 160, easing: "cubic-bezier(0.4, 0, 1, 1)", delay: 0 };
+}
+
+/** MO-3: the row folds to its preset menu when there is no animation (None). */
+export function animFolded(anim: MotionAnim | undefined): boolean {
+  return !anim || anim.preset === "none";
+}
+
+/** MO-3: why the Exit row can't be set, in one line, or null when it can. */
+export function exitBlockedReason(exit: MotionInfo["exit"]): string | null {
+  if (!exit) return null;
+  if (!exit.supported) return exit.reason || "This element is removed by React; exit needs a CSS-hidden state";
+  return null;
+}
+
+/** MO-3: why an Enter or Exit row is read-only (Framer Motion, GSAP, inline style), or null when it writes. */
+export function animReadOnlyReason(info: MotionInfo, anim: MotionAnim | undefined): string | null {
+  if (!info.writable) return info.why || anim?.reason || "This motion can't be written here";
+  if (anim && !anim.writable) return anim.reason || "This animation can't be written here";
+  return null;
+}
+
+/**
+ * MO-3: the patch an Enter or Exit edit sends. A preset pick keeps the row's timing (or POL-Motion's default for a new
+ * one); a timing edit keeps the preset (custom keeps its `from`). Null for None: the contract has no removal yet.
+ */
+export function animPatch(
+  kind: "enter" | "exit",
+  current: MotionAnim | undefined,
+  edit: { preset?: MotionAnimPreset; duration?: number; easing?: string; delay?: number; from?: MotionAnim["from"] },
+): MotionPatch | null {
+  const base = animFolded(current) ? defaultAnim(kind) : { duration: current!.duration, easing: current!.easing, delay: current!.delay };
+  const preset = edit.preset ?? current?.preset ?? "none";
+  if (preset === "none") return null;
+  const anim: MotionAnimPatch = {
+    duration: edit.duration ?? base.duration,
+    easing: edit.easing ?? base.easing,
+    delay: edit.delay ?? base.delay ?? 0,
+  };
+  if (preset === "custom") anim.from = edit.from ?? current?.from ?? { opacity: 0 };
+  else anim.preset = preset;
+  return { [kind]: anim };
+}
+
+/** MO-3: what Replay says under reduced motion (it shows the end state at once). */
+export const REDUCED_REPLAY_NOTE = "Reduced motion is on";

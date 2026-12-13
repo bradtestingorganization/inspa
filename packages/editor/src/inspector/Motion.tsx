@@ -9,6 +9,10 @@
  * - Play: runs the hover state's transition once on the frame (pin, then let go after the transition's time).
  * - A JS animation library (Framer Motion, GSAP): read-only, with the daemon's plain why.
  * - Reduced motion: a state that moves (scale, transform) says to offer a fade to people who reduce motion.
+ * - Enter and Exit (MO-3, #1754): a preset (None, Fade, Rise, Scale, Custom), duration, easing and delay each, folded
+ *   to the preset menu when None. Replay (▶) plays the enter, then the exit, on the frame (`inspa:motion-replay`,
+ *   nothing written); under reduced motion it leaves the end state and says so. An exit on an element React removes
+ *   is disabled with the one-line why; Framer Motion / GSAP rows are read-only with the section's why.
  *
  * Every write is one History step (one ⌘Z). A refusal the agent can take goes to it as a run (the host does that);
  * other refusals spring the field back with a note.
@@ -17,16 +21,22 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import type { Frame } from "../doc.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
-import type { MotionInfo, MotionPatch, MotionState } from "./commands.js";
+import type { MotionAnim, MotionAnimPreset, MotionInfo, MotionPatch, MotionState } from "./commands.js";
 import type { DesignTarget } from "./designModel.js";
 import { Fold } from "./Fold.js";
 import {
+  ANIM_PRESETS,
+  animFolded,
+  animPatch,
+  animReadOnlyReason,
   curvePath,
   EASING_PRESETS,
   easingLabel,
+  exitBlockedReason,
   MOTION_STATES,
   motionSummary,
   parseMs,
+  REDUCED_REPLAY_NOTE,
   reducedNote,
   STATE_PROPS,
   stateClasses,
@@ -102,6 +112,122 @@ function TextRow({
   );
 }
 
+/** MO-3 (#1754): an Enter or Exit row: preset, then (unless None) duration, delay and easing. */
+function AnimRow({
+  kind,
+  anim,
+  disabled,
+  why,
+  onWrite,
+}: {
+  kind: "enter" | "exit";
+  anim: MotionAnim | undefined;
+  disabled: boolean;
+  why: string | null;
+  onWrite: (edit: { preset?: MotionAnimPreset; duration?: number; easing?: string; delay?: number }) => void;
+}) {
+  const label = kind === "enter" ? "Enter" : "Exit";
+  const folded = animFolded(anim);
+  const off = disabled || !!why;
+  const ease = anim?.easing ?? "ease-out";
+  const hit = EASING_PRESETS.find((p) => easingLabel(p.value) === easingLabel(ease));
+  const [bad, setBad] = useState<string | null>(null);
+  const ms = (v: string, then: (n: number) => void) => {
+    const n = parseMs(v);
+    if (n === null) return setBad("Type a time, like 200 or 0.2s.");
+    setBad(null);
+    then(n);
+  };
+  return (
+    <div className="ed-motion-anim" data-testid={`editor-motion-${kind}`} data-folded={folded ? "true" : "false"}>
+      <div className="ed-g1">
+        <label className="v-f" data-testid={`editor-motion-${kind}-preset`}>
+          <span className="k">{label}</span>
+          <select
+            className="val"
+            aria-label={`${label} animation`}
+            value={anim?.preset ?? "none"}
+            disabled={off}
+            onChange={(e) => onWrite({ preset: e.target.value as MotionAnimPreset })}
+          >
+            {ANIM_PRESETS.map((p) => (
+              <option key={p.id} value={p.id} disabled={p.id === "none" && !folded}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {why && (
+        <p className="v-note" data-testid={`editor-motion-${kind}-why`}>
+          {why}
+        </p>
+      )}
+      {!folded && anim && (
+        <>
+          <div className="v-g2">
+            <TextRow
+              label="Dur"
+              name={`${label} duration`}
+              unit="ms"
+              value={String(anim.duration)}
+              disabled={off}
+              testId={`editor-motion-${kind}-duration`}
+              onCommit={(v) => ms(v, (n) => onWrite({ duration: n }))}
+            />
+            <TextRow
+              label="Delay"
+              name={`${label} delay`}
+              unit="ms"
+              value={String(anim.delay)}
+              disabled={off}
+              testId={`editor-motion-${kind}-delay`}
+              onCommit={(v) => ms(v, (n) => onWrite({ delay: n }))}
+            />
+          </div>
+          <div className="ed-motion-ease">
+            <label className="v-f" data-testid={`editor-motion-${kind}-easing`}>
+              <span className="k">Ease</span>
+              <select
+                className="val"
+                aria-label={`${label} easing`}
+                value={hit?.value ?? ease}
+                disabled={off}
+                onChange={(e) => onWrite({ easing: e.target.value })}
+              >
+                {!hit && <option value={ease}>{easingLabel(ease)}</option>}
+                {EASING_PRESETS.map((p) => (
+                  <option key={p.id} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <svg className="ed-motion-curve" viewBox="-4 -12 128 88" width="64" height="44" aria-hidden="true">
+              <path className="g" d="M0 64 L120 64 M0 0 L120 0" />
+              <path className="c" d={curvePath(hit?.value ?? ease)} />
+            </svg>
+          </div>
+        </>
+      )}
+      {bad && (
+        <p className="ed-f-note" role="status">
+          {bad}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** MO-3: whether the person asked for reduced motion (Replay then shows the end state at once). */
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
 export function MotionSection({
   el,
   frame,
@@ -123,6 +249,7 @@ export function MotionSection({
   const [note, setNote] = useState<string | null>(null);
   const [pinned, setPinned] = useState<MotionState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [replayNote, setReplayNote] = useState<string | null>(null);
   const pinnedRef = useRef<MotionState | null>(null);
   pinnedRef.current = pinned;
   const forceRef = useRef(target.forceState);
@@ -189,6 +316,23 @@ export function MotionSection({
     const ms = (t?.durationMs ?? 0) + (t?.delayMs ?? 0);
     target.forceState("hover");
     setTimeout(() => target.forceState(pinned ? MOTION_STATES.find((m) => m.id === pinned)!.forced : null), Math.max(ms * 2, 300) + 200);
+  };
+
+  // MO-3: Replay plays the enter, then the exit, on the frame. Nothing is written.
+  const replay = () => {
+    if (!info) return;
+    if (prefersReducedMotion()) {
+      setReplayNote(REDUCED_REPLAY_NOTE);
+      setTimeout(() => setReplayNote(null), 4000);
+      return;
+    }
+    const enter = !animFolded(info.enter) ? info.enter! : null;
+    const exit = !animFolded(info.exit) && info.exit?.supported !== false ? info.exit! : null;
+    if (enter) target.replay("enter");
+    if (exit) {
+      const after = enter ? enter.duration + enter.delay + 300 : 0;
+      setTimeout(() => target.replay("exit", exit.duration + exit.delay + 200), after);
+    }
   };
 
   const t = info?.transition[0] ?? null;
@@ -343,6 +487,39 @@ export function MotionSection({
               <button type="button" className="ip-kit-btn ip-kit-btn--sm ed-motion-play" data-testid="editor-motion-play" onClick={play}>
                 Play
               </button>
+            )}
+          </div>
+        )}
+        {info && (info.enter || info.exit) && (
+          <div className="ed-motion-anims" data-testid="editor-motion-anims">
+            {(["enter", "exit"] as const).map((kind) => (
+              <AnimRow
+                key={kind}
+                kind={kind}
+                anim={info[kind]}
+                disabled={!editable}
+                why={(kind === "exit" ? exitBlockedReason(info.exit) : null) ?? animReadOnlyReason(info, info[kind])}
+                onWrite={(edit) => {
+                  const patch = animPatch(kind, info[kind], edit);
+                  if (patch) void write(patch);
+                }}
+              />
+            ))}
+            {(!animFolded(info.enter) || (!animFolded(info.exit) && info.exit?.supported !== false)) && (
+              <button
+                type="button"
+                className="ip-kit-btn ip-kit-btn--sm ed-motion-play"
+                data-testid="editor-motion-replay"
+                aria-label="Replay enter and exit on the frame"
+                onClick={replay}
+              >
+                ▶ Replay
+              </button>
+            )}
+            {replayNote && (
+              <p className="v-note" role="status" data-testid="editor-motion-replay-note">
+                {replayNote}
+              </p>
             )}
           </div>
         )}

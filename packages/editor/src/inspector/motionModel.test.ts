@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { MotionInfo } from "./commands.js";
 import {
+  ANIM_PRESETS,
+  animFolded,
+  animPatch,
+  animReadOnlyReason,
   bezierOf,
+  exitBlockedReason,
   curvePath,
   DEFAULT_TRANSITION,
   EASING_PRESETS,
@@ -140,5 +145,49 @@ describe("Motion section model (MO-1)", () => {
       ),
     ).toBeNull();
     expect(reducedNote(info({ states: { active: [{ prop: "scale", value: "0.97" }] } }))).toMatch(/fade/);
+  });
+});
+
+describe("MO-3 enter and exit (#1754)", () => {
+  const base: MotionInfo = { transition: [], states: {}, source: "Dialog.css:4", system: "css", writable: true };
+  const rise = { preset: "rise" as const, from: { opacity: 0, transform: "translateY(8px)" }, duration: 300, easing: "ease-in-out", delay: 20, writable: true };
+
+  it("lists None, Fade, Rise, Scale, Custom in order", () => {
+    expect(ANIM_PRESETS.map((p) => p.label)).toEqual(["None", "Fade", "Rise", "Scale", "Custom"]);
+  });
+
+  it("folds when there is no animation or it is None", () => {
+    expect(animFolded(undefined)).toBe(true);
+    expect(animFolded({ ...rise, preset: "none" })).toBe(true);
+    expect(animFolded(rise)).toBe(false);
+  });
+
+  it("a preset pick on a new enter takes POL-Motion's 220 ms ease-out", () => {
+    expect(animPatch("enter", undefined, { preset: "rise" })).toEqual({ enter: { preset: "rise", duration: 220, easing: "ease-out", delay: 0 } });
+    expect(animPatch("exit", undefined, { preset: "fade" })?.exit?.easing).toBe("cubic-bezier(0.4, 0, 1, 1)");
+  });
+
+  it("a timing edit keeps the preset and the other timings", () => {
+    expect(animPatch("enter", rise, { duration: 220 })).toEqual({ enter: { preset: "rise", duration: 220, easing: "ease-in-out", delay: 20 } });
+    expect(animPatch("enter", { ...rise, preset: "custom" }, { easing: "ease-out" })).toEqual({
+      enter: { from: rise.from, duration: 300, easing: "ease-out", delay: 20 },
+    });
+  });
+
+  it("None writes nothing", () => {
+    expect(animPatch("enter", rise, { preset: "none" })).toBeNull();
+  });
+
+  it("an exit on an unmounting element is blocked with its reason", () => {
+    expect(exitBlockedReason({ ...rise, preset: "none", supported: false })).toBe("This element is removed by React; exit needs a CSS-hidden state");
+    expect(exitBlockedReason({ ...rise, supported: false, reason: "Unmounted" })).toBe("Unmounted");
+    expect(exitBlockedReason({ ...rise, supported: true })).toBeNull();
+    expect(exitBlockedReason(undefined)).toBeNull();
+  });
+
+  it("Framer Motion and GSAP rows are read-only with the section's reason", () => {
+    expect(animReadOnlyReason({ ...base, writable: false, system: "library", why: "Framer Motion animates this" }, rise)).toBe("Framer Motion animates this");
+    expect(animReadOnlyReason(base, { ...rise, writable: false, reason: "Inline style" })).toBe("Inline style");
+    expect(animReadOnlyReason(base, rise)).toBeNull();
   });
 });
