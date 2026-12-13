@@ -17,8 +17,9 @@
 // read") is `n/a (no router)`, never red: nothing was written. Which apps are wireable is the product's answer, not a
 // table here.
 //
-// Generated route trees (`routeTree.gen.ts`) are left out of (b): the TanStack router plugin rewrites them whenever a
-// route file appears, so they are not the router file the designer would read.
+// Generated route trees (`routeTree.gen.ts`) are left out of (b) and (d) unless the reply names one as its
+// `routerFile`: the TanStack router plugin rewrites them whenever a route file appears; with no plugin, make-page
+// edits the tree itself and it is held to the one-entry rule like any router file.
 //
 // Failures: Inspa not starting is infrastructure (`infra: true`, matrix.mjs retries the app once and reports it as
 // infra); anything after Inspa answered is the product's (drafts lane), never retried. Every file the stage changed
@@ -67,7 +68,7 @@ export function lineDelta(before, after) {
 
 /**
  * The verdict on one app's Make it real. `seen` is what the driver saw:
- *   { error?, infra?, noRouter?, route?, file?, routerFile?, newFiles, changed: [{ file, added, removed }], rendered, undoneFiles }
+ *   { error?, infra?, noRouter?, route?, file?, component?, routerFile?, newFiles, changed: [{ file, added, removed }], rendered, undoneFiles }
  * `file` / `routerFile`: the page and the router file make-page's reply names (`routerFile` absent for a file router);
  * `newFiles`: app files that did not exist before; `changed`: files that existed and changed (generated trees aside);
  * `undoneFiles`: app files still different after one undo; `route`: the route the product made the page at.
@@ -89,9 +90,13 @@ export function judgeMakeReal(seen, { route: asked = MAKE_REAL_ROUTE } = {}) {
     if (others.length) return fail(`(b) changed ${others.map((c) => c.file).join(", ")}, expected ${seen.routerFile} only`);
     const r = changed.find((c) => c.file === seen.routerFile);
     if (!r) return fail(`(b) the reply named ${seen.routerFile}, but it did not change`);
-    const seg = route.replace(/^\//, "");
-    if (!r.added.some((l) => l.includes(seg))) return fail(`(b) ${r.file} changed but names no ${route} entry`);
-    if (r.removed.length > 1) return fail(`(b) ${r.file} changed by more than one entry (${r.removed.length} lines removed)`);
+    const names = [route.replace(/^\//, ""), seen.component].filter(Boolean).map((n) => n.toLowerCase());
+    const mentions = (l) => names.some((n) => l.toLowerCase().includes(n));
+    if (!r.added.some(mentions)) return fail(`(b) ${r.file} changed but names no ${route} entry`);
+    // One entry: every line it took away came back extended with the new route (a generated tree's unions and
+    // children lists), but for at most one (a comma or a closing bracket moved).
+    const rewritten = r.removed.filter((gone) => !r.added.some((a) => mentions(a) && a.startsWith(gone.replace(/[,;]$/, "").slice(0, 40))));
+    if (rewritten.length > 1) return fail(`(b) ${r.file} changed by more than one entry (${rewritten.length} lines rewritten)`);
   }
   if (!seen.rendered) return fail(`(c) ${route} does not render the heading`);
   if (seen.undoneFiles?.length) return fail(`(d) one undo left ${seen.undoneFiles.join(", ")} changed`);
@@ -159,12 +164,16 @@ export async function driveMakeReal({ url, devUrl, appDir, route = MAKE_REAL_ROU
     if (made.status !== 200 || !made.body?.file)
       throw new Error(`make-page answered ${made.status}: ${made.body?.error ?? "no page file"}${made.body?.reason ? ` (${made.body.reason})` : ""}`);
     seen.file = made.body.file;
+    if (made.body.component) seen.component = made.body.component;
     if (made.body.routerFile) seen.routerFile = made.body.routerFile;
+    // A generated route tree is left out unless it is the router file the product says it changed (TanStack with no
+    // plugin to regenerate it): then it is held to the one-entry rule and to the undo.
+    const skip = (f) => GENERATED.test(f) && f !== seen.routerFile;
     if (made.body.route && made.body.route !== route) seen.route = made.body.route;
     const at = seen.route ?? route;
     const after = snapshotSources(appDir);
     for (const file of changedSources(before, after)) {
-      if (GENERATED.test(file)) continue;
+      if (skip(file)) continue;
       if (!before.has(file)) seen.newFiles.push(file);
       else if (after.has(file)) seen.changed.push({ file, ...lineDelta(before.get(file).toString("utf8"), after.get(file).toString("utf8")) });
       else seen.changed.push({ file, added: [], removed: ["(the file was removed)"] });
@@ -175,8 +184,8 @@ export async function driveMakeReal({ url, devUrl, appDir, route = MAKE_REAL_ROU
     seen.rendered = await render(new URL(at, devUrl).toString());
     const undo = await api(url, "POST", "/api/undo", undefined, fetchFn);
     if (undo.status !== 200) throw new Error(`undo answered ${undo.status}: ${undo.body?.error ?? "no body"}`);
-    for (let i = 0; i < 20 && changedSources(before, snapshotSources(appDir)).some((f) => !GENERATED.test(f)); i++) await sleep(500);
-    seen.undoneFiles = changedSources(before, snapshotSources(appDir)).filter((f) => !GENERATED.test(f));
+    for (let i = 0; i < 20 && changedSources(before, snapshotSources(appDir)).some((f) => !skip(f)); i++) await sleep(500);
+    seen.undoneFiles = changedSources(before, snapshotSources(appDir)).filter((f) => !skip(f));
   } catch (err) {
     seen.error = String(err.message ?? err).split("\n")[0];
   }

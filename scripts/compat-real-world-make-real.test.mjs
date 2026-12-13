@@ -118,6 +118,34 @@ describe("judgeMakeReal", () => {
     expect(judgeMakeReal({ ...good(), changed: [] }).error).toBe("(b) the reply named src/routes.tsx, but it did not change");
     expect(judgeMakeReal({ ...good(), routerFile: "app/routes.ts" }).error).toBe("(b) changed src/routes.tsx, expected app/routes.ts only");
   });
+  it("routerFile a generated route tree (TanStack, no plugin): its unions and children extended with the route are one entry", () => {
+    const tree = "src/routeTree.gen.ts";
+    const before = [
+      "import { Route as rootRoute } from './routes/__root'",
+      "import { Route as IndexRoute } from './routes/index'",
+      "  fullPaths: '/' | '/invoices'",
+      "const rootRouteChildren = { IndexRoute, InvoicesRoute }",
+    ].join("\n");
+    const after = [
+      "import { Route as rootRoute } from './routes/__root'",
+      "import { Route as IndexRoute } from './routes/index'",
+      `import { Route as InspaNightlyCp6Route } from './routes/${seg}'`,
+      `  fullPaths: '/' | '/invoices' | '/${seg}'`,
+      "const rootRouteChildren = { IndexRoute, InvoicesRoute, InspaNightlyCp6Route }",
+    ].join("\n");
+    const page = `src/routes/${seg}.tsx`;
+    const seen = {
+      ...good(),
+      file: page,
+      newFiles: [page],
+      component: "InspaNightlyCp6",
+      routerFile: tree,
+      changed: [{ file: tree, ...lineDelta(before, after) }],
+    };
+    expect(judgeMakeReal(seen)).toMatchObject({ ok: true });
+    const rewrite = { ...seen, changed: [{ file: tree, ...lineDelta(before, `${after.replace("IndexRoute, ", "")}\n`.replace("'/' | ", "")) }] };
+    expect(judgeMakeReal(rewrite).error).toMatch(/^\(b\) src\/routeTree.gen.ts changed by more than one entry/);
+  });
   it("(a) the new file must be the page the reply named", () => {
     expect(judgeMakeReal({ ...good(), file: "src/pages/other.tsx" }).error).toBe(`(a) made ${PAGE}, but the reply named src/pages/other.tsx`);
   });
@@ -233,6 +261,22 @@ describe("driveMakeReal", () => {
     expect(seen.routerFile).toBeUndefined();
     expect(judgeMakeReal(seen).ok).toBe(true);
   });
+  it("keeps a generated route tree in when the reply names it as the router file", async () => {
+    const dir = fresh({ ...FILES, "src/routeTree.gen.ts": "// gen\n" });
+    const { fetchFn } = fakeApi(dir, {
+      makePage: (d) => {
+        mkdirSync(join(d, "src/routes"), { recursive: true });
+        writeFileSync(join(d, `src/routes/${seg}.tsx`), "x\n");
+        writeFileSync(join(d, "src/routeTree.gen.ts"), `// gen\nimport './routes/${seg}'\n`);
+        const files = [`src/routes/${seg}.tsx`, "src/routeTree.gen.ts"];
+        return { status: 200, json: async () => ({ ok: true, route: MAKE_REAL_ROUTE, file: files[0], routerFile: files[1], files }) };
+      },
+    });
+    const seen = await driveMakeReal({ url: "http://h/", devUrl: "http://d/", appDir: dir, fetchFn, render: async () => true });
+    expect(seen.changed.map((c) => c.file)).toEqual(["src/routeTree.gen.ts"]);
+    // The fake undo leaves the tree changed: the undo check reads it too.
+    expect(seen.undoneFiles).toEqual(["src/routeTree.gen.ts"]);
+  }, 20_000);
   it("stops at the no-router refusal without rendering or undoing", async () => {
     const dir = fresh(FILES);
     const { fetchFn, calls } = fakeApi(dir, {
