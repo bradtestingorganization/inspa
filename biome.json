@@ -3,7 +3,7 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/fixtures", "!**/__fixtures__", "!**/__snapshots__", "!templates", "!examples"]
+    "includes": ["**", "!**/fixtures", "!**/__fixtures__", "!**/__snapshots__", "!templates", "!examples", "!e2e/core-map.json"]
   },
   "formatter": {
     "enabled": true,

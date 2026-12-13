@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultRunner, type CommandRunner, type Screenshotter } from "@inspa/core";
+import { defaultRunner, parseJsonTokens, type CommandRunner, type Screenshotter } from "@inspa/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseHandoffArgs, runHandoff } from "./handoff-cli.js";
 import {
@@ -61,8 +61,16 @@ const fakeShots: Screenshotter = async (requests) => {
 
 function changeDesign() {
   const tokens = path.join(project, "styles", "tokens.css");
-  writeFileSync(tokens, readFileSync(tokens, "utf8").replace("--color-accent: #0f6e66;", "--color-accent: #5b3df5;").replace("--radius-lg: 12px;", "--radius-lg: 12px;\n  --radius-xl: 20px;"));
-  writeFileSync(path.join(project, "pricing.html"), readFileSync(path.join(project, "pricing.html"), "utf8").replace("One plan to start with.", "Three plans."));
+  writeFileSync(
+    tokens,
+    readFileSync(tokens, "utf8")
+      .replace("--color-accent: #0f6e66;", "--color-accent: #5b3df5;")
+      .replace("--radius-lg: 12px;", "--radius-lg: 12px;\n  --radius-xl: 20px;"),
+  );
+  writeFileSync(
+    path.join(project, "pricing.html"),
+    readFileSync(path.join(project, "pricing.html"), "utf8").replace("One plan to start with.", "Three plans."),
+  );
 }
 
 describe("tokens", () => {
@@ -76,8 +84,74 @@ describe("tokens", () => {
       { name: "--radius-xl", kind: "added", after: "20px" },
     ]);
     expect(tokenDiffTable(changes)).toContain("| `--color-accent` | `#0f6e66` | `#5b3df5` | changed |");
-    expect(tokensToDtcg(after)).toEqual({ color: { accent: { $value: "#5b3df5", $type: "color" } }, space: { "2": { $value: "8px", $type: "dimension" } }, radius: { xl: { $value: "20px", $type: "dimension" } } });
+    expect(tokensToDtcg(after)).toEqual({
+      color: { accent: { $value: { colorSpace: "srgb", components: [0.3569, 0.2392, 0.9608], hex: "#5b3df5" }, $type: "color" } },
+      space: { "2": { $value: { value: 8, unit: "px" }, $type: "dimension" } },
+      radius: { xl: { $value: { value: 20, unit: "px" }, $type: "dimension" } },
+    });
     expect(tokensToTailwind(after)).toContain(`"colors": {\n    "accent": "#5b3df5"`);
+  });
+});
+
+/**
+ * The DTCG 2025.10 format rules the handoff's tokens.json must meet (#1694): every token has a
+ * `$value`; a typed token's value is an alias or that type's 2025.10 shape (colour: colorSpace +
+ * 3 components [+ alpha, 6-digit hex]; dimension: number value + px/rem; fontFamily: string or
+ * string array); an untyped token's value is an alias (else its type is unknown).
+ */
+function dtcg2025Errors(doc: unknown): string[] {
+  const errors: string[] = [];
+  const isAlias = (v: unknown) => typeof v === "string" && /^\{[^{}]+\}$/.test(v);
+  const visit = (node: Record<string, unknown>, at: string, inherited?: string) => {
+    const type = typeof node.$type === "string" ? node.$type : inherited;
+    if ("$value" in node) {
+      const v = node.$value as Record<string, unknown>;
+      if (isAlias(v)) return;
+      if (type === "color") {
+        const ok =
+          typeof v?.colorSpace === "string" &&
+          Array.isArray(v.components) &&
+          v.components.length === 3 &&
+          v.components.every((c) => typeof c === "number" || c === "none") &&
+          (v.alpha === undefined || (typeof v.alpha === "number" && v.alpha >= 0 && v.alpha <= 1)) &&
+          (v.hex === undefined || /^#[0-9a-fA-F]{6}$/.test(String(v.hex)));
+        if (!ok) errors.push(`${at}: not a 2025.10 colour`);
+      } else if (type === "dimension") {
+        if (typeof v?.value !== "number" || !["px", "rem"].includes(String(v.unit))) errors.push(`${at}: not a 2025.10 dimension`);
+      } else if (type === "fontFamily") {
+        if (typeof v !== "string" && !(Array.isArray(v) && v.every((x) => typeof x === "string"))) errors.push(`${at}: not a fontFamily`);
+      } else if (type === undefined) errors.push(`${at}: no $type`);
+      return;
+    }
+    for (const [k, v] of Object.entries(node)) if (!k.startsWith("$") && v && typeof v === "object") visit(v as Record<string, unknown>, `${at}.${k}`, type);
+  };
+  visit(doc as Record<string, unknown>, "$");
+  return errors;
+}
+
+describe("the handoff tokens.json (DTCG 2025.10)", () => {
+  it("validates against the 2025.10 format and re-imports to the same tokens", () => {
+    const tokens = parseTokens(
+      ":root { --color-accent: #5b3df5; --color-ink: oklch(0.3 0.02 260); --color-link: var(--color-accent); --space-2: 8px; --radius-xl: 1.25rem; --font-body: Inter, sans-serif; }",
+    );
+    const doc = tokensToDtcg(tokens);
+    expect(dtcg2025Errors(JSON.parse(JSON.stringify(doc)))).toEqual([]);
+    expect(doc.color!.ink).toEqual({ $value: { colorSpace: "oklch", components: [0.3, 0.02, 260] }, $type: "color" });
+    const back = new Map(parseJsonTokens(JSON.parse(JSON.stringify(doc))).map((t) => [t.name, t.value]));
+    expect(back).toEqual(
+      new Map([
+        ["--color-accent", "#5b3df5"],
+        ["--color-ink", "oklch(0.3 0.02 260)"],
+        ["--color-link", "{color.accent}"],
+        ["--space-2", "8px"],
+        ["--radius-xl", "1.25rem"],
+        ["--font-body", "Inter, sans-serif"],
+      ]),
+    );
+  });
+
+  it("drops the type of a value 2025.10 can't hold in that type, instead of claiming it", () => {
+    expect(tokensToDtcg(parseTokens(":root { --space-fluid: clamp(1rem, 2vw, 2rem); }"))).toEqual({ space: { fluid: { $value: "clamp(1rem, 2vw, 2rem)" } } });
   });
 });
 
@@ -85,7 +159,13 @@ describe("the component inventory", () => {
   it("names each partial, lists its props and the pages that use it", () => {
     const inventory = componentInventory(project);
     const card = inventory.find((c) => c.file === "components/feature-card.html")!;
-    expect(card).toEqual({ file: "components/feature-card.html", name: "FeatureCard", description: "a titled card with one short paragraph.", props: ["title", "body"], usedIn: ["index.html", "pricing.html"] });
+    expect(card).toEqual({
+      file: "components/feature-card.html",
+      name: "FeatureCard",
+      description: "a titled card with one short paragraph.",
+      props: ["title", "body"],
+      usedIn: ["index.html", "pricing.html"],
+    });
     expect(inventory.map((c) => c.name)).toEqual(["Button", "FeatureCard", "SiteFooter", "SiteHeader"]);
   });
 });
@@ -95,11 +175,30 @@ describe("sendToEngineers", () => {
     git(["remote", "add", "origin", "https://github.com/designer/acme-design.git"]);
     changeDesign();
     const { run, calls } = recorder({ "issue create": "https://github.com/acme/web/issues/7" });
-    const result = await sendToEngineers(project, { title: "New pricing", notes: "Three plans now.", pageNotes: { "pricing.html": "The table is new." }, to: "acme/web", date: "2026-11-23", run, screenshot: fakeShots });
+    const result = await sendToEngineers(project, {
+      title: "New pricing",
+      notes: "Three plans now.",
+      pageNotes: { "pricing.html": "The table is new." },
+      to: "acme/web",
+      date: "2026-11-23",
+      run,
+      screenshot: fakeShots,
+    });
 
     const pkg = path.join(project, "handoffs", "2026-11-23-new-pricing");
     expect(result.pkg.dir).toBe(pkg);
-    for (const f of ["HANDOFF.md", "tokens.json", "tailwind.tokens.js", "components.json", "site/index.html", "site/styles/tokens.css", "site/components/button.html", "screenshots/index-after.png", "screenshots/pricing-before.png", "screenshots/pricing-after.png"]) {
+    for (const f of [
+      "HANDOFF.md",
+      "tokens.json",
+      "tailwind.tokens.js",
+      "components.json",
+      "site/index.html",
+      "site/styles/tokens.css",
+      "site/components/button.html",
+      "screenshots/index-after.png",
+      "screenshots/pricing-before.png",
+      "screenshots/pricing-after.png",
+    ]) {
       expect(existsSync(path.join(pkg, f)), f).toBe(true);
     }
     expect(existsSync(path.join(pkg, "site", ".git"))).toBe(false);
@@ -124,7 +223,9 @@ describe("sendToEngineers", () => {
     expect(issue.args.slice(0, 6)).toEqual(["issue", "create", "--repo", "acme/web", "--title", "Design hand-off: New pricing"]);
     expect(issue.args[6]).toBe("--body-file");
     expect(issue.body).toContain(`https://github.com/designer/acme-design/commit/${result.commit}`);
-    expect(issue.body).toContain(`https://github.com/designer/acme-design/blob/${result.commit}/handoffs/2026-11-23-new-pricing/screenshots/pricing-after.png?raw=true`);
+    expect(issue.body).toContain(
+      `https://github.com/designer/acme-design/blob/${result.commit}/handoffs/2026-11-23-new-pricing/screenshots/pricing-after.png?raw=true`,
+    );
     expect(issue.body).toContain("| `--color-accent` |");
     expect(result.url).toBe("https://github.com/acme/web/issues/7");
     // The repository is remembered.
@@ -151,9 +252,16 @@ describe("sendToEngineers", () => {
     const { run, calls } = recorder({ "api user": "designer", "pr create": "https://github.com/acme/web/pull/12" });
     const result = await sendToEngineers(project, { title: "New pricing", to: "acme/web", mode: "draft-pr", date: "2026-11-23", run, screenshot: null });
     const gh = calls.filter((c) => c.cmd === "gh").map((c) => c.args.slice(0, 4).join(" "));
-    expect(gh).toEqual(["api user --jq .login", "repo fork acme/web --clone=false", expect.stringMatching(/^repo clone designer\/web /), "pr create --repo acme/web"]);
+    expect(gh).toEqual([
+      "api user --jq .login",
+      "repo fork acme/web --clone=false",
+      expect.stringMatching(/^repo clone designer\/web /),
+      "pr create --repo acme/web",
+    ]);
     const pr = calls.find((c) => c.cmd === "gh" && c.args[0] === "pr")!;
-    expect(pr.args).toEqual(ghDraftPrArgs("acme/web", "designer", "inspa/handoff-2026-11-23-new-pricing", "Design hand-off: New pricing", pr.args[pr.args.length - 1]!));
+    expect(pr.args).toEqual(
+      ghDraftPrArgs("acme/web", "designer", "inspa/handoff-2026-11-23-new-pricing", "Design hand-off: New pricing", pr.args[pr.args.length - 1]!),
+    );
     expect(pr.body).toContain("adds `design/handoffs/2026-11-23-new-pricing/` only");
     const add = calls.find((c) => c.cmd === "git" && c.args[0] === "add" && c.args.includes("--"))!;
     expect(add.args).toEqual(["add", "--", "design/handoffs/2026-11-23-new-pricing"]);
@@ -187,7 +295,12 @@ describe("inspa handoff", () => {
     git(["remote", "add", "origin", "https://github.com/designer/acme-design.git"]);
     const { run, calls } = recorder();
     const out: string[] = [];
-    const code = await runHandoff(["Hello", "--to", "acme/web", "--dry-run", "--no-screenshots"], { out: (t) => out.push(t), err: (t) => out.push(t) }, project, { run, date: "2026-11-23" });
+    const code = await runHandoff(
+      ["Hello", "--to", "acme/web", "--dry-run", "--no-screenshots"],
+      { out: (t) => out.push(t), err: (t) => out.push(t) },
+      project,
+      { run, date: "2026-11-23" },
+    );
     expect(code).toBe(0);
     expect(out.join("")).toMatch(/Would run: gh issue create --repo acme\/web --title Design hand-off: Hello --body-file/);
     expect(calls.filter((c) => c.cmd === "gh" || c.args[0] === "push")).toEqual([]);

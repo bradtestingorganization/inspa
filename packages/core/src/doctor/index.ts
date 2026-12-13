@@ -7,7 +7,7 @@
  */
 import { posix, win32 } from "node:path";
 import { AGENT_NAMES } from "../agent/index.js";
-import { CURSOR_BINS } from "../agent/cursor.js";
+import { CURSOR_BINS } from "@inspa/agents";
 import { CURSOR_INSTALL_HINT, signInHint } from "@inspa/agents";
 import { providerEnv, providerFor, providerLabel, ProviderConfigError } from "@inspa/agents";
 import { readAgentProvider, type ProviderSetting } from "../user-settings.js";

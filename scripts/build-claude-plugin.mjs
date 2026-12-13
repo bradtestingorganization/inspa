@@ -18,10 +18,15 @@
 // --check validates the result: manifest shapes, `claude plugin validate` when the Claude CLI is on PATH, and that
 // the plugin's .mcp.json command starts `inspa mcp` and answers tools/list with the same tools as `inspa mcp` run
 // directly (INSPA_AGENT=fake). Needs `npm run build` first.
+//
+// The plugin is installed on other machines, so its .mcp.json and hooks must say `inspa …` (the published form),
+// never this machine's Node and checkout paths. init writes the ON-7 helper's form, which is `inspa …` only when
+// `inspa` is on PATH, so init (and the --check run) get a PATH with an `inspa` shim on it: a temp folder holding a
+// symlink to this checkout's bin/inspa.js, as the desktop app's "Install the inspa command" installs it (ON-7b).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { delimiter, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diffNames, listMcpTools } from "./mcp-stdio.mjs";
 
@@ -141,6 +146,7 @@ export function checkPluginShape(files) {
         for (const e of list)
           if (!Array.isArray(e.hooks) || e.hooks.some((h) => h.type !== "command" || !h.command))
             problems.push(`hooks.json: a ${event} entry has a hook without type "command" and a command`);
+          else for (const h of e.hooks) if (!/\binspa hook\b/.test(h.command)) problems.push(`hooks.json: a ${event} hook runs "${h.command}", not inspa hook`);
     }
   }
   const skills = Object.keys(files).filter((r) => /^skills\/[^/]+\/SKILL\.md$/.test(r));
@@ -152,12 +158,25 @@ export function checkPluginShape(files) {
   return problems;
 }
 
-/** Run the built CLI's `init --agent claude` in an empty project and return what it wrote. */
-export function runInit(project) {
+/**
+ * A temp folder with an `inspa` symlink to this checkout's CLI, the shape of the desktop app's shim (ON-7b). Not a
+ * `node_modules/.bin`: the ON-7 helper skips those, since npm puts them on PATH for its scripts only.
+ */
+export function makeInspaShimDir() {
+  const dir = mkdtempSync(join(tmpdir(), "inspa-plugin-shim-"));
+  symlinkSync(CLI_BIN, join(dir, "inspa"));
+  return dir;
+}
+
+/** `env` with `dir` first on PATH. */
+export const withPathDir = (env, dir) => ({ ...env, PATH: env.PATH ? `${dir}${delimiter}${env.PATH}` : dir });
+
+/** Run the built CLI's `init --agent claude` in an empty project, with `inspa` on PATH, and return what it wrote. */
+export function runInit(project, shimDir) {
   if (!existsSync(join(REPO, "packages", "cli", "dist"))) throw new Error("packages/cli isn't built: run `npm run build` first");
   execFileSync(process.execPath, [CLI_BIN, "init", "--agent", "claude", "--yes"], {
     cwd: project,
-    env: { ...process.env, INSPA_AGENT: "fake" },
+    env: withPathDir({ ...process.env, INSPA_AGENT: "fake" }, shimDir),
     stdio: "pipe",
   });
   return readTree(project);
@@ -176,8 +195,9 @@ export function makeProjectWithLocalInspa() {
 export function build(outDir) {
   const { version, license } = JSON.parse(readFileSync(CLI_PKG, "utf8"));
   const initDir = mkdtempSync(join(tmpdir(), "inspa-plugin-init-"));
+  const shimDir = makeInspaShimDir();
   try {
-    const files = assemblePlugin(runInit(initDir), { version, license: license.startsWith("SEE LICENSE") ? "FSL-1.1-ALv2" : license });
+    const files = assemblePlugin(runInit(initDir, shimDir), { version, license: license.startsWith("SEE LICENSE") ? "FSL-1.1-ALv2" : license });
     const pluginDir = join(outDir, PLUGIN_NAME);
     rmSync(pluginDir, { recursive: true, force: true });
     writeTree(pluginDir, files);
@@ -187,6 +207,7 @@ export function build(outDir) {
     return { pluginDir, zip, files };
   } finally {
     rmSync(initDir, { recursive: true, force: true });
+    rmSync(shimDir, { recursive: true, force: true });
   }
 }
 
@@ -206,7 +227,9 @@ export async function check({ pluginDir, files }) {
   } else console.log("skip: claude plugin validate (Claude CLI not on PATH; the shape check above stands in)");
 
   const project = makeProjectWithLocalInspa();
-  const env = { ...process.env, INSPA_AGENT: "fake", npm_config_yes: "false", npm_config_offline: "true" };
+  // The plugin's command is `inspa mcp`: run it as a machine with the shim installed would.
+  const shimDir = makeInspaShimDir();
+  const env = withPathDir({ ...process.env, INSPA_AGENT: "fake", npm_config_yes: "false", npm_config_offline: "true" }, shimDir);
   try {
     const server = JSON.parse(files[".mcp.json"]).mcpServers.inspa;
     const viaPlugin = await listMcpTools(server.command, server.args, { cwd: project, env });
@@ -219,6 +242,7 @@ export async function check({ pluginDir, files }) {
     );
   } finally {
     rmSync(project, { recursive: true, force: true });
+    rmSync(shimDir, { recursive: true, force: true });
   }
 }
 

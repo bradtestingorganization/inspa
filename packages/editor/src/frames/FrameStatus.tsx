@@ -17,7 +17,7 @@ import { COMING_SOON } from "./commands.js";
 import { useBuildFact, useFrameCommands, useFrameFacts, type FrameStatusFact } from "./facts.js";
 import { registerFrameChip } from "./FrameHeader.js";
 import { askToFixText, statusAnnouncement, statusCard, statusChip } from "./status.js";
-import { attachToComposer } from "../composer/attach.js";
+import { attachToComposer, useComposerListening } from "../composer/attach.js";
 import "@inspa/kit/frame.css";
 import "./frame-status.css";
 
@@ -48,6 +48,9 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
   const commands = useFrameCommands();
   const said = useAnnouncement(f.name, status, depth);
   const card = statusCard(status, depth, facts?.fix);
+  // Ask to fix puts the error into the composer: with none mounted (a viewer) it is left out, not a dead button (#1728).
+  const canAsk = useComposerListening();
+  const actions = card ? card.actions.filter((a) => a.slot !== "askToFix" || canAsk) : [];
   return (
     <>
       <span className="ed-fstat-live" role="status" aria-live="polite" data-testid="editor-frame-status-live">
@@ -73,9 +76,9 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
               ))}
             </span>
           )}
-          {card.actions.length > 0 && (
+          {actions.length > 0 && (
             <div className="a">
-              {card.actions.map((a) => {
+              {actions.map((a) => {
                 // Ask to fix (V3-02 design 6): the error goes into the composer, for the designer to send or edit.
                 const ask = status.kind === "crashed" ? () => attachToComposer(askToFixText(f.name, status.message, depth)) : undefined;
                 const run = a.slot === "askToFix" ? ask : commands[a.slot];
