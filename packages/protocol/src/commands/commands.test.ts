@@ -3,15 +3,23 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { COMMANDS, findCommand, matchCommandPath, type HttpMethod } from "../index.js";
+import * as protocol from "../index.js";
+import { COMMANDS, findCommand, matchCommandPath, type Command, type HttpMethod } from "../index.js";
 import { NOT_YET_DESCRIBED } from "./not-yet-described.js";
 
 /**
  * The CLI's route table, read from its source (read-only). The project server has no declarative table: each
  * route group matches `path` against string literals (`path === "/api/tokens"`, `path.startsWith("/api/icons/")`),
  * so every `/api/` string in the CLI's served code is a route or a prefix of routes. The launcher declares
- * `{ method, path }` objects, so its routes are checked per method.
+ * `{ method, path }` objects, so its routes are checked per method. The commands the router serves itself (cli
+ * command-routes.ts, #12) name their command: `commandRoute(putRulesCommand, …)`, `commandRead(getRulesCommand, …)`,
+ * so a call to one of those with a command of this package as its first argument serves that command's path.
  */
+const SERVES_COMMAND = new Set(["commandRoute", "commandRead", "otherMethods"]);
+const commandNamed = (name: string): Command | undefined => {
+  const c = (protocol as Record<string, unknown>)[name];
+  return COMMANDS.includes(c as Command) ? (c as Command) : undefined;
+};
 const CLI_SRC = fileURLToPath(new URL("../../../cli/src/", import.meta.url));
 
 /** Code that calls an API rather than serving one: the MCP tools call the local API, cloud-auth calls Inspa Cloud. */
@@ -85,6 +93,12 @@ function readCliRoutes(): CliRoutes {
           add(path, file);
         }
       }
+      // A command the router serves itself: `commandRoute(putRulesCommand, …)` (cli command-routes.ts, #12).
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && SERVES_COMMAND.has(n.expression.text)) {
+        const first = n.arguments[0];
+        const command = first && ts.isIdentifier(first) ? commandNamed(first.text) : undefined;
+        if (command) add(command.path, file);
+      }
       // The session actions: `POST /api/session/<action>` for each of `SESSION_ACTIONS` (session-state.ts).
       if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === "SESSION_ACTIONS" && n.initializer) {
         const list = ts.isAsExpression(n.initializer) ? n.initializer.expression : n.initializer;
@@ -134,16 +148,22 @@ describe("the CLI's route table", () => {
   });
 
   it("keeps the not-yet-described list honest: each entry is a route, and none has a command yet", () => {
-    expect(NOT_YET_DESCRIBED.filter((r) => !cli.paths.has(r)), "no longer a route: remove from the list").toEqual([]);
-    expect(NOT_YET_DESCRIBED.filter((r) => described(r)), "described now: remove from the list").toEqual([]);
+    expect(
+      NOT_YET_DESCRIBED.filter((r) => !cli.paths.has(r)),
+      "no longer a route: remove from the list",
+    ).toEqual([]);
+    expect(
+      NOT_YET_DESCRIBED.filter((r) => described(r)),
+      "described now: remove from the list",
+    ).toEqual([]);
     expect(new Set(NOT_YET_DESCRIBED).size).toBe(NOT_YET_DESCRIBED.length);
   });
 
   it("describes only routes the CLI serves", () => {
     const routes = [...cli.paths.keys()];
-    const stray = COMMANDS.filter(
-      (c) => !routes.some((r) => (r.endsWith("/*") ? c.path.startsWith(r.slice(0, -1)) : matchCommandPath(c.path, r))),
-    ).map((c) => `${c.method} ${c.path}`);
+    const stray = COMMANDS.filter((c) => !routes.some((r) => (r.endsWith("/*") ? c.path.startsWith(r.slice(0, -1)) : matchCommandPath(c.path, r)))).map(
+      (c) => `${c.method} ${c.path}`,
+    );
     expect(stray).toEqual([]);
     const launcher = COMMANDS.filter((c) => c.group === "launcher").map((c) => `${c.method} ${c.path}`);
     expect(launcher.filter((mp) => !cli.methods.has(mp))).toEqual([]);
@@ -180,7 +200,15 @@ describe("COMMANDS", () => {
     expect(modes.request.safeParse({ name: "color-primary" }).success).toBe(false);
 
     const rename = findCommand("POST", "/api/tokens/rename")!;
-    const answer = { ok: true, from: "--a", to: "--b", changes: [{ file: "a.css", line: 1, before: "--a: 1", after: "--b: 1" }], files: ["a.css"], count: 1, message: "Renamed" };
+    const answer = {
+      ok: true,
+      from: "--a",
+      to: "--b",
+      changes: [{ file: "a.css", line: 1, before: "--a: 1", after: "--b: 1" }],
+      files: ["a.css"],
+      count: 1,
+      message: "Renamed",
+    };
     expect(rename.response.safeParse(answer).success).toBe(true);
     expect(rename.response.safeParse({ ...answer, count: "1" }).success).toBe(false);
   });

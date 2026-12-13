@@ -60,6 +60,7 @@ class NoQaGate(unittest.TestCase):
         with mock.patch.object(board, "gh", lambda *a, **k: pr or fake_pr()), \
                 mock.patch.object(board, "ticket_of_pr", lambda pr: 128), \
                 mock.patch.object(board, "last_unhold", lambda t, before=None: unhold), \
+                mock.patch.object(board, "leave_queue", lambda pr: None), \
                 mock.patch.object(board.time, "sleep", lambda s: None), \
                 mock.patch.object(board, "comments", lambda n, since=None: got), \
                 mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
@@ -200,6 +201,16 @@ class FakeQueue:
                 self.timeline.append({"event": "auto_merge_enabled", "created_at": self.stamp(),
                                       "actor": {"login": "bot"}})
             return {}
+        if method == "DELETE" and path.endswith("/ccr/auto_merge"):  # #1777: a send-back turns auto-merge off
+            if self.ccr == "refused":
+                raise RuntimeError("404 Not Found")
+            if self.pr.get("auto_merge"):
+                self.pr["auto_merge"] = None
+                self.timeline.append({"event": "auto_merge_disabled", "created_at": self.stamp(),
+                                      "actor": {"login": "bot"}})
+            return None
+        if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
+            return None
         if method == "PUT" and path.endswith(f"/pulls/{n}/merge"):
             return {"merged": True}
         if method == "GET" and "/compare/" in path:
@@ -212,6 +223,11 @@ class FakeQueue:
         self.calls.append(("GRAPHQL", variables.get("id")))
         if not self.graphql_ok:
             raise RuntimeError("GraphQL is not available (HTTP 403)")
+        if "dequeuePullRequest" in query:  # #1777
+            self.calls.append(("DEQUEUE", variables.get("id")))
+            self.timeline.append({"event": "removed_from_merge_queue", "created_at": self.stamp(),
+                                  "actor": {"login": "bot"}})
+            return {"data": {"dequeuePullRequest": {"mergeQueueEntry": None}}}
         self.timeline.append({"event": "added_to_merge_queue", "created_at": self.stamp(), "actor": {"login": "bot"}})
         return {"data": {"enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}}
 
@@ -219,14 +235,15 @@ class FakeQueue:
         self.slept += 1
         self.clock += dt.timedelta(seconds=s)
 
-    def pr_merge(self, confirm=None):
+    def pr_merge(self, confirm=None, checks=None):
         out = io.StringIO()
         a = argparse.Namespace(number=self.pr["number"], minutes=1)
         if confirm is not None:
             a.confirm_minutes = confirm
+        got = dict(GREEN) if checks is None else checks
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
                 mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "graphql", self.graphql), \
-                mock.patch.object(board, "wait_head", lambda n, m, sha=None: (self.pr["head"]["sha"], dict(GREEN))), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: (self.pr["head"]["sha"], dict(got))), \
                 mock.patch.object(board, "comment", lambda n, text: self.notes.append((n, text))), \
                 mock.patch.object(board, "now", lambda: self.clock), \
                 mock.patch.object(board.time, "time", lambda: self.clock.timestamp()), \
@@ -235,11 +252,21 @@ class FakeQueue:
         return out.getvalue()
 
     def enqueued(self):
-        return [c for c in self.calls if c[0] == "GRAPHQL" or c[1].endswith("/ccr/auto_merge")]
+        return [c for c in self.calls if c[0] == "GRAPHQL" or (c[0] == "PUT" and c[1].endswith("/ccr/auto_merge"))]
+
+    def reject(self, reason="the desktop job is red"):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "graphql", self.graphql), \
+                mock.patch.object(board, "ticket_of_pr", lambda pr: None), \
+                mock.patch.object(board, "comment", lambda n, text: self.notes.append((n, text))), \
+                mock.patch.object(board, "now", lambda: self.clock), contextlib.redirect_stdout(out):
+            board.reject(self.pr["number"], reason)
+        return out.getvalue()
 
 
 def queue_pr(**kw):
-    return dict(fake_pr(), auto_merge=None, merged=False, **kw)
+    return {**fake_pr(), "auto_merge": None, "merged": False, **kw}
 
 
 class PrMergeQueue(unittest.TestCase):
@@ -317,6 +344,112 @@ class PrMergeQueue(unittest.TestCase):
         self.assertIn("DROPPED #40: removed_from_merge_queue at 2026-12-12T02:20:00Z by b; enqueueing it again", out)
         self.assertIn("QUEUED #40: in the queue: added_to_merge_queue at 2026-12-12T03:00:00Z", out)
         self.assertEqual(len(f.enqueued()), 1)
+
+
+class SentBackLeavesQueue(unittest.TestCase):
+    """#1777: a send-back takes the PR out of auto-merge and the merge queue (#1762 entered the queue red), pr-merge
+    never merges or queues a PR labelled changes-requested (#1723 merged red), and a red job nobody requires (desktop,
+    bundle) on the PR's own head keeps it out of the queue."""
+    AT = "2026-12-12T05:20:00Z"
+    ON = {"enabled_by": {"login": "bot"}, "merge_method": "squash"}
+
+    def test_send_back_turns_auto_merge_off_and_says_so(self):
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False,
+                      timeline=[{"event": "auto_merge_enabled", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.reject()
+        self.assertIn(("DELETE", "repos/o/r/pulls/40/ccr/auto_merge"), f.calls)
+        self.assertIsNone(f.pr["auto_merge"])
+        self.assertIn("DEQUEUED #40: auto-merge turned off", out)
+        back = [t for n, t in f.notes if n == 40 and board.SENT_BACK in t][0]
+        self.assertIn("Taken out of the queue (#1777): auto-merge turned off", back)
+
+    def test_send_back_dequeues_a_queue_entry(self):
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=True,
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:26:00Z"}])
+        f.clock = board.parse_time("2026-12-12T05:30:00Z")
+        out = f.reject()
+        self.assertIn(("DEQUEUE", "PR_kwDOtest"), f.calls)
+        self.assertIn("removed from the merge queue", out)
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", f.gh), \
+                mock.patch.object(board, "now", lambda: f.clock):
+            self.assertIn(board.queue_state(40, "main")["state"], ("DROPPED", "ABSENT"))
+
+    def test_send_back_that_cannot_dequeue_says_so(self):
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False, ccr="refused",
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.reject()
+        self.assertIn("DEQUEUE_FAILED #40", out)
+        back = [t for n, t in f.notes if n == 40 and board.SENT_BACK in t][0]
+        self.assertIn("could not take it out of the queue", back)
+        self.assertIn("still in the merge queue", back)
+        self.assertIn("Remove from queue", back)
+
+    def test_auto_merge_off_that_took_the_entry_out_is_no_failure(self):
+        # Without GraphQL, turning auto-merge off is the only route; when GitHub then shows the entry removed, the
+        # send-back says it left the queue, not that it is stuck.
+        f = FakeQueue(queue_pr(auto_merge=dict(self.ON)), self.AT, graphql_ok=False,
+                      timeline=[{"event": "added_to_merge_queue", "created_at": "2026-12-12T05:16:00Z"}])
+        gh = f.gh
+
+        def gh_drops(method, path, body=None, ok404=False):
+            if method == "DELETE" and path.endswith("/ccr/auto_merge"):
+                f.timeline.append({"event": "removed_from_merge_queue", "created_at": f.stamp()})
+            return gh(method, path, body, ok404)
+        f.gh = gh_drops
+        out = f.reject()
+        self.assertNotIn("DEQUEUE_FAILED", out)
+        self.assertIn("DEQUEUED #40: auto-merge turned off", out)
+
+    def test_send_back_of_a_pr_in_no_queue_touches_nothing(self):
+        f = FakeQueue(queue_pr(), self.AT, graphql_ok=True)
+        out = f.reject()
+        self.assertNotIn("DEQUEUE", out)
+        self.assertFalse([c for c in f.calls if c[0] in ("DEQUEUE", "GRAPHQL") or c[1].endswith("/ccr/auto_merge")])
+
+    def test_pr_merge_never_queues_a_changes_requested_pr(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, graphql_ok=True)
+        out = f.pr_merge(confirm=0)
+        self.assertIn("CHANGES_REQUESTED: #40", out)
+        self.assertEqual(f.enqueued(), [])
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_pr_merge_never_merges_a_changes_requested_pr_directly(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, rules=[])
+        out = f.pr_merge(confirm=0)
+        self.assertIn("CHANGES_REQUESTED", out)
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/merge"), f.calls)
+
+    def test_pr_merge_takes_a_queued_changes_requested_pr_out_within_one_run(self):
+        # #1762: sent back, then auto-merge turned on and queued. The next pr-merge takes it out.
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}], auto_merge=dict(self.ON)), self.AT,
+                      graphql_ok=False, timeline=[{"event": "auto_merge_enabled", "created_at": "2026-12-12T05:16:00Z"}])
+        out = f.pr_merge(confirm=0)
+        self.assertIn("DEQUEUED #40", out)
+        self.assertIsNone(f.pr["auto_merge"])
+        self.assertEqual(f.enqueued(), [])
+
+    def test_enqueue_refuses_a_changes_requested_pr(self):
+        f = FakeQueue(queue_pr(labels=[{"name": "changes-requested"}]), self.AT, graphql_ok=True)
+        with mock.patch.object(board, "gh", f.gh), mock.patch.object(board, "graphql", f.graphql), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(board.enqueue(f.pr))
+        self.assertEqual(f.enqueued(), [])
+
+    def test_red_job_nobody_requires_is_red_before_queueing(self):
+        for name in ("desktop", "bundle"):
+            for state in ("failure", "cancelled", "timed_out"):
+                f = FakeQueue(queue_pr(), self.AT, graphql_ok=True)
+                out = f.pr_merge(confirm=0, checks={**GREEN, name: state})
+                self.assertIn("RED", out, (name, state))
+                self.assertEqual(f.enqueued(), [], (name, state))
+
+    def test_batch_member_sent_back_since_its_batch_does_not_land(self):
+        pr = dict(fake_pr(41), labels=[{"name": "changes-requested"}], head={"sha": "h41", "ref": "b"})
+        with mock.patch.object(board, "gh", lambda *a, **k: pr), \
+                mock.patch.object(board, "checks_of", lambda sha: dict(GREEN)):
+            block = board.batch_block(41, "h41", {"base": "m0", "batch": [(41, "h41")]}, "main", {}, {})
+        self.assertIsNotNone(block)
+        self.assertIn("sent back", block[1])
 
 
 class RecordedQueue1698(unittest.TestCase):
@@ -1024,6 +1157,8 @@ class FakeRepo:
             return None
         if method == "GET" and path.endswith("/issues/40/comments?per_page=100"):
             return [{"body": b, "created_at": at} for b, at in self.pr_comments]
+        if method == "GET" and "/timeline?" in path:  # #1777: a send-back reads the PR's queue events
+            return []
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def comment(self, n, text):
@@ -1715,6 +1850,8 @@ class BatchRepo:
         m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
         if method == "GET" and m:
             return [{"body": b, "created_at": at} for b, at in self.comments.get(int(m.group(1)), [])]
+        if method == "GET" and "/timeline?" in path:  # #1777: a send-back reads the PR's queue events
+            return []
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def comment(self, n, text):
@@ -2679,6 +2816,160 @@ class OneWinner(unittest.TestCase):
                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             board.cmd_claim(argparse.Namespace(number=None, lane="editor"))
         self.assertIn("AGENT_ID is unset", err.getvalue())
+
+
+class SlotSpread(unittest.TestCase):
+    """#1734: running slots of one lane start on different tickets, and a claim that loses its race takes the next."""
+
+    RUN = "editor-s{}-20261212T0006"
+
+    def tickets(self, n=8):
+        return {1000 + k: FakeTicket(n=1000 + k, labels=("todo", "lane:editor")) for k in range(n)}
+
+    def simultaneous(self, tickets, slots, running):
+        """Every slot's engineer reads the same listing, then each posts its claim before any of them reads back: the
+        first claimer's 3 s sleep runs the second claimer's whole claim, whose sleep runs the third's, and so on."""
+        listing = [{"number": n, "labels": [{"name": "todo"}]} for n in tickets]
+        ids = [self.RUN.format(s) + "-eng-1" for s in slots]
+        got, started = {}, []
+
+        def gh(method, path, body=None, ok404=False):
+            if path.startswith("repos/o/r/issues/comments/"):  # a lost claim rewritten: the ticket holding my claim
+                cid, me = int(path.rsplit("/", 1)[1]), os.environ["AGENT_ID"]
+                n = next(n for n, t in tickets.items()
+                         if any(c.get("id") == cid and f"agent={me} " in c["body"] for c in t.comments))
+            else:
+                n = int(path.split("issues/")[1].split("/")[0].split("?")[0])
+            return tickets[n].gh(method, path, body, ok404)
+
+        def claim(me):
+            started.append(me)
+            with mock.patch.dict(os.environ, {"AGENT_ID": me}):
+                board.cmd_claim(argparse.Namespace(number=None, lane="editor"))
+
+        def sleep(_):
+            nxt = next((me for me in ids if me not in started), None)
+            if nxt:
+                claim(nxt)
+
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board.time, "sleep", sleep), mock.patch.object(board, "draining", lambda: False), \
+                mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "claimable", lambda lane: list(listing)), \
+                mock.patch.object(board, "running_slots", lambda lane, mine: list(running)), \
+                mock.patch.object(board, "show_ticket", lambda i: got.setdefault(os.environ["AGENT_ID"], i["number"])), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            if running is None:  # no slot known: the plain priority order, as before #1734
+                with mock.patch.object(board, "slot_of", lambda given=None: None):
+                    claim(ids[0])
+            else:
+                claim(ids[0])
+        return got
+
+    @staticmethod
+    def lost(tickets):
+        return [n for n, t in tickets.items() for c in t.comments if "<!-- lost" in c["body"]]
+
+    def test_four_simultaneous_slots_over_eight_tickets_take_four_tickets_with_no_lost_claim(self):
+        tickets = self.tickets()
+        got = self.simultaneous(tickets, slots=[1, 2, 3, 4], running=[1, 2, 3, 4])
+        self.assertEqual(len(got), 4, got)
+        self.assertEqual(sorted(got.values()), [1000, 1001, 1002, 1003])  # the top four, one each
+        self.assertEqual(self.lost(tickets), [])
+        for n in got.values():
+            self.assertEqual(OneWinner.claims(tickets[n]), [next(me for me, m in got.items() if m == n)])
+
+    def test_without_spreading_the_same_four_lose_claims_and_still_end_up_distinct(self):
+        # The 12 Dec 00:06 editor case, as the board had it: one list, top-down. The walk-on (#1239) still hands out
+        # four tickets, at the cost of lost claims; the test above is what #1734 removes.
+        tickets = self.tickets()
+        got = self.simultaneous(tickets, slots=[1, 2, 3, 4], running=None)
+        self.assertEqual(len(set(got.values())), 4, got)
+        self.assertTrue(self.lost(tickets))
+
+    def test_two_running_slots_split_the_queue_and_skip_absent_ones(self):
+        # 12 Dec 22:08: platform s1 and s3 at once. s3 is the second slot running, not the third.
+        tickets = self.tickets(6)
+        got = self.simultaneous(tickets, slots=[1, 3], running=[1, 3])
+        self.assertEqual(got, {self.RUN.format(1) + "-eng-1": 1000, self.RUN.format(3) + "-eng-1": 1001})
+        self.assertEqual(self.lost(tickets), [])
+
+    def test_spread_order(self):
+        cands = [{"number": n} for n in range(8)]
+        order = lambda r, k, c=cands: [i["number"] for i in board.spread(c, r, k)]  # noqa: E731
+        self.assertEqual(order(0, 1), list(range(8)))
+        self.assertEqual(order(0, 4), [0, 4, 1, 2, 3, 5, 6, 7])
+        self.assertEqual(order(2, 4), [2, 6, 0, 1, 3, 4, 5, 7])
+        self.assertEqual(order(3, 4), [3, 7, 0, 1, 2, 4, 5, 6])
+        three = cands[:3]
+        self.assertEqual(order(3, 4, three), [0, 1, 2])  # more slots than tickets: wrap round
+        self.assertEqual(order(2, 4, three), [2, 0, 1])
+        self.assertEqual(board.spread([], 1, 4), [])
+
+    def test_spread_keeps_p1_before_p2_for_every_slot(self):
+        # 12 Dec 22:25, platform with slots 1-3 running: two P1s, then P2s. Slot 3 must not take a P2 over a P1.
+        p1 = [issue(n, labels=("todo", "P1")) for n in (1749, 1777)]
+        p2 = [issue(n, labels=("todo", "P2")) for n in (1479, 1525, 1648, 1670, 1674)]
+        order = lambda r: [i["number"] for i in board.spread(p1 + p2, r, 3)]  # noqa: E731
+        self.assertEqual(order(0), [1749, 1777, 1479, 1670, 1525, 1648, 1674])
+        self.assertEqual(order(1), [1777, 1749, 1525, 1674, 1479, 1648, 1670])
+        self.assertEqual(order(2), [1749, 1777, 1648, 1479, 1525, 1670, 1674])  # 2 P1s, 3 slots: wraps to the first
+
+    def test_slot_comes_from_the_flag_else_the_agent_id(self):
+        cases = {"platform-s3-20261212T2208-eng-6": 3, "editor-s2-20261211T0106": 2,
+                 "editor-s1-20261211T0106-fix-1228": 1, "ops-20261211T0100": None, "agent-123": None, "": None}
+        for aid, want in cases.items():
+            with self.subTest(aid), mock.patch.dict(os.environ, {"AGENT_ID": aid}):
+                self.assertEqual(board.slot_of(), want)
+                self.assertEqual(board.slot_of(2), 2)
+
+    def test_running_slots_reads_the_lane_locks(self):
+        t0 = dt.datetime(2026, 12, 12, 22, 30, tzinfo=dt.timezone.utc)
+        at = lambda m: (t0 - dt.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        cs = [{"body": "<!-- lock lane=editor slot=1 agent=editor-s1-x -->", "created_at": at(20)},
+              {"body": "<!-- lock lane=editor slot=2 agent=editor-s2-x -->", "created_at": at(50)},
+              {"body": "<!-- unlock lane=editor slot=2 -->\nRun finished", "created_at": at(10)},
+              {"body": "<!-- lock lane=editor slot=4 agent=editor-s4-x -->", "created_at": at(5)},
+              {"body": "<!-- lock lane=editor slot=12 agent=editor-s12-x -->", "created_at": at(5)},
+              {"body": "<!-- lock lane=engine slot=3 agent=engine-s3-x -->", "created_at": at(5)},
+              {"body": "<!-- lock lane=editor slot=5 agent=editor-s5-x -->", "created_at": at(90)}]
+        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+                mock.patch.object(board, "comments", lambda n, since=None: list(cs)), \
+                mock.patch.object(board, "now", lambda: t0):
+            self.assertEqual(board.running_slots("editor", 3), [1, 3, 4, 12])
+
+        def broken(n, since=None):
+            raise RuntimeError("gh api GET: HTTP 502")
+        with mock.patch.object(board, "status_issue", lambda: {"number": 1}), \
+                mock.patch.object(board, "comments", broken), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(board.running_slots("editor", 6), [1, 2, 3, 4, 6])
+
+    def by_number(self, number, lane, lost=(197,)):
+        tried, out = [], io.StringIO()
+        ticket, other = issue(197), issue(198)
+        gh = lambda method, path, body=None, ok404=False: {197: ticket, 198: other}[int(path.rsplit("/", 1)[1])]  # noqa: E731
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": "platform-s3-20261212T2208-eng-1"}), \
+                mock.patch.object(board, "gh", gh), mock.patch.object(board, "draining", lambda: False), \
+                mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "claimable", lambda lane: [ticket, other]), \
+                mock.patch.object(board, "running_slots", lambda lane, mine: [mine]), \
+                mock.patch.object(board, "try_claim", lambda i: tried.append(i["number"]) or i["number"] not in lost), \
+                mock.patch.object(board, "show_ticket", lambda i: print(f"#{i['number']}")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            board.cmd_claim(argparse.Namespace(number=number, lane=lane))
+        return out.getvalue().strip(), tried
+
+    def test_claim_by_number_with_a_lane_takes_the_lane_s_next_ticket_when_it_loses(self):
+        out, tried = self.by_number(197, "platform")
+        self.assertEqual((out, tried), ("#198", [197, 198]))  # #197 isn't tried twice
+
+    def test_claim_by_number_alone_never_takes_another_ticket(self):
+        out, tried = self.by_number(197, None)
+        self.assertEqual((out, tried), ("NOTHING_TO_CLAIM", [197]))
+
+    def test_claim_by_number_that_wins_takes_only_that_one(self):
+        out, tried = self.by_number(197, "platform", lost=())
+        self.assertEqual((out, tried), ("#197", [197]))
 
 
 class HeldPartArea(unittest.TestCase):
