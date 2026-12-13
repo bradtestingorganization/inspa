@@ -54,13 +54,13 @@ describe("first-edit hint", () => {
   });
 
   it("while the frames are pictures it first says how to go into a screen, then how to edit once in one", () => {
-    // 24%: the snapshot tier, where a click on the app does nothing (audit #1727).
+    // 24%: the snapshot tier, where a click on the app selects the screen, not what is in it (audit #1727).
     const { view, session } = mount("ledgerly", [FRAME], 0.24);
     const hint = screen.getByTestId(HINT);
     expect(hint.getAttribute("data-step")).toBe("step-in");
-    expect(hint.textContent).toContain("Click a screen, then press F to go in.");
+    expect(hint.textContent).toContain("Double-click a screen, or click it and press F, to go in.");
     expect(hint.textContent).not.toContain("inspector");
-    // F focuses the screen: the same card now says how to edit.
+    // Double-click or F focuses the screen: the same card now says how to edit.
     act(() => view.getState().focusFrame(FRAME.id));
     expect(screen.getByTestId(HINT)).toBe(hint);
     expect(hint.getAttribute("data-step")).toBe("edit");

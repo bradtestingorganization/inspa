@@ -63,6 +63,7 @@ import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
 import { createShellCache, shellFiles } from "./shell.js";
+import { frameDrawnLive } from "./drawnLive.js";
 
 /** A frame's boxes are asked again when the pointer comes into it, unless they were asked this recently. */
 const ENTER_MS = 100;
@@ -838,6 +839,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       for (let k = fs.length - 1; k >= 0; k--) {
         const f = fs[k]!;
         if (f.draft || !f.src || wx < f.x || wy < f.y || wx >= f.x + f.w || wy >= f.y + f.h) continue;
+        // A frame drawn as a picture (zoomed under 40%, lod.ts) is the screen, not its elements: no hover, press or
+        // enter there, so the canvas selects the screen and a double-click focuses it (E04 FR-1, #1770).
+        if (!frameDrawnLive(root, f.id)) {
+          if (track) inFrame = null;
+          return null;
+        }
         if (track) {
           retry.current(f.id, f.id !== inFrame);
           inFrame = f.id;
