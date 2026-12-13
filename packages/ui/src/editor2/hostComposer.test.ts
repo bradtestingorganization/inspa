@@ -347,7 +347,7 @@ describe("screen targets send the page", () => {
         }),
       } as never,
       doc: { getState: () => ({ frames }) } as never,
-      runs: { store: { getState: () => ({ add: () => undefined }) } } as never,
+      runs: cardsStore([]) as never,
       dispatch: (d) => sent.push(d),
     });
     await send({ text: "Calmer header", target: { frameId: "s2", name: "Invoices" }, mentions: [], pageSrcs: {} } as never);
