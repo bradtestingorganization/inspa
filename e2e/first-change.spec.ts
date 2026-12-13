@@ -263,13 +263,27 @@ for (const s of STACKS) {
       at.select = Date.now();
 
       // The inspector may ease the camera once something is selected: double-click where the text is now.
+      // Settled = no flight running, and the frame still between two painted frames in the page itself (#1815's
+      // screen-routers settle): a frame that is still moving moves between them, whatever the CPU.
+      await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
       await expect
-        .poll(async () => {
-          const a = await appRect(page, s.selector);
-          await page.waitForTimeout(100);
-          const b = await appRect(page, s.selector);
-          return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-        })
+        .poll(() =>
+          page
+            .locator("[data-frame] iframe")
+            .first()
+            .evaluate(
+              (el) =>
+                new Promise<number>((done) => {
+                  const a = el.getBoundingClientRect();
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => {
+                      const b = el.getBoundingClientRect();
+                      done(Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.width - b.width));
+                    }),
+                  );
+                }),
+            ),
+        )
         .toBeLessThan(0.5);
       const n = await appRect(page, s.selector);
       await page.mouse.dblclick(n.x, n.y);
