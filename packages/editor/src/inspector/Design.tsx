@@ -50,6 +50,8 @@ import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
 import { displayValue, isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
+import { tokenEditTarget } from "./tokenEdit.js";
+import { useLiveTokenPreview } from "../system/livePreview.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
 import { MotionSection } from "./Motion.js";
@@ -154,6 +156,8 @@ export function DesignSections({
 }) {
   const commands = useCommands();
   const [tokens, reloadTokens] = useTokens();
+  // TK-2 Edit token: the typed value shows as the token on every live frame before the write (research T5).
+  const tokenPreview = useLiveTokenPreview();
   const clip = useInspector((s) => s.clip);
   const inspector = useInspectorApi();
   const target = useDesignTarget(frame, els);
@@ -340,12 +344,16 @@ export function DesignSections({
   const picker = () => {
     const open = pickPresence.shown ? specs.get(pickPresence.shown) : undefined;
     if (!open) return null;
+    const value = sharedStyles(all, open.spec.read);
+    // TK-2: a field on a token can change the token itself (every use), in the scope chip's mode, or just this element.
+    const edit = open.spec.kind === "raw" ? null : tokenEditTarget(value, scope.theme);
+    const setTokenValue = commands.panels?.setTokenValue;
     return (
       <TokenPicker
         closing={pickPresence.closing}
         anchor={anchors.current.get(open.spec.id) ?? null}
         name={open.spec.name}
-        value={sharedStyles(all, open.spec.read)}
+        value={value}
         tokens={open.spec.pick ?? open.list}
         kind={open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")}
         swatches={open.spec.kind === "colour"}
@@ -354,6 +362,28 @@ export function DesignSections({
           target.preview([{ prop: c.prop, value: c.preview }]);
         }}
         onPick={(v) => picked(open.spec, v)}
+        {...(edit && setTokenValue
+          ? {
+              edit,
+              onPreviewToken: (v: string | null) => {
+                target.preview([]);
+                tokenPreview(edit.token.name, v);
+              },
+              onEditToken: async (next: string) => {
+                await setTokenValue(edit.token.name, next, edit.mode);
+                const id = open.spec.id;
+                setPicking(null);
+                reloadTokens();
+                anchors.current.get(id)?.querySelector("input")?.focus();
+                // The app's CSS reloads with the new value; until then the frames keep the preview.
+                setTimeout(() => {
+                  tokenPreview(edit.token.name, null);
+                  target.preview([]);
+                  target.refresh();
+                }, 600);
+              },
+            }
+          : {})}
         {...(commands.panels?.addToken
           ? {
               onMake: async (name: string, value: string) => {
@@ -368,6 +398,7 @@ export function DesignSections({
           const id = open.spec.id;
           setPicking(null);
           target.preview([]);
+          if (edit) tokenPreview(edit.token.name, null);
           anchors.current.get(id)?.querySelector("input")?.focus();
         }}
       />

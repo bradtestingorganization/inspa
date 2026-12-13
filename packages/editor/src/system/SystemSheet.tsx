@@ -13,7 +13,18 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "../panels/commands.js";
-import { filterComponents, filterTokens, groupByFolder, groupTokens, KIND_LABELS, resolveValue, swatches, tokenLabel, variantLine } from "../panels/library.js";
+import {
+  filterComponents,
+  filterTokens,
+  groupByFolder,
+  groupTokens,
+  KIND_LABELS,
+  resolveValue,
+  swatches,
+  tokenKind,
+  tokenLabel,
+  variantLine,
+} from "../panels/library.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands } from "../stores.js";
 import type { SystemFix, SystemFixPlan } from "./commands.js";
@@ -22,7 +33,11 @@ import {
   healthLabel,
   heat,
   KIND_WORDS,
+  aliasOf,
   modesOf,
+  newTokenName,
+  PICKER_FALLBACK,
+  pickerHex,
   rawGroups,
   snapFix,
   unusedTokens,
@@ -31,6 +46,7 @@ import {
   variantRows,
   type RawGroup,
 } from "./model.js";
+import { useLiveTokenPreview } from "./livePreview.js";
 import "./system.css";
 
 type Tab = "tokens" | "components" | "health";
@@ -134,6 +150,7 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <NewToken all={data.tokens} onAdded={(n) => (onChanged(), setName(n))} />
         {!shown.length ? <p className="ed-empty">{query ? `No tokens match “${query}”.` : "No tokens in this project yet."}</p> : null}
         {shown.map((g) => (
           <section key={g.kind} aria-label={KIND_LABELS[g.kind]}>
@@ -185,6 +202,112 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
   );
 }
 
+/** Options for "Alias of": every other token, by name. */
+function AliasOptions({ all, except }: { all: readonly LibToken[]; except?: string }) {
+  return (
+    <>
+      {all
+        .filter((t) => t.name !== except)
+        .map((t) => (
+          <option key={t.name} value={t.name}>
+            {t.name}
+          </option>
+        ))}
+    </>
+  );
+}
+
+/** TK-2 Add a token: a name and a value, or an alias of another token (`var(--other)`). One `tokens` step. */
+function NewToken({ all, onAdded }: { all: readonly LibToken[]; onAdded: (name: string) => void }) {
+  const { panels } = useCommands();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!panels?.addToken) return null;
+  const full = newTokenName(name);
+  const taken = !!full && all.some((t) => t.name === full);
+  const add = async () => {
+    if (!full || !value.trim() || taken) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await panels.addToken!({ name: full, value: value.trim() });
+      setOpen(false);
+      setName("");
+      setValue("");
+      onAdded(full);
+    } catch (e) {
+      setError(why(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <button type="button" className="ip-kit-btn ip-kit-btn--sm ed-sys-new" data-testid="system-token-new" onClick={() => setOpen(true)}>
+        + New token
+      </button>
+    );
+  return (
+    <form
+      className="ed-sys-newform"
+      data-testid="system-token-new-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void add();
+      }}
+    >
+      <input
+        className="ip-kit-input"
+        placeholder="--color-brand-700"
+        aria-label="New token name"
+        spellCheck={false}
+        value={name}
+        autoFocus
+        onChange={(e) => setName(e.target.value)}
+      />
+      <input
+        className="ip-kit-input"
+        placeholder="Value"
+        aria-label="New token value"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <select
+        className="ip-kit-input"
+        aria-label="New token alias of"
+        value={aliasOf(value) ?? ""}
+        onChange={(e) => setValue(e.target.value ? `var(${e.target.value})` : "")}
+      >
+        <option value="">Alias of…</option>
+        <AliasOptions all={all} />
+      </select>
+      {taken ? <p className="ed-sys-err">{full} already exists.</p> : null}
+      {error ? (
+        <p className="ed-sys-err" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="ed-sys-actions">
+        <button
+          type="submit"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary"
+          disabled={!full || !value.trim() || taken || busy}
+          data-testid="system-token-add"
+        >
+          {busy ? "Adding…" : "Add"}
+        </button>
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={() => (setOpen(false), setError(null))}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: readonly LibToken[]; audit: SystemAuditLite | null; onChanged: () => void }) {
   const { panels } = useCommands();
   const modes = modesOf(token);
@@ -193,6 +316,19 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
   const [error, setError] = useState<string | null>(null);
   const [refs, setRefs] = useState<Load<{ refs: LibTokenRef[]; truncated: boolean }>>({ s: "loading" });
   const dirty = modes.filter((m) => draft[m.mode] !== undefined && draft[m.mode] !== m.value);
+  const colour = tokenKind(token) === "color";
+  // TK-2 instant preview: every live frame shows the value as it is typed, before anything is written.
+  const preview = useLiveTokenPreview();
+  const edit = (mode: string, value: string, was: string) => {
+    setDraft((d) => ({ ...d, [mode]: value }));
+    preview(token.name, value.trim() && value !== was ? value.trim() : null);
+  };
+  const [aliasMode, setAliasMode] = useState(modes[0]!.mode);
+  const revert = () => {
+    setDraft({});
+    setError(null);
+    preview(token.name, null);
+  };
 
   useEffect(() => {
     let live = true;
@@ -214,7 +350,11 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
       for (const m of dirty) await panels.setTokenValue(token.name, draft[m.mode]!.trim(), m.mode);
       setDraft({});
       onChanged();
+      // The source has the value now; Hot reload brings it in, then the preview steps aside.
+      setTimeout(() => preview(token.name, null), 800);
     } catch (e) {
+      // Refused or failed: the frames show their real value again, and the sheet says why.
+      preview(token.name, null);
       setError(why(e));
     } finally {
       setBusy(false);
@@ -245,11 +385,43 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
               spellCheck={false}
               disabled={!panels?.setTokenValue || busy}
               aria-label={`${token.name} ${m.label}`}
-              onChange={(e) => setDraft({ ...draft, [m.mode]: e.target.value })}
+              onFocus={() => setAliasMode(m.mode)}
+              onChange={(e) => edit(m.mode, e.target.value, m.value)}
             />
+            {colour ? (
+              <input
+                type="color"
+                className="ed-sys-pick"
+                value={pickerHex(resolveValue(v, all) ?? v) ?? PICKER_FALLBACK}
+                disabled={!panels?.setTokenValue || busy}
+                aria-label={`Pick ${token.name} ${m.label}`}
+                data-testid="system-token-pick"
+                onChange={(e) => edit(m.mode, e.target.value, m.value)}
+              />
+            ) : null}
           </label>
         );
       })}
+      {panels?.setTokenValue ? (
+        <label className="ed-sys-mode ed-sys-alias">
+          <span>Alias</span>
+          <i aria-hidden="true" />
+          <select
+            className="ip-kit-input"
+            aria-label={`${token.name} alias of`}
+            data-testid="system-token-alias"
+            disabled={busy}
+            value={aliasOf(draft[aliasMode] ?? modes.find((m) => m.mode === aliasMode)?.value ?? "") ?? ""}
+            onChange={(e) => {
+              const was = modes.find((m) => m.mode === aliasMode)!.value;
+              if (e.target.value) edit(aliasMode, `var(${e.target.value})`, was);
+            }}
+          >
+            <option value="">{modes.length > 1 ? `Point ${modes.find((m) => m.mode === aliasMode)!.label} at…` : "Point at…"}</option>
+            <AliasOptions all={all} except={token.name} />
+          </select>
+        </label>
+      ) : null}
       {error ? (
         <p className="ed-sys-err" role="alert">
           {error}
@@ -265,7 +437,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
         >
           {busy ? "Writing…" : "Keep"}
         </button>
-        <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!dirty.length || busy} onClick={() => setDraft({})}>
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!dirty.length || busy} onClick={revert}>
           Revert
         </button>
         {!panels?.setTokenValue ? <span className="ed-sys-meta">Editing isn't available here.</span> : null}

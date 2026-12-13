@@ -23,8 +23,8 @@
 #
 # Inputs reach the shell only through the environment and are validated there. Only a run dispatched on main, onto a
 # `base` that is a commit of main, for an open PR whose branch is in this repository (not a fork's) and whose head is
-# still `head`, is run. One run per PR (or per batch member list) at a time: a newer dispatch for the same PR cancels
-# the older one (board.py dispatches again for a cancelled run it is waiting on).
+# still `head`, is run. One run at a time and one waiting (#1871, see `concurrency` below); board.py dispatches again
+# for a cancelled run it is waiting on.
 #
 # A batch (#655): `batch` lists several `pr:head` pairs (space-separated, in PR order; `pr` and `head` are its first
 # pair) and `batch_prs` their PR numbers (for the run-name). The run merges each head onto `base` one after another, so
@@ -65,11 +65,14 @@ permissions:
 env:
   TURBO_TELEMETRY_DISABLED: "1"
 
-# Keyed on the batch's member list for a batch (#655): a batch never cancels a member's own run or another batch
-# that shares its first member; only an identical batch dispatched again (same members) cancels the older copy.
+# One group for every merge-check (#1871): at most one run holds a runner and one waits. A newer dispatch replaces
+# the waiting one (GitHub cancels a pending run when a newer one joins its group; cancel-in-progress is off, so the
+# running one finishes). board.py pr-merge folds the waiting run's PRs into the batch it dispatches, and cancels
+# waiting runs on a main that has moved, so a stale batch never holds a runner. A PR left out of a cancelled run (the
+# batch was full) is dispatched again by its next pr-merge, which reads the cancelled run.
 concurrency:
-  group: merge-check-${{ inputs.batch_prs || inputs.pr }}
-  cancel-in-progress: true
+  group: merge-check-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   merge-check:

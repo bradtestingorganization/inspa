@@ -20,6 +20,7 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
+import { formatNewColourLike } from "./edit/colour-notation.js";
 import { addJsonToken, JsonTokenError } from "./edit/token-json.js";
 
 export type TokenWriteReason = "invalid" | "exists" | "no-tokens-file";
@@ -53,6 +54,20 @@ export function tokenNameProblem(name: string): string | null {
   return null;
 }
 
+/**
+ * Why `value` can't be written as a token's value in a tokens file, or null when it can. The one check every write
+ * of a value into tokens CSS goes through (a new token here, and a Figma value that is new, changed or per mode in
+ * `figma-tokens.ts`, #1325): a `;`, brace, line break or comment marker would end the declaration and let the value
+ * write rules of its own.
+ */
+export function tokenValueProblem(value: string): string | null {
+  if (!value.trim()) return "The token needs a value";
+  if (value.length > MAX_VALUE || /[;{}\n\r]|\/\*|\*\//.test(value)) {
+    return "That value can't go in a tokens file (no ; { } or comments, at most 200 characters)";
+  }
+  return null;
+}
+
 /** Validate a `NewToken` from JSON. Throws TokenWriteError("invalid"). */
 export function parseNewToken(raw: unknown): NewToken {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -60,10 +75,8 @@ export function parseNewToken(raw: unknown): NewToken {
   const problem = tokenNameProblem(name);
   if (problem) throw new TokenWriteError(problem, "invalid");
   const value = typeof r.value === "string" ? r.value.trim() : "";
-  if (!value) throw new TokenWriteError("The token needs a value", "invalid");
-  if (value.length > MAX_VALUE || /[;{}\n\r]|\/\*|\*\//.test(value)) {
-    throw new TokenWriteError("That value can't go in a tokens file (no ; { } or comments, at most 200 characters)", "invalid");
-  }
+  const valueProblem = tokenValueProblem(value);
+  if (valueProblem) throw new TokenWriteError(valueProblem, "invalid");
   if (new RegExp(`var\\(\\s*${name}\\s*[,)]`).test(value)) throw new TokenWriteError("A token can't refer to itself", "invalid");
   const kind = typeof r.kind === "string" && /^[a-z-]{1,32}$/.test(r.kind) ? r.kind : undefined;
   return { name, value, ...(kind ? { kind } : {}) };
@@ -118,9 +131,15 @@ function closingBrace(css: string, open: number): number {
  * last declaration of the same kind (a token sharing the new name's prefix, e.g.
  * `--color-`, or the kind's usual prefixes), else at the end of the block. No `:root`
  * block: a new one at the end. Throws TokenWriteError("exists") when the name is
- * already declared anywhere in the file.
+ * already declared anywhere in the file. A colour placed next to a colour token is written
+ * in that token's notation and precision (TK-5, {@link formatNewColourLike}).
  */
 export function addTokenToCss(css: string, token: NewToken): string {
+  return placeTokenInCss(css, token).css;
+}
+
+/** {@link addTokenToCss}, and the value as it was written (a colour in its neighbour's notation). */
+function placeTokenInCss(css: string, token: NewToken): { css: string; value: string } {
   const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const esc = token.name.replace(/[-]/g, "\\-");
   if (new RegExp(`(?<![A-Za-z0-9_-])${esc}\\s*:`).test(stripped)) {
@@ -128,13 +147,22 @@ export function addTokenToCss(css: string, token: NewToken): string {
   }
   // A Tailwind v4 stylesheet with no `:root` keeps its tokens in `@theme { … }` (#1505).
   const root = /:root\s*\{/.exec(css) ?? /@theme\b[^{;]*\{/.exec(stripped === css ? css : css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)));
-  if (!root) return `${css.replace(/\s*$/, "\n")}\n:root {\n  ${token.name}: ${token.value};\n}\n`;
+  if (!root)
+    return {
+      css: `${css.replace(/\s*$/, "\n")}\n:root {\n  ${token.name}: ${token.value};\n}\n`,
+      value: token.value,
+    };
   const open = root.index + root[0].length - 1;
   const close = closingBrace(css, open);
   if (close < 0) throw new TokenWriteError("Couldn't find the end of the :root block in the tokens file", "invalid");
 
   // Declarations directly in the block (nested blocks skipped), with where each ends.
-  const decls: Array<{ name: string; end: number; indent: string }> = [];
+  const decls: Array<{
+    name: string;
+    end: number;
+    indent: string;
+    value: string;
+  }> = [];
   const re = /(^|\n)([ \t]*)(--[A-Za-z0-9_-]+)\s*:/g;
   re.lastIndex = open + 1;
   for (let m = re.exec(css); m && m.index < close; m = re.exec(css)) {
@@ -156,7 +184,12 @@ export function addTokenToCss(css: string, token: NewToken): string {
       }
     }
     if (end < 0) break;
-    decls.push({ name: m[3]!, end, indent: m[2]! });
+    decls.push({
+      name: m[3]!,
+      end,
+      indent: m[2]!,
+      value: css.slice(m.index + m[0].length, end - 1).trim(),
+    });
     re.lastIndex = end;
   }
   const prefixes = [...namePrefixes(token.name), ...(token.kind ? (KIND_PREFIXES[token.kind] ?? []) : [])];
@@ -168,11 +201,18 @@ export function addTokenToCss(css: string, token: NewToken): string {
     const eol = css.indexOf("\n", last.end);
     const lineRest = css.slice(last.end, eol < 0 ? close : Math.min(eol, close));
     const at = /^\s*\/\*.*\*\/\s*$/.test(lineRest) ? last.end + lineRest.length : last.end;
-    return `${css.slice(0, at)}\n${last.indent}${token.name}: ${token.value};${css.slice(at)}`;
+    const value = formatNewColourLike(last.value, token.value);
+    return {
+      css: `${css.slice(0, at)}\n${last.indent}${token.name}: ${value};${css.slice(at)}`,
+      value,
+    };
   }
   const indent = decls[0]?.indent ?? "  ";
   const before = css.slice(0, close).replace(/\s*$/, "");
-  return `${before}\n${indent}${token.name}: ${token.value};\n${css.slice(close)}`;
+  return {
+    css: `${before}\n${indent}${token.name}: ${token.value};\n${css.slice(close)}`,
+    value: token.value,
+  };
 }
 
 /** The project's CSS tokens file a new token goes in (root-relative). Throws TokenWriteError("no-tokens-file"). */
@@ -195,10 +235,13 @@ export function tokensWriteFile(root: string): string {
 }
 
 /** `text` (the tokens file `file`) with `token` added in that file's own format: CSS / Tailwind `@theme`, or token JSON. */
-function addToTokensFile(file: string, text: string, token: NewToken): string {
-  if (!file.endsWith(".json")) return addTokenToCss(text, token);
+function addToTokensFile(file: string, text: string, token: NewToken): { css: string; value: string } {
+  if (!file.endsWith(".json")) return placeTokenInCss(text, token);
   try {
-    return addJsonToken(text, token.name, token.value);
+    return {
+      css: addJsonToken(text, token.name, token.value),
+      value: token.value,
+    };
   } catch (e) {
     if (e instanceof JsonTokenError) throw new TokenWriteError(e.message, /already/.test(e.message) ? "exists" : "invalid");
     throw e;
@@ -239,8 +282,9 @@ export async function writeToken(root: string, token: NewToken): Promise<WriteTo
   const abs = path.join(root, tokensFile);
   const next = addToTokensFile(tokensFile, await readFile(abs, "utf8"), token);
   assertInDesignerScope(root, [abs]);
-  await writeFileAtomic(abs, next, "utf8");
-  return { ...token, tokensFile };
+  await writeFileAtomic(abs, next.css, "utf8");
+  // The value as written (a colour in its neighbour's notation, TK-5), so History and the agent see the file's text.
+  return { ...token, value: next.value, tokensFile };
 }
 
 /** What the agent is told when the edit made a token: use it, don't add it again. */

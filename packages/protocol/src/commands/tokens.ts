@@ -84,6 +84,10 @@ export const TokenModelDefinitionSchema = z.object({
   mode: z.string(),
   value: z.string(),
   format: TokenFormatSchema,
+  /** TK-4 (#1693): this file is generated from that tokens source; edits go there ("Edits go to <file>"). */
+  generatedFrom: z.string().optional(),
+  /** Whether an edit can be written; `{ reason }` when not (a generated file with no source found). */
+  editable: z.union([z.literal(true), z.object({ reason: z.string() })]),
 });
 export type TokenModelDefinition = z.infer<typeof TokenModelDefinitionSchema>;
 
@@ -185,7 +189,8 @@ export const setTokenValueCommand = defineCommand({
   group: "tokens",
   method: "POST",
   path: "/api/tokens/value",
-  summary: "Replace one token's value in its CSS tokens file; with `mode`, only that mode's declaration.",
+  summary:
+    "Replace one token's value in its tokens file; with `mode`, only that mode's declaration. A token in a generated file is written to its JSON source and spliced into the built file (one step); with no source it is refused (`generated`).",
   request: z.object({
     name: z.string(),
     value: z.string(),
@@ -201,6 +206,10 @@ export const setTokenValueCommand = defineCommand({
     tokensFile: z.string(),
     mode: z.string().optional(),
     files: z.array(z.string()).optional(),
+    /** TK-4 (#1693): the edit went to the source (`tokensFile`) and these built files were spliced to match. */
+    generated: z.array(z.string()).optional(),
+    /** TK-4: a one-time notice, e.g. "Saved to tokens/tokens.json. src/tokens.css is generated; run your token build to regenerate it." */
+    notice: z.string().optional(),
   }),
 });
 

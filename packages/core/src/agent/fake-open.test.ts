@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeOpenPlan, planOpenRun, OpenPlanMissing, type OpenRunContext } from "@inspa/agents";
-import { ClaudeAgent, type SdkMessage } from "./claude.js";
+import { ClaudeAgent, type SdkMessage } from "@inspa/agents";
 import { FakeAgent, FAKE_WIDER_HINT } from "./fake.js";
 import { FAKE_OPEN_LINE, fakeOpenPlan } from "@inspa/agents";
 import type { EditTask } from "./types.js";
