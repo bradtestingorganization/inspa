@@ -842,7 +842,9 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       // The page is reused: set the colour scheme every time (light unless the viewer's is dark).
       await page.emulateMedia({ colorScheme: scheme ?? "light" });
       await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-      await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
+      // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
+      const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
+      await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);
       if (onPage) {
         // What the overlay sends in `inspa:ready` (#291): the app's declared data states (string script: no DOM types).
         const dataStates = await page.evaluate("(window.__INSPA__ && window.__INSPA__.dataStates) || null").catch(() => null);
