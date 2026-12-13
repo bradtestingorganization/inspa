@@ -216,11 +216,13 @@ export function elementSelection(el: NonNullable<ComposerPrompt["target"]["eleme
   );
 }
 
-/** What rides with a prompt beside its target: the leash, the reference images, ×3 and Plan first. */
+/** What rides with a prompt beside its target: the leash, the reference images, the drawn marks, ×3 and Plan first. */
 function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
   return {
     mode: p.mode,
     ...(p.images?.length ? { images: p.images as NonNullable<PromptDetail["images"]> } : {}),
+    // CM-6 (#1515): the marks drawn over the target's screen, or over the live screens with nothing selected.
+    ...(p.marks?.length ? { marks: p.marks } : {}),
     ...(p.x3 ? { x3: true } : {}),
     ...(p.plan ? { plan: true } : {}),
     // RN-11: the frame the check pass renders the step in (its size, states and the screens Used on names).

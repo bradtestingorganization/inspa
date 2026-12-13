@@ -66,6 +66,8 @@ export interface PromptDetail {
   mode?: "ask" | "visual" | "auto";
   /** CM-6: the reference images attached to the prompt. */
   images?: EditRequest["images"];
+  /** CM-6 (#1515): the marks drawn over the screen the prompt is about (`POST /api/edit { marks }`). */
+  marks?: EditRequest["marks"];
   /** Plan first: ask the agent for a plan and wait for the designer's Run plan before anything is edited. */
   plan?: boolean;
   /** The plan the designer approved; the agent carries it out. */
@@ -444,6 +446,7 @@ export function createRunsController(
           ...(p.screen ? { screen: p.screen } : {}),
           ...(p.view ? { view: p.view } : {}),
           ...(p.images?.length ? { images: p.images } : {}),
+          ...(p.marks?.length ? { marks: p.marks } : {}),
           ...(p.approved ? { plan: p.approved } : {}),
           // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
           ...(oneFix ? { oneFix: true } : {}),
@@ -1292,6 +1295,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(d.plan ? { plan: true } : {}),
         ...(d.isFix ? { isFix: true } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
+        ...(Array.isArray(d.marks) && d.marks.length ? { marks: d.marks } : {}),
         ...withPromptView(d.view),
       });
     };
