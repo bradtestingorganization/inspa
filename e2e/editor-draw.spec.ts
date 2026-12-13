@@ -324,6 +324,42 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
   await expect(chips(page)).toHaveCount(1);
 });
 
+test("a dropped Button is an instance (DR-6): component and props saved; ⌥⌘B makes plain layers, one ⌘Z brings it back", async ({ page, request }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+4");
+  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  const fb = await page.locator('[data-frame="s1"]').boundingBox();
+  if (!fb) throw new Error("no frame");
+  await card.dragTo(page.getByTestId("editor-canvas"), {
+    targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 },
+  });
+  const instance = page.locator('[data-layer][data-kind="component"]');
+  await expect(instance).toHaveCount(1);
+  // The saved scene carries the instance: the component's name, where it comes from, and its props.
+  type Saved = { kind: string; component?: string; from?: string; props?: Record<string, unknown>; text?: string };
+  const saved = async (): Promise<Saved[]> =>
+    ((await (await request.get(new URL("/api/draft-scene", baseUrl).toString())).json()) as { scene?: { layers?: Saved[] } | null }).scene?.layers ?? [];
+  await expect.poll(async () => (await saved()).find((l) => l.kind === "component")?.component, { timeout: 15_000 }).toBe("Button");
+  const inst = (await saved()).find((l) => l.kind === "component")!;
+  expect(inst.from).toMatch(/Button/);
+  // The demo's Button has no required props, so the drop sets none (cardProps); props set later round-trip (instance.test.ts).
+  // ⌥⌘B: Edit as layers. The instance becomes a frame with text; nothing is a component any more.
+  await page.keyboard.press("ControlOrMeta+Alt+KeyB");
+  await expect(instance).toHaveCount(0);
+  await expect(page.locator('[data-layer][data-kind="frame"]')).toHaveCount(1);
+  await expect(page.locator('[data-layer][data-kind="text"]')).toHaveCount(1);
+  await expect.poll(async () => (await saved()).map((l) => l.kind).sort(), { timeout: 15_000 }).toEqual(["frame", "text"]);
+  // One undo brings the instance back, with its component and props.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(instance).toHaveCount(1);
+  await expect(page.locator('[data-layer][data-kind="frame"], [data-layer][data-kind="text"]')).toHaveCount(0);
+  await expect.poll(async () => (await saved()).find((l) => l.kind === "component"), { timeout: 15_000 }).toMatchObject({ component: "Button", from: inst.from, ...(inst.props ? { props: inst.props } : {}) });
+  // A reload keeps the instance.
+  await page.reload();
+  await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1, { timeout: 30_000 });
+});
+
 test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the group only", async ({ page }) => {
   await open(page);
   await clickGap(page);

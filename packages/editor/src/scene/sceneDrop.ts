@@ -6,7 +6,7 @@ export interface SceneDrop {
   /** Whether a drawn frame is under this client point (it takes the drop even over a live screen). */
   frameUnder: (x: number, y: number) => boolean;
   /** Puts the component in the scene, centred on the client point, and selects it. */
-  put: (component: { name: string; props?: Record<string, string | number> }, x: number, y: number) => void;
+  put: (component: { name: string; from?: string; props?: Record<string, string | number | boolean> }, x: number, y: number) => void;
 }
 
 let current: SceneDrop | null = null;

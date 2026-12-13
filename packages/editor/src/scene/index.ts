@@ -3,3 +3,4 @@ export { applyOp, loadScene, migrateScene, readScene, saveScene, sceneUndo } fro
 export { type BridgeOptions, type DraftBridge, createDraftBridge } from "./bridge.js";
 export { DRAFT_HOST_URL, DraftHostFrame, type DraftHostFrameProps } from "./DraftHostFrame.js";
 export { type DraftSceneStorage, openDraft, setDraftSceneStorage } from "./draftDocs.js";
+export { KIT_SOURCE, type Instance, type PropValue, editAsLayers, instanceOf, isInstance, readInstance, setInstanceProps } from "./instance.js";

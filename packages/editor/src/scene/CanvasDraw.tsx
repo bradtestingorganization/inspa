@@ -62,6 +62,7 @@ import { createHostStore } from "./hostStore.js";
 import { SceneView } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
+import { editAsLayers, isInstance } from "./instance.js";
 import "./draw-layer.css";
 
 /**
@@ -169,6 +170,10 @@ export function arrangeFor(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey"
   if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && ALIGN_CODES[e.code]) return { align: ALIGN_CODES[e.code]! };
   return null;
 }
+
+/** ⌥⌘B: Edit as layers (E16 › DR-6). By `code`, since ⌥ changes `key`. */
+export const isEditAsLayers = (e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): boolean =>
+  (e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === "KeyB";
 
 export const refOf = (l: Layer): DrawnRef => ({
   id: l.id,
@@ -329,7 +334,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
           const id = newLayerId();
           const box = { x: Math.round(p.x - COMPONENT_DROP_SIZE.w / 2 - o.x), y: Math.round(p.y - COMPONENT_DROP_SIZE.h / 2 - o.y), ...COMPONENT_DROP_SIZE };
-          run([{ op: "create", layer: { id, kind: "component", name: c.name, parent, box, component: c.name, ...(c.props ? { props: c.props } : {}) } }]);
+          run([{ op: "create", layer: { id, kind: "component", name: c.name, parent, box, component: c.name, ...(c.from ? { from: c.from } : {}), ...(c.props ? { props: c.props } : {}) } }]);
           select([id]);
         },
       }),
@@ -559,6 +564,22 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const scene = readScene(doc);
         run(v.drawSelection.filter((r) => scene.layers[r.id]).map((r) => ({ op: "delete" as const, id: r.id })));
         select([]);
+        return;
+      }
+      // Edit as layers (⌥⌘B, DR-6): each picked instance becomes plain layers; one transaction, so one undo step.
+      if (isEditAsLayers(e) && v.drawSelection.length && !dragRef.current) {
+        const scene = readScene(doc);
+        const ids = v.drawSelection.map((r) => r.id).filter((id) => isInstance(scene.layers[id]));
+        if (!ids.length) return;
+        eat();
+        const made: string[] = [];
+        doc.transact(() => {
+          for (const id of ids) {
+            const f = editAsLayers(doc, id, newLayerId, CANVAS_ORIGIN);
+            if (f) made.push(f);
+          }
+        }, CANVAS_ORIGIN);
+        select(made);
         return;
       }
       // Arrange (WF-3, DR-4): each command is one transaction, so one undo step.

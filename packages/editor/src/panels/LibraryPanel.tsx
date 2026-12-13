@@ -268,7 +268,7 @@ function ComponentsTab() {
         // A component layer in the scene, with the same settle as any drop.
         ghostRef.current?.land({ x: e.clientX, y: e.clientY });
         ghostRef.current = null;
-        sceneDrop()?.put({ name: c.name, props: cardProps(c) }, e.clientX, e.clientY);
+        sceneDrop()?.put({ name: c.name, ...(c.file ? { from: c.file } : {}), props: cardProps(c) }, e.clientX, e.clientY);
         draggingRef.current = null;
         return;
       }
