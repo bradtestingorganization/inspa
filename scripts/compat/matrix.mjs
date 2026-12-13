@@ -55,8 +55,9 @@
 //                          element selected, which must land in that element's file, show in the frame
 //                          and come back off with ⌘Z, and one with nothing selected and the first screen
 //                          focused, which must land in the screen's page and not the shell.
-//                          Once both prompts passed, the ×3 stage (lib/real-world-explore.mjs, CP-7
-//                          #1796) turns ×3 on with the entry's element selected: three option frames
+//                          After the prompts (passed or not: ×3 needs only the canvas's selection), the
+//                          ×3 stage (lib/real-world-explore.mjs, CP-7 #1796) turns ×3 on with the
+//                          entry's element selected: three option frames
 //                          must show, Pick B must land in that element's file only (bytes and git
 //                          status), and the explore refs it left are deleted.
 //                          A failure before the dev server answers (checkout, install, setup, start) is
@@ -71,18 +72,54 @@
 // Exit code: 0 when the matrix ran to its end, whatever the cells did (report.mjs gives the verdict),
 // 1 when a --real-world app did not pass, 2 for a usage or configuration error, 129 / 130 / 143 when SIGHUP / SIGINT / SIGTERM stopped it.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_VIA } from "./lib/manifest.mjs";
-import { BROWSERS, cellDir, DEFAULT_BROWSER, findFixtures, loadBudgets, planMatrix, PRODUCT, renderPlan } from "./lib/matrix.mjs";
-import { acquireLock, cacheRoot, killRegisteredGroups } from "./lib/prepare.mjs";
-import { checkoutApp, coverage, loadRealWorld, renderRealWorldPlan, selectApps } from "./lib/real-world.mjs";
+import {
+  BROWSERS,
+  cellDir,
+  DEFAULT_BROWSER,
+  findFixtures,
+  loadBudgets,
+  planMatrix,
+  PRODUCT,
+  renderPlan,
+} from "./lib/matrix.mjs";
+import {
+  acquireLock,
+  cacheRoot,
+  killRegisteredGroups,
+} from "./lib/prepare.mjs";
+import {
+  checkoutApp,
+  coverage,
+  loadRealWorld,
+  renderRealWorldPlan,
+  selectApps,
+} from "./lib/real-world.mjs";
 import { runCanvas } from "./lib/real-world-canvas.mjs";
 import { promptCell, runPrompts } from "./lib/real-world-prompt.mjs";
 import { runExplore } from "./lib/real-world-explore.mjs";
-import { failureKind, freePort, installApp, probeRoutes, realWorldBugs, renderRealWorldReport, startDev, stopDev } from "./lib/real-world-run.mjs";
+import {
+  failureKind,
+  freePort,
+  installApp,
+  probeRoutes,
+  realWorldBugs,
+  renderRealWorldReport,
+  startDev,
+  stopDev,
+} from "./lib/real-world-run.mjs";
 import { RESULT_SCHEMA_VERSION } from "./lib/result.mjs";
 
 export class UsageError extends Error {}
@@ -112,27 +149,36 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
-      if (argv[i + 1] === undefined) throw new UsageError(`${arg} needs a value`);
+      if (argv[i + 1] === undefined)
+        throw new UsageError(`${arg} needs a value`);
       return argv[++i];
     };
     const positive = (what) => {
       const n = Number(value());
-      if (!(n > 0)) throw new UsageError(`${arg} takes ${what}, e.g. ${arg} 600`);
+      if (!(n > 0))
+        throw new UsageError(`${arg} takes ${what}, e.g. ${arg} 600`);
       return n;
     };
     if (arg === "--out") opts.out = value();
     else if (arg === "--fixtures") {
       const list = value();
       if (!LIST_RE.test(list))
-        throw new UsageError(`--fixtures takes fixture names separated by commas (lower-case letters, digits, "-", and "*" for anything), got "${list}"`);
+        throw new UsageError(
+          `--fixtures takes fixture names separated by commas (lower-case letters, digits, "-", and "*" for anything), got "${list}"`,
+        );
       opts.fixtures = list.split(",");
     } else if (arg === "--changed-file") opts.changedFile = value();
     else if (arg === "--browsers") {
       opts.browsers = value().split(",");
       const unknown = opts.browsers.filter((b) => !BROWSERS.includes(b));
-      if (unknown.length) throw new UsageError(`--browsers: unknown browser ${unknown.join(", ")} (use ${BROWSERS.join(", ")})`);
-    } else if (arg === "--cell-timeout") opts.cellTimeoutMs = positive("seconds") * 1000;
-    else if (arg === "--budget-min") opts.budgetMs = positive("minutes") * 60_000;
+      if (unknown.length)
+        throw new UsageError(
+          `--browsers: unknown browser ${unknown.join(", ")} (use ${BROWSERS.join(", ")})`,
+        );
+    } else if (arg === "--cell-timeout")
+      opts.cellTimeoutMs = positive("seconds") * 1000;
+    else if (arg === "--budget-min")
+      opts.budgetMs = positive("minutes") * 60_000;
     else if (arg === "--no-checks") opts.checks = false;
     else if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--list-browsers") opts.listBrowsers = true;
@@ -143,15 +189,37 @@ export function parseArgs(argv) {
     else if (arg === "--real-world") {
       const list = value();
       if (!LIST_RE.test(list))
-        throw new UsageError(`--real-world takes app names separated by commas (lower-case letters, digits, "-", "*" for anything, or all), got "${list}"`);
+        throw new UsageError(
+          `--real-world takes app names separated by commas (lower-case letters, digits, "-", "*" for anything, or all), got "${list}"`,
+        );
       opts.realWorld = list.split(",");
-    } else throw new UsageError(arg.startsWith("-") ? `unknown option ${arg}\n${USAGE}` : `unexpected argument "${arg}"\n${USAGE}`);
+    } else
+      throw new UsageError(
+        arg.startsWith("-")
+          ? `unknown option ${arg}\n${USAGE}`
+          : `unexpected argument "${arg}"\n${USAGE}`,
+      );
   }
-  if (!opts.start && !opts.realWorld) throw new UsageError("--no-start only goes with --real-world (it stops after the checkout)");
-  if (!opts.canvas && !opts.realWorld) throw new UsageError("--no-canvas only goes with --real-world (it stops after the routes)");
-  if (!opts.prompts && !opts.realWorld) throw new UsageError("--no-prompts only goes with --real-world (it stops after the canvas)");
-  if (!opts.explore && !opts.realWorld) throw new UsageError("--no-explore only goes with --real-world (it stops after the prompts)");
-  if (opts.realWorld && (opts.fixtures || opts.changedFile || opts.browsers || opts.listBrowsers))
+  if (!opts.start && !opts.realWorld)
+    throw new UsageError(
+      "--no-start only goes with --real-world (it stops after the checkout)",
+    );
+  if (!opts.canvas && !opts.realWorld)
+    throw new UsageError(
+      "--no-canvas only goes with --real-world (it stops after the routes)",
+    );
+  if (!opts.prompts && !opts.realWorld)
+    throw new UsageError(
+      "--no-prompts only goes with --real-world (it stops after the canvas)",
+    );
+  if (!opts.explore && !opts.realWorld)
+    throw new UsageError(
+      "--no-explore only goes with --real-world (it stops after the prompts)",
+    );
+  if (
+    opts.realWorld &&
+    (opts.fixtures || opts.changedFile || opts.browsers || opts.listBrowsers)
+  )
     throw new UsageError(
       "--real-world runs the real-world apps, not the fixtures: it does not go with --fixtures, --changed-file, --browsers or --list-browsers",
     );
@@ -195,7 +263,9 @@ export async function realWorldMain(opts, deps = {}) {
     process.stdout.write(`${renderRealWorldPlan(apps, cfg)}\n`);
     return 0;
   }
-  const outDir = resolve(opts.out ?? join(root, "scripts", "compat", ".results"));
+  const outDir = resolve(
+    opts.out ?? join(root, "scripts", "compat", ".results"),
+  );
   const missing = coverage(cfg).missing;
   if (missing.length) log(`no real-world app yet for: ${missing.join(", ")}`);
   const cache = cacheRoot(env);
@@ -209,15 +279,23 @@ export async function realWorldMain(opts, deps = {}) {
       process.exit(128 + SIGNAL_NUMBERS[sig]);
     });
   };
-  if (opts.start && deps.handleSignals !== false) for (const sig of Object.keys(SIGNAL_NUMBERS)) process.once(sig, onSignal);
+  if (opts.start && deps.handleSignals !== false)
+    for (const sig of Object.keys(SIGNAL_NUMBERS)) process.once(sig, onSignal);
   const results = [];
   /** One attempt at an app: checkout, install and setup, dev server, routes, canvas. Fills `record` in. */
   const attemptApp = async (app, record, dir) => {
     let co;
     try {
       co = checkout(app, { root: cache, log });
-      record.checkout = { ok: true, appDir: co.appDir, cached: co.cached, ms: co.durationMs };
-      log(`${app.name}: ${app.sha.slice(0, 12)} ${co.cached ? "already checked out" : `fetched in ${(co.durationMs / 1000).toFixed(0)}s`} at ${co.appDir}`);
+      record.checkout = {
+        ok: true,
+        appDir: co.appDir,
+        cached: co.cached,
+        ms: co.durationMs,
+      };
+      log(
+        `${app.name}: ${app.sha.slice(0, 12)} ${co.cached ? "already checked out" : `fetched in ${(co.durationMs / 1000).toFixed(0)}s`} at ${co.appDir}`,
+      );
     } catch (err) {
       record.checkout = { ok: false, appDir: null, cached: false, ms: null };
       record.error = `checkout: ${err.message ?? err}`;
@@ -228,27 +306,55 @@ export async function realWorldMain(opts, deps = {}) {
       record.ok = true;
       return;
     }
-    record.install = install(app, { repoDir: co.repoDir, appDir: co.appDir, log, env });
+    record.install = install(app, {
+      repoDir: co.repoDir,
+      appDir: co.appDir,
+      log,
+      env,
+    });
     if (!record.install.ok) {
       record.error = record.install.error;
       log(`${app.name}: FAILED: ${record.error}`);
       return;
     }
-    log(`${app.name}: ${record.install.cached ? "install: cached" : `installed in ${(record.install.ms / 1000).toFixed(0)}s`}`);
+    log(
+      `${app.name}: ${record.install.cached ? "install: cached" : `installed in ${(record.install.ms / 1000).toFixed(0)}s`}`,
+    );
     const devPort = await port();
     let server = null;
     try {
-      server = await start(app, co.appDir, { port: devPort, env, timeoutMs: opts.cellTimeoutMs, onSpawn: (child) => (running = child) });
-      record.dev = { ok: true, port: devPort, url: server.url, readyMs: server.readyMs };
-      log(`${app.name}: dev server up after ${(server.readyMs / 1000).toFixed(1)}s at ${server.url}`);
+      server = await start(app, co.appDir, {
+        port: devPort,
+        env,
+        timeoutMs: opts.cellTimeoutMs,
+        onSpawn: (child) => (running = child),
+      });
+      record.dev = {
+        ok: true,
+        port: devPort,
+        url: server.url,
+        readyMs: server.readyMs,
+      };
+      log(
+        `${app.name}: dev server up after ${(server.readyMs / 1000).toFixed(1)}s at ${server.url}`,
+      );
       record.routes = await probe(server.url, app.routes);
       const bad = record.routes.filter((r) => !r.ok);
       record.ok = bad.length === 0;
-      if (bad.length) record.error = `route ${bad.map((r) => `${r.route}: ${r.error}`).join("; ")}`;
-      for (const r of record.routes) log(`${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`);
+      if (bad.length)
+        record.error = `route ${bad.map((r) => `${r.route}: ${r.error}`).join("; ")}`;
+      for (const r of record.routes)
+        log(
+          `${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`,
+        );
       // The canvas (part 3): only for an app with a `canvas` entry, and only once its routes rendered.
       if (record.ok && app.canvas && opts.canvas) {
-        const { log: inspaLog, ...seen } = await canvas(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
+        const { log: inspaLog, ...seen } = await canvas(
+          app,
+          co.appDir,
+          server.url,
+          { log, timeoutMs: opts.cellTimeoutMs },
+        );
         record.canvas = seen;
         if (inspaLog) writeFileSync(join(dir, "inspa.log"), inspaLog);
         record.ok = seen.ok;
@@ -258,16 +364,35 @@ export async function realWorldMain(opts, deps = {}) {
         );
         // The prompts (CP-5, #1610): only once the direct edit landed. A wrong file is the product's, never retried.
         if (seen.ok && opts.prompts !== false) {
-          const p = await prompts(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs, diagDir: dir });
-          record.prompts = { ok: p.ok, selected: p.selected, open: p.open, seen: p.seen };
+          const p = await prompts(app, co.appDir, server.url, {
+            log,
+            timeoutMs: opts.cellTimeoutMs,
+            diagDir: dir,
+          });
+          record.prompts = {
+            ok: p.ok,
+            selected: p.selected,
+            open: p.open,
+            seen: p.seen,
+          };
           record.ok = p.ok;
-          if (!p.ok) record.error = `prompt: ${promptCell(p, { max: Number.POSITIVE_INFINITY })}`;
-          // ×3 and Pick (CP-7, #1796): only once both prompts landed. Never retried, like the prompts.
-          if (p.ok && opts.explore !== false) {
-            const x = await explore(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs, diagDir: dir });
+          if (!p.ok)
+            record.error = `prompt: ${promptCell(p, { max: Number.POSITIVE_INFINITY })}`;
+          // ×3 and Pick (CP-7, #1796): after the prompts, whatever they did. ×3 needs only the selection the canvas
+          // proved, so a known prompt red (the nothing-selected prompt, #1894) must not hide its verdict: the row
+          // stays red on the prompt and the ×3 Pick cell says what ×3 did. Never retried, like the prompts.
+          if (opts.explore !== false) {
+            const x = await explore(app, co.appDir, server.url, {
+              log,
+              timeoutMs: opts.cellTimeoutMs,
+              diagDir: dir,
+            });
             record.explore = { ok: x.ok, error: x.error, seen: x.seen };
-            record.ok = x.ok;
-            if (!x.ok) record.error = `explore: ${x.error}`;
+            record.ok = p.ok && x.ok;
+            if (!x.ok)
+              record.error = [record.error, `explore: ${x.error}`]
+                .filter(Boolean)
+                .join("; ");
           }
         }
       }
@@ -277,17 +402,31 @@ export async function realWorldMain(opts, deps = {}) {
       if (server) {
         // The server was up: a throw from the routes or the canvas is the product's, never retried.
         record.ok = false;
-        const routesOk = record.routes.length > 0 && record.routes.every((r) => r.ok);
-        if (record.prompts?.ok && opts.explore !== false) {
+        const routesOk =
+          record.routes.length > 0 && record.routes.every((r) => r.ok);
+        if (record.prompts && opts.explore !== false) {
           const error = `inspa: ${why.split("\n")[0]}`;
           record.explore = { ok: false, error };
-          record.error = `explore: ${error}`;
+          record.error = [
+            record.prompts.ok ? null : record.error,
+            `explore: ${error}`,
+          ]
+            .filter(Boolean)
+            .join("; ");
         } else if (record.canvas?.ok && opts.prompts !== false) {
           const error = `inspa: ${why.split("\n")[0]}`;
-          record.prompts = { ok: false, selected: { ok: false, error }, open: { ok: false, error } };
+          record.prompts = {
+            ok: false,
+            selected: { ok: false, error },
+            open: { ok: false, error },
+          };
           record.error = `prompt: ${error}`;
         } else if (routesOk && app.canvas && opts.canvas) {
-          record.canvas = { ...(record.canvas ?? {}), ok: false, error: why.split("\n")[0] };
+          record.canvas = {
+            ...(record.canvas ?? {}),
+            ok: false,
+            error: why.split("\n")[0],
+          };
           record.error = `canvas: ${why.split("\n")[0]}`;
         } else record.error = `route: ${why.split("\n")[0]}`;
       } else {
@@ -296,7 +435,8 @@ export async function realWorldMain(opts, deps = {}) {
         server = { child: err.child ?? running, log: () => why };
       }
     } finally {
-      if (server?.child ?? running) await stop(server?.child ?? running, { env });
+      if (server?.child ?? running)
+        await stop(server?.child ?? running, { env });
       running = null;
       if (server?.log) writeFileSync(join(dir, "dev.log"), server.log());
     }
@@ -319,15 +459,32 @@ export async function realWorldMain(opts, deps = {}) {
       // One retry, only for an infrastructure failure (checkout, install, setup, the dev server's
       // start): a route, canvas, edit or prompt failure is the product's and is never retried.
       for (let attempt = 1; ; attempt++) {
-        Object.assign(record, { ok: false, error: null, checkout: null, install: null, dev: null, routes: [], canvas: null, prompts: null, explore: null });
+        Object.assign(record, {
+          ok: false,
+          error: null,
+          checkout: null,
+          install: null,
+          dev: null,
+          routes: [],
+          canvas: null,
+          prompts: null,
+          explore: null,
+        });
         await attemptApp(app, record, dir);
         const failure = failureKind(record);
         if (attempt > 1 || failure?.kind !== "infra") break;
         record.retried = { stage: failure.stage, error: record.error };
-        for (const f of ["dev.log", "inspa.log"]) if (existsSync(join(dir, f))) renameSync(join(dir, f), join(dir, `attempt1-${f}`));
-        log(`${app.name}: infrastructure failure (${failure.stage}), retrying once`);
+        for (const f of ["dev.log", "inspa.log"])
+          if (existsSync(join(dir, f)))
+            renameSync(join(dir, f), join(dir, `attempt1-${f}`));
+        log(
+          `${app.name}: infrastructure failure (${failure.stage}), retrying once`,
+        );
       }
-      writeFileSync(join(dir, "result.json"), `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`);
+      writeFileSync(
+        join(dir, "result.json"),
+        `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`,
+      );
     }
   } finally {
     for (const sig of Object.keys(SIGNAL_NUMBERS)) process.off(sig, onSignal);
@@ -339,15 +496,26 @@ export async function realWorldMain(opts, deps = {}) {
     mkdirSync(join(outDir, "real-world"), { recursive: true });
     writeFileSync(join(outDir, "real-world", "report.md"), `${report}\n`);
     // One bug per failing app, for the workflow's notify job (it files each in the owning lane).
-    writeFileSync(join(outDir, "real-world", "bugs.json"), `${JSON.stringify(realWorldBugs(results), null, 2)}\n`);
+    writeFileSync(
+      join(outDir, "real-world", "bugs.json"),
+      `${JSON.stringify(realWorldBugs(results), null, 2)}\n`,
+    );
     process.stdout.write(`\n${report}\n\n`);
-    log(`${passed}/${apps.length} app(s) passed; results in ${join(outDir, "real-world")}`);
-  } else log(`${passed}/${apps.length} app(s) checked out; results in ${join(outDir, "real-world")}`);
+    log(
+      `${passed}/${apps.length} app(s) passed; results in ${join(outDir, "real-world")}`,
+    );
+  } else
+    log(
+      `${passed}/${apps.length} app(s) checked out; results in ${join(outDir, "real-world")}`,
+    );
   return passed === apps.length ? 0 : 1;
 }
 
 /** A result for a cell that left none: the table then has its row, and the report counts it as a failure. */
-export function crashResult(cell, { reason, startedAt, durationMs, log = "", labels = {}, environment = {} }) {
+export function crashResult(
+  cell,
+  { reason, startedAt, durationMs, log = "", labels = {}, environment = {} },
+) {
   return {
     schemaVersion: RESULT_SCHEMA_VERSION,
     fixture: cell.fixture,
@@ -355,7 +523,9 @@ export function crashResult(cell, { reason, startedAt, durationMs, log = "", lab
     labels,
     mode: cell.mode,
     via: cell.via ?? DEFAULT_VIA[cell.mode],
-    ...(cell.browser && cell.browser !== DEFAULT_BROWSER ? { browser: cell.browser, required: cell.listed !== false } : {}),
+    ...(cell.browser && cell.browser !== DEFAULT_BROWSER
+      ? { browser: cell.browser, required: cell.listed !== false }
+      : {}),
     expected: cell.expected,
     ticket: cell.ticket ?? null,
     outcome: "crash",
@@ -365,9 +535,28 @@ export function crashResult(cell, { reason, startedAt, durationMs, log = "", lab
     startedAt,
     durationMs,
     manifestGenerated: false,
-    timings: { install: null, installMs: null, installCached: false, serverReadyMs: null, firstSelectableMs: null, resolutionMs: null },
-    sources: { total: 0, exact: 0, lineOnly: 0, skipped: 0, accuracy: null, entries: [] },
-    edit: { attempted: false, success: false, fileChanged: false, pageChanged: false },
+    timings: {
+      install: null,
+      installMs: null,
+      installCached: false,
+      serverReadyMs: null,
+      firstSelectableMs: null,
+      resolutionMs: null,
+    },
+    sources: {
+      total: 0,
+      exact: 0,
+      lineOnly: 0,
+      skipped: 0,
+      accuracy: null,
+      entries: [],
+    },
+    edit: {
+      attempted: false,
+      success: false,
+      fileChanged: false,
+      pageChanged: false,
+    },
     hydration: [],
     environment,
     log: log.slice(-4000),
@@ -398,7 +587,10 @@ export function stopActive({ graceMs = 20_000 } = {}) {
         new Promise((done) => {
           entry.stopping = true;
           signalGroup(entry.child, "SIGTERM");
-          const timer = setTimeout(() => signalGroup(entry.child, "SIGKILL"), graceMs);
+          const timer = setTimeout(
+            () => signalGroup(entry.child, "SIGKILL"),
+            graceMs,
+          );
           entry.closed.then(() => {
             clearTimeout(timer);
             done();
@@ -422,19 +614,39 @@ export const activePids = () => [...ACTIVE].map((entry) => entry.child.pid);
  * `graceMs` later. Whatever is left in the group when the process closes is killed, every time.
  * Resolves `{ code, signal, timedOut, stopped, output, durationMs, pid }`; never rejects.
  */
-export function runProcess(args, { cwd = PRODUCT, timeoutMs, env = process.env, graceMs = 10_000 } = {}) {
+export function runProcess(
+  args,
+  { cwd = PRODUCT, timeoutMs, env = process.env, graceMs = 10_000 } = {},
+) {
   return new Promise((done) => {
     const t0 = Date.now();
     let output = "";
     let timedOut = false;
     let child;
     try {
-      child = spawn(process.execPath, args, { cwd, env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(process.execPath, args, {
+        cwd,
+        env,
+        detached: process.platform !== "win32",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
     } catch (err) {
-      return void done({ code: null, signal: null, timedOut: false, stopped: false, output: String(err.message ?? err), durationMs: 0, pid: null });
+      return void done({
+        code: null,
+        signal: null,
+        timedOut: false,
+        stopped: false,
+        output: String(err.message ?? err),
+        durationMs: 0,
+        pid: null,
+      });
     }
     let markClosed;
-    const entry = { child, stopping: false, closed: new Promise((r) => (markClosed = r)) };
+    const entry = {
+      child,
+      stopping: false,
+      closed: new Promise((r) => (markClosed = r)),
+    };
     ACTIVE.add(entry);
     const keep = (chunk) => {
       output = (output + chunk).slice(-200_000);
@@ -459,7 +671,15 @@ export function runProcess(args, { cwd = PRODUCT, timeoutMs, env = process.env, 
       signalGroup(child, "SIGKILL");
       ACTIVE.delete(entry);
       markClosed();
-      done({ code, signal, timedOut, stopped: entry.stopping, output, durationMs: Date.now() - t0, pid: child.pid });
+      done({
+        code,
+        signal,
+        timedOut,
+        stopped: entry.stopping,
+        output,
+        durationMs: Date.now() - t0,
+        pid: child.pid,
+      });
     };
     child.on("error", (err) => {
       keep(`\n${err.message}`);
@@ -470,9 +690,17 @@ export function runProcess(args, { cwd = PRODUCT, timeoutMs, env = process.env, 
 }
 
 /** After a cell: stop the groups it wrote down and left running, and take back a lock its process left behind. */
-export function sweepAfterCell({ groupsDir, pid, env = process.env, log = () => {} }) {
+export function sweepAfterCell({
+  groupsDir,
+  pid,
+  env = process.env,
+  log = () => {},
+}) {
   const left = killRegisteredGroups(groupsDir);
-  if (left.length) log(`stopped ${left.length} process group(s) the cell left running (${left.join(", ")})`);
+  if (left.length)
+    log(
+      `stopped ${left.length} process group(s) the cell left running (${left.join(", ")})`,
+    );
   const lock = join(cacheRoot(env), "run.lock");
   try {
     if (pid && JSON.parse(readFileSync(lock, "utf8")).pid === pid) {
@@ -487,11 +715,18 @@ export function sweepAfterCell({ groupsDir, pid, env = process.env, log = () => 
 function environment() {
   let commit = null;
   try {
-    commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: PRODUCT, encoding: "utf8" }).trim();
+    commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: PRODUCT,
+      encoding: "utf8",
+    }).trim();
   } catch {
     // not a checkout
   }
-  return { commit, node: process.version, platform: `${process.platform}-${process.arch}` };
+  return {
+    commit,
+    node: process.version,
+    platform: `${process.platform}-${process.arch}`,
+  };
 }
 
 const readJson = (file) => {
@@ -522,8 +757,17 @@ export async function main(
   try {
     budgets = loadBudgets(join(root, "scripts", "compat", "budgets.json"));
     fixtures = findFixtures(root);
-    const changedPaths = opts.changedFile ? readFileSync(opts.changedFile, "utf8").split("\n") : null;
-    plan = planMatrix({ fixtures, budgets, only: opts.fixtures, changedPaths, browsers: opts.browsers, root });
+    const changedPaths = opts.changedFile
+      ? readFileSync(opts.changedFile, "utf8").split("\n")
+      : null;
+    plan = planMatrix({
+      fixtures,
+      budgets,
+      only: opts.fixtures,
+      changedPaths,
+      browsers: opts.browsers,
+      root,
+    });
   } catch (err) {
     throw new UsageError(err.message);
   }
@@ -541,10 +785,17 @@ export async function main(
     process.stdout.write(`${renderPlan(plan, budgets)}\n`);
     return 0;
   }
-  if (plan.cells.length + plan.checks.length > 0 && !existsSync(join(root, "packages", "cli", "dist", "index.js")))
-    throw new UsageError("packages/cli/dist/index.js is not built: run `npm run build` in product/ first");
+  if (
+    plan.cells.length + plan.checks.length > 0 &&
+    !existsSync(join(root, "packages", "cli", "dist", "index.js"))
+  )
+    throw new UsageError(
+      "packages/cli/dist/index.js is not built: run `npm run build` in product/ first",
+    );
 
-  const outDir = resolve(opts.out ?? join(root, "scripts", "compat", ".results"));
+  const outDir = resolve(
+    opts.out ?? join(root, "scripts", "compat", ".results"),
+  );
   const env = environment();
   const startedAt = new Date(now());
   const matrix = {
@@ -559,19 +810,33 @@ export async function main(
     stopped: null,
   };
   mkdirSync(outDir, { recursive: true });
-  const writeMatrix = () => writeFileSync(join(outDir, "matrix.json"), `${JSON.stringify(matrix, null, 2)}\n`);
+  const writeMatrix = () =>
+    writeFileSync(
+      join(outDir, "matrix.json"),
+      `${JSON.stringify(matrix, null, 2)}\n`,
+    );
   writeMatrix();
   for (const note of plan.notes) log(note);
-  log(`${plan.cells.length} cell(s) and ${plan.checks.filter((c) => !c.skip).length} check(s), one at a time; results in ${outDir}`);
+  log(
+    `${plan.cells.length} cell(s) and ${plan.checks.filter((c) => !c.skip).length} check(s), one at a time; results in ${outDir}`,
+  );
 
-  const labels = new Map(fixtures.map((f) => [f.name, f.manifest.labels ?? {}]));
-  const outOfTime = () => opts.budgetMs != null && now() - startedAt.getTime() > opts.budgetMs;
+  const labels = new Map(
+    fixtures.map((f) => [f.name, f.manifest.labels ?? {}]),
+  );
+  const outOfTime = () =>
+    opts.budgetMs != null && now() - startedAt.getTime() > opts.budgetMs;
   const limit = `${Math.round(opts.cellTimeoutMs / 1000)}s`;
   // Where each cell writes down the process groups it starts (lib/prepare.mjs registerGroup).
   const groupsDir = mkdtempSync(join(tmpdir(), "inspa-compat-groups-"));
   const cellEnv = { ...process.env, INSPA_COMPAT_GROUPS: groupsDir };
   const runCell = async (args, extraEnv = {}) => {
-    const r = await run(args, { cwd: root, timeoutMs: opts.cellTimeoutMs, env: { ...cellEnv, ...extraEnv }, graceMs: Math.min(graceMs, 10_000) });
+    const r = await run(args, {
+      cwd: root,
+      timeoutMs: opts.cellTimeoutMs,
+      env: { ...cellEnv, ...extraEnv },
+      graceMs: Math.min(graceMs, 10_000),
+    });
     sweepAfterCell({ groupsDir, pid: r.pid, env: cellEnv, log });
     return r;
   };
@@ -615,8 +880,16 @@ export async function main(
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       // The fixture's folder, not its name: run.mjs finds a name only under scripts/compat/test/fixtures/.
-      const args = [join(root, "scripts", "compat", "run.mjs"), cell.path, "--mode", cell.mode, "--out", dir];
-      if (cell.browser !== DEFAULT_BROWSER) args.push("--browser", cell.browser);
+      const args = [
+        join(root, "scripts", "compat", "run.mjs"),
+        cell.path,
+        "--mode",
+        cell.mode,
+        "--out",
+        dir,
+      ];
+      if (cell.browser !== DEFAULT_BROWSER)
+        args.push("--browser", cell.browser);
       const cellStart = new Date();
       const r = await runCell(args);
       writeFileSync(join(dir, "log.txt"), r.output);
@@ -637,11 +910,22 @@ export async function main(
           labels: labels.get(cell.fixture),
           environment: env,
         });
-        writeFileSync(join(dir, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
+        writeFileSync(
+          join(dir, "result.json"),
+          `${JSON.stringify(result, null, 2)}\n`,
+        );
       }
-      matrix.ran.push({ id: cell.id, outcome: result.outcome, exitCode: r.code, durationMs: r.durationMs });
-      log(`${cell.id}: ${result.outcome} in ${(r.durationMs / 1000).toFixed(0)}s`);
-      if (stoppedBy && !matrix.stopped) matrix.stopped = `${stopNote()} during ${cell.id}`;
+      matrix.ran.push({
+        id: cell.id,
+        outcome: result.outcome,
+        exitCode: r.code,
+        durationMs: r.durationMs,
+      });
+      log(
+        `${cell.id}: ${result.outcome} in ${(r.durationMs / 1000).toFixed(0)}s`,
+      );
+      if (stoppedBy && !matrix.stopped)
+        matrix.stopped = `${stopNote()} during ${cell.id}`;
       writeMatrix();
     }
 
@@ -667,10 +951,22 @@ export async function main(
         environment: env,
       };
       let record;
-      if (check.skip) record = { ...base, ok: false, skipped: check.skip, exitCode: null, timedOut: false, durationMs: 0, tail: "" };
+      if (check.skip)
+        record = {
+          ...base,
+          ok: false,
+          skipped: check.skip,
+          exitCode: null,
+          timedOut: false,
+          durationMs: 0,
+          tail: "",
+        };
       else {
         // A check that writes files of its own (render-diff's screenshots) writes them next to its check.json.
-        const r = await runCell([join(root, check.run[0]), ...check.run.slice(1)], { INSPA_COMPAT_CHECK_DIR: dir });
+        const r = await runCell(
+          [join(root, check.run[0]), ...check.run.slice(1)],
+          { INSPA_COMPAT_CHECK_DIR: dir },
+        );
         writeFileSync(join(dir, "log.txt"), r.output);
         record = {
           ...base,
@@ -683,7 +979,10 @@ export async function main(
           tail: r.output.slice(-3000),
         };
       }
-      writeFileSync(join(dir, "check.json"), `${JSON.stringify(record, null, 2)}\n`);
+      writeFileSync(
+        join(dir, "check.json"),
+        `${JSON.stringify(record, null, 2)}\n`,
+      );
       matrix.ran.push({
         id: check.id,
         outcome: record.skipped ? "skipped" : record.ok ? "ok" : "failed",
@@ -693,7 +992,8 @@ export async function main(
       log(
         `check ${check.id}: ${record.skipped ? `skipped (${record.skipped})` : record.ok ? "ok" : "FAILED"}${record.skipped ? "" : ` in ${(record.durationMs / 1000).toFixed(0)}s`}`,
       );
-      if (stoppedBy && !matrix.stopped) matrix.stopped = `${stopNote()} during ${check.id}`;
+      if (stoppedBy && !matrix.stopped)
+        matrix.stopped = `${stopNote()} during ${check.id}`;
       writeMatrix();
     }
   } finally {
@@ -708,11 +1008,16 @@ export async function main(
   if (matrix.stopped) log(matrix.stopped);
   matrix.finishedAt = new Date().toISOString();
   writeMatrix();
-  log(`done in ${((now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`);
+  log(
+    `done in ${((now() - startedAt.getTime()) / 60_000).toFixed(1)} min: node scripts/compat/report.mjs ${outDir} --trend`,
+  );
   return stoppedBy ? 128 + SIGNAL_NUMBERS[stoppedBy] : 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (err) => {
