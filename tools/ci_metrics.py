@@ -114,7 +114,10 @@ SUMMARY_TEST = re.compile(r"^\S+Z\s+\[[^\]]+\] › (\S+?):\d+:\d+ › (.*?)[\s�
 # (✘ for a failed attempt, a retry included; a skipped test, "-", has no duration).
 TEST_LINE = re.compile(r"^\S+Z\s+[✓✘]\s+\d+ \[[^\]]+\] › (e2e/[\w.-]+\.spec\.ts):\d+:\d+ › .*\((\d+(?:\.\d+)?)(ms|s|m)\)\s*$")
 TEST_UNIT = {"ms": 0.001, "s": 1.0, "m": 60.0}
-E2E_SHARDS = [f"{board.E2E} ({i})" for i in range(1, 5)]  # ci.yml's 4 shards (#1687: only planned ones start)
+E2E_SHARDS = [f"{board.E2E} ({i})" for i in range(1, 7)]  # ci.yml's 6 shards (#1687: only planned ones start)
+# A full-suite PR run's shard count: 4 until #1522 part 4, 6 since. A selective plan stops below half the suite, so
+# at most 5 shards (e2e/affected.mjs CI_PER_SHARD), and 6 green shards is always the whole suite.
+FULL_SUITE_SHARDS = (4, 6)
 CI_JOBS = [*board.REQUIRED_CHECKS, *E2E_SHARDS]  # ci.yml's jobs on a PR (#1687: the shards are no longer required by name)
 
 
@@ -571,13 +574,13 @@ def job_minutes(js: list[dict]) -> float:
 
 
 def shard_balance(js: list[dict]) -> dict | None:
-    """The e2e shards of a full-suite run (every one of E2E_SHARDS did work and ended green): their minutes, the
+    """The e2e shards of a full-suite run (4 or 6 shards, FULL_SUITE_SHARDS, all did work and ended green): their minutes, the
     slowest and the slowest over the mean. None for any other run (an affected-only plan, a red or missing shard)."""
     shards = {j.get("name"): j for j in js if j.get("name") in E2E_SHARDS}
     mins = [minutes(j.get("started_at"), j.get("completed_at")) for j in shards.values()
             if j.get("conclusion") == "success"]
     mins = [m for m in mins if m is not None and m * 60 > SKIP_SECONDS]
-    if len(shards) != len(E2E_SHARDS) or len(mins) != len(E2E_SHARDS):
+    if len(shards) not in FULL_SUITE_SHARDS or len(mins) != len(shards):
         return None
     mean = sum(mins) / len(mins)
     return {"shards": sorted(round(m, 1) for m in mins), "max": max(mins), "ratio": max(mins) / mean}

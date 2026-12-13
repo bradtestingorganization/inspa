@@ -18,8 +18,8 @@
 # whose merge-check fails while main is red: with a 2-hour schedule that verdict can lag, hence the dispatch above.
 #
 # Build once (#322): `warm` builds main cold, runs lint and typecheck:built to fill ESLint's and tsc's caches, and saves
-# them with Turborepo's task cache under ci.yml's `check-*` key. The 4 shards restore that exact entry in the same run,
-# so their `npm run build` is all cache hits instead of 4 cold builds. A scheduled run is in main's cache scope, so the
+# them with Turborepo's task cache under ci.yml's `check-*` key. The 6 shards restore that exact entry in the same run,
+# so their `npm run build` is all cache hits instead of 6 cold builds. A scheduled run is in main's cache scope, so the
 # same entry is what a pull request's `check` job and e2e shards restore through their `check-<os>-<lockfile>-` prefix
 # (ci.yml has no push trigger, so before this nothing saved a `check-*` entry on main and PRs built cold). A red or
 # missing `warm` never stops the shards: they build cold, as before.
@@ -110,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       INSPA_AGENT: fake
       # perf.spec.ts runs in ci.yml's `perf` job (pull requests and merge groups), alone on its runner.
@@ -149,20 +149,23 @@ jobs:
       - timeout-minutes: 8
         run: bash .github/scripts/playwright-install.sh chromium
       # Duration-balanced shards (#1522), as ci.yml's e2e shards run them: e2e/shards.mjs gives this shard its spec
-      # files (every spec put into 4 bins by e2e/durations.json, each spec in exactly one) instead of `--shard`, which
-      # splits by test count and left shard 3 at 13-14 min while the others took 8-10. If it fails, every shard fails
-      # the same way (same inputs) and falls back to `--shard` together, so every spec still runs once.
+      # files (every spec put into SHARDS bins by e2e/durations.json, each spec in exactly one) instead of `--shard`,
+      # which splits by test count and left shard 3 at 13-14 min while the others took 8-10. If it fails, every shard
+      # fails the same way (same inputs) and falls back to `--shard` together, so every spec still runs once.
+      # 6 shards, as a full-suite PR run in ci.yml (e2e/affected.mjs CI_SHARDS, #1522 part 4): about 5,300 test-s over
+      # 2 workers is about 11 min of test step per shard on 4 and about 7.3 on 6. SHARDS must match the matrix above.
       - env:
           SHARD: ${{ matrix.shard }}
+          SHARDS: "6"
         run: |
-          if node e2e/shards.mjs "$SHARD" 4 > "$RUNNER_TEMP/specs.txt"; then
+          if node e2e/shards.mjs "$SHARD" "$SHARDS" > "$RUNNER_TEMP/specs.txt"; then
             mapfile -t specs < "$RUNNER_TEMP/specs.txt"
-            if [ "${#specs[@]}" -eq 0 ]; then echo "No spec on shard $SHARD of 4."; exit 0; fi
-            printf 'Shard %s of 4 runs %s spec files.\n' "$SHARD" "${#specs[@]}"
+            if [ "${#specs[@]}" -eq 0 ]; then echo "No spec on shard $SHARD of $SHARDS."; exit 0; fi
+            printf 'Shard %s of %s runs %s spec files.\n' "$SHARD" "$SHARDS" "${#specs[@]}"
             npx playwright test "${specs[@]}" --reporter=list,./e2e/flaky-reporter.mjs
           else
             echo "::warning::e2e/shards.mjs failed; splitting by test count (--shard)"
-            npx playwright test --shard="$SHARD/4" --reporter=list,./e2e/flaky-reporter.mjs
+            npx playwright test --shard="$SHARD/$SHARDS" --reporter=list,./e2e/flaky-reporter.mjs
           fi
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
       - uses: actions/upload-artifact@v4
