@@ -56,6 +56,10 @@
  * take one, and a dev server per lane from the dev-server manager), a run whose files another run holds works in
  * `.inspa/worktrees/<id>` and lands after. Lanes a crash left behind are removed when the daemon starts.
  *
+ * Budgets (#14): an enqueued run's own `budget`, and the session's ceiling from {@link DaemonRunsOptions.sessionBudget}
+ * (the daemon passes Settings' `sessionBudget`, read on every step): at it, the run that reached it stops and queued runs
+ * stay queued until the ceiling is raised or removed.
+ *
  * Not yet here (#556): `/api/edit` runs going through this scheduler.
  */
 import { statSync } from "node:fs";
@@ -72,6 +76,7 @@ import {
   schedulerRunEvents,
   type AgentAdapter,
   type RunLaneOptions,
+  type RunSchedulerOptions,
   type RunTarget,
   type RunWork,
   type Session,
@@ -124,6 +129,8 @@ export interface DaemonRunsOptions {
   work?: (task: EnqueuedRunTask) => RunWork;
   /** Lanes allowed (the user's setting). Absent: an overlapping run queues. */
   lanes?: RunLaneOptions;
+  /** The design session's ceiling on all its runs together (Settings' `sessionBudget`, read on every step). Absent: none. */
+  sessionBudget?: RunSchedulerOptions["sessionBudget"];
   /** Lease lifetime without a heartbeat (tests). Default the scheduler's 30 s. */
   leaseTtlMs?: number;
   /** An event the bus refused (a daemon bug). Default: logged; the scheduler goes on either way. */
@@ -260,6 +267,7 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
     root: opts.root,
     session: opts.session,
     ...(opts.lanes ? { lanes: opts.lanes } : {}),
+    ...(opts.sessionBudget ? { sessionBudget: opts.sessionBudget } : {}),
     ...(opts.leaseTtlMs !== undefined ? { leaseTtlMs: opts.leaseTtlMs } : {}),
     onChange: (run) => {
       for (const event of runEvents(run)) publish(event);

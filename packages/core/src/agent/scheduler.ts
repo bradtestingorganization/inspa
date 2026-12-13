@@ -37,6 +37,15 @@
  * back, is the run's total. Once the usage reaches the ceiling the run is `stopped` with `stopReason: "budget"`: its
  * steps stay on its ref and it does not land, also when only its final usage crossed the ceiling.
  *
+ * The session's ceiling (#14, AG-Features › Budgets per run: "per run and per session"; AG-Runtime › Over budget):
+ * {@link RunSchedulerOptions.sessionBudget} caps the usage of every run this scheduler has had, ended ones too, added
+ * up ({@link RunScheduler.sessionUsage}). A run whose step takes the session to its ceiling stops there like a run at its
+ * own ceiling (`stopped`, `stopReason: "budget"`, its steps kept); every other going run stops at its next step, and no
+ * queued run starts while the session is at its ceiling (they stay queued, with no `waitingOn`). Lane runs that are done
+ * working still land, and an MCP client's claim (`heartbeat: "manual"`, whose usage the scheduler does not see) is
+ * still granted. A function is read each time, so raising or removing the ceiling starts the queue again (within one
+ * lease sweep). The total lives as long as the scheduler: a daemon restart starts it from 0.
+ *
  * Lanes (#144, master doc › AG-Runtime › Lease rules; AG-Features › Many agents › Lanes when work overlaps): when
  * {@link RunSchedulerOptions.lanes} allows them, a queued run whose files are under another run's write lease does not
  * wait: it works in its own git worktree (`lane`: `<root>/.inspa/worktrees/<id>`, git-ignored, detached at the session
@@ -50,7 +59,7 @@
  *
  * Not here yet (the rest of #13, #14 and their follow-ups): `runEdit` and the local API going through this scheduler
  * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, the
- * per-session ceiling, the daemon owning a scheduler (and with it the lanes setting).
+ * daemon owning a scheduler (and with it the lanes setting).
  * {@link RunRecord} is `@inspa/protocol`'s `RunRecordSchema` type (#1287); a question is checked with its `RunQuestionSchema`.
  */
 import { spawn } from "node:child_process";
@@ -224,6 +233,11 @@ export interface RunSchedulerOptions {
   onChange?: (run: RunRecord) => void;
   /** Lanes are allowed (the user's setting): an overlapping run works in its own worktree. Absent: it queues. */
   lanes?: RunLaneOptions;
+  /**
+   * The session's ceiling: on the usage of all its runs added up. A function is read each time (a setting changed while
+   * the scheduler runs applies at once; a throw counts as no ceiling). Absent: none.
+   */
+  sessionBudget?: RunRecord["budget"] | (() => RunRecord["budget"] | undefined);
 }
 
 /** {@link RunSchedulerOptions.lanes}. */
@@ -354,6 +368,8 @@ export class RunScheduler {
   private readonly sweeper: ReturnType<typeof setInterval>;
   private landing: Promise<unknown> = Promise.resolve();
   private closed = false;
+  /** Queued runs are held because the session is at its ceiling: each sweep looks again (the ceiling may be raised). */
+  private heldByBudget = false;
 
   constructor(private readonly opts: RunSchedulerOptions) {
     this.root = resolve(opts.root);
@@ -658,15 +674,52 @@ export class RunScheduler {
     }
   }
 
-  /** Why the run's usage reached its ceiling, if it did. */
+  /** The usage of every run this scheduler has had (ended ones too), added up: what the session's ceiling is on. */
+  sessionUsage(): { tokens: number; usd: number } {
+    let tokens = 0;
+    let usd = 0;
+    for (const e of this.entries.values()) {
+      const u = e.run.usage;
+      if (!u) continue;
+      tokens += (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
+      usd += u.costUsd ?? 0;
+    }
+    return { tokens, usd };
+  }
+
+  /** The session's ceiling now, if any. */
+  private get sessionBudget(): RunRecord["budget"] | undefined {
+    const b = this.opts.sessionBudget;
+    if (typeof b !== "function") return b;
+    try {
+      return b();
+    } catch {
+      return undefined; // a setting that can't be read: no ceiling
+    }
+  }
+
+  /** Why the session's runs, added up, reached the session's ceiling, if they did. */
+  private overSession(): string | undefined {
+    const budget = this.sessionBudget;
+    if (!budget || (budget.tokens === undefined && budget.usd === undefined)) return undefined;
+    const used = this.sessionUsage();
+    if (budget.tokens !== undefined && used.tokens >= budget.tokens)
+      return `The session reached its budget of ${budget.tokens} tokens (${used.tokens} used by its runs).`;
+    if (budget.usd !== undefined && used.usd >= budget.usd)
+      return `The session reached its budget of $${budget.usd} ($${used.usd.toFixed(4)} used by its runs).`;
+    return undefined;
+  }
+
+  /** Why the run's usage reached its ceiling, or the session's, if it did. */
   private overBudget(run: RunRecord): string | undefined {
     const { budget, usage } = run;
-    if (!budget || !usage) return undefined;
-    const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
-    if (budget.tokens !== undefined && tokens >= budget.tokens) return `It reached its budget of ${budget.tokens} tokens (${tokens} used).`;
-    if (budget.usd !== undefined && usage.costUsd !== undefined && usage.costUsd >= budget.usd)
-      return `It reached its budget of $${budget.usd} ($${usage.costUsd.toFixed(4)} used).`;
-    return undefined;
+    if (budget && usage) {
+      const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+      if (budget.tokens !== undefined && tokens >= budget.tokens) return `It reached its budget of ${budget.tokens} tokens (${tokens} used).`;
+      if (budget.usd !== undefined && usage.costUsd !== undefined && usage.costUsd >= budget.usd)
+        return `It reached its budget of $${budget.usd} ($${usage.costUsd.toFixed(4)} used).`;
+    }
+    return this.overSession();
   }
 
   /** Stop the run at its ceiling, its steps kept on its ref. True when it stopped. */
@@ -693,6 +746,9 @@ export class RunScheduler {
   /** Start every queued run that can start, oldest first. A run that can't go says what it waits for. */
   private pump(): void {
     if (this.closed) return;
+    // At the session's ceiling no run inspa drives starts; they wait for the ceiling to be raised.
+    const sessionOver = this.overSession() !== undefined;
+    this.heldByBudget = false;
     const ahead: { id: string; scope: LeaseScope }[] = [];
     /** Lane runs still working: they hold no lease yet, but a later run on their files lands after them. */
     const lanesWorking: { id: string; scope: LeaseScope }[] = [];
@@ -720,8 +776,10 @@ export class RunScheduler {
         continue;
       }
       if (e.run.state !== "queued") continue;
-      if (this.queuePaused && (e.req.heartbeat ?? "auto") === "auto") {
-        // Paused: it waits for the queue, not for a run, and holds no place ahead of a claim that may still go.
+      if ((this.queuePaused || sessionOver) && (e.req.heartbeat ?? "auto") === "auto") {
+        // Paused, or held for the session's budget: it waits for the queue or the ceiling, not for a run, and holds
+        // no place ahead of a claim that may still go.
+        if (sessionOver) this.heldByBudget = true;
         this.waitOn(e, []);
         continue;
       }
@@ -811,6 +869,8 @@ export class RunScheduler {
       }
       this.end(e, "failed", { error: `Its lease expired: no heartbeat for ${Math.round(this.leases.ttlMs / 1000)} s.` });
     }
+    // Runs held for the session's budget start once the ceiling is raised or taken off.
+    if (this.heldByBudget && this.overSession() === undefined) this.pump();
   }
 
   /** End a run: its state, its lease released, its work aborted, the next queued run started. */

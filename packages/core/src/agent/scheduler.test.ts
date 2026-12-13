@@ -554,6 +554,59 @@ describe("RunScheduler queue and budgets (#14)", () => {
     expect(under.stopReason).toBeUndefined();
     expect(session.checkpoints).toHaveLength(2);
   });
+
+  it("stops at the session's ceiling: the run that reaches it stops, queued runs wait until it is raised", async () => {
+    let ceiling: { tokens?: number; usd?: number } | undefined = { tokens: 250 };
+    const s = scheduler({ sessionBudget: () => ceiling, sweepMs: 10 });
+    const step = (name: string, tokens: number) => async (ctx: Parameters<RunWork>[0]) => {
+      writeFileSync(join(root, `src/${name}.tsx`), component(name).replace(`${name}</div>`, `${name}1</div>`));
+      await ctx.commit("step 1", { provider: "fake", inputTokens: tokens, outputTokens: 0 });
+      return { summary: `${name} done`, usage: { provider: "fake", inputTokens: tokens, outputTokens: 0 } };
+    };
+    // A uses 200 of the session's 250 and lands.
+    const a = await s.submit(ask("A", step("A", 200))).done;
+    expect(a.state).toBe("landed");
+    expect(s.sessionUsage().tokens).toBe(200);
+    // B's step takes the session to 300: B stops there, its step kept on its ref, and does not land.
+    const b = await s.submit(ask("B", step("B", 100))).done;
+    expect([b.state, b.stopReason]).toEqual(["stopped", "budget"]);
+    expect(b.error).toMatch(/session reached its budget of 250 tokens \(300 used by its runs\)/);
+    expect(git(top, "rev-list", "--count", `${b.base}..${runRef(b.id)}`)).toBe("1");
+    expect(session.checkpoints).toHaveLength(2);
+    // C, on free files with a free slot, stays queued and names no run in its way.
+    const c = s.submit(ask("C", step("C", 10)));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(s.get(c.id)?.state).toBe("queued");
+    expect(s.get(c.id)?.waitingOn).toBeUndefined();
+    expect(s.queued()).toEqual([c.id]);
+    // A manual-heartbeat claim (an MCP client in the user's terminal) is still granted.
+    const claim = s.submit({
+      author: { agent: "claude-code" },
+      prompt: "",
+      targets: [],
+      scope: { files: ["src/D.tsx"] },
+      heartbeat: "manual",
+      work: () => new Promise(() => {}),
+    });
+    await until(() => s.get(claim.id)?.state === "running", "the claim granted");
+    s.cancel(claim.id);
+    // Raising the ceiling starts C at the next sweep.
+    ceiling = { tokens: 1000 };
+    expect((await c.done).state).toBe("landed");
+    expect(s.sessionUsage().tokens).toBe(310);
+    // Taking it off too; a dollar ceiling counts each run's reported cost.
+    ceiling = { usd: 0.5 };
+    const d = await s.submit(
+      ask("A", async (ctx) => {
+        await ctx.commit("costly", { provider: "fake", costUsd: 0.6 });
+        return { summary: "never" };
+      }),
+    ).done;
+    expect([d.state, d.stopReason]).toEqual(["stopped", "budget"]);
+    expect(d.error).toMatch(/session reached its budget of \$0.5/);
+    ceiling = undefined;
+    expect((await s.submit(ask("B", step("B", 5))).done).state).toBe("landed");
+  });
 });
 
 /**

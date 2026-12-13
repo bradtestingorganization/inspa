@@ -283,6 +283,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
           agent: () => (typeof editOpts.agent === "function" ? editOpts.agent() : (editOpts.agent ?? getAgentFor(editOpts.root, "edit"))),
           // #144: Settings' `lanes`, read each time a run may take one (left out: off, an overlapping run queues).
           lanes: { max: () => readSettings(editOpts.root).lanes ?? 0, startDevServer: opts.laneDevServer ?? laneDevServer() },
+          // #14: Settings' `sessionBudget`, the ceiling on all of this design session's runs together, read on every step.
+          sessionBudget: () => readSettings(editOpts.root).sessionBudget,
         })
       : undefined;
   const atProject = projectRoot ? { projectRoot } : {};

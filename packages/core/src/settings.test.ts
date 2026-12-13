@@ -83,6 +83,29 @@ describe("lanes (#144)", () => {
   });
 });
 
+describe("session budget (#14)", () => {
+  it("saves a ceiling in tokens and/or dollars as a whole, removes it with null or an empty string, refuses anything else", async () => {
+    expect(readSettings(root).sessionBudget).toBeUndefined();
+    await writeSettings(root, { sessionBudget: { tokens: 200_000, usd: 5 } });
+    expect(readSettings(root).sessionBudget).toEqual({ tokens: 200_000, usd: 5 });
+    // A patch replaces it as a whole.
+    await writeSettings(root, { sessionBudget: { usd: 2.5 } });
+    expect(readSettings(root).sessionBudget).toEqual({ usd: 2.5 });
+    for (const bad of [{ tokens: 0 }, { tokens: 1.5 }, { usd: 0 }, { usd: 10_001 }, { usd: "1" }, { cents: 3 }, 5, [1], "lots"])
+      await expect(writeSettings(root, { sessionBudget: bad })).rejects.toThrow(/sessionBudget/);
+    expect(readSettings(root).sessionBudget).toEqual({ usd: 2.5 });
+    // An empty ceiling is none.
+    await writeSettings(root, { sessionBudget: {} });
+    expect(readSettings(root).sessionBudget).toBeUndefined();
+    await writeSettings(root, { sessionBudget: { tokens: 10 } });
+    await writeSettings(root, { sessionBudget: null });
+    expect(readSettings(root).sessionBudget).toBeUndefined();
+    await writeSettings(root, { sessionBudget: { tokens: 10 } });
+    await writeSettings(root, { sessionBudget: "" });
+    expect(readSettings(root).sessionBudget).toBeUndefined();
+  });
+});
+
 describe("daily cost caps per agent (#314, C10)", () => {
   it("saves a cap, merges per agent, removes one with null and all with costCaps: null", async () => {
     await writeSettings(root, { provider: "claude", costCaps: { claude: 5 } });
