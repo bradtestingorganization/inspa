@@ -63,6 +63,11 @@ test.afterAll(async () => {
 
 if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
 
+/** Polish evidence (POL-Motion): the inspector at this step, when INSPA_POLISH_DIR is set. */
+const shot = async (page: Page, name: string) => {
+  const dir = process.env.INSPA_POLISH_DIR;
+  if (dir) await page.screenshot({ path: join(dir, `mo3-${name}.png`) });
+};
 const read = () => readFileSync(join(app, CSS), "utf8");
 const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 
@@ -123,6 +128,7 @@ test("MO-3 editor: Enter = Rise 220 ms ease-out lands in source, Replay plays it
   await openAndSelect(page);
   const enter = page.getByTestId("editor-motion-enter");
   await expect(enter).toHaveAttribute("data-folded", "true");
+  await shot(page, "1-folded");
 
   await page.getByLabel("Enter animation").selectOption("rise");
   await expect(enter).toHaveAttribute("data-folded", "false", { timeout: 15_000 });
@@ -130,6 +136,15 @@ test("MO-3 editor: Enter = Rise 220 ms ease-out lands in source, Replay plays it
   await expect(page.getByLabel("Enter duration")).toHaveValue("220");
   await expect(page.getByLabel("Enter easing")).toHaveValue("ease-out");
   expect(read()).toMatch(/220ms|0\.22s/);
+  // The timing fields glide in on opacity and transform only (never height).
+  const anim = await page
+    .getByTestId("editor-motion-enter")
+    .locator(".v-g2")
+    .first()
+    .evaluate((el) => getComputedStyle(el).animationName);
+  expect(anim).toBe("ed-motion-row-in");
+  await page.waitForTimeout(500);
+  await shot(page, "2-enter-rise");
 
   // Replay (Space from the keyboard) sends the enter to the frame and writes nothing.
   await spyReplays(page);
@@ -156,6 +171,8 @@ test("MO-3 editor: Enter = Rise 220 ms ease-out lands in source, Replay plays it
   await spyReplays(page);
   await page.getByTestId("editor-motion-replay").click();
   await expect.poll(() => replays(page), { timeout: 5000 }).toContain("exit");
+  await page.waitForTimeout(500);
+  await shot(page, "3-exit-fade");
 
   // AC3: the section is axe clean, and Tab walks the Enter and Exit fields to Replay.
   const axe = await new AxeBuilder({ page }).include('[data-testid="editor-motion-anims"]').analyze();
@@ -177,6 +194,7 @@ test("MO-3 editor: Exit on an element React unmounts is disabled with the reason
   const exitRow = page.getByTestId("editor-motion-exit");
   await expect(exitRow.getByTestId("editor-motion-exit-why")).toContainText("removed by React", { timeout: 15_000 });
   await expect(page.getByLabel("Exit animation")).toBeDisabled();
+  await shot(page, "5-unmounted-exit");
 });
 
 test("MO-3 editor: under reduced motion Replay says so and sends nothing", async ({ page }) => {
@@ -189,5 +207,6 @@ test("MO-3 editor: under reduced motion Replay says so and sends nothing", async
   await spyReplays(page);
   await page.getByTestId("editor-motion-replay").click();
   await expect(page.getByTestId("editor-motion-replay-note")).toHaveText("Reduced motion is on");
+  await shot(page, "4-reduced");
   expect(await replays(page)).toEqual([]);
 });

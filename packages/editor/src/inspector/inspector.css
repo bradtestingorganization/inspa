@@ -613,3 +613,29 @@
   font-family: var(--mono);
   overflow-wrap: anywhere;
 }
+/* MO-3 (#1754): Enter and Exit rows. A row's timing fields glide in when its preset leaves None (POL-Motion: opacity
+   and transform only, never height); reduced motion shows them at once. */
+.ed-motion-anims {
+  display: flex;
+  flex-flow: column;
+  gap: 8px;
+}
+.ed-motion-anim {
+  display: flex;
+  flex-flow: column;
+  gap: 6px;
+}
+.ed-motion-anims > .ed-motion-play {
+  align-self: flex-start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ed-motion-anim[data-folded="false"] > :not(:first-child) {
+    animation: ed-motion-row-in var(--dur-glide) var(--spring-glide) backwards;
+  }
+}
+@keyframes ed-motion-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
