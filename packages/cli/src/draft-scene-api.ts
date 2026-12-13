@@ -21,13 +21,26 @@
  * (or HTML/CSS) file under `inspa/drafts/`, with the project's tokens; Tidy runs on every Free frame and the reply lists
  * the frames it couldn't convert and every off-token value. `dryRun` returns the code without writing it. A file that
  * is already there is code now (one way: scene to code, once), so it is never overwritten unless `replace` says so.
+ * The frame's stored motion (`readDraftMotion`, #1805) goes with it: HTML/CSS gets each layer's transition and state
+ * rules beside its class rule, TSX a sibling CSS module.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { DraftSceneError, discoverTokens, loadConfig, MakeRealError, makeRealFromScene, readDraftMotion, readDraftScene, type SceneHome, writeDraftMotion, writeDraftScene } from "@inspa/core";
+import {
+  DraftSceneError,
+  discoverTokens,
+  loadConfig,
+  MakeRealError,
+  makeRealFromScene,
+  readDraftMotion,
+  readDraftScene,
+  type SceneHome,
+  writeDraftMotion,
+  writeDraftScene,
+} from "@inspa/core";
 import { sceneFromJson } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
@@ -144,7 +157,10 @@ export function createDraftSceneApi(opts: EditApiOptions) {
     const where = await home();
     const got = await readDraftScene(where, frame);
     if (!got.scene) return sendJson(res, 400, { ok: false, error: "Nothing to make real yet: draw a frame first." });
+    // The drawn layers' hover, press, focus and enter states reach the code too (MO-4, DX-13).
+    const motion = await readDraftMotion(where, frame);
     const out = makeRealFromScene(sceneFromJson(got.scene), {
+      motion,
       format: body.format as "tsx" | "html" | undefined,
       allowAbsolute: body.allowAbsolute === true,
       ...(screen !== undefined ? { screen } : {}),

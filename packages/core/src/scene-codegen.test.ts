@@ -4,6 +4,7 @@ import { type Layer, type Scene, sceneFromJson } from "@inspa/protocol";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { discoverTokens, loadConfig } from "./context.js";
+import { readCssMotion } from "./edit/motion.js";
 import { componentName, MakeRealError, makeRealFromScene } from "./scene-codegen.js";
 
 const LEDGERLY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../examples/ledgerly");
@@ -196,5 +197,114 @@ describe("makeRealFromScene (DR-9)", () => {
     expect(makeRealFromScene(two, { screen: "b" }).screens).toHaveLength(1);
     expect(() => makeRealFromScene(scene([{ id: "n", kind: "note", parent: null, box: { x: 0, y: 0, w: 1, h: 1 }, text: "hi" }]))).toThrow(MakeRealError);
     expect(() => makeRealFromScene(two, { screen: "zzz" })).toThrow(/isn't a screen/);
+  });
+});
+
+describe("makeRealFromScene writes the drawn layers' motion (MO-4, DX-13, #1805)", () => {
+  // A drawn "Save" rectangle with a hover background and a 150 ms ease-out transition, as POST /api/draft-scene/motion stores it.
+  const HOVER = "rgb(220, 38, 38)";
+  const saveScene = () =>
+    scene([
+      { id: "f", kind: "frame", name: "Checkout", parent: null, box: { x: 0, y: 0, w: 390, h: 200 }, layout: { mode: "stack", direction: "column" } },
+      { id: "save", kind: "rect", name: "Save button", parent: "f", box: { x: 0, y: 0, w: 120, h: 40 }, style: { fill: t("--color-accent") } },
+      { id: "plain", kind: "rect", name: "Plain", parent: "f", box: { x: 0, y: 60, w: 80, h: 20 }, style: { fill: t("--color-surface") } },
+    ]);
+  const motion = {
+    save: {
+      transition: [{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }],
+      states: {
+        hover: [{ prop: "background-color", value: HOVER }],
+        active: [{ prop: "transform", value: "scale(0.98)" }],
+        focusVisible: [{ prop: "outline", value: "var(--focus-ring)" }],
+      },
+    },
+  };
+
+  it("HTML: the transition joins the layer's class rule, :hover, :active and :focus-visible rules sit right after it", () => {
+    const out = makeRealFromScene(saveScene(), { format: "html", motion });
+    const css = out.files.find((f) => f.path.endsWith(".css"))!.content;
+    const html = out.files.find((f) => f.path.endsWith(".html"))!.content;
+    const cls = /<div class="([a-z0-9-]+)" data-layer="Save button">/.exec(html)?.[1];
+    expect(cls).toBeTruthy();
+    const lines = css.split("\n");
+    const at = lines.findIndex((l) => l.startsWith(`.${cls} {`));
+    expect(lines[at]).toContain("transition: background-color 150ms ease-out;");
+    expect(lines[at + 1]).toBe(`.${cls}:hover { background-color: ${HOVER}; }`);
+    expect(lines[at + 2]).toBe(`.${cls}:active { transform: scale(0.98); }`);
+    expect(lines[at + 3]).toBe(`.${cls}:focus-visible { outline: var(--focus-ring); }`);
+    // MO-2 reads it back from the same rule shape it writes, so the made-real CSS stays editable from the inspector.
+    const back = readCssMotion(css, cls!);
+    expect(back?.transition).toEqual([{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }]);
+    expect(back?.states.hover).toEqual([{ prop: "background-color", value: HOVER }]);
+    // A raw hover colour is a raw value that reaches the code: counted, like a raw fill.
+    expect(out.offToken).toEqual([{ layer: "save", field: "hover.background-color", value: HOVER }]);
+  });
+
+  it("TSX: the layer's style moves into a sibling CSS module with its transition and state rules", () => {
+    const out = makeRealFromScene(saveScene(), { motion });
+    expect(out.files.map((f) => f.path)).toEqual(["inspa/drafts/Checkout.tsx", "inspa/drafts/Checkout.module.css"]);
+    const [tsx, mod] = out.files.map((f) => f.content) as [string, string];
+    expect(parses(tsx)).toEqual([]);
+    expect(tsx).toContain('import styles from "./Checkout.module.css";');
+    expect(tsx).toContain('<div data-layer={"Save button"} className={styles.saveButton} />');
+    // No inline style on it: an inline background would beat the :hover rule.
+    expect(tsx).not.toMatch(/data-layer=\{"Save button"\}[^\n]*style=/);
+    expect(mod).toContain(
+      ".saveButton {\n  width: 120px;\n  height: 40px;\n  box-sizing: border-box;\n  background: var(--color-accent);\n  transition: background-color 150ms ease-out;\n}",
+    );
+    expect(mod).toContain(`.saveButton:hover {\n  background-color: ${HOVER};\n}`);
+    expect(mod).toContain(".saveButton:active {\n  transform: scale(0.98);\n}");
+    expect(mod).toContain(".saveButton:focus-visible {\n  outline: var(--focus-ring);\n}");
+    expect(readCssMotion(mod, "saveButton")?.states.hover).toEqual([{ prop: "background-color", value: HOVER }]);
+  });
+
+  it("a layer without motion is unchanged byte for byte, in both formats", () => {
+    for (const format of ["tsx", "html"] as const) {
+      const without = makeRealFromScene(saveScene(), { format });
+      expect(makeRealFromScene(saveScene(), { format, motion: {} })).toEqual(without);
+      expect(makeRealFromScene(saveScene(), { format, motion: { ghost: motion.save } })).toEqual(without);
+      const withMotion = makeRealFromScene(saveScene(), { format, motion });
+      const plainLine = (files: { content: string }[]) =>
+        files
+          .flatMap((f) => f.content.split("\n"))
+          .filter((l) => l.includes("Plain") || l.includes("--color-surface)"))
+          .join("\n");
+      expect(plainLine(withMotion.files)).toBe(plainLine(without.files));
+      expect(plainLine(without.files)).not.toBe("");
+    }
+  });
+
+  it("snaps durations and easings to the repo's motion tokens; off-token only where the repo has them", () => {
+    const tokens = [
+      { name: "--duration-fast", value: "0.15s" },
+      { name: "--ease-out", value: "cubic-bezier(0.2, 0, 0, 1)" },
+      { name: "--color-accent", value: "#2448d8" },
+    ];
+    const onTok = {
+      save: {
+        transition: [{ property: "background-color", durationMs: 150, easing: "cubic-bezier(0.2,0,0,1)", delayMs: 0 }],
+        states: { hover: [{ prop: "background-color", value: "var(--color-accent)" }] },
+      },
+    };
+    const out = makeRealFromScene(saveScene(), { format: "html", motion: onTok, tokens });
+    expect(out.files[1]!.content).toContain("transition: background-color var(--duration-fast) var(--ease-out);");
+    expect(out.offToken).toEqual([]);
+    const off = makeRealFromScene(saveScene(), {
+      format: "html",
+      motion: { save: { ...onTok.save, transition: [{ ...onTok.save.transition[0]!, durationMs: 170 }] } },
+      tokens,
+    });
+    expect(off.offToken).toEqual([{ layer: "save", field: "transition.duration", value: "170ms" }]);
+    // A repo with no motion tokens has nothing to snap to: the raw time is written and not flagged.
+    expect(makeRealFromScene(saveScene(), { format: "html", motion: onTok }).offToken).toEqual([]);
+  });
+
+  it("writes enter as a keyframe the element plays from", () => {
+    const enter = {
+      save: { transition: [{ property: "opacity", durationMs: 200, easing: "ease-out", delayMs: 0 }], states: { enter: [{ prop: "opacity", value: "0" }] } },
+    };
+    const mod = makeRealFromScene(saveScene(), { motion: enter }).files[1]!.content;
+    expect(mod).toContain("animation: saveButtonEnter 200ms ease-out both;");
+    expect(mod).toContain("@keyframes saveButtonEnter {\n  from {\n    opacity: 0;\n  }\n}");
   });
 });
