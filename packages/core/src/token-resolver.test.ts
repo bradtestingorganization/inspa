@@ -84,6 +84,23 @@ describe("model from a resolver (AC1)", () => {
   });
 });
 
+describe("modes come from the resolver itself (no generated CSS)", () => {
+  it("reads base and dark from the JSON files alone, and a dark edit changes one line of dark.json", async () => {
+    const dir = project(["src/tokens.css", "brand.resolver.json"]);
+    const model = readTokenModel(dir);
+    expect([...new Set(model.flatMap((t) => Object.keys(t.values)))].sort()).toEqual(["base", "dark"]);
+    const brand = model.find((t) => t.name === "--color-brand-500")!;
+    expect(brand.values).toEqual({ base: "#3b5bdb", dark: "#748ffc" });
+    expect(brand.file).toBe("tokens/theme/light.json");
+    const light = read(dir, "tokens/theme/light.json");
+    const dark = read(dir, "tokens/theme/dark.json");
+    const r = await setTokenValue(dir, { name: "--color-brand-500", value: "#ff0000", mode: "dark" });
+    expect(r.files).toEqual(["tokens/theme/dark.json"]);
+    expect(changedLines(dark, read(dir, "tokens/theme/dark.json"))).toHaveLength(1);
+    expect(read(dir, "tokens/theme/light.json")).toBe(light);
+  });
+});
+
 describe("edits through a resolver (AC2)", () => {
   it("a dark edit changes one line in theme/dark.json (and the generated CSS), nothing else", async () => {
     const dir = project();
