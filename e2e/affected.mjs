@@ -90,7 +90,7 @@ const DEFAULTS = {
     "package.json",
     "package-lock.json",
   ],
-  perfIgnore: ["**/*.test.*", "**/__snapshots__/**", "**/*.md", "scripts/compat/**"],
+  perfIgnore: ["**/*.test.*", "**/__snapshots__/**", "**/*.md", "scripts/compat/**", "e2e/fixtures/**"],
 };
 
 /**
@@ -492,30 +492,62 @@ export function ciPlanOutput(plan) {
   ].join("\n");
 }
 
+/** perf's spec, whose own imports (`perfSpecFiles`) are part of what perf measures (#1872). */
+const PERF_SPEC = "e2e/perf.spec.ts";
+const RELATIVE_IMPORT = /^\s*(?:import|export)\b[^;'"`]*?["'](\.{1,2}\/[^"']+)["']|\bimport\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/gm;
+
+/**
+ * Every file e2e/perf.spec.ts runs, by its relative imports, followed transitively (#1872): perf-fitness.ts, helpers.ts
+ * and what helpers.ts re-exports (inspa-process.ts, clock.ts), fake-presence-room.ts, long-task-attribution.mjs, ...
+ * Before #1872 perfPaths listed some of them by hand and missed the rest, so a PR that changed only
+ * e2e/inspa-process.ts (how perf starts inspa) skipped perf. Product-relative paths, sorted; a missing spec gives [].
+ */
+export function perfSpecFiles(root = product, spec = PERF_SPEC) {
+  const seen = new Set();
+  const queue = [spec];
+  while (queue.length) {
+    const file = queue.shift();
+    if (seen.has(file)) continue;
+    const abs = join(root, file);
+    if (!existsSync(abs) || !statSync(abs).isFile()) continue;
+    seen.add(file);
+    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+    for (const m of readFileSync(abs, "utf8").matchAll(RELATIVE_IMPORT)) {
+      const target = join(dirname(file), m[1] ?? m[2]).split(sep).join("/");
+      const found = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"].map((ext) => target + ext).find((c) => existsSync(join(root, c)) && statSync(join(root, c)).isFile());
+      if (found) queue.push(found);
+    }
+  }
+  return [...seen].sort();
+}
+
 /**
  * Whether ci.yml's `perf` job runs on a pull request (#674), from the same changed paths and map as `ciPlan`.
- * Returns { run, summary }. perf runs when a CI_PR_PATHS file changed, a shared file changed, a changed source maps to no
- * e2e project (`unmapped`), or a changed product file is one perf measures (`perfPaths` in affected.json, plus the
- * `perf` project's own globs) and not one it ignores (`perfIgnore`: unit tests, snapshots, Markdown, scripts/compat).
- * It skips only when no product file changed or none of them is one of those.
+ * Returns { run, summary }. Files perf neither builds nor runs (`perfIgnore` in affected.json: unit tests, snapshots,
+ * Markdown, scripts/compat, e2e/fixtures) are dropped first, wherever they are (#1872: a cli/core unit test alone ran
+ * perf before, though no perf build or spec loads it; check still runs it). Of the rest, perf runs when a CI_PR_PATHS
+ * file changed, a shared file changed, a changed source maps to no e2e project (`unmapped`), or a changed product file
+ * is one perf measures (`perfPaths` in affected.json, the `perf` project's own globs, and every file perf.spec.ts
+ * imports, `perfSpecFiles`). It skips only when no product file changed or none of them is one of those.
  */
-export function perfPlan(files, map = loadMap()) {
+export function perfPlan(files, map = loadMap(), specFiles = perfSpecFiles()) {
   const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
   const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
   const run = (why) => ({ run: true, summary: `perf: run (${why})` });
   const ci = ciPrChanged(changed);
   if (ci.length) return run(`CI changed: ${list(ci)}`);
-  const sel = select(changed, map);
-  // A carved-out cli/core file (SHARED_CARVE_OUTS, unit tests) runs perf as every cli/core file did before #1135.
+  const productFiles = select(changed, map).productFiles;
+  if (!productFiles.length) return { run: false, summary: "perf skipped: no product file changed" };
+  const ignore = map.perfIgnore ?? DEFAULTS.perfIgnore;
+  const kept = productFiles.filter((f) => specFiles.includes(f) || !matches(ignore, f));
+  if (!kept.length) return { run: false, summary: "perf skipped: no path it measures changed" };
+  const sel = select(kept, map);
+  // A carved-out cli/core source (SHARED_CARVE_OUTS) runs perf as every cli/core file did before #1135.
   if (sel.carved.length) return run(`shared file changed: ${list(sel.all ? sel.because : sel.carved)}`);
-  if (!sel.productFiles.length) return { run: false, summary: "perf skipped: no product file changed" };
   if (sel.all) return run(`shared file changed: ${list(sel.because)}`);
   if (sel.unmapped.length) return run(`no project maps ${list(sel.unmapped)}`);
-  const globs = [...(map.perfPaths ?? DEFAULTS.perfPaths), ...(map.manual?.perf ?? [])];
-  // perfIgnore (#1135): files inside those paths that neither the perf build nor the perf spec runs: unit tests, their
-  // snapshots, Markdown and scripts/compat (the compat matrix's runner, read only by unit tests).
-  const ignore = map.perfIgnore ?? DEFAULTS.perfIgnore;
-  const measured = sel.productFiles.filter((f) => matches(globs, f) && !matches(ignore, f));
+  const globs = [...(map.perfPaths ?? DEFAULTS.perfPaths), ...(map.manual?.perf ?? []), ...specFiles];
+  const measured = sel.productFiles.filter((f) => matches(globs, f));
   if (measured.length) return run(`it measures ${list(measured)}`);
   return { run: false, summary: "perf skipped: no path it measures changed" };
 }
