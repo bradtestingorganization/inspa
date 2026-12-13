@@ -9,6 +9,7 @@ import { SessionsSheet } from "../sessions/SessionsSheet.js";
 import { ImportSheet } from "../import/ImportSheet.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
+import { FeedbackSheet } from "../feedback/FeedbackSheet.js";
 import { HomeSheet } from "../home/HomeSheet.js";
 import { SettingsSheet, type ExtraSettingsSection } from "../settings/SettingsSheet.js";
 import { useView, useViewApi } from "../stores.js";
@@ -55,6 +56,7 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
   if (shown === "import") return <ImportSheet onClose={close} closing={closing} />;
   if (shown === "route") return <RouteSheet onClose={close} closing={closing} />;
   if (shown === "preview") return <PreviewUrlSheet onClose={close} closing={closing} />;
+  if (shown === "feedback") return <FeedbackSheet onClose={close} closing={closing} />;
   if (shown === "system") return <SystemSheet onClose={close} closing={closing} />;
   return null;
 }

@@ -1,0 +1,158 @@
+/**
+ * The Send feedback sheet (FB-2, #1535; master doc › PM-Specs-FB, V3-11 SF-1 sheet anatomy). What happened, in the
+ * person's words; the redacted diagnostics the daemon built (FB-1), on by default, the full text one click away and
+ * editable; Open in GitHub. Every word that leaves is on screen first, and it leaves only as the browser tab the person
+ * opens: GitHub's form shows it again before anything is posted.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { Sheet } from "../sheets/Sheet.js";
+import { useCommands, useSession, useViewApi } from "../stores.js";
+import { toast } from "../surfaces/toasts.js";
+import { composeFeedback, diagnosticsOf, doingOf, offerCrash, setFeedbackStart, takeFeedbackStart, type FeedbackReportView, type FeedbackStart } from "./feedback.js";
+
+export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
+  const c = useCommands();
+  // A crash's Send report opens the sheet on that crash's report; the menu opens plain feedback.
+  const [start] = useState(() => takeFeedbackStart());
+  const crash = start.crash ?? null;
+  const kind = crash ? "crash" : "feedback";
+  const [report, setReport] = useState<FeedbackReportView | null>(crash);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [doing, setDoing] = useState(start.doing ?? "");
+  const [include, setInclude] = useState(true);
+  const [diagnostics, setDiagnostics] = useState(() => (crash ? diagnosticsOf(crash.body) : ""));
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    if (crash || !c.loadFeedback) return;
+    let live = true;
+    c.loadFeedback().then(
+      (r) => {
+        if (!live) return;
+        setReport(r);
+        setDiagnostics(diagnosticsOf(r.body));
+        const said = doingOf(r.body);
+        if (said) setDoing((d) => d || said);
+      },
+      (e: Error) => live && setFailed(e.message || "inspa could not read its diagnostics"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [c, crash]);
+
+  const issue = useMemo(() => composeFeedback(kind, report ?? { title: "" }, doing, diagnostics, include), [kind, report, doing, diagnostics, include]);
+  const lines = diagnostics ? diagnostics.split("\n").length : 0;
+
+  const send = async () => {
+    if (busy || !c.openFeedback) return;
+    setBusy(true);
+    try {
+      await c.openFeedback(issue.title, issue.body);
+      setSent(true);
+    } catch (e) {
+      setFailed((e as Error).message || "Could not open GitHub");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      size="md"
+      title={kind === "crash" ? "Send report" : "Send feedback"}
+      subtitle="You see every word before it leaves. GitHub shows it again before anything is posted."
+      onClose={onClose}
+      closing={closing}
+      testId="sheet-feedback"
+      footer={
+        <>
+          <button type="button" className="ip-kit-btn" onClick={onClose}>
+            {sent ? "Done" : "Cancel"}
+          </button>
+          <button
+            type="button"
+            className="ip-kit-btn ip-kit-btn--primary"
+            aria-disabled={busy || !c.openFeedback || undefined}
+            onClick={() => void send()}
+            data-testid="feedback-open"
+          >
+            {busy ? "Opening…" : "Open in GitHub"}
+          </button>
+        </>
+      }
+    >
+      <div className="ed-col" data-testid="feedback-sheet">
+        <label className="ed-col">
+          <b>{kind === "crash" ? "What were you doing?" : "What happened"}</b>
+          <textarea
+            className="ip-kit-input"
+            rows={4}
+            value={doing}
+            autoFocus
+            onChange={(e) => setDoing(e.target.value)}
+            placeholder="What you were doing, what you expected, what happened"
+            data-testid="feedback-doing"
+          />
+        </label>
+        <label className="ed-li ed-li--static">
+          <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} data-testid="feedback-include" />
+          <span>
+            Include diagnostics
+            <span className="ed-quiet"> · inspa version, OS, framework{kind === "crash" ? ", the error" : ", inspa doctor"}. Home paths, keys and tokens are taken out.</span>
+          </span>
+        </label>
+        {include && (
+          <details className="ed-col" data-testid="feedback-details">
+            <summary className="ed-quiet">{report ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)` : "Reading diagnostics…"}</summary>
+            <textarea
+              className="ip-kit-input ed-mono"
+              rows={12}
+              value={diagnostics}
+              spellCheck={false}
+              aria-label="Diagnostics"
+              onChange={(e) => setDiagnostics(e.target.value)}
+              data-testid="feedback-diagnostics"
+            />
+          </details>
+        )}
+        {failed && (
+          <span className="ed-quiet" role="alert" data-testid="feedback-error">
+            {failed}
+          </span>
+        )}
+        {sent && (
+          <span className="ed-quiet" role="status" data-testid="feedback-sent">
+            Opened in your browser. Nothing is posted until you submit it there.
+          </span>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * The crash toast (FB-2): on mount and each time inspa comes back after it was gone (the daemon restarted), asks once
+ * for a crash to offer. Ask: "inspa hit a problem · Send report"; Never: nothing. Renders nothing.
+ */
+export function CrashOffer() {
+  const c = useCommands();
+  const view = useViewApi();
+  const gone = useSession((s) => Boolean(s.banners?.disconnected));
+  useEffect(() => {
+    if (gone) return;
+    void offerCrash(
+      c.loadCrash,
+      (text, action) => toast(text, { action }),
+      (start) => openFeedbackSheet(view, start),
+    );
+  }, [c, view, gone]);
+  return null;
+}
+
+/** Opens the Send feedback sheet on `start` (a crash, or words for What happened). */
+export function openFeedbackSheet(view: ReturnType<typeof useViewApi>, start: FeedbackStart = {}): void {
+  setFeedbackStart(start);
+  view.getState().openSheet("feedback");
+}

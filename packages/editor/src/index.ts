@@ -319,3 +319,17 @@ export { SLOT_API_VERSION, type MenuItemFill, type MountFn, type RailPanelFill, 
 export { cloudStatusText, signedBytes, verifyBundle, type BundleCache, type BundleMount, type CloudStatus, type SignedBundle } from "./cloud/loader.js";
 export type { CloudHost } from "./cloud/useCloud.js";
 export { gridStates } from "./frames/spread.js";
+// Send feedback and crash reports (FB-2, #1535).
+export {
+  composeFeedback,
+  diagnosticsOf,
+  doingOf,
+  offerCrash,
+  readCrashReports,
+  writeCrashReports,
+  CRASH_TOAST,
+  CRASH_TOAST_ACTION,
+  type CrashReportsChoice,
+  type FeedbackReportView,
+  type FeedbackStart,
+} from "./feedback/feedback.js";
