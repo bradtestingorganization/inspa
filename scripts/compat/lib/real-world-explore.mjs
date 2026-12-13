@@ -98,7 +98,7 @@ export function gitChanged(appDir, before, { run = git } = {}) {
 export function dropExploreRefs(appDir, keep = [], { run = git } = {}) {
   const kept = new Set(keep);
   const left = [];
-  let refs = [];
+  let refs;
   try {
     refs = gitState(appDir, { run }).refs;
   } catch {
@@ -117,9 +117,10 @@ export function dropExploreRefs(appDir, keep = [], { run = git } = {}) {
 
 /**
  * The verdict on one app's ×3 and Pick. `seen` is what the driver saw:
- *   { error?, options, picked, changedFiles, gitFiles, refsLeft }
+ *   { error?, options, picked, changedFiles, gitFiles, refsMade, refsLeft }
  *   options: option frames on the canvas; picked: the letter the pick went to; changedFiles: app files whose bytes
- *   changed; gitFiles: app paths git shows as changed; refsLeft: explore refs the clean-up could not delete.
+ *   changed; gitFiles: app paths git shows as changed; refsMade: explore refs the stage left (deleted after);
+ *   refsLeft: the ones the clean-up could not delete.
  */
 export function judgeExplore(seen, targets) {
   const why = (() => {
@@ -179,11 +180,7 @@ export async function driveExplore({ url, appDir, targets, timeoutMs = 240_000, 
     const screen = await openScreen(page, targets.route, { deadline });
 
     // 1. Select the element, ×3 on, send.
-    const selected = await until(
-      () => selectInFrame(page, screen.selector, targets.selector).catch(() => false),
-      Math.min(deadline, Date.now() + 60_000),
-      700,
-    );
+    const selected = await until(() => selectInFrame(page, screen.selector, targets.selector).catch(() => false), Math.min(deadline, Date.now() + 60_000), 700);
     if (!selected) throw new Error(`the element (${targets.selector}) could not be selected`);
     const base = await runCounts(page);
     await page.locator('[data-testid="composer-input"]').first().click();
@@ -252,6 +249,11 @@ export async function driveExplore({ url, appDir, targets, timeoutMs = 240_000, 
     await browser?.close().catch(() => {});
     // 5. Clean-up, pass or fail.
     restoreSources(appDir, before);
+    try {
+      seen.refsMade = gitState(appDir).refs.filter((r) => !(gitBefore?.refs ?? []).includes(r));
+    } catch {
+      seen.refsMade = [];
+    }
     seen.refsLeft = dropExploreRefs(appDir, gitBefore?.refs ?? []);
   }
   return seen;

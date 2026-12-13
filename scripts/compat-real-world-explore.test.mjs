@@ -6,16 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { failureKind, owningLane, realWorldBugs, renderRealWorldReport } from "./compat/lib/real-world-run.mjs";
-import {
-  dropExploreRefs,
-  exploreCell,
-  exploreTargets,
-  gitChanged,
-  gitState,
-  judgeExplore,
-  runExplore,
-  statusPaths,
-} from "./compat/lib/real-world-explore.mjs";
+import { dropExploreRefs, exploreCell, exploreTargets, gitChanged, gitState, judgeExplore, runExplore, statusPaths } from "./compat/lib/real-world-explore.mjs";
 import { parseArgs, realWorldMain } from "./compat/matrix.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "compat-real-world-explore-test-"));
@@ -67,7 +58,11 @@ describe("judgeExplore", () => {
     ["two option frames", { ...good(), options: 2 }, "2 option frames, not 3"],
     ["no file changed", { ...good(), changedFiles: [] }, "the pick changed no file"],
     ["the wrong file", { ...good(), changedFiles: ["src/App.tsx"] }, "the pick landed in src/App.tsx, not src/components/Counter.tsx"],
-    ["a stray file", { ...good(), changedFiles: [TARGETS.file, "src/App.tsx"] }, "the pick also changed src/App.tsx (expected only src/components/Counter.tsx)"],
+    [
+      "a stray file",
+      { ...good(), changedFiles: [TARGETS.file, "src/App.tsx"] },
+      "the pick also changed src/App.tsx (expected only src/components/Counter.tsx)",
+    ],
     ["git sees more", { ...good(), gitFiles: [TARGETS.file, "package.json"] }, "git status shows package.json besides src/components/Counter.tsx"],
     ["a ref left", { ...good(), refsLeft: ["refs/inspa/explore/s1"] }, "explore refs left behind: refs/inspa/explore/s1"],
   ])("fails on %s", (_, seen, error) => {
@@ -257,7 +252,10 @@ describe("matrix.mjs", () => {
     const red = deps({ explore, prompts: async () => ({ ok: false, selected: { ok: false, error: "x" }, open: { ok: true }, seen: {} }) });
     await realWorldMain({ realWorld: ["demo"], out: red.out, start: true, canvas: true, prompts: true, explore: true, cellTimeoutMs: 1000 }, red.deps);
     const off = deps({ explore });
-    const code = await realWorldMain({ realWorld: ["demo"], out: off.out, start: true, canvas: true, prompts: true, explore: false, cellTimeoutMs: 1000 }, off.deps);
+    const code = await realWorldMain(
+      { realWorld: ["demo"], out: off.out, start: true, canvas: true, prompts: true, explore: false, cellTimeoutMs: 1000 },
+      off.deps,
+    );
     expect(code).toBe(0);
     expect(explore).not.toHaveBeenCalled();
   });
