@@ -2487,6 +2487,17 @@ class PrMergeStaleBatches(unittest.TestCase):
         r.pr_merge(41)
         self.assertEqual(r.merged, [41, 42])  # its green on main01 still merges both onto main02
 
+    def test_a_pr_found_conflicting_while_its_own_run_waits_is_sent_back_and_that_run_cancelled(self):
+        r = BatchRepo(self, members=(41,), fresh=True, concurrency=True)
+        r.pr_merge(41)  # 41 alone on main01, waiting for a runner
+        self.move_main(r, "main02")
+        with mock.patch.object(board, "merge_conflicts", lambda base, tip, heads: ({41}, set())):
+            out = r.pr_merge(41)  # #2010: its run is stale; main02 conflicts with it
+        self.assertIn("CANCELLED_CONFLICT: merge-check run 500", out)
+        self.assertIn("CONFLICT: #41's head head41 conflicts with main main02", out)
+        self.assertEqual((len(r.dispatches), r.cancels), (1, [500]))  # no second run; the waiting one given back
+        self.assertEqual(r.live(), [])
+
     def test_used_checks_takes_off_one_marker_per_dropped_run(self):
         def hist(marks, dropped):
             return {"checks": [{"head": "h", "base": b} for b in marks], "main_red": set(), "dropped": dropped}

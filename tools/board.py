@@ -1296,6 +1296,13 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
         # so it never turns a dispatch into a merge; it only keeps a conflicting PR out of the run.
         bad = merge_conflicts(base, tip, sorted([(n, sha)] + mates))
         if bad and n in bad[0]:
+            for r in cancel:  # n's own waiting run (on an old main) would go red on the same conflict: give it back
+                if run_members(r) == [n]:
+                    try:
+                        gh("POST", R(f"actions/runs/{r['id']}/cancel"))
+                        print(f"CANCELLED_CONFLICT: merge-check run {r['id']} ({r.get('display_title')})")
+                    except RuntimeError as e:
+                        print(f"CANCEL_FAILED: merge-check run {r['id']}: {str(e)[:200]}")
             release_dispatch_lock(lock)
             lock = None
             reject(n, CONFLICT)
