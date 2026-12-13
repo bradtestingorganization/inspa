@@ -409,8 +409,9 @@ export function createEditApi(opts: EditApiOptions) {
         // component file (the frame's first element), the page's bare `file:line` or a plain location in a runtime
         // session (refused `no-token`) is replaced by the page's own token, which the server makes.
         const keep =
+          !!screenScoped &&
           !!at &&
-          at[1] === screenScoped?.page.file &&
+          at[1] === screenScoped.page.file &&
           Number(at[2]) !== screenScoped.page.line &&
           (!!splitSelectionToken(src) || !isRuntimeSession(opts.root));
         if (screenScoped && (!src || !keep)) input = { ...input, selection: { src: screenSelectionSrc(opts.root, screenScoped) } };
