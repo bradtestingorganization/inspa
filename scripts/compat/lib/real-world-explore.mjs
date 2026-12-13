@@ -19,21 +19,8 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { INSPA_OWN } from "./real-world-canvas.mjs";
-import {
-  loadPlaywright,
-  openScreen,
-  startInspa,
-  stopInspa,
-} from "./measure.mjs";
-import {
-  changedSources,
-  failureText,
-  restoreSources,
-  runCounts,
-  selectInFrame,
-  snapshotSources,
-  until,
-} from "./real-world-prompt.mjs";
+import { loadPlaywright, openScreen, startInspa, stopInspa } from "./measure.mjs";
+import { changedSources, failureText, restoreSources, runCounts, selectInFrame, snapshotSources, until } from "./real-world-prompt.mjs";
 
 /** The ×3 prompt, as a designer types it. The fake agent's options do not depend on the words. */
 export const EXPLORE_PROMPT = "Try three takes on this";
@@ -56,10 +43,7 @@ export function exploreTargets(app) {
 
 const git = (cwd, args) => {
   const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 30_000 });
-  if (r.status !== 0)
-    throw new Error(
-      `git ${args.join(" ")} failed (exit ${r.status}): ${`${r.stderr ?? ""}`.trim().slice(-300)}`,
-    );
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed (exit ${r.status}): ${`${r.stderr ?? ""}`.trim().slice(-300)}`);
   return r.stdout;
 };
 
@@ -86,27 +70,11 @@ export function statusPaths(out) {
 export function gitState(appDir, { run = git } = {}) {
   const prefix = run(appDir, ["rev-parse", "--show-prefix"]).trim();
   const head = run(appDir, ["rev-parse", "HEAD"]).trim();
-  const inside = (p) =>
-    prefix && !p.startsWith(prefix) ? null : p.slice(prefix.length);
-  const status = statusPaths(
-    run(appDir, [
-      "-c",
-      "core.quotePath=false",
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "--untracked-files=all",
-      "--",
-      ".",
-    ]),
-  )
+  const inside = (p) => (prefix && !p.startsWith(prefix) ? null : p.slice(prefix.length));
+  const status = statusPaths(run(appDir, ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]))
     .map(inside)
     .filter((p) => p !== null);
-  const refs = run(appDir, [
-    "for-each-ref",
-    "--format=%(refname)",
-    EXPLORE_REFS,
-  ])
+  const refs = run(appDir, ["for-each-ref", "--format=%(refname)", EXPLORE_REFS])
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
@@ -120,26 +88,13 @@ export function gitChanged(appDir, before, { run = git } = {}) {
   const committed =
     now.head === before.head
       ? []
-      : run(appDir, [
-          "-c",
-          "core.quotePath=false",
-          "diff",
-          "--name-only",
-          before.head,
-          now.head,
-          "--",
-          ".",
-        ])
+      : run(appDir, ["-c", "core.quotePath=false", "diff", "--name-only", before.head, now.head, "--", "."])
           .split("\n")
           .map((l) => l.trim())
           .filter((l) => l && (!prefix || l.startsWith(prefix)))
           .map((l) => l.slice(prefix.length));
   const was = new Set(before.status);
-  const paths = [
-    ...new Set([...now.status.filter((p) => !was.has(p)), ...committed]),
-  ]
-    .filter((p) => !INSPA_OWN(p))
-    .sort();
+  const paths = [...new Set([...now.status.filter((p) => !was.has(p)), ...committed])].filter((p) => !INSPA_OWN(p)).sort();
   return { paths, refs: now.refs, head: now.head };
 }
 
@@ -175,21 +130,14 @@ export function judgeExplore(seen, targets) {
   const why = (() => {
     if (!seen) return "did not run";
     if (seen.error) return seen.error;
-    if ((seen.options ?? 0) !== OPTIONS)
-      return `${seen.options ?? 0} option frames, not ${OPTIONS}`;
+    if ((seen.options ?? 0) !== OPTIONS) return `${seen.options ?? 0} option frames, not ${OPTIONS}`;
     const changed = seen.changedFiles ?? [];
-    if (!changed.includes(targets.file))
-      return changed.length
-        ? `the pick landed in ${changed.join(", ")}, not ${targets.file}`
-        : "the pick changed no file";
+    if (!changed.includes(targets.file)) return changed.length ? `the pick landed in ${changed.join(", ")}, not ${targets.file}` : "the pick changed no file";
     const stray = changed.filter((f) => f !== targets.file);
-    if (stray.length)
-      return `the pick also changed ${stray.join(", ")} (expected only ${targets.file})`;
+    if (stray.length) return `the pick also changed ${stray.join(", ")} (expected only ${targets.file})`;
     const gitStray = (seen.gitFiles ?? []).filter((f) => f !== targets.file);
-    if (gitStray.length)
-      return `git status shows ${gitStray.join(", ")} besides ${targets.file}`;
-    if (seen.refsLeft?.length)
-      return `explore refs left behind: ${seen.refsLeft.join(", ")}`;
+    if (gitStray.length) return `git status shows ${gitStray.join(", ")} besides ${targets.file}`;
+    if (seen.refsLeft?.length) return `explore refs left behind: ${seen.refsLeft.join(", ")}`;
     return null;
   })();
   return { ok: why === null, error: why };
@@ -210,16 +158,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * returns `seen` as `judgeExplore` reads it. Puts the app's files back and drops the explore refs it made before it
  * returns.
  */
-export async function driveExplore({
-  url,
-  appDir,
-  targets,
-  timeoutMs = 240_000,
-  log = () => {},
-  browserName = "chromium",
-  headless = true,
-  diagDir = null,
-}) {
+export async function driveExplore({ url, appDir, targets, timeoutMs = 240_000, log = () => {}, browserName = "chromium", headless = true, diagDir = null }) {
   const seen = {
     error: null,
     options: 0,
@@ -243,14 +182,8 @@ export async function driveExplore({
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
-    await page.addInitScript(() =>
-      localStorage.setItem("inspa.editor.welcomed", "1"),
-    );
-    const shot = async (name) =>
-      diagDir &&
-      (await page
-        .screenshot({ path: join(diagDir, `explore-${name}.png`) })
-        .catch(() => {}));
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+    const shot = async (name) => diagDir && (await page.screenshot({ path: join(diagDir, `explore-${name}.png`) }).catch(() => {}));
     let continued = null;
     // Every answer to the ×3 request, in order: in a project without the build plugin the first one is a
     // `409 stale-source no-token` the editor answers by proving the selection and sending it again, bound
@@ -276,39 +209,23 @@ export async function driveExplore({
     const screen = await openScreen(page, targets.route, { deadline });
 
     // 1. Select the element, ×3 on, send.
-    const selected = await until(
-      () =>
-        selectInFrame(page, screen.selector, targets.selector).catch(
-          () => false,
-        ),
-      Math.min(deadline, Date.now() + 60_000),
-      700,
-    );
-    if (!selected)
-      throw new Error(
-        `the element (${targets.selector}) could not be selected`,
-      );
+    const selected = await until(() => selectInFrame(page, screen.selector, targets.selector).catch(() => false), Math.min(deadline, Date.now() + 60_000), 700);
+    if (!selected) throw new Error(`the element (${targets.selector}) could not be selected`);
     const base = await runCounts(page);
     await page.locator('[data-testid="composer-input"]').first().click();
     const x3 = page.locator('[data-testid="composer-x3"]').first();
-    if ((await x3.getAttribute("aria-pressed", { timeout: 5000 })) !== "true")
-      await x3.click({ timeout: 5000 });
-    if ((await x3.getAttribute("aria-pressed", { timeout: 2000 })) !== "true")
-      throw new Error("×3 could not be turned on in the composer");
+    if ((await x3.getAttribute("aria-pressed", { timeout: 5000 })) !== "true") await x3.click({ timeout: 5000 });
+    if ((await x3.getAttribute("aria-pressed", { timeout: 2000 })) !== "true") throw new Error("×3 could not be turned on in the composer");
     await page.locator('[data-testid="composer-input"]').first().click();
     await page.keyboard.type(EXPLORE_PROMPT);
     await page.keyboard.press("Enter");
     const sent = await until(
       async () => {
         const last = asked.at(-1);
-        if (!last)
-          return (await runCounts(page)).failed > base.failed
-            ? "failed"
-            : false;
+        if (!last) return (await runCounts(page)).failed > base.failed ? "failed" : false;
         if (last.status < 300) return "ok";
         // The editor's own retry with the selection's token is on its way: wait for it (or for the run to fail).
-        if (isTokenAsk(last) && (await runCounts(page)).failed <= base.failed)
-          return false;
+        if (isTokenAsk(last) && (await runCounts(page)).failed <= base.failed) return false;
         return "refused";
       },
       Math.min(deadline, Date.now() + 60_000),
@@ -316,12 +233,8 @@ export async function driveExplore({
     );
     if (sent !== "ok") {
       const last = asked.at(-1);
-      const refusal =
-        last && last.status >= 300
-          ? `×3 was refused ${last.status}: ${JSON.stringify(last.body).slice(0, 200)}`
-          : "";
-      if (sent === "failed")
-        throw new Error(await runFailure(page, refusal || "the ×3 run failed"));
+      const refusal = last && last.status >= 300 ? `×3 was refused ${last.status}: ${JSON.stringify(last.body).slice(0, 200)}` : "";
+      if (sent === "failed") throw new Error(await runFailure(page, refusal || "the ×3 run failed"));
       throw new Error(
         refusal
           ? `${refusal}${isTokenAsk(last) ? " (the editor never sent it again with the selection's token)" : ""}`
@@ -332,62 +245,34 @@ export async function driveExplore({
 
     // 2. Three option frames and the decide strip's three cards; nothing in the app's files yet.
     const frames = page.locator('[data-frame^="option-"]');
-    const cards = page.locator(
-      '[data-testid="composer-decide-strip"] [data-testid="composer-decide-option"]',
-    );
+    const cards = page.locator('[data-testid="composer-decide-strip"] [data-testid="composer-decide-option"]');
     const ready = await until(
       async () => {
         const failed = (await runCounts(page)).failed > base.failed;
         if (failed) return "failed";
-        return (
-          (await frames.count().catch(() => 0)) >= OPTIONS &&
-          (await cards.count().catch(() => 0)) >= OPTIONS
-        );
+        return (await frames.count().catch(() => 0)) >= OPTIONS && (await cards.count().catch(() => 0)) >= OPTIONS;
       },
       deadline,
       500,
     );
     seen.options = await frames.count().catch(() => 0);
     await shot("options");
-    if (ready === "failed")
-      throw new Error(await runFailure(page, "the ×3 run failed"));
-    if (!ready)
-      throw new Error(
-        `${seen.options} option frames and ${await cards.count().catch(() => 0)} decide cards within the timeout, not ${OPTIONS}`,
-      );
+    if (ready === "failed") throw new Error(await runFailure(page, "the ×3 run failed"));
+    if (!ready) throw new Error(`${seen.options} option frames and ${await cards.count().catch(() => 0)} decide cards within the timeout, not ${OPTIONS}`);
     const early = changedSources(before, snapshotSources(appDir));
-    if (early.length)
-      throw new Error(`the options changed ${early.join(", ")} before a pick`);
+    if (early.length) throw new Error(`the options changed ${early.join(", ")} before a pick`);
     log(`×3 drew ${seen.options} option frames`);
 
     // 3. Preview B, then Pick.
     const b = cards.nth(PICK_INDEX);
     await b.click({ timeout: 5000 });
-    await until(
-      async () =>
-        (await b.getAttribute("aria-checked").catch(() => null)) === "true",
-      Math.min(deadline, Date.now() + 5000),
-      200,
-    );
+    await until(async () => (await b.getAttribute("aria-checked").catch(() => null)) === "true", Math.min(deadline, Date.now() + 5000), 200);
     seen.picked = String.fromCharCode(65 + PICK_INDEX);
     const landedBase = await runCounts(page);
-    await page
-      .locator('[data-testid="composer-decide-strip"] [data-testid="run-pick"]')
-      .first()
-      .click({ timeout: 5000 });
-    const answered = await until(
-      async () => continued !== null,
-      Math.min(deadline, Date.now() + 120_000),
-      250,
-    );
-    if (!answered)
-      throw new Error(
-        "the pick was never sent (no POST /api/variants/continue)",
-      );
-    if (continued.status >= 300)
-      throw new Error(
-        `the pick was refused ${continued.status}: ${JSON.stringify(continued.body).slice(0, 200)}`,
-      );
+    await page.locator('[data-testid="composer-decide-strip"] [data-testid="run-pick"]').first().click({ timeout: 5000 });
+    const answered = await until(async () => continued !== null, Math.min(deadline, Date.now() + 120_000), 250);
+    if (!answered) throw new Error("the pick was never sent (no POST /api/variants/continue)");
+    if (continued.status >= 300) throw new Error(`the pick was refused ${continued.status}: ${JSON.stringify(continued.body).slice(0, 200)}`);
 
     // 4. B lands in the element's file and only there.
     const landed = await until(
@@ -399,15 +284,12 @@ export async function driveExplore({
       Math.min(deadline, Date.now() + 60_000),
       500,
     );
-    if (landed === "failed")
-      throw new Error(await runFailure(page, "the pick failed"));
+    if (landed === "failed") throw new Error(await runFailure(page, "the pick failed"));
     await sleep(1000); // a second write of the same pick would land here
     await shot("picked");
     seen.changedFiles = changedSources(before, snapshotSources(appDir));
     seen.gitFiles = gitChanged(appDir, gitBefore).paths;
-    log(
-      `pick ${seen.picked} changed ${seen.changedFiles.join(", ") || "nothing"} (git: ${seen.gitFiles.join(", ") || "nothing"})`,
-    );
+    log(`pick ${seen.picked} changed ${seen.changedFiles.join(", ") || "nothing"} (git: ${seen.gitFiles.join(", ") || "nothing"})`);
   } catch (err) {
     seen.error = String(err.message ?? err).split("\n")[0];
   } finally {
@@ -415,9 +297,7 @@ export async function driveExplore({
     // 5. Clean-up, pass or fail.
     restoreSources(appDir, before);
     try {
-      seen.refsMade = gitState(appDir).refs.filter(
-        (r) => !(gitBefore?.refs ?? []).includes(r),
-      );
+      seen.refsMade = gitState(appDir).refs.filter((r) => !(gitBefore?.refs ?? []).includes(r));
     } catch {
       seen.refsMade = [];
     }
@@ -427,10 +307,7 @@ export async function driveExplore({
 }
 
 /** Whether an answer is the server asking for the selection's token (`409 stale-source no-token`), which the editor answers itself. */
-export const isTokenAsk = (a) =>
-  a?.status === 409 &&
-  a.body?.reason === "stale-source" &&
-  a.body?.why === "no-token";
+export const isTokenAsk = (a) => a?.status === 409 && a.body?.reason === "stale-source" && a.body?.why === "no-token";
 
 /** The last run card's failure as one line, after `lead`. */
 async function runFailure(page, lead) {
@@ -451,15 +328,7 @@ export async function runExplore(
   app,
   appDir,
   devUrl,
-  {
-    log = () => {},
-    timeoutMs = 240_000,
-    start = startInspa,
-    stop = stopInspa,
-    drive = driveExplore,
-    env = {},
-    diagDir = null,
-  } = {},
+  { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = driveExplore, env = {}, diagDir = null } = {},
 ) {
   const targets = exploreTargets(app);
   const before = snapshotSources(appDir);
@@ -487,8 +356,6 @@ export async function runExplore(
     restoreSources(appDir, before);
   }
   const verdict = judgeExplore(seen, targets);
-  log(
-    `${app.name}: ×3 and Pick ${verdict.ok ? "passed" : `FAILED (${verdict.error})`}`,
-  );
+  log(`${app.name}: ×3 and Pick ${verdict.ok ? "passed" : `FAILED (${verdict.error})`}`);
   return { ...verdict, seen };
 }

@@ -1,22 +1,11 @@
 // Unit tests of the real-world apps' ×3 and Pick stage (CP-7, #1796): lib/real-world-explore.mjs. No browser and no
 // inspa: the process and the browser driver are faked. The git parts run real git on a temp repository.
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import {
-  failureKind,
-  owningLane,
-  realWorldBugs,
-  renderRealWorldReport,
-} from "./compat/lib/real-world-run.mjs";
+import { failureKind, owningLane, realWorldBugs, renderRealWorldReport } from "./compat/lib/real-world-run.mjs";
 import {
   dropExploreRefs,
   exploreCell,
@@ -35,13 +24,11 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 let n = 0;
 
 const FILES = {
-  "examples/app/src/components/Counter.tsx":
-    "export function Counter() { return <button>+</button>; }\n",
+  "examples/app/src/components/Counter.tsx": "export function Counter() { return <button>+</button>; }\n",
   "examples/app/src/pages/index.astro": "---\n---\n<h1>Hi</h1>\n",
   "README.md": "monorepo\n",
 };
-const git = (cwd, ...args) =>
-  execFileSync("git", args, { cwd, encoding: "utf8" });
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
 /** A repository with the app in a folder of it (astro's shape), committed, as the harness's checkout is. */
 const repo = () => {
   const dir = join(tmp, `r${n++}`);
@@ -51,16 +38,7 @@ const repo = () => {
   }
   git(dir, "init", "-q");
   git(dir, "add", ".");
-  git(
-    dir,
-    "-c",
-    "user.name=t",
-    "-c",
-    "user.email=t@localhost",
-    "commit",
-    "-qm",
-    "pin",
-  );
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "pin");
   return { repoDir: dir, appDir: join(dir, "examples/app") };
 };
 
@@ -104,9 +82,7 @@ describe("isTokenAsk", () => {
         },
       }),
     ).toBe(true);
-    expect(
-      isTokenAsk({ status: 409, body: { reason: "stale-source", why: "rev" } }),
-    ).toBe(false);
+    expect(isTokenAsk({ status: 409, body: { reason: "stale-source", why: "rev" } })).toBe(false);
     expect(
       isTokenAsk({
         status: 500,
@@ -130,56 +106,30 @@ describe("judgeExplore", () => {
   });
   it.each([
     ["did not run", null, "did not run"],
-    [
-      "a driver error",
-      { ...good(), error: "the pick failed: Agent stopped" },
-      "the pick failed: Agent stopped",
-    ],
+    ["a driver error", { ...good(), error: "the pick failed: Agent stopped" }, "the pick failed: Agent stopped"],
     ["two option frames", { ...good(), options: 2 }, "2 option frames, not 3"],
-    [
-      "no file changed",
-      { ...good(), changedFiles: [] },
-      "the pick changed no file",
-    ],
-    [
-      "the wrong file",
-      { ...good(), changedFiles: ["src/App.tsx"] },
-      "the pick landed in src/App.tsx, not src/components/Counter.tsx",
-    ],
+    ["no file changed", { ...good(), changedFiles: [] }, "the pick changed no file"],
+    ["the wrong file", { ...good(), changedFiles: ["src/App.tsx"] }, "the pick landed in src/App.tsx, not src/components/Counter.tsx"],
     [
       "a stray file",
       { ...good(), changedFiles: [TARGETS.file, "src/App.tsx"] },
       "the pick also changed src/App.tsx (expected only src/components/Counter.tsx)",
     ],
-    [
-      "git sees more",
-      { ...good(), gitFiles: [TARGETS.file, "package.json"] },
-      "git status shows package.json besides src/components/Counter.tsx",
-    ],
-    [
-      "a ref left",
-      { ...good(), refsLeft: ["refs/inspa/explore/s1"] },
-      "explore refs left behind: refs/inspa/explore/s1",
-    ],
+    ["git sees more", { ...good(), gitFiles: [TARGETS.file, "package.json"] }, "git status shows package.json besides src/components/Counter.tsx"],
+    ["a ref left", { ...good(), refsLeft: ["refs/inspa/explore/s1"] }, "explore refs left behind: refs/inspa/explore/s1"],
   ])("fails on %s", (_, seen, error) => {
     expect(judgeExplore(seen, TARGETS)).toEqual({ ok: false, error });
   });
   it("cuts a long reason short in the report cell", () => {
     expect(exploreCell({ ok: true })).toBe("pass");
     expect(exploreCell(null)).toBe("–");
-    expect(
-      exploreCell({ ok: false, error: "x".repeat(200) }, { max: 10 }),
-    ).toBe(`**fail**: ${"x".repeat(9)}…`);
+    expect(exploreCell({ ok: false, error: "x".repeat(200) }, { max: 10 })).toBe(`**fail**: ${"x".repeat(9)}…`);
   });
 });
 
 describe("git", () => {
   it("reads porcelain -z paths, new path of a rename", () => {
-    expect(statusPaths(" M a.tsx\0?? b/c.tsx\0R  new.tsx\0old.tsx\0")).toEqual([
-      "a.tsx",
-      "b/c.tsx",
-      "new.tsx",
-    ]);
+    expect(statusPaths(" M a.tsx\0?? b/c.tsx\0R  new.tsx\0old.tsx\0")).toEqual(["a.tsx", "b/c.tsx", "new.tsx"]);
   });
   it("sees only the app folder's paths, relative to it, with what was already dirty left out", () => {
     const { repoDir, appDir } = repo();
@@ -191,28 +141,14 @@ describe("git", () => {
     writeFileSync(join(appDir, "src/New.tsx"), "x\n");
     mkdirSync(join(appDir, ".inspa"), { recursive: true });
     writeFileSync(join(appDir, ".inspa/state.json"), "{}");
-    expect(gitChanged(appDir, before).paths).toEqual([
-      "src/New.tsx",
-      "src/components/Counter.tsx",
-    ]);
+    expect(gitChanged(appDir, before).paths).toEqual(["src/New.tsx", "src/components/Counter.tsx"]);
   });
   it("counts a commit made on top of the starting HEAD", () => {
     const { appDir } = repo();
     const before = gitState(appDir);
     writeFileSync(join(appDir, "src/components/Counter.tsx"), "picked B\n");
-    git(
-      appDir,
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@localhost",
-      "commit",
-      "-qam",
-      "pick",
-    );
-    expect(gitChanged(appDir, before).paths).toEqual([
-      "src/components/Counter.tsx",
-    ]);
+    git(appDir, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qam", "pick");
+    expect(gitChanged(appDir, before).paths).toEqual(["src/components/Counter.tsx"]);
   });
   it("drops the explore refs the stage made and keeps the ones that were there", () => {
     const { appDir } = repo();
@@ -221,21 +157,10 @@ describe("git", () => {
     git(appDir, "update-ref", "refs/inspa/explore/s1", "HEAD");
     git(appDir, "update-ref", "refs/inspa/explore/s1-b", "HEAD");
     git(appDir, "update-ref", "refs/inspa/runs/r1", "HEAD");
-    expect(gitState(appDir).refs).toEqual([
-      "refs/inspa/explore/old",
-      "refs/inspa/explore/s1",
-      "refs/inspa/explore/s1-b",
-    ]);
+    expect(gitState(appDir).refs).toEqual(["refs/inspa/explore/old", "refs/inspa/explore/s1", "refs/inspa/explore/s1-b"]);
     expect(dropExploreRefs(appDir, before.refs)).toEqual([]);
     expect(gitState(appDir).refs).toEqual(["refs/inspa/explore/old"]);
-    expect(
-      git(
-        appDir,
-        "for-each-ref",
-        "--format=%(refname)",
-        "refs/inspa/runs",
-      ).trim(),
-    ).toBe("refs/inspa/runs/r1");
+    expect(git(appDir, "for-each-ref", "--format=%(refname)", "refs/inspa/runs").trim()).toBe("refs/inspa/runs/r1");
   });
 });
 
@@ -267,9 +192,7 @@ describe("runExplore", () => {
     });
     expect(stop).toHaveBeenCalledWith(child);
     expect(r.ok).toBe(true);
-    expect(
-      readFileSync(join(appDir, "src/components/Counter.tsx"), "utf8"),
-    ).toBe(FILES["examples/app/src/components/Counter.tsx"]);
+    expect(readFileSync(join(appDir, "src/components/Counter.tsx"), "utf8")).toBe(FILES["examples/app/src/components/Counter.tsx"]);
   });
   it("an inspa that does not start is a red stage, not a throw", async () => {
     const { appDir } = repo();
@@ -317,9 +240,7 @@ describe("a red ×3 in the nightly report and bugs", () => {
       stage: "explore",
       title: "compat real-world: demo failing on main",
     });
-    expect(bug.row).toContain(
-      "| **fail**: 1 option frames, not 3 | **fail** (product, explore):",
-    );
+    expect(bug.row).toContain("| **fail**: 1 option frames, not 3 | **fail** (product, explore):");
   });
   it("adds a ×3 Pick column and a total", () => {
     const report = renderRealWorldReport([
@@ -327,18 +248,11 @@ describe("a red ×3 in the nightly report and bugs", () => {
       record(judgeExplore({ ...good(), changedFiles: [] }, TARGETS), {
         name: "red",
       }),
-      record(
-        { ok: true },
-        { name: "no-canvas", canvas: null, prompts: null, explore: null },
-      ),
+      record({ ok: true }, { name: "no-canvas", canvas: null, prompts: null, explore: null }),
     ]);
     expect(report).toContain("| Canvas | Prompts | ×3 Pick | Outcome |");
-    expect(report).toContain(
-      "×3 Pick: 1/2 app(s) drew three options and landed B in the selected element's file only.",
-    );
-    expect(report).toContain(
-      "| selected pass; nothing selected pass | pass | pass |",
-    );
+    expect(report).toContain("×3 Pick: 1/2 app(s) drew three options and landed B in the selected element's file only.");
+    expect(report).toContain("| selected pass; nothing selected pass | pass | pass |");
     expect(report).toMatch(/\| no-canvas \|.*\| - \| - \| - \| pass \|/);
   });
 });
@@ -346,12 +260,8 @@ describe("a red ×3 in the nightly report and bugs", () => {
 describe("matrix.mjs", () => {
   it("--no-explore stops after the prompts, and only goes with --real-world", () => {
     expect(parseArgs(["--real-world", "all"]).explore).toBe(true);
-    expect(parseArgs(["--real-world", "all", "--no-explore"]).explore).toBe(
-      false,
-    );
-    expect(() => parseArgs(["--no-explore"])).toThrow(
-      /--no-explore only goes with --real-world/,
-    );
+    expect(parseArgs(["--real-world", "all", "--no-explore"]).explore).toBe(false);
+    expect(() => parseArgs(["--no-explore"])).toThrow(/--no-explore only goes with --real-world/);
   });
 
   // One app through realWorldMain with every process faked: ×3 runs only after both prompts passed, and its red makes
@@ -432,17 +342,13 @@ describe("matrix.mjs", () => {
     );
     expect(explore).toHaveBeenCalledTimes(1);
     expect(code).toBe(1);
-    const result = JSON.parse(
-      readFileSync(join(out, "real-world", "demo", "result.json"), "utf8"),
-    );
+    const result = JSON.parse(readFileSync(join(out, "real-world", "demo", "result.json"), "utf8"));
     expect(result.explore).toMatchObject({
       ok: false,
       error: "2 option frames, not 3",
     });
     expect(result.error).toBe("explore: 2 option frames, not 3");
-    const bugs = JSON.parse(
-      readFileSync(join(out, "real-world", "bugs.json"), "utf8"),
-    );
+    const bugs = JSON.parse(readFileSync(join(out, "real-world", "bugs.json"), "utf8"));
     expect(bugs[0]).toMatchObject({ lane: "engine", stage: "explore" });
   });
   it("runs ×3 after a red prompt too (a known prompt red must not hide ×3): the row stays red on the prompt", async () => {
@@ -474,20 +380,14 @@ describe("matrix.mjs", () => {
     );
     expect(explore).toHaveBeenCalledTimes(1);
     expect(code).toBe(1);
-    const result = JSON.parse(
-      readFileSync(join(red.out, "real-world", "demo", "result.json"), "utf8"),
-    );
+    const result = JSON.parse(readFileSync(join(red.out, "real-world", "demo", "result.json"), "utf8"));
     expect(result.explore).toMatchObject({ ok: true });
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/^prompt: /);
     expect(result.error).not.toMatch(/explore/);
-    const bugs = JSON.parse(
-      readFileSync(join(red.out, "real-world", "bugs.json"), "utf8"),
-    );
+    const bugs = JSON.parse(readFileSync(join(red.out, "real-world", "bugs.json"), "utf8"));
     expect(bugs[0]).toMatchObject({ lane: "engine", stage: "prompt" });
-    expect(
-      readFileSync(join(red.out, "real-world", "report.md"), "utf8"),
-    ).toMatch(/×3 Pick: 1\/1 app/);
+    expect(readFileSync(join(red.out, "real-world", "report.md"), "utf8")).toMatch(/×3 Pick: 1\/1 app/);
   });
   it("a red prompt and a red ×3 both show in the row's error", async () => {
     const explore = vi.fn(async () => ({
@@ -516,12 +416,8 @@ describe("matrix.mjs", () => {
       },
       red.deps,
     );
-    const result = JSON.parse(
-      readFileSync(join(red.out, "real-world", "demo", "result.json"), "utf8"),
-    );
-    expect(result.error).toMatch(
-      /^prompt: .*; explore: the pick changed no file$/,
-    );
+    const result = JSON.parse(readFileSync(join(red.out, "real-world", "demo", "result.json"), "utf8"));
+    expect(result.error).toMatch(/^prompt: .*; explore: the pick changed no file$/);
   });
   it("a throw from ×3 after a red prompt keeps both", async () => {
     const explore = vi.fn(async () => {
@@ -548,17 +444,13 @@ describe("matrix.mjs", () => {
       },
       red.deps,
     );
-    const result = JSON.parse(
-      readFileSync(join(red.out, "real-world", "demo", "result.json"), "utf8"),
-    );
+    const result = JSON.parse(readFileSync(join(red.out, "real-world", "demo", "result.json"), "utf8"));
     expect(result.explore).toMatchObject({
       ok: false,
       error: "inspa: browser closed",
     });
     expect(result.prompts.ok).toBe(false);
-    expect(result.error).toMatch(
-      /^prompt: .*; explore: inspa: browser closed$/,
-    );
+    expect(result.error).toMatch(/^prompt: .*; explore: inspa: browser closed$/);
   });
   it("skips ×3 with --no-explore", async () => {
     const explore = vi.fn(async () => ({ ok: true, error: null, seen: {} }));
