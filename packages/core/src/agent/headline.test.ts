@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeHeadline } from "./fake.js";
 import { headlineFrom, MAX_HEADLINE, splitHeadline } from "@inspa/agents";
-import type { EditTask } from "./types.js";
+import type { EditTask } from "@inspa/agents";
 
 describe("headlines (#334)", () => {
   it("splits a `Headline:` first line off the agent's reply", () => {
@@ -31,8 +31,8 @@ describe("headlines (#334)", () => {
     expect(fakeHeadline({ ...base, direction: { name: "Warm", changes: [] } }, "New background colour on the selected element")).toBe(
       "Warm: new background colour on the selected element",
     );
-    expect(
-      fakeHeadline({ ...base, context: { ...base.context, also: [{ target: { file: "src/B.tsx", line: 2 } }] } }, "Restyled the selected element"),
-    ).toBe("Restyled the selected element (+1 more)");
+    expect(fakeHeadline({ ...base, context: { ...base.context, also: [{ target: { file: "src/B.tsx", line: 2 } }] } }, "Restyled the selected element")).toBe(
+      "Restyled the selected element (+1 more)",
+    );
   });
 });

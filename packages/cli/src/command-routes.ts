@@ -110,6 +110,18 @@ export function commandRoute<C extends Command>(
  * as GET. A throw from `run` is a 500 with its message, as the read routes have always answered.
  */
 export function commandRead(command: Command, opts: Pick<CommandRouteOptions, "before">, run: (c: Context<NodeEnv>) => unknown): CommandRoute {
+  return commandReadReply(command, opts, async (c) => [200, await run(c)]);
+}
+
+/**
+ * {@link commandRead} for a read that answers its own status: `run` gives the whole reply (a 400 for a query the
+ * route refuses in its own words). A throw from `run`, or a rejection, is still a 500 with its message.
+ */
+export function commandReadReply(
+  command: Command,
+  opts: Pick<CommandRouteOptions, "before">,
+  run: (c: Context<NodeEnv>) => CommandReply | Promise<CommandReply>,
+): CommandRoute {
   return {
     command,
     methods: [command.method, ...(command.method === "GET" ? ["HEAD"] : [])],
@@ -117,7 +129,7 @@ export function commandRead(command: Command, opts: Pick<CommandRouteOptions, "b
       const refused = opts.before?.();
       if (refused) return refused;
       try {
-        return [200, await run(c)];
+        return await run(c);
       } catch (e) {
         return [500, { error: (e as Error).message }];
       }
@@ -147,7 +159,7 @@ export interface ProjectCommandsContext {
   projectRoot?: string;
 }
 
-const NO_PROJECT: CommandReply = [404, { error: "no project root" }];
+export const NO_PROJECT: CommandReply = [404, { error: "no project root" }];
 
 /** Agent settings (#524): what is saved, what each run uses (env wins), and the provider/model lists. */
 export function settingsBody(projectRoot: string) {

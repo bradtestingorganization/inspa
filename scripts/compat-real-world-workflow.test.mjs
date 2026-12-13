@@ -20,7 +20,13 @@ const fresh = () => {
 };
 
 const yml = readFileSync(join(PRODUCT, ".github", "workflows", "compat-real-world.yml"), "utf8").replaceAll("\r\n", "\n");
-const job = (name) => yml.slice(yml.indexOf(`\n  ${name}:\n`), name === "apps" ? yml.indexOf("\n  notify:\n") : undefined);
+/** One job's text, from its id to the next job's (or the end). */
+const job = (name) => {
+  const start = yml.indexOf(`\n  ${name}:\n`, yml.indexOf("\njobs:\n"));
+  expect(start, `no job "${name}"`).toBeGreaterThan(-1);
+  const next = yml.slice(start + 1).search(/\n {2}[a-z_-]+:\n/);
+  return next === -1 ? yml.slice(start) : yml.slice(start, start + 1 + next);
+};
 
 /** One step's script, as the runner gets it. */
 const stepScript = (name) => {
@@ -34,14 +40,18 @@ const stepScript = (name) => {
   return out.join("\n");
 };
 
-/** Runs a step's script under bash, with a stand-in gh first on the PATH that logs its arguments and answers from `answers`. */
-const runStep = (name, { env = {}, answers = [] } = {}) =>
+/**
+ * Runs a step's script under bash, with a stand-in gh first on the PATH that logs its arguments and answers from `answers`,
+ * and any other stand-in commands in `bins` (name: script body).
+ */
+const runStep = (name, { env = {}, answers = [], bins = {} } = {}) =>
   new Promise((done) => {
     const dir = fresh();
     mkdirSync(join(dir, "bin"));
     const log = join(dir, "gh.log");
     const cases = answers.map(([pattern, body]) => `  *${JSON.stringify(pattern)}*) ${body} ;;`).join("\n");
     writeFileSync(join(dir, "bin", "gh"), `#!/bin/bash\necho "gh $*" >> "${log}"\ncase "$*" in\n${cases}\n  *) exit 1 ;;\nesac\n`, { mode: 0o755 });
+    for (const [bin, body] of Object.entries(bins)) writeFileSync(join(dir, "bin", bin), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
     const files = { GITHUB_OUTPUT: join(dir, "output"), GITHUB_ENV: join(dir, "env"), GITHUB_STEP_SUMMARY: join(dir, "summary.md") };
     const child = spawn("bash", ["-e", "-c", stepScript(name)], {
       env: {
@@ -67,13 +77,14 @@ const runStep = (name, { env = {}, answers = [] } = {}) =>
 
 describe("the real-world workflow", () => {
   it("runs on a schedule and on demand on GitHub's hosted runners, one run at a time, with time limits, and not in ci", () => {
-    // Weekly since #1132 (docs/company.md, CI targets), with a comment line saying why.
-    expect(yml).toMatch(/schedule:\n(\s+#.*\n)*\s+- cron: "\d+ \d+ \* \* 0"/);
+    // Daily, with a comment line saying why; the `when` job keeps it weekly outside a release (#1523, docs/company.md, CI targets).
+    expect(yml).toMatch(/schedule:\n(\s+#.*\n)+\s+- cron: "\d+ \d+ \* \* \*"\n/);
     expect(yml).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+apps:\n[\s\S]+?default: "all"/);
     expect(yml).not.toMatch(/\n\s+(push|pull_request|pull_request_target|merge_group):/);
     expect(yml).toMatch(/concurrency:\n\s+group: compat-real-world\n\s+cancel-in-progress: false/);
-    expect(yml.match(/runs-on: ubuntu-latest/g)).toHaveLength(2);
+    expect(yml.match(/runs-on: ubuntu-latest/g)).toHaveLength(3);
     expect(yml).not.toMatch(/self-hosted|strategy:/);
+    expect(Number(/timeout-minutes: (\d+)/.exec(job("when"))[1])).toBeLessThanOrEqual(5);
     expect(Number(/timeout-minutes: (\d+)/.exec(job("apps"))[1])).toBeLessThanOrEqual(360);
     expect(Number(/timeout-minutes: (\d+)/.exec(job("notify"))[1])).toBeLessThanOrEqual(15);
     // Never a check that a PR or the merge train waits on.
@@ -89,8 +100,8 @@ describe("the real-world workflow", () => {
         .filter((l) => /^\S/.test(l) && !l.startsWith("#"))
         .map((l) => l.split(":")[0]),
     ).toEqual(["name", "run-name", "on", "permissions", "concurrency", "jobs"]);
-    // The keys one level in that open a block: the two triggers, then the two jobs.
-    expect([...yml.matchAll(/^ {2}([a-z_-]+):$/gm)].map((m) => m[1])).toEqual(["schedule", "workflow_dispatch", "apps", "notify"]);
+    // The keys one level in that open a block: the two triggers, then the three jobs.
+    expect([...yml.matchAll(/^ {2}([a-z_-]+):$/gm)].map((m) => m[1])).toEqual(["schedule", "workflow_dispatch", "when", "apps", "notify"]);
     for (const line of yml.split("\n")) if (line.trim() && !line.trim().startsWith("#")) expect(line.search(/\S/) % 2, line).toBe(0);
   });
 
@@ -113,8 +124,9 @@ describe("the real-world workflow", () => {
     const scripts = yml
       .split(/\n\s+run: \|\n/)
       .slice(1)
-      .map((block) => block.split(/\n\s+- (?:name|uses):/)[0]);
-    expect(scripts.length).toBe(5);
+      // A script ends at the next step, or at the next job.
+      .map((block) => block.split(/\n\s+- (?:name|uses):|\n {2}[a-z_-]+:\n/)[0]);
+    expect(scripts.length).toBe(6);
     expect(yml.match(/\n\s+(?:- )?run: [^|\n].*/g)).toHaveLength(1);
     for (const script of scripts) expect(script).not.toMatch(/\$\{\{/);
     for (const line of yml.match(/\n\s+(?:- )?run: [^|\n].*/g) ?? []) expect(line).not.toMatch(/\$\{\{/);
@@ -128,7 +140,37 @@ describe("the real-world workflow", () => {
     expect(job("notify")).not.toMatch(/^\s+(node|npm|npx|sh|bash) /m);
     expect(yml).not.toMatch(/secrets\.|gh (issue|pr) |graphql/);
     expect(job("notify").match(/repos\/(?!\$GITHUB_REPOSITORY\/)/g)).toBeNull();
+    // `when` only reads issues, and runs nothing from the checkout.
+    expect(job("when")).toMatch(/permissions:\n\s+issues: read\n\s+outputs:/);
+    expect(job("when")).not.toMatch(/:\s*write\b|actions\/checkout|^\s+(node|npm|npx|sh|bash) /m);
+    expect(job("when").match(/repos\/(?!\$GITHUB_REPOSITORY\/)/g)).toBeNull();
   });
+
+  it("runs on Sundays, on demand, and on other days only while a release is being cut (#1523)", async () => {
+    // The apps job waits on `when` and runs only on its yes.
+    expect(job("apps")).toMatch(/^\n {2}apps:\n {4}needs: when\n {4}if: needs\.when\.outputs\.go == 'true'\n/);
+    expect(job("when")).toMatch(/\n {6}go: \$\{\{ steps\.when\.outputs\.go \}\}\n/);
+    expect(job("when")).toMatch(/RELEASE_LABEL: v1-push\n/);
+    const step = "weekly, or daily while a release is being cut";
+    const env = { EVENT: "schedule", RELEASE_LABEL: "v1-push" };
+    const day = (n) => ({ date: `[ "$*" = "-u +%u" ] && echo ${n}` });
+    const listed = (body) => [["issues?state=open&labels=v1-push&per_page=1 --jq length", body]];
+    const cases = [
+      ["on demand, any day", { env: { ...env, EVENT: "workflow_dispatch" }, bins: day(3) }, "true", /on demand/, 0],
+      ["a Sunday", { env, bins: day(7) }, "true", /weekly run \(Sunday\)/, 0],
+      ["a Wednesday in a release", { env, bins: day(3), answers: listed("echo 1") }, "true", /a release is being cut/, 1],
+      ["a Wednesday with no release", { env, bins: day(3), answers: listed("echo 0") }, "false", /skipped: not Sunday, and no open `v1-push` issue/, 1],
+      ["a Wednesday GitHub can't answer", { env, bins: day(3), answers: listed("exit 1") }, "true", /could not be read/, 1],
+    ];
+    for (const [what, opts, run, why, calls] of cases) {
+      const r = await runStep(step, opts);
+      expect(r.code, `${what}: ${r.err}`).toBe(0);
+      expect(r.out, what).toBe(`go=${run}\n`);
+      expect(r.summary, what).toMatch(why);
+      expect(r.log.trim() ? r.log.trim().split("\n") : [], what).toHaveLength(calls);
+      if (calls) expect(r.log, what).toMatch(/^gh api repos\/o\/r\/issues\?state=open&labels=v1-push&per_page=1 --jq length\n$/);
+    }
+  }, 30_000);
 
   it("calls the matrix the way it is written, and execs it so a cancel reaches it", () => {
     const apps = stepScript("the apps");

@@ -31,7 +31,9 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
 - red tests (with --reds): reads the log of every failed e2e shard and lists each failing Playwright test with the
   number of distinct branches it failed on. A test that failed on MAIN_RED_BRANCHES or more unrelated branches in the
   window is marked likely main-red (broken on main, or a flake every PR hits), not the PR's own change; those runs are
-  counted, so the share of e2e reds that main causes is one number.
+  counted, so the share of e2e reds that main causes is one number. Also, every red `check` by the step it first
+  failed in (#1802: format, lint and build reds are what board.py pr-open's local gate stops before a push), so the
+  gate's effect is one line: `check reds by step`.
 
 - merge-check (with --merge-check): the runs of merge-check.yml (board.py pr-merge's one-job `check` of main plus a
   PR, #402) in the window, the biggest runner cost outside PR runs. Runs, outcomes and minutes (run start to end: one
@@ -47,10 +49,18 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   caught a real break needs no manual log reading. Merge-check runs per merged PR (#1642): the window's runs over the
   PRs merged in it (closed pulls, newest updated first, read until one was updated before the window), and how many
   of those merged PRs any run checked, and in a batch run: what batching first checks (#1642) saves shows up here.
+  Queued-to-start (#1871): per run that got a runner (green or red), the minutes from its dispatch (created_at) to
+  its start: with --jobs, its job's started_at (one jobs call per such run: the runner wait); without, the run's
+  run_started_at (only the wait in merge-check.yml's concurrency group, which holds one waiting run). Cancelled as
+  stale: cancelled runs whose main sha (from the run-name) is not the one the next run dispatched after it was on,
+  i.e. main had moved before it finished; board.py pr-merge cancels such runs while they wait (#1871).
 
 - runner-minutes (with --runner-minutes [--max-runs 150], #1522; one jobs call per run, newest runs first): the minutes each job held a runner (started_at -> completed_at of
   every job of the run's latest attempt), summed per ci.yml PR run (p50/p75/total) and per workflow over every
-  workflow's completed runs in the window (all events), with ci.yml PR runs' share of the total. On full-suite PR runs
+  workflow's completed runs in the window, split by event (#1801), with ci.yml PR runs' share of the total. Per
+  workflow and event, and over all: runner-minutes per hour of the span read (first job start to last job end), job
+  queue wait p50/p75 (each job's created_at -> started_at, jobs that got a runner), and the peak number of jobs
+  holding a runner at once (the concurrency limit PRs queue behind) with when it began. On full-suite PR runs
   (all four e2e shards did work and ended green) the slowest shard over the mean shard: the e2e critical path that
   e2e/shards.mjs balances by e2e/durations.json.
 - merge groups (with --merge-group, #1737): ci.yml's `merge_group` runs created in the window, any status (one list
@@ -108,7 +118,10 @@ SUMMARY_TEST = re.compile(r"^\S+Z\s+\[[^\]]+\] › (\S+?):\d+:\d+ › (.*?)[\s�
 # (✘ for a failed attempt, a retry included; a skipped test, "-", has no duration).
 TEST_LINE = re.compile(r"^\S+Z\s+[✓✘]\s+\d+ \[[^\]]+\] › (e2e/[\w.-]+\.spec\.ts):\d+:\d+ › .*\((\d+(?:\.\d+)?)(ms|s|m)\)\s*$")
 TEST_UNIT = {"ms": 0.001, "s": 1.0, "m": 60.0}
-E2E_SHARDS = [f"{board.E2E} ({i})" for i in range(1, 5)]  # ci.yml's 4 shards (#1687: only planned ones start)
+E2E_SHARDS = [f"{board.E2E} ({i})" for i in range(1, 7)]  # ci.yml's 6 shards (#1687: only planned ones start)
+# A full-suite PR run's shard count: 4 until #1522 part 4, 6 since. A selective plan stops below half the suite, so
+# at most 5 shards (e2e/affected.mjs CI_PER_SHARD), and 6 green shards is always the whole suite.
+FULL_SUITE_SHARDS = (4, 6)
 CI_JOBS = [*board.REQUIRED_CHECKS, *E2E_SHARDS]  # ci.yml's jobs on a PR (#1687: the shards are no longer required by name)
 
 
@@ -359,12 +372,37 @@ def red_tests(failed: list[tuple[dict, dict, set[str]]], main_failed: list[tuple
     }
 
 
+def check_red_steps(runs: list[dict], jobs: dict[int, list[dict]]) -> dict:
+    """#1802: each red `check` job of the window's runs by its first failed step (GitHub names an unnamed step `Run
+    <command>`). A check-stopped run (#1606) counts too: its job ends `cancelled`, its failed step stays `failure`.
+    A check that failed with no failed step (a timeout, a runner lost) is `no failed step`."""
+    by_step: dict[str, int] = {}
+    for r in runs:
+        for j in jobs.get(r["id"]) or []:
+            if j.get("name") != "check" or not check_failed([j]):
+                continue
+            step = next((st.get("name") for st in j.get("steps") or [] if st.get("conclusion") == "failure"), None)
+            key = step or "no failed step"
+            by_step[key] = by_step.get(key, 0) + 1
+    return {"check_red_runs": sum(by_step.values()),
+            "by_step": dict(sorted(by_step.items(), key=lambda kv: (-kv[1], kv[0])))}
+
+
+def render_check_steps(c: dict) -> str:
+    if not c["check_red_runs"]:
+        return "check reds by step: none"
+    return f"check reds by step ({c['check_red_runs']} red check jobs): " + ", ".join(
+        f"{step} {n}" for step, n in c["by_step"].items())
+
+
 def render_reds(r: dict, top: int = 15) -> str:
     lines = [f"e2e-red runs: {r['e2e_red_runs']}; failed only on likely main-red tests (each seen on "
              f">= {MAIN_RED_BRANCHES} branches): {r['e2e_red_runs_only_main_red']}"
              + (f"; main-e2e red runs on main: {r['main_red_runs']}" if r.get("main_red_runs") else "")
              + (f"; {r['unparsed_jobs']} failed jobs with no test line (setup or timeout)"
                 if r["unparsed_jobs"] else "")]
+    if r.get("check_steps"):
+        lines.insert(0, render_check_steps(r["check_steps"]))
     for t in r["tests"][:top]:
         mark = "main-red " if t["main_red"] else ""
         on_main = f", {t['main_fails']} on main" if t.get("main_fails") else ""
@@ -535,38 +573,85 @@ def spec_durations(logs: list[str]) -> dict[str, float]:
 
 def job_minutes(js: list[dict]) -> float:
     """The runner-minutes of one run: every job's started_at -> completed_at (a skipped shard counts its seconds)."""
-    return sum(m for m in (minutes(j.get("started_at"), j.get("completed_at")) for j in js) if m is not None)
+    # A job skipped before a runner can end a second before it "started": never below 0.
+    return sum(max(0.0, m) for m in (minutes(j.get("started_at"), j.get("completed_at")) for j in js) if m is not None)
 
 
 def shard_balance(js: list[dict]) -> dict | None:
-    """The e2e shards of a full-suite run (every one of E2E_SHARDS did work and ended green): their minutes, the
+    """The e2e shards of a full-suite run (4 or 6 shards, FULL_SUITE_SHARDS, all did work and ended green): their minutes, the
     slowest and the slowest over the mean. None for any other run (an affected-only plan, a red or missing shard)."""
     shards = {j.get("name"): j for j in js if j.get("name") in E2E_SHARDS}
     mins = [minutes(j.get("started_at"), j.get("completed_at")) for j in shards.values()
             if j.get("conclusion") == "success"]
     mins = [m for m in mins if m is not None and m * 60 > SKIP_SECONDS]
-    if len(shards) != len(E2E_SHARDS) or len(mins) != len(E2E_SHARDS):
+    if len(shards) not in FULL_SUITE_SHARDS or len(mins) != len(shards):
         return None
     mean = sum(mins) / len(mins)
     return {"shards": sorted(round(m, 1) for m in mins), "max": max(mins), "ratio": max(mins) / mean}
 
 
+def held_runner(j: dict) -> bool:
+    """A job that got a runner: it has steps and both ends (one cancelled or skipped before a runner has no steps)."""
+    return bool(j.get("steps")) and bool(j.get("started_at")) and bool(j.get("completed_at"))
+
+
+def queue_minutes(j: dict) -> float | None:
+    """How long one job waited for a runner: created_at -> started_at, for a job that got one (else None)."""
+    return minutes(j.get("created_at"), j.get("started_at")) if held_runner(j) else None
+
+
+def peak_concurrency(js: list[dict]) -> tuple[int, str | None]:
+    """The most jobs that held a runner at once over `js` (any runs), and when that peak began."""
+    events = []
+    for j in js:
+        if held_runner(j):
+            events += [(ts(j["started_at"]), 1), (ts(j["completed_at"]), -1)]
+    now = peak = 0
+    at = None
+    for t, d in sorted(events, key=lambda e: (e[0], e[1])):  # an end at t frees its runner before a start at t
+        now += d
+        if now > peak:
+            peak, at = now, t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return peak, at
+
+
 def runner_minutes(pr_runs: list[dict], pr_jobs: dict[int, list[dict]], all_runs: list[dict],
                    all_jobs: dict[int, list[dict]]) -> dict:
-    """Runner-minutes per ci.yml PR run (`pr_runs`, any conclusion, jobs in `pr_jobs`) and per workflow (`all_runs`
-    of every workflow and event, jobs in `all_jobs`), and the shard balance of the full-suite PR runs."""
+    """Runner-minutes per ci.yml PR run (`pr_runs`, any conclusion, jobs in `pr_jobs`) and per workflow and event
+    (`all_runs` of every workflow and event, jobs in `all_jobs`), each one's job queue wait and runner-minutes per
+    hour of the span read, the peak concurrent jobs, and the shard balance of the full-suite PR runs."""
     per_run = [job_minutes(pr_jobs[r["id"]]) for r in pr_runs if r["id"] in pr_jobs]
     wf: dict[str, list[float]] = {}
+    waits: dict[str, list[float]] = {}
+    read: list[dict] = []
     for r in all_runs:
         if r["id"] in all_jobs:
-            wf.setdefault(r.get("name") or r.get("path") or "?", []).append(job_minutes(all_jobs[r["id"]]))
+            js = all_jobs[r["id"]]
+            read += js
+            # The workflow file, not the run's name: merge-check and compat name each run after its inputs.
+            path = r.get("path") or ""
+            key = os.path.basename(path).rsplit(".", 1)[0] if path else (r.get("name") or "?")
+            key = f"{key} ({r['event']})" if r.get("event") else key
+            wf.setdefault(key, []).append(job_minutes(js))
+            waits.setdefault(key, []).extend(w for w in map(queue_minutes, js) if w is not None)
     total = sum(sum(v) for v in wf.values())
+    held = [j for j in read if held_runner(j)]
+    span = (minutes(min(j["started_at"] for j in held), max(j["completed_at"] for j in held)) or 0) if held else 0
+    hours = span / 60 if span else None
+    peak, peak_at = peak_concurrency(read)
+    all_waits = [w for v in waits.values() for w in v]
     full = [b for b in (shard_balance(pr_jobs[r["id"]]) for r in pr_runs if r["id"] in pr_jobs) if b]
     ratios, slowest = [b["ratio"] for b in full], [b["max"] for b in full]
     return {
         "pr_runs": len(per_run), "pr_run_p50": pct(per_run, 50), "pr_run_p75": pct(per_run, 75),
         "pr_total": sum(per_run), "pr_share": sum(per_run) / total if total else None, "total": total,
-        "workflows": {k: {"runs": len(v), "minutes": round(sum(v), 1), "per_run_p50": pct(v, 50)}
+        "hours": round(hours, 2) if hours else None,
+        "per_hour": round(total / hours, 1) if hours else None,
+        "queue_p50": pct(all_waits, 50), "queue_p75": pct(all_waits, 75),
+        "peak_jobs": peak, "peak_at": peak_at,
+        "workflows": {k: {"runs": len(v), "minutes": round(sum(v), 1), "per_run_p50": pct(v, 50),
+                          "per_hour": round(sum(v) / hours, 1) if hours else None,
+                          "queue_p50": pct(waits[k], 50), "queue_p75": pct(waits[k], 75)}
                       for k, v in sorted(wf.items(), key=lambda kv: -sum(kv[1]))},
         "full_suite_runs": len(full), "shard_ratio_p50": pct(ratios, 50), "shard_ratio_max": max(ratios, default=None),
         "slowest_shard_p50": pct(slowest, 50), "slowest_shard_max": max(slowest, default=None),
@@ -577,11 +662,16 @@ def runner_minutes(pr_runs: list[dict], pr_jobs: dict[int, list[dict]], all_runs
 def render_runner_minutes(m: dict) -> str:
     share = "-" if m["pr_share"] is None else f"{100 * m['pr_share']:.0f}%"
     lines = [f"runner-minutes per ci.yml PR run: p50 {fmt(m['pr_run_p50'])}, p75 {fmt(m['pr_run_p75'])} over "
-             f"{m['pr_runs']} runs ({fmt(m['pr_total'])}, {share} of all workflows' {fmt(m['total'])})"]
+             f"{m['pr_runs']} runs ({fmt(m['pr_total'])}, {share} of all workflows' {fmt(m['total'])})",
+             f"all workflows: {fmt(m['per_hour'], '')} runner-minutes per hour over {fmt(m['hours'], ' h')} read; "
+             f"job queue wait p50 {fmt(m['queue_p50'])}, p75 {fmt(m['queue_p75'])}; peak {m['peak_jobs']} jobs "
+             f"at once ({m['peak_at'] or '-'})",
+             "  workflow (event): runs, runner-minutes, per hour, per run p50, job queue wait p50/p75"]
     for k, v in m["workflows"].items():
-        lines.append(f"  {k}: {v['runs']} runs, {fmt(v['minutes'])} (p50 {fmt(v['per_run_p50'])} per run)")
+        lines.append(f"  {k}: {v['runs']} runs, {fmt(v['minutes'])}, {fmt(v['per_hour'], '/h')}, "
+                     f"p50 {fmt(v['per_run_p50'])} per run, queue {fmt(v['queue_p50'], '')}/{fmt(v['queue_p75'])}")
     r = lambda v: "-" if v is None else f"{v:.2f}x"  # noqa: E731
-    lines.append(f"full-suite PR runs (4 green e2e shards): {m['full_suite_runs']}; slowest/mean shard p50 "
+    lines.append(f"full-suite PR runs (4 or 6 green e2e shards): {m['full_suite_runs']}; slowest/mean shard p50 "
                  f"{r(m['shard_ratio_p50'])}, max {r(m['shard_ratio_max'])}; slowest shard p50 "
                  f"{fmt(m['slowest_shard_p50'])}, max {fmt(m['slowest_shard_max'])}")
     for shards in m["full_suite_shards"][-5:]:
@@ -615,11 +705,12 @@ def red_kind(step: str | None) -> str:
 
 
 def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None,
-                red_tests: dict[int, list[str]] | None = None, merged: list[int] | None = None) -> dict:
+                red_tests: dict[int, list[str]] | None = None, merged: list[int] | None = None,
+                job_starts: dict[int, str] | None = None) -> dict:
     """The merge-check numbers for `runs` (merge-check.yml workflow_dispatch runs, any order), `red_steps` (red run
     id -> the name of its failing step, None when no step failed, e.g. a timeout), `red_tests` (red run id -> the
     tests that failed in it, for `check` reds) and `merged` (the PR numbers merged in the window, None when not
-    read): see the module doc."""
+    read), `job_starts` (run id -> its job's started_at, with --jobs; None: run_started_at): see the module doc."""
     red_steps, red_tests = red_steps or {}, red_tests or {}
     check_reds: list[dict] = []
     reds = {"first": {"stale": 0, "conflict": 0, "check": 0}, "recheck": {"stale": 0, "conflict": 0, "check": 0}}
@@ -666,6 +757,18 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
     dist: dict[int, int] = {}
     for k in per_pr.values():
         dist[k] = dist.get(k, 0) + 1
+    by_time = sorted(runs, key=lambda r: (r.get("created_at") or "", r.get("id") or 0))
+    waits = [w for w in (minutes(r.get("created_at"), (job_starts or {}).get(r["id"]) if job_starts is not None
+                                 else r.get("run_started_at")) for r in done) if w is not None]
+    stale = 0
+    for i, r in enumerate(by_time):
+        if r.get("conclusion") != "cancelled":
+            continue
+        base = board.CHECK_BASE.match(r.get("display_title") or "")
+        nxt = next((board.CHECK_BASE.match(x.get("display_title") or "") for x in by_time[i + 1:]
+                    if board.CHECK_BASE.match(x.get("display_title") or "")), None)
+        if base and nxt and nxt.group(1) != base.group(1):
+            stale += 1
     landed = {str(n) for n in merged or []}
     per_merged = None
     if merged is not None:
@@ -682,6 +785,9 @@ def merge_check(runs: list[dict], red_steps: dict[int, str | None] | None = None
         "reds_by_kind": reds,
         "check_reds": check_reds,
         "per_merged_pr": per_merged,
+        "queued_to_start": {"runs": len(waits), "p50": pct(waits, 50), "p75": pct(waits, 75),
+                            "to": "job start" if job_starts is not None else "run start"},
+        "cancelled_stale": stale,
     }
 
 
@@ -696,7 +802,14 @@ def render_merge_check(m: dict) -> str:
         f"rechecks after a green (every PR in the run already had a green merge-check): {m['rechecks_after_green']} "
         f"runs ({share}), {fmt(m['rechecks_after_green_minutes'])}; {ro['success']} green, {ro['failure']} red, "
         f"{ro['cancelled']} cancelled",
-    ] + ([] if not m.get("per_merged_pr") else [
+    ] + ([] if "queued_to_start" not in m else [
+        "queued to start ({to}; {runs} runs that got a runner): p50 {p50}, p75 {p75}; cancelled as stale (main moved "
+        "before it finished): {stale} of {c} cancelled".format(
+            p50=fmt(m["queued_to_start"]["p50"]), p75=fmt(m["queued_to_start"]["p75"]), stale=m["cancelled_stale"],
+            c=o["cancelled"], to=m["queued_to_start"]["to"]
+            + ("" if m["queued_to_start"]["to"] == "job start" else ", concurrency wait only: --jobs for the runner"),
+            runs=m["queued_to_start"]["runs"])
+    ]) + ([] if not m.get("per_merged_pr") else [
         "merge-check runs per merged PR: {r} ({runs} runs, {merged} PRs merged; {checked} of them checked in a run, "
         "{batched} in a batch)".format(r=m["per_merged_pr"]["runs_per_merged"] if m["per_merged_pr"]["merged"] else "-",
                                        runs=m["runs"], **m["per_merged_pr"])
@@ -858,7 +971,7 @@ def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None, u
                  if r.get("conclusion") == "failure" and r.get("head_branch") == "main"]
     on_main = [(r, j, failed_tests(board.job_log(j["id"])))
                for r in main_runs for j in red_e2e_jobs(fetch_jobs(r["id"]))]
-    return red_tests(failed, on_main, lane)
+    return {**red_tests(failed, on_main, lane), "check_steps": check_red_steps(runs, jobs)}
 
 
 def test_lane():
@@ -881,7 +994,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jobs", action="store_true",
                     help="also read each green run's jobs (one call per run; red and cancelled runs' are always read)")
     ap.add_argument("--reds", action="store_true",
-                    help="also read each failed e2e shard's log, rank its failing tests by branches (implies --jobs)")
+                    help="also read each failed e2e shard's log, rank its failing tests by branches, and count red check jobs by "
+                         "their failed step (implies --jobs)")
     ap.add_argument("--lanes", action="store_true",
                     help="with --reds: name each red test's owning lane (docs/ownership.md, e2e/affected.mjs)")
     ap.add_argument("--merge-check", action="store_true",
@@ -938,11 +1052,16 @@ def main(argv: list[str] | None = None) -> int:
         text += "\n" + render_reds(m["reds"])
     if a.merge_check:
         mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch", until=until)
-        failed = {r["id"]: failing_job(fetch_jobs(r["id"])) for r in mc if r.get("conclusion") == "failure"}
+        # #1871: with --jobs, each run that got a runner is read once (for its job's start: the runner wait), reds too.
+        js = {r["id"]: fetch_jobs(r["id"]) for r in mc
+              if r.get("conclusion") == "failure" or (a.jobs and r.get("conclusion") == "success")}
+        failed = {r["id"]: failing_job(js[r["id"]]) for r in mc if r.get("conclusion") == "failure"}
         steps = {rid: step for rid, (_, step) in failed.items()}
         tests = {rid: vitest_failures(board.job_log(jid)) for rid, (jid, step) in failed.items()
                  if jid and red_kind(step) == "check"}
-        m["merge_check"] = merge_check(mc, steps, tests, fetch_merged(since, until=until))
+        starts = {rid: min((j["started_at"] for j in jl if j.get("started_at")), default=None)
+                  for rid, jl in js.items()} if a.jobs else None
+        m["merge_check"] = merge_check(mc, steps, tests, fetch_merged(since, until=until), starts)
         text += "\n" + render_merge_check(m["merge_check"])
     if a.runner_minutes:
         # Bounded REST use: one jobs call per run, for the newest --max-runs runs only (the shared token's quota is

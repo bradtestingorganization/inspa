@@ -12,6 +12,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { discoverTokens, loadConfig } from "./context.js";
 import { scanJsonTokens } from "./edit/token-json.js";
+import { tokenSourceFinder } from "./edit/token-source.js";
+import { generatedReason } from "./token-generated.js";
 import { isTailwindV4Css } from "./tailwind-tokens.js";
 import { refsInText, tokenSourceFiles } from "./token-refs.js";
 import { BASE_MODE, scanCssTokenDeclarations } from "./token-themes.js";
@@ -27,6 +29,10 @@ export interface TokenDefinition {
   mode: string;
   value: string;
   format: TokenFormat;
+  /** TK-4 (#1693): this file is generated, from that tokens source; an edit goes there (and is spliced back here). */
+  generatedFrom?: string;
+  /** Whether an edit of this definition can be written, and if not, why (a generated file with no source). */
+  editable: true | { reason: string };
 }
 
 /** One line that uses a token (not a definition). */
@@ -76,7 +82,9 @@ function formatOf(file: string, text: string): TokenFormat {
 
 /** Every token of the project at `root`, one entry each (see the module comment). */
 export function readTokenModel(root: string, opts: { usages?: boolean } = {}): TokenModelEntry[] {
-  const set = discoverTokens(root, loadConfig(root));
+  const config = loadConfig(root);
+  const set = discoverTokens(root, config);
+  const sourceOf = tokenSourceFinder(root, config, set.files);
   const defs = new Map<string, TokenDefinition[]>();
   const formats = new Map<string, TokenFormat>();
   const names = new Set(set.tokens.map((t) => t.name));
@@ -99,15 +107,23 @@ export function readTokenModel(root: string, opts: { usages?: boolean } = {}): T
       for (const d of scanned.declarations) {
         if (!names.has(d.name)) continue;
         const list = defs.get(d.name) ?? [];
-        list.push({ file, line: d.line, mode: d.mode, value: d.value, format });
+        list.push({ file, line: d.line, mode: d.mode, value: d.value, format, editable: true });
         defs.set(d.name, list);
       }
       continue;
     }
+    // TK-4 (#1693): a generated file's definitions say where their edits go, or why they can't be edited.
+    const generated = generatedReason(root, file, config, text);
     for (const d of scanCssTokenDeclarations(text).declarations) {
       if (!names.has(d.name) || d.modes.length === 0) continue;
       const list = defs.get(d.name) ?? [];
-      for (const mode of d.modes) list.push({ file, line: d.line, mode, value: d.value, format });
+      const source = generated ? sourceOf(d.name, file, text) : null;
+      const edit: Pick<TokenDefinition, "generatedFrom" | "editable"> = !generated
+        ? { editable: true }
+        : source
+          ? { generatedFrom: source, editable: true }
+          : { editable: { reason: `${file} is generated (${generated}) and no tokens source defines ${d.name}` } };
+      for (const mode of d.modes) list.push({ file, line: d.line, mode, value: d.value, format, ...edit });
       defs.set(d.name, list);
     }
   }

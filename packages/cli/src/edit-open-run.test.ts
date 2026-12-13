@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeAgent } from "@inspa/core";
+import { FakeAgent, type ScreenshotRequest } from "@inspa/core";
 import { createEditApi } from "./edit-api.js";
 import { createSessionState } from "./session-state.js";
 
@@ -20,7 +20,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 let dir: string;
 let server: Server | undefined;
 
-async function serve(repo: string): Promise<string> {
+async function serve(repo: string, extra: Partial<Parameters<typeof createEditApi>[0]> = {}): Promise<string> {
   await writeFile(path.join(repo, ".gitignore"), ".inspa/\nnode_modules/\n");
   git(repo, "init", "-q", "-b", "main");
   git(repo, "config", "user.email", "t@example.com");
@@ -29,7 +29,7 @@ async function serve(repo: string): Promise<string> {
   git(repo, "commit", "-q", "-m", "init");
   const state = createSessionState(repo, { resume: false });
   const agent = new FakeAgent();
-  const handle = createEditApi({ root: repo, agent: () => agent, session: state });
+  const handle = createEditApi({ root: repo, agent: () => agent, session: state, ...extra });
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (!handle(req, res, url.pathname) && !state.handle(req, res)) res.writeHead(404).end();
@@ -122,5 +122,89 @@ describe("POST /api/edit with nothing selected (#1133)", () => {
       body: JSON.stringify({ prompt: "x", target: { kind: "screen" } }),
     });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("an open run's step is on the screen its plan changes (#1582, V3-10 History)", () => {
+  it("records route /customers and takes the before and after pictures there", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-open-run-route-"));
+    const repo = path.join(dir, "repo");
+    await cp(LEDGERLY, repo, { recursive: true, filter: (src) => !src.includes("node_modules") && !src.includes(`${path.sep}.inspa`) });
+    // The pictures: each request's URL and what the files said when it was taken.
+    const shots: Array<{ url: string; page: string; changed: boolean }> = [];
+    const screenshot = async (reqs: ScreenshotRequest[]) => {
+      const written: string[] = [];
+      for (const r of reqs) {
+        const source = await readFile(path.join(repo, "src/customers/CustomersPage.tsx"), "utf8");
+        shots.push({ url: r.url, page: path.basename(r.pageFile), changed: source.includes(OPEN_LINE) });
+        if (r.elementOnly) continue;
+        await mkdir(path.dirname(r.pageFile), { recursive: true });
+        await writeFile(r.pageFile, "png");
+        written.push(r.pageFile);
+      }
+      return written;
+    };
+    const app = "http://127.0.0.1:5999/";
+    const base = await serve(repo, { shots: { url: app, screenshot, browserStatus: () => ({ state: "ready" }) } });
+    // What the composer sends with nothing selected: the canvas's screens, none in focus, no route.
+    const { status, lines } = await openRun(base, "tighten the customers table", { kind: "open", visible: ["/invoices", "/customers", "/dashboard"] });
+    expect(status).toBe(200);
+    expect(lines.find((l) => l.type === "plan")).toMatchObject({ items: [{ file: "src/customers/CustomersPage.tsx", screen: "/customers" }] });
+    expect(lines.at(-1)).toMatchObject({ type: "done", files: ["src/customers/CustomersPage.tsx"] });
+
+    // The step records the planned screen's route, not the default page (its src is still the entry anchor).
+    const session = (await (await fetch(`${base}/api/session`)).json()) as { session: { steps: Array<{ n: number; route?: string; src?: string }> } };
+    const step = session.session.steps.at(-1)!;
+    expect(step).toMatchObject({ route: "/customers" });
+    expect(step.src).toMatch(/^src\/main\.tsx/);
+
+    // Both pictures are of /customers: the before one taken before the agent changed the file, the after one with it.
+    const listed = (await (await fetch(`${base}/api/session/shots`)).json()) as {
+      steps: Array<{ n: number; before?: { page?: string }; after?: { page?: string }; conditions?: { route?: string } }>;
+    };
+    const pictured = listed.steps.find((s) => s.n === step.n);
+    expect(pictured?.before?.page, JSON.stringify(listed)).toBeTruthy();
+    expect(pictured?.after?.page, JSON.stringify(listed)).toBeTruthy();
+    const before = shots.filter((s) => s.page.includes("-before-"));
+    const after = shots.filter((s) => s.page.includes("-after-"));
+    expect(before.length).toBeGreaterThan(0);
+    expect(after.length).toBeGreaterThan(0);
+    for (const s of [...before, ...after]) expect(new URL(s.url).pathname, JSON.stringify(shots)).toBe("/customers");
+    expect(
+      before.every((s) => !s.changed),
+      JSON.stringify(before),
+    ).toBe(true);
+    expect(
+      after.every((s) => s.changed),
+      JSON.stringify(after),
+    ).toBe(true);
+  });
+
+  it("an app with no router records no route and is pictured at the app's own URL", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-open-run-route-"));
+    const repo = path.join(dir, "repo");
+    await mkdir(path.join(repo, "src"), { recursive: true });
+    await writeFile(path.join(repo, "package.json"), '{ "name": "plain", "private": true }\n');
+    await writeFile(
+      path.join(repo, "src/main.tsx"),
+      'import { createRoot } from "react-dom/client";\nimport { App } from "./App";\ncreateRoot(document.body).render(<App />);\n',
+    );
+    await writeFile(path.join(repo, "src/App.tsx"), "export function App() {\n  return <main>hi</main>;\n}\n");
+    const urls: string[] = [];
+    const screenshot = async (reqs: ScreenshotRequest[]) => {
+      for (const r of reqs) {
+        urls.push(r.url);
+        if (!r.elementOnly) await writeFile(r.pageFile, "png");
+      }
+      return reqs.filter((r) => !r.elementOnly).map((r) => r.pageFile);
+    };
+    const base = await serve(repo, { shots: { url: "http://127.0.0.1:5999/", screenshot, browserStatus: () => ({ state: "ready" }) } });
+    const { lines } = await openRun(base, "make the app bigger");
+    expect(lines.at(-1)).toMatchObject({ type: "done", files: ["src/App.tsx"] });
+    const session = (await (await fetch(`${base}/api/session`)).json()) as { session: { steps: Array<{ route?: string }> } };
+    expect(session.session.steps.at(-1)!.route).toBeUndefined();
+    await fetch(`${base}/api/session/shots`);
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls) expect(u).toBe("http://127.0.0.1:5999/");
   });
 });

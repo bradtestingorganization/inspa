@@ -1,0 +1,19 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "Tidewater",
+  "version": "2025.10",
+  "description": "One theme axis: light (the default) and dark.",
+  "sets": {
+    "base": { "sources": [{ "$ref": "tokens/base.json" }] }
+  },
+  "modifiers": {
+    "theme": {
+      "contexts": {
+        "light": [{ "$ref": "tokens/theme/light.json" }],
+        "dark": [{ "$ref": "tokens/theme/dark.json" }]
+      },
+      "default": "light"
+    }
+  },
+  "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/theme" }]
+}

@@ -449,6 +449,50 @@ class Reds(unittest.TestCase):
         self.assertIn("1 branches, 1 jobs", out.getvalue())
 
 
+def step(name, conclusion):
+    return {"name": name, "conclusion": conclusion}
+
+
+class CheckRedSteps(unittest.TestCase):
+    """#1802: --reds counts each red `check` by the step it first failed in, to measure pr-open's local gate."""
+
+    def check(self, conclusion, *steps):
+        return {**job("check", conclusion, T(0), T(3)), "steps": [step("Set up job", "success"), *steps]}
+
+    def test_red_checks_by_first_failed_step(self):
+        runs = [{"id": i} for i in range(1, 7)]
+        jobs = {
+            1: [self.check("failure", step("Run npm run lint", "failure"), step("stop the run (check failed)",
+                                                                                "success"))],
+            # #1606: the run's own cancel reached the job first; the failed step still says why.
+            2: [self.check("cancelled", step("Run npm run lint", "failure"))],
+            3: [self.check("failure", step("format check (touched files)", "failure"))],
+            4: [self.check("success", step("Run npm run lint", "success")), job("e2e (1)", "failure", T(0), T(9))],
+            5: [self.check("timed_out", step("Run npm run build", "in_progress"))],
+            6: [self.check("failure", step("Run npm run build", "failure"), step("Run npm run lint", "skipped"))],
+        }
+        c = cm.check_red_steps(runs, jobs)
+        self.assertEqual(c["check_red_runs"], 5)  # run 4 is green on check (an e2e red is not a check red)
+        self.assertEqual(c["by_step"], {"Run npm run lint": 2, "Run npm run build": 1,
+                                        "format check (touched files)": 1, "no failed step": 1})
+        self.assertEqual(list(c["by_step"])[0], "Run npm run lint")
+        self.assertEqual(cm.render_check_steps(c), "check reds by step (5 red check jobs): Run npm run lint 2, "
+                         "Run npm run build 1, format check (touched files) 1, no failed step 1")
+        self.assertEqual(cm.render_check_steps(cm.check_red_steps(runs, {})), "check reds by step: none")
+
+    def test_main_reds_prints_the_step_breakdown(self):
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                return {"jobs": [dict(self.check("failure", step("Run npm run build", "failure")), id=32)]}
+            return {"workflow_runs": [dict(RED_B, head_branch="agent/1-x")]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", lambda jid: ""), redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--reds"]), 0)
+        self.assertIn("check reds by step (1 red check jobs): Run npm run build 1", out.getvalue())
+
+
 def mc(rid, title, conclusion, created, updated):
     return {"id": rid, "display_title": title, "conclusion": conclusion, "created_at": created,
             "run_started_at": created, "updated_at": updated}
@@ -573,6 +617,46 @@ class MergeCheck(unittest.TestCase):
             "packages/ui/src/broken.test.ts",
         ])
 
+    def test_queued_to_start_and_runs_cancelled_as_stale(self):
+        # #1871: three batches on three mains; the first two were cancelled while they waited (main moved), then a
+        # batch on main c was replaced on the same main (not stale) and the last one ran.
+        def at(base, i, conclusion, created, started, updated):
+            r = mc(i, f"merge-check #10 {H} onto {base} batch 10,11", conclusion, created, updated)
+            r["run_started_at"] = started
+            return r
+        runs = [at("a" * 16, 1, "cancelled", T(0), T(0), T(3)), at("b" * 16, 2, "cancelled", T(3), T(3), T(6)),
+                at("c" * 16, 3, "cancelled", T(6), T(6), T(7)), at("c" * 16, 4, "success", T(7), T(9), T(20)),
+                mc(5, f"merge-check #12 {H} onto {'c' * 16}", "failure", T(8), T(12))]
+        m = cm.merge_check(runs)
+        self.assertEqual(m["cancelled_stale"], 2)
+        self.assertEqual(m["queued_to_start"], {"runs": 2, "p50": 0.0, "p75": 2.0, "to": "run start"})
+        out = cm.render_merge_check(m)
+        self.assertIn("queued to start (run start, concurrency wait only: --jobs for the runner; 2 runs that got a "
+                      "runner): p50 0.0 min, p75 2.0 min; cancelled as stale (main moved before it finished): 2 of 3 "
+                      "cancelled", out)
+        m = cm.merge_check(runs, job_starts={4: T(15), 5: T(10)})  # --jobs: the job's start, runner wait included
+        self.assertEqual(m["queued_to_start"], {"runs": 2, "p50": 2.0, "p75": 8.0, "to": "job start"})
+
+    def test_main_with_jobs_reads_each_run_that_got_a_runner_once(self):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if "/jobs" in path:
+                return {"jobs": [{"started_at": T(30), "steps": [{"name": "check the inputs",
+                                                                   "conclusion": "failure"}]}]}
+            if "merge-check.yml" in path:
+                return {"workflow_runs": MC_RUNS}
+            return {"workflow_runs": []}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--merge-check", "--jobs"]), 0)
+        jobs = [p for _, p in calls if "/jobs" in p]
+        self.assertEqual(sorted(jobs), [f"repos/o/r/actions/runs/{i}/jobs?per_page=100" for i in range(1, 7)])
+        self.assertIn("queued to start (job start; 6 runs that got a runner)", out.getvalue())
+
     def test_runs_per_merged_pr(self):
         # #1642: 6 runs over 4 merged PRs; #10, #11, #12 were checked in a run, #10 and #11 in a batch, #99 in none.
         m = cm.merge_check(MC_RUNS, MC_STEPS, merged=[10, 11, 12, 99])
@@ -652,6 +736,15 @@ class RunnerMinutes(unittest.TestCase):
         self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10, 12)[:3] + red))
         self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10)))
 
+    def test_shard_balance_reads_six_shard_full_suite_runs(self):
+        # #1522 part 4: a full suite runs on 6 shards; a selective plan (at most 5) is not a full suite.
+        b = cm.shard_balance(self.shards(7, 8, 8, 8, 8, 9))
+        self.assertEqual(b["shards"], [7.0, 8.0, 8.0, 8.0, 8.0, 9.0])
+        self.assertAlmostEqual(b["ratio"], 9 / 8)
+        self.assertIsNone(cm.shard_balance(self.shards(7, 8, 8, 8, 9)))
+        red = self.shards(1, 1, 1, 1, 1, 9, conclusion="failure")[5:]
+        self.assertIsNone(cm.shard_balance(self.shards(7, 8, 8, 8, 8) + red))
+
     def test_runner_minutes_per_pr_run_and_per_workflow(self):
         pr = [dict(GREEN_D, name="ci"), dict(RED_B, name="ci")]
         other = {"id": 9, "name": "merge-check", "conclusion": "success"}
@@ -663,13 +756,59 @@ class RunnerMinutes(unittest.TestCase):
         self.assertEqual(m["total"], 52.0)
         self.assertAlmostEqual(m["pr_share"], 42 / 52)
         self.assertEqual(list(m["workflows"]), ["ci", "merge-check"])
-        self.assertEqual(m["workflows"]["ci"], {"runs": 2, "minutes": 42.0, "per_run_p50": 2.0})
+        self.assertEqual({k: m["workflows"]["ci"][k] for k in ("runs", "minutes", "per_run_p50")},
+                         {"runs": 2, "minutes": 42.0, "per_run_p50": 2.0})
         self.assertEqual((m["full_suite_runs"], m["slowest_shard_max"]), (1, 12.0))
         self.assertAlmostEqual(m["shard_ratio_p50"], 12 / 9)
         text = cm.render_runner_minutes(m)
         self.assertIn("runner-minutes per ci.yml PR run: p50 2.0 min, p75 40.0 min over 2 runs (42.0 min, 81%", text)
         self.assertIn("slowest/mean shard p50 1.33x", text)
         self.assertIn("shards: 6.0, 8.0, 10.0, 12.0 min", text)
+
+    def test_queue_wait_per_hour_and_peak_by_workflow_and_event(self):
+        """#1801: each workflow and event's job queue wait (created -> started, jobs that got a runner), its
+        runner-minutes per hour of the span read, and the most jobs holding a runner at once."""
+        def held(name, created, started, completed, steps=True):
+            return dict(job(name, "success", started, completed), created_at=created,
+                        steps=[{"name": "run"}] if steps else [])
+        pr = {"id": 1, "name": "ci", "event": "pull_request"}
+        stress = [{"id": 10 + i, "name": "e2e-stress", "event": "workflow_dispatch"} for i in range(3)]
+        # Grouped by workflow file: merge-check-like run names that change per run still land in one row.
+        cron = {"id": 20, "name": "main e2e on abc123", "path": ".github/workflows/main-e2e.yml", "event": "schedule"}
+        all_jobs = {
+            # PR: check queued 2 min, e2e queued 40 min (behind the stress runs); a skipped shard never held a runner.
+            1: [held("check", T(0), T(2), T(10)), held("e2e (1)", T(0), T(40), T(50)),
+                held("e2e (2)", T(0), T(0), T(0), steps=False)],
+            # Three stress runs, all at once from 10:00 to 10:30, no wait.
+            **{r["id"]: [held("stress", T(0), T(0), T(30))] for r in stress},
+            20: [held("shard", T(20), T(25), T(35)),
+                 # Skipped before a runner, ending a second before its start: 0 runner-minutes, not negative.
+                 dict(job("skip", "skipped", "2026-12-10T10:20:01Z", T(20)), steps=[])],
+        }
+        m = cm.runner_minutes([pr], {1: all_jobs[1]}, [pr, *stress, cron], all_jobs)
+        self.assertEqual(list(m["workflows"]), ["e2e-stress (workflow_dispatch)", "ci (pull_request)",
+                                                "main-e2e (schedule)"])
+        st, ci = m["workflows"]["e2e-stress (workflow_dispatch)"], m["workflows"]["ci (pull_request)"]
+        self.assertEqual((st["runs"], st["minutes"], st["queue_p75"]), (3, 90.0, 0.0))
+        self.assertEqual((ci["minutes"], ci["queue_p50"], ci["queue_p75"]), (18.0, 2.0, 40.0))
+        # Span read: 10:00 -> 10:50, 50 min; 118 runner-minutes in it.
+        self.assertEqual((m["hours"], m["total"], m["per_hour"]), (0.83, 118.0, 141.6))
+        self.assertEqual(st["per_hour"], 108.0)
+        # Peak: 3 stress + check from 10:02 (and again 3 stress + main-e2e's shard from 10:25) = 4 jobs; the skipped
+        # shard never counts.
+        self.assertEqual((m["peak_jobs"], m["peak_at"]), (4, T(2)))
+        self.assertEqual((m["queue_p50"], m["queue_p75"]), (0.0, 5.0))  # waits 0, 0, 0, 2, 5, 40
+        text = cm.render_runner_minutes(m)
+        self.assertIn("all workflows: 141.6 runner-minutes per hour over 0.8 h read; job queue wait p50 0.0 min, "
+                      "p75 5.0 min; peak 4 jobs at once (2026-12-10T10:02:00Z)", text)
+        self.assertIn("  ci (pull_request): 1 runs, 18.0 min, 21.6/h, p50 18.0 min per run, queue 2.0/40.0 min", text)
+
+    def test_peak_concurrency_frees_a_runner_before_the_next_starts(self):
+        def held(started, completed):
+            return dict(job("j", "success", started, completed), steps=[{"name": "run"}])
+        self.assertEqual(cm.peak_concurrency([held(T(0), T(5)), held(T(5), T(9))]), (1, T(0)))
+        self.assertEqual(cm.peak_concurrency([held(T(0), T(5)), held(T(4), T(9))]), (2, T(4)))
+        self.assertEqual(cm.peak_concurrency([]), (0, None))
 
     def test_spec_durations_sums_every_attempt_per_file(self):
         log = "\n".join([
@@ -695,7 +834,7 @@ class RunnerMinutes(unittest.TestCase):
                 redirect_stdout(out):
             self.assertEqual(cm.main(["--days", "1", "--runner-minutes"]), 0)
         self.assertIn("runner-minutes per ci.yml PR run: p50 36.0 min", out.getvalue())
-        self.assertIn("full-suite PR runs (4 green e2e shards): 1", out.getvalue())
+        self.assertIn("full-suite PR runs (4 or 6 green e2e shards): 1", out.getvalue())
 
         out = io.StringIO()
         log = "2026-12-11T17:45:28.80Z   ✓    2 [prod] › e2e/prod.spec.ts:5:1 › renders (2.0s)"
