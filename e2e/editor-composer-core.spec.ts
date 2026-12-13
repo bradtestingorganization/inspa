@@ -16,8 +16,9 @@
 //      1 s; SR-3 (#1140): it is anchored on the screen's page and changes only that file; a screen the app only links
 //      to is sent to the page it draws (the runtime fallback); two selected screens start two runs; a
 //      selected StatusPill is the chip and the edit's selection, ⌫ sends to its screen; offline prompts queue.
-//   7. CM-3e: ⇧Tab cycles Visual only → Auto → Ask only while the input has focus; an Auto run sets the leash for
-//      that run (visualOnly off), and the mode comes back to Visual only after it.
+//   7. CM-3e: ⇧Tab cycles Visual only → Auto → Ask only while the input has focus; an Auto run carries its leash in
+//      its own request (`mode: "auto"` in the /api/edit body, #1019), .inspa/controls.json is never written by it,
+//      and the mode comes back to Visual only after it.
 // The classic spec's "CM-2 tools" test is not ported: since #883 the tools are their own island and fold while the
 // composer is open, which editor-composer.spec.ts covers.
 // Screenshots (idle, focused with suggestions, no agent, menus, both themes) go to the test's output folder (the
@@ -367,9 +368,8 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   await page.keyboard.type("Overdue rows louder");
   await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
   await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
-  // CM-3e: the run's leash goes with it. Visual only (the default) holds behaviour changes for Allow.
+  // CM-3e: the run's leash goes with it, in the edit's body. Visual only (the default) holds behaviour changes for Allow.
   await expect(page.getByTestId("composer-mode")).toHaveAttribute("data-mode", "visual");
-  const leash = page.waitForRequest((r) => r.url().endsWith("/api/controls") && r.method() === "PUT");
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   const t0 = Date.now();
   await page.keyboard.press("Enter");
@@ -377,7 +377,7 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
   expect(Date.now() - t0).toBeLessThan(1500);
   await expect(page.getByTestId("composer-input")).toHaveValue("");
-  const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string; screen?: unknown };
+  const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string; screen?: unknown; mode?: unknown };
   expect(body.prompt).toBe("Overdue rows louder\n\nScreen: Invoices (/invoices)");
   // SR-3 (#1140): the screen's page, not the line in App.tsx that declares its route (#609 sent that until now).
   // Its first element the frame draws, so the edit is anchored on JSX in the page file.
@@ -385,7 +385,7 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   expect(body.selection.src.startsWith("src/App.tsx")).toBe(false);
   expect(body.screen).toEqual({ route: "/invoices", page: src.pageFile });
   expect(body.route).toBe("/invoices");
-  expect((await leash).postDataJSON()).toMatchObject({ visualOnly: true });
+  expect(body.mode).toBe("visual");
   await expect(stack).not.toContainText("Screen:");
   await expect(stack).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
   // The run changed the Invoices page and left the shell every screen shares alone.
@@ -886,8 +886,9 @@ test("offline, prompts queue locally and go in order once the connection is back
 });
 
 // CM-3e (acceptance criterion 7): ⇧Tab cycles the permission mode only while the input has focus (off it, ⇧Tab is the
-// canvas's); an Auto run sets its leash (`PUT /api/controls` with visualOnly off, for that run; the project's own
-// controls go back after), and the mode is Visual only again once that run is over.
+// canvas's); an Auto run carries its leash in its own request (`mode: "auto"` in the /api/edit body, #1009, #1019):
+// no `PUT /api/controls` happens and .inspa/controls.json is never written by the run. The mode is Visual only again
+// once that run is over.
 test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the leash for that run, then Visual only is back", async ({ page }, info) => {
   test.setTimeout(120_000);
   await withRouter(page);
@@ -915,19 +916,22 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
   await page.keyboard.press("ControlOrMeta+k");
   await expect(mode).toHaveAttribute("data-mode", "auto");
 
-  const puts: Array<{ visualOnly?: boolean }> = [];
+  const puts: string[] = [];
   page.on("request", (r) => {
-    if (r.url().endsWith("/api/controls") && r.method() === "PUT") puts.push(r.postDataJSON() as { visualOnly?: boolean });
+    if (r.url().includes("/api/controls") && r.method() !== "GET") puts.push(`${r.method()} ${r.url()}`);
   });
+  const controlsFile = join(app, ".inspa", "controls.json");
+  const controlsBefore = existsSync(controlsFile) ? readFileSync(controlsFile, "utf8") : null;
+  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   await page.keyboard.type("Overdue rows louder");
   await page.keyboard.press("Enter");
   const stack = page.getByTestId("runs-stack");
   await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
+  expect(((await edit).postDataJSON() as { mode?: unknown }).mode).toBe("auto");
   await expect(stack).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
-  // The run's leash first, then the project's own controls back (Visual only by default).
-  await expect.poll(() => puts.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-  expect(puts[0]).toMatchObject({ visualOnly: false });
-  expect(puts.at(-1)).toMatchObject({ visualOnly: true });
+  // The leash was the run's alone: nothing asked to change the project's controls, and their file is as it was.
+  expect(puts).toEqual([]);
+  expect(existsSync(controlsFile) ? readFileSync(controlsFile, "utf8") : null).toBe(controlsBefore);
   await page.keyboard.press("ControlOrMeta+k");
   await expect(mode).toHaveAttribute("data-mode", "visual");
 });

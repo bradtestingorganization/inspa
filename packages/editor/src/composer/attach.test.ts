@@ -1,6 +1,6 @@
 // Text attached to the composer from the canvas (master doc › E05 Flow, FR-16: a note's Turn into a prompt).
 import { describe, expect, it, vi } from "vitest";
-import { attachToComposer, composerListening, onComposerAttach, withAttached } from "./attach.js";
+import { attachToComposer, composerListening, onComposerAttach, watchComposerListening, withAttached } from "./attach.js";
 
 describe("attach to the composer", () => {
   it("goes on a new line after what is typed, or alone", () => {
@@ -20,5 +20,17 @@ describe("attach to the composer", () => {
     expect(got).toHaveBeenCalledExactlyOnceWith("Check totals");
     off();
     expect(composerListening()).toBe(false);
+  });
+
+  // #1728: the build banner's Fix it and the crashed card's Ask to fix show only while a composer can take the text.
+  it("tells its watchers when a composer mounts and unmounts, once each", () => {
+    const seen: boolean[] = [];
+    const unwatch = watchComposerListening(() => seen.push(composerListening()));
+    const off = onComposerAttach(() => {});
+    off();
+    off();
+    unwatch();
+    onComposerAttach(() => {})();
+    expect(seen).toEqual([true, false]);
   });
 });

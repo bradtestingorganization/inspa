@@ -282,6 +282,30 @@ export function parseOpenTarget(v: unknown): OpenTarget | undefined {
   };
 }
 
+/** A route a screenshot can open as is: a same-origin path with no `:param` or `*` segment. */
+const concreteRoute = (r: string | undefined): r is string => !!parseRoute(r) && !r!.split("/").some((seg) => seg.startsWith(":") || seg.includes("*"));
+
+/**
+ * The screen an open run's plan changes (#1582, V3-10 History): the route its step records and its before/after
+ * pictures are taken at. The first plan line that names a screen; a plan with no screens (Plan first's approved
+ * files) by the screen whose page file it changes; a plan for every screen (`*`) by the screen in focus. Undefined
+ * when none of these names a route a picture can open (an app with no router, a `/invoices/:id` screen).
+ */
+export function plannedRoute(
+  plan: { items: ReadonlyArray<{ file: string; screen?: string }> },
+  screens: ReadonlyArray<{ route: string; file?: string }>,
+  focus?: string,
+): string | undefined {
+  const named = plan.items.map((i) => i.screen).find((s) => s !== "*" && concreteRoute(s));
+  if (named) return named;
+  for (const { file, screen } of plan.items) {
+    if (screen === "*") continue;
+    const drawn = screens.find((s) => s.file === file && concreteRoute(s.route));
+    if (drawn) return drawn.route;
+  }
+  return concreteRoute(focus) ? focus : undefined;
+}
+
 /** Validate and normalise the request body into runEdit's inputs. Throws BadRequest. */
 export function parseEditRequest(raw: string): {
   selection: Selection;

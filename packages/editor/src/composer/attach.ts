@@ -4,10 +4,27 @@
  * through this one seam instead: the mounted composer listens, appends the text to what is already typed, opens and
  * takes the keyboard. Nothing is sent; the person reads it and sends it.
  */
+import { useSyncExternalStore } from "react";
+
 const listeners = new Set<(text: string) => void>();
+/** Who wants to know when a composer mounts or unmounts (useComposerListening). */
+const watchers = new Set<() => void>();
+const changed = () => watchers.forEach((w) => w());
 
 /** True while a composer is mounted to take text (a viewer has none: the menu item is left out). */
 export const composerListening = (): boolean => listeners.size > 0;
+
+/** Calls `w` whenever a composer mounts or unmounts. Returns the unsubscribe. */
+export function watchComposerListening(w: () => void): () => void {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+}
+
+/**
+ * composerListening as React state: a button that puts text into the composer (the build banner's Fix it, the crashed
+ * card's Ask to fix) shows only while there is a composer to take it, so a viewer never sees one that does nothing (#1728).
+ */
+export const useComposerListening = (): boolean => useSyncExternalStore(watchComposerListening, composerListening, composerListening);
 
 /** Puts `text` into the composer. False (nothing done) when it is blank or no composer is mounted. */
 export function attachToComposer(text: string): boolean {
@@ -20,8 +37,9 @@ export function attachToComposer(text: string): boolean {
 /** The composer's side: called with each attached text. Returns the unsubscribe. */
 export function onComposerAttach(l: (text: string) => void): () => void {
   listeners.add(l);
+  changed();
   return () => {
-    listeners.delete(l);
+    if (listeners.delete(l)) changed();
   };
 }
 

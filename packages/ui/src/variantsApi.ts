@@ -130,6 +130,8 @@ export interface CreateVariantsRequest {
   directions?: Direction[];
   /** Plan first (#736): the approved plan every option carries out, each its own way. */
   plan?: ApprovedPlan;
+  /** CM-3e (#1009): the run's leash, kept with the set for its options and the pick (never saved). */
+  mode?: "ask" | "visual" | "auto";
 }
 
 /** Plan first (#736): what the agent proposes before editing. Mirrors core's `EditPlan`. */

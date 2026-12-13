@@ -47,8 +47,11 @@ class Rows(unittest.TestCase):
         md = rl.render_ledger(reds(), "last 24 h", {X: "#1498 (commented)"})
         self.assertIn(f"| `{X}` **file** | editor | 3 (a, b, c) | 0 |", md)
         self.assertIn("#1498 (commented)", md)
-        self.assertIn(f"| `{Z}` | feature | 1 (b) | 0 |", md)
+        self.assertIn(f"| `{Z}` | platform (triage) | 1 (b) | 0 |", md)  # never `feature`
         self.assertIn("No red e2e test", rl.render_ledger(cm.red_tests([]), "w"))
+        # A red shard whose log had no test (unread, or a crash before the summary) is counted, never silent.
+        empty = cm.red_tests([red(1, "a", [])])
+        self.assertIn("**1 red e2e job log(s) had no failed test to read**", rl.render_ledger(empty, "w"))
 
 
 class Filing(unittest.TestCase):
@@ -142,6 +145,27 @@ class Filing(unittest.TestCase):
         self.assertEqual(sorted(n for n, _ in self.comments), [1699, 1700])
         r = cm.red_tests([red(i, br, [Z]) for i, br in enumerate("abc")], lane=LANES.get)
         self.assertEqual(rl.file_reds(r, open_issues, "2026-12-11", dry_run=True), {Z: "new in platform (dry run)"})
+
+    def test_a_lane_ticket_naming_the_spec_takes_it_and_the_ledger_shows_its_lane(self):
+        # #1701 lists bare spec names beside its globs. A hyphenless word (`prod`) or a longer name claims nothing.
+        cp = "e2e/check-pass.spec.ts › a step that misses goes back once"
+        fc = "e2e/first-change-later.spec.ts › the first change lands"
+        pr = "e2e/prod.spec.ts › serves the build"
+        lanes = {"e2e/check-pass.spec.ts": "feature", "e2e/first-change-later.spec.ts": "feature",
+                 "e2e/prod.spec.ts": "feature"}
+        open_issues = [{"number": 1701, "title": "Engine e2e specs pass first time",
+                        "body": "**Specs in scope:** launcher-*, prod, dev, check-pass, blast-radius, first-change "
+                                "(engine-owned features).", "labels": [{"name": "lane:engine"}]}]
+        r = cm.red_tests([red(i, br, [cp, fc, pr]) for i, br in enumerate("abc")], lane=lanes.get)
+        out = rl.file_reds(r, open_issues, "2026-12-12", dry_run=True)
+        self.assertEqual(out, {cp: "#1701 (commented)", fc: "new in platform (dry run)",
+                               pr: "new in platform (dry run)"})
+        md = rl.render_ledger(r, "last 24 h", out)
+        self.assertIn(f"| `{cp}` **file** | engine |", md)
+        self.assertIn(f"| `{pr}` **file** | platform (triage) |", md)
+        self.assertTrue(rl.covers(open_issues[0], "e2e/blast-radius.spec.ts"))
+        self.assertTrue(rl.covers({"title": "red e2e", "body": "see e2e/check-pass.spec.ts."}, "e2e/check-pass.spec.ts"))
+        self.assertFalse(rl.covers({"title": "Check pass polish", "body": "check-pass"}, "e2e/check-pass.spec.ts"))
 
 
 class Summary(unittest.TestCase):
