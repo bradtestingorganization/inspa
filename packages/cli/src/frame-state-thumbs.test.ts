@@ -6,7 +6,7 @@ import { type Fixture, serializeFixturesFile } from "@inspa/core";
 import { type DaemonEvent, FRAME_STATE_THUMB_HEIGHT, FRAME_STATE_THUMB_WIDTH, FrameStatesSchema, SessionStepSchema } from "@inspa/protocol";
 import { PNG } from "pngjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type CanvasShotRequest, thumbViewport } from "./canvas-shot-api.js";
+import { type CanvasShotRequest, type PageFacts, thumbViewport } from "./canvas-shot-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
 import { createStateThumbs, type StateThumbs } from "./frame-state-thumbs.js";
 import { createFrameStatesApi, type FrameStatesApi } from "./frame-states-api.js";
@@ -24,6 +24,8 @@ let shots: CanvasShotRequest[];
 let running = 0;
 let maxRunning = 0;
 let slowMs = 30;
+/** What the fake app declares in each page (`window.__INSPA__.dataStates`, #291); undefined: the shooter says nothing. */
+let declares: unknown;
 
 /** Ledgerly's invoices fixtures: a data answer and an empty one. */
 const fixture = (body: unknown): Fixture => ({
@@ -63,11 +65,13 @@ beforeEach(async () => {
   running = 0;
   maxRunning = 0;
   slowMs = 30;
+  declares = undefined;
   const late: { server?: InspaServer } = {};
   thumbs = createStateThumbs({ shots: () => late.server?.shots, events: bus, onReady: (id) => void api.thumbsReady(id), readyDebounceMs: 20 });
   api = createFrameStatesApi({ root, events: bus, thumbs });
-  const canvasShooter = async (r: CanvasShotRequest) => {
+  const canvasShooter = async (r: CanvasShotRequest, onPage?: PageFacts) => {
     shots.push(r);
+    if (declares !== undefined) onPage?.(r.url, { dataStates: declares });
     running++;
     maxRunning = Math.max(maxRunning, running);
     await new Promise((res) => setTimeout(res, r.scaleTo ? slowMs : 30));
@@ -138,7 +142,7 @@ const landed = (route?: string) =>
 describe("state thumbnails (FR-3, #1456)", () => {
   it("the first answer has none (never made up); within 3 s each fixture state has a 264 × 180 PNG", async () => {
     const first = await states();
-    expect(first.states.map((s) => s.id)).toEqual(["default", "no-invoices"]);
+    expect(first.states.map((s) => s.id)).toEqual(["default", "no-invoices", "loading", "request-error"]);
     expect(first.states.every((s) => s.thumbnail === undefined)).toBe(true);
 
     const { report, ms } = await untilThumbs(3000);
@@ -151,16 +155,49 @@ describe("state thumbnails (FR-3, #1456)", () => {
       expect(sizeOf(Buffer.from(await res.arrayBuffer()))).toEqual({ width: FRAME_STATE_THUMB_WIDTH, height: FRAME_STATE_THUMB_HEIGHT });
     }
     // Laid out at the screen's width (not a phone's), in that state, then scaled down; one render per state.
-    expect(shots).toHaveLength(2);
+    expect(shots).toHaveLength(4);
     for (const r of shots) {
       expect({ width: r.width, height: r.height }).toEqual(thumbViewport(1280));
       expect(r.scaleTo).toEqual({ width: 264, height: 180 });
     }
-    expect(shots.map((r) => new URL(r.url).searchParams.get("__inspa_state")).sort()).toEqual(["default", "no-invoices"]);
+    expect(
+      shots
+        .map((r) => new URL(r.url).searchParams.get("__inspa_state"))
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(["default", "no-invoices"]);
+    // The held states (#1873) load as the editor's rows do, with the request hold, once the first page has answered.
+    expect(shots.map((r) => new URL(r.url).searchParams.get("__inspa_requests")).filter(Boolean)).toEqual(["loading", "error"]);
     // The editor hears it: the report is sent again with the thumbnails (after the debounce, so wait for it).
     const changed = await untilEvent("frames.states.changed", 3000);
     expect(changed.frameId).toBe("invoices");
     expect(changed.report.states.some((s) => s.thumbnail)).toBe(true);
+  });
+
+  it("the app's declared states are listed under their values and pictured on the app's own query (#1873)", async () => {
+    declares = { query: "state", values: ["empty", "error"] };
+    // Unknown until the first page has loaded: only the fixtures files and the held states.
+    expect((await states()).states.map((s) => s.id)).toEqual(["default", "no-invoices", "loading", "request-error"]);
+    const changed = await untilEvent("frames.states.changed", 3000);
+    expect(changed.report.states.map((s) => s.id)).toEqual(["default", "no-invoices", "empty", "loading", "error", "request-error"]);
+    const { report, ms } = await untilThumbs(3000);
+    expect(ms).toBeLessThan(3000);
+    expect(report.states.find((s) => s.id === "empty")?.source).toEqual({ from: "declared", query: "state", value: "empty" });
+    const urls = shots.map((r) => new URL(r.url));
+    // Each declared state is pictured on the route the editor's row loads: `?state=<value>`, never `__inspa_state`.
+    for (const v of ["empty", "error"]) {
+      const shot = urls.filter((u) => u.searchParams.get("state") === v);
+      expect(shot).toHaveLength(1);
+      expect(shot[0]!.pathname).toBe("/invoices");
+      expect(shot[0]!.searchParams.get("__inspa_state")).toBeNull();
+    }
+    // Each picture is the state's own PNG, served by its thumbnail route.
+    for (const id of ["empty", "error", "loading", "request-error"]) {
+      const s = report.states.find((x) => x.id === id)!;
+      const res = await fetch(new URL(s.thumbnail!, server.url).href);
+      expect(res.status).toBe(200);
+      expect(sizeOf(Buffer.from(await res.arrayBuffer()))).toEqual({ width: FRAME_STATE_THUMB_WIDTH, height: FRAME_STATE_THUMB_HEIGHT });
+    }
   });
 
   it("a landed edit on the page changes the thumbnail URL; a hot reload doesn't", async () => {
@@ -168,12 +205,12 @@ describe("state thumbnails (FR-3, #1456)", () => {
     bus.publish({ type: "hmr.applied", route: "/invoices", files: ["src/pages/Invoices.tsx"] });
     const afterHmr = await states();
     expect(afterHmr.states.map((s) => s.thumbnail)).toEqual(before.states.map((s) => s.thumbnail));
-    expect(shots).toHaveLength(2);
+    expect(shots).toHaveLength(4);
 
     landed("/invoices?tab=all");
     const after = (await untilThumbs(3000)).report;
     for (const [i, s] of after.states.entries()) expect(s.thumbnail).not.toBe(before.states[i]!.thumbnail);
-    expect(shots).toHaveLength(4);
+    expect(shots).toHaveLength(8);
 
     // An edit on another page leaves this one's pictures alone.
     landed("/customers");
@@ -211,7 +248,9 @@ describe("state thumbnails (FR-3, #1456)", () => {
     for (const name of ["error", "server-error", "loading", "overdue"])
       writeFileSync(path.join(root, "inspa", "fixtures", `${name}.json`), serializeFixturesFile(name, [fixture([{ id: 2 }])]));
     await untilThumbs(3000);
-    expect(shots.length).toBe(6);
+    // Six files and Request error; the file named `loading` is the editor's Loading row, so it is pictured held.
+    expect(shots.length).toBe(7);
+    expect(shots.filter((r) => new URL(r.url).searchParams.get("__inspa_requests") === "loading")).toHaveLength(1);
     expect(maxRunning).toBeLessThanOrEqual(2);
     const res = await fetch(new URL("/api/frames/invoices/states/nope/thumb.png", server.url).href);
     expect(res.status).toBe(404);

@@ -9,6 +9,10 @@
  * - `fixtures`: one fixtures file (`inspa/fixtures/<name>.json`, #242) replayed for this frame only. Its kind
  *   (Data, Empty, Loading or Error) is read from its fixtures (`fixturesStateKind` in `@inspa/core`).
  * - `declared`: a data state the app declared itself (`inspa({ dataStates })`, #291), shown with its query value.
+ * - `held`: the app's requests held (#307): `loading` keeps them pending, `error` answers them with a failure. The
+ *   frame loads with the overlay's request hold (`__inspa_requests`), as the editor's Loading and Request error rows do.
+ * - A `fixtures` state is also one of the project's saved state folders (`inspa/fixtures/<name>/`, DA-7), Signed out
+ *   among them: answered from that folder through the frame URL's `__inspa_state`.
  * - `pinned`: an open modal, drawer or wizard step the designer pinned with ⌘⇧S (FR-10), reopened by replaying its
  *   recipe (the route, the state it ran over, the clicks and keys since load: `StateRecipeSchema`) over a base state.
  *
@@ -63,6 +67,7 @@ export const FrameStateSourceSchema = z.discriminatedUnion("from", [
   z.object({ from: z.literal("live") }),
   z.object({ from: z.literal("fixtures"), name: FixturesNameSchema }),
   z.object({ from: z.literal("declared"), query: z.string().regex(/^[\w.-]{1,64}$/), value: z.string().regex(/^[\w.-]{1,64}$/) }),
+  z.object({ from: z.literal("held"), mode: z.enum(["loading", "error"]) }),
   z.object({
     from: z.literal("pinned"),
     /** The state the modal or drawer opens over: a state of the same frame that is not itself pinned. */

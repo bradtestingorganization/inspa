@@ -22,6 +22,21 @@ export const DATA_STATES_PATH = "/api/data/states";
 const ENVELOPE_KEYS = ["status", "headers", "delay", "body"];
 const label = (id: string): string => id.charAt(0).toUpperCase() + id.slice(1).replace(/[-_]/g, " ");
 
+/**
+ * The states the frame menu adds to the app's own (DA-7): every other folder of `inspa/fixtures` (saved states), and
+ * `signed-out` when the manifest has an `auth` block, sorted. Also listed by the frame-states report (#1873).
+ */
+export function savedDataStates(root: string): { id: string; label: string }[] {
+  const dir = fixturesDirOf(root);
+  const ids = new Set<string>();
+  if (hasDataLayout(dir)) {
+    const set = readFixtureDir(dir);
+    for (const e of set.entries) if (!(FIXTURE_STATE_FOLDERS as readonly string[]).includes(e.state)) ids.add(e.state);
+    if (set.manifest.auth) ids.add(SIGNED_OUT);
+  }
+  return [...ids].sort().map((id) => ({ id, label: label(id) }));
+}
+
 export function createDataStateApi(opts: { root: string }) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const pathname = new URL(req.url ?? "/", "http://x").pathname;
@@ -31,13 +46,7 @@ export function createDataStateApi(opts: { root: string }) {
         sendJson(res, 405, { error: "Listing states is a GET" });
         return true;
       }
-      const ids = new Set<string>();
-      if (hasDataLayout(dir)) {
-        const set = readFixtureDir(dir);
-        for (const e of set.entries) if (!(FIXTURE_STATE_FOLDERS as readonly string[]).includes(e.state)) ids.add(e.state);
-        if (set.manifest.auth) ids.add(SIGNED_OUT);
-      }
-      sendJson(res, 200, { states: [...ids].sort().map((id) => ({ id, label: label(id) })) });
+      sendJson(res, 200, { states: savedDataStates(opts.root) });
       return true;
     }
     if (pathname !== DATA_SAVE_STATE_PATH) return false;

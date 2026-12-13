@@ -87,13 +87,14 @@ const post = (p: string, body: unknown) =>
 describe("frame states over the local API (FR-3, FR-10, #440)", () => {
   it("two fixtures files and one pin answer 3 states; the pin sends one frames.states.changed and is kept", async () => {
     const before = FrameStatesSchema.parse(await (await get("frameId=invoices")).json());
-    expect(before.states.map((s) => s.id)).toEqual(["default", "no-invoices"]);
+    // The held request states (#307, #1873) follow the fixtures files.
+    expect(before.states.map((s) => s.id)).toEqual(["default", "no-invoices", "loading", "request-error"]);
 
     const pinned = await post("pin", { frameId: "invoices", name: "New invoice", recipe });
     expect(pinned.status).toBe(200);
     const report = FrameStatesSchema.parse(await pinned.json());
-    expect(report.states).toHaveLength(3);
-    const pin = report.states[2]!;
+    expect(report.states).toHaveLength(5);
+    const pin = report.states[4]!;
     expect(pin).toMatchObject({ name: "New invoice", kind: "modal", source: { from: "pinned", base: "default", recipe } });
     expect(pin.reachable).toBeUndefined();
 
@@ -106,14 +107,14 @@ describe("frame states over the local API (FR-3, FR-10, #440)", () => {
     expect((await api.pin(pin.id))?.pin.recipe).toEqual(recipe);
 
     const again = FrameStatesSchema.parse(await (await get("frameId=invoices")).json());
-    expect(again.states).toHaveLength(3);
+    expect(again.states).toHaveLength(5);
 
     // Show it, then unpin it: the frame goes back to the state it opened over.
     const shown = FrameStatesSchema.parse(await (await post("show", { frameId: "invoices", stateId: pin.id })).json());
     expect(shown.current).toBe(pin.id);
     expect(events).toHaveLength(1);
     const unpinned = FrameStatesSchema.parse(await (await post("unpin", { frameId: "invoices", stateId: pin.id })).json());
-    expect(unpinned.states).toHaveLength(2);
+    expect(unpinned.states).toHaveLength(4);
     expect(unpinned.current).toBe("default");
     expect(events).toHaveLength(2);
   });
@@ -138,7 +139,7 @@ describe("frame states over the local API (FR-3, FR-10, #440)", () => {
   });
 
   it("a state's thumbnail: state=<pinId> shoots the pin's route over its base and hands the shooter its recipe", async () => {
-    const pin = FrameStatesSchema.parse(await (await post("pin", { frameId: "invoices", name: "New invoice", recipe })).json()).states[2]!;
+    const pin = FrameStatesSchema.parse(await (await post("pin", { frameId: "invoices", name: "New invoice", recipe })).json()).states.at(-1)!;
     const shot = (q: string) => fetch(new URL(`/api/canvas/shot?route=/invoices&w=1280&h=800&${q}`, server.url).href);
     const res = await shot(`state=${pin.id}`);
     expect(res.status).toBe(200);

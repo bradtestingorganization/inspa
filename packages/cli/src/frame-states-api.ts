@@ -12,9 +12,17 @@
  * its 264 × 180 picture, once that picture is rendered; until then it has none, and asking starts the render. When a
  * frame's renders finish its report is sent again as `frames.states.changed`, now with the thumbnails.
  *
- * A report is `frameStatesFromFixtures` (core) over the project's fixtures files (`inspa/fixtures/*.json`, #263) and
+ * A report is `frameStatesFromFixtures` (core) over the project's fixtures files (`inspa/fixtures/*.json`, #263), the
+ * app's declared states (#291, `?state=empty|error`, read by the screenshot browser: `thumbs.declared()`), the held
+ * request states `loading` and `request-error` (#307), the saved states and Signed out (DA-7, `savedDataStates`) and
  * the screen's pins (`screens[].pinned` in the canvas workspace, core `frame-pins.ts`). Its `states.length` is the
  * chip's count ("Data 6"). A pin over a state that is gone stays in it as `reachable: false`, `missing-base`.
+ *
+ * Ids and pictures follow the editor's state rows (#1873): a declared state's id is its value, the held ones are
+ * `loading` and `request-error`, a saved state its folder, and each is pictured on the route that row loads
+ * (`stateAt`, as the editor's `screenRoute`): the app's own query, the request hold, else `__inspa_state`. So the
+ * editor puts each picture on the row with the same id. The held states are listed from the start; they are pictured
+ * once the declaration is known, so the declared states' pictures are not queued behind a held page's wait.
  *
  * A pin whose replay failed in the headless shot (`replayed`, from the shot API's `onReplay`) is reported as
  * `reachable: false` with the overlay's reason (`unreachable` with the step, `timeout`, `invalid`) until a replay of it
@@ -45,6 +53,7 @@ import {
 } from "@inspa/core";
 import {
   type DaemonEvent,
+  type DataStates,
   FRAME_STATE_COMMANDS,
   FrameIdSchema,
   type FrameState,
@@ -55,6 +64,7 @@ import {
 import type { ReplayOutcome } from "./canvas-shot-api.js";
 import type { StateThumbs } from "./frame-state-thumbs.js";
 import { describeIssues } from "./command-check.js";
+import { savedDataStates } from "./data-state-api.js";
 import type { EventBus } from "./event-bus.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 
@@ -105,6 +115,33 @@ async function readFixturesFiles(root: string) {
   return out;
 }
 
+/** The overlay's request-hold parameter (#307, overlay `REQUESTS_QUERY`): `loading` or `error`. */
+const REQUESTS_QUERY = "__inspa_requests";
+
+/**
+ * The route the editor's state row with this state's id loads (its `screenRoute`, #1873): a declared value on the
+ * app's own query, `loading` and `request-error` with the request hold, whatever the state's source, so a fixtures
+ * file named like one of those rows is pictured as that row shows. Undefined for the rest: a fixtures file or saved
+ * state goes on the URL as `__inspa_state`, the live data is the route itself, a pin replays its recipe.
+ */
+export function stateAt(route: string, state: Pick<FrameState, "id" | "source">, declared?: DataStates | null): string | undefined {
+  const src = state.source;
+  let param: [string, string] | undefined;
+  if (src.from === "pinned") return undefined;
+  if (declared?.values.includes(state.id)) param = [declared.query, state.id];
+  else if (state.id === "loading" || state.id === "request-error") param = [REQUESTS_QUERY, state.id === "loading" ? "loading" : "error"];
+  else if (src.from === "declared") param = [src.query, src.value];
+  else if (src.from === "held") param = [REQUESTS_QUERY, src.mode];
+  if (!param) return undefined;
+  try {
+    const u = new URL(route, "http://x");
+    u.searchParams.set(param[0], param[1]);
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesApi {
   const current = new Map<string, string>();
   /** Pins whose last replay failed, by id. */
@@ -123,21 +160,40 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     return next;
   };
 
-  const report = async (screen: WorkspaceScreen): Promise<FrameStates> => {
-    const r = frameStatesFromFixtures({
+  /** The screen's states, as `report` and the thumbnail route both list them. */
+  const statesOf = async (screen: WorkspaceScreen, withCurrent: boolean): Promise<FrameStates> => {
+    let saved: { id: string; label: string }[] = [];
+    try {
+      saved = savedDataStates(opts.root);
+    } catch {
+      /* an unreadable fixtures folder lists no saved states */
+    }
+    const declared = opts.thumbs?.declared();
+    return frameStatesFromFixtures({
       frameId: screen.id,
       route: screen.route,
       files: await readFixturesFiles(opts.root),
+      ...(declared ? { declared } : {}),
+      held: true,
+      saved,
       pinned: (screen.pinned ?? []).map(pinState),
-      ...(current.has(screen.id) ? { current: current.get(screen.id) } : {}),
+      ...(withCurrent && current.has(screen.id) ? { current: current.get(screen.id) } : {}),
     });
+  };
+
+  const report = async (screen: WorkspaceScreen): Promise<FrameStates> => {
+    const r = await statesOf(screen, true);
     const thumbs = opts.thumbs;
     if (!thumbs) return r;
+    // While the app's declaration isn't known, the held states wait: a held page takes seconds to settle.
+    const declared = thumbs.declared();
+    const waitHeld = declared === undefined;
     // A state whose picture isn't rendered yet has no thumbnail (asking starts it); an unreachable pin never gets one.
     const states = await Promise.all(
       r.states.map(async (s) => {
-        if (s.reachable === false) return s;
-        const thumbnail = await thumbs.url(screen, s.id).catch(() => undefined);
+        const at = stateAt(screen.route, s, declared);
+        if (s.reachable === false || (waitHeld && at?.includes(REQUESTS_QUERY))) return s;
+        const thumbnail = await thumbs.url(screen, s.id, at).catch(() => undefined);
         return thumbnail ? { ...s, thumbnail } : s;
       }),
     );
@@ -169,16 +225,11 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
       return refuse(res, 400, "invalid-request", "frames.state.thumb: not a frame or state id");
     const screen = await screenOf(frameId);
     if (!screen) return refuse(res, 404, "unknown-frame", "No screen on the canvas has that id.");
-    const states = frameStatesFromFixtures({
-      frameId: screen.id,
-      route: screen.route,
-      files: await readFixturesFiles(opts.root),
-      pinned: (screen.pinned ?? []).map(pinState),
-    }).states;
-    if (!states.some((s) => s.id === stateId)) return refuse(res, 404, "unknown-state", "The frame has no state with that id.");
+    const state = (await statesOf(screen, false)).states.find((s) => s.id === stateId);
+    if (!state) return refuse(res, 404, "unknown-state", "The frame has no state with that id.");
     let png: Buffer | null;
     try {
-      png = await thumbs.png(screen, stateId);
+      png = await thumbs.png(screen, stateId, stateAt(screen.route, state, thumbs.declared()));
     } catch (e) {
       return refuse(res, 502, "render-failed", e instanceof Error ? e.message : String(e));
     }
