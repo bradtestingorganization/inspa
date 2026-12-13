@@ -564,7 +564,7 @@ def runner_minutes(pr_runs: list[dict], pr_jobs: dict[int, list[dict]], all_runs
     total = sum(sum(v) for v in wf.values())
     full = [b for b in (shard_balance(pr_jobs[r["id"]]) for r in pr_runs if r["id"] in pr_jobs) if b]
     ratios, slowest = [b["ratio"] for b in full], [b["max"] for b in full]
-    # main-e2e.yml's scheduled full suite: the same 4 shards (e2e/shards.mjs since #1522's part 3), and the only
+    # main-e2e.yml's scheduled full suite: the same shards (e2e/shards.mjs since #1522's part 3), and the only
     # full-suite runs while PR pushes plan no shard (ci.yml's E2E_DRAIN), so the balance stays measurable.
     main = [b for b in (shard_balance(all_jobs[r["id"]]) for r in all_runs
                         if r["id"] in all_jobs and (r.get("path") or "").endswith("main-e2e.yml")) if b]
@@ -594,7 +594,7 @@ def render_runner_minutes(m: dict) -> str:
                  f"{fmt(m['slowest_shard_p50'])}, max {fmt(m['slowest_shard_max'])}")
     for shards in m["full_suite_shards"][-5:]:
         lines.append("  shards: " + ", ".join(f"{v:.1f}" for v in shards) + " min")
-    lines.append(f"full-suite main-e2e runs (4 green e2e shards): {m['main_full_suite_runs']}; slowest/mean shard max "
+    lines.append(f"full-suite main-e2e runs (all e2e shards green): {m['main_full_suite_runs']}; slowest/mean shard max "
                  f"{r(m['main_shard_ratio_max'])}; slowest shard max {fmt(m['main_slowest_shard_max'])}")
     for shards in m["main_full_suite_shards"][-5:]:
         lines.append("  shards: " + ", ".join(f"{v:.1f}" for v in shards) + " min")

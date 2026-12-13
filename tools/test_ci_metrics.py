@@ -684,7 +684,7 @@ class RunnerMinutes(unittest.TestCase):
         self.assertAlmostEqual(m["main_shard_ratio_max"], 11 / 9.5)
         self.assertEqual(m["main_full_suite_shards"], [[8.0, 9.0, 10.0, 11.0]])
         text = cm.render_runner_minutes(m)
-        self.assertIn("full-suite main-e2e runs (4 green e2e shards): 1; slowest/mean shard max 1.16x; "
+        self.assertIn("full-suite main-e2e runs (all e2e shards green): 1; slowest/mean shard max 1.16x; "
                       "slowest shard max 11.0 min", text)
         self.assertIn("shards: 8.0, 9.0, 10.0, 11.0 min", text)
 
