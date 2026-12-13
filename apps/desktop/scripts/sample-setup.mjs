@@ -171,11 +171,26 @@ export async function setup(opts, emit = (o) => process.stdout.write(`${JSON.str
   return opts.to;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Is `argv1` the script at `url`? Node resolves the main module through symlinks (import.meta.url is the real path)
+ * but leaves process.argv[1] as given, so compare real paths. On macOS the temp folder (/var/folders/…) is a link to
+ * /private/var/…: a plain comparison made setup.mjs run from there skip its own main, exit 0 and print nothing (#1812).
+ */
+export function isMain(url, argv1) {
+  if (!argv1) return false;
+  try {
+    return realpathSync(fileURLToPath(url)) === realpathSync(argv1);
+  } catch {
+    return url === pathToFileURL(argv1).href;
+  }
+}
+
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     await setup(parseArgs(process.argv.slice(2)));
   } catch (e) {
     process.stdout.write(`${JSON.stringify({ step: "failed", error: e.message })}\n`);
-    process.exit(1);
+    // exitCode, not exit(): on macOS a pipe is written asynchronously, and exit() can drop the line above.
+    process.exitCode = 1;
   }
 }

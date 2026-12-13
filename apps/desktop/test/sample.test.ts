@@ -2,10 +2,10 @@
 // outside the repo after its first-use setup, with only one Node on PATH, the way the launcher starts a project.
 // The setup installs four packages at the lockfile's exact versions with --prefer-offline: CI's `npm ci` has already
 // put them in npm's cache, so this reads the registry only when the cache lacks them.
-import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error: a plain .mjs script, no declarations
 import * as sample from "../scripts/sample.mjs";
@@ -108,5 +108,43 @@ describe("resources/sample", () => {
     const again = await sample.setUpAndFetch({ node: process.execPath, sampleDir: staged, to, env, modules: MODULES, preferOffline: true });
     expect(again.setup).toHaveLength(1);
     expect(again.setup[0]).toMatchObject({ step: "done", already: true });
+
+    // #1812: run from a path through a symlink, as from macOS's temp folder (/var -> /private/var), setup.mjs still runs.
+    if (process.platform !== "win32") {
+      const link = join(root, "linked-resources");
+      symlinkSync(join(root, "resources"), link);
+      const linked = await sample.setUpAndFetch({ node: process.execPath, sampleDir: join(link, "sample"), to, env, modules: MODULES, preferOffline: true });
+      expect(linked.setup).toEqual([expect.objectContaining({ step: "done", already: true })]);
+    }
   }, 240_000);
+
+  it("runs its main when started through a symlinked path, and only then", () => {
+    const real = join(staged, "setup.mjs");
+    const url = pathToFileURL(real).href;
+    expect(setup.isMain(url, real)).toBe(true);
+    expect(setup.isMain(url, join(staged, "sample.json"))).toBe(false);
+    expect(setup.isMain(url, undefined)).toBe(false);
+    if (process.platform !== "win32") {
+      const link = join(root, "linked-sample");
+      symlinkSync(staged, link);
+      expect(setup.isMain(url, join(link, "setup.mjs"))).toBe(true);
+    }
+  });
+
+  it("says why a setup failed, never with an empty reason", async () => {
+    const busy = join(root, "busy-setup");
+    mkdirSync(busy);
+    writeFileSync(join(busy, "notes.txt"), "mine");
+    await expect(sample.setUpAndFetch({ node: process.execPath, sampleDir: staged, to: busy, env: process.env, modules: MODULES })).rejects.toThrow(
+      /sample setup failed: .*already holds other files/,
+    );
+    // A run that ended with no line at all (#1812's macOS run): its status, signal and that it printed nothing.
+    expect(sample.setupFailure({ status: 0, signal: null, stdout: "", stderr: "" }, undefined)).toBe('exit status 0, no "done" step; it printed nothing');
+    expect(sample.setupFailure({ status: null, signal: "SIGKILL", stdout: "", stderr: "" }, undefined)).toBe(
+      'exit status none, signal SIGKILL, no "done" step; it printed nothing',
+    );
+    expect(sample.setupFailure({ status: 1, signal: null, stdout: '{"step":"copy"}\n', stderr: "boom\n" }, { step: "copy" })).toBe(
+      'exit status 1, last step "copy", no "done"; stderr: boom; stdout: {"step":"copy"}',
+    );
+  });
 });
