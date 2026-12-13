@@ -5,6 +5,7 @@
  * opens: GitHub's form shows it again before anything is posted.
  */
 import { useEffect, useMemo, useState } from "react";
+import "./feedback.css";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useViewApi } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
@@ -83,8 +84,8 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
         </>
       }
     >
-      <div className="ed-col" data-testid="feedback-sheet">
-        <label className="ed-col">
+      <div className="ed-fb" data-testid="feedback-sheet">
+        <label className="ed-fb-field">
           <b>{kind === "crash" ? "What were you doing?" : "What happened"}</b>
           <textarea
             className="ip-kit-input"
@@ -104,8 +105,8 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
           </span>
         </label>
         {include && (
-          <details className="ed-col" data-testid="feedback-details">
-            <summary className="ed-quiet">{report ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)` : "Reading diagnostics…"}</summary>
+          <details className="ed-fb-field" data-testid="feedback-details">
+            <summary className="ed-quiet ed-fb-sum">{report ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)` : "Reading diagnostics…"}</summary>
             <textarea
               className="ip-kit-input ed-mono"
               rows={12}

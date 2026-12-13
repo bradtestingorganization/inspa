@@ -30,6 +30,13 @@ function writeCrash(app: string): void {
 
 test.describe.configure({ mode: "serial" });
 
+/** Polish evidence (FB_SHOTS=<dir>): screenshots of the toast and the sheet, and a video of the run. */
+const SHOTS = process.env.FB_SHOTS;
+if (SHOTS) test.use({ video: { mode: "on", size: { width: 1440, height: 900 } } });
+const shot = async (page: Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+};
+
 test.describe("send feedback and crash reports (FB-2, #1535)", () => {
   let app = "";
   let inspa: ChildProcess | undefined;
@@ -68,6 +75,7 @@ test.describe("send feedback and crash reports (FB-2, #1535)", () => {
     const toast = page.getByTestId("editor-toast").filter({ hasText: "inspa hit a problem" });
     await expect(toast).toBeVisible({ timeout: 15_000 });
     expect(opened, "nothing opened before the click").toEqual([]);
+    await shot(page, "crash-toast");
     await toast.getByTestId("editor-toast-action").click();
     const sheet = page.getByTestId("sheet-feedback");
     await expect(sheet).toBeVisible();
@@ -80,6 +88,7 @@ test.describe("send feedback and crash reports (FB-2, #1535)", () => {
     expect(shown).toContain("Cannot read properties of undefined");
     expect(shown, "key redacted in the sheet").not.toContain(KEY);
     expect(shown, "home path redacted in the sheet").not.toContain(homedir());
+    await shot(page, "report-sheet");
 
     const popup = page.waitForEvent("popup");
     await page.getByTestId("feedback-open").click();
@@ -106,6 +115,7 @@ test.describe("send feedback and crash reports (FB-2, #1535)", () => {
     await page.getByTestId("editor-settings-tab-privacy").click();
     await expect(page.getByTestId("editor-settings-crash-ask")).toBeChecked();
     await page.getByTestId("editor-settings-crash-never").check();
+    await shot(page, "settings-privacy");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("sheet-settings")).toHaveCount(0);
 
@@ -133,6 +143,7 @@ test.describe("send feedback and crash reports (FB-2, #1535)", () => {
     await expect(diag).toHaveValue(/inspa doctor/);
     await diag.fill(`${await diag.inputValue()}\nEdited by me`);
     await page.getByTestId("feedback-doing").fill("The canvas froze after a drag");
+    await shot(page, "feedback-sheet");
     const popup = page.waitForEvent("popup");
     await page.getByTestId("feedback-open").click();
     await (await popup).waitForLoadState("domcontentloaded").catch(() => {});
