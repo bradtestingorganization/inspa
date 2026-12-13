@@ -179,6 +179,8 @@ test("V3-08 reduced motion: the tool pill jumps to the tool, no glide", async ({
 });
 // V3-08 CM-2 (#1310): there is no Comment tool; C shows or hides comments, and the + menu's "Show comments" row does too.
 const commentsRow = async (page: Page) => {
+  // The + chip is on the open composer's controls row.
+  if (!(await page.getByTestId("composer-plus").isVisible())) await page.getByTestId("composer-input").click();
   await page.getByTestId("composer-plus").click();
   const row = page.getByTestId("composer-plus-menu").getByTestId("composer-plus-comments");
   await expect(row).toBeVisible();
@@ -187,7 +189,8 @@ const commentsRow = async (page: Page) => {
 const closeMenu = async (page: Page) => {
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-input")).not.toBeFocused();
 };
 
 test("CM-2 no Comment tool: the + menu's Show comments (C) row toggles the comments (on by default), like C; Space held shows the hand", async ({ page }, info) => {

@@ -509,10 +509,12 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
   await open(page);
   // V3-08 CM-2 (#1310): no Comment tool; the + menu's Show comments row (C) is on by default.
   await expect(page.getByTestId("composer-tool-comment")).toHaveCount(0);
+  await page.getByTestId("composer-input").click();
   await page.getByTestId("composer-plus").click();
   await expect(page.getByTestId("composer-plus-comments")).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   // Nothing opens by a press on the canvas: comments are made from the selected object.
   await expect(page.getByTestId("comment-inline")).toHaveCount(0);
 
@@ -535,6 +537,7 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
   await page.screenshot({ path: info.outputPath("comment-pin-on.png") });
 
   // Off (the + menu's Show comments row): no pins, no thread.
+  await page.getByTestId("composer-input").click();
   await page.getByTestId("composer-plus").click();
   await page.getByTestId("composer-plus-comments").click();
   await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
@@ -545,6 +548,7 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
   await expect(box).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("comment-pin")).toHaveCount(1);
+  await page.getByTestId("composer-input").click();
   await page.getByTestId("composer-plus").click();
   await expect(page.getByTestId("composer-plus-comments")).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");

@@ -413,12 +413,15 @@ const pressedTools = (page: Page) =>
   );
 
 // V3-08 CM-2 (#1310): there is no Comment tool; whether comments show is read from the + menu's Show comments row.
+// The + chip is on the open composer's controls row: open it, read the row, then Esc closes the menu and Esc leaves.
 const commentsShown = async (page: Page) => {
+  await page.getByTestId("composer-input").click();
   await page.getByTestId("composer-plus").click();
   const checked = await page.getByTestId("composer-plus-comments").getAttribute("aria-checked");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-plus-menu")).toHaveCount(0);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-input")).not.toBeFocused();
   return checked;
 };
 
