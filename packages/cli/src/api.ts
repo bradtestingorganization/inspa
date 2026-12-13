@@ -109,6 +109,8 @@ import { handoffIdProblem } from "./handoff-body.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
 import { parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
+import { refreshDesignSystemSite } from "./routes/design-system.js";
+import { readDesignSystemUrl } from "./share-snapshot-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
 import { inEditRequest } from "./source-rev.js";
 
@@ -173,6 +175,8 @@ export interface VariantsApiOptions {
   session?: SessionState;
   /** Session handoff implementation (#221). Default: `handoffSession` from @inspa/core. */
   sessionHandoff?: SessionHandoffFn;
+  /** After a hand-off succeeds (#1509): republish the design-system site, not awaited. Default: nothing. */
+  afterSessionHandoff?: () => void;
   /** Preview of the session's base for "before" screenshots (#221). Default: a dev server on a detached worktree. */
   basePreview?: BasePreviewFn;
   /** Branch the session handoff PR targets. Default: the checked-out branch, else `main`. */
@@ -1121,10 +1125,15 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const afterUrl = opts.beforeUrl; // the live app: the session's current state
     const handoff = opts.sessionHandoff ?? core.handoffSession;
     const closes = core.closesIssue(await core.readTickets(opts.root), session.id);
+    // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before, and the
+    // hand-off links to its published snapshot when it has one.
+    const designSystem = await refreshDesignSystemSite(opts.root);
+    const designSystemUrl = readDesignSystemUrl(opts.root);
+    const withLink = designSystemUrl ? `${notes ? `${notes}\n\n` : ""}Design system: ${designSystemUrl}` : notes;
     try {
       const result = await handoff(session, {
         baseRef,
-        ...(notes ? { notes } : {}),
+        ...(withLink ? { notes: withLink } : {}),
         ...(pinnedNotes.length ? { pinnedNotes } : {}),
         ...(flowReports.length ? { flowReports } : {}),
         exclude,
@@ -1139,6 +1148,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (fromPr && !fromPr.existingPr && !result.warning) {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
       }
+      // Design-system site (#1509 AC 2): a published one is published again at its link, in the background.
+      if (designSystemUrl) opts.afterSessionHandoff?.();
       if (read.push) {
         // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
         const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;
@@ -1148,12 +1159,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         }
         // Only a push that happened is a hand-off: a failed one leaves the card as it was.
         if (result.pushed) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
-        return { handoff: result, kept: result.branch };
+        return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem: { ...designSystem, url: designSystemUrl } } : {}) };
       }
       // Sessions view (#1378): the session remembers its handoff (branch, PR, step), so its status
       // is read from that and the PR, never typed. A failed write only leaves the card on "Draft".
       await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
-      return { handoff: result, kept: result.branch };
+      return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem: { ...designSystem, url: designSystemUrl } } : {}) };
     } catch (e) {
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       if (e instanceof core.HandoffError) throw new HttpError(400, e.message);

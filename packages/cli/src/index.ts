@@ -543,9 +543,12 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
+  // Send to dev republishes a published design-system site (#1509); the share API is made below.
+  const designSystemHook: { republish?: () => void } = {};
   const variantsApi = createVariantsApi({
     root: opts.cwd,
     beforeUrl: appUrl,
+    afterSessionHandoff: () => designSystemHook.republish?.(),
     session,
     history,
     optionShots: {},
@@ -644,6 +647,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       return Buffer.from(await res.arrayBuffer());
     },
   });
+  designSystemHook.republish = () => void shareSnapshotApi.republishDesignSystem();
   const figmaApi = createFigmaApi({ root: opts.cwd, session });
   const importProjectApi = createImportProjectApi();
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
