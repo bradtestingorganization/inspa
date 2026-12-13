@@ -765,6 +765,23 @@ class RunnerMinutes(unittest.TestCase):
         self.assertIn("slowest/mean shard p50 1.33x", text)
         self.assertIn("shards: 6.0, 8.0, 10.0, 12.0 min", text)
 
+    def test_runner_minutes_shard_balance_of_main_e2e_full_suite_runs(self):
+        # While PR pushes plan no shard (E2E_DRAIN), main-e2e.yml's green full-suite runs are where the balance shows.
+        main = {"id": 21, "name": "main-e2e", "path": ".github/workflows/main-e2e.yml", "conclusion": "success"}
+        red = {"id": 22, "name": "main-e2e", "path": ".github/workflows/main-e2e.yml", "conclusion": "failure"}
+        other = {"id": 23, "name": "draw-perf", "path": ".github/workflows/draw-perf.yml", "conclusion": "success"}
+        all_jobs = {21: self.shards(8, 9, 10, 11) + [job("unit", "success", T(0), T(6))],
+                    22: self.shards(9, 9, 9, 14, conclusion="failure"), 23: self.shards(1, 1, 1, 30)}
+        m = cm.runner_minutes([], {}, [main, red, other], all_jobs)
+        self.assertEqual(m["full_suite_runs"], 0)
+        self.assertEqual((m["main_full_suite_runs"], m["main_slowest_shard_max"]), (1, 11.0))
+        self.assertAlmostEqual(m["main_shard_ratio_max"], 11 / 9.5)
+        self.assertEqual(m["main_full_suite_shards"], [[8.0, 9.0, 10.0, 11.0]])
+        text = cm.render_runner_minutes(m)
+        self.assertIn("full-suite main-e2e runs (all e2e shards green): 1; slowest/mean shard max 1.16x; "
+                      "slowest shard max 11.0 min", text)
+        self.assertIn("shards: 8.0, 9.0, 10.0, 11.0 min", text)
+
     def test_queue_wait_per_hour_and_peak_by_workflow_and_event(self):
         """#1801: each workflow and event's job queue wait (created -> started, jobs that got a runner), its
         runner-minutes per hour of the span read, and the most jobs holding a runner at once."""

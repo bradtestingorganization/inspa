@@ -1,6 +1,6 @@
 // Duration-balanced e2e shards (#1522): every planned spec runs on exactly one shard, and the bins are even.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,6 +67,23 @@ describe("shardSpecs", () => {
   it("balances the committed durations: slowest bin within 1.2x the mean on 4 shards", () => {
     const durations = loadDurations();
     const seconds = balance(RUNNABLE, durations, CI_SHARDS).map((b) => b.seconds);
+    const mean = seconds.reduce((a, b) => a + b, 0) / seconds.length;
+    expect(Math.max(...seconds) / mean).toBeLessThan(1.2);
+  });
+
+  it("main-e2e.yml's shards: the matrix and SHARDS agree, every spec runs once, slowest bin within 1.2x the mean", () => {
+    const yml = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows", "main-e2e.yml"), "utf8");
+    const matrix = /^\s+shard: \[([\d, ]+)\]$/m.exec(yml)?.[1].split(",").map(Number);
+    const n = Number(/^\s+SHARDS: "(\d+)"$/m.exec(yml)?.[1]);
+    expect(n).toBe(6);
+    expect(matrix).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+    expect(yml).toContain('node e2e/shards.mjs "$SHARD" "$SHARDS"');
+    expect(yml).toContain('--shard="$SHARD/$SHARDS"');
+    const durations = loadDurations();
+    const got = allShards(n, [], durations);
+    expect(got.length).toBe(RUNNABLE.length);
+    expect([...got].sort()).toEqual([...RUNNABLE].sort());
+    const seconds = balance(RUNNABLE, durations, n).map((b) => b.seconds);
     const mean = seconds.reduce((a, b) => a + b, 0) / seconds.length;
     expect(Math.max(...seconds) / mean).toBeLessThan(1.2);
   });
