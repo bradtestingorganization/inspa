@@ -117,7 +117,7 @@ test.describe("crash reports from a frame and from inspa going away (FB-2, #1535
     await crashCard(page).getByTestId("editor-frame-status-report").click();
     await expect(page.getByTestId("sheet-feedback")).toBeVisible();
     await expect(page.getByTestId("feedback-doing")).toHaveValue(new RegExp(`^${CRASH_TEXT}: .*items is undefined`));
-    await expect(crashToast(page)).toHaveCount(0);
+    expect(await crashToast(page).count(), "the same crash is not offered twice").toBe(0);
   });
 
   test("a report too long for a link: the diagnostics go to the clipboard on the click, and the sheet says paste", async ({ page, context }) => {
@@ -158,8 +158,9 @@ test.describe("crash reports from a frame and from inspa going away (FB-2, #1535
     await expect(crashCard(page)).toHaveAttribute("data-status", "crashed", { timeout: 30_000 });
     // The toast is raised synchronously by the frames store's subscriber, before React renders the card from the same
     // facts (toast() emits at once). So with the card on screen, two frames later any toast would be on screen too.
+    // One count, not toHaveCount(0): that retries until the toast's own 8 s timer has taken it away.
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-    await expect(crashToast(page)).toHaveCount(0);
+    expect(await crashToast(page).count(), "no crash toast with Never").toBe(0);
     // Back to Ask for the next test's page (the choice is per computer).
     await page.evaluate(() => localStorage.removeItem("inspa.editor.crashReports"));
   });
