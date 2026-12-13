@@ -6,7 +6,7 @@
 //   claude auth status  prints {"loggedIn":…} and exits 0 when signed in, 1 when not.
 //   anything else       exits 1, "Not logged in · Please run /login" while signed out (how the real one fails).
 // It needs CLAUDE_CONFIG_DIR (a test's temp folder), so it can never touch the real ~/.claude of the machine it runs on.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = process.env.CLAUDE_CONFIG_DIR?.trim();
@@ -17,6 +17,8 @@ if (!dir) {
 const file = join(dir, ".credentials.json");
 const signedIn = () => existsSync(file) && readFileSync(file, "utf8").includes("accessToken");
 const [cmd, sub] = process.argv.slice(2);
+// STUB_CLAUDE_LOG: a file each start appends its arguments to, so a test sees what ran (the login, a prompt's run).
+if (process.env.STUB_CLAUDE_LOG) appendFileSync(process.env.STUB_CLAUDE_LOG, `${process.argv.slice(2).join(" ")}\n`);
 
 if (cmd === "auth" && sub === "login") {
   console.log("Opening https://claude.example.test/oauth/authorize?client=stub in your browser…");
