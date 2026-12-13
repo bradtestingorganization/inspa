@@ -75,6 +75,7 @@ const STYLE_EXT = /\.(?:css|scss|sass|less|styl|pcss|postcss)$/i;
 const ASSET_EXT = /\.(?:svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot)$/i;
 const TEXT_EXT = /\.(?:md|markdown|txt)$/i;
 const HTML_EXT = /\.html?$/i;
+const ASTRO_EXT = /\.astro$/i;
 const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"]);
 
 /** Inspa's own scratch and drafts: never imported by the app (docs/architecture.md › drafts). */
@@ -99,6 +100,7 @@ export function classifyChange(file: string, before: string | null, after: strin
   const known = byPath(f);
   if (known) return known;
   if (HTML_EXT.test(f)) return htmlChange(before ?? "", after ?? "");
+  if (ASTRO_EXT.test(f) && before !== null && after !== null) return astroChange(f, before, after);
   if (CODE_EXT.test(f)) {
     if (after === null) return behaviour([`removes the code file ${base}`]);
     return codeChange(f, before ?? "", after);
@@ -190,6 +192,47 @@ function htmlChange(before: string, after: string): ChangeClass {
     const why = `event handler ${name}`;
     if (!reasons.includes(why)) reasons.push(why);
   }
+  return reasons.length ? behaviour(reasons) : visual();
+}
+
+/** An Astro component's `---` frontmatter (TypeScript) and its template, split. */
+function astroParts(text: string): { code: string; template: string } {
+  const m = /^\s*---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  return m ? { code: m[1]!, template: text.slice(m[0].length) } : { code: "", template: text };
+}
+
+/** The `{expressions}` of an Astro template that are not a visual attribute's value (`class`, `style`, `data-inspa-*`). */
+function astroExpressions(markup: string): string[] {
+  // A `<style>` body is CSS and a `<script>` body is htmlChange's: their braces are no template expressions.
+  const template = markup.replace(/(<(style|script)\b[^>]*>)[\s\S]*?(<\/\2\s*>)/gi, "$1$3");
+  const out: string[] = [];
+  for (let i = 0; i < template.length; i++) {
+    if (template[i] !== "{") continue;
+    let depth = 0;
+    let j = i;
+    for (; j < template.length; j++) {
+      if (template[j] === "{") depth++;
+      else if (template[j] === "}" && --depth === 0) break;
+    }
+    const attr = /([\w:-]+)\s*=\s*$/.exec(template.slice(Math.max(0, i - 40), i))?.[1];
+    if (!attr || !(isVisualAttr(attr) || attr === "class:list")) out.push(template.slice(i, j + 1).replace(/\s+/g, " "));
+    i = j;
+  }
+  return out;
+}
+
+/**
+ * #1894: an Astro page (its markup is the screen's page, as `index.astro` is). Its frontmatter is code, read as TS;
+ * its template is HTML whose scripts, inline handlers and `{expressions}` (other than visual attributes') are behaviour.
+ */
+function astroChange(file: string, before: string, after: string): ChangeClass {
+  const a = astroParts(before);
+  const b = astroParts(after);
+  const reasons: string[] = [];
+  if (a.code !== b.code) reasons.push(...codeChange(`${file}.ts`, a.code, b.code).reasons);
+  reasons.push(...htmlChange(a.template, b.template).reasons);
+  const d = diffMultiset(astroExpressions(a.template), astroExpressions(b.template));
+  for (const x of [...d.added, ...d.removed]) reasons.push(`expression: "${x.length > MAX_QUOTE ? `${x.slice(0, MAX_QUOTE - 1)}…` : x}"`);
   return reasons.length ? behaviour(reasons) : visual();
 }
 
