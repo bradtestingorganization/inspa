@@ -68,7 +68,7 @@ import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
 import { ACTIVE_RUN_STATES, type RunState } from "@inspa/agents";
 import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
-import type { AgentUsage, DrawnMark, MentionRefs } from "./types.js";
+import type { AgentUsage, DrawnMark, MentionRefs } from "@inspa/agents";
 
 export type { RunState } from "@inspa/agents";
 export type { RunMerge, RunMergeVersion } from "./merge-card.js";

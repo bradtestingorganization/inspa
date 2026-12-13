@@ -35,7 +35,7 @@ import { ensureScratchDir } from "../scratch.js";
 import { repoPaths } from "../edit/git.js";
 import { isEditRunning } from "../edit/run.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
-import type { AgentUsage } from "../agent/types.js";
+import type { AgentUsage } from "@inspa/agents";
 import type { EditTiming } from "../edit/timing.js";
 
 export type CheckpointKind =

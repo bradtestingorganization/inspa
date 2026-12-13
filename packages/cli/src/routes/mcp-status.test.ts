@@ -25,7 +25,12 @@ let server: InspaServer;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "inspa-mcp-status-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app" }));
-  server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://localhost:5999/", port: 0, projectRoot: dir });
+  server = await startInspaServer({
+    uiDir: fakeUi,
+    appUrl: "http://localhost:5999/",
+    port: 0,
+    projectRoot: dir,
+  });
 });
 
 afterEach(async () => {
@@ -37,13 +42,28 @@ const status = async () => {
   const res = await fetch(new URL("/api/mcp/status", server.url));
   const body = await res.json();
   expect(getMcpStatusCommand.response.safeParse(body).success, JSON.stringify(body)).toBe(true);
-  return { status: res.status, body: body as { state: string; clients: string[]; processes: Array<{ pid: number }>; configured: string[]; command: string } };
+  return {
+    status: res.status,
+    body: body as {
+      state: string;
+      clients: string[];
+      processes: Array<{ pid: number }>;
+      configured: string[];
+      command: string;
+    },
+  };
 };
 
 /** Start `inspa mcp` in this process over an in-memory transport, and connect a client named `name`. */
 async function startMcp(name: string, pid: number) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  const done = runMcpServer({ root: dir, transport: serverSide, stdin: new PassThrough(), log: () => undefined, pid });
+  const done = runMcpServer({
+    root: dir,
+    transport: serverSide,
+    stdin: new PassThrough(),
+    log: () => undefined,
+    pid,
+  });
   const client = new Client({ name, version: "1.0.0" });
   await client.connect(clientSide);
   return { client, done };
@@ -54,12 +74,22 @@ describe("GET /api/mcp/status (#314, C10)", () => {
     expect(findCommand("GET", "/api/mcp/status")?.name).toBe("project.mcpStatus");
     const { status: code, body } = await status();
     expect(code).toBe(200);
-    expect(body).toEqual({ state: "stopped", clients: [], processes: [], configured: [], command: inspaHere("mcp") });
+    expect(body).toEqual({
+      state: "stopped",
+      clients: [],
+      processes: [],
+      configured: [],
+      command: inspaHere("mcp"),
+      addCommand: `claude mcp add inspa -- ${inspaHere("mcp")}`,
+    });
     expect(
       (
         await fetch(new URL("/api/mcp/status", server.url), {
           method: "POST",
-          headers: { "content-type": "application/json", origin: new URL(server.url).origin },
+          headers: {
+            "content-type": "application/json",
+            origin: new URL(server.url).origin,
+          },
           body: "{}",
         })
       ).status,
@@ -76,13 +106,21 @@ describe("GET /api/mcp/status (#314, C10)", () => {
 
     await client.close();
     await expect(done).resolves.toBe(0);
-    expect((await status()).body).toMatchObject({ state: "stopped", clients: [], processes: [] });
+    expect((await status()).body).toMatchObject({
+      state: "stopped",
+      clients: [],
+      processes: [],
+    });
     expect(readdirSync(mcpPresenceDir(dir))).toEqual([]);
   });
 
   it("drops the record of a process that died without cleaning up", () => {
     mkdirSync(join(dir, ".inspa"), { recursive: true });
-    writeMcpPresence(dir, { pid: 111, startedAt: "2026-11-30T12:00:00.000Z", client: "cursor" });
+    writeMcpPresence(dir, {
+      pid: 111,
+      startedAt: "2026-11-30T12:00:00.000Z",
+      client: "cursor",
+    });
     writeMcpPresence(dir, { pid: 222, startedAt: "2026-11-30T11:00:00.000Z" });
     writeFileSync(join(mcpPresenceDir(dir), "333.json"), "{ nope");
     const live = readMcpPresence(dir, (pid) => pid === 222);
@@ -94,9 +132,19 @@ describe("GET /api/mcp/status (#314, C10)", () => {
     const entry = mcpServerEntry();
     writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { inspa: entry } }));
     mkdirSync(join(dir, ".cursor"));
-    writeFileSync(join(dir, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { other: { command: "node", args: ["x.js"] } } }));
+    writeFileSync(
+      join(dir, ".cursor", "mcp.json"),
+      JSON.stringify({
+        mcpServers: { other: { command: "node", args: ["x.js"] } },
+      }),
+    );
     expect((await status()).body.configured).toEqual([".mcp.json"]);
-    writeFileSync(join(dir, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { inspa: { command: "inspa", args: ["mcp"] } } }));
+    writeFileSync(
+      join(dir, ".cursor", "mcp.json"),
+      JSON.stringify({
+        mcpServers: { inspa: { command: "inspa", args: ["mcp"] } },
+      }),
+    );
     expect((await status()).body.configured).toEqual([".mcp.json", ".cursor/mcp.json"]);
   });
 });
@@ -105,10 +153,19 @@ describe("PUT /api/settings costCaps (#314, C10)", () => {
   const put = async (body: unknown) => {
     const res = await fetch(new URL("/api/settings", server.url), {
       method: "PUT",
-      headers: { "content-type": "application/json", origin: new URL(server.url).origin },
+      headers: {
+        "content-type": "application/json",
+        origin: new URL(server.url).origin,
+      },
       body: JSON.stringify(body),
     });
-    return { status: res.status, body: (await res.json()) as { settings?: { costCaps?: Record<string, number> }; error?: string } };
+    return {
+      status: res.status,
+      body: (await res.json()) as {
+        settings?: { costCaps?: Record<string, number> };
+        error?: string;
+      },
+    };
   };
 
   it("round-trips a daily cap per agent, and removes one with null", async () => {
@@ -118,7 +175,9 @@ describe("PUT /api/settings costCaps (#314, C10)", () => {
     expect(getSettingsCommand.response.safeParse(saved.body).success).toBe(true);
 
     const res = await fetch(new URL("/api/settings", server.url));
-    const got = (await res.json()) as { settings: { costCaps?: Record<string, number> } };
+    const got = (await res.json()) as {
+      settings: { costCaps?: Record<string, number> };
+    };
     expect(got.settings.costCaps).toEqual({ claude: 5 });
     expect(getSettingsCommand.response.safeParse(got).success).toBe(true);
 
