@@ -84,6 +84,17 @@ describe("a prompt with no screen to change is an open run (#1134)", () => {
     expect(sent[0]!.context).toBe("Context: token color.brand");
   });
 
+  it("the marks drawn over the screens ride with an open run (CM-6, #1515)", async () => {
+    const sent: PromptDetail[] = [];
+    const send = createPrompt({ ...deps([{ id: "s1", name: "Invoices", route: "/invoices" }]), dispatch: (d) => sent.push(d) });
+    const marks = [{ n: 1, kind: "box" as const, rect: { x: 10, y: 20, width: 40, height: 20 } }];
+    await send({ text: "bolder", target: { frameId: null, name: "" }, mentions: [], marks } as never);
+    expect(sent[0]!.target?.kind).toBe("open");
+    expect(sent[0]!.marks).toEqual(marks);
+    await send(unselected);
+    expect(sent[1]).not.toHaveProperty("marks");
+  });
+
   it("a draft with no route is an open run too, naming the draft", async () => {
     const sent: PromptDetail[] = [];
     const send = createPrompt({ ...deps([{ id: "d1", name: "Idea", route: "", draft: true }]), dispatch: (d) => sent.push(d) });

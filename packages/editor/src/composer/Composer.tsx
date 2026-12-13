@@ -35,6 +35,10 @@ import { runView, type RunView } from "../runs/checkView.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
 import { drawnContext } from "../scene/draw.js";
+import { canvasScene } from "../scene/canvasScene.js";
+import { readScene } from "../scene/yscene.js";
+import type { DrawnMark } from "../overlay/drawModel.js";
+import { markFrames, promptMarks } from "./marks.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import type { EditorCommands } from "../stores.js";
@@ -45,7 +49,7 @@ import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
 import { placeComposer } from "./placement.js";
 import { flyDrop } from "./flight.js";
-import { chipsFor } from "./chip.js";
+import { chipFor, chipsFor } from "./chip.js";
 import { decideBridge } from "./deciding.js";
 import { DecideStrip } from "./DecideStrip.js";
 import { toast } from "../surfaces/toasts.js";
@@ -94,6 +98,8 @@ export interface ComposerPrompt {
   plan?: boolean;
   /** CM-6: the attached reference images, base64. */
   images?: Array<{ mediaType: string; data: string; name?: string }>;
+  /** CM-6 (#1515): the marks drawn over the target's screen (nothing selected: over the live screens), as sent. */
+  marks?: DrawnMark[];
   /** RN-11: the target's frame for the check pass (size, its states, the screens Used on names), as sent. */
   view?: RunView;
   /**
@@ -206,12 +212,32 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
 }
 
 /**
- * CM-6: the marks a prompt to `target` takes: those on its frame, when that frame is in the app (a live route). A
- * prompt with no screen, or to a draft, is refused by the host, so it takes none: they stay on the canvas (a draft's
+ * CM-6: the marks a prompt to `target` takes: those on its frame, when that frame is in the app (a live route); with no
+ * screen (an open run), those on every live screen. A prompt to a draft takes none: they stay on the canvas (a draft's
  * marks are its Make this).
  */
+export function marksFor(targets: ReadonlyArray<Pick<PromptTarget, "frameId">>, frames: readonly Frame[], scene = readScene(canvasScene().doc)): DrawnMark[] {
+  const ids = targets.length ? [...new Set(targets.flatMap((t) => markFrames(t.frameId, frames)))] : markFrames(null, frames);
+  return promptMarks(scene, frames, ids);
+}
+
+/** The canvas scene's version: bumps on every change, so the marks chip follows the drawing. */
+let sceneRev = 0;
+function subscribeScene(cb: () => void): () => void {
+  const { doc } = canvasScene();
+  const on = () => {
+    sceneRev++;
+    cb();
+  };
+  doc.on("afterTransaction", on);
+  return () => doc.off("afterTransaction", on);
+}
+const useSceneRev = () => useSyncExternalStore(subscribeScene, () => sceneRev);
+
 /** A prompt's `view` field, left out when there is none. */
 const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
+/** A prompt's `marks` field, left out when none was drawn. */
+const withMarks = (marks: DrawnMark[]): { marks?: DrawnMark[] } => (marks.length ? { marks } : {});
 
 /** Nothing selected (#1134): the prompt still sends, and the agent finds what to change. */
 export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
@@ -311,6 +337,12 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
           : [composeTarget],
     [selection, frames, elements, s.targetCleared, drawing, composeTarget],
   );
+  // CM-6 (#1515): the marks drawn over the target's screen (nothing selected: over the live screens) go with the prompt;
+  // their chip counts them, and follows the drawing.
+  const drawRev = useSceneRev();
+  // drawRev is the scene changing, which marksFor reads.
+  const marks = useMemo(() => marksFor(targets, frames), [targets, frames, drawRev]);
+  const marksChip = chipFor([], frames, marks.length);
   // The reviewer's note answers one send: new words or a new selection put the live hint back.
   useEffect(() => setReviewNote(null), [s.text, targets]);
   /** The chip's ×: takes that target off the prompt and the canvas selection (nothing is deleted); -1 takes them all. */
@@ -552,6 +584,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs, pageSrcsNow: () => overlay.getState().srcs } : {}),
         ...landedOf(target.frameId, frames, overlay?.getState().landed),
+        ...withMarks(marksFor(target.frameId ? [target] : [], frames)),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
@@ -1123,6 +1156,16 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     </button>
                   </span>
                 ))}
+              {!s.goTo && marksChip && (
+                <span
+                  className="v-chip2 v-chip2--sel ed-tchip ed-xfade"
+                  data-testid="composer-marks"
+                  data-kind={marksChip.kind}
+                  title={`${marksChip.label} drawn on ${targets.length ? "the selected screen" : "the screens"}, sent with the prompt`}
+                >
+                  {marksChip.label}
+                </span>
+              )}
               {!s.goTo && <ContextChips onCount={setContextCount} />}
               {contextPicker.input}
               {!s.goTo && s.skill && (
@@ -1165,7 +1208,12 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     ? "A screen"
                     : viewingAt && !reviewer
                       ? viewingPlaceholder(viewingAt)
-                      : placeholderFor(targets, canPrompt, reviewer, drawn.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill)
+                      : placeholderFor(
+                          targets,
+                          canPrompt,
+                          reviewer,
+                          drawn.length + marks.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill,
+                        )
                 }
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
