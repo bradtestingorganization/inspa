@@ -136,11 +136,7 @@ export interface FrameCrashFact {
  * keys and is updated). A draft frame the agent is still trying its one fix on (FR-8) waits until that fix is done.
  * Pure: the caller shows the toast.
  */
-export function frameCrashesToOffer(
-  frames: Readonly<Record<string, FrameCrashFact>>,
-  nameOf: (id: string) => string,
-  offered: Set<string>,
-): FeedbackStart[] {
+export function frameCrashesToOffer(frames: Readonly<Record<string, FrameCrashFact>>, nameOf: (id: string) => string, offered: Set<string>): FeedbackStart[] {
   const out: FeedbackStart[] = [];
   for (const [id, f] of Object.entries(frames)) {
     if (f.status.kind !== "crashed" || f.fix === "trying") continue;

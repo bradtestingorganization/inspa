@@ -131,11 +131,7 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
         {include && (
           <details className="ed-fb-field" data-testid="feedback-details">
             <summary className="ed-quiet ed-fb-sum">
-              {report
-                ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)`
-                : failed
-                  ? "No diagnostics to add"
-                  : "Reading diagnostics…"}
+              {report ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)` : failed ? "No diagnostics to add" : "Reading diagnostics…"}
             </summary>
             <textarea
               className="ip-kit-input ed-mono"
