@@ -91,7 +91,14 @@ export function requestMatches(url: string, origin: string, match?: string): boo
   if (!filter) return true;
   const rel = p + u.search;
   if (filter.includes("*")) {
-    const re = new RegExp("^" + filter.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+    const re = new RegExp(
+      "^" +
+        filter
+          .split("*")
+          .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+          .join(".*") +
+        "$",
+    );
     return re.test(rel) || re.test(u.href);
   }
   return u.href.includes(filter) || rel.includes(filter);
