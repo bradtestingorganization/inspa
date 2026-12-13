@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRunsStore, lineStatus, lineWord, MAX_LINES, runGroups, runMeta, segments, stackOf, STATE_WORD, summaryText, type Run } from "./store.js";
+import { createRunsStore, keepOptions, keptCount, lineStatus, lineWord, needsYou, optionsDecided, MAX_LINES, runGroups, runMeta, segments, stackOf, STATE_WORD, summaryText, type Run } from "./store.js";
 
 const run = (id: string, state: Run["state"], extra: Partial<Run> = {}): Run => ({ id, prompt: `prompt ${id}`, state, by: "me", at: 1000, ...extra });
 const NEEDS = { kind: "approval" as const, id: "h", reasons: ["behaviour" as const] };
@@ -120,5 +120,46 @@ describe("run cards (RN-3)", () => {
       "You · Claude Code · InvoiceTable.tsx · step 2 of 3",
     );
     expect(Object.values(STATE_WORD).join(" ")).not.toMatch(/merge|branch|commit|\bref\b|pull|push/i);
+  });
+});
+
+describe("#1732 options runs settle: one transition for picked and kept all", () => {
+  const items = [
+    { id: "a", letter: "A", frameId: "option-a" },
+    { id: "b", letter: "B", frameId: "option-b" },
+    { id: "c", letter: "C", frameId: "option-c", failed: "timed out" },
+    { id: "d", letter: "D", frameId: "option-d" },
+  ];
+  const waiting = run("x", "running", { options: { items } });
+
+  it("waits on the designer until picked or kept", () => {
+    expect(optionsDecided(waiting)).toBeNull();
+    expect(needsYou(waiting)).toBe(true);
+    expect(lineStatus(waiting)).toBe("need");
+    const picked = { ...waiting, state: "landed" as const, options: { items, picked: "b" } };
+    expect(optionsDecided(picked)).toBe("picked");
+    expect(needsYou(picked)).toBe(false);
+    expect(lineStatus(picked)).toBe("landed");
+    expect(lineWord(picked)).toBe("Landed");
+  });
+
+  it("Keep all settles it: kept, ended, done, and the line reads Kept N options", () => {
+    const patch = keepOptions(waiting, 5000);
+    expect(patch).toMatchObject({ state: "stopped", endedAt: 5000, options: { kept: true, busy: false } });
+    const kept = { ...waiting, ...patch };
+    expect(optionsDecided(kept)).toBe("kept");
+    expect(needsYou(kept)).toBe(false);
+    expect(lineStatus(kept)).toBe("landed");
+    expect(keptCount(kept)).toBe(3);
+    expect(lineWord(kept)).toBe("Kept 3 options");
+    // Settling twice, or a picked run, changes nothing.
+    expect(keepOptions(kept)).toEqual({});
+    expect(keepOptions({ ...waiting, options: { items, picked: "a" } })).toEqual({});
+  });
+
+  it("goes in the ended lines (the usual 4 s), not the needs-you ones", () => {
+    const kept = { ...waiting, ...keepOptions(waiting, 5000) };
+    expect(stackOf([kept], new Set(["x"])).counts).toMatchObject({ needs: 0, landed: 1 });
+    expect(stackOf([kept], new Set()).all).toHaveLength(0);
   });
 });

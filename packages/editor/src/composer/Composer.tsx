@@ -893,6 +893,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // elsewhere (the tray) puts it back.
   const offer = useStore(decideBridge, (b) => b.offer);
   const bridgePick = useStore(decideBridge, (b) => b.pick);
+  const bridgeKeep = useStore(decideBridge, (b) => b.keep);
   const offerId = offer?.runId ?? null;
   useEffect(() => {
     const st = store.getState();
@@ -1047,6 +1048,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
               key={offer.runId}
               offer={offer}
               pick={bridgePick}
+              keep={bridgeKeep}
               onDone={(o) => {
                 decideBridge.getState().finish(offer.runId);
                 store.getState().shapeEvent(o.picked ? "pick" : "keep");

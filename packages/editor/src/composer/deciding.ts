@@ -19,16 +19,19 @@ export interface DecideOffer {
 export interface DecideBridge {
   offer: DecideOffer | null;
   pick: ((runId: string, optionId: string) => void) | null;
-  /** Runs decided or kept as explore drafts here. */
+  /** Esc / Keep all: the run's `keep`, which settles it (#1732). */
+  keep: ((runId: string) => void) | null;
+  /** Runs decided or kept as explore drafts here, until the runs store says so (hides the strip at once). */
   done: readonly string[];
-  setOffer: (offer: DecideOffer | null, pick: DecideBridge["pick"]) => void;
+  setOffer: (offer: DecideOffer | null, pick: DecideBridge["pick"], keep?: DecideBridge["keep"]) => void;
   finish: (runId: string) => void;
 }
 
 export const decideBridge = createStore<DecideBridge>((set) => ({
   offer: null,
   pick: null,
+  keep: null,
   done: [],
-  setOffer: (offer, pick) => set({ offer, pick }),
+  setOffer: (offer, pick, keep = null) => set({ offer, pick, keep }),
   finish: (runId) => set((s) => ({ done: s.done.includes(runId) ? s.done : [...s.done, runId], offer: s.offer?.runId === runId ? null : s.offer })),
 }));

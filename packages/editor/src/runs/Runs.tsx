@@ -21,11 +21,13 @@ import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import {
   canResend,
+  keptCount,
   lineStatus,
   lineWord,
   runCost,
   runGroups,
   runMeta,
+  optionsDecided,
   segments,
   simpleList,
   SOLO,
@@ -502,6 +504,8 @@ function LineActions({ run, commands, word, onOpen, onLeave }: { run: Run; comma
   if (status === "running" && run.state !== "landing")
     return <span className="ed-line-acts">{btn("Stop", commands.stop && (() => commands.stop!([run.id])), "run-stop")}</span>;
   if (status === "queued" || run.state === "landing") return <span className="ed-line-note">{word}</span>;
+  // A Keep all settled it: nothing landed, so there is no change to see (#1732).
+  if (status === "landed" && optionsDecided(run) === "kept") return null;
   if (status === "landed")
     return (
       <span className="ed-line-acts">
@@ -898,7 +902,13 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   };
   return (
     <div className="v-card v-card--need ed-approval" data-testid="run-options" data-run={run.id} role="group" aria-label="Options">
-      <div className="t">{o.picked ? `Picked ${o.items.find((i) => i.id === o.picked)?.letter ?? ""}` : `${o.items.length} options beside the original`}</div>
+      <div className="t">
+        {o.picked
+          ? `Picked ${o.items.find((i) => i.id === o.picked)?.letter ?? ""}`
+          : o.kept
+            ? `Kept ${keptCount(run)} as explore drafts`
+            : `${o.items.length} options beside the original`}
+      </div>
       <div className="ed-approval-prompt" title={run.prompt}>
         {run.prompt}
       </div>

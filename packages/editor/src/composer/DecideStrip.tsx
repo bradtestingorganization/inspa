@@ -23,6 +23,8 @@ import type { DecideOffer } from "./deciding.js";
 export interface DecideStripProps {
   offer: DecideOffer;
   pick: ((runId: string, optionId: string) => void) | null;
+  /** Esc / Keep all: the run's keep, which settles the run (#1732). */
+  keep?: ((runId: string) => void) | null;
   /** The strip is done: picked (the toast's words) or kept all. */
   onDone: (outcome: { picked: boolean; text: string }) => void;
 }
@@ -41,7 +43,7 @@ function unionBox(boxes: ReadonlyArray<ReturnType<typeof frameBox>>): ReturnType
   };
 }
 
-export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
+export function DecideStrip({ offer, pick, keep, onDone }: DecideStripProps) {
   const view = useViewApi();
   const doc = useDocApi();
   const root = useRef<HTMLDivElement>(null);
@@ -115,7 +117,7 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
         camera.fly(fitBox(frameBox(orig), w, h, insets, view.getState().camera.zoom));
       }
       pick(offer.runId, id);
-    }
+    } else if (!id) keep?.(offer.runId);
     onDone({ picked: !!id, text: out.toast });
   };
   const act = (key: string) => {

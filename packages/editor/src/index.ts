@@ -47,6 +47,8 @@ export { SHORTCUTS } from "./keys.js";
 export { type RunsHost } from "./runs/Runs.js";
 export {
   createRunsStore,
+  keepOptions,
+  keptCount,
   stackOf,
   summaryText,
   runGroups,
