@@ -3,7 +3,12 @@ import { historyKey, tokenVars, withPreviews } from "./drawnTokens.js";
 
 describe("drawn layers follow token edits (DX-20, #1997)", () => {
   it("keeps only custom properties, by their full name", () => {
-    expect(tokenVars([{ name: "--brand-500", value: "#2448d8" }, { name: "spacing.4", value: "16px" }])).toEqual({ "--brand-500": "#2448d8" });
+    expect(
+      tokenVars([
+        { name: "--brand-500", value: "#2448d8" },
+        { name: "spacing.4", value: "16px" },
+      ]),
+    ).toEqual({ "--brand-500": "#2448d8" });
   });
 
   it("draws a token's value for the editor's theme when the project gives one", () => {

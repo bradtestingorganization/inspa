@@ -72,7 +72,13 @@ async function exploreSetOnAccent(request: APIRequestContext): Promise<string[]>
 
 const takeDoc = (page: Page, id: string): FrameLocator => page.locator(`[data-frame="explore:${id}"] iframe`).contentFrame();
 const bg = async (page: Page, ids: string[]) => {
-  const takes = await Promise.all(ids.map((id) => takeDoc(page, id).locator("[data-take-root]").evaluate((el) => getComputedStyle(el).backgroundColor)));
+  const takes = await Promise.all(
+    ids.map((id) =>
+      takeDoc(page, id)
+        .locator("[data-take-root]")
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+    ),
+  );
   const rect = await page.locator(`[data-layer="${RECT}"]`).evaluate((el) => getComputedStyle(el).backgroundColor);
   return [...takes, rect];
 };
@@ -130,7 +136,10 @@ test("an explore set and a drawn rectangle follow a dark-mode token edit, and on
   // Keep: one line in source; the colour now comes from source everywhere.
   await sheet.getByTestId("system-token-keep").click();
   await expect.poll(() => git(app, "diff", "--numstat").trim(), { timeout: 20_000 }).toBe("1\t1\tsrc/tokens.css");
-  const inline = () => takeDoc(page, ids[0]!).locator("html").evaluate((el) => el.style.getPropertyValue("--color-accent"));
+  const inline = () =>
+    takeDoc(page, ids[0]!)
+      .locator("html")
+      .evaluate((el) => el.style.getPropertyValue("--color-accent"));
   await expect.poll(inline, { timeout: 5_000 }).toBe("");
   await expect.poll(() => bg(page, ids), { timeout: 20_000 }).toEqual([NEW_RGB, NEW_RGB, NEW_RGB, NEW_RGB]);
   await page.screenshot({ path: info.outputPath("kept.png") });
