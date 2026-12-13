@@ -12,10 +12,11 @@
 # uses a map, read the "Rules for whoever wires this into select" in e2e/core-map.mjs.
 #
 # The merged map is committed as e2e/core-map.json and `select` in e2e/affected.mjs uses it (#1679). Every Monday the
-# schedule rebuilds it on main and the `pr` job opens a pull request from the core-map-refresh branch when the map
-# changed. A PR opened with the workflow token starts no workflows, so whoever lands it pushes one commit to the branch
-# (an empty one is fine) to start its checks. A map older than CORE_MAP_MAX_AGE_DAYS (affected.mjs) is ignored, so
-# a refresh that never lands only costs speed: every cli/core change runs the full suite again.
+# schedule rebuilds it on main and, when the map changed, the `pr` job pushes it to the core-map-refresh branch and
+# files a platform ticket to land it. It can't open the pull request itself: the repo does not let GitHub Actions
+# create pull requests (run 49034072936 got a 403), and one opened with the workflow token would start no checks
+# anyway. A map older than CORE_MAP_MAX_AGE_DAYS (affected.mjs) is ignored, so a refresh that never lands only costs
+# speed: every cli/core change runs the full suite again.
 name: core-map
 
 on:
@@ -117,10 +118,10 @@ jobs:
           path: core-map.json
           retention-days: 30
 
-  # Commits the new map to core-map-refresh and opens a PR when the mapped sets changed (the `generated` time and sha
-  # alone do not count). A part that uploaded nothing leaves its projects out of the map, and `select` treats a project
-  # missing from the map as reaching every cli/core file, so a partial map only runs more. Runs only on main; a
-  # failure here leaves the old map in use.
+  # Commits the new map to core-map-refresh when the mapped sets changed (the `generated` time and sha alone do not
+  # count) and files a ticket for the platform lane to land it, or comments on the open one. A part that uploaded
+  # nothing leaves its projects out of the map, and `select` treats a project missing from the map as reaching every
+  # cli/core file, so a partial map only runs more. Runs only on main; a failure here leaves the old map in use.
   pr:
     needs: merge
     if: ${{ !cancelled() && needs.merge.result == 'success' && github.ref == 'refs/heads/main' }}
@@ -128,7 +129,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: write
+      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -138,6 +139,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: "CI: land the refreshed cli/core map from the core-map-refresh branch"
         run: |
           set -euo pipefail
           same=$(node -e '
@@ -145,16 +147,30 @@ jobs:
             const strip = (f) => { try { const m = JSON.parse(fs.readFileSync(f, "utf8")); delete m.generated; delete m.sha; return JSON.stringify(m); } catch { return ""; } };
             console.log(strip("e2e/core-map.json") === strip("new/core-map.json"));
           ')
-          if [ "$same" = true ]; then echo "core-map.json unchanged"; exit 0; fi
+          if [ "$same" = true ]; then echo "core-map.json unchanged" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          mapped=$(node -p "Object.keys(require('./new/core-map.json').projects).length")
           cp new/core-map.json e2e/core-map.json
           git config user.name ci && git config user.email ci@localhost
           git checkout -B core-map-refresh
           git add e2e/core-map.json
           git commit -m "CI: refresh the measured cli/core map (core-map.yml)" -m "$RUN_URL"
           git push --force origin core-map-refresh
-          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY_OWNER}:core-map-refresh&state=open" --jq length)
-          if [ "$open" = 0 ]; then
-            gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="CI: refresh the measured cli/core map" -f head=core-map-refresh -f base=main \
-              -f body="core-map.yml rebuilt e2e/core-map.json on main ($GITHUB_SHA): $RUN_URL. Push one commit to this branch to start its checks (a PR opened with the workflow token starts none)." \
-              || echo "::warning::could not open the PR; the map is on the core-map-refresh branch"
+          BODY="$RUNNER_TEMP/core-map-ticket.md"
+          cat > "$BODY" <<EOF_BODY
+          core-map.yml rebuilt the measured cli/core map on main ($GITHUB_SHA, $mapped projects mapped) and its sets changed: $RUN_URL. The new map is on the \`core-map-refresh\` branch. Until it lands, \`select\` keeps using the committed map, and ignores it once it is older than CORE_MAP_MAX_AGE_DAYS (e2e/affected.mjs), so every cli/core change then runs the full suite.
+
+          **To land it:** branch from fresh main, \`git show origin/core-map-refresh:e2e/core-map.json > e2e/core-map.json\`, run \`npx vitest run e2e/affected.test.mjs\` (the pinned tests read their files and projects from the map), and open the PR with \`board.py pr-open\`, the run URL in its body. A newer refresh force-pushes the branch, so take whatever it holds when you start.
+
+          Source: #1679 (the weekly map refresh); .github/workflows/core-map.yml.
+          EOF_BODY
+          # Every open platform issue (all pages), so a ticket from an earlier refresh gets a comment, not a twin.
+          num=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&labels=lane:platform&per_page=100" \
+            | jq -r --arg t "$TITLE" '.[] | select(.pull_request == null and .title == $t) | .number' | head -n 1)
+          if [ -n "$num" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$num/comments" -F "body=@$BODY" --jq .html_url
+            echo "map changed: commented on #$num" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$TITLE" -F "body=@$BODY" \
+              -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:platform" --jq .html_url)
+            echo "map changed: opened $url" >> "$GITHUB_STEP_SUMMARY"
           fi

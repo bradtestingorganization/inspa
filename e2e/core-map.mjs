@@ -10,7 +10,7 @@
 //
 // The merged map is committed as e2e/core-map.json (#1679) and read by `select` in affected.mjs. It records the main
 // sha it was built on (`sha`) and when (`generated`); affected.mjs stops trusting a map older than
-// CORE_MAP_MAX_AGE_DAYS, and core-map.yml rebuilds it every week and opens a PR when it changed.
+// CORE_MAP_MAX_AGE_DAYS, and core-map.yml rebuilds it every week and files a platform ticket to land it when it changed.
 //
 // The full-suite map comes from .github/workflows/core-map.yml (dispatch only): each of its parts runs `run --all
 // --part i/4 --prune`, which reduces each project right after its run into <out>/core-map.json and deletes the raw
