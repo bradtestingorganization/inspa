@@ -293,7 +293,7 @@ const SHAPES: Shape[] = [
     writes: `  plugins: [import("@inspa/vite-plugin").then((m) => m.default())],\r\n`,
   },
   {
-    what: "plain .js with require and module.exports, in a package without \"type\": \"module\"",
+    what: 'plain .js with require and module.exports, in a package without "type": "module"',
     file: "vite.config.js",
     pkg: COMMONJS_PACKAGE,
     source: `const react = require("@vitejs/plugin-react");\n\nmodule.exports = {\n  plugins: [\n    react(),\n    // more to come\n  ],\n};\n`,
@@ -301,7 +301,7 @@ const SHAPES: Shape[] = [
     writes: `    // more to come\n    import("@inspa/vite-plugin").then((m) => m.default()),\n  ],\n`,
   },
   {
-    what: "plain .js with import and export default, in a package without \"type\": \"module\" (Vite loads it as CommonJS)",
+    what: 'plain .js with import and export default, in a package without "type": "module" (Vite loads it as CommonJS)',
     file: "vite.config.js",
     pkg: COMMONJS_PACKAGE,
     source: `import react from "@vitejs/plugin-react";\nimport { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [react()],\n});\n`,
@@ -309,7 +309,7 @@ const SHAPES: Shape[] = [
     writes: `  plugins: [react(), import("@inspa/vite-plugin").then((m) => m.default())],\n`,
   },
   {
-    what: "TypeScript in a package with \"type\": \"commonjs\"",
+    what: 'TypeScript in a package with "type": "commonjs"',
     file: "vite.config.ts",
     pkg: JSON.stringify({ name: "app", type: "commonjs" }),
     source: `import react from "@vitejs/plugin-react";\nimport { defineConfig, type UserConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [react()],\n} satisfies UserConfig);\n`,
@@ -324,7 +324,7 @@ const SHAPES: Shape[] = [
     writes: `  plugins: [react(), import("@inspa/vite-plugin").then((m) => m.default())],\n`,
   },
   {
-    what: "an ES module by extension (.mjs) in a package without \"type\": \"module\": an import line",
+    what: 'an ES module by extension (.mjs) in a package without "type": "module": an import line',
     file: "vite.config.mjs",
     pkg: COMMONJS_PACKAGE,
     source: `import react from "@vitejs/plugin-react";\n\nexport default {\n  plugins: [react()],\n};\n`,
@@ -332,7 +332,7 @@ const SHAPES: Shape[] = [
     writes: `import inspa from "@inspa/vite-plugin";\n\nexport default {\n  plugins: [react(), inspa()],\n};\n`,
   },
   {
-    what: "an ES module by extension (.mts) in a package without \"type\": \"module\": an import line",
+    what: 'an ES module by extension (.mts) in a package without "type": "module": an import line',
     file: "vite.config.mts",
     pkg: COMMONJS_PACKAGE,
     source: `import react from "@vitejs/plugin-react";\n\nexport default {\n  plugins: [react()],\n};\n`,
@@ -534,7 +534,13 @@ describe("inspa init asks before it writes", () => {
     const pending = askYesNo("Write this change? [y/N] ", ended, new PassThrough());
     ended.end();
     await expect(pending).rejects.toBeInstanceOf(NoAnswer);
-    for (const [typed, expected] of [["y\n", true], ["YES\n", true], ["n\n", false], ["\n", false], ["maybe\n", false]] as const) {
+    for (const [typed, expected] of [
+      ["y\n", true],
+      ["YES\n", true],
+      ["n\n", false],
+      ["\n", false],
+      ["maybe\n", false],
+    ] as const) {
       const input = new PassThrough();
       const answer = askYesNo("? ", input, new PassThrough());
       input.write(typed);
