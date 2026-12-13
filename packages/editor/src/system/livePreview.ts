@@ -12,8 +12,22 @@ import { isLiveFrame } from "../panels/frameBridge.js";
 import { useDoc } from "../stores.js";
 import type { Frame } from "../doc.js";
 
+/** Told of every token preview (a value, or `null` when it is cleared), so what is drawn in the editor follows too. */
+export type TokenPreviewListener = (name: string, value: string | null) => void;
+const previewListeners = new Set<TokenPreviewListener>();
+
+/**
+ * Follow token previews outside the live frames (DX-20, #1997): the drawn layers' host has no overlay, so it is told
+ * here, in the same call that posts to the frames. Returns the unsubscribe.
+ */
+export function onTokenPreview(listener: TokenPreviewListener): () => void {
+  previewListeners.add(listener);
+  return () => previewListeners.delete(listener);
+}
+
 /** Posts one preview to every live frame; returns how many frames it reached. */
 export function previewOnFrames(frames: readonly Frame[], name: string, value: string | null, base = location.href): number {
+  for (const listener of [...previewListeners]) listener(name, value);
   let reached = 0;
   for (const f of frames) {
     if (!isLiveFrame(f)) continue;

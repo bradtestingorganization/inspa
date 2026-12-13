@@ -26,7 +26,8 @@ import { toCanvas } from "../camera.js";
 import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
-import { useCommands, useView, useViewApi } from "../stores.js";
+import { useCommands, useSession, useView, useViewApi } from "../stores.js";
+import { onTokenPreview } from "../system/livePreview.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
 import {
@@ -59,6 +60,7 @@ import { alignOps, distributeOps, duplicateOps, groupOps, toggleFlagOps, ungroup
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
+import { historyKey, tokenVars, withPreviews } from "./drawnTokens.js";
 import { SceneView } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
@@ -247,17 +249,49 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     };
   }, [loadDraftMotion, store]);
 
-  // The project's tokens as CSS custom properties, so a drawing follows the project's own colours.
+  // The project's tokens as CSS custom properties, so a drawing follows the project's own colours. DX-20 (#1997): read
+  // again whenever the session's history moves (a token written, or that edit undone), and a token being previewed
+  // (TK-2) is drawn at once, over the source's value, until its write lands.
+  const atStep = useSession(historyKey);
+  const sourceTokens = useRef<Readonly<Record<string, string>>>({});
+  const previewed = useRef(new Map<string, string>());
+  const { getTokens } = commands;
+  const readTokens = useCallback(
+    () =>
+      getTokens?.().then(
+        (ts) => {
+          sourceTokens.current = tokenVars(ts);
+          return true;
+        },
+        () => false,
+      ) ?? Promise.resolve(false),
+    [getTokens],
+  );
   useEffect(() => {
     let live = true;
-    commands.getTokens?.().then(
-      (ts) => live && store.setTokens(Object.fromEntries(ts.filter((t) => t.name.startsWith("--")).map((t) => [t.name, t.value]))),
-      () => undefined,
-    );
+    void readTokens().then((read) => live && read && store.setTokens(withPreviews(sourceTokens.current, previewed.current)));
     return () => {
       live = false;
     };
-  }, [commands, store]);
+  }, [readTokens, store, atStep]);
+  useEffect(
+    () =>
+      onTokenPreview((name, value) => {
+        if (value !== null) {
+          previewed.current.set(name, value);
+          store.setTokens(withPreviews(sourceTokens.current, previewed.current));
+          return;
+        }
+        if (!previewed.current.has(name)) return;
+        // Cleared: after a write the source has the value now, so read it before the preview steps aside (no flash
+        // back to the old colour); after a Revert the source's own value comes back.
+        void readTokens().then(() => {
+          previewed.current.delete(name);
+          store.setTokens(withPreviews(sourceTokens.current, previewed.current));
+        });
+      }),
+    [readTokens, store],
+  );
 
   // The canvas shows the crosshair, and takes the keys, while a tool is in hand.
   useEffect(() => {
