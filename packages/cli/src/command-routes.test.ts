@@ -2,16 +2,16 @@
  * The project writes as Hono handlers given the body (command-routes.ts, #12): the router answers them itself, ahead of
  * the mounted node handlers, after the session guard and the command check. Through a real Node server on the router.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { commandRoute, createProjectWrites, type CommandRoute } from "./command-routes.js";
+import { commandRead, commandRoute, createProjectCommands, type CommandRoute } from "./command-routes.js";
 import { sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
-import { putSettingsCommand } from "@inspa/protocol";
+import { getSettingsCommand, putSettingsCommand } from "@inspa/protocol";
 
 const TOKEN = ["t", "o", "k"].join("").repeat(8);
 let server: Server | undefined;
@@ -56,8 +56,8 @@ function send(port: number, path: string, method: string, body?: string): Promis
 }
 
 describe("the project writes as Hono handlers (#12)", () => {
-  it("answers PUT and POST /api/settings itself, given the body; reads still reach the mounted handler", async () => {
-    const { port, seen } = await start(createProjectWrites({ projectRoot: dir }));
+  it("answers PUT and POST /api/settings itself, given the body; other paths still reach the mounted handler", async () => {
+    const { port, seen } = await start(createProjectCommands({ projectRoot: dir }));
     const put = await send(port, "/api/settings", "PUT", JSON.stringify({ provider: "fake", model: "sonnet" }));
     expect(put.status).toBe(200);
     expect(put.type).toBe("application/json; charset=utf-8");
@@ -69,13 +69,13 @@ describe("the project writes as Hono handlers (#12)", () => {
     expect(JSON.parse(post.body).settings.model).toBeUndefined();
     // An empty body is {} for the settings: nothing changes.
     expect((await send(port, "/api/settings", "PUT", "")).status).toBe(200);
-    await send(port, "/api/settings", "GET");
+    expect(JSON.parse((await send(port, "/api/settings", "GET")).body).settings).toMatchObject({ provider: "fake" });
     await send(port, "/api/settings/drafts-location", "PUT", JSON.stringify({ drafts: "local" }));
-    expect(seen).toEqual(["GET /api/settings", "PUT /api/settings/drafts-location"]);
+    expect(seen).toEqual(["PUT /api/settings/drafts-location"]);
   });
 
   it("keeps the routes' own refusals: the check's 400, bad JSON, too large, and core's 400", async () => {
-    const { port, seen } = await start(createProjectWrites({ projectRoot: dir }));
+    const { port, seen } = await start(createProjectCommands({ projectRoot: dir }));
     const checked = await send(port, "/api/settings", "PUT", JSON.stringify({ provider: "nope" }));
     expect(checked.status).toBe(400);
     expect(JSON.parse(checked.body)).toMatchObject({ ok: false, reason: "invalid-request" });
@@ -94,24 +94,74 @@ describe("the project writes as Hono handlers (#12)", () => {
   });
 
   it("answers the controls and the workspace, given the body as sent (keys the schema does not name kept)", async () => {
-    const { port, seen } = await start(createProjectWrites({ projectRoot: dir }));
+    const { port, seen } = await start(createProjectCommands({ projectRoot: dir }));
     const controls = await send(port, "/api/controls", "PUT", JSON.stringify({ askFirst: true, visualOnly: false }));
     expect(controls.status).toBe(200);
     expect(JSON.parse(controls.body)).toMatchObject({ askFirst: true, visualOnly: false });
     const workspace = await send(port, "/api/workspace", "PUT", JSON.stringify({ schemaVersion: 1, screens: [] }));
     expect(workspace.status).toBe(200);
     expect(JSON.parse(workspace.body).workspace).toMatchObject({ screens: [] });
-    // /api/rules is not on the router yet: the mounted handler still answers it.
-    await send(port, "/api/rules", "PUT", JSON.stringify({ text: "x" }));
-    expect(seen).toEqual(["PUT /api/rules"]);
+    // The House rules too: PUT and its POST alias, then GET reads what was saved.
+    const rules = await send(port, "/api/rules", "PUT", JSON.stringify({ text: "- Use tokens" }));
+    expect(rules.status).toBe(200);
+    expect(JSON.parse(rules.body)).toMatchObject({ text: expect.stringContaining("Use tokens") });
+    expect((await send(port, "/api/rules", "POST", JSON.stringify({ text: "- Allow `#fff`" }))).status).toBe(200);
+    expect(JSON.parse((await send(port, "/api/rules", "GET")).body)).toMatchObject({ allow: ["#fff"] });
+    expect(seen).toEqual([]);
   });
 
   it("answers 404 without a project root, before reading the body; the agent provider needs none", async () => {
-    const { port } = await start(createProjectWrites({}));
-    for (const path of ["/api/settings", "/api/controls", "/api/workspace"]) {
-      const r = await send(port, path, "POST", "{not json");
-      expect([r.status, JSON.parse(r.body)]).toEqual([404, { error: "no project root" }]);
+    const { port, seen } = await start(createProjectCommands({}));
+    for (const path of ["/api/settings", "/api/controls", "/api/workspace", "/api/rules"]) {
+      for (const [method, body] of [
+        ["POST", "{not json"],
+        ["GET", undefined],
+        ["DELETE", undefined],
+      ] as const) {
+        const r = await send(port, path, method, body);
+        expect([path, method, r.status, JSON.parse(r.body)]).toEqual([path, method, 404, { error: "no project root" }]);
+      }
     }
+    const provider = await send(port, "/api/agent-provider", "GET");
+    expect(provider.status).toBe(200);
+    expect(JSON.parse(provider.body)).toHaveProperty("file");
+    expect(seen).toEqual([]);
+  });
+
+  it("serves the project's reads itself (#12): GET and HEAD, 405 for any other method, 500 when the file can't be read", async () => {
+    const { port, seen } = await start(createProjectCommands({ projectRoot: dir }));
+    const settings = await send(port, "/api/settings", "GET");
+    expect(settings.status).toBe(200);
+    expect(settings.type).toBe("application/json; charset=utf-8");
+    expect(JSON.parse(settings.body)).toHaveProperty("providers");
+    expect(JSON.parse((await send(port, "/api/controls", "GET")).body)).toMatchObject({ scope: expect.any(String), askFirst: expect.any(Boolean) });
+    expect(JSON.parse((await send(port, "/api/rules", "GET")).body)).toEqual({ file: expect.any(String), text: "", truncated: false, allow: [] });
+    expect(JSON.parse((await send(port, "/api/workspace", "GET")).body)).toHaveProperty("workspace");
+    const head = await send(port, "/api/controls", "HEAD");
+    expect([head.status, head.body]).toEqual([200, ""]);
+    for (const path of ["/api/settings", "/api/controls", "/api/rules", "/api/workspace", "/api/agent-provider"]) {
+      const r = await send(port, path, "DELETE");
+      expect([path, r.status, JSON.parse(r.body)]).toEqual([path, 405, { error: "method not allowed" }]);
+    }
+    expect((await send(port, "/api/agent-provider", "POST", "{}")).status).toBe(405);
+    // A settings file that isn't JSON reads as the defaults, as it always has.
+    mkdirSync(join(dir, ".inspa"), { recursive: true });
+    writeFileSync(join(dir, ".inspa", "settings.json"), "{not json");
+    const broken = await send(port, "/api/settings", "GET");
+    expect([broken.status, JSON.parse(broken.body).settings]).toEqual([200, { schemaVersion: expect.any(Number) }]);
+    expect(seen).toEqual([]);
+  });
+
+  it("answers a read that throws with 500 and its message; another method falls through", async () => {
+    const route = commandRead(getSettingsCommand, {}, () => {
+      throw new Error("disk on fire");
+    });
+    const { port, seen } = await start([route]);
+    const r = await send(port, "/api/settings", "GET");
+    expect([r.status, JSON.parse(r.body)]).toEqual([500, { error: "disk on fire" }]);
+    // A method the read does not take falls through to the mounted handler (no otherMethods route here).
+    await send(port, "/api/settings", "DELETE");
+    expect(seen).toEqual(["DELETE /api/settings"]);
   });
 
   it("serves a command given its body typed by the schema, on the command's own method only", async () => {

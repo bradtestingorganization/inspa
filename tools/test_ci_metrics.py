@@ -191,6 +191,89 @@ class Main(unittest.TestCase):
         self.assertIn("since 2026-12-10T23:30:00Z: 2 completed", out.getvalue())
 
 
+class Window(unittest.TestCase):
+    """--until and --compare (#1135): a past window measures the same however late it is read, and before/after."""
+
+    def gh_for(self, calls, runs_by_range):
+        def gh(method, path, body=None, ok404=False):
+            calls.append(path)
+            if "/jobs" in path:
+                return {"jobs": []}
+            for rng, rs in runs_by_range.items():
+                if f"created={rng}" in path:
+                    return {"workflow_runs": rs}
+            return {"workflow_runs": []}
+        return gh
+
+    def run_main(self, argv, gh):
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(argv), 0)
+        return out.getvalue()
+
+    def test_since_until_is_a_range_and_drops_a_run_created_at_until(self):
+        calls = []
+        late = run(9, "z", "success", "2026-12-10T11:00:00Z", "2026-12-10T11:00:00Z", "2026-12-10T11:05:00Z")
+        gh = self.gh_for(calls, {"2026-12-10T10:00:00Z..2026-12-10T11:00:00Z": [GREEN_D, late]})
+        out = self.run_main(["--since", "2026-12-10T10:00:00Z", "--until", "2026-12-10T11:00:00Z"], gh)
+        self.assertIn("created=2026-12-10T10:00:00Z..2026-12-10T11:00:00Z", calls[0])
+        # The API's range includes its end; a run created exactly at --until is the next window's.
+        self.assertIn("since 2026-12-10T10:00:00Z until 2026-12-10T11:00:00Z: 1 completed (1 success", out)
+
+    def test_until_with_days_is_the_days_before_it(self):
+        calls = []
+        out = self.run_main(["--until", "2026-12-10T12:00:00+00:00", "--days", "0.5"], self.gh_for(calls, {}))
+        self.assertIn("created=2026-12-10T00:00:00Z..2026-12-10T12:00:00Z", calls[0])
+        self.assertIn("0.5 days until 2026-12-10T12:00:00Z (since 2026-12-10T00:00:00Z)", out)
+
+    def test_compare_measures_both_sides_and_says_each_change(self):
+        calls = []
+        # Before 12:00: head a red then a green rerun (30 min), head d green in 8. After: head x green in 6.
+        x = run(10, "x", "success", "2026-12-10T12:10:00Z", "2026-12-10T12:10:00Z", "2026-12-10T12:16:00Z")
+        gh = self.gh_for(calls, {"2026-12-10T00:00:00Z..2026-12-10T12:00:00Z": [RED_A, GREEN_A, GREEN_D],
+                                 "2026-12-10T12:00:00Z..": [x]})
+        now = cm.ts("2026-12-10T18:00:00Z")
+        with mock.patch.object(cm.dt, "datetime", wraps=cm.dt.datetime) as fake:
+            fake.now.return_value = now
+            out = self.run_main(["--compare", "2026-12-10T12:00:00Z", "--days", "0.5"], gh)
+        self.assertIn("created=2026-12-10T00:00:00Z..2026-12-10T12:00:00Z", calls[0])
+        # The after window ends now (18:00), not 12 h after: it is half a window so far.
+        self.assertTrue(any("created=2026-12-10T12:00:00Z..2026-12-10T18:00:00Z" in c for c in calls))
+        self.assertIn("before and after 2026-12-10T12:00:00Z (0.5 days each side)", out)
+        self.assertRegex(out, r"push to green p75\s+30\.0 min\s+6\.0 min\s+-24\.0 min")
+        # Before: of 3 decided runs only head d's was green on attempt 1 (head a's green was a rerun).
+        self.assertRegex(out, r"first-pass green\s+33%\s+100%\s+\+67 pts")
+        self.assertIn("before targets: push to green p75 < 12 min MISSED", out)
+        self.assertIn("after  targets: push to green p75 < 12 min met", out)
+        self.assertIn("#1135 acceptance: all-runs p75 < 12 min over 0.5 days after: 6.0 min not yet a full window "
+                      "(0.25 of 0.5 days)", out)
+
+    def test_compare_json_and_acceptance_over_a_full_window(self):
+        before, after = cm.summarize([RED_A, GREEN_A, GREEN_D]), cm.summarize([GREEN_D])
+        c = cm.compare(before, after, "2026-12-10T12:00:00Z", 7, 7)
+        self.assertEqual(c["acceptance"], {"all_p75": 8.0, "full_window": True, "met": True})
+        self.assertFalse(cm.compare(before, cm.summarize([RED_B]), "x", 7, 7)["acceptance"]["met"])
+        self.assertIsNone(cm.compare(before, after, "x", 7, 3)["acceptance"]["met"])
+        self.assertNotIn("job_queue_p75", [r["key"] for r in c["rows"]])  # job rows only with --jobs
+
+    def test_a_window_past_the_apis_1000_runs_warns(self):
+        page = [run(i, str(i), "success", T(0), T(0), T(5)) for i in range(100)]
+        err = io.StringIO()
+        with mock.patch.object(cm.board, "gh", lambda *a, **k: {"workflow_runs": page, "total_count": 1500}), \
+                mock.patch.object(cm.board, "repo", lambda: "o/r"), mock.patch("sys.stderr", err):
+            self.assertEqual(len(cm.fetch_runs("2026-12-01T00:00:00Z")), 1000)
+        self.assertIn("read 1000 of 1500 ci.yml pull_request runs", err.getvalue())
+
+    def test_compare_refuses_flags_it_does_not_measure_and_a_future_time(self):
+        for argv in (["--compare", "2026-12-10T12:00:00Z", "--reds"],
+                     ["--compare", "2026-12-10T12:00:00Z", "--since", "2026-12-01T00:00:00Z"],
+                     ["--compare", "2999-01-01T00:00:00Z"]):
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()), \
+                    mock.patch.object(cm.board, "gh", lambda *a, **k: self.fail("no REST call")):
+                cm.main(argv)
+
+
 def step_job(name, conclusion, started, completed, steps=()):
     return {**job(name, conclusion, started, completed),
             "steps": [{"name": n, "conclusion": c} for n, c in steps]}
