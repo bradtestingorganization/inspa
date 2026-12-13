@@ -1600,6 +1600,87 @@ class PrMergeOverlap(unittest.TestCase):
             self.assertEqual(len(r.dispatches), 1, (env, variable))
 
 
+class LocalConflictTest(unittest.TestCase):
+    """#2010: a conflict is found by `git merge-tree` in pr-merge's own checkout (a git fetch, no runner, no REST
+    call), never by a merge-check run. A clean merge-tree never turns a dispatch into a merge: it says nothing about the
+    tests, so a PR that overlaps main's new commits is still checked."""
+
+    def git(self, d, *args):
+        import subprocess
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@localhost", "GIT_COMMITTER_NAME": "t",
+               "GIT_COMMITTER_EMAIL": "t@localhost", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        r = subprocess.run(["git", "-C", d, *args], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def commit(self, d, files, msg):
+        for name, text in files.items():
+            pathlib.Path(d, name).write_text(text)
+        self.git(d, "add", "-A")
+        self.git(d, "commit", "-q", "-m", msg)
+        return self.git(d, "rev-parse", "HEAD")
+
+    def origin(self, tmp):
+        """A bare origin `o/r` with main (main00 then main01, which edits a.txt) and three PR heads on main00: #40
+        edits a.txt's line too (conflicts with main01), #41 adds b.txt, #42 adds another b.txt (clean alone,
+        conflicts after #41). pr-merge's checkout is a clone of it."""
+        bare, work, here = f"{tmp}/o/r.git", f"{tmp}/work", f"{tmp}/here"
+        os.makedirs(bare)
+        self.git(bare, "init", "-q", "--bare", "-b", "main")
+        self.git(tmp, "clone", "-q", bare, work)
+        self.git(work, "checkout", "-q", "-b", "main")
+        main00 = self.commit(work, {"a.txt": "one\ntwo\n"}, "main00")
+        heads = {}
+        for n, files in ((40, {"a.txt": "one\nPR\n"}), (41, {"b.txt": "41\n"}), (42, {"b.txt": "42\n"})):
+            self.git(work, "checkout", "-q", main00)
+            heads[n] = self.commit(work, files, f"pr {n}")
+            self.git(work, "push", "-q", "origin", f"HEAD:refs/pull/{n}/head")
+        self.git(work, "checkout", "-q", "main")
+        tip = self.commit(work, {"a.txt": "one\nmain\n"}, "main01")
+        self.git(work, "push", "-q", "origin", "main")
+        self.git(tmp, "clone", "-q", bare, here)
+        return here, tip, heads
+
+    def test_merge_tree_finds_a_conflict_with_main_and_one_with_an_earlier_batch_member(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}):
+            here, tip, h = self.origin(tmp)
+            with mock.patch.object(board, "ROOT", pathlib.Path(here)):
+                got = board.merge_conflicts("main", tip, [(40, h[40]), (41, h[41]), (42, h[42])])
+                self.assertEqual(got, ({40}, {42}))
+                self.assertEqual(board.merge_conflicts("main", tip, [(42, h[42])]), (set(), set()))
+                self.assertEqual(board.merge_conflicts("main", tip, [(41, h[41]), (42, h[42])]), (set(), {42}))
+
+    def test_unknown_when_the_checkout_is_another_repo_or_a_head_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            here, tip, h = self.origin(tmp)
+            with mock.patch.object(board, "ROOT", pathlib.Path(here)):
+                with mock.patch.dict(os.environ, {"INSPA_REPO": "other/repo"}):
+                    self.assertIsNone(board.merge_conflicts("main", tip, [(40, h[40])]))
+                with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}):
+                    self.assertIsNone(board.merge_conflicts("main", tip, [(43, "f" * 40)]))  # no refs/pull/43
+
+    def run_pr_merge(self, verdict):
+        r = FakeRepo(self, PR_340, PR_350)
+        with mock.patch.object(board, "merge_conflicts", lambda base, tip, heads: verdict):
+            return r, r.pr_merge()
+
+    def test_a_pr_that_conflicts_with_main_is_sent_back_without_a_run(self):
+        r, out = self.run_pr_merge(({40}, set()))
+        self.assertEqual((r.dispatches, r.merged), ([], []))
+        self.assertIn("CONFLICT: #40's head abc123 conflicts with main main01 (a local merge test, no merge-check.yml", out)
+        sent_back = [t for n, t in r.notes if n == 40 and "<!-- sent-back -->" in t]
+        self.assertEqual(len(sent_back), 1)
+        self.assertIn(board.CONFLICT, sent_back[0])
+        self.assertFalse(any("<!-- merge-check head=" in t for _, t in r.notes))  # no run, no check marker
+
+    def test_a_clean_or_unknown_merge_tree_still_runs_the_check_on_an_overlapping_pr(self):
+        for verdict in ((set(), set()), None):
+            r, out = self.run_pr_merge(verdict)
+            self.assertEqual(r.dispatches, [{"pr": "40", "head": "abc123", "base": "main01"}], verdict)
+            self.assertEqual(r.merged, [], verdict)  # never skipped: main's new commits overlap it
+            self.assertIn("PENDING: check runs on main main01 plus abc123", out)
+
+
 class MergeCheckWorkflow(unittest.TestCase):
     """#402: merge-check.yml is ci.yml's `check` job on main plus a PR, found by its run-name."""
 
@@ -1925,6 +2006,22 @@ class PrMergeBatch(unittest.TestCase):
             self.assertIn("<!-- merge-check head=head%d base=main01 batch=41:head41,42:head42,43:head43 -->" % n,
                           r.comments[n][-1][0])
         return out
+
+    def test_a_mate_that_conflicts_is_left_out_of_the_batch_without_a_run(self):
+        r = BatchRepo(self)
+        with mock.patch.object(board, "merge_conflicts", lambda base, tip, heads: (set(), {43})):
+            out = r.pr_merge(41)  # #2010: 43 conflicts after 41 and 42: a red run would have said so, after a runner
+        self.assertEqual(r.dispatches, [{**self.BATCH, "batch": "41:head41 42:head42", "batch_prs": "41,42"}])
+        self.assertIn("CONFLICT_SKIPPED: #43 left out of this batch", out)
+        self.assertFalse(any("base=main01" in c[0] for c in r.comments[43]))  # no marker: its own pr-merge judges it
+        self.assertIn("base=main01 batch=41:head41,42:head42 -->", r.comments[42][-1][0])
+
+    def test_a_pr_that_conflicts_only_with_its_mates_runs_alone(self):
+        r = BatchRepo(self)
+        with mock.patch.object(board, "merge_conflicts", lambda base, tip, heads: (set(), {41})):
+            out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        self.assertIn("CONFLICT_SKIPPED: #42, #43 left out of this batch", out)
 
     def test_three_green_prs_make_one_batch_dispatch_and_the_others_join_it(self):
         r = BatchRepo(self)
@@ -2382,6 +2479,29 @@ class PrMergeStaleBatches(unittest.TestCase):
         self.assertEqual([(d["base"], d.get("batch_prs")) for d in r.dispatches], [("main01", "41,42"),
                                                                                     ("main02", "41,42")])
         self.assertEqual(r.cancels, [500])
+
+    def test_a_waiting_run_main_moved_past_where_it_does_not_overlap_keeps_its_place(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        r.main_hist.append(("main02", ["docs/notes.md"]))  # #2010: nothing either PR touches or depends on
+        out = r.pr_merge(42)
+        self.assertNotIn("was still waiting for a runner", out)
+        self.assertIn("PENDING: check on main main01 plus head42", out)
+        self.assertEqual((len(r.dispatches), r.cancels), (1, []))  # no cancelled run, no second run
+        r.live()[0].update(status="completed", conclusion="success")
+        r.pr_merge(41)
+        self.assertEqual(r.merged, [41, 42])  # its green on main01 still merges both onto main02
+
+    def test_a_pr_found_conflicting_while_its_own_run_waits_is_sent_back_and_that_run_cancelled(self):
+        r = BatchRepo(self, members=(41,), fresh=True, concurrency=True)
+        r.pr_merge(41)  # 41 alone on main01, waiting for a runner
+        self.move_main(r, "main02")
+        with mock.patch.object(board, "merge_conflicts", lambda base, tip, heads: ({41}, set())):
+            out = r.pr_merge(41)  # #2010: its run is stale; main02 conflicts with it
+        self.assertIn("CANCELLED_CONFLICT: merge-check run 500", out)
+        self.assertIn("CONFLICT: #41's head head41 conflicts with main main02", out)
+        self.assertEqual((len(r.dispatches), r.cancels), (1, [500]))  # no second run; the waiting one given back
+        self.assertEqual(r.live(), [])
 
     def test_used_checks_takes_off_one_marker_per_dropped_run(self):
         def hist(marks, dropped):
